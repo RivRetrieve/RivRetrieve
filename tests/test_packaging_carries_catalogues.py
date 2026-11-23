@@ -45,6 +45,7 @@ _PROVENANCE_PROVIDER_IDS = {
     "ee_est",
     "fr_hubeau",
     "fr_hydroportail",
+    "ie_opw",
     "lt_lhmt",
     "no_nve",
     "pe_senamhi",

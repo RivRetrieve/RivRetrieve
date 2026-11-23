@@ -367,6 +367,8 @@ def test_metadata_declarations_cover_providers_without_unreviewed_names():
             if provider == "dk_vanda"
             else "maintenance/catalogue/ee_est/official/selection.json"
             if provider == "ee_est"
+            else "maintenance/catalogue/ie_opw/official/selection.json"
+            if provider == "ie_opw"
             else "maintenance/catalogue/si_arso/official/selection.json"
             if provider == "si_arso"
             else "maintenance/catalogue/station_metadata/review.json"
