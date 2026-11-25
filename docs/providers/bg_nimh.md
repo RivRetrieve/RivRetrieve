@@ -1,0 +1,187 @@
+# Bulgaria: NIMH
+
+[Documentation index](../README.md) · [Usage](../usage.md)
+
+| | |
+|---|---|
+| Provider | `bg_nimh` |
+| Country | Bulgaria |
+| Published by | National Institute of Meteorology and Hydrology (НИМХ / NIMH) |
+| Read from | NIMH Open Data daily river-runoff CSVs (`info.meteo.bg/openData`) |
+| Quantities | Discharge, stage |
+| Stations in the catalogue | 68 operational inland gauges (66 river gauges and 2 diversion canals) |
+| Station metadata | Station name and water-body name. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Credentials | None |
+| Licence stated by NIMH | NIMH Open Data Terms (`consent.js`, Directive (EU) 2019/1024, Directive 2003/4/EC, INSPIRE 2007/2/EC); mandatory NIMH attribution and transformation notice required |
+| Agency documentation | [NIMH Open Data portal](https://info.meteo.bg/openData/), [NIMH River Runoff](https://info.meteo.bg/openData/river-runoff/), [NIMH Hydrology Division](https://hydro.bg/) |
+
+Retrieve two days of daily 08:00 instantaneous discharge at station `16850`,
+Ogosta at Butan:
+
+```python
+import rivretrieve as rr
+
+selection = rr.find(
+    provider="bg_nimh",
+    station="16850",
+    quantity="discharge",
+    frequency="P1D",
+    statistic="instantaneous",
+)
+
+result = rr.fetch(selection, start="2026-11-24", end="2026-11-25", cache="bypass")
+
+preview = result.data.select("time", "time_zone", "value", "unit")
+print(preview.write_csv(), end="")
+
+print(result.issues)
+```
+
+Output:
+
+```text
+time,time_zone,value,unit
+2026-11-24T08:00:00.000000,Europe/Sofia,10.297,m3/s
+2026-11-25T08:00:00.000000,Europe/Sofia,11.343,m3/s
+()
+```
+
+The request returned two instantaneous 08:00 `Europe/Sofia` provisional
+discharge readings in m³/s from NIMH's daily `WEB_stations_HYDRO{YYYYMMDD}.csv`
+files. The empty tuple `()` means this retrieval reported no transport or
+structural issues. Mandatory attribution and transformation-notice terms apply
+when reusing the data; see [Terms and citation](#terms-and-citation).
+
+`cache="bypass"`, the default for live `rr.fetch` calls, requests NIMH's daily
+CSV files directly without reading or writing a local cache. Passing
+`cache="reuse"` stores downloaded days locally so repeated queries reuse the
+local store (and preserve days that later roll off NIMH's ~3–4 calendar-month
+server retention window). This output was checked live on 2026-11-25. See
+[Usage](../usage.md) for selection options and result handling.
+
+## Who measures, and who publishes
+
+Bulgaria's National Institute of Meteorology and Hydrology (Национален институт
+по метеорология и хидрология — НИМХ / NIMH), under the Ministry of Environment
+and Water (МОСВ / MOEW), operates Bulgaria's National Hydrometeorological
+Network across all four Water Management Basin Districts (Danube, Black Sea,
+East Aegean, and West Aegean) and publishes daily operational river-runoff CSVs
+on its Open Data portal (`info.meteo.bg/openData`).
+
+No API key or account is required. RivRetrieve searches the packaged offline
+catalogue built from NIMH's 2025 Hydrometric Station Register
+(`Registar_XMC_NIMH_2025.pdf`) and `rekiDataConstB.txt`; `rr.fetch` then
+downloads the corresponding daily UTF-8 CSVs
+(`static/hydro/maps/WEB_stations_HYDRO{YYYYMMDD}.csv`) over HTTPS. Station
+identifiers are five-digit NIMH hydrometric codes (`№ ХМС`) stored as strings
+such as `"16850"`.
+
+The packaged `bg_nimh` catalogue includes all `68` operational (`оперативна`)
+stations published on `info.meteo.bg/openData`:
+
+- **Watercourse scope:** `66` natural inland river gauges and `2` operational
+  diversion canals (`51371` Bistritsa left-bank canal and `71801` Pasha Ark
+  canal).
+- **Non-operational register stations:** The remaining `164` regime (`режимна`)
+  and unnumbered (`*`) gauges listed in `Registar_XMC_NIMH_2025.pdf` are not
+  published on `info.meteo.bg/openData` and are excluded from the packaged
+  catalogue.
+- **Danube mainstem:** Danube mainstem gauges in Bulgaria are operated by a
+  separate agency (EAEMDR / APPD) and are outside `bg_nimh`.
+
+## What you can retrieve
+
+NIMH publishes two instantaneous daily series per operational station —
+provisional rated discharge (`Q`) and staff-gauge water level (`H`) — both
+observed at `08:00` local civil time (`Europe/Sofia`):
+
+| Quantity filter | Source field / `variant` | Frequency | Statistic | Source unit | Returned unit |
+|---|---|---|---|---|---|
+| `discharge` | `Q` | `P1D` | Instantaneous | m³/s | m³/s |
+| `stage` | `H` | `P1D` | Instantaneous | cm | m |
+
+- **Not daily means:** Both `Q` and `H` are single-instant `08:00 Europe/Sofia`
+  snapshots emitted once per calendar day (`frequency="P1D"`,
+  `statistic="instantaneous"`). Filtering for `statistic="mean"` returns no
+  `bg_nimh` series.
+- **Stage unit conversion and negative values:** RivRetrieve converts native
+  `H` from centimetres (`cm`) to canonical metres (`m`, `× 0.01`). Negative
+  stage values below local gauge zero (for example `-1.05 m` at station
+  `51880`) are physically valid and preserved without filtering.
+- **Water temperature:** Not published on `info.meteo.bg/openData`.
+
+## Source annotations
+
+RivRetrieve preserves NIMH's auxiliary daily columns and series-level caveats
+as declared source annotations without modifying `result.data`:
+
+- **Observation annotations (`bg_nimh.daily_csv`):** Access via
+  `result.to_polars(annotations=True)` or by field name:
+  - `delta_h_cm` (`Int64`): Published 24-hour stage change (`dH`, in `cm`)
+    between consecutive `08:00 Europe/Sofia` readings (null on unmeasured
+    `n.a.` days).
+  - `flow_threshold_code` (`String`): NIMH `condition1` hydrological class
+    relative to 1991–2006 IHA daily discharge quantiles (`"1"` low `< 25th`
+    percentile, `"2"` medium, `"3"` high `> 75th` percentile, `"4"` flood
+    warning `≥ 20-year` annual max `Q`, `"0"` unmeasured `n.a.`, `""` unrated
+    diversion canals `51371` and `71801`).
+  - `stage_trend_code` (`String`): NIMH `condition2` stage-change direction
+    code (`"6"` falling `dH < 0`, `"7"` rising `dH > 0`, `"8"` unchanged
+    `dH == 0`, `"0"` unmeasured `n.a.`).
+  - Unmeasured `n.a.` rows are excluded from `result.data` and retained in the
+    observation annotation table with `measured=False`.
+- **Series annotations (`bg_nimh.series`):** Access via
+  `rr.series(result, annotations=True)`:
+  - `provisional_rating_curve` (`Boolean`): `True` for all operational
+    discharge (`Q`) series (computed from unvalidated provisional rating
+    curves, *временни ключови криви*); `False` for stage (`H`).
+  - `sediment_unreliable_flag` (`Boolean`): `True` for station `51880` (Struma
+    at Marino Pole, which carries NIMH's `**` footnote warning that sediment
+    deposition makes levels and discharges unreliable); `False` for all other
+    67 operational stations.
+
+## Time, vertical reference, and availability limits
+
+- **Time zone and timestamp anchor:** Timestamps are local wall-clock
+  `08:00:00` in `Europe/Sofia` (EET `UTC+02:00` in winter, EEST `UTC+03:00` in
+  summer), clipped on `SOURCE_TIMESTAMP`. Because EU DST transitions occur at
+  `03:00`/`04:00`, `08:00 Europe/Sofia` is unambiguous on every day of the
+  year.
+- **Vertical reference and datum:** Stage (`H`) is measured above each
+  station's local gauge zero (`vertical_reference="gauge_zero"`). Gauge-zero
+  elevations and vertical datum are not published in NIMH's Open Data files or
+  the 2025 Hydrometric Register (`vertical_datum` remains `source_silent`).
+- **Rolling ~3–4 calendar-month retention:** NIMH purges older daily CSVs on a
+  calendar-month boundary, retaining the current calendar month plus the three
+  prior calendar months (~90–122 days). Requests for expired dates — or for
+  today's file before morning publication (~08:20–08:45 UTC) — receive `HTTP
+  404`, which RivRetrieve records cleanly as no observations without failing
+  other days in the same request.
+- **No multi-year historical archive:** No historical multi-year river-runoff
+  archive is published on `info.meteo.bg/openData`.
+- **Horizontal CRS:** Station coordinates are `EPSG:4326` (WGS84 / statutory
+  Bulgarian BGS2005 decimal degrees, verified to `0.0000°` against NIMH's own
+  ICPDR `DanubeHIS` entries).
+
+## Terms and citation
+
+Observations are retrieved exclusively from `https://info.meteo.bg/openData/`,
+governed by NIMH's 6-clause Open Data Terms (`info.meteo.bg/openData/js/consent.js`)
+under Directive (EU) 2019/1024, Directive 2003/4/EC, and INSPIRE Directive
+2007/2/EC. Reuse (including processing, aggregation, and commercial or
+open-source integration) is permitted subject to:
+
+1. **Mandatory attribution** to НИМХ / NIMH as the primary data source.
+2. **Explicit transformation notice** whenever values are processed or
+   converted relative to the original (such as RivRetrieve's conversion of
+   stage from `cm` to `m`).
+3. **No trademark endorsement** or misleading representation of NIMH's name or
+   official status.
+
+Suggested citation:
+
+> Primary hydrometric data provided by the National Institute of Meteorology
+> and Hydrology of Bulgaria (НИМХ / NIMH, https://info.meteo.bg/openData/),
+> reused under NIMH Open Data Terms (Directive (EU) 2019/1024 / Directive
+> 2003/4/EC). Stage values converted by RivRetrieve from native centimetres
+> (cm) to metres (m).
