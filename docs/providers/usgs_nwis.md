@@ -205,9 +205,15 @@ A source timestamp ending in `Z` has `time_zone="+00:00"`. Daily dates have
 `time_zone="unknown"`, as in the first example. RivRetrieve does not infer a
 station's zone or the bounds of a daily mean from metadata dates.
 
-RivRetrieve splits continuous requests into partitions of at most 365 days. This
-is request planning, not a retention limit or a proven maximum window accepted
-by USGS. See [Usage](../usage.md#time-labels-and-request-windows) for request-window behavior.
+RivRetrieve splits continuous requests into partitions of at most 365 days and
+packs unrestricted single-station `/daily` and `/continuous` selectors into
+multi-station GET requests (`batch_size=50` by default under `usgs_nwis.waterdata`,
+bounded by request row budgets and the `page_size=50000` publisher limit with
+`skipGeometry=true`). Multi-station cursor chains verify completeness across all
+interleaved pages before marking an absent station `empty`. This request planning
+reflects RivRetrieve's execution strategy, distinct from source retention limits or
+documented server query limits. See
+[Usage](../usage.md#time-labels-and-request-windows) for request-window behavior.
 
 USGS's [Provisional Data Statement](https://waterdata.usgs.gov/provisional-data-statement/)
 warns that provisional information is subject to revision, including substantial
@@ -257,8 +263,12 @@ or partial result.
 
 Personal credentials are not required for modest public requests. An optional
 `USGS_API_KEY` can be supplied through the environment or working-directory
-`.env` file; RivRetrieve sends it only to `api.waterdata.usgs.gov`. A personal
-key permits more requests before USGS applies rate limits. Consult the
+`.env` file; RivRetrieve sends it only to `api.waterdata.usgs.gov`. Anonymous
+requests under `usgs_nwis.waterdata` run under a conservative operating pace, while
+keyed requests declare USGS's 1,000 requests/hour `ACCOUNT` allowance; callers with
+agency-granted higher keyed limits can declare an explicit `AccountQuotaAllowance`
+via `RequestPolicy` or inspect effective defaults with
+`rivretrieve.policy("usgs_nwis")`. Consult the
 [USGS API-key guidance](https://api.waterdata.usgs.gov/docs/ogcapi/keys/) for
 current access conditions; limits depend on the API and whether a key is used.
 

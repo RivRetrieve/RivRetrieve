@@ -24,7 +24,6 @@ _ALERTA5_POLICY = PublisherServicePolicy(
     recommendations=OperatingRecommendation(
         minimum_interval_seconds=0.5,
         max_in_flight=2,
-        request_window_days=365,
         reason="Conservative RivRetrieve operating recommendation for INA Alerta5 punctual endpoints.",
     ),
 )

@@ -307,14 +307,19 @@ retries produce error issues. An all-failed request can return an empty frame wi
 issues and outcomes. Broken internal contracts raise regardless of issue policy.
 Invalid windows and missing required credentials also raise.
 
-Safe-to-repeat requests get at most three attempts for transient failures, with
-one-second spacing between attempts and normal retry waits of one and two seconds.
-Valid `Retry-After` guidance can increase each wait to 60 seconds; longer guidance
-stops the request. Each attempt has a 60-second connection/read timeout, not a
-whole-download deadline. Permanent TLS, protocol and decoding failures are not retried.
-GET, HEAD and the established read-only Swiss archive query are safe to repeat;
-arbitrary POST requests are not. See the [API reference](reference.md) for
-exceptions and retained failure details.
+Safe-to-repeat requests get up to three attempts for transient failures by default,
+with service-declared pacing and retry delays of one and two seconds. Valid
+`Retry-After` guidance can extend each retry wait up to `max_retry_delay_seconds`
+(60 seconds by default); longer delays stop the request. Each attempt enforces a
+60-second connect/read timeout by default as an attempt deadline. Permanent TLS,
+protocol and decoding failures raise or record a failure without retrying. GET, HEAD
+and the established read-only Swiss archive query qualify as safe to repeat; arbitrary
+POST requests run once. Invalid caller configuration that violates an established
+restriction raises `PolicyViolationError` before execution, while runtime waits
+exceeding `max_quota_wait` (30 seconds by default) raise or record a bounded failure
+according to `on_issue`. See
+[Request policies and rate limits](#request-policies-and-rate-limits) and the
+[API reference](reference.md) for policy configuration and retained failure details.
 
 ## Supplied credentials
 
@@ -328,6 +333,48 @@ counts as missing. Keep secrets out of scripts and version control.
 not establish that an agency accepts them. Required credentials are checked even
 for cache reads. Mixed-provider requests check all selected providers before any
 retrieval starts.
+
+## Request policies and rate limits
+
+Publisher access rules resolve through three policy layers before requests start:
+
+1. **Established publisher restrictions and correctness bounds** declared per service
+   (for example, USGS `page_size=50000`, which `RequestPolicy` cannot widen).
+2. **Operating recommendations** for conservative default pacing, `batch_size`, and
+   `max_in_flight` concurrency when upstream bounds are partial or unconfirmed.
+3. **Caller preferences** supplied through `RequestPolicy` (global fields or per-service
+   `ServicePolicyOverride` entries), `AccountQuotaAllowance`, or environment defaults
+   `RIVRETRIEVE_MAX_QUOTA_WAIT` and `RIVRETRIEVE_MAX_IN_FLIGHT`.
+
+Inspect effective defaults, units, and quota rules offline with `rivretrieve.policy`:
+
+```python
+effective = rr.policy("usgs_nwis", auth_tier="keyed")
+waterdata = effective.service("usgs_nwis.waterdata")
+print(waterdata.batch_size, waterdata.page_size, waterdata.max_in_flight)
+
+# Output:
+# 50 50000 4
+
+constrained = rr.policy(
+    "usgs_nwis",
+    policy=rr.RequestPolicy(max_in_flight=2, minimum_interval_seconds=0.5),
+    auth_tier="keyed",
+)
+limited = constrained.service("usgs_nwis.waterdata")
+print(limited.max_in_flight, limited.minimum_interval_seconds, limited.settings["max_in_flight"].basis.value)
+
+# Output:
+# 2 0.5 caller_preference
+```
+
+Coordination shares host and account pacing within one Python process across live
+retrieval, bulk downloads, and maintained capture commands without cross-process state.
+When a publisher header or rolling quota window requires waiting longer than
+`max_quota_wait`, execution stops early with bounded failure details, while attempts
+to override hard restrictions raise `PolicyViolationError`. Callers who hold an
+agency-granted higher keyed limit can declare an explicit `AccountQuotaAllowance` in
+`RequestPolicy`.
 
 ## Cache and bulk downloads
 
