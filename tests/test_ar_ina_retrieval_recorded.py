@@ -31,7 +31,7 @@ from rivretrieve._internal.providers.ar_ina.config import (
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.ar_ina.fetch import fetch, resolve_series_lookup
+from rivretrieve._internal.providers.ar_ina.fetch import ArInaRequestPlanner, resolve_series_lookup
 from rivretrieve._internal.providers.ar_ina.parse import parse
 from rivretrieve._internal.providers.ar_ina.series import SPECS_BY_PRODUCT_ID, source_series
 from rivretrieve._internal.source_series import (
@@ -40,7 +40,13 @@ from rivretrieve._internal.source_series import (
     admission,
 )
 from rivretrieve._internal.store import StoreRoot
-from rivretrieve._internal.transport import TransportRequest, TransportResponse
+from rivretrieve._internal.transport import (
+    TransportFailure,
+    TransportFailureCategory,
+    TransportFailureReason,
+    TransportRequest,
+    TransportResponse,
+)
 from tests.test_internal_driver import _provenance
 
 _SCOPE = "maintenance/observations/ar_ina/retrieval"
@@ -50,7 +56,7 @@ _SCOPE = "maintenance/observations/ar_ina/retrieval"
 class _ArInaStages:
     config: ProviderConfig = config()
     window_declarations: ProductWindowDeclarations = window_declarations()
-    fetch = staticmethod(fetch)
+    request_planner: ArInaRequestPlanner = ArInaRequestPlanner()
     parse = staticmethod(parse)
 
 
@@ -110,9 +116,17 @@ class _ExactReplayTransport:
     def send(self, request: TransportRequest) -> TransportResponse:
         norm_params = tuple(sorted((str(k), str(v)) for k, v in (request.params or {}).items() if v is not None))
         key = (request.url, norm_params)
-        self.calls.append(key)
         if key not in self._by_key:
+            if request.url == "https://alerta.ina.gob.ar/a5/obs/puntual/series":
+                raise TransportFailure(
+                    request,
+                    TransportFailureReason.HTTP_STATUS,
+                    1,
+                    status_code=503,
+                    category=TransportFailureCategory.HTTP_STATUS,
+                )
             raise AssertionError(f"Unmatched recorded request: {key!r}; available={list(self._by_key)!r}")
+        self.calls.append(key)
         return self._by_key[key]
 
 

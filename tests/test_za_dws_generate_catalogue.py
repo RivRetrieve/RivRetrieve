@@ -831,3 +831,27 @@ def test_native_build_requires_explicit_evidence_root(tmp_path: Path, capsys: py
         generator.main(["--native", str(tmp_path / "native.parquet"), "--out", str(tmp_path / "out")])
     assert raised.value.code == 2
     assert "--evidence-root is required with --out" in capsys.readouterr().err
+
+
+def test_send_bytes_preserves_http_status_on_retry_exhausted() -> None:
+    from rivretrieve._internal.transport import (
+        TransportFailure,
+        TransportFailureReason,
+        TransportRequest,
+        TransportResponse,
+    )
+
+    class _ExhaustedTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            response = TransportResponse(
+                b"unavailable", 503, ATTESTED_RETRIEVED_AT.value, "text/plain", request.url, {}
+            )
+            raise TransportFailure(
+                request,
+                TransportFailureReason.RETRY_EXHAUSTED,
+                3,
+                status_code=503,
+                response=response,
+            )
+
+    assert generator._send_bytes(_ExhaustedTransport(), "https://www.dws.gov.za/Hydrology/") == (b"unavailable", 503)

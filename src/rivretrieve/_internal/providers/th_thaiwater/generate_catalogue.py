@@ -636,6 +636,8 @@ def _read_live_json(url: str) -> dict[str, object]:
     transport = build_publisher_transport(resolve_service_policy(_THAIWATER_POLICY, provider_ids=(str(PROVIDER_ID),)))
     try:
         response = transport.send(TransportRequest(method=HttpMethod.GET, url=url))
+        if response.status_code < 200 or response.status_code >= 300:
+            raise FatalContractError(f"ThaiWater metadata live request failed with HTTP {response.status_code}")
         value = json.loads(response.content.decode("utf-8"))
     except TransportFailure as exc:
         if exc.status_code is not None:

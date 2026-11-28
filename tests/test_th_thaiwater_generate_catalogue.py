@@ -927,3 +927,17 @@ def test_each_governing_product_uses_the_official_graph_field(retained_evidence_
     assert all(
         fields[pair.product_id] == pair.native_field for pair in _availability_evidence(retained_evidence_root).pairs
     )
+
+
+def test_read_live_json_rejects_non_2xx_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.transport import TransportResponse
+
+    class _StubTransport:
+        def send(self, _request: object) -> TransportResponse:
+            return TransportResponse(b'{"result": "error"}', 403, datetime(2026, 8, 2, tzinfo=UTC), None, "", {})
+
+    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", lambda _policy: _StubTransport())
+    monkeypatch.setattr(generate_catalogue, "close_transport", lambda _transport: None)
+
+    with pytest.raises(FatalContractError, match="HTTP 403"):
+        generate_catalogue._read_live_json("https://api-v3.thaiwater.net/api/v1/thaiwater3d/provinces")

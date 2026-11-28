@@ -645,3 +645,17 @@ def test_canonical_build_requires_explicit_evidence_root(tmp_path: Path) -> None
     with pytest.raises(SystemExit) as exc_info:
         generate_catalogue.main(["--native", str(tmp_path / "absent.parquet"), "--out", str(tmp_path / "out")])
     assert exc_info.value.code == 2
+
+
+def test_live_refresh_maps_non_2xx_page_response_to_refresh_request_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _StubTransport:
+        def send(self, _request: object) -> TransportResponse:
+            return TransportResponse(
+                b'{"code": "NotFound"}', 404, ATTESTED_RETRIEVED_AT.value, "application/json", "", {}
+            )
+
+    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", lambda _policy: _StubTransport())
+    monkeypatch.setattr(generate_catalogue, "close_transport", lambda _transport: None)
+
+    outcome = generate_catalogue.refresh_native_table_from_live(retrieved_at=ATTESTED_RETRIEVED_AT, page_size=2)
+    assert [issue.code for issue in outcome.issues] == ["refresh_request_failed"]

@@ -298,3 +298,17 @@ def test_native_build_requires_explicit_evidence_root(tmp_path: Path) -> None:
         generate_catalogue.main(["--native", str(tmp_path / "native.parquet"), "--out", str(tmp_path / "catalogue")])
 
     assert exc_info.value.code == 2
+
+
+def test_read_live_json_rejects_non_2xx_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.transport import TransportResponse
+
+    class _StubTransport:
+        def send(self, _request: object) -> TransportResponse:
+            return TransportResponse(b"[]", 404, ATTESTED_DATETIME, "application/json", "", {})
+
+    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", lambda _policy: _StubTransport())
+    monkeypatch.setattr(generate_catalogue, "close_transport", lambda _transport: None)
+
+    with pytest.raises(FatalContractError, match="HTTP 404"):
+        generate_catalogue._read_live_json("https://api.meteo.lt/v1/hydro-stations")

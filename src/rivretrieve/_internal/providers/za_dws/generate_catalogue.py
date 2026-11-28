@@ -53,7 +53,6 @@ from rivretrieve._internal.transport import (
     HttpMethod,
     Transport,
     TransportFailure,
-    TransportFailureReason,
     TransportRequest,
     build_publisher_transport,
     close_transport,
@@ -543,7 +542,7 @@ def _send_bytes(transport: Transport, url: str) -> tuple[bytes, int]:
     try:
         response = transport.send(request)
     except TransportFailure as exc:
-        if exc.reason == TransportFailureReason.HTTP_STATUS and exc.status_code is not None:
+        if exc.status_code is not None:
             body = exc.response.content if exc.response is not None else b""
             return body, exc.status_code
         raise

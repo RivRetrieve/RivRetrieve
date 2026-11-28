@@ -311,13 +311,14 @@ Safe-to-repeat requests get up to three attempts for transient failures by defau
 with service-declared pacing and retry delays of one and two seconds. Valid
 `Retry-After` guidance can extend each retry wait up to `max_retry_delay_seconds`
 (60 seconds by default); longer delays stop the request. Each attempt enforces a
-60-second connect/read timeout as an attempt deadline. Permanent TLS, protocol and
-decoding failures raise or record a failure without retrying. GET, HEAD and the
-established read-only Swiss archive query qualify as safe to repeat; arbitrary POST
-requests run once. When waiting for a publisher rate window exceeds `max_quota_wait`
-(30 seconds by default) or a hard restriction is violated, RivRetrieve raises or
-records a bounded failure (`PolicyViolationError` for invalid caller configuration).
-See [Request policies and rate limits](#request-policies-and-rate-limits) and the
+60-second connect/read timeout by default as an attempt deadline. Permanent TLS,
+protocol and decoding failures raise or record a failure without retrying. GET, HEAD
+and the established read-only Swiss archive query qualify as safe to repeat; arbitrary
+POST requests run once. Invalid caller configuration that violates an established
+restriction raises `PolicyViolationError` before execution, while runtime waits
+exceeding `max_quota_wait` (30 seconds by default) raise or record a bounded failure
+according to `on_issue`. See
+[Request policies and rate limits](#request-policies-and-rate-limits) and the
 [API reference](reference.md) for policy configuration and retained failure details.
 
 ## Supplied credentials

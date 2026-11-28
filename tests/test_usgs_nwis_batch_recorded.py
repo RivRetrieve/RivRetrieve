@@ -19,6 +19,7 @@ from tests.usgs_modern_recordings import ModernReplay, body
 
 BATCH_DIRECTORY = "tests/test_data/usgs_modern_batch"
 FT3_S_TO_M3_S = 0.028316846592
+_EXPECTED_FRAME_SCHEMA = {"station_id": pl.String, "time": pl.Datetime("us"), "value": pl.Float64}
 
 
 def _expected_daily_frame(
@@ -44,7 +45,7 @@ def _expected_daily_frame(
                     "value": float(Decimal(str(props["value"]))) * FT3_S_TO_M3_S,
                 }
             )
-    return pl.DataFrame(rows).sort("station_id", "time")
+    return pl.DataFrame(rows, schema=_EXPECTED_FRAME_SCHEMA).sort("station_id", "time")
 
 
 def _expected_continuous_frame(
@@ -70,7 +71,36 @@ def _expected_continuous_frame(
                     "value": float(Decimal(str(props["value"]))) * FT3_S_TO_M3_S,
                 }
             )
-    return pl.DataFrame(rows).sort("station_id", "time")
+    return pl.DataFrame(rows, schema=_EXPECTED_FRAME_SCHEMA).sort("station_id", "time")
+
+
+def _expected_station_variants(evidence_root: Path, names: tuple[str, ...]) -> dict[str, set[str]]:
+    by_station: dict[str, set[str]] = {}
+    for name in names:
+        payload = json.loads(body(name, evidence_root=evidence_root, directory=BATCH_DIRECTORY))
+        for feature in payload["features"]:
+            props = feature["properties"]
+            station = str(props["monitoring_location_id"]).removeprefix("USGS-")
+            by_station.setdefault(station, set()).add(str(props["time_series_id"]))
+    return by_station
+
+
+def _assert_series_attribution(result: object, expected_variants: dict[str, set[str]]) -> None:
+    series_df = rr.series(result)  # type: ignore[arg-type]
+    data_df: pl.DataFrame = result.data  # type: ignore[attr-defined]
+    active_series_ids = set(data_df["series_id"].to_list())
+    actual_by_station: dict[str, set[str]] = {}
+    variant_by_series_id: dict[str, str] = {}
+    for row in series_df.iter_rows(named=True):
+        sid = str(row["series_id"])
+        variant_by_series_id[sid] = str(row["variant"])
+        if sid in active_series_ids:
+            actual_by_station.setdefault(str(row["station_id"]), set()).add(str(row["variant"]))
+    assert actual_by_station == expected_variants
+    for outcome in result.outcomes:  # type: ignore[attr-defined]
+        if outcome.status == OutcomeStatus.SUCCESS:
+            assert outcome.series_id in active_series_ids
+            assert variant_by_series_id[outcome.series_id] in expected_variants[outcome.station_id]
 
 
 @pytest.mark.recorded(BATCH_DIRECTORY)
@@ -101,6 +131,7 @@ def test_recorded_daily_batch_default_single_get_serves_active_and_absent_statio
         "01030500": OutcomeStatus.SUCCESS,
         "01010100": OutcomeStatus.EMPTY,
     }
+    _assert_series_attribution(result, _expected_station_variants(retained_evidence_root, ("daily-batch-default-p00",)))
     actual = result.data.select("station_id", "time", "value").sort("station_id", "time")
     expected = _expected_daily_frame(
         retained_evidence_root,
@@ -108,7 +139,7 @@ def test_recorded_daily_batch_default_single_get_serves_active_and_absent_statio
         start_date="2023-06-01",
         end_date="2023-06-07",
     )
-    pl_testing.assert_frame_equal(actual, expected, check_dtypes=False)
+    pl_testing.assert_frame_equal(actual, expected)
 
 
 @pytest.mark.recorded(BATCH_DIRECTORY)
@@ -149,6 +180,7 @@ def test_recorded_continuous_batch_multipage_handles_page_boundary_transition(
         "01467048": OutcomeStatus.SUCCESS,
         "01649500": OutcomeStatus.SUCCESS,
     }
+    _assert_series_attribution(result, _expected_station_variants(retained_evidence_root, names))
     actual = result.data.select("station_id", "time", "value").sort("station_id", "time")
     expected = _expected_continuous_frame(
         retained_evidence_root,
@@ -156,7 +188,7 @@ def test_recorded_continuous_batch_multipage_handles_page_boundary_transition(
         start_dt=datetime(2023, 6, 1, 0, 0, 0),
         end_dt=datetime(2023, 6, 1, 23, 59, 59),
     )
-    pl_testing.assert_frame_equal(actual, expected, check_dtypes=False)
+    pl_testing.assert_frame_equal(actual, expected)
 
 
 @pytest.mark.recorded(BATCH_DIRECTORY)
@@ -175,6 +207,7 @@ def test_recorded_daily_batch_multipage_interleaved_attribution_matches_raw_feat
         directory=BATCH_DIRECTORY,
     )
     monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
+    # Keep all 3 stations in one multi-page GET batch against small forced page_size=6 despite the 5-day padded window.
     monkeypatch.setattr(usgs_fetch, "_estimated_rows", lambda *_: 1)
 
     selection = rr.pick(
@@ -198,6 +231,7 @@ def test_recorded_daily_batch_multipage_interleaved_attribution_matches_raw_feat
         "01022500": OutcomeStatus.SUCCESS,
         "01030500": OutcomeStatus.SUCCESS,
     }
+    _assert_series_attribution(result, _expected_station_variants(retained_evidence_root, names))
     actual = result.data.select("station_id", "time", "value").sort("station_id", "time")
     expected = _expected_daily_frame(
         retained_evidence_root,
@@ -205,7 +239,7 @@ def test_recorded_daily_batch_multipage_interleaved_attribution_matches_raw_feat
         start_date="2023-06-01",
         end_date="2023-06-01",
     )
-    pl_testing.assert_frame_equal(actual, expected, check_dtypes=False)
+    pl_testing.assert_frame_equal(actual, expected)
 
 
 @pytest.mark.recorded(BATCH_DIRECTORY)
@@ -220,6 +254,7 @@ def test_recorded_daily_batch_with_absent_station_waits_for_full_page_chain(
         directory=BATCH_DIRECTORY,
     )
     monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
+    # Keep both stations in one multi-page GET batch against forced page_size=3 despite the 5-day padded window.
     monkeypatch.setattr(usgs_fetch, "_estimated_rows", lambda *_: 1)
 
     selection = rr.pick(
@@ -243,6 +278,7 @@ def test_recorded_daily_batch_with_absent_station_waits_for_full_page_chain(
     assert outcomes["01013500"].status == OutcomeStatus.SUCCESS
     assert outcomes["01010100"].status == OutcomeStatus.EMPTY
     assert len(outcomes["01010100"].calls) == 2
+    _assert_series_attribution(result, _expected_station_variants(retained_evidence_root, names))
     actual = result.data.select("station_id", "time", "value").sort("station_id", "time")
     expected = _expected_daily_frame(
         retained_evidence_root,
@@ -250,4 +286,4 @@ def test_recorded_daily_batch_with_absent_station_waits_for_full_page_chain(
         start_date="2023-06-01",
         end_date="2023-06-01",
     )
-    pl_testing.assert_frame_equal(actual, expected, check_dtypes=False)
+    pl_testing.assert_frame_equal(actual, expected)

@@ -55,6 +55,7 @@ from rivretrieve._internal.transport import (
     HttpMethod,
     Transport,
     TransportFailure,
+    TransportFailureReason,
     TransportRequest,
     build_publisher_transport,
     close_transport,
@@ -700,13 +701,21 @@ def _request_station_page(*, offset: int, limit: int) -> object:
     active = _ACTIVE_TRANSPORT.get()
     if active is not None:
         response = active.send(request)
-        return json.loads(response.content.decode("utf-8"))
-    transport = _build_catalogue_transport()
-    try:
-        response = transport.send(request)
-        return json.loads(response.content.decode("utf-8"))
-    finally:
-        close_transport(transport)
+    else:
+        transport = _build_catalogue_transport()
+        try:
+            response = transport.send(request)
+        finally:
+            close_transport(transport)
+    if response.status_code < 200 or response.status_code >= 300:
+        raise TransportFailure(
+            request,
+            TransportFailureReason.HTTP_STATUS,
+            response.attempts,
+            status_code=response.status_code,
+            response=response,
+        )
+    return json.loads(response.content.decode("utf-8"))
 
 
 def _issue(code: CatalogueIssueCode, message: str, details: dict[str, object]) -> Issue:
