@@ -116,6 +116,16 @@ _WATERDATA_POLICY = PublisherServicePolicy(
         page_size=50_000,
         reason="Row-budgeted multi-station batching within USGS 50,000-feature page limit and keyed hourly quota.",
     ),
+    anonymous_recommendations=OperatingRecommendation(
+        minimum_interval_seconds=0.5,
+        max_in_flight=1,
+        batch_size=50,
+        page_size=50_000,
+        reason=(
+            "Conservative keyless multi-station batching within USGS 50,000-feature page limit "
+            "and stricter anonymous IP rate limits."
+        ),
+    ),
 )
 
 declaration = ProviderDeclaration(

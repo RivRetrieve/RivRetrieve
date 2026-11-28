@@ -865,6 +865,7 @@ def _run_lookup_group(
             prerequisite_acquisition_ids=prereqs,
         )
         parsed: ParsedSeries | None = None
+        resolved_with_interpretation = False
         is_shared = len(consumers) > 1 or len(payload.station_products) > 1
         if head.resolve_payload is not None:
             pair_payloads = {
@@ -877,6 +878,7 @@ def _run_lookup_group(
                 bucket.interpretations.append(InterpretedPayload.from_payload(pair_payloads[pair_key], pair_parsed))
                 bucket.definitions.extend(pair_parsed.series)
             parsed = next(iter(grouped.values()), None)
+            resolved_with_interpretation = True
             resolution: LookupResolution = ResolvedLookup(
                 value=resolved_value,
                 acquisition_id=acq_id,
@@ -898,19 +900,23 @@ def _run_lookup_group(
                     bucket.interpretations.append(InterpretedPayload.from_payload(pair_payloads[pair_key], pair_parsed))
                     bucket.definitions.extend(pair_parsed.series)
                 parsed = next(iter(grouped.values()), None)
+                resolved_with_interpretation = True
             elif head.interpret_payload is not None:
                 parsed = head.interpret_payload(payload, config)
                 bucket.definitions.extend(parsed.series)
                 for need in consumers:
                     narrowed = _narrow_consumer_payload(payload, need, shared=is_shared)
                     bucket.interpretations.append(InterpretedPayload.from_payload(narrowed, parsed))
+                resolved_with_interpretation = True
             resolution = ResolvedLookup(
                 value=attempted.content,
                 acquisition_id=acq_id,
                 payload=payload,
                 parsed=parsed,
             )
-        bucket.payloads.append(payload)
+        bucket.payloads.append(
+            replace(payload, content=b"") if (not retain_bytes and resolved_with_interpretation) else payload
+        )
     else:
         if head.record_auxiliary_call:
             origin = SourceCallOrigin.from_response(attempted)

@@ -53,7 +53,9 @@ from rivretrieve._internal.engine import (
     SourceQuery,
     UnknownOriginFact,
     UnknownTemporalSupport,
+    WindowDeclaration,
     WindowEndpoint,
+    WindowGranularity,
     WithIssues,
     _clamp_fetch_window,
     _make_fetch_window,
@@ -2532,6 +2534,33 @@ def _unique_calls(calls: tuple[dict[str, object], ...]) -> tuple[dict[str, objec
     return tuple(result)
 
 
+def _effective_window_declaration(
+    declaration: WindowDeclaration,
+    service_policies: Mapping[str, EffectiveServicePolicy] | None,
+    default_service_id: str | None,
+) -> WindowDeclaration:
+    if not service_policies or declaration.size is None:
+        return declaration
+    selected = (
+        (service_policies[default_service_id],)
+        if default_service_id is not None and default_service_id in service_policies
+        else tuple(service_policies.values())
+    )
+    if declaration.granularity == WindowGranularity("capped-span"):
+        day_caps = [policy.request_window_days for policy in selected if policy.request_window_days is not None]
+        if day_caps:
+            effective_days = min(day_caps)
+            if effective_days < declaration.size:
+                return replace(declaration, size=effective_days)
+    elif declaration.granularity == WindowGranularity("n-year-chunk"):
+        year_caps = [policy.request_window_years for policy in selected if policy.request_window_years is not None]
+        if year_caps:
+            effective_years = min(year_caps)
+            if effective_years < declaration.size:
+                return replace(declaration, size=effective_years)
+    return declaration
+
+
 def drive(
     request: ObservationRequest,
     provider: PlannedAcquisitionProvider,
@@ -2742,7 +2771,11 @@ def drive(
         if reuse is None:
             if product not in declarations.products:
                 raise FatalContractError(f"Missing window declaration for {product}")
-            declaration = declarations.products[product]
+            declaration = _effective_window_declaration(
+                declarations.products[product],
+                service_policies,
+                default_service_id,
+            )
             fetch_window = _padded_interval(interval, padding=declaration.fetch_padding)
             _require_fetch_window_contains_requested(fetch_window, request.window)
             rendered = plan_windows(fetch_window, declaration)

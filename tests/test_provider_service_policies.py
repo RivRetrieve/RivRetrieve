@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import polars as pl
 import polars.testing as pl_testing
@@ -656,3 +656,244 @@ def test_out_of_order_concurrent_completion_preserves_deterministic_merge_order(
         (o.series_id, o.station_id, o.product_id, o.window, o.status, o.facts_ids) for o in concurrent_res.outcomes
     ] == [(o.series_id, o.station_id, o.product_id, o.window, o.status, o.facts_ids) for o in serial_res.outcomes]
     assert all(len(o.calls) == 1 for o in concurrent_res.outcomes)
+
+
+def test_usgs_nwis_anonymous_policy_uses_conservative_recommendations(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("USGS_API_KEY", raising=False)
+    anon = rr.policy("usgs_nwis").services[0]
+    assert anon.auth_tier is AuthTier.ANONYMOUS
+    assert anon.max_in_flight == 1
+    assert anon.minimum_interval_seconds == 0.5
+    assert "anonymous" in (anon.settings["max_in_flight"].reason or "").lower()
+
+    monkeypatch.setenv("USGS_API_KEY", "test-key")
+    keyed = rr.policy("usgs_nwis").services[0]
+    assert keyed.auth_tier is AuthTier.KEYED
+    assert keyed.max_in_flight == 4
+    assert keyed.minimum_interval_seconds == 0.1
+
+
+def test_caller_tightened_request_window_days_chunks_capped_span_windows() -> None:
+    product = ProductId("level")
+    provider_id = ProviderId("tight_win")
+    coords = SourceCoordinates("level")
+    provider_config = ProviderConfig(
+        zone=ZoneValue("+00:00"),
+        products={product: ProductConfig(coords, Unit.M, Instant())},
+    )
+    decls = ProductWindowDeclarations(
+        {
+            product: WindowDeclaration(
+                WindowGranularity("capped-span"),
+                WindowRenderingVocabulary.DATE,
+                StopConvention.INCLUSIVE,
+                365,
+                fetch_padding=timedelta(0),
+            )
+        }
+    )
+    service_decl = PublisherServicePolicy(
+        service_id="tight_win.api",
+        host_origins=("https://example.invalid",),
+        operations=("observations",),
+        recommendations=OperatingRecommendation(
+            minimum_interval_seconds=0.0,
+            max_in_flight=1,
+            request_window_days=365,
+        ),
+    )
+    tight_policy = resolve_service_policy(
+        service_decl,
+        provider_ids=(str(provider_id),),
+        caller_policy=RequestPolicy(request_window_days=3),
+    )
+    rendered_spans: list[tuple[str, str | None]] = []
+
+    class _Planner:
+        def plan_lookups(self, needs: tuple[ConsumerNeed, ...], cfg: ProviderConfig) -> tuple[PlannedLookup, ...]:
+            del needs, cfg
+            return ()
+
+        def plan_observations(
+            self,
+            needs: tuple[ConsumerNeed, ...],
+            lookups: Mapping[object, ResolvedLookup],
+            cfg: ProviderConfig,
+        ) -> ObservationPlan:
+            del lookups, cfg
+            requests = []
+            for need in needs:
+                for rw in need.rendered:
+                    rendered_spans.append((rw.start, rw.stop))
+                    assert rw.bounds is not None
+                    requests.append(
+                        PlannedObservationRequest(
+                            consumers=(need,),
+                            request=TransportRequest(
+                                HttpMethod.GET,
+                                "https://example.invalid/obs",
+                                params={"start": rw.start, "stop": rw.stop or ""},
+                            ),
+                            source_coordinates=coords,
+                            fetch_window=rw.bounds,
+                            service_id="tight_win.api",
+                        )
+                    )
+            return ObservationPlan(requests=tuple(requests))
+
+    class _Stages:
+        config = provider_config
+        window_declarations = decls
+        request_planner = _Planner()
+
+        @staticmethod
+        def parse(payload: Payload, cfg: ProviderConfig) -> ParsedSeries:
+            del cfg
+            station = payload.station_products[0][0]
+            fact = PhysicalFacts(
+                facts_id=f"{station}:level:facts",
+                quantity=known("stage", "test"),
+                source_unit=known("m", "test"),
+                normalized_unit="m",
+                frequency=known("PT15M", "test"),
+                clipping_axis=ClippingAxis.SOURCE_TIMESTAMP,
+            )
+            series_def = SourceSeries(
+                series_id=f"{station}:level",
+                provider_id=str(provider_id),
+                station_id=station,
+                product_id="level",
+                identity=SourceIdentity(
+                    namespace="test",
+                    published_id=f"{station}:level",
+                    origin="response",
+                    evidence=("test",),
+                ),
+                facts=(fact,),
+            )
+            return ParsedSeries(
+                rows=pl.DataFrame(schema=RowsSchema.polars_schema),
+                series=(series_def,),
+                inventories=(),
+                outcomes=(),
+            )
+
+    class _EmptyTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            return TransportResponse(
+                content=b"{}",
+                status_code=200,
+                retrieved_at=_utc(2026, 1, 8),
+                content_type="application/json",
+                url=request.url,
+                request_parameters=request.params,
+            )
+
+    req = ObservationRequest(
+        provider_id,
+        ("s1",),
+        (product,),
+        RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2026, 1, 1)),
+            WindowEndpoint.from_datetime(datetime(2026, 1, 7, 23, 59, 59)),
+        ),
+    )
+    driver_module.drive(
+        req,
+        _Stages(),
+        provenance=ObservationProvenance(source="test", provider_id=provider_id),
+        transport=_EmptyTransport(),
+        service_policies={"tight_win.api": tight_policy},
+    )
+    assert rendered_spans == [
+        ("2026-01-01", "2026-01-03"),
+        ("2026-01-04", "2026-01-06"),
+        ("2026-01-07", "2026-01-07"),
+    ]
+
+
+def test_execute_planned_acquisition_strips_interpreted_lookup_payload_when_retain_bytes_false() -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.source_series import TimeAxis
+
+    product = ProductId("level")
+    provider_id = ProviderId("lookup_omit")
+    coords = SourceCoordinates("meta")
+    cfg = ProviderConfig(zone=ZoneValue("+00:00"), products={product: ProductConfig(coords, Unit.M, Instant())})
+    start = datetime(2026, 1, 1)
+    end = datetime(2026, 1, 1, 23, 59, 59)
+    fw = _make_fetch_window(WindowEndpoint.from_datetime(start), WindowEndpoint.from_datetime(end))
+    need = ConsumerNeed(
+        station="s1",
+        product=product,
+        scope=SeriesScope(provider_ids=(str(provider_id),), station_ids=("s1",), product_ids=("level",)),
+        known_series=(),
+        interval=RequestedInterval(start, end, axis=TimeAxis.NATIVE),
+        window=SeriesWindow(start=start, end=end),
+        fetch_window=fw,
+        rendered=(RenderedWindow("2026-01-01", "2026-01-01", fw),),
+    )
+
+    def _interpret(payload: Payload, _cfg: ProviderConfig) -> ParsedSeries:
+        fact = PhysicalFacts(
+            facts_id="s1:level:facts",
+            quantity=known("stage", "test"),
+            source_unit=known("m", "test"),
+            normalized_unit="m",
+            frequency=known("PT15M", "test"),
+            clipping_axis=ClippingAxis.SOURCE_TIMESTAMP,
+        )
+        s_def = SourceSeries(
+            series_id="s1:level",
+            provider_id=str(provider_id),
+            station_id="s1",
+            product_id="level",
+            identity=SourceIdentity(namespace="test", published_id="s1:level", origin="response", evidence=("test",)),
+            facts=(fact,),
+        )
+        return ParsedSeries(
+            rows=pl.DataFrame(schema=RowsSchema.polars_schema),
+            series=(s_def,),
+            inventories=(),
+            outcomes=(),
+        )
+
+    class _LookupPlanner:
+        def plan_lookups(self, needs: tuple[ConsumerNeed, ...], _cfg: ProviderConfig) -> tuple[PlannedLookup, ...]:
+            return (
+                PlannedLookup(
+                    key=("meta", "s1"),
+                    consumers=needs,
+                    request=TransportRequest(HttpMethod.GET, "https://example.invalid/meta"),
+                    source_coordinates=coords,
+                    fetch_window=fw,
+                    service_id="lookup_omit.api",
+                    emit_payload=True,
+                    interpret_payload=_interpret,
+                ),
+            )
+
+        def plan_observations(
+            self,
+            needs: tuple[ConsumerNeed, ...],
+            lookups: Mapping[object, ResolvedLookup],
+            _cfg: ProviderConfig,
+        ) -> ObservationPlan:
+            del needs, lookups
+            return ObservationPlan()
+
+    class _Transport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            return TransportResponse(
+                content=b'{"station": "s1"}',
+                status_code=200,
+                retrieved_at=_utc(2026, 1, 2),
+                content_type="application/json",
+                url=request.url,
+                request_parameters={},
+            )
+
+    acq = execute_planned_acquisition(_LookupPlanner(), (need,), cfg, _Transport(), retain_bytes=False)
+    assert len(acq.value) == 1
+    assert acq.value[0].content == b""
+    assert len(acq.interpretations) == 1

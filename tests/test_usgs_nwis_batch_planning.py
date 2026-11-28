@@ -196,20 +196,41 @@ def test_row_budget_keeps_1yr_continuous_unbatched_while_short_daily_batches():
 
 
 def test_url_length_cap_splits_batches_deterministically():
+    from urllib.parse import urlencode
+
     from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
 
     many_stations = tuple(f"0101{idx:04d}" for idx in range(150))
-    locations = {st: f"USGS-{st}-LONG-MONITORING-LOC" for st in many_stations}
+    locations = {st: f"USGS-{st}-VERY-LONG-MONITORING-LOCATION-ID" for st in many_stations}
     planner = UsgsNwisRequestPlanner(locations)
     needs = tuple(_need(st) for st in many_stations[:60])
-    # Force large batch_size so URL length (<= 2000), not count, is the binding cap
-    plan = planner.plan_observations(needs, {}, config())
-    assert len(plan.requests) > 1
-    from urllib.parse import urlencode
+    captured_requests: list[object] = []
 
-    for planned in plan.requests:
-        full_url = f"{planned.request.url}?{urlencode(planned.request.params or {})}"
+    class _CountingTransport:
+        def send(self, request):
+            captured_requests.append(request)
+            return TransportResponse(
+                json.dumps({"type": "FeatureCollection", "features": []}).encode(),
+                200,
+                datetime(2026, 9, 22, tzinfo=UTC),
+                "application/geo+json",
+                request.url,
+                request.params or {},
+            )
+
+    # Set batch_size=100 so URL length (<= 2000), not count cap, splits the 60 stations.
+    execute_planned_acquisition(
+        planner,
+        needs,
+        config(),
+        _CountingTransport(),
+        service_policies=_policy_override(batch_size=100),
+    )
+    assert len(captured_requests) > 1
+    for request in captured_requests:
+        full_url = f"{request.url}?{urlencode(request.params or {})}"
         assert len(full_url) <= 2000
+    assert max(len(request.params["monitoring_location_id"].split(",")) for request in captured_requests) < 50
 
 
 def test_never_combines_distinct_parameters_statistics_endpoints_or_windows():
