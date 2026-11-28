@@ -708,17 +708,19 @@ def test_recorded_public_gmf_unwindowed_preserves_trailing_partial_month_and_iso
     root = retained_evidence_root / _EVIDENCE_SCOPE
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
 
-    # Partial-end-month gmf (2020-01-15..2020-03-15) stays unwindowed and preserves 2020-02 and 2020-03.
+    # Partial-month gmf (2020-01-15..2020-03-15) stays unwindowed and selects 2020-01..2020-03 under calendar-month clipping.
     gmf_replay = _ExactReceiptReplay((_pair(root, "gmf-39001-full.json"),))
     monkeypatch.setattr(discovery, "HttpClient", lambda: gmf_replay)
     gmf_sel = rr.pick(rr.find(provider="uk_nrfa", station="39001"), variant="gmf")
     gmf_res = rr.fetch(gmf_sel, start="2020-01-15", end="2020-03-15", cache="bypass")
     assert gmf_res.data.sort("time")["time"].to_list() == [
+        datetime(2020, 1, 1, 0, 0, 0),
         datetime(2020, 2, 1, 0, 0, 0),
         datetime(2020, 3, 1, 0, 0, 0),
     ]
-    assert gmf_res.data.sort("time")["value"].to_list() == [230.0, 193.1]
+    assert gmf_res.data.sort("time")["value"].to_list() == [185.8, 230.0, 193.1]
     assert rr.annotations(gmf_res, schema="uk_nrfa.observations").sort("time")["source_label"].to_list() == [
+        "2020-01",
         "2020-02",
         "2020-03",
     ]
