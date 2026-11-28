@@ -25,11 +25,10 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.observations import ObservationProvenance, ObservationResult, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.uk_nrfa.config import (
-    SHARED_ACQUISITION_PRODUCTS,
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.uk_nrfa.fetch import fetch
+from rivretrieve._internal.providers.uk_nrfa.fetch import UkNrfaRequestPlanner, fetch
 from rivretrieve._internal.providers.uk_nrfa.parse import parse
 from rivretrieve._internal.providers.uk_nrfa.series import PEAK_REJECTED_PERIOD_PRODUCTS, decode_time_series_response
 from rivretrieve._internal.source_acquisition import SourceResponseMeaning
@@ -57,8 +56,7 @@ def _nrfa_stages():
         observation_source = "live"
         config = resolved_config
         window_declarations = resolved_windows
-        shared_acquisition_products = SHARED_ACQUISITION_PRODUCTS
-        fetch = staticmethod(fetch)
+        request_planner = UkNrfaRequestPlanner()
         parse = staticmethod(parse)
 
     return _Stages
@@ -317,7 +315,11 @@ def test_recorded_drive_all_ten_products_peak_rejections_and_monthly_boundary(re
             transport=replay_gmf,
         )
         assert "start-date" not in (replay_gmf.calls[-1].params or {})
-        assert out.annotations.schema_table("uk_nrfa.observations")["source_label"].to_list() == ["2020-02", "2020-03"]
+        assert out.annotations.schema_table("uk_nrfa.observations")["source_label"].to_list() == [
+            "2020-01",
+            "2020-02",
+            "2020-03",
+        ]
 
     # Peak metadata annotations attach faithfully on 82001, 6007, and 39001 without filtering measurements.
     replay_82001 = _ExactReceiptReplay(

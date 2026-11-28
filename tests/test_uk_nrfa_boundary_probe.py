@@ -25,12 +25,11 @@ from rivretrieve._internal.observations import ObservationProvenance
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.registration import DeclaredProvider
 from rivretrieve._internal.providers.uk_nrfa.config import (
-    SHARED_ACQUISITION_PRODUCTS,
     config,
     window_declarations,
 )
 from rivretrieve._internal.providers.uk_nrfa.declaration import declaration
-from rivretrieve._internal.providers.uk_nrfa.fetch import fetch
+from rivretrieve._internal.providers.uk_nrfa.fetch import UkNrfaRequestPlanner
 from rivretrieve._internal.providers.uk_nrfa.parse import parse
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
 from rivretrieve._internal.transport import TRANSPORT_POLICY, HttpMethod
@@ -47,8 +46,7 @@ def _nrfa_stages():
         observation_source = "live"
         config = resolved_config
         window_declarations = resolved_windows
-        shared_acquisition_products = SHARED_ACQUISITION_PRODUCTS
-        fetch = staticmethod(fetch)
+        request_planner = UkNrfaRequestPlanner()
         parse = staticmethod(parse)
 
     return _Stages

@@ -51,7 +51,7 @@ from rivretrieve._internal.providers.uk_nrfa.annotations import (
     UK_NRFA_PEAK_REJECTED_PERIODS_SCHEMA,
     UK_NRFA_SERIES_METADATA_SCHEMA,
 )
-from rivretrieve._internal.providers.uk_nrfa.series import PEAK_REJECTED_PERIOD_PRODUCTS, PRODUCT_IDS
+from rivretrieve._internal.providers.uk_nrfa.series import PRODUCT_IDS
 from rivretrieve._internal.source_acquisition import SourceResponseMeaning
 from rivretrieve._internal.source_annotations import with_annotations
 from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus, RestrictionKind, SeriesScope

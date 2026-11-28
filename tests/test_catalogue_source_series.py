@@ -85,7 +85,19 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
 
 @pytest.mark.parametrize(
     "provider",
-    ["ar_ina", "at_ehyd", "no_nve", "br_ana", "ch_foen", "ca_eccc", "pl_imgw", "uk_nrfa", "usgs_nwis", "co_ideam", "ee_est"],
+    [
+        "ar_ina",
+        "at_ehyd",
+        "no_nve",
+        "br_ana",
+        "ch_foen",
+        "ca_eccc",
+        "pl_imgw",
+        "uk_nrfa",
+        "usgs_nwis",
+        "co_ideam",
+        "ee_est",
+    ],
 )
 def test_catalogue_fact_identity_includes_exact_facts_and_evidence(provider):
     from rivretrieve._internal.source_series import stable_id
