@@ -36,7 +36,7 @@ from rivretrieve._internal.providers.co_ideam.config import (
     window_declarations,
 )
 from rivretrieve._internal.providers.co_ideam.declaration import declaration
-from rivretrieve._internal.providers.co_ideam.fetch import fetch, s3_observation_csv_url
+from rivretrieve._internal.providers.co_ideam.fetch import CoIdeamRequestPlanner, fetch, s3_observation_csv_url
 from rivretrieve._internal.providers.co_ideam.parse import parse
 from rivretrieve._internal.providers.co_ideam.series import SERIES_SPECS, source_series
 from rivretrieve._internal.providers.registration import LiveStages
@@ -66,7 +66,7 @@ class _CoIdeamStages:
 
     config: ProviderConfig = config()
     window_declarations: ProductWindowDeclarations = window_declarations()
-    fetch = staticmethod(fetch)
+    request_planner: CoIdeamRequestPlanner = CoIdeamRequestPlanner()
     parse = staticmethod(parse)
 
 

@@ -122,6 +122,7 @@ class PeSenamhiRequestPlanner:
                     source_coordinates=SourceCoordinates(head_route),
                     fetch_window=window.bounds,
                     failure_targets=targets,
+                    service_id="pe_senamhi.api",
                     interpret_group=interpret_planned_group,
                 )
             )

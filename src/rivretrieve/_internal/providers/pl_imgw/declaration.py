@@ -11,6 +11,7 @@ from rivretrieve._internal.providers.registration import (
     DownloadedBulkArtifact,
     ProviderDeclaration,
 )
+from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 from rivretrieve._internal.store import ValidatedStore
 
 
@@ -20,6 +21,7 @@ def _download(request: BulkDownloadRequest) -> tuple[DownloadedBulkArtifact, ...
         request.destination,
         today=request.today,
         transfer=request.transfer,
+        max_in_flight=request.max_in_flight,
     )
     return tuple(DownloadedBulkArtifact(item.path, item.url, item.source_vintage) for item in downloaded)
 
@@ -44,6 +46,19 @@ def _compile(request: BulkCompileRequest) -> ValidatedStore:
     )
 
 
+_IMGW_POLICY = PublisherServicePolicy(
+    service_id="pl_imgw.danepubliczne",
+    host_origins=("https://danepubliczne.imgw.pl",),
+    operations=("bulk_index", "bulk_download"),
+    recommendations=OperatingRecommendation(
+        minimum_interval_seconds=0.1,
+        max_in_flight=4,
+        stream_read_timeout_seconds=120.0,
+        stream_chunk_bytes=65_536,
+        reason="Bounded parallel index discovery and streamed archive download for IMGW Apache directory.",
+    ),
+)
+
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
     observations=BulkStore(
@@ -52,4 +67,5 @@ declaration = ProviderDeclaration(
         compile=_compile,
     ),
     required_credentials=(),
+    service_policies=(_IMGW_POLICY,),
 )

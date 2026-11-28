@@ -1,4 +1,4 @@
-"""drive : ObservationRequest × ProviderStages × ObservationProvenance × ReceiptMode × Transport × CredentialVariableNames × CacheMode × StoreRoot → _AssemblyResult × StoreEffects; route_window_declarations : ProviderStages × Transport → ProductWindowDeclarations."""
+"""drive : ObservationRequest × PlannedAcquisitionProvider × ObservationProvenance × ReceiptMode × Transport × CredentialVariableNames × CacheMode × StoreRoot → _AssemblyResult × StoreEffects; route_window_declarations : PlannedAcquisitionProvider × Transport → ProductWindowDeclarations."""
 
 from __future__ import annotations
 
@@ -466,32 +466,6 @@ def _source_failure_issue(
     )
 
 
-class ProviderStages(Protocol):
-    """Fetch returns ordered source calls; parse receives each exact Payload without transformation."""
-
-    config: ProviderConfig
-    window_declarations: ProductWindowDeclarations
-
-    @staticmethod
-    def fetch(
-        stations: tuple[str, ...],
-        products: tuple[ProductId, ...],
-        rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-        fetch_window: FetchWindow,
-        config: ProviderConfig,
-        transport: Transport,
-        *,
-        scope: SeriesScope | None = None,
-        known_series: tuple[SourceSeries, ...] = (),
-    ) -> WithIssues[tuple[Payload, ...]]: ...
-
-    @staticmethod
-    def parse(
-        payload: Payload,
-        config: ProviderConfig,
-    ) -> ParsedSeries: ...
-
-
 @runtime_checkable
 class SharedParseProvider(Protocol):
     """Decode a multi-product payload once into per-pair ``ParsedSeries`` results."""
@@ -510,16 +484,15 @@ class PlannedAcquisitionProvider(Protocol):
 
     config: ProviderConfig
     window_declarations: ProductWindowDeclarations
-    request_planner: SourceRequestPlanner
+
+    @property
+    def request_planner(self) -> SourceRequestPlanner: ...
 
     @staticmethod
     def parse(
         payload: Payload,
         config: ProviderConfig,
     ) -> ParsedSeries: ...
-
-
-type DriverStages = ProviderStages | PlannedAcquisitionProvider
 
 
 @runtime_checkable
@@ -2561,7 +2534,7 @@ def _unique_calls(calls: tuple[dict[str, object], ...]) -> tuple[dict[str, objec
 
 def drive(
     request: ObservationRequest,
-    provider: DriverStages,
+    provider: PlannedAcquisitionProvider,
     *,
     provenance: ObservationProvenance,
     receipts: ReceiptMode = ReceiptMode.OMIT,
@@ -2776,11 +2749,8 @@ def drive(
         plans.append(
             _PairRetrieval(station, product, pair_scope, pair_series, interval, window, reuse, fetch_window, rendered)
         )
-    if isinstance(provider, PlannedAcquisitionProvider):
-        uncached_plans = tuple(plan for plan in plans if plan.reuse is None)
-        groups = (uncached_plans,) if uncached_plans else ()
-    else:
-        groups = tuple((plan,) for plan in plans if plan.reuse is None)
+    uncached_plans = tuple(plan for plan in plans if plan.reuse is None)
+    groups = (uncached_plans,) if uncached_plans else ()
     group_for_pair = {(plan.station, plan.product): index for index, group in enumerate(groups) for plan in group}
     acquired: dict[int, _AcquiredGroup | TransportFailure | CredentialExchangeError] = {}
     payload_indices: dict[tuple[int, int], int] = {}
@@ -2972,88 +2942,70 @@ def drive(
                 }
             )
             try:
-                if isinstance(provider, PlannedAcquisitionProvider):
-                    needs = tuple(
-                        ConsumerNeed(
-                            station=item.station,
-                            product=item.product,
-                            scope=item.scope,
-                            known_series=item.series,
-                            interval=item.interval,
-                            window=item.window,
-                            fetch_window=cast("FetchWindow", item.fetch_window),
-                            rendered=item.rendered,
-                        )
-                        for item in group
+                needs = tuple(
+                    ConsumerNeed(
+                        station=item.station,
+                        product=item.product,
+                        scope=item.scope,
+                        known_series=item.series,
+                        interval=item.interval,
+                        window=item.window,
+                        fetch_window=cast("FetchWindow", item.fetch_window),
+                        rendered=item.rendered,
                     )
-                    wrapped_service_transports = (
-                        {sid: _SourceResponseTransport(tr) for sid, tr in service_transports.items()}
-                        if service_transports is not None
-                        else None
-                    )
-                    source_transport = _SourceResponseTransport(resolved_transport)
-                    if execute_planned_acquisition is _REAL_EXECUTE_PLANNED_ACQUISITION:
-                        acquisition_result = execute_planned_acquisition(
-                            provider.request_planner,
-                            needs,
-                            config,
-                            source_transport,
-                            retain_bytes=True,
-                            service_policies=service_policies,
-                            service_transports=wrapped_service_transports,
-                            default_service_id=default_service_id,
-                            coordinator=coordinator,
-                            wait_budget=wait_budget,
-                            account_keys=account_keys,
-                            cancel_event=cancel_event,
-                        )
-                    else:
-                        extra_kwargs: dict[str, object] = {}
-                        if service_policies is not None:
-                            extra_kwargs["service_policies"] = service_policies
-                        if wrapped_service_transports is not None:
-                            extra_kwargs["service_transports"] = wrapped_service_transports
-                        if default_service_id is not None:
-                            extra_kwargs["default_service_id"] = default_service_id
-                        if coordinator is not None:
-                            extra_kwargs["coordinator"] = coordinator
-                        if wait_budget is not None:
-                            extra_kwargs["wait_budget"] = wait_budget
-                        if account_keys is not None:
-                            extra_kwargs["account_keys"] = account_keys
-                        if cancel_event is not None:
-                            extra_kwargs["cancel_event"] = cancel_event
-                        acquisition_result = execute_planned_acquisition(
-                            provider.request_planner,
-                            needs,
-                            config,
-                            source_transport,
-                            **extra_kwargs,
-                        )
-                    acquired[group_index] = _acquire_group(
-                        acquisition_result,
-                        group,
-                        retain_bytes=receipts is ReceiptMode.INCLUDE,
-                        group_scope=group_scope,
+                    for item in group
+                )
+                wrapped_service_transports = (
+                    {sid: _SourceResponseTransport(tr) for sid, tr in service_transports.items()}
+                    if service_transports is not None
+                    else None
+                )
+                source_transport = _SourceResponseTransport(resolved_transport)
+                if execute_planned_acquisition is _REAL_EXECUTE_PLANNED_ACQUISITION:
+                    acquisition_result = execute_planned_acquisition(
+                        provider.request_planner,
+                        needs,
+                        config,
+                        source_transport,
+                        retain_bytes=True,
+                        service_policies=service_policies,
+                        service_transports=wrapped_service_transports,
+                        default_service_id=default_service_id,
+                        coordinator=coordinator,
+                        wait_budget=wait_budget,
+                        account_keys=account_keys,
+                        cancel_event=cancel_event,
                     )
                 else:
-                    fetch_window = group[0].fetch_window
-                    assert fetch_window is not None
-                    acquired[group_index] = _acquire_group(
-                        provider.fetch(
-                            (station,),
-                            tuple(item.product for item in group),
-                            MappingProxyType({item.product: item.rendered for item in group}),
-                            fetch_window,
-                            config,
-                            _SourceResponseTransport(resolved_transport),
-                            scope=group_scope,
-                            known_series=tuple(series for item in group for series in item.series),
-                        ),
-                        group,
-                        retain_bytes=receipts is ReceiptMode.INCLUDE,
-                        group_scope=group_scope,
+                    extra_kwargs: dict[str, object] = {}
+                    if service_policies is not None:
+                        extra_kwargs["service_policies"] = service_policies
+                    if wrapped_service_transports is not None:
+                        extra_kwargs["service_transports"] = wrapped_service_transports
+                    if default_service_id is not None:
+                        extra_kwargs["default_service_id"] = default_service_id
+                    if coordinator is not None:
+                        extra_kwargs["coordinator"] = coordinator
+                    if wait_budget is not None:
+                        extra_kwargs["wait_budget"] = wait_budget
+                    if account_keys is not None:
+                        extra_kwargs["account_keys"] = account_keys
+                    if cancel_event is not None:
+                        extra_kwargs["cancel_event"] = cancel_event
+                    acquisition_result = execute_planned_acquisition(
+                        provider.request_planner,
+                        needs,
+                        config,
+                        source_transport,
+                        **extra_kwargs,
                     )
+                acquired[group_index] = _acquire_group(
+                    acquisition_result,
+                    group,
+                    retain_bytes=receipts is ReceiptMode.INCLUDE,
+                    group_scope=group_scope,
+                )
+                del acquisition_result
             except (TransportFailure, CredentialExchangeError) as failure:
                 acquired[group_index] = failure
         result = acquired[group_index]

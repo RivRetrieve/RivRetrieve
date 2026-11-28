@@ -11,6 +11,7 @@ from rivretrieve._internal.providers.registration import (
     DownloadedBulkArtifact,
     ProviderDeclaration,
 )
+from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 from rivretrieve._internal.store import ValidatedStore
 
 
@@ -22,6 +23,7 @@ def _download(request: BulkDownloadRequest) -> tuple[DownloadedBulkArtifact, ...
         probe=request.probe,
         transfer=request.transfer,
         previous_source_vintage=request.previous_source_vintage,
+        max_in_flight=request.max_in_flight,
     )
     return (DownloadedBulkArtifact(downloaded.path, downloaded.url, downloaded.source_vintage),)
 
@@ -47,6 +49,31 @@ def _compile(request: BulkCompileRequest) -> ValidatedStore:
     )
 
 
+_HYDAT_POLICY = PublisherServicePolicy(
+    service_id="ca_eccc.hydat",
+    host_origins=("https://collaboration.cmc.ec.gc.ca",),
+    operations=("bulk_probe", "bulk_download"),
+    recommendations=OperatingRecommendation(
+        minimum_interval_seconds=0.1,
+        max_in_flight=4,
+        stream_read_timeout_seconds=120.0,
+        stream_chunk_bytes=262_144,
+        reason="Bounded concurrency for dated HYDAT release HEAD probes and streamed ZIP transfer.",
+    ),
+)
+
+_MSC_GEOMET_POLICY = PublisherServicePolicy(
+    service_id="ca_eccc.msc_geomet",
+    host_origins=("https://api.weather.gc.ca",),
+    operations=("catalogue_capture",),
+    recommendations=OperatingRecommendation(
+        minimum_interval_seconds=0.25,
+        max_in_flight=2,
+        page_size=1000,
+        reason="Conservative operating recommendation for MSC GeoMet station catalogue paging.",
+    ),
+)
+
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
     observations=BulkStore(
@@ -55,4 +82,5 @@ declaration = ProviderDeclaration(
         compile=_compile,
     ),
     required_credentials=(),
+    service_policies=(_HYDAT_POLICY, _MSC_GEOMET_POLICY),
 )

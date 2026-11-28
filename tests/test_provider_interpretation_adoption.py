@@ -26,8 +26,41 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.observations import ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.source_series import OutcomeStatus, SeriesScope
-from rivretrieve._internal.transport import TransportResponse
+from rivretrieve._internal.transport import TransportFailure, TransportResponse
+from tests._planner_helpers import StaticAcquisitionPlanner, WrappingPlanner
 from tests.test_internal_driver import _provenance
+
+
+def _strip_context_planner(inner: Any, *, mismatched_scope: SeriesScope | None = None) -> Any:
+    class _StrippingContextPlanner:
+        def _rewrite(self, needs: Any) -> Any:
+            return tuple(
+                replace(
+                    need,
+                    scope=mismatched_scope if mismatched_scope is not None else need.scope,
+                    known_series=(),
+                )
+                for need in needs
+            )
+
+        def plan_lookups(self, needs: Any, config: Any) -> Any:
+            return inner.plan_lookups(self._rewrite(needs), config)
+
+        def plan_observations(self, needs: Any, lookups: Any, config: Any) -> Any:
+            return inner.plan_observations(self._rewrite(needs), lookups, config)
+
+    return _StrippingContextPlanner()
+
+
+def _record_into(captured: list[SourceAcquisition], *, expected_interpretations: int | None = None):
+    def _transform(acq: SourceAcquisition) -> SourceAcquisition:
+        assert isinstance(acq, SourceAcquisition)
+        if expected_interpretations is not None:
+            assert len(acq.interpretations) == expected_interpretations
+        captured.append(acq)
+        return acq
+
+    return _transform
 
 
 def _assert_annotation_bundles_equal(left: Any, right: Any) -> None:
@@ -156,15 +189,10 @@ def test_ba_fhmzbih_reuses_metadata_interpretation_and_matches_parse_baseline(
 
     _Stages.config = config()
     _Stages.window_declarations = window_declarations()
-
-    def _recording_fetch(*args: Any, **kwargs: Any) -> SourceAcquisition:
-        acq = ba_fetch_mod.fetch(*args, **kwargs)
-        assert isinstance(acq, SourceAcquisition)
-        assert len(acq.interpretations) == 1
-        captured.append(acq)
-        return acq
-
-    _Stages.fetch = staticmethod(_recording_fetch)
+    _Stages.request_planner = WrappingPlanner(
+        ba_fetch_mod.BaFhmzbihRequestPlanner(),
+        _record_into(captured, expected_interpretations=1),
+    )
     _Stages.parse = staticmethod(spied_parse)
 
     result = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=_Transport(), receipts=receipts)
@@ -177,7 +205,9 @@ def test_ba_fhmzbih_reuses_metadata_interpretation_and_matches_parse_baseline(
 
     _BaselineStages.config = config()
     _BaselineStages.window_declarations = window_declarations()
-    _BaselineStages.fetch = staticmethod(lambda *args, **kwargs: replace(captured[0], interpretations=()))
+    _BaselineStages.request_planner = StaticAcquisitionPlanner(
+        lambda _needs, _cfg: replace(captured[0], interpretations=())
+    )
     _BaselineStages.parse = staticmethod(real_parse)
 
     baseline = driver_module.drive(req, _BaselineStages(), provenance=_provenance(req), receipts=receipts)
@@ -246,15 +276,10 @@ def test_ba_fhmzbih_reuses_malformed_metadata_interpretation_and_enforces_fallba
 
     _Stages.config = config()
     _Stages.window_declarations = window_declarations()
-
-    def _recording_fetch(*args: Any, **kwargs: Any) -> SourceAcquisition:
-        acq = ba_fetch_mod.fetch(*args, **kwargs)
-        assert isinstance(acq, SourceAcquisition)
-        assert len(acq.interpretations) == 1
-        captured.append(acq)
-        return acq
-
-    _Stages.fetch = staticmethod(_recording_fetch)
+    _Stages.request_planner = WrappingPlanner(
+        ba_fetch_mod.BaFhmzbihRequestPlanner(),
+        _record_into(captured, expected_interpretations=1),
+    )
     _Stages.parse = staticmethod(spied_parse)
 
     result = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=transport)
@@ -269,7 +294,9 @@ def test_ba_fhmzbih_reuses_malformed_metadata_interpretation_and_enforces_fallba
 
     _BaselineStages.config = config()
     _BaselineStages.window_declarations = window_declarations()
-    _BaselineStages.fetch = staticmethod(lambda *args, **kwargs: replace(captured[0], interpretations=()))
+    _BaselineStages.request_planner = StaticAcquisitionPlanner(
+        lambda _needs, _cfg: replace(captured[0], interpretations=())
+    )
     _BaselineStages.parse = staticmethod(real_parse)
 
     baseline = driver_module.drive(req, _BaselineStages(), provenance=_provenance(req))
@@ -286,7 +313,7 @@ def test_ba_fhmzbih_reuses_malformed_metadata_interpretation_and_enforces_fallba
 
     _FallbackStages.config = config()
     _FallbackStages.window_declarations = window_declarations()
-    _FallbackStages.fetch = staticmethod(lambda *args, **kwargs: mismatched_acq)
+    _FallbackStages.request_planner = StaticAcquisitionPlanner(lambda _needs, _cfg: mismatched_acq)
     _FallbackStages.parse = staticmethod(spied_parse)
 
     fallback_res = driver_module.drive(req, _FallbackStages(), provenance=_provenance(req))
@@ -433,20 +460,16 @@ def test_ch_foen_reuses_archive_and_recent_interpretations_with_exact_parity(
 
     _Stages.config = config()
     _Stages.window_declarations = window_declarations()
-
-    def _recording_fetch(*args: Any, **kwargs: Any) -> SourceAcquisition:
-        acq = foen_fetch_mod.fetch(*args, **kwargs)
-        assert len(acq.interpretations) == 1
-        captured.append(acq)
-        return acq
-
-    _Stages.fetch = staticmethod(_recording_fetch)
+    _Stages.request_planner = WrappingPlanner(
+        foen_fetch_mod.ChFoenRequestPlanner(),
+        _record_into(captured, expected_interpretations=2),
+    )
     _Stages.parse = staticmethod(spied_parse)
 
     result = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=_Transport(), receipts=receipts)
     gc.collect()
 
-    assert len(captured) == 2
+    assert len(captured) == 1
     assert json_calls == 2
     assert parse_calls == 0
     assert all(ref() is None for ref in decoded_refs)
@@ -458,8 +481,9 @@ def test_ch_foen_reuses_archive_and_recent_interpretations_with_exact_parity(
 
     _BaselineStages.config = config()
     _BaselineStages.window_declarations = window_declarations()
-    it = iter(captured)
-    _BaselineStages.fetch = staticmethod(lambda *args, **kwargs: replace(next(it), interpretations=()))
+    _BaselineStages.request_planner = StaticAcquisitionPlanner(
+        lambda _needs, _cfg: replace(captured[0], interpretations=())
+    )
     _BaselineStages.parse = staticmethod(real_parse)
 
     baseline = driver_module.drive(req, _BaselineStages(), provenance=_provenance(req), receipts=receipts)
@@ -604,7 +628,6 @@ def test_ch_foen_overflow_subdivision_malformed_row_and_refresh_failure_parity(
         parse_calls += 1
         return real_parse(payload, cfg)
 
-    fetch_with_precision = partial(foen_fetch_mod.fetch, timestamp_precision=timedelta(seconds=1))
     captured: list[SourceAcquisition] = []
 
     class _Stages:
@@ -612,13 +635,10 @@ def test_ch_foen_overflow_subdivision_malformed_row_and_refresh_failure_parity(
 
     _Stages.config = config()
     _Stages.window_declarations = window_declarations()
-
-    def _recording_fetch(*args: Any, **kwargs: Any) -> SourceAcquisition:
-        acq = fetch_with_precision(*args, **kwargs)
-        captured.append(acq)
-        return acq
-
-    _Stages.fetch = staticmethod(_recording_fetch)
+    _Stages.request_planner = WrappingPlanner(
+        foen_fetch_mod.ChFoenRequestPlanner(timestamp_precision=timedelta(seconds=1)),
+        _record_into(captured),
+    )
     _Stages.parse = staticmethod(spied_parse)
 
     # Seed cache in initial phase and retain exact seed acquisition for baseline parity.
@@ -651,7 +671,9 @@ def test_ch_foen_overflow_subdivision_malformed_row_and_refresh_failure_parity(
 
     _BaselineStages.config = config()
     _BaselineStages.window_declarations = window_declarations()
-    _BaselineStages.fetch = staticmethod(lambda *args, **kwargs: replace(captured[0], interpretations=()))
+    _BaselineStages.request_planner = StaticAcquisitionPlanner(
+        lambda _needs, _cfg: replace(captured[0], interpretations=())
+    )
     _BaselineStages.parse = staticmethod(real_parse)
     monkeypatch.setattr(foen_fetch_mod, "json", json)
     monkeypatch.setattr(foen_parse_mod, "json", json)
@@ -686,7 +708,7 @@ def test_ch_foen_overflow_subdivision_malformed_row_and_refresh_failure_parity(
             {
                 "config": config(),
                 "window_declarations": window_declarations(),
-                "fetch": staticmethod(lambda *a, **kw: replace(seed_acq, interpretations=())),
+                "request_planner": StaticAcquisitionPlanner(lambda _needs, _cfg: replace(seed_acq, interpretations=())),
                 "parse": staticmethod(real_parse),
             },
         )(),
@@ -695,7 +717,9 @@ def test_ch_foen_overflow_subdivision_malformed_row_and_refresh_failure_parity(
         cache="refresh",
         store=store_base2,
     )
-    _BaselineStages.fetch = staticmethod(lambda *args, **kwargs: replace(fail_acq, interpretations=()))
+    _BaselineStages.request_planner = StaticAcquisitionPlanner(
+        lambda _needs, _cfg: replace(fail_acq, interpretations=())
+    )
     base_fail = driver_module.drive(
         req, _BaselineStages(), provenance=_provenance(req), cache="refresh", store=store_base2
     )
@@ -721,6 +745,7 @@ def test_ch_foen_overflow_subdivision_malformed_row_and_refresh_failure_parity(
             fw_direct, window_declarations().products[ProductId("discharge_10min_mean")]
         )
     }
+    fetch_with_precision = partial(foen_fetch_mod.fetch, timestamp_precision=timedelta(seconds=1))
     direct_302 = fetch_with_precision(
         ("2018",),
         (ProductId("discharge_10min_mean"),),
@@ -732,9 +757,10 @@ def test_ch_foen_overflow_subdivision_malformed_row_and_refresh_failure_parity(
     assert json_calls == 0
     assert direct_302.value == ()
     assert direct_302.interpretations == ()
-    assert len(direct_302.outcomes) == 1
-    assert direct_302.outcomes[0].status is OutcomeStatus.FAILED
-    assert direct_302.outcomes[0].reason == "Source returned HTTP 302"
+    assert direct_302.outcomes == ()
+    assert len(direct_302.failed_requests) == 1
+    assert isinstance(direct_302.failed_requests[0].failure, TransportFailure)
+    assert direct_302.failed_requests[0].failure.status_code == 302
     monkeypatch.setattr(foen_fetch_mod, "json", json)
     monkeypatch.setattr(foen_parse_mod, "json", json)
 
@@ -808,12 +834,8 @@ def test_ch_foen_data_live_context_mismatch_falls_back_to_parse(monkeypatch: pyt
 
     _Stages.config = config()
     _Stages.window_declarations = window_declarations()
-    # Deliberately call real fetch with known_series=(), reproducing driver's `or pair_series` substitution.
-    _Stages.fetch = staticmethod(
-        lambda stations, products, rendered, fw, cfg, tr, *, scope=None, known_series=(): foen_fetch_mod.fetch(
-            stations, products, rendered, fw, cfg, tr, scope=scope, known_series=()
-        )
-    )
+    # Deliberately strip known_series before planning, reproducing driver's `or pair_series` substitution.
+    _Stages.request_planner = _strip_context_planner(foen_fetch_mod.ChFoenRequestPlanner())
     _Stages.parse = staticmethod(spied_parse)
 
     res = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=_Transport())
@@ -835,7 +857,7 @@ def test_ch_foen_data_live_context_mismatch_falls_back_to_parse(monkeypatch: pyt
             )
 
     parse_calls = 0
-    _Stages.fetch = staticmethod(foen_fetch_mod.fetch)
+    _Stages.request_planner = foen_fetch_mod.ChFoenRequestPlanner()
     empty_res = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=_EmptyTransport())
     assert parse_calls == 0
     assert any(o.status is OutcomeStatus.UNRESOLVED for o in empty_res.outcomes)
@@ -947,13 +969,10 @@ def test_fi_syke_three_page_pagination_single_decode_and_parity(
 
     _Stages.config = config()
     _Stages.window_declarations = window_declarations()
-
-    def _recording_fetch(*args: Any, **kwargs: Any) -> SourceAcquisition:
-        acq = syke_fetch_mod.fetch(*args, **kwargs)
-        captured.append(acq)
-        return acq
-
-    _Stages.fetch = staticmethod(_recording_fetch)
+    _Stages.request_planner = WrappingPlanner(
+        syke_fetch_mod.FiSykeRequestPlanner(),
+        _record_into(captured),
+    )
     _Stages.parse = staticmethod(spied_parse)
 
     counted_json = types.SimpleNamespace(loads=counted_loads, JSONDecodeError=json.JSONDecodeError)
@@ -979,7 +998,9 @@ def test_fi_syke_three_page_pagination_single_decode_and_parity(
 
     _BaselineStages.config = config()
     _BaselineStages.window_declarations = window_declarations()
-    _BaselineStages.fetch = staticmethod(lambda *a, **kw: replace(captured[0], interpretations=()))
+    _BaselineStages.request_planner = StaticAcquisitionPlanner(
+        lambda _needs, _cfg: replace(captured[0], interpretations=())
+    )
     _BaselineStages.parse = staticmethod(real_parse)
     monkeypatch.setattr(syke_parse_mod, "json", json)
     if hasattr(syke_fetch_mod, "json"):
@@ -1039,7 +1060,10 @@ def test_fi_syke_late_page_failure_cycle_and_bad_nextlink_parity(monkeypatch: py
 
         _Stages.config = config()
         _Stages.window_declarations = window_declarations()
-        _Stages.fetch = staticmethod(lambda *a, **kw: captured.append(r := syke_fetch_mod.fetch(*a, **kw)) or r)
+        _Stages.request_planner = WrappingPlanner(
+            syke_fetch_mod.FiSykeRequestPlanner(),
+            _record_into(captured),
+        )
         _Stages.parse = staticmethod(spied_parse)
 
         counted_json = types.SimpleNamespace(loads=counted_loads, JSONDecodeError=json.JSONDecodeError)
@@ -1055,7 +1079,9 @@ def test_fi_syke_late_page_failure_cycle_and_bad_nextlink_parity(monkeypatch: py
 
         _BaselineStages.config = config()
         _BaselineStages.window_declarations = window_declarations()
-        _BaselineStages.fetch = staticmethod(lambda *a, **kw: replace(captured[0], interpretations=()))
+        _BaselineStages.request_planner = StaticAcquisitionPlanner(
+            lambda _needs, _cfg: replace(captured[0], interpretations=())
+        )
         _BaselineStages.parse = staticmethod(real_parse)
         monkeypatch.setattr(syke_parse_mod, "json", json)
         if hasattr(syke_fetch_mod, "json"):
@@ -1189,7 +1215,10 @@ def test_fi_syke_late_page_failure_cycle_and_bad_nextlink_parity(monkeypatch: py
 
     _MultiStages.config = config()
     _MultiStages.window_declarations = window_declarations()
-    _MultiStages.fetch = staticmethod(lambda *a, **kw: captured_multi.append(r := syke_fetch_mod.fetch(*a, **kw)) or r)
+    _MultiStages.request_planner = WrappingPlanner(
+        syke_fetch_mod.FiSykeRequestPlanner(),
+        _record_into(captured_multi),
+    )
     _MultiStages.parse = staticmethod(spied_parse_multi)
 
     monkeypatch.setattr(
@@ -1216,7 +1245,9 @@ def test_fi_syke_late_page_failure_cycle_and_bad_nextlink_parity(monkeypatch: py
 
     _BaselineMultiStages.config = config()
     _BaselineMultiStages.window_declarations = window_declarations()
-    _BaselineMultiStages.fetch = staticmethod(lambda *a, **kw: replace(next(replay_iter), interpretations=()))
+    _BaselineMultiStages.request_planner = StaticAcquisitionPlanner(
+        lambda _needs, _cfg: replace(next(replay_iter), interpretations=())
+    )
     _BaselineMultiStages.parse = staticmethod(real_parse_multi)
 
     monkeypatch.setattr(syke_parse_mod, "json", json)
@@ -1232,7 +1263,7 @@ def test_fi_syke_malformed_page_and_row_preserve_fetch_contract_and_followup_pag
     from rivretrieve._internal.engine import InterpretationContext, RenderedWindow, _make_fetch_window
     from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
     from rivretrieve._internal.providers.fi_syke.config import config, window_declarations
-    from rivretrieve._internal.providers.fi_syke.fetch import fetch
+    from rivretrieve._internal.providers.fi_syke.fetch import FiSykeRequestPlanner, fetch
     from rivretrieve._internal.providers.fi_syke.parse import parse
     from rivretrieve._internal.providers.fi_syke.series import describe_series
 
@@ -1345,7 +1376,7 @@ def test_fi_syke_malformed_page_and_row_preserve_fetch_contract_and_followup_pag
 
     _Stages.config = config()
     _Stages.window_declarations = window_declarations()
-    _Stages.fetch = staticmethod(fetch)
+    _Stages.request_planner = FiSykeRequestPlanner()
     _Stages.parse = staticmethod(parse)
     with pytest.raises(UnsupportedSourceStructureError):
         driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=_BadRowPagedTransport())
@@ -1394,10 +1425,9 @@ def test_fi_syke_context_mismatch_falls_back_to_parse() -> None:
 
     _Stages.config = config()
     _Stages.window_declarations = window_declarations()
-    _Stages.fetch = staticmethod(
-        lambda stations, products, rendered, fw, cfg, tr, *, scope=None, known_series=(): syke_fetch_mod.fetch(
-            stations, products, rendered, fw, cfg, tr, scope=None, known_series=()
-        )
+    _Stages.request_planner = _strip_context_planner(
+        syke_fetch_mod.FiSykeRequestPlanner(),
+        mismatched_scope=SeriesScope(provider_ids=("fi_syke",), station_ids=("other",)),
     )
     _Stages.parse = staticmethod(spied_parse)
 
@@ -1440,7 +1470,10 @@ def test_fi_syke_context_mismatch_falls_back_to_parse() -> None:
 
     parse_calls = 0
     captured_traced: list[SourceAcquisition] = []
-    _Stages.fetch = staticmethod(lambda *a, **kw: captured_traced.append(r := syke_fetch_mod.fetch(*a, **kw)) or r)
+    _Stages.request_planner = WrappingPlanner(
+        syke_fetch_mod.FiSykeRequestPlanner(),
+        _record_into(captured_traced),
+    )
     traced_res = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=_TracedTransport())
     assert parse_calls == 0
     assert traced_res.canonical_rows["value"].to_list() == [6.0]
@@ -1734,7 +1767,6 @@ def test_no_nve_single_decode_and_single_sha256(monkeypatch: pytest.MonkeyPatch)
 def test_ch_foen_overflow_subdivision_with_child_transport_failure(tmp_path: Path, cache_mode: str) -> None:
     import re
     from datetime import timedelta
-    from functools import partial
 
     from rivretrieve._internal.providers.ch_foen import official_fetch as foen_fetch_mod
     from rivretrieve._internal.providers.ch_foen import official_parse as foen_parse_mod
@@ -1824,7 +1856,7 @@ def test_ch_foen_overflow_subdivision_with_child_transport_failure(tmp_path: Pat
 
     _Stages.config = config()
     _Stages.window_declarations = window_declarations()
-    _Stages.fetch = staticmethod(partial(foen_fetch_mod.fetch, timestamp_precision=timedelta(seconds=1)))
+    _Stages.request_planner = foen_fetch_mod.ChFoenRequestPlanner(timestamp_precision=timedelta(seconds=1))
     _Stages.parse = staticmethod(foen_parse_mod.parse)
 
     store = StoreRoot(tmp_path / f"store_{cache_mode}") if cache_mode == "refresh" else None

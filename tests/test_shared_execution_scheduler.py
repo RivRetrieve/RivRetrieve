@@ -35,6 +35,7 @@ from rivretrieve._internal.quota import CumulativeWaitBudget, ProcessQuotaCoordi
 from rivretrieve._internal.request_planning import (
     BatchPageStep,
     BatchPaginationSpec,
+    ChainFinalization,
     ConsumerNeed,
     LookupResolution,
     ObservationPlan,
@@ -43,6 +44,7 @@ from rivretrieve._internal.request_planning import (
     ResolvedLookup,
     SubdivisionStep,
     WindowSubdivisionSpec,
+    effective_service_policy,
     execute_planned_acquisition,
 )
 from rivretrieve._internal.request_policy import (
@@ -784,3 +786,164 @@ def test_scheduler_enforces_wait_budget_when_none_and_lookup_dedup_plus_quota_re
         any(o.status is OutcomeStatus.UNRESOLVED or o.status is OutcomeStatus.FAILED for o in acq.outcomes)
         or len(acq.failed_requests) == 2
     )
+
+
+def test_effective_service_policy_context_chain_finalization_and_subdivision_parent_payload() -> None:
+    from rivretrieve._internal.engine import InterpretedPayload, SourceCallOrigin, UnknownOriginFact
+    from rivretrieve._internal.source_acquisition import SourceRequestTarget
+    from rivretrieve._internal.transport import TransportFailure
+
+    assert effective_service_policy("svc.ctx") is None
+
+    pol_ctx = resolve_service_policy(
+        PublisherServicePolicy(
+            service_id="svc.ctx",
+            host_origins=("https://ctx.example",),
+            operations=("observations",),
+            recommendations=OperatingRecommendation(
+                minimum_interval_seconds=0.0,
+                max_in_flight=2,
+                batch_size=7,
+                page_size=123,
+            ),
+        ),
+        provider_ids=("test_provider",),
+    )
+    need_chain = _make_need("S_CHAIN")
+    need_sub = _make_need("S_PAR")
+    cfg = _test_config()
+    observed_in_planner: dict[str, int | None] = {}
+
+    class _Transport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/page1"):
+                return TransportResponse(b"P1", 200, datetime(2026, 11, 28, tzinfo=UTC), "text/plain", request.url, {})
+            if request.url.endswith("/page2"):
+                raise TransportFailure(request, TransportFailureReason.HTTP_STATUS, 1, status_code=503)
+            if request.url.endswith("/sub-parent"):
+                return TransportResponse(b"PAR", 200, datetime(2026, 11, 28, tzinfo=UTC), "text/plain", request.url, {})
+            raise AssertionError(request.url)
+
+    def init_chain(consumers: tuple[ConsumerNeed, ...], _cfg: ProviderConfig) -> dict[str, object]:
+        return {"targets": [SourceRequestTarget(consumers[0].station, "override-target")]}
+
+    def step_chain(
+        state: object, payload: Payload, consumers: tuple[ConsumerNeed, ...], _cfg: ProviderConfig
+    ) -> BatchPageStep:
+        assert isinstance(state, dict)
+        return BatchPageStep(
+            interpretations={
+                (consumers[0].station, consumers[0].product): _make_parsed(
+                    consumers[0].station, consumers[0].product, 11.0, consumers[0]
+                )
+            },
+            cursor_key="p2",
+            stop_reason="bad next link after page 1",
+        )
+
+    def finalize_chain(
+        state: object, page_acq: PageAcquisition, consumers: tuple[ConsumerNeed, ...], _cfg: ProviderConfig
+    ) -> ChainFinalization:
+        assert isinstance(state, dict)
+        return ChainFinalization(
+            issues=(Issue(severity="warning", code="test.chain_kept", message="kept page 1"),),
+            suppress_default_unresolved=True,
+        )
+
+    def on_subdiv(
+        response: TransportResponse,
+        consumers: tuple[ConsumerNeed, ...],
+        parent_acq_id: str,
+        _cfg: ProviderConfig,
+    ) -> SubdivisionStep:
+        item = consumers[0]
+        payload = Payload(
+            source_coordinates=SourceCoordinates(str(item.product)),
+            station_products=((item.station, item.product),),
+            fetch_window=item.fetch_window,
+            content=response.content,
+            origin=SourceCallOrigin(
+                response.url,
+                response.request_parameters,
+                response.status_code,
+                response.retrieved_at,
+                response.content_type or UnknownOriginFact(),
+                UnknownOriginFact(),
+                UnknownOriginFact(),
+                acquisition_id=parent_acq_id,
+            ),
+            prerequisite_calls=response.prerequisite_calls,
+            scope=item.scope,
+            known_series=item.known_series,
+            acquisition_id=parent_acq_id,
+        )
+        parsed = _make_parsed(item.station, item.product, 22.0, item)
+        return SubdivisionStep(
+            children=(),
+            payloads=(payload,),
+            interpretations=(InterpretedPayload.from_payload(payload, parsed),),
+            stop_parent=True,
+            record_parent_call=False,
+        )
+
+    class _Planner:
+        def plan_lookups(self, n: tuple[ConsumerNeed, ...], c: ProviderConfig) -> tuple[PlannedLookup, ...]:
+            pol = effective_service_policy("svc.ctx")
+            observed_in_planner["lookup_batch"] = pol.batch_size if pol is not None else None
+            return ()
+
+        def plan_observations(
+            self,
+            n: tuple[ConsumerNeed, ...],
+            lookups: Mapping[tuple[Any, str, ProductId], LookupResolution],
+            c: ProviderConfig,
+        ) -> ObservationPlan:
+            pol = effective_service_policy("svc.ctx")
+            observed_in_planner["obs_page"] = pol.page_size if pol is not None else None
+            return ObservationPlan(
+                requests=(
+                    PlannedObservationRequest(
+                        consumers=(n[0],),
+                        request=TransportRequest(HttpMethod.GET, "https://ctx.example/page1"),
+                        source_coordinates=SourceCoordinates("discharge"),
+                        fetch_window=n[0].fetch_window,
+                        service_id="svc.ctx",
+                        pagination=BatchPaginationSpec(
+                            step_chain=step_chain,
+                            init_chain=init_chain,
+                            finalize_chain=finalize_chain,
+                            sanitize_on_stop=False,
+                            emit_unresolved_on_stop=False,
+                        ),
+                    ),
+                    PlannedObservationRequest(
+                        consumers=(n[1],),
+                        request=TransportRequest(HttpMethod.GET, "https://ctx.example/sub-parent"),
+                        source_coordinates=SourceCoordinates("discharge"),
+                        fetch_window=n[1].fetch_window,
+                        service_id="svc.ctx",
+                        subdivision=WindowSubdivisionSpec(on_response=on_subdiv),
+                    ),
+                )
+            )
+
+    acq = execute_planned_acquisition(
+        _Planner(),
+        (need_chain, need_sub),
+        cfg,
+        _Transport(),
+        service_policies={"svc.ctx": pol_ctx},
+        default_service_id="svc.ctx",
+    )
+    assert effective_service_policy("svc.ctx") is None
+    assert observed_in_planner == {"lookup_batch": 7, "obs_page": 123}
+    # sanitize_on_stop=False kept page 1 rows despite stop_reason, and suppress_default_unresolved avoided UNRESOLVED.
+    chain_ips = [
+        ip for ip in acq.interpretations if ip.context.station_products == (("S_CHAIN", ProductId("discharge")),)
+    ]
+    assert chain_ips and chain_ips[0].parsed.rows["value"].to_list() == [11.0]
+    assert not any(o.status is OutcomeStatus.UNRESOLVED for o in acq.outcomes)
+    assert any(i.code == "test.chain_kept" for i in acq.issues)
+    # record_parent_call=False kept the parent payload without duplicating calls.
+    assert acq.calls == ()
+    assert len(acq.value) == 2

@@ -80,6 +80,7 @@ class ThThaiWaterRequestPlanner:
                         SERIES_MAPPINGS[need.product].source_series("th_thaiwater", station, need.product)
                         for need in consumers
                     ),
+                    service_id="th_thaiwater.api_v3",
                     interpret_group=parse_group,
                 )
             )

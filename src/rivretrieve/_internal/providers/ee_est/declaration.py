@@ -5,15 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.ee_est.config import config, window_declarations
-from rivretrieve._internal.providers.ee_est.fetch import EeEstRequestPlanner, fetch
+from rivretrieve._internal.providers.ee_est.fetch import EeEstRequestPlanner
 from rivretrieve._internal.providers.ee_est.parse import parse
 from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.request_policy import ConstraintBasis, OperatingRecommendation, PublisherServicePolicy
 
 
 def _load_station_codes(catalogue: Path) -> Mapping[str, tuple[int, ...]]:
@@ -76,12 +76,42 @@ class _Stages:
     config = config()
     window_declarations = window_declarations()
     request_planner = EeEstRequestPlanner(station_codes=_STATION_CODES)
-    fetch = staticmethod(partial(fetch, station_codes=_STATION_CODES))
     parse = staticmethod(parse)
 
+
+_ESTMODEL_POLICY = PublisherServicePolicy(
+    service_id="ee_est.estmodel",
+    host_origins=("https://estmodel.envir.ee",),
+    operations=("observations",),
+    recommendations=OperatingRecommendation(
+        minimum_interval_seconds=0.2,
+        max_in_flight=4,
+        request_window_years=25,
+        reason="Conservative RivRetrieve operating recommendation for EstModel daily endpoint.",
+    ),
+)
+
+_KESKKONNAANDMED_POLICY = PublisherServicePolicy(
+    service_id="ee_est.keskkonnaandmed",
+    host_origins=("https://keskkonnaandmed.envir.ee",),
+    operations=("observations", "lookup"),
+    recommendations=OperatingRecommendation(
+        minimum_interval_seconds=0.25,
+        max_in_flight=2,
+        request_window_days=365,
+        reason="Conservative RivRetrieve operating recommendation keeping hourly spans well under the 20,000-row ceiling.",
+    ),
+    max_page_size_restriction=(
+        20_000,
+        ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        "Keskkonnaandmed PostgREST enforces a hard 20,000-row response limit on f_hydroseire.",
+        ("https://keskkonnaandmed.envir.ee/",),
+    ),
+)
 
 declaration = ProviderDeclaration(
     catalogue=_CATALOGUE_DIR,
     observations=LiveStages(stages=_Stages),
     required_credentials=(),
+    service_policies=(_ESTMODEL_POLICY, _KESKKONNAANDMED_POLICY),
 )

@@ -9,11 +9,12 @@ import pytest
 from rivretrieve._internal import engine
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.usgs_nwis.config import UsgsNwisSourceCoordinates, config, window_declarations
-from rivretrieve._internal.providers.usgs_nwis.fetch import fetch
+from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner, fetch
 from rivretrieve._internal.providers.usgs_nwis.metadata import source_series
 from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus, RestrictionKind, SeriesScope
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import WrappingPlanner
 
 PRODUCT = ProductId("discharge_daily_mean")
 STATION = "02196000"
@@ -290,7 +291,6 @@ def test_coordinates_reject_legacy_or_ambiguous_route_declarations(endpoint, sta
 
 @pytest.mark.parametrize("first_mode", ["reuse", "refresh"])
 def test_empty_explicit_known_series_is_cached_without_an_observed_page_definition(tmp_path, first_mode):
-    from functools import partial
 
     from rivretrieve._internal.driver import drive
     from rivretrieve._internal.observations import ObservationProvenance
@@ -301,7 +301,7 @@ def test_empty_explicit_known_series_is_cached_without_an_observed_page_definiti
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        fetch = staticmethod(partial(fetch, monitoring_locations={STATION: LOCATION}))
+        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
     scope = SeriesScope(
@@ -346,7 +346,6 @@ def test_empty_explicit_known_series_is_cached_without_an_observed_page_definiti
 
 @pytest.mark.parametrize("duplicate", [False, True])
 def test_all_series_cache_requires_complete_chain_and_retains_every_page(tmp_path, duplicate):
-    from functools import partial
 
     import polars.testing as pt
 
@@ -359,7 +358,7 @@ def test_all_series_cache_requires_complete_chain_and_retains_every_page(tmp_pat
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        fetch = staticmethod(partial(fetch, monitoring_locations={STATION: LOCATION}))
+        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
     request = engine.ObservationRequest(
@@ -442,7 +441,6 @@ def test_shared_request_attempt_preserves_failure_identity_and_does_not_catch_in
 
 def test_conflicting_refresh_retains_held_series_without_marking_it_fresh(tmp_path):
     from dataclasses import replace
-    from functools import partial
 
     import polars as pl
     import polars.testing as pt
@@ -456,7 +454,7 @@ def test_conflicting_refresh_retains_held_series_without_marking_it_fresh(tmp_pa
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        fetch = staticmethod(partial(fetch, monitoring_locations={STATION: LOCATION}))
+        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
     class DatedTransport(Transport):
@@ -551,7 +549,6 @@ def test_conflicting_refresh_retains_held_series_without_marking_it_fresh(tmp_pa
 
 
 def test_paginated_response_facts_replace_metadata_only_facts_and_cover_both_units(tmp_path):
-    from functools import partial
 
     import polars.testing as pt
 
@@ -564,7 +561,7 @@ def test_paginated_response_facts_replace_metadata_only_facts_and_cover_both_uni
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        fetch = staticmethod(partial(fetch, monitoring_locations={STATION: LOCATION}))
+        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
     metadata = definition("alpha")
@@ -624,7 +621,6 @@ def test_paginated_response_facts_replace_metadata_only_facts_and_cover_both_uni
 def test_late_page_failure_never_overlaps_held_and_fresh_values(tmp_path, mode, late):
     """Authored changed-value failure matrix; not publisher acquisition evidence."""
     from dataclasses import replace
-    from functools import partial
 
     import polars as pl
     import polars.testing as pt
@@ -638,7 +634,7 @@ def test_late_page_failure_never_overlaps_held_and_fresh_values(tmp_path, mode, 
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        fetch = staticmethod(partial(fetch, monitoring_locations={STATION: LOCATION}))
+        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
     provider = ProviderId("usgs_nwis")
@@ -747,7 +743,6 @@ def test_late_page_failure_never_overlaps_held_and_fresh_values(tmp_path, mode, 
 @pytest.mark.parametrize("alias", ["2024-01-04T01:00:00.000000+00:00", "2024-01-04T02:00:00+01:00"])
 @pytest.mark.parametrize("value", ["12.25", "99.5"])
 def test_continuous_pages_detect_equivalent_published_instants(alias, value):
-    from functools import partial
 
     from rivretrieve._internal.driver import drive
     from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
@@ -793,7 +788,7 @@ def test_continuous_pages_detect_equivalent_published_instants(alias, value):
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        fetch = staticmethod(partial(fetch, monitoring_locations={STATION: LOCATION}))
+        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
     request = engine.ObservationRequest(
@@ -839,7 +834,6 @@ def test_unknown_initial_failure_retains_request_evidence_without_series_identit
 
 @pytest.mark.parametrize("failed_span", [0, 1, 2])
 def test_continuous_independent_success_persists_while_failed_span_retries(tmp_path, failed_span):
-    from functools import partial
 
     from rivretrieve._internal.driver import drive
     from rivretrieve._internal.observations import ObservationProvenance
@@ -853,7 +847,7 @@ def test_continuous_independent_success_persists_while_failed_span_retries(tmp_p
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        fetch = staticmethod(partial(fetch, monitoring_locations={STATION: LOCATION}))
+        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
     class SpanTransport:
@@ -979,7 +973,6 @@ def test_colliding_public_ids_route_to_distinct_source_locations(tmp_path):
 
 def test_usgs_paginated_retrieval_single_decode_and_memoized_series_facts(monkeypatch):
     from dataclasses import replace
-    from functools import partial
 
     import polars.testing as pt
 
@@ -1072,7 +1065,7 @@ def test_usgs_paginated_retrieval_single_decode_and_memoized_series_facts(monkey
     class ReusedStages:
         config = config()
         window_declarations = window_declarations()
-        fetch = staticmethod(partial(fetch, monitoring_locations={STATION: LOCATION}))
+        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
 
         @staticmethod
         def parse(payload, provider_config):
@@ -1083,11 +1076,10 @@ def test_usgs_paginated_retrieval_single_decode_and_memoized_series_facts(monkey
     class BaselineStages:
         config = config()
         window_declarations = window_declarations()
-
-        @staticmethod
-        def fetch(*args, **kwargs):
-            return replace(fetch(*args, **kwargs, monitoring_locations={STATION: LOCATION}), interpretations=())
-
+        request_planner = WrappingPlanner(
+            UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION}),
+            lambda acq: replace(acq, interpretations=()),
+        )
         parse = staticmethod(parse_page)
 
     request = engine.ObservationRequest(
@@ -1193,26 +1185,30 @@ def test_usgs_changed_known_series_context_falls_back_to_parse():
     )
     parse_calls = 0
 
+    class _ContextChangingPlanner:
+        def __init__(self) -> None:
+            self._inner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
+
+        def plan_lookups(self, needs, cfg):
+            stripped = tuple(replace(need, known_series=()) for need in needs)
+            return self._inner.plan_lookups(stripped, cfg)
+
+        def plan_observations(self, needs, lookups, cfg):
+            stripped = tuple(replace(need, known_series=()) for need in needs)
+            plan = self._inner.plan_observations(stripped, lookups, cfg)
+            inner_finalize = plan.finalize
+            return replace(
+                plan,
+                finalize=lambda acq: replace(
+                    inner_finalize(acq) if inner_finalize is not None else acq,
+                    series=(),
+                ),
+            )
+
     class ContextChangingStages:
         config = config()
         window_declarations = window_declarations()
-
-        @staticmethod
-        def fetch(stations, products, rendered_windows, fetch_window, cfg, transport, *, scope=None, known_series=()):
-            # Simulate an acquisition performed with known_series=() before driver injects pair_series,
-            # leaving catalogue identity enrichment to the driver's fallback parse pass.
-            acquired = fetch(
-                stations,
-                products,
-                rendered_windows,
-                fetch_window,
-                cfg,
-                transport,
-                monitoring_locations={STATION: LOCATION},
-                scope=scope,
-                known_series=(),
-            )
-            return replace(acquired, series=())
+        request_planner = _ContextChangingPlanner()
 
         @staticmethod
         def parse(payload, cfg):

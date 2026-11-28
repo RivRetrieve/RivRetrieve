@@ -16,9 +16,7 @@ from rivretrieve._internal.catalogue_reader import CatalogueReader
 from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
 from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 from rivretrieve._internal.driver import (
-    DriverStages,
     PlannedAcquisitionProvider,
-    ProviderStages,
     _finite_selector_assessments,
     drive,
     drive_store,
@@ -70,17 +68,12 @@ if TYPE_CHECKING:
 _PROVIDER_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
-class _LegacyProviderModule(ProviderStages, Protocol):
-    window_declarations: ProductWindowDeclarations
-    observation_source: str
-
-
 class _PlannedProviderModule(PlannedAcquisitionProvider, Protocol):
     window_declarations: ProductWindowDeclarations
     observation_source: str
 
 
-type EngineProviderModule = _LegacyProviderModule | _PlannedProviderModule
+type EngineProviderModule = _PlannedProviderModule
 
 
 class UnknownProviderError(FatalContractError):
@@ -111,7 +104,7 @@ class _ProviderHandle:
     provider_id: ProviderId
     _artifact: PackagedCatalogArtifact
     _module: ProviderModule | None = None
-    _stages: DriverStages | None = None
+    _stages: PlannedAcquisitionProvider | None = None
     _observation_source: str | None = None
     _store_config: ProviderConfig | None = None
     _store_root: StoreRoot | None = None
@@ -248,7 +241,7 @@ class _ProviderHandle:
     def _drive_engine(
         self,
         request: LegacyObservationRequest,
-        stages: DriverStages,
+        stages: PlannedAcquisitionProvider,
         observation_source: str,
         *,
         receipts: ReceiptMode = ReceiptMode.OMIT,
@@ -593,7 +586,7 @@ class ProviderRegistry:
 
         typed_provider_id = ProviderId(provider_id)
         registered_module: ProviderModule | None
-        stages: DriverStages | None
+        stages: PlannedAcquisitionProvider | None
         observation_source: str | None
         if engine_provider_module is not None:
             registered_module = None

@@ -65,7 +65,7 @@ _RETRIEVED_AT = datetime(2026, 11, 23, 13, 0, tzinfo=UTC)
 class _EeEstStages:
     config: ProviderConfig = config()
     window_declarations: ProductWindowDeclarations = window_declarations()
-    fetch = staticmethod(fetch)
+    request_planner: EeEstRequestPlanner = EeEstRequestPlanner()
     parse = staticmethod(parse)
 
 

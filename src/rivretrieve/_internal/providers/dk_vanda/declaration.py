@@ -12,9 +12,10 @@ catalogue now exists and `dk_vanda` is a `LiveStages` provider, registered in
 from pathlib import Path
 
 from rivretrieve._internal.providers.dk_vanda.config import config, window_declarations
-from rivretrieve._internal.providers.dk_vanda.fetch import fetch
+from rivretrieve._internal.providers.dk_vanda.fetch import DkVandaRequestPlanner
 from rivretrieve._internal.providers.dk_vanda.parse import parse
 from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
 
 class _Stages:
@@ -23,12 +24,24 @@ class _Stages:
     observation_source = "live"
     config = config()
     window_declarations = window_declarations()
-    fetch = staticmethod(fetch)
+    request_planner = DkVandaRequestPlanner()
     parse = staticmethod(parse)
 
+
+_VANDA_POLICY = PublisherServicePolicy(
+    service_id="dk_vanda.vanda",
+    host_origins=("https://vandah.miljoeportal.dk",),
+    operations=("observations",),
+    recommendations=OperatingRecommendation(
+        minimum_interval_seconds=0.25,
+        max_in_flight=2,
+        reason="Conservative RivRetrieve operating recommendation for VandA REST endpoints.",
+    ),
+)
 
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages=_Stages),
     required_credentials=(),
+    service_policies=(_VANDA_POLICY,),
 )
