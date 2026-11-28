@@ -280,22 +280,22 @@ def load_manifest(
                 raise FatalContractError(
                     f"Provider {provider_id} live credential bindings do not match declared credentials"
                 )
-            required_stage_members = ("config", "window_declarations", "observation_source", "parse")
+            required_stage_members = ("config", "window_declarations", "observation_source", "request_planner", "parse")
             stages_obj = value.observations.stages
             missing_stage_members = tuple(
                 member for member in required_stage_members if not hasattr(stages_obj, member)
             )
-            has_planner = hasattr(stages_obj, "request_planner")
-            has_fetch = hasattr(stages_obj, "fetch")
-            if not has_planner and not has_fetch:
-                missing_stage_members = (*missing_stage_members, "request_planner/fetch")
             if missing_stage_members:
                 missing = ", ".join(missing_stage_members)
                 raise FatalContractError(
                     f"Provider {provider_id} has malformed LiveStages declaration: "
                     f"stages missing required members: {missing}"
                 )
-            if has_planner and not isinstance(stages_obj.request_planner, SourceRequestPlanner):
+            if hasattr(stages_obj, "fetch"):
+                raise FatalContractError(
+                    f"Provider {provider_id} has malformed LiveStages declaration: legacy stages.fetch is not allowed"
+                )
+            if not isinstance(stages_obj.request_planner, SourceRequestPlanner):
                 raise FatalContractError(
                     f"Provider {provider_id} has malformed LiveStages declaration: "
                     "stages.request_planner must implement SourceRequestPlanner"
@@ -316,6 +316,8 @@ def load_manifest(
             not isinstance(sp, PublisherServicePolicy) for sp in value.service_policies
         ):
             raise FatalContractError(f"Provider {provider_id} has malformed service_policies declaration")
+        if isinstance(value.observations, LiveStages | BulkStore) and not value.service_policies:
+            raise FatalContractError(f"Provider {provider_id} must declare at least one service policy")
         policy_ids = [sp.service_id for sp in value.service_policies]
         if len(policy_ids) != len(set(policy_ids)):
             raise FatalContractError(f"Provider {provider_id} declares duplicate service_id values")

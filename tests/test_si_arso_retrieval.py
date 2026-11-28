@@ -403,7 +403,7 @@ def test_si_arso_shared_parse_provider_single_pass_and_receipt_modes(
             )
 
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
-    monkeypatch.setattr(discovery, "_credentialed_transport", lambda provider_id, values: _SharedTransport())
+    monkeypatch.setattr(discovery, "_credentialed_transport", lambda provider_id, values, **_kw: _SharedTransport())
 
     daily_counts = {"n": 0}
     eks_counts = {"n": 0}
@@ -543,7 +543,7 @@ def test_si_arso_shared_per_column_failure_isolation_and_shared_failure(
             )
 
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
-    monkeypatch.setattr(discovery, "_credentialed_transport", lambda provider_id, values: _DispatchTransport())
+    monkeypatch.setattr(discovery, "_credentialed_transport", lambda provider_id, values, **_kw: _DispatchTransport())
 
     # 1. oddo: bad float in temp. vode (°C) isolates failure to archive_temperature_daily only.
     bodies["oddo"] = (
@@ -844,7 +844,7 @@ def test_si_arso_request_planner_partial_cache_reuse_shared_failure_and_multista
             )
 
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
-    monkeypatch.setattr(discovery, "_credentialed_transport", lambda provider_id, values: _PlannerTransport())
+    monkeypatch.setattr(discovery, "_credentialed_transport", lambda provider_id, values, **_kw: _PlannerTransport())
 
     # 1. Warm cache for discharge only at 1060.
     sel_q = rr.find(provider="si_arso", station="1060", quantity="discharge", frequency="P1D")

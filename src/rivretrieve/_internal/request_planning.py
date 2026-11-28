@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import threading
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
@@ -227,6 +228,18 @@ class PlannedLookup:
         )
 
 
+_ACTIVE_SERVICE_POLICIES: contextvars.ContextVar[Mapping[str, EffectiveServicePolicy] | None] = contextvars.ContextVar(
+    "rivretrieve_active_service_policies",
+    default=None,
+)
+
+
+def effective_service_policy(service_id: str) -> EffectiveServicePolicy | None:
+    """Return the active effective policy for ``service_id`` during request planning."""
+    policies = _ACTIVE_SERVICE_POLICIES.get()
+    return policies.get(service_id) if policies is not None else None
+
+
 @dataclass(frozen=True, slots=True)
 class BatchPageStep:
     """Single decoded page inside a batched pagination chain."""
@@ -249,10 +262,21 @@ class UnseenConsumerEvidence:
 
 
 @dataclass(frozen=True, slots=True)
+class ChainFinalization:
+    """Structured final evidence emitted when a pagination chain completes or stops."""
+
+    series: tuple[SourceSeries, ...] = ()
+    inventories: tuple[InventorySnapshot, ...] = ()
+    outcomes: tuple[RetrievalOutcome, ...] = ()
+    issues: tuple[Issue, ...] = ()
+    suppress_default_unresolved: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class BatchPaginationSpec:
     """Pagination hooks for single or multi-station cursor/page chains."""
 
-    step_page: Callable[[Payload, tuple[ConsumerNeed, ...], ProviderConfig], BatchPageStep]
+    step_page: Callable[[Payload, tuple[ConsumerNeed, ...], ProviderConfig], BatchPageStep] | None = None
     finalize_unseen_consumer: (
         Callable[
             [ConsumerNeed, tuple[Payload, ...], ProviderConfig],
@@ -266,10 +290,20 @@ class BatchPaginationSpec:
     finalize_chain: (
         Callable[
             [object, PageAcquisition, tuple[ConsumerNeed, ...], ProviderConfig],
-            tuple[tuple[RetrievalOutcome, ...], tuple[Issue, ...]],
+            ChainFinalization | tuple[tuple[RetrievalOutcome, ...], tuple[Issue, ...]],
         ]
         | None
     ) = None
+    step_chain: Callable[[object, Payload, tuple[ConsumerNeed, ...], ProviderConfig], BatchPageStep] | None = None
+    failure_targets: (
+        Callable[[object, tuple[ConsumerNeed, ...]], tuple[SourceSeries | SourceRequestTarget, ...]] | None
+    ) = None
+    sanitize_on_stop: bool = True
+    emit_unresolved_on_stop: bool = True
+
+    def __post_init__(self) -> None:
+        if (self.step_page is None) == (self.step_chain is None):
+            raise ValueError("BatchPaginationSpec requires exactly one of step_page or step_chain")
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,6 +320,8 @@ class SubdivisionStep:
     calls: tuple[SourceCallOrigin, ...] = ()
     failed_requests: tuple[FailedSourceRequest, ...] = ()
     stop_parent: bool = True
+    record_parent_call: bool = True
+    parent_origin: SourceCallOrigin | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -558,7 +594,11 @@ def _execute_paginated_group(
         )
 
     def _step(payload: Payload) -> PageStep:
-        step = spec.step_page(payload, consumers, config)
+        if spec.step_chain is not None:
+            step = spec.step_chain(chain_state, payload, consumers, config)
+        else:
+            assert spec.step_page is not None
+            step = spec.step_page(payload, consumers, config)
         if not isinstance(step.interpretations, Mapping):
             raise FatalContractError("Batch page step interpretations must be a mapping")
         is_shared = len(payload.station_products) > 1
@@ -610,13 +650,18 @@ def _execute_paginated_group(
         )
 
     on_cycle_cb = spec.on_cycle
+    failure_targets_cb = (
+        (lambda cb=spec.failure_targets, st=chain_state, batch=consumers: cb(st, batch))
+        if spec.failure_targets is not None
+        else (lambda: targets)
+    )
     page_acq = acquire_pages(
         head.request,
         transport=transport,
         window=bounds,
         build_payload=_build_page_payload,
         interpret_page=_step,
-        failure_targets=lambda: targets,
+        failure_targets=failure_targets_cb,
         on_cycle=(lambda cb=on_cycle_cb, batch=consumers: cb(batch)) if on_cycle_cb is not None else None,
         prerequisite_acquisition_ids=prereqs,
         response_meanings=head.response_meanings,
@@ -625,63 +670,79 @@ def _execute_paginated_group(
     payloads.extend(page_acq.payloads)
     failed_requests.extend(page_acq.failed_requests)
     issues.extend(page_acq.issues)
+    suppress_unresolved = not spec.emit_unresolved_on_stop
     if spec.finalize_chain is not None:
-        chain_outcomes, chain_issues = spec.finalize_chain(chain_state, page_acq, consumers, config)
-        outcomes.extend(chain_outcomes)
-        issues.extend(chain_issues)
+        finalized = spec.finalize_chain(chain_state, page_acq, consumers, config)
+        if isinstance(finalized, ChainFinalization):
+            definitions.extend(finalized.series)
+            inventories.extend(finalized.inventories)
+            outcomes.extend(finalized.outcomes)
+            issues.extend(finalized.issues)
+            if finalized.suppress_default_unresolved:
+                suppress_unresolved = True
+        else:
+            chain_outcomes, chain_issues = finalized
+            outcomes.extend(chain_outcomes)
+            issues.extend(chain_issues)
     if page_acq.stop_reason is not None:
-        sanitized_page_interpretations = [
-            replace(
-                ip,
-                parsed=replace(
-                    ip.parsed,
-                    rows=pl.DataFrame(schema=RowsSchema.polars_schema),
-                    annotations=AnnotationBundle.empty(),
-                    inventories=(),
-                    outcomes=tuple(
-                        o for o in ip.parsed.outcomes if o.status not in (OutcomeStatus.SUCCESS, OutcomeStatus.EMPTY)
+        if spec.sanitize_on_stop:
+            sanitized_page_interpretations = [
+                replace(
+                    ip,
+                    parsed=replace(
+                        ip.parsed,
+                        rows=pl.DataFrame(schema=RowsSchema.polars_schema),
+                        annotations=AnnotationBundle.empty(),
+                        inventories=(),
+                        outcomes=tuple(
+                            o
+                            for o in ip.parsed.outcomes
+                            if o.status not in (OutcomeStatus.SUCCESS, OutcomeStatus.EMPTY)
+                        ),
                     ),
-                ),
-            )
-            for ip in page_interpretations
-        ]
-        interpretations.extend(sanitized_page_interpretations)
-        call_refs = tuple(dict.fromkeys(page_acq.calls))
-        for need in consumers:
-            if spec.build_unresolved_outcome is not None:
-                outcomes.append(spec.build_unresolved_outcome(need, page_acq, config))
-            else:
-                candidate = series_by_pair.get((need.station, need.product))
-                s_def = (
-                    candidate
-                    if candidate is not None and need.scope.matches(candidate)
-                    else next(
-                        (item for item in need.known_series if need.scope.matches(item)),
-                        None,
-                    )
                 )
-                outcomes.append(
-                    RetrievalOutcome(
-                        outcome_id=stable_id(
-                            "batch-unresolved",
-                            need.station,
-                            str(need.product),
-                            *call_refs,
-                        ),
-                        series_id=s_def.series_id if s_def is not None else None,
-                        station_id=need.station,
-                        product_id=str(need.product),
-                        window=bounds,
-                        status=OutcomeStatus.UNRESOLVED,
-                        reason=page_acq.stop_reason,
-                        facts_ids=(
-                            tuple(f.facts_id for f in s_def.facts if need.scope.matches_facts(f))
-                            if s_def is not None
-                            else ()
-                        ),
-                        calls=call_refs,
+                for ip in page_interpretations
+            ]
+            interpretations.extend(sanitized_page_interpretations)
+        else:
+            interpretations.extend(page_interpretations)
+        if not suppress_unresolved:
+            call_refs = tuple(dict.fromkeys(page_acq.calls))
+            for need in consumers:
+                if spec.build_unresolved_outcome is not None:
+                    outcomes.append(spec.build_unresolved_outcome(need, page_acq, config))
+                else:
+                    candidate = series_by_pair.get((need.station, need.product))
+                    s_def = (
+                        candidate
+                        if candidate is not None and need.scope.matches(candidate)
+                        else next(
+                            (item for item in need.known_series if need.scope.matches(item)),
+                            None,
+                        )
                     )
-                )
+                    outcomes.append(
+                        RetrievalOutcome(
+                            outcome_id=stable_id(
+                                "batch-unresolved",
+                                need.station,
+                                str(need.product),
+                                *call_refs,
+                            ),
+                            series_id=s_def.series_id if s_def is not None else None,
+                            station_id=need.station,
+                            product_id=str(need.product),
+                            window=bounds,
+                            status=OutcomeStatus.UNRESOLVED,
+                            reason=page_acq.stop_reason,
+                            facts_ids=(
+                                tuple(f.facts_id for f in s_def.facts if need.scope.matches_facts(f))
+                                if s_def is not None
+                                else ()
+                            ),
+                            calls=call_refs,
+                        )
+                    )
         return
 
     interpretations.extend(page_interpretations)
@@ -804,6 +865,7 @@ def _run_lookup_group(
             prerequisite_acquisition_ids=prereqs,
         )
         parsed: ParsedSeries | None = None
+        resolved_with_interpretation = False
         is_shared = len(consumers) > 1 or len(payload.station_products) > 1
         if head.resolve_payload is not None:
             pair_payloads = {
@@ -816,6 +878,7 @@ def _run_lookup_group(
                 bucket.interpretations.append(InterpretedPayload.from_payload(pair_payloads[pair_key], pair_parsed))
                 bucket.definitions.extend(pair_parsed.series)
             parsed = next(iter(grouped.values()), None)
+            resolved_with_interpretation = True
             resolution: LookupResolution = ResolvedLookup(
                 value=resolved_value,
                 acquisition_id=acq_id,
@@ -837,19 +900,23 @@ def _run_lookup_group(
                     bucket.interpretations.append(InterpretedPayload.from_payload(pair_payloads[pair_key], pair_parsed))
                     bucket.definitions.extend(pair_parsed.series)
                 parsed = next(iter(grouped.values()), None)
+                resolved_with_interpretation = True
             elif head.interpret_payload is not None:
                 parsed = head.interpret_payload(payload, config)
                 bucket.definitions.extend(parsed.series)
                 for need in consumers:
                     narrowed = _narrow_consumer_payload(payload, need, shared=is_shared)
                     bucket.interpretations.append(InterpretedPayload.from_payload(narrowed, parsed))
+                resolved_with_interpretation = True
             resolution = ResolvedLookup(
                 value=attempted.content,
                 acquisition_id=acq_id,
                 payload=payload,
                 parsed=parsed,
             )
-        bucket.payloads.append(payload)
+        bucket.payloads.append(
+            replace(payload, content=b"") if (not retain_bytes and resolved_with_interpretation) else payload
+        )
     else:
         if head.record_auxiliary_call:
             origin = SourceCallOrigin.from_response(attempted)
@@ -937,20 +1004,46 @@ def _run_observation_group(
     if attempted_override is not None:
         _handle_observation_failure(bucket, head, consumers, prereqs, targets, bounds, attempted_override)
         if head.pagination is not None:
-            for need in consumers:
-                bucket.outcomes.append(
-                    RetrievalOutcome(
-                        outcome_id=stable_id("batch-unresolved", need.station, str(need.product)),
-                        series_id=None,
-                        station_id=need.station,
-                        product_id=str(need.product),
-                        window=bounds,
-                        status=OutcomeStatus.UNRESOLVED,
-                        reason=str(attempted_override),
-                        facts_ids=(),
-                        calls=(),
-                    )
+            spec = head.pagination
+            suppress_unresolved = not spec.emit_unresolved_on_stop
+            if spec.finalize_chain is not None:
+                chain_state = spec.init_chain(consumers, config) if spec.init_chain is not None else None
+                stopped_acq = PageAcquisition(
+                    payloads=(),
+                    interpretations=(),
+                    failed_requests=tuple(bucket.failed_requests),
+                    calls=tuple(fr.call_id for fr in bucket.failed_requests if fr.call_id is not None),
+                    issues=(),
+                    retrieved_at=None,
+                    stop_reason=str(attempted_override),
                 )
+                finalized = spec.finalize_chain(chain_state, stopped_acq, consumers, config)
+                if isinstance(finalized, ChainFinalization):
+                    bucket.definitions.extend(finalized.series)
+                    bucket.inventories.extend(finalized.inventories)
+                    bucket.outcomes.extend(finalized.outcomes)
+                    bucket.issues.extend(finalized.issues)
+                    if finalized.suppress_default_unresolved:
+                        suppress_unresolved = True
+                else:
+                    chain_outcomes, chain_issues = finalized
+                    bucket.outcomes.extend(chain_outcomes)
+                    bucket.issues.extend(chain_issues)
+            if not suppress_unresolved:
+                for need in consumers:
+                    bucket.outcomes.append(
+                        RetrievalOutcome(
+                            outcome_id=stable_id("batch-unresolved", need.station, str(need.product)),
+                            series_id=None,
+                            station_id=need.station,
+                            product_id=str(need.product),
+                            window=bounds,
+                            status=OutcomeStatus.UNRESOLVED,
+                            reason=str(attempted_override),
+                            facts_ids=(),
+                            calls=(),
+                        )
+                    )
         return bucket
 
     if head.pagination is not None:
@@ -985,18 +1078,44 @@ def _run_observation_group(
     if head.subdivision is not None:
         sub_step = head.subdivision.on_response(attempted, consumers, acq_id, config)
         if sub_step is not None:
-            origin = SourceCallOrigin.from_response(attempted)
-            bucket.calls.append(
-                replace(
-                    origin,
-                    acquisition_id=acq_id,
-                    prerequisite_acquisition_ids=prereqs,
-                    attempt_traces=attempted.attempt_traces,
+            if sub_step.record_parent_call:
+                origin = sub_step.parent_origin or SourceCallOrigin.from_response(attempted)
+                bucket.calls.append(
+                    replace(
+                        origin,
+                        acquisition_id=acq_id,
+                        prerequisite_acquisition_ids=prereqs,
+                        attempt_traces=attempted.attempt_traces,
+                    )
                 )
+                bucket.call_station_products.append((acq_id, station_products))
+            sub_payloads = tuple(
+                replace(
+                    item,
+                    prerequisite_acquisition_ids=tuple(dict.fromkeys((*prereqs, *item.prerequisite_acquisition_ids))),
+                )
+                if prereqs
+                else item
+                for item in sub_step.payloads
             )
-            bucket.call_station_products.append((acq_id, station_products))
-            bucket.payloads.extend(sub_step.payloads)
-            bucket.interpretations.extend(sub_step.interpretations)
+            interpreted_by_payload_id: set[str] = set()
+            sub_interpretations: list[InterpretedPayload] = []
+            payload_by_id = {item.acquisition_id: item for item in sub_payloads}
+            for ip in sub_step.interpretations:
+                matched_payload = payload_by_id.get(ip.context.acquisition_id)
+                if matched_payload is not None:
+                    interpreted_by_payload_id.add(matched_payload.acquisition_id)
+                    if prereqs:
+                        sub_interpretations.append(InterpretedPayload.from_payload(matched_payload, ip.parsed))
+                        continue
+                sub_interpretations.append(ip)
+            bucket.payloads.extend(
+                replace(item, content=b"")
+                if (not retain_bytes and item.acquisition_id in interpreted_by_payload_id)
+                else item
+                for item in sub_payloads
+            )
+            bucket.interpretations.extend(sub_interpretations)
             bucket.definitions.extend(sub_step.series)
             bucket.inventories.extend(sub_step.inventories)
             bucket.outcomes.extend(sub_step.outcomes)
@@ -1111,7 +1230,11 @@ def execute_planned_acquisition(
     call_station_products: list[tuple[str, tuple[tuple[str, ProductId], ...]]] = []
     failed_requests: list[FailedSourceRequest] = []
 
-    planned_lookups = planner.plan_lookups(needs_tuple, config)
+    token = _ACTIVE_SERVICE_POLICIES.set(policies_map)
+    try:
+        planned_lookups = planner.plan_lookups(needs_tuple, config)
+    finally:
+        _ACTIVE_SERVICE_POLICIES.reset(token)
     grouped_lookups: dict[tuple[Hashable, SourceRequestIdentity], list[PlannedLookup]] = {}
     for item in planned_lookups:
         grouped_lookups.setdefault((item.key, item.identity), []).append(item)
@@ -1199,7 +1322,11 @@ def execute_planned_acquisition(
         for res_key, res_value in bucket.lookup_entries:
             lookup_resolutions[res_key] = res_value
 
-    plan = planner.plan_observations(needs_tuple, lookup_resolutions, config)
+    token = _ACTIVE_SERVICE_POLICIES.set(policies_map)
+    try:
+        plan = planner.plan_observations(needs_tuple, lookup_resolutions, config)
+    finally:
+        _ACTIVE_SERVICE_POLICIES.reset(token)
     del lookup_resolutions
     definitions.extend(plan.series)
     inventories.extend(plan.inventories)

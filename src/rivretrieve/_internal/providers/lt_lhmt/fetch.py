@@ -83,6 +83,7 @@ class LtLhmtRequestPlanner:
                     request=_request(station, window.start, window.stop),
                     source_coordinates=SourceCoordinates(LtLhmtHistoricalRoute()),
                     fetch_window=window.bounds,
+                    service_id="lt_lhmt.meteo_lt",
                     response_meanings=_HISTORICAL_RESPONSE_MEANINGS,
                     failure_targets=tuple(
                         SERIES_MAPPINGS[need.product].source_series("lt_lhmt", station, need.product)

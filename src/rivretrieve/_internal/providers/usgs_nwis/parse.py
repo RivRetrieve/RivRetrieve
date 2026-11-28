@@ -10,7 +10,7 @@ import json
 import math
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 from functools import lru_cache
 from typing import Any
@@ -20,16 +20,17 @@ from pydantic import ValidationError
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, ZoneValue
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.usgs_nwis.annotations import (
     USGS_NWIS_CONTINUOUS_SCHEMA,
     USGS_NWIS_DAILY_SCHEMA,
 )
-from rivretrieve._internal.providers.usgs_nwis.config import UsgsNwisSourceCoordinates
+from rivretrieve._internal.providers.usgs_nwis.config import UsgsNwisBatchCoordinates, UsgsNwisSourceCoordinates
 from rivretrieve._internal.providers.usgs_nwis.metadata import NAMESPACE, source_series
 from rivretrieve._internal.source_annotations import (
     OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
+    AnnotationSchema,
     ObservationAnnotationTable,
 )
 from rivretrieve._internal.source_series import (
@@ -60,6 +61,18 @@ class UsgsPageInterpretation:
     next_href: str | None = None
     document_error: str | None = None
     links_error: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UsgsBatchPageInterpretation:
+    """Single-pass decoded multi-station USGS page keyed by ``(station, product)``."""
+
+    interpretations: dict[tuple[str, ProductId], ParsedSeries]
+    observation_keys_by_pair: dict[tuple[str, ProductId], frozenset[tuple[str, datetime]]]
+    next_href: str | None = None
+    document_error: str | None = None
+    links_error: str | None = None
+    unattributable_error: bool = False
 
 
 @lru_cache(maxsize=64)
@@ -116,6 +129,343 @@ def _next_href_from_document(document: Mapping[str, Any]) -> str | None:
     return following[0]["href"]
 
 
+@dataclass(slots=True)
+class _PairAccum:
+    station: str
+    product: ProductId
+    coordinates: UsgsNwisSourceCoordinates
+    location: str
+    payload: Payload
+    window: SeriesWindow
+    acquired: datetime | None
+    capture: str
+    daily: bool
+    schema: AnnotationSchema
+    known: dict[str, SourceSeries]
+    identity_scope: Any
+    definitions: dict[str, SourceSeries] = field(default_factory=dict)
+    rows: dict[tuple[str, datetime], dict[str, object]] = field(default_factory=dict)
+    ann_rows: dict[tuple[str, datetime], dict[str, object]] = field(default_factory=dict)
+    failures: dict[str | None, list[str]] = field(default_factory=dict)
+    raw_id_to_sid: dict[str, str] = field(default_factory=dict)
+    series_cache: dict[tuple[object, ...], SourceSeries] = field(default_factory=dict)
+    facts_cache: dict[tuple[str, str | None, str, bool], PhysicalFacts] = field(default_factory=dict)
+    seen_series_facts: dict[str, dict[str, PhysicalFacts]] = field(default_factory=dict)
+    scope_matched: set[str] = field(default_factory=set)
+    observation_keys: set[tuple[str, datetime]] = field(default_factory=set)
+
+    @classmethod
+    def create(
+        cls,
+        station: str,
+        product: ProductId,
+        coordinates: UsgsNwisSourceCoordinates,
+        payload: Payload,
+        content_hash: str,
+    ) -> _PairAccum:
+        location = coordinates.monitoring_location_id
+        if not location:
+            raise FatalContractError("USGS payload lacks its resolved source monitoring location")
+        window = SeriesWindow(
+            start=datetime.fromisoformat(payload.fetch_window.start.isoformat()),
+            end=datetime.fromisoformat(payload.fetch_window.end.isoformat()),
+            axis=payload.acquisition_axis,
+        )
+        acquired = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
+        capture = stable_id(
+            payload.acquisition_id,
+            content_hash,
+            acquired.isoformat() if acquired is not None else None,
+            window.model_dump_json(),
+        )
+        daily = coordinates.endpoint == "daily"
+        schema = USGS_NWIS_DAILY_SCHEMA if daily else USGS_NWIS_CONTINUOUS_SCHEMA
+        known: dict[str, SourceSeries] = {}
+        for item in payload.known_series:
+            known.setdefault(item.series_id, item)
+        identity_scope = payload.scope.model_copy(update={"predicates": ()}) if payload.scope is not None else None
+        return cls(
+            station=station,
+            product=product,
+            coordinates=coordinates,
+            location=location,
+            payload=payload,
+            window=window,
+            acquired=acquired,
+            capture=capture,
+            daily=daily,
+            schema=schema,
+            known=known,
+            identity_scope=identity_scope,
+        )
+
+
+def _decode_feature_into_accum(
+    feature: Any,
+    acc: _PairAccum,
+    *,
+    collect_acquisition_details: bool,
+) -> None:
+    sid = None
+    recorded_key = False
+    try:
+        if (
+            not isinstance(feature, dict)
+            or feature.get("type") != "Feature"
+            or not isinstance(feature.get("properties"), dict)
+        ):
+            raise ValueError("Expected a GeoJSON Feature with properties")
+        properties = feature["properties"]
+        raw_identifier = properties.get("time_series_id")
+        if isinstance(raw_identifier, str) and raw_identifier.strip():
+            sid = acc.raw_id_to_sid.get(raw_identifier)
+            if sid is None:
+                sid = stable_id("usgs_nwis", acc.station, NAMESPACE, raw_identifier)
+                acc.raw_id_to_sid[raw_identifier] = sid
+
+        raw_loc = properties.get("monitoring_location_id")
+        raw_param = properties.get("parameter_code")
+        raw_stat = properties.get("statistic_id", _MISSING)
+        raw_unit = properties.get("unit_of_measure")
+        cache_key: tuple[object, ...] | None = None
+        if (
+            isinstance(raw_identifier, str)
+            and isinstance(raw_loc, str)
+            and isinstance(raw_param, str)
+            and (raw_stat is _MISSING or isinstance(raw_stat, str) or raw_stat is None)
+            and isinstance(raw_unit, str)
+        ):
+            cache_key = (raw_identifier, raw_loc, raw_param, raw_stat, raw_unit)
+
+        series = acc.series_cache.get(cache_key) if cache_key is not None else None
+        if series is None:
+            series = source_series(
+                properties,
+                acc.station,
+                acc.product,
+                acc.coordinates,
+                metadata=False,
+                monitoring_location_id=acc.location,
+                known_series=acc.payload.known_series,
+                known_by_id=acc.known,
+                facts_cache=acc.facts_cache,
+            )
+            if cache_key is not None:
+                acc.series_cache[cache_key] = series
+
+        sid = series.series_id
+        current_facts = series.facts[0]
+        prior = acc.definitions.get(sid)
+        if prior is None:
+            acc.definitions[sid] = series
+            acc.seen_series_facts[sid] = {current_facts.facts_id: current_facts}
+        else:
+            facts_map = acc.seen_series_facts.setdefault(sid, {f.facts_id: f for f in prior.facts})
+            existing_fact = facts_map.get(current_facts.facts_id)
+            if existing_fact is None:
+                facts_map[current_facts.facts_id] = current_facts
+                acc.definitions[sid] = prior.model_copy(update={"facts": (*prior.facts, current_facts)})
+            elif existing_fact != current_facts:
+                raise FatalContractError("USGS fact identity reinterprets physical facts")
+
+        if acc.identity_scope is not None and sid not in acc.scope_matched:
+            if not acc.identity_scope.matches(acc.definitions[sid]):
+                raise ValueError("Returned series identity contradicts the requested selector")
+            acc.scope_matched.add(sid)
+
+        stamp, zone = parse_time_label(properties.get("time"), acc.daily)
+        identity_time = stamp if zone == "unknown" else stamp.replace(tzinfo=_zone_tzinfo(zone))
+        if collect_acquisition_details and isinstance(raw_identifier, str) and raw_identifier:
+            acc.observation_keys.add((raw_identifier, identity_time))
+            recorded_key = True
+
+        number = _value(properties)
+        qualifier = properties.get("qualifier")
+        if qualifier is None:
+            norm_qualifier: list[str] | None = None
+        elif isinstance(qualifier, str):
+            norm_qualifier = [qualifier]
+        elif isinstance(qualifier, list) and all(isinstance(item, str) for item in qualifier):
+            norm_qualifier = list(qualifier)
+        else:
+            raise ValueError("Qualifier must be a source string, string array or null")
+        approval = properties.get("approval_status")
+        if approval is not None and not isinstance(approval, str):
+            raise ValueError("Approval status must be a source string or null")
+        method_category: object = None
+        if not acc.daily:
+            method_category = properties.get("method_category")
+            if method_category is not None and not isinstance(method_category, str):
+                raise ValueError("Method category must be a source string or null")
+        row: dict[str, object] = {
+            "station_id": acc.station,
+            "product_id": acc.product,
+            "time": stamp,
+            "value": number,
+            "time_zone": zone,
+            "series_id": sid,
+            "facts_id": current_facts.facts_id,
+            "source_unit": current_facts.source_unit.value,
+        }
+        ann_row: dict[str, object] = {
+            "series_id": sid,
+            "facts_id": current_facts.facts_id,
+            "station_id": acc.station,
+            "product_id": str(acc.product),
+            "time": stamp,
+            "time_zone": zone,
+            "measured": True,
+            "approval_status": approval,
+            "qualifier": norm_qualifier,
+        }
+        if not acc.daily:
+            ann_row["method_category"] = method_category
+        key = (sid, identity_time)
+        if key in acc.rows and (acc.rows[key] != row or acc.ann_rows[key] != ann_row):
+            raise ValueError("Conflicting observations for the same series and time")
+        acc.rows[key] = row
+        acc.ann_rows[key] = ann_row
+    except ValidationError as error:
+        raise FatalContractError("Invalid internal USGS source-series definition") from error
+    except (KeyError, TypeError, ValueError) as error:
+        if (
+            collect_acquisition_details
+            and not recorded_key
+            and isinstance(feature, dict)
+            and isinstance(feature.get("properties"), dict)
+        ):
+            err_props = feature["properties"]
+            err_id = err_props.get("time_series_id")
+            if isinstance(err_id, str) and err_id:
+                try:
+                    err_stamp, err_zone = parse_time_label(err_props.get("time"), acc.daily)
+                except ValueError:
+                    pass
+                else:
+                    acc.observation_keys.add(
+                        (
+                            err_id,
+                            err_stamp if err_zone == "unknown" else err_stamp.replace(tzinfo=_zone_tzinfo(err_zone)),
+                        )
+                    )
+        if sid is not None and sid in acc.known:
+            acc.definitions.setdefault(sid, acc.known[sid])
+        acc.failures.setdefault(sid, []).append(str(error))
+
+
+def _finalize_accum(acc: _PairAccum) -> ParsedSeries:
+    outcomes = []
+    issues = []
+    for sid in dict.fromkeys((*acc.definitions, *acc.failures)):
+        definition = acc.definitions.get(sid) if sid is not None else None
+        reasons = acc.failures.get(sid)
+        status = OutcomeStatus.UNSUPPORTED if reasons else OutcomeStatus.SUCCESS
+        reason = "; ".join(sorted(set(reasons))) if reasons else None
+        outcomes.append(
+            RetrievalOutcome(
+                outcome_id=stable_id(acc.capture, sid, status, reason),
+                series_id=sid,
+                station_id=acc.station,
+                product_id=acc.product,
+                window=acc.window,
+                status=status,
+                facts_ids=tuple(f.facts_id for f in definition.facts) if definition else (),
+                reason=reason,
+                retrieved_at=acc.acquired,
+                calls=tuple(item.attempt_id for item in acc.payload.attempt_traces) or (acc.payload.acquisition_id,),
+            )
+        )
+        if reason:
+            issues.append(
+                Issue(
+                    severity="warning",
+                    code="unsupported_source_series",
+                    message=reason,
+                    provider_id=ProviderId("usgs_nwis"),
+                    details={"station_id": acc.station, "product_id": acc.product, "series_id": sid},
+                )
+            )
+    # Invalid rows cannot establish success for that concrete series. Valid siblings survive.
+    surviving_rows: list[dict[str, object]] = []
+    surviving_ann: list[dict[str, object]] = []
+    for row_key, item_row in acc.rows.items():
+        if row_key[0] not in acc.failures:
+            surviving_rows.append(item_row)
+            surviving_ann.append(acc.ann_rows[row_key])
+    frame = pl.DataFrame(surviving_rows, schema=RowsSchema.polars_schema)
+    validate_series_rows(frame, tuple(acc.definitions.values()))
+    if surviving_ann:
+        ann_frame = pl.DataFrame(
+            surviving_ann,
+            schema={**OBSERVATION_STRUCTURAL_SCHEMA, **acc.schema.polars_schema()},
+        )
+        ann_table = ObservationAnnotationTable.from_rows(
+            schema=acc.schema,
+            rows=ann_frame,
+            measurement_indices=list(range(frame.height)),
+        )
+        annotations = AnnotationBundle(observation_tables={acc.schema.schema_id: ann_table})
+    else:
+        annotations = AnnotationBundle.empty()
+    return ParsedSeries(
+        frame, tuple(acc.definitions.values()), (), tuple(outcomes), tuple(issues), annotations=annotations
+    )
+
+
+def _decode_document(
+    content: bytes,
+    *,
+    collect_acquisition_details: bool,
+) -> tuple[list[Any], str | None, str | None, str | None, str | None]:
+    next_href: str | None = None
+    document_error: str | None = None
+    links_error: str | None = None
+    failure_msg: str | None = None
+    features: list[Any] = []
+    try:
+        document = json.loads(content)
+    except (ValueError, UnicodeDecodeError) as error:
+        failure_msg = f"Unreadable modern USGS response: {error}"
+        if collect_acquisition_details:
+            document_error = "USGS observation response is not valid JSON"
+    else:
+        if (
+            not isinstance(document, dict)
+            or document.get("type") != "FeatureCollection"
+            or not isinstance(document.get("features"), list)
+        ):
+            failure_msg = "Unreadable modern USGS response: Expected a GeoJSON FeatureCollection with a features array"
+            if collect_acquisition_details:
+                document_error = "USGS observation response must be a FeatureCollection"
+        else:
+            features = document["features"]
+            if collect_acquisition_details:
+                try:
+                    next_href = _next_href_from_document(document)
+                except ValueError as error:
+                    links_error = str(error)
+    return features, failure_msg, next_href, document_error, links_error
+
+
+def _validated_product_route(
+    product: ProductId,
+    coordinates: UsgsNwisSourceCoordinates | UsgsNwisBatchCoordinates,
+    provider_config: ProviderConfig,
+) -> None:
+    try:
+        configured = provider_config.products[product].coordinates.value
+    except KeyError as error:
+        raise FatalContractError(f"USGS product is absent from provider configuration: {product}") from error
+    if not isinstance(configured, UsgsNwisSourceCoordinates):
+        raise FatalContractError("USGS payload has invalid source coordinates")
+    if (coordinates.endpoint, coordinates.parameter_code, coordinates.statistic_code) != (
+        configured.endpoint,
+        configured.parameter_code,
+        configured.statistic_code,
+    ):
+        raise FatalContractError("USGS payload coordinates contradict the configured route")
+
+
 def interpret_page(
     payload: Payload,
     provider_config: ProviderConfig,
@@ -127,295 +477,117 @@ def interpret_page(
         raise FatalContractError("USGS payload requires exactly one station-product pair")
     station, product = payload.station_products[0]
     coordinates = payload.source_coordinates.value
-    try:
-        configured = provider_config.products[product].coordinates.value
-    except KeyError as error:
-        raise FatalContractError(f"USGS product is absent from provider configuration: {product}") from error
-    if not isinstance(coordinates, UsgsNwisSourceCoordinates) or not isinstance(configured, UsgsNwisSourceCoordinates):
+    if not isinstance(coordinates, UsgsNwisSourceCoordinates):
         raise FatalContractError("USGS payload has invalid source coordinates")
-    if (coordinates.endpoint, coordinates.parameter_code, coordinates.statistic_code) != (
-        configured.endpoint,
-        configured.parameter_code,
-        configured.statistic_code,
-    ):
-        raise FatalContractError("USGS payload coordinates contradict the configured route")
-    location = coordinates.monitoring_location_id
-    if not location:
-        raise FatalContractError("USGS payload lacks its resolved source monitoring location")
-    window = SeriesWindow(
-        start=datetime.fromisoformat(payload.fetch_window.start.isoformat()),
-        end=datetime.fromisoformat(payload.fetch_window.end.isoformat()),
-        axis=payload.acquisition_axis,
+    _validated_product_route(product, coordinates, provider_config)
+    content_hash = hashlib.sha256(payload.content).hexdigest()
+    acc = _PairAccum.create(station, product, coordinates, payload, content_hash)
+
+    features, failure_msg, next_href, document_error, links_error = _decode_document(
+        payload.content, collect_acquisition_details=collect_acquisition_details
     )
-    acquired = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
-    capture = stable_id(
-        payload.acquisition_id,
-        hashlib.sha256(payload.content).hexdigest(),
-        acquired.isoformat() if acquired is not None else None,
-        window.model_dump_json(),
-    )
-    definitions: dict[str, SourceSeries] = {}
-    rows: dict[tuple[str, datetime], dict[str, object]] = {}
-    ann_rows: dict[tuple[str, datetime], dict[str, object]] = {}
-    daily = coordinates.endpoint == "daily"
-    schema = USGS_NWIS_DAILY_SCHEMA if daily else USGS_NWIS_CONTINUOUS_SCHEMA
-    failures: dict[str | None, list[str]] = {}
-    known: dict[str, SourceSeries] = {}
-    for item in payload.known_series:
-        known.setdefault(item.series_id, item)
-
-    raw_id_to_sid: dict[str, str] = {}
-    series_cache: dict[tuple[object, ...], SourceSeries] = {}
-    facts_cache: dict[tuple[str, str | None, str, bool], PhysicalFacts] = {}
-    seen_series_facts: dict[str, dict[str, PhysicalFacts]] = {}
-    identity_scope = payload.scope.model_copy(update={"predicates": ()}) if payload.scope is not None else None
-    scope_matched: set[str] = set()
-    observation_keys: set[tuple[str, datetime]] = set()
-    next_href: str | None = None
-    document_error: str | None = None
-    links_error: str | None = None
-
-    features: list[Any]
-    try:
-        document = json.loads(payload.content)
-    except (ValueError, UnicodeDecodeError) as error:
-        failures[None] = [f"Unreadable modern USGS response: {error}"]
-        if collect_acquisition_details:
-            document_error = "USGS observation response is not valid JSON"
-        features = []
-    else:
-        if (
-            not isinstance(document, dict)
-            or document.get("type") != "FeatureCollection"
-            or not isinstance(document.get("features"), list)
-        ):
-            failures[None] = [
-                "Unreadable modern USGS response: Expected a GeoJSON FeatureCollection with a features array"
-            ]
-            if collect_acquisition_details:
-                document_error = "USGS observation response must be a FeatureCollection"
-            features = []
-        else:
-            features = document["features"]
-            if collect_acquisition_details:
-                try:
-                    next_href = _next_href_from_document(document)
-                except ValueError as error:
-                    links_error = str(error)
-
+    if failure_msg is not None:
+        acc.failures[None] = [failure_msg]
     for feature in features:
-        sid = None
-        recorded_key = False
-        try:
-            if (
-                not isinstance(feature, dict)
-                or feature.get("type") != "Feature"
-                or not isinstance(feature.get("properties"), dict)
-            ):
-                raise ValueError("Expected a GeoJSON Feature with properties")
-            properties = feature["properties"]
-            raw_identifier = properties.get("time_series_id")
-            if isinstance(raw_identifier, str) and raw_identifier.strip():
-                sid = raw_id_to_sid.get(raw_identifier)
-                if sid is None:
-                    sid = stable_id("usgs_nwis", station, NAMESPACE, raw_identifier)
-                    raw_id_to_sid[raw_identifier] = sid
+        _decode_feature_into_accum(feature, acc, collect_acquisition_details=collect_acquisition_details)
 
-            raw_loc = properties.get("monitoring_location_id")
-            raw_param = properties.get("parameter_code")
-            raw_stat = properties.get("statistic_id", _MISSING)
-            raw_unit = properties.get("unit_of_measure")
-            cache_key: tuple[object, ...] | None = None
-            if (
-                isinstance(raw_identifier, str)
-                and isinstance(raw_loc, str)
-                and isinstance(raw_param, str)
-                and (raw_stat is _MISSING or isinstance(raw_stat, str) or raw_stat is None)
-                and isinstance(raw_unit, str)
-            ):
-                cache_key = (raw_identifier, raw_loc, raw_param, raw_stat, raw_unit)
-
-            series = series_cache.get(cache_key) if cache_key is not None else None
-            if series is None:
-                series = source_series(
-                    properties,
-                    station,
-                    product,
-                    coordinates,
-                    metadata=False,
-                    monitoring_location_id=location,
-                    known_series=payload.known_series,
-                    known_by_id=known,
-                    facts_cache=facts_cache,
-                )
-                if cache_key is not None:
-                    series_cache[cache_key] = series
-
-            sid = series.series_id
-            current_facts = series.facts[0]
-            prior = definitions.get(sid)
-            if prior is None:
-                definitions[sid] = series
-                seen_series_facts[sid] = {current_facts.facts_id: current_facts}
-            else:
-                facts_map = seen_series_facts.setdefault(sid, {f.facts_id: f for f in prior.facts})
-                existing_fact = facts_map.get(current_facts.facts_id)
-                if existing_fact is None:
-                    facts_map[current_facts.facts_id] = current_facts
-                    definitions[sid] = prior.model_copy(update={"facts": (*prior.facts, current_facts)})
-                elif existing_fact != current_facts:
-                    raise FatalContractError("USGS fact identity reinterprets physical facts")
-
-            if identity_scope is not None and sid not in scope_matched:
-                if not identity_scope.matches(definitions[sid]):
-                    raise ValueError("Returned series identity contradicts the requested selector")
-                scope_matched.add(sid)
-
-            stamp, zone = parse_time_label(properties.get("time"), daily)
-            identity_time = stamp if zone == "unknown" else stamp.replace(tzinfo=_zone_tzinfo(zone))
-            if collect_acquisition_details and isinstance(raw_identifier, str) and raw_identifier:
-                observation_keys.add((raw_identifier, identity_time))
-                recorded_key = True
-
-            number = _value(properties)
-            qualifier = properties.get("qualifier")
-            if qualifier is None:
-                norm_qualifier: list[str] | None = None
-            elif isinstance(qualifier, str):
-                norm_qualifier = [qualifier]
-            elif isinstance(qualifier, list) and all(isinstance(item, str) for item in qualifier):
-                norm_qualifier = list(qualifier)
-            else:
-                raise ValueError("Qualifier must be a source string, string array or null")
-            approval = properties.get("approval_status")
-            if approval is not None and not isinstance(approval, str):
-                raise ValueError("Approval status must be a source string or null")
-            method_category: object = None
-            if not daily:
-                method_category = properties.get("method_category")
-                if method_category is not None and not isinstance(method_category, str):
-                    raise ValueError("Method category must be a source string or null")
-            row: dict[str, object] = {
-                "station_id": station,
-                "product_id": product,
-                "time": stamp,
-                "value": number,
-                "time_zone": zone,
-                "series_id": sid,
-                "facts_id": current_facts.facts_id,
-                "source_unit": current_facts.source_unit.value,
-            }
-            ann_row: dict[str, object] = {
-                "series_id": sid,
-                "facts_id": current_facts.facts_id,
-                "station_id": station,
-                "product_id": str(product),
-                "time": stamp,
-                "time_zone": zone,
-                "measured": True,
-                "approval_status": approval,
-                "qualifier": norm_qualifier,
-            }
-            if not daily:
-                ann_row["method_category"] = method_category
-            key = (sid, identity_time)
-            if key in rows and (rows[key] != row or ann_rows[key] != ann_row):
-                raise ValueError("Conflicting observations for the same series and time")
-            rows[key] = row
-            ann_rows[key] = ann_row
-        except ValidationError as error:
-            raise FatalContractError("Invalid internal USGS source-series definition") from error
-        except (KeyError, TypeError, ValueError) as error:
-            if (
-                collect_acquisition_details
-                and not recorded_key
-                and isinstance(feature, dict)
-                and isinstance(feature.get("properties"), dict)
-            ):
-                err_props = feature["properties"]
-                err_id = err_props.get("time_series_id")
-                if isinstance(err_id, str) and err_id:
-                    try:
-                        err_stamp, err_zone = parse_time_label(err_props.get("time"), daily)
-                    except ValueError:
-                        pass
-                    else:
-                        observation_keys.add(
-                            (
-                                err_id,
-                                err_stamp
-                                if err_zone == "unknown"
-                                else err_stamp.replace(tzinfo=_zone_tzinfo(err_zone)),
-                            )
-                        )
-            if sid is not None and sid in known:
-                definitions.setdefault(sid, known[sid])
-            failures.setdefault(sid, []).append(str(error))
-    outcomes = []
-    issues = []
-    for sid in dict.fromkeys((*definitions, *failures)):
-        definition = definitions.get(sid) if sid is not None else None
-        reasons = failures.get(sid)
-        status = OutcomeStatus.UNSUPPORTED if reasons else OutcomeStatus.SUCCESS
-        reason = "; ".join(sorted(set(reasons))) if reasons else None
-        outcomes.append(
-            RetrievalOutcome(
-                outcome_id=stable_id(capture, sid, status, reason),
-                series_id=sid,
-                station_id=station,
-                product_id=product,
-                window=window,
-                status=status,
-                facts_ids=tuple(f.facts_id for f in definition.facts) if definition else (),
-                reason=reason,
-                retrieved_at=acquired,
-                calls=tuple(item.attempt_id for item in payload.attempt_traces) or (payload.acquisition_id,),
-            )
-        )
-        if reason:
-            issues.append(
-                Issue(
-                    severity="warning",
-                    code="unsupported_source_series",
-                    message=reason,
-                    provider_id=ProviderId("usgs_nwis"),
-                    details={"station_id": station, "product_id": product, "series_id": sid},
-                )
-            )
-    # Invalid rows cannot establish success for that concrete series. Valid siblings survive.
-    surviving_rows: list[dict[str, object]] = []
-    surviving_ann: list[dict[str, object]] = []
-    for row_key, item_row in rows.items():
-        if row_key[0] not in failures:
-            surviving_rows.append(item_row)
-            surviving_ann.append(ann_rows[row_key])
-    frame = pl.DataFrame(surviving_rows, schema=RowsSchema.polars_schema)
-    validate_series_rows(frame, tuple(definitions.values()))
-    if surviving_ann:
-        ann_frame = pl.DataFrame(
-            surviving_ann,
-            schema={**OBSERVATION_STRUCTURAL_SCHEMA, **schema.polars_schema()},
-        )
-        ann_table = ObservationAnnotationTable.from_rows(
-            schema=schema,
-            rows=ann_frame,
-            measurement_indices=list(range(frame.height)),
-        )
-        annotations = AnnotationBundle(observation_tables={schema.schema_id: ann_table})
-    else:
-        annotations = AnnotationBundle.empty()
-    parsed = ParsedSeries(
-        frame, tuple(definitions.values()), (), tuple(outcomes), tuple(issues), annotations=annotations
-    )
     return UsgsPageInterpretation(
-        parsed=parsed,
-        observation_keys=frozenset(observation_keys),
+        parsed=_finalize_accum(acc),
+        observation_keys=frozenset(acc.observation_keys),
         next_href=next_href,
         document_error=document_error,
         links_error=links_error,
     )
 
 
+def interpret_batch_page(
+    payload: Payload,
+    pair_payloads: Mapping[tuple[str, ProductId], Payload],
+    provider_config: ProviderConfig,
+    *,
+    collect_acquisition_details: bool = True,
+) -> UsgsBatchPageInterpretation:
+    """Decode one multi-station USGS GeoJSON page in a single pass keyed by pair."""
+    coordinates = payload.source_coordinates.value
+    if not isinstance(coordinates, UsgsNwisBatchCoordinates):
+        raise FatalContractError("USGS batched page requires UsgsNwisBatchCoordinates")
+    station_to_location = dict(coordinates.monitoring_locations)
+    batch_locations = set(station_to_location.values())
+    content_hash = hashlib.sha256(payload.content).hexdigest()
+
+    accums: dict[tuple[str, ProductId], _PairAccum] = {}
+    accums_by_location: dict[str, _PairAccum] = {}
+    for pair_key, pair_payload in pair_payloads.items():
+        station, product = pair_key
+        _validated_product_route(product, coordinates, provider_config)
+        location = station_to_location.get(station)
+        if not location:
+            raise FatalContractError("USGS payload lacks its resolved source monitoring location")
+        pair_coords = UsgsNwisSourceCoordinates(
+            endpoint=coordinates.endpoint,
+            parameter_code=coordinates.parameter_code,
+            statistic_code=coordinates.statistic_code,
+            monitoring_location_id=location,
+        )
+        acc = _PairAccum.create(station, product, pair_coords, pair_payload, content_hash)
+        accums[pair_key] = acc
+        accums_by_location[location] = acc
+
+    features, failure_msg, next_href, document_error, links_error = _decode_document(
+        payload.content, collect_acquisition_details=collect_acquisition_details
+    )
+    if failure_msg is not None:
+        for acc in accums.values():
+            acc.failures[None] = [failure_msg]
+
+    unattributable_error = False
+    for feature in features:
+        if (
+            not isinstance(feature, dict)
+            or feature.get("type") != "Feature"
+            or not isinstance(feature.get("properties"), dict)
+        ):
+            unattributable_error = True
+            for acc in accums.values():
+                acc.failures.setdefault(None, []).append("Expected a GeoJSON Feature with properties")
+            continue
+        raw_loc = feature["properties"].get("monitoring_location_id")
+        if isinstance(raw_loc, str) and raw_loc in accums_by_location:
+            _decode_feature_into_accum(
+                feature, accums_by_location[raw_loc], collect_acquisition_details=collect_acquisition_details
+            )
+        elif isinstance(raw_loc, str) and raw_loc in batch_locations:
+            # Narrowed single-pair fallback skips sibling batch stations' features cleanly.
+            continue
+        else:
+            unattributable_error = True
+            for acc in accums.values():
+                acc.failures.setdefault(None, []).append(
+                    "Returned feature lacks an expected batch monitoring_location_id"
+                )
+
+    interpretations = {pair_key: _finalize_accum(acc) for pair_key, acc in accums.items()}
+    observation_keys_by_pair = {pair_key: frozenset(acc.observation_keys) for pair_key, acc in accums.items()}
+    return UsgsBatchPageInterpretation(
+        interpretations=interpretations,
+        observation_keys_by_pair=observation_keys_by_pair,
+        next_href=next_href,
+        document_error=document_error,
+        links_error=links_error,
+        unattributable_error=unattributable_error,
+    )
+
+
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one exact publisher page; acquisition establishes chain completeness."""
+    if isinstance(payload.source_coordinates.value, UsgsNwisBatchCoordinates):
+        if len(payload.station_products) != 1:
+            raise FatalContractError("USGS parse requires a narrowed single station-product payload")
+        pair_key = payload.station_products[0]
+        return interpret_batch_page(
+            payload,
+            {pair_key: payload},
+            provider_config,
+            collect_acquisition_details=False,
+        ).interpretations[pair_key]
     return interpret_page(payload, provider_config, collect_acquisition_details=False).parsed

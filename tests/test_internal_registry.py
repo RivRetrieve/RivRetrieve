@@ -71,6 +71,7 @@ from rivretrieve._internal.source_series import (
     SourceSeries,
     known,
 )
+from tests._planner_helpers import StaticAcquisitionPlanner
 from tests._stubs import stub_provider
 from tests.conftest import RegisteredStub
 
@@ -188,23 +189,19 @@ class _EngineModule:
     rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]] | None = None
 
     @staticmethod
-    def fetch(
-        stations: tuple[str, ...],
-        products: tuple[ProductId, ...],
-        rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-        window: FetchWindow,
+    def _build_acquisition(
+        needs: tuple[object, ...],
         config: ProviderConfig,
-        transport: object,
-        *,
-        scope: SeriesScope,
-        known_series: tuple[SourceSeries, ...],
     ) -> WithIssues[tuple[Payload, ...]]:
+        del config
+        need = needs[0]
+        window = need.fetch_window
         _EngineModule.events.append("fetch")
         _EngineModule.fetched_window = window
-        _EngineModule.rendered_windows = rendered_windows
+        _EngineModule.rendered_windows = {need.product: need.rendered}
         payload = Payload(
             source_coordinates=_EngineModule.coordinates,
-            station_products=((stations[0], products[0]),),
+            station_products=((need.station, need.product),),
             fetch_window=window,
             content=b"test payload",
             origin=_origin(),
@@ -222,6 +219,8 @@ class _EngineModule:
                 ),
             ),
         )
+
+    request_planner = StaticAcquisitionPlanner(_build_acquisition)
 
     @staticmethod
     def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
@@ -267,21 +266,14 @@ class _EngineModule:
 
 class _InfoOnlyEngineModule(_EngineModule):
     @staticmethod
-    def fetch(
-        stations: tuple[str, ...],
-        products: tuple[ProductId, ...],
-        rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-        window: FetchWindow,
+    def _build_acquisition(
+        needs: tuple[object, ...],
         config: ProviderConfig,
-        transport: object,
-        *,
-        scope: SeriesScope,
-        known_series: tuple[SourceSeries, ...],
     ) -> WithIssues[tuple[Payload, ...]]:
-        fetched = _EngineModule.fetch(
-            stations, products, rendered_windows, window, config, transport, scope=scope, known_series=known_series
-        )
+        fetched = _EngineModule._build_acquisition(needs, config)
         return WithIssues(value=fetched.value)
+
+    request_planner = StaticAcquisitionPlanner(_build_acquisition)
 
 
 def test_registry_initially_empty() -> None:
@@ -624,19 +616,14 @@ def test_registry_observations_exclusive_stop_source_keeps_reading_at_closed_req
         renderings: tuple[RenderedWindow, ...] = ()
 
         @staticmethod
-        def fetch(
-            stations: tuple[str, ...],
-            products: tuple[ProductId, ...],
-            rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-            window: FetchWindow,
+        def _build_acquisition(
+            needs: tuple[object, ...],
             config: ProviderConfig,
-            transport: object,
-            *,
-            scope: SeriesScope,
-            known_series: tuple[SourceSeries, ...],
         ) -> WithIssues[tuple[Payload, ...]]:
+            del config
+            need = needs[0]
             _ExclusiveStopModule.events.append("fetch")
-            _ExclusiveStopModule.renderings = rendered_windows[ProductId("level")]
+            _ExclusiveStopModule.renderings = need.rendered
             rendered = _ExclusiveStopModule.renderings[0]
             rendered_start = datetime.fromisoformat(rendered.start.removesuffix("Z"))
             assert rendered.stop is not None
@@ -647,14 +634,16 @@ def test_registry_observations_exclusive_stop_source_keeps_reading_at_closed_req
                 value=(
                     Payload(
                         source_coordinates=_ExclusiveStopModule.coordinates,
-                        station_products=((stations[0], products[0]),),
-                        fetch_window=window,
+                        station_products=((need.station, need.product),),
+                        fetch_window=need.fetch_window,
                         content=json.dumps([value.isoformat() for value in selected]).encode(),
                         origin=_origin(),
                         prerequisite_calls=(),
                     ),
                 )
             )
+
+        request_planner = StaticAcquisitionPlanner(_build_acquisition)
 
         @staticmethod
         def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
@@ -784,26 +773,21 @@ def test_registry_observations_parameterless_fixed_span_returns_rows_and_underco
         renderings: tuple[RenderedWindow, ...] | None = None
 
         @staticmethod
-        def fetch(
-            stations: tuple[str, ...],
-            products: tuple[ProductId, ...],
-            rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-            window: FetchWindow,
+        def _build_acquisition(
+            needs: tuple[object, ...],
             config: ProviderConfig,
-            transport: object,
-            *,
-            scope: SeriesScope,
-            known_series: tuple[SourceSeries, ...],
         ) -> WithIssues[tuple[Payload, ...]]:
+            del config
+            need = needs[0]
             _FixedSpanModule.events.append("fetch")
-            _FixedSpanModule.renderings = rendered_windows[ProductId("level")]
+            _FixedSpanModule.renderings = need.rendered
             assert _FixedSpanModule.renderings == ()
             return WithIssues(
                 value=(
                     Payload(
                         source_coordinates=_FixedSpanModule.coordinates,
-                        station_products=((stations[0], products[0]),),
-                        fetch_window=window,
+                        station_products=((need.station, need.product),),
+                        fetch_window=need.fetch_window,
                         content=b'["2026-01-01T00:00:00","2026-01-02T00:00:00"]',
                         origin=_origin(),
                         prerequisite_calls=(),
@@ -811,6 +795,8 @@ def test_registry_observations_parameterless_fixed_span_returns_rows_and_underco
                 ),
                 issues=(undercoverage_issue,),
             )
+
+        request_planner = StaticAcquisitionPlanner(_build_acquisition)
 
         @staticmethod
         def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:

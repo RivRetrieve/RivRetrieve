@@ -151,6 +151,7 @@ class SiArsoRequestPlanner:
         requests: list[PlannedObservationRequest] = []
         for (station, route, years), (bounds, group_needs) in groups.items():
             consumers = tuple(group_needs)
+            svc_id = "si_arso.amp" if route.stream == "amp" else "si_arso.hidarhiv"
             requests.append(
                 PlannedObservationRequest(
                     consumers=consumers,
@@ -161,6 +162,7 @@ class SiArsoRequestPlanner:
                         _request_target(validate_station_id(need.station), need.product, need.known_series)
                         for need in consumers
                     ),
+                    service_id=svc_id,
                     interpret_group=parse_group if len(consumers) > 1 else None,
                 )
             )

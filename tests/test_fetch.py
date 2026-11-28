@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 import warnings
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -22,7 +22,6 @@ from rivretrieve._internal.engine import (
     ProductConfig,
     ProductWindowDeclarations,
     ProviderConfig,
-    RenderedWindow,
     RowsSchema,
     SourceCallOrigin,
     SourceCoordinates,
@@ -50,6 +49,7 @@ from rivretrieve._internal.source_series import (
     known,
     stable_id,
 )
+from tests._planner_helpers import StaticAcquisitionPlanner
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
@@ -147,47 +147,43 @@ class _RecordingStages:
         self.calls: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
         self.fetch_windows: list[FetchWindow] = []
         self.issues_by_series: dict[tuple[str, str], tuple[Issue, ...]] = {}
+        self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-    def fetch(
+    def _build_acquisition(
         self,
-        stations: tuple[str, ...],
-        products: tuple[ProductId, ...],
-        rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-        fetch_window: FetchWindow,
+        needs: tuple[object, ...],
         config: ProviderConfig,
-        transport: object,
-        *,
-        scope=None,
-        known_series=(),
     ) -> WithIssues[tuple[Payload, ...]]:
-        del rendered_windows
-        self.calls.append((stations, tuple(str(product) for product in products)))
-        self.fetch_windows.append(fetch_window)
-        payload = Payload(
-            source_coordinates=config.products[products[0]].coordinates,
-            station_products=((stations[0], products[0]),),
-            fetch_window=fetch_window,
-            content=f"{self.provider_id}|{stations[0]}|{products[0]}".encode(),
-            origin=SourceCallOrigin(
-                url=f"https://data.test/{self.provider_id}/{stations[0]}/{products[0]}",
-                request_parameters={
-                    "station_id": stations[0],
-                    "product_id": str(products[0]),
-                },
-                status_code=200,
-                retrieved_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
-                content_type="application/octet-stream",
-                source_path=UnknownOriginFact(),
-                query=UnknownOriginFact(),
-            ),
-            prerequisite_calls=(),
-            scope=scope,
-            known_series=known_series,
-        )
-        return WithIssues(
-            value=(payload,),
-            issues=self.issues_by_series.get((stations[0], str(products[0])), ()),
-        )
+        payloads: list[Payload] = []
+        issues: list[Issue] = []
+        for need in needs:
+            self.calls.append(((need.station,), (str(need.product),)))
+            self.fetch_windows.append(need.fetch_window)
+            payloads.append(
+                Payload(
+                    source_coordinates=config.products[need.product].coordinates,
+                    station_products=((need.station, need.product),),
+                    fetch_window=need.fetch_window,
+                    content=f"{self.provider_id}|{need.station}|{need.product}".encode(),
+                    origin=SourceCallOrigin(
+                        url=f"https://data.test/{self.provider_id}/{need.station}/{need.product}",
+                        request_parameters={
+                            "station_id": need.station,
+                            "product_id": str(need.product),
+                        },
+                        status_code=200,
+                        retrieved_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
+                        content_type="application/octet-stream",
+                        source_path=UnknownOriginFact(),
+                        query=UnknownOriginFact(),
+                    ),
+                    prerequisite_calls=(),
+                    scope=need.scope,
+                    known_series=need.known_series,
+                )
+            )
+            issues.extend(self.issues_by_series.get((need.station, str(need.product)), ()))
+        return WithIssues(value=tuple(payloads), issues=tuple(issues))
 
     @staticmethod
     def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:

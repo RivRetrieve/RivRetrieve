@@ -125,6 +125,7 @@ class BrAnaRequestPlanner:
                     source_coordinates=shared_coords,
                     fetch_window=window.bounds,
                     failure_targets=tuple(member.target for member in members),
+                    service_id="br_ana.hidroweb",
                     interpret_group=parse_group,
                 )
             )

@@ -31,6 +31,7 @@ from rivretrieve._internal.registry import _registry
 from rivretrieve._internal.selection import _Selection
 from rivretrieve._internal.source_series import SeriesScope
 from rivretrieve._internal.store import StoreReader, StoreRoot, integrity
+from tests._planner_helpers import StaticAcquisitionPlanner
 from tests.store.test_reader_refusal import _published
 from tests.test_internal_registry import _EngineModule, _origin, _parsed
 
@@ -143,21 +144,24 @@ def live_routes(tmp_path, monkeypatch, stub_packaged_catalogue_artifact):
         def __init__(self):
             self.calls = []
             self.value = 1.0
+            self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-        def fetch(self, stations, products, rendered_windows, fetch_window, config, transport, *, scope, known_series):
-            self.calls.append((stations, products, fetch_window))
-            return WithIssues(
-                (
+        def _build_acquisition(self, needs, config):
+            del config
+            payloads = []
+            for need in needs:
+                self.calls.append(((need.station,), (need.product,), need.fetch_window))
+                payloads.append(
                     Payload(
                         source_coordinates=SourceCoordinates({}),
-                        station_products=((stations[0], products[0]),),
-                        fetch_window=fetch_window,
+                        station_products=((need.station, need.product),),
+                        fetch_window=need.fetch_window,
                         content=b"authored",
                         origin=_origin(),
                         prerequisite_calls=(),
-                    ),
+                    )
                 )
-            )
+            return WithIssues(tuple(payloads))
 
         def parse(self, payload, config):
             station, product = payload.station_products[0]

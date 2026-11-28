@@ -159,9 +159,12 @@ def download_dga_history(
     transfer: BulkTransfer,
     probe: BulkProbe | None = None,
     previous_source_vintage: date | None = None,
+    max_in_flight: int = 1,
 ) -> tuple[DownloadedBulkArtifact, ...]:
     """Download the historical daily and monthly DGA ZIPs over HTTPS without probing."""
     del today, probe, previous_source_vintage
+    if type(max_in_flight) is not int or max_in_flight < 1:
+        raise ValueError("max_in_flight must be a positive integer")
     base = Path(destination)
     if base.exists() or base.is_symlink():
         raise FileExistsError(f'publisher artifact destination already exists: "{base}"')
@@ -173,22 +176,40 @@ def download_dga_history(
         if target.exists() or target.is_symlink():
             raise FileExistsError(f'publisher artifact destination already exists: "{target}"')
 
-    downloaded: list[DownloadedBulkArtifact] = []
+    def _transfer_one(target: Path, url: str) -> DownloadedBulkArtifact:
+        try:
+            transfer(url, target)
+            if target.is_symlink() or not target.is_file() or target.stat().st_size <= 0:
+                raise OSError(f"DGA transfer did not produce a non-empty file at {target.name}")
+        except BaseException:
+            target.unlink(missing_ok=True)
+            raise
+        return DownloadedBulkArtifact(path=target, url=url, source_vintage=None)
+
+    if max_in_flight == 1 or len(targets) <= 1:
+        downloaded: list[DownloadedBulkArtifact] = []
+        try:
+            for target, url in targets:
+                downloaded.append(_transfer_one(target, url))
+        except BaseException:
+            for item in downloaded:
+                item.path.unlink(missing_ok=True)
+            raise
+        return tuple(downloaded)
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    results: list[DownloadedBulkArtifact | None] = [None] * len(targets)
     try:
-        for target, url in targets:
-            try:
-                transfer(url, target)
-                if target.is_symlink() or not target.is_file() or target.stat().st_size <= 0:
-                    raise OSError(f"DGA transfer did not produce a non-empty file at {target.name}")
-            except BaseException:
-                target.unlink(missing_ok=True)
-                raise
-            downloaded.append(DownloadedBulkArtifact(path=target, url=url, source_vintage=None))
+        with ThreadPoolExecutor(max_workers=min(max_in_flight, len(targets))) as executor:
+            futures = [(idx, executor.submit(_transfer_one, target, url)) for idx, (target, url) in enumerate(targets)]
+            for idx, future in futures:
+                results[idx] = future.result()
     except BaseException:
-        for item in downloaded:
-            item.path.unlink(missing_ok=True)
+        for target, _url in targets:
+            target.unlink(missing_ok=True)
         raise
-    return tuple(downloaded)
+    return tuple(item for item in results if item is not None)
 
 
 @dataclass(frozen=True, slots=True)

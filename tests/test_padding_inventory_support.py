@@ -15,6 +15,7 @@ from rivretrieve._internal.source_series import OutcomeStatus, SeriesWindow
 from rivretrieve._internal.store import StoreRoot
 from rivretrieve._internal.store.accumulation import StoreUpdate, accumulate
 from rivretrieve._internal.store.integrity import inspect_integrity
+from tests._planner_helpers import StaticAcquisitionPlanner
 from tests.test_internal_driver import (
     _LEVEL_WINDOW_DECLARATIONS,
     _config,
@@ -37,8 +38,10 @@ class _PaddingProvider:
         self.mixed = mixed
         self.padding = True
         self.attempt = 0
+        self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-    def fetch(self, *args, **kwargs):
+    def _build_acquisition(self, needs, config):
+        del needs, config
         self.attempt += 1
         return WithIssues((_payload("station-1", self.coordinates, _windows()[1]),))
 
@@ -243,8 +246,8 @@ def test_failed_request_padding_preserves_existing_source_interval_diagnostic(tm
     from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportRequest
 
     class Provider(_PaddingProvider):
-        def fetch(self, *args, **kwargs):
-            payloads = super().fetch(*args, **kwargs)
+        def _build_acquisition(self, needs, config):
+            payloads = super()._build_acquisition(needs, config)
             request = TransportRequest("GET", "https://example.test/padding")
             failure = TransportFailure(request, TransportFailureReason.HTTP_STATUS, 1, status_code=404)
             return SourceAcquisition(

@@ -508,6 +508,7 @@ class EeEstRequestPlanner:
                     ),
                     source_coordinates=SourceCoordinates(FSeirejaamadLookupCoordinates(station_id=need.station)),
                     fetch_window=need.fetch_window,
+                    service_id="ee_est.keskkonnaandmed",
                     on_response=_on_seirejaamad_response,
                     on_failure=None,
                 )
@@ -554,6 +555,7 @@ class EeEstRequestPlanner:
                             source_coordinates=config.products[need.product].coordinates,
                             fetch_window=window.bounds,
                             failure_targets=(target,),
+                            service_id="ee_est.estmodel",
                             interpret_payload=parse,
                         )
                     )
@@ -674,6 +676,7 @@ class EeEstRequestPlanner:
                             fetch_window=window.bounds,
                             prerequisite_acquisition_ids=prereq_ids,
                             failure_targets=(target,),
+                            service_id="ee_est.keskkonnaandmed",
                             interpret_payload=parse,
                         )
                     )

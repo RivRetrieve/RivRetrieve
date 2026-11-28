@@ -40,6 +40,7 @@ from rivretrieve._internal.request_planning import (
     PlannedObservationRequest,
     ResolvedLookup,
     _merge_fetch_windows,
+    effective_service_policy,
     execute_planned_acquisition,
 )
 from rivretrieve._internal.source_series import (
@@ -52,7 +53,7 @@ from rivretrieve._internal.source_series import (
     TimeAxis,
     stable_id,
 )
-from rivretrieve._internal.transport import HttpMethod, Transport, TransportRequest
+from rivretrieve._internal.transport import HttpMethod, ReplaySafety, Transport, TransportRequest
 
 _URL = "https://hydapi.nve.no/api/v1/Observations"
 _SERIES_URL = "https://hydapi.nve.no/api/v1/Series"
@@ -106,6 +107,8 @@ def _target_series(
 
 def _pack_observation_batches(
     items: list[_ResolvedObservationTarget],
+    *,
+    batch_limit: int = _POST_BATCH_LIMIT,
 ) -> list[list[_ResolvedObservationTarget]]:
     batches: list[list[_ResolvedObservationTarget]] = []
     batch_keys: list[set[tuple[str, str, int | None]]] = []
@@ -115,7 +118,7 @@ def _pack_observation_batches(
         collision_key = (item.need.station, item.coordinates.parameter, item.coordinates.version_number)
         placed = False
         for idx, keys in enumerate(batch_keys):
-            if len(batches[idx]) < _POST_BATCH_LIMIT and collision_key not in keys:
+            if len(batches[idx]) < batch_limit and collision_key not in keys:
                 batches[idx].append(item)
                 keys.add(collision_key)
                 placed = True
@@ -153,6 +156,7 @@ class NoNveRequestPlanner:
                         window_in_identity=False,
                         emit_payload=False,
                         record_auxiliary_call=True,
+                        service_id="no_nve.hydapi",
                         on_response=resolve_series_lookup,
                         on_failure=fail_series_lookup,
                     )
@@ -254,13 +258,16 @@ class NoNveRequestPlanner:
                     fetch_window=item.need.fetch_window,
                     prerequisite_acquisition_ids=item.prereqs,
                     failure_targets=(item.target,),
+                    service_id="no_nve.hydapi",
                 )
                 for item in resolved_items
             )
             return ObservationPlan(requests=requests, issues=tuple(issues))
 
+        policy = effective_service_policy("no_nve.hydapi")
+        batch_limit = policy.batch_size if policy is not None and policy.batch_size is not None else _POST_BATCH_LIMIT
         requests_list: list[PlannedObservationRequest] = []
-        for batch in _pack_observation_batches(resolved_items):
+        for batch in _pack_observation_batches(resolved_items, batch_limit=batch_limit):
             if len(batch) == 1:
                 item = batch[0]
                 requests_list.append(
@@ -271,6 +278,7 @@ class NoNveRequestPlanner:
                         fetch_window=item.need.fetch_window,
                         prerequisite_acquisition_ids=item.prereqs,
                         failure_targets=(item.target,),
+                        service_id="no_nve.hydapi",
                     )
                 )
                 continue
@@ -300,11 +308,13 @@ class NoNveRequestPlanner:
                         params=None,
                         headers={"Accept": "application/json", "Content-Type": "application/json"},
                         body=body,
+                        replay_safety=ReplaySafety.SAFE,
                     ),
                     source_coordinates=SourceCoordinates(batch_coords),
                     fetch_window=_merge_fetch_windows([item.need.fetch_window for item in batch]),
                     prerequisite_acquisition_ids=prereqs,
                     failure_targets=tuple(item.target for item in batch),
+                    service_id="no_nve.hydapi",
                     interpret_group=parse_batch_group,
                 )
             )

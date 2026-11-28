@@ -222,6 +222,7 @@ def test_credential_header_binding_rejects_undeclared_variable(tmp_path: Path) -
 
 def _exchange_declaration(tmp_path: Path) -> ProviderDeclaration:
     from rivretrieve._internal.authentication import ExchangeSpec
+    from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
     return ProviderDeclaration(
         tmp_path / "catalogue",
@@ -232,6 +233,14 @@ def _exchange_declaration(tmp_path: Path) -> ProviderDeclaration:
             (
                 CredentialHeaderBinding("IDENTIFIER", "identificador", ("https://www.ana.gov.br",)),
                 CredentialHeaderBinding("PASSWORD", "senha", ("https://www.ana.gov.br",)),
+            ),
+        ),
+        service_policies=(
+            PublisherServicePolicy(
+                service_id="xx_exchange.api",
+                host_origins=("https://www.ana.gov.br",),
+                operations=("observations",),
+                recommendations=OperatingRecommendation(0.0, 1),
             ),
         ),
     )

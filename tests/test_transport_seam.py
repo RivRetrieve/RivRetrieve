@@ -1,4 +1,4 @@
-"""Transport seam : EngineRequest × ProviderStages × Transport → assembled observations."""
+"""Transport seam : EngineRequest × PlannedAcquisitionProvider × Transport → assembled observations."""
 
 from datetime import datetime
 from pathlib import Path
@@ -28,7 +28,7 @@ _PRODUCT = ProductId("discharge_daily_mean")
 
 class _ExclusiveStopUsgs:
     config = usgs_nwis.config
-    fetch = staticmethod(usgs_nwis.fetch)
+    request_planner = usgs_nwis.request_planner
     parse = staticmethod(usgs_nwis.parse)
     window_declarations = ProductWindowDeclarations(
         products={
