@@ -122,22 +122,26 @@ import rivretrieve as rr
 
 gauges = rr.find(
     provider="usgs_nwis", quantity="discharge",
-    frequency="daily", statistic="mean",
+    frequency="P1D", statistic="mean",
 )
 selected = rr.pick(gauges, station=["07374000"])
 result = rr.fetch(selected, start="2023-01-01", end="2023-01-01")
 
-# Inspect observations, retrieval issues, and source-series outcomes.
+# Inspect observations, retrieval issues, source-series outcomes, and source annotations.
 result.data
 result.issues
 rr.series(result)
+rr.annotations(result)
+result.to_polars(annotations=True)
 
 This illustrates the API; only retrieve data needed for the user's task.
 Catalogue searches are offline; fetching contacts providers.
 
 RivRetrieve harmonises units and structure. It does not perform quality
-control, gap filling, or aggregation. Read timestamps with their time-zone
-information. Returned rows do not imply complete coverage or no failures.
+control, gap filling, or aggregation. Published quality flags are preserved
+as optional, uninterpreted source annotations. Read timestamps with their
+time-zone information. Returned rows do not imply complete coverage or no
+failures.
 
 Consult documentation as needed:
 - Usage, selections, results, credentials:
@@ -181,13 +185,27 @@ print(result.issues)
 
 # Output:
 # ()
+
+# Discover and project source-published annotations.
+print(rr.annotations(result).select("schema", "name", "dtype").rows())
+
+# Output:
+# [('usgs_nwis.daily', 'approval_status', 'String'), ('usgs_nwis.daily', 'qualifier', 'List(String)')]
+
+print(result.to_polars(annotations=True).select("station_id", "approval_status", "qualifier").rows())
+
+# Output:
+# [('07374000', 'Approved', None)]
 ```
 
 The displayed values come from a recorded USGS response. Live source responses can change.
 The empty tuple means this retrieval reported no issues.
 
-`result.data` is a Polars table of observations. Use `rr.series(result)` to inspect the returned
-source series and their outcomes.
+`result.data` is a Polars table of harmonised observations. Use `rr.series(result)` to inspect the
+returned source series and their outcomes. Use `rr.annotations(result)` to discover provider-specific
+source annotations and `annotations=True` on `to_polars` or `to_pandas` to project them; see
+[source annotations](https://rivretrieve.github.io/usage/#source-annotations) for series-grain and
+direct schema options.
 Discharge values use m³/s. Read timestamps together with their zone column. Inspect `result.issues`
 even when rows come back. A successful call does not establish continuous records or scientific
 comparability. Downloading observations requires internet access.
@@ -245,7 +263,7 @@ streamflow for several gauges at once.
 
 Start with the [documentation index](https://rivretrieve.github.io/).
 
-- [Usage](https://rivretrieve.github.io/usage/): selections, results, windows, issues, credentials, cache and receipts.
+- [Usage](https://rivretrieve.github.io/usage/): selections, results, source annotations, windows, issues, credentials, cache and receipts.
 - [Station metadata](https://rivretrieve.github.io/station-metadata/): names, coordinates, areas and elevations, and the
   [field names each provider uses](https://rivretrieve.github.io/station-metadata/#fields-by-provider).
 - [Example: Recent streamflow for CAMELS-US gauges](https://rivretrieve.github.io/examples/camels-us/).
