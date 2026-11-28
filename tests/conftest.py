@@ -38,6 +38,8 @@ def isolated_runtime_inputs(monkeypatch, tmp_path):
 
     for name in (
         "RIVRETRIEVE_CACHE_DIR",
+        "RIVRETRIEVE_MAX_QUOTA_WAIT",
+        "RIVRETRIEVE_MAX_IN_FLIGHT",
         "NVE_API_KEY",
         "USGS_API_KEY",
         "ANA_IDENTIFICADOR",
@@ -472,10 +474,13 @@ def reuse_packaged_catalogues(monkeypatch, packaged_catalogue_inputs) -> None:
 @pytest.fixture(autouse=True)
 def clear_provider_registry() -> Generator[None]:
     from rivretrieve._internal.authentication import clear_process_token_cache
+    from rivretrieve._internal.quota import clear_process_quota_coordinator
 
     _registry.clear()
     clear_process_token_cache()
+    clear_process_quota_coordinator()
     yield
+    clear_process_quota_coordinator()
     clear_process_token_cache()
     _registry.clear()
 

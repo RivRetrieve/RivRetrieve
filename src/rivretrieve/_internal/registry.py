@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+import threading
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -40,6 +41,8 @@ from rivretrieve._internal.observations import ObservationRequest as LegacyObser
 from rivretrieve._internal.primitives import CacheMode, OnIssue, ProductId, ProviderId
 from rivretrieve._internal.provider_info import ProviderInfo
 from rivretrieve._internal.provider_module import ProviderModule
+from rivretrieve._internal.quota import CumulativeWaitBudget, QuotaCoordinator
+from rivretrieve._internal.request_policy import EffectiveServicePolicy
 from rivretrieve._internal.results import CatalogResult
 from rivretrieve._internal.source_annotations import with_annotations
 from rivretrieve._internal.source_series import (
@@ -61,6 +64,7 @@ if TYPE_CHECKING:
         CredentialHeaderBinding,
         PublicArchiveAccess,
     )
+    from rivretrieve._internal.request_policy import PublisherServicePolicy
     from rivretrieve._internal.transport import Transport
 
 _PROVIDER_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -117,6 +121,7 @@ class _ProviderHandle:
     credential_headers: tuple[CredentialHeaderBinding, ...] = ()
     credential_exchange: CredentialExchangeBinding | None = None
     public_archive_access: PublicArchiveAccess | None = None
+    service_policies: tuple[PublisherServicePolicy, ...] = ()
     _reader: StoreReader | None = None
 
     def info(self) -> ProviderInfo:
@@ -177,6 +182,13 @@ class _ProviderHandle:
         known_series: tuple[SourceSeries, ...] = (),
         inventories: tuple[InventorySnapshot, ...] = (),
         station_products: tuple[tuple[str, str], ...] | None = None,
+        service_policies: Mapping[str, EffectiveServicePolicy] | None = None,
+        service_transports: Mapping[str, Transport] | None = None,
+        default_service_id: str | None = None,
+        coordinator: QuotaCoordinator | None = None,
+        wait_budget: CumulativeWaitBudget | None = None,
+        account_keys: Mapping[str, str] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> ObservationResult:
         if self._stages is None and self._store_config is None:
             if self._module is not None:
@@ -204,6 +216,13 @@ class _ProviderHandle:
                 known_series=known_series,
                 inventories=inventories,
                 station_products=station_products,
+                service_policies=service_policies,
+                service_transports=service_transports,
+                default_service_id=default_service_id,
+                coordinator=coordinator,
+                wait_budget=wait_budget,
+                account_keys=account_keys,
+                cancel_event=cancel_event,
             )
         elif self._store_config is not None and self._store_root is not None:
             if cache == "refresh":
@@ -240,6 +259,13 @@ class _ProviderHandle:
         known_series: tuple[SourceSeries, ...] = (),
         inventories: tuple[InventorySnapshot, ...] = (),
         station_products: tuple[tuple[str, str], ...] | None = None,
+        service_policies: Mapping[str, EffectiveServicePolicy] | None = None,
+        service_transports: Mapping[str, Transport] | None = None,
+        default_service_id: str | None = None,
+        coordinator: QuotaCoordinator | None = None,
+        wait_budget: CumulativeWaitBudget | None = None,
+        account_keys: Mapping[str, str] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> ObservationResult:
         engine_request = EngineObservationRequest(
             provider_id=self.provider_id,
@@ -285,6 +311,13 @@ class _ProviderHandle:
             cache=cache,
             store=store,
             reader=self._reader,
+            service_policies=service_policies,
+            service_transports=service_transports,
+            default_service_id=default_service_id,
+            coordinator=coordinator,
+            wait_budget=wait_budget,
+            account_keys=account_keys,
+            cancel_event=cancel_event,
         )
         return with_annotations(
             ObservationResult(
@@ -312,6 +345,13 @@ class _ProviderHandle:
         known_series: tuple[SourceSeries, ...] = (),
         inventories: tuple[InventorySnapshot, ...] = (),
         station_products: tuple[tuple[str, str], ...] | None = None,
+        service_policies: Mapping[str, EffectiveServicePolicy] | None = None,
+        service_transports: Mapping[str, Transport] | None = None,
+        default_service_id: str | None = None,
+        coordinator: QuotaCoordinator | None = None,
+        wait_budget: CumulativeWaitBudget | None = None,
+        account_keys: Mapping[str, str] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> ObservationResult:
         engine_request = EngineObservationRequest(
             provider_id=self.provider_id,
@@ -526,6 +566,7 @@ class ProviderRegistry:
         credential_headers: tuple[CredentialHeaderBinding, ...] = (),
         credential_exchange: CredentialExchangeBinding | None = None,
         public_archive_access: PublicArchiveAccess | None = None,
+        service_policies: tuple[PublisherServicePolicy, ...] = (),
     ) -> _ProviderHandle:
         if not _PROVIDER_ID_PATTERN.fullmatch(provider_id):
             raise FatalContractError(f"Provider ID has invalid format: {provider_id}")
@@ -576,6 +617,7 @@ class ProviderRegistry:
             credential_headers=credential_headers,
             credential_exchange=credential_exchange,
             public_archive_access=public_archive_access,
+            service_policies=service_policies,
         )
         self._providers[provider_id] = _ProviderRecord(
             provider_id=typed_provider_id,

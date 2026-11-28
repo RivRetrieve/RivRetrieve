@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, date, datetime, time
 from importlib.resources import files
@@ -19,7 +21,24 @@ from rivretrieve._internal.catalogue_reader import CatalogueReader
 from rivretrieve._internal.issues import FatalContractError, Issue, MissingCredentialError, apply_on_issue
 from rivretrieve._internal.observations import ObservationRequest, ObservationResult, ReceiptMode, Receipts
 from rivretrieve._internal.primitives import CacheMode
-from rivretrieve._internal.registry import UnknownProviderError, _registry
+from rivretrieve._internal.quota import (
+    CumulativeWaitBudget,
+    QuotaCoordinator,
+    opaque_account_slot,
+    process_quota_coordinator,
+)
+from rivretrieve._internal.registry import UnknownProviderError, _ProviderHandle, _registry
+from rivretrieve._internal.request_policy import (
+    AuthTier,
+    EffectivePolicy,
+    EffectiveServicePolicy,
+    PublisherServicePolicy,
+    RequestPolicy,
+    default_service_policy_for_provider,
+    resolve_dotenv,
+    resolve_policy_env,
+    resolve_service_policy,
+)
 from rivretrieve._internal.selection import _as_frame as _selection_as_frame
 from rivretrieve._internal.selection import _EmptyReason, _require_selection, _Selection
 from rivretrieve._internal.selection import _find as _selection_find
@@ -42,6 +61,10 @@ from rivretrieve._internal.transport import (
     HttpClient,
     Transport,
     _SystemClock,
+    close_transport,
+)
+from rivretrieve._internal.transport import (
+    HttpClient as _RealHttpClient,
 )
 
 if TYPE_CHECKING:
@@ -126,6 +149,93 @@ def providers() -> pl.DataFrame:
         schema={"provider_id": pl.Utf8, "credentials": pl.List(pl.Utf8), "access": pl.Utf8},
         orient="row",
     )
+
+
+def policy(
+    provider: str | None = None,
+    *,
+    policy: RequestPolicy | None = None,
+    max_quota_wait: float | None = None,
+    auth_tier: AuthTier | str | None = None,
+) -> EffectivePolicy:
+    """Inspect effective publisher request policies without issuing network requests.
+
+    Parameters
+    ----------
+    provider : str or None, default None
+        Built-in provider identifier. None inspects all registered providers.
+    policy : RequestPolicy or None, optional
+        Caller operational preferences and explicit account quota allowances to apply.
+    max_quota_wait : float or None, optional
+        Override cumulative quota wait allowance in seconds for this inspection.
+    auth_tier : AuthTier or str or None, optional
+        Explicit access tier (for example ``"anonymous"`` or ``"keyed"``). When omitted,
+        tiers are inferred from credential declarations and presence without exposing values.
+
+    Returns
+    -------
+    EffectivePolicy
+        Effective settings, active quota rules, authorities, units, scopes, and
+        the process-local coordination guarantee statement.
+    """
+    _ensure_default_providers_registered()
+    if provider is not None:
+        handle = _registry.get(provider)
+        handles = (handle,)
+    else:
+        handles = tuple(record.handle for record in _registry.iter_records())
+
+    explicit_tier = AuthTier(auth_tier) if isinstance(auth_tier, str) else auth_tier
+    provider_ids = [str(handle.provider_id) for handle in handles]
+    resolved_creds = _resolve_credentials(provider_ids, require_all=False)
+    present_cred_names = {pid: frozenset(values) for pid, values in resolved_creds.items()}
+    del resolved_creds
+    dotenv = resolve_dotenv()
+    policy_env = resolve_policy_env(os.environ)
+
+    grouped: dict[str, tuple[list[str], object, AuthTier]] = {}
+    for handle in handles:
+        pid = str(handle.provider_id)
+        if explicit_tier is not None:
+            tier = explicit_tier
+        elif handle.required_credentials:
+            tier = (
+                AuthTier.KEYED
+                if all(name in present_cred_names[pid] for name in handle.required_credentials)
+                else AuthTier.ALL
+            )
+        elif handle.optional_credentials:
+            tier = (
+                AuthTier.KEYED
+                if any(name in present_cred_names[pid] for name in handle.optional_credentials)
+                else AuthTier.ANONYMOUS
+            )
+        else:
+            tier = AuthTier.PUBLIC
+        declarations = handle.service_policies or (default_service_policy_for_provider(pid),)
+        for decl in declarations:
+            entry = grouped.get(decl.service_id)
+            if entry is None:
+                grouped[decl.service_id] = ([pid], decl, tier)
+            else:
+                entry[0].append(pid)
+                if explicit_tier is None and entry[2] is not tier:
+                    grouped[decl.service_id] = (entry[0], entry[1], AuthTier.ALL)
+
+    services: list[EffectiveServicePolicy] = []
+    for _sid, (pids, decl, tier) in grouped.items():
+        services.append(
+            resolve_service_policy(
+                cast(PublisherServicePolicy, decl),
+                provider_ids=tuple(pids),
+                auth_tier=tier,
+                caller_policy=policy,
+                max_quota_wait=max_quota_wait,
+                env=policy_env,
+                dotenv=dotenv,
+            )
+        )
+    return EffectivePolicy(services=tuple(services))
 
 
 def find(
@@ -918,6 +1028,8 @@ def fetch(
     receipts: bool = False,
     cache: CacheMode = "bypass",
     on_issue: OnIssue = "warn",
+    max_quota_wait: float | None = None,
+    policy: RequestPolicy | None = None,
 ) -> ObservationResult:
     """Download observations for a selection whose series come from one provider.
 
@@ -971,6 +1083,10 @@ def fetch(
         returns the result without notification. ``info`` issues never trigger
         the policy. Every issue stays in ``result.issues`` when a result is
         returned.
+    max_quota_wait : float or None, default None
+        Cumulative quota wait allowance in seconds across this operation.
+    policy : RequestPolicy or None, default None
+        Caller operational preferences and explicit account quota allowances.
 
     Returns
     -------
@@ -1093,21 +1209,69 @@ def fetch(
     _require_cache_mode_available(provider_ids, cache)
     credentials = _resolve_credentials(provider_ids, require_all=True)
     provider_id = provider_ids[0]
-    transport = _credentialed_transport(provider_id, credentials[provider_id])
+    cred_values = credentials[provider_id]
     del credentials
-    result = _fetch_provider_series(
+    service_policies = _resolve_provider_service_policies(
         provider_id,
-        partitions[provider_id],
-        selection=selection,
-        start=normalized_start,
-        end=normalized_end,
-        future_local_date=future_local_date,
-        transport=transport,
-        receipts=ReceiptMode.INCLUDE if receipts else ReceiptMode.OMIT,
-        cache=cache,
-        store=_resolve_store_root(provider_id, _registry.get(provider_id)._store_root),
-        on_issue="ignore",
+        cred_values,
+        caller_policy=policy,
+        max_quota_wait=max_quota_wait,
     )
+    account_key = _provider_account_key(_registry.get(provider_id), cred_values)
+    account_keys = dict.fromkeys(service_policies, account_key) if account_key is not None else None
+    default_service_id = next(iter(service_policies))
+    if HttpClient is _RealHttpClient:
+        coordinator: QuotaCoordinator | None = process_quota_coordinator()
+        budget_limit = (
+            max_quota_wait
+            if max_quota_wait is not None
+            else max((pol.max_quota_wait_seconds for pol in service_policies.values()), default=30.0)
+        )
+        wait_budget: CumulativeWaitBudget | None = CumulativeWaitBudget(limit_seconds=budget_limit)
+        service_transports: dict[str, Transport] | None = {
+            sid: _credentialed_transport(
+                provider_id,
+                cred_values,
+                service_policy=svc_pol,
+                coordinator=coordinator,
+                wait_budget=wait_budget,
+                account_key=account_key,
+            )
+            for sid, svc_pol in service_policies.items()
+        }
+        transport = service_transports[default_service_id]
+    else:
+        coordinator = None
+        wait_budget = None
+        service_transports = None
+        transport = _credentialed_transport(provider_id, cred_values)
+    del cred_values
+    try:
+        result = _fetch_provider_series(
+            provider_id,
+            partitions[provider_id],
+            selection=selection,
+            start=normalized_start,
+            end=normalized_end,
+            future_local_date=future_local_date,
+            transport=transport,
+            receipts=ReceiptMode.INCLUDE if receipts else ReceiptMode.OMIT,
+            cache=cache,
+            store=_resolve_store_root(provider_id, _registry.get(provider_id)._store_root),
+            on_issue="ignore",
+            service_policies=service_policies,
+            service_transports=service_transports,
+            default_service_id=default_service_id,
+            coordinator=coordinator,
+            wait_budget=wait_budget,
+            account_keys=account_keys,
+        )
+    finally:
+        if service_transports is not None:
+            for item in service_transports.values():
+                close_transport(item)
+        else:
+            close_transport(transport)
     result = result.model_copy(update={"issues": (*_selection_issues_for_result(selection, result), *result.issues)})
     apply_on_issue(result.issues, on_issue)
     return result
@@ -1121,6 +1285,8 @@ def fetch_by_provider(
     receipts: bool = False,
     cache: CacheMode = "bypass",
     on_issue: OnIssue = "warn",
+    max_quota_wait: float | None = None,
+    policy: RequestPolicy | None = None,
 ) -> dict[str, ObservationResult]:
     """Download observations for a multi-provider selection, one result per provider.
 
@@ -1169,28 +1335,89 @@ def fetch_by_provider(
     _ensure_default_providers_registered()
     _require_cache_mode_available(provider_ids, cache)
     credentials = _resolve_credentials(provider_ids, require_all=True)
-    transports = {
-        provider_id: _credentialed_transport(provider_id, credentials[provider_id]) for provider_id in provider_ids
+    resolved_policies = {
+        pid: _resolve_provider_service_policies(
+            pid,
+            credentials[pid],
+            caller_policy=policy,
+            max_quota_wait=max_quota_wait,
+        )
+        for pid in provider_ids
     }
+    uses_real_client = HttpClient is _RealHttpClient
+    shared_coordinator: QuotaCoordinator | None = process_quota_coordinator() if uses_real_client else None
+    if uses_real_client:
+        budget_limit = (
+            max_quota_wait
+            if max_quota_wait is not None
+            else max(
+                (pol.max_quota_wait_seconds for sp in resolved_policies.values() for pol in sp.values()),
+                default=30.0,
+            )
+        )
+        shared_wait_budget: CumulativeWaitBudget | None = CumulativeWaitBudget(limit_seconds=budget_limit)
+        service_transports_by_provider: dict[str, dict[str, Transport]] = {}
+        account_keys_by_provider: dict[str, dict[str, str] | None] = {}
+        transports: dict[str, Transport] = {}
+        for pid in provider_ids:
+            cred_values = credentials[pid]
+            acct_key = _provider_account_key(_registry.get(pid), cred_values)
+            account_keys_by_provider[pid] = dict.fromkeys(resolved_policies[pid], acct_key) if acct_key else None
+            pid_transports = {
+                sid: _credentialed_transport(
+                    pid,
+                    cred_values,
+                    service_policy=svc_pol,
+                    coordinator=shared_coordinator,
+                    wait_budget=shared_wait_budget,
+                    account_key=acct_key,
+                )
+                for sid, svc_pol in resolved_policies[pid].items()
+            }
+            service_transports_by_provider[pid] = pid_transports
+            first_sid = next(iter(resolved_policies[pid]))
+            transports[pid] = pid_transports[first_sid]
+            del cred_values
+    else:
+        shared_wait_budget = None
+        service_transports_by_provider = {}
+        account_keys_by_provider = {}
+        transports = {pid: _credentialed_transport(pid, credentials[pid]) for pid in provider_ids}
     del credentials
     results = {}
-    for provider_id, members in partitions.items():
-        result = _fetch_provider_series(
-            provider_id,
-            members,
-            selection=selection,
-            start=normalized_start,
-            end=normalized_end,
-            future_local_date=future_local_date,
-            transport=transports[provider_id],
-            receipts=ReceiptMode.INCLUDE if receipts else ReceiptMode.OMIT,
-            cache=cache,
-            store=_resolve_store_root(provider_id, _registry.get(provider_id)._store_root),
-            on_issue="ignore",
-        )
-        results[provider_id] = result.model_copy(
-            update={"issues": (*_selection_issues_for_result(selection, result), *result.issues)}
-        )
+    try:
+        for provider_id, members in partitions.items():
+            pid_policies = resolved_policies[provider_id]
+            result = _fetch_provider_series(
+                provider_id,
+                members,
+                selection=selection,
+                start=normalized_start,
+                end=normalized_end,
+                future_local_date=future_local_date,
+                transport=transports[provider_id],
+                receipts=ReceiptMode.INCLUDE if receipts else ReceiptMode.OMIT,
+                cache=cache,
+                store=_resolve_store_root(provider_id, _registry.get(provider_id)._store_root),
+                on_issue="ignore",
+                service_policies=pid_policies,
+                service_transports=service_transports_by_provider.get(provider_id),
+                default_service_id=next(iter(pid_policies)),
+                coordinator=shared_coordinator,
+                wait_budget=shared_wait_budget,
+                account_keys=account_keys_by_provider.get(provider_id),
+            )
+            results[provider_id] = result.model_copy(
+                update={"issues": (*_selection_issues_for_result(selection, result), *result.issues)}
+            )
+    finally:
+        if service_transports_by_provider:
+            for pid_transports in service_transports_by_provider.values():
+                for item in pid_transports.values():
+                    close_transport(item)
+        else:
+            for item in transports.values():
+                close_transport(item)
     definitions = tuple(item for result in results.values() for item in result.source_series)
     results = {
         provider_id: _reconcile_selector_searches(result, definitions) for provider_id, result in results.items()
@@ -1418,9 +1645,76 @@ def _resolve_credentials(
     return resolved
 
 
-def _credentialed_transport(provider_id: str, values: dict[str, str]) -> Transport:
+def _provider_auth_tier(
+    handle: _ProviderHandle, values: Mapping[str, str], *, explicit_tier: AuthTier | None = None
+) -> AuthTier:
+    if explicit_tier is not None:
+        return explicit_tier
+    if handle.required_credentials:
+        return AuthTier.KEYED if all(name in values for name in handle.required_credentials) else AuthTier.ALL
+    if handle.optional_credentials:
+        return AuthTier.KEYED if any(name in values for name in handle.optional_credentials) else AuthTier.ANONYMOUS
+    return AuthTier.PUBLIC
+
+
+def _provider_account_key(handle: _ProviderHandle, values: Mapping[str, str]) -> str | None:
+    exchange = handle.credential_exchange
+    bindings = exchange.credential_headers if exchange is not None else handle.credential_headers
+    pairs = sorted((binding.variable, values[binding.variable]) for binding in bindings if binding.variable in values)
+    if not pairs:
+        return None
+    raw = "\0".join(f"{name}={val}" for name, val in pairs)
+    return f"sha256:{opaque_account_slot(raw)}"
+
+
+def _resolve_provider_service_policies(
+    provider_id: str,
+    values: Mapping[str, str],
+    *,
+    caller_policy: RequestPolicy | None = None,
+    max_quota_wait: float | None = None,
+    explicit_tier: AuthTier | None = None,
+) -> dict[str, EffectiveServicePolicy]:
+    handle = _registry.get(provider_id)
+    tier = _provider_auth_tier(handle, values, explicit_tier=explicit_tier)
+    dotenv = resolve_dotenv()
+    policy_env = resolve_policy_env(os.environ)
+    decls = handle.service_policies or (default_service_policy_for_provider(str(handle.provider_id)),)
+    return {
+        decl.service_id: resolve_service_policy(
+            decl,
+            provider_ids=(str(handle.provider_id),),
+            auth_tier=tier,
+            caller_policy=caller_policy,
+            max_quota_wait=max_quota_wait,
+            env=policy_env,
+            dotenv=dotenv,
+        )
+        for decl in decls
+    }
+
+
+def _credentialed_transport(
+    provider_id: str,
+    values: dict[str, str],
+    *,
+    service_policy: EffectiveServicePolicy | None = None,
+    coordinator: QuotaCoordinator | None = None,
+    wait_budget: CumulativeWaitBudget | None = None,
+    account_key: str | None = None,
+    cancel_event: threading.Event | None = None,
+) -> Transport:
     """credential transport : ProviderCredentialValues × (HeaderBindings | CredentialExchangeBinding) → Transport."""
-    base = HttpClient()
+    if HttpClient is _RealHttpClient and service_policy is not None:
+        base: Transport = HttpClient(
+            service_policy=service_policy,
+            coordinator=coordinator,
+            wait_budget=wait_budget,
+            account_key=account_key,
+            cancel_event=cancel_event,
+        )
+    else:
+        base = HttpClient()
     handle = _registry.get(provider_id)
     exchange = handle.credential_exchange
     if exchange is not None:
@@ -1479,6 +1773,13 @@ def _fetch_provider_series(
     cache: CacheMode,
     store: StoreRoot,
     on_issue: OnIssue,
+    service_policies: Mapping[str, EffectiveServicePolicy] | None = None,
+    service_transports: Mapping[str, Transport] | None = None,
+    default_service_id: str | None = None,
+    coordinator: QuotaCoordinator | None = None,
+    wait_budget: CumulativeWaitBudget | None = None,
+    account_keys: Mapping[str, str] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> ObservationResult:
     from rivretrieve._internal.store import StoreReader
 
@@ -1495,12 +1796,24 @@ def _fetch_provider_series(
         from rivretrieve._internal.coverage import RequestedInterval
         from rivretrieve._internal.driver import _padded_interval
 
+        archive_window = _padded_interval(RequestedInterval(start, end))
+        archive_now = _SystemClock().utcnow()
         transport = _public_archive_transport(
             transport,
             handle.public_archive_access,
-            _padded_interval(RequestedInterval(start, end)),
-            _SystemClock().utcnow(),
+            archive_window,
+            archive_now,
         )
+        if service_transports is not None:
+            service_transports = {
+                sid: _public_archive_transport(
+                    tr,
+                    handle.public_archive_access,
+                    archive_window,
+                    archive_now,
+                )
+                for sid, tr in service_transports.items()
+            }
     raw_result = handle.observations(
         stations=stations,
         products=products,
@@ -1519,6 +1832,13 @@ def _fetch_provider_series(
             for item in selection.inventories
             if not item.scope.provider_ids or provider_id in item.scope.provider_ids
         ),
+        service_policies=service_policies,
+        service_transports=service_transports,
+        default_service_id=default_service_id,
+        coordinator=coordinator,
+        wait_budget=wait_budget,
+        account_keys=account_keys,
+        cancel_event=cancel_event,
     )
     result = _finalize_provider_result(raw_result, series)
     result = _reconcile_selector_searches(result, result.source_series)
@@ -1748,7 +2068,12 @@ def _ensure_default_providers_registered() -> None:
     _DEFAULT_REGISTRATION_GENERATION = _registry.clear_generation
 
 
-def download(provider: str):
+def download(
+    provider: str,
+    *,
+    max_quota_wait: float | None = None,
+    policy: RequestPolicy | None = None,
+):
     """Download a bulk provider's national dataset and compile it into the local cache.
 
     Parameters
@@ -1757,6 +2082,10 @@ def download(provider: str):
         Registered bulk provider identifier, currently ``"ca_eccc"``,
         ``"cl_dga"``, or ``"pl_imgw"``. Calling this function is consent to
         transfer the publisher artifacts and compile them locally.
+    max_quota_wait : float or None, default None
+        Cumulative quota wait allowance in seconds across this operation.
+    policy : RequestPolicy or None, default None
+        Caller operational preferences for bulk probes and artifact transfers.
 
     Returns
     -------
@@ -1827,7 +2156,7 @@ def download(provider: str):
     """
     from rivretrieve._internal.bulk import download as bulk_download
 
-    return bulk_download(provider)
+    return bulk_download(provider, max_quota_wait=max_quota_wait, policy=policy)
 
 
 def cache_status(provider: str):

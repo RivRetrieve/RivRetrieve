@@ -13,6 +13,7 @@ from typing import cast
 from urllib.parse import urlsplit  # noqa: TID251 - URL parsing only; no network access
 
 from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.quota import QuotaDiagnostics
 from rivretrieve._internal.transport import (
     Clock,
     CredentialHeader,
@@ -111,6 +112,7 @@ class CredentialExchangeError(Exception):
         category: TransportFailureCategory | None = None,
         attempts: int | None = None,
         transport_reason: TransportFailureReason | None = None,
+        quota_diagnostics: QuotaDiagnostics | None = None,
     ) -> None:
         self.request = request
         self.reason = reason
@@ -118,6 +120,7 @@ class CredentialExchangeError(Exception):
         self.category = category
         self.attempts = attempts
         self.transport_reason = transport_reason
+        self.quota_diagnostics = quota_diagnostics
         super().__init__(f"credential exchange failed: {reason}")
 
 
@@ -140,6 +143,7 @@ class _Failure:
     category: TransportFailureCategory | None = None
     attempts: int | None = None
     transport_reason: TransportFailureReason | None = None
+    quota_diagnostics: QuotaDiagnostics | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +278,11 @@ class CredentialExchangeTransport:
     def __repr__(self) -> str:
         return f"CredentialExchangeTransport(transport=[REDACTED], secret_headers={tuple(h.name for h in self.secret_headers)!r}, spec={self.spec!r}, clock=[REDACTED], cache=[REDACTED])"
 
+    def close(self) -> None:
+        from rivretrieve._internal.transport import close_transport
+
+        close_transport(self.transport)
+
     def can_authenticate(self, url: str) -> bool:
         return _request_origin(url) == self.spec.allowed_data_origin
 
@@ -328,6 +337,7 @@ class CredentialExchangeTransport:
                 category=outcome.category,
                 attempts=outcome.attempts,
                 transport_reason=outcome.transport_reason,
+                quota_diagnostics=outcome.quota_diagnostics,
             ) from None
         acquired, used_cached = outcome
         result = _send_acquired(self.transport, request, acquired, self.spec, self.secret_headers)
@@ -345,6 +355,7 @@ class CredentialExchangeTransport:
                         category=retry_outcome.category,
                         attempts=retry_outcome.attempts,
                         transport_reason=retry_outcome.transport_reason,
+                        quota_diagnostics=retry_outcome.quota_diagnostics,
                     ) from None
                 acquired, _ = retry_outcome
                 result = _send_acquired(self.transport, request, acquired, self.spec, self.secret_headers)
@@ -366,6 +377,7 @@ class CredentialExchangeTransport:
                 category=result.category,
                 attempts=result.attempts,
                 transport_reason=result.transport_reason,
+                quota_diagnostics=result.quota_diagnostics,
             ) from None
         return result
 
@@ -518,6 +530,7 @@ def _acquire(
             category=error.category,
             attempts=error.attempts,
             transport_reason=error.reason,
+            quota_diagnostics=error.quota_diagnostics,
         )
     except Exception:
         return _FatalContractViolation()
@@ -569,6 +582,7 @@ def _send_acquired(
             category=error.category,
             attempts=error.attempts,
             transport_reason=error.reason,
+            quota_diagnostics=error.quota_diagnostics,
         )
     except Exception:
         return _FatalContractViolation()

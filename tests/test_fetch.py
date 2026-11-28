@@ -726,7 +726,16 @@ def test_fetch_functions_require_rivretrieve_selection_and_expose_request_contro
         with pytest.raises(TypeError, match="^selection must be a RivRetrieve selection$"):
             function(object(), start="2026-01-01", end="2026-01-01")
         signature = inspect.signature(function)
-        assert tuple(signature.parameters) == ("selection", "start", "end", "receipts", "cache", "on_issue")
+        assert tuple(signature.parameters) == (
+            "selection",
+            "start",
+            "end",
+            "receipts",
+            "cache",
+            "on_issue",
+            "max_quota_wait",
+            "policy",
+        )
         assert signature.parameters["selection"].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
         assert signature.parameters["selection"].default is inspect.Parameter.empty
         for name in ("start", "end"):
@@ -738,6 +747,9 @@ def test_fetch_functions_require_rivretrieve_selection_and_expose_request_contro
         assert signature.parameters["cache"].default == "bypass"
         assert signature.parameters["on_issue"].kind is inspect.Parameter.KEYWORD_ONLY
         assert signature.parameters["on_issue"].default == "warn"
+        for name in ("max_quota_wait", "policy"):
+            assert signature.parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+            assert signature.parameters[name].default is None
     assert provider_lookups == []
 
 
