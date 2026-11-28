@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import calendar
 import json
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
@@ -67,11 +68,13 @@ from rivretrieve._internal.observations import (
 )
 from rivretrieve._internal.physical_window import native_window_envelope
 from rivretrieve._internal.primitives import CacheMode, ProductId, ProviderId
+from rivretrieve._internal.quota import CumulativeWaitBudget, QuotaCoordinator
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     SourceRequestPlanner,
     execute_planned_acquisition,
 )
+from rivretrieve._internal.request_policy import EffectiveServicePolicy
 from rivretrieve._internal.source_acquisition import FailedSourceRequest, SourceResponseMeaning
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
@@ -126,6 +129,7 @@ from rivretrieve._internal.transport import (
 )
 from rivretrieve._internal.window_planning import plan_windows
 
+_REAL_EXECUTE_PLANNED_ACQUISITION = execute_planned_acquisition
 _FETCH_WINDOW_PADDING = timedelta(days=2)
 _DEFAULT_CONVERT = convert
 
@@ -396,6 +400,14 @@ def _source_failure_issue(
     details["request_url"] = failure.request.url
     if isinstance(failure, CredentialExchangeError) and failure.transport_reason is not None:
         details["transport_failure_reason"] = failure.transport_reason.value
+    if failure.quota_diagnostics is not None:
+        diag = failure.quota_diagnostics
+        details["service_id"] = diag.service_id
+        details["scope_label"] = diag.scope_label
+        details["required_wait_seconds"] = diag.required_wait_seconds
+        details["remaining_wait_seconds"] = diag.remaining_wait_seconds
+        details["quota_wait_limit_seconds"] = diag.quota_wait_limit_seconds
+        details["reset_timing_known"] = diag.reset_timing_known
     if failure.status_code == 404 and not isinstance(failure, CredentialExchangeError):
         return Issue(
             severity="warning",
@@ -414,9 +426,10 @@ def _source_failure_issue(
             f"HTTP {failure.status_code}; check {names}."
         )
     elif isinstance(failure, CredentialExchangeError):
+        extra = f" {failure.quota_diagnostics.reason}" if failure.quota_diagnostics is not None else ""
         message = (
             f"Provider {provider_id} authentication failed for station {station_id}, product {product_id}: "
-            f"{failure.reason.value}."
+            f"{failure.reason.value}.{extra}"
         )
     elif failure.reason is TransportFailureReason.HTTP_STATUS:
         message = (
@@ -434,10 +447,16 @@ def _source_failure_issue(
             TransportFailureReason.RETAINED_METADATA_UNSAFE: (
                 "the response could not be retained without exposing a credential"
             ),
+            TransportFailureReason.QUOTA_WAIT_EXCEEDED: "the required quota wait exceeded the configured allowance",
+            TransportFailureReason.QUOTA_EXHAUSTED: "the publisher quota was exhausted",
             TransportFailureReason.HTTP_STATUS: "the source returned a non-success HTTP status",
         }[failure.reason]
         status = f" with HTTP status {failure.status_code}" if failure.status_code is not None else ""
-        message = f"Provider {provider_id} failed for station {station_id}, product {product_id}: {reason_text}{status} ({failure.category.value})."
+        extra = f" {failure.quota_diagnostics.reason}" if failure.quota_diagnostics is not None else ""
+        message = (
+            f"Provider {provider_id} failed for station {station_id}, product {product_id}: "
+            f"{reason_text}{status} ({failure.category.value}).{extra}"
+        )
     return Issue(
         severity="error",
         code="source.request_failed",
@@ -2551,6 +2570,13 @@ def drive(
     cache: CacheMode = "bypass",
     store: StoreRoot | None = None,
     reader: StoreReader | None = None,
+    service_policies: Mapping[str, EffectiveServicePolicy] | None = None,
+    service_transports: Mapping[str, Transport] | None = None,
+    default_service_id: str | None = None,
+    coordinator: QuotaCoordinator | None = None,
+    wait_budget: CumulativeWaitBudget | None = None,
+    account_keys: Mapping[str, str] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> _AssemblyResult:
     if not isinstance(receipts, ReceiptMode):
         raise TypeError("receipts must be ReceiptMode")
@@ -2960,13 +2986,52 @@ def drive(
                         )
                         for item in group
                     )
-                    acquired[group_index] = _acquire_group(
-                        execute_planned_acquisition(
+                    wrapped_service_transports = (
+                        {sid: _SourceResponseTransport(tr) for sid, tr in service_transports.items()}
+                        if service_transports is not None
+                        else None
+                    )
+                    source_transport = _SourceResponseTransport(resolved_transport)
+                    if execute_planned_acquisition is _REAL_EXECUTE_PLANNED_ACQUISITION:
+                        acquisition_result = execute_planned_acquisition(
                             provider.request_planner,
                             needs,
                             config,
-                            _SourceResponseTransport(resolved_transport),
-                        ),
+                            source_transport,
+                            retain_bytes=True,
+                            service_policies=service_policies,
+                            service_transports=wrapped_service_transports,
+                            default_service_id=default_service_id,
+                            coordinator=coordinator,
+                            wait_budget=wait_budget,
+                            account_keys=account_keys,
+                            cancel_event=cancel_event,
+                        )
+                    else:
+                        extra_kwargs: dict[str, object] = {}
+                        if service_policies is not None:
+                            extra_kwargs["service_policies"] = service_policies
+                        if wrapped_service_transports is not None:
+                            extra_kwargs["service_transports"] = wrapped_service_transports
+                        if default_service_id is not None:
+                            extra_kwargs["default_service_id"] = default_service_id
+                        if coordinator is not None:
+                            extra_kwargs["coordinator"] = coordinator
+                        if wait_budget is not None:
+                            extra_kwargs["wait_budget"] = wait_budget
+                        if account_keys is not None:
+                            extra_kwargs["account_keys"] = account_keys
+                        if cancel_event is not None:
+                            extra_kwargs["cancel_event"] = cancel_event
+                        acquisition_result = execute_planned_acquisition(
+                            provider.request_planner,
+                            needs,
+                            config,
+                            source_transport,
+                            **extra_kwargs,
+                        )
+                    acquired[group_index] = _acquire_group(
+                        acquisition_result,
                         group,
                         retain_bytes=receipts is ReceiptMode.INCLUDE,
                         group_scope=group_scope,

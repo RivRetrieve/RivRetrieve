@@ -26,6 +26,9 @@ def test_init_public_surface_exports_catalogue_and_retrieval_functions() -> None
 
     assert "__version__" in vars(rivretrieve)
     assert module_defined_names == [
+        "AccountQuotaAllowance",
+        "RequestPolicy",
+        "ServicePolicyOverride",
         "annotations",
         "as_frame",
         "audit_cache",
@@ -41,6 +44,7 @@ def test_init_public_surface_exports_catalogue_and_retrieval_functions() -> None
         "map",
         "metadata",
         "pick",
+        "policy",
         "products",
         "providers",
         "recover_cache",

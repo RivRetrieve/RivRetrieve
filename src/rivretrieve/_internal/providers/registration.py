@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from importlib import import_module
 from pathlib import Path
@@ -17,6 +17,7 @@ from rivretrieve._internal.engine import ProviderConfig
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.registry import EngineProviderModule, ProviderRegistry
 from rivretrieve._internal.request_planning import SourceRequestPlanner
+from rivretrieve._internal.request_policy import EffectiveServicePolicy, PublisherServicePolicy
 from rivretrieve._internal.store import StoreRoot, ValidatedStore
 from rivretrieve._internal.store.lifecycle import StoreTransaction
 from rivretrieve._internal.store.resources import FreeSpaceProbe, available_bytes
@@ -48,6 +49,8 @@ class BulkDownloadRequest:
     probe: BulkProbe
     transfer: BulkTransfer
     previous_source_vintage: date | None = None
+    max_in_flight: int = 1
+    service_policies: Mapping[str, EffectiveServicePolicy] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,6 +167,7 @@ class ProviderDeclaration:
     credential_headers: tuple[CredentialHeaderBinding, ...] = ()
     credential_exchange: CredentialExchangeBinding | None = None
     public_archive_access: PublicArchiveAccess | None = None
+    service_policies: tuple[PublisherServicePolicy, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -308,6 +312,13 @@ def load_manifest(
                     f"Provider {provider_id} has malformed BulkStore declaration: "
                     f"operations must be callable: {operations}"
                 )
+        if not isinstance(value.service_policies, tuple) or any(
+            not isinstance(sp, PublisherServicePolicy) for sp in value.service_policies
+        ):
+            raise FatalContractError(f"Provider {provider_id} has malformed service_policies declaration")
+        policy_ids = [sp.service_id for sp in value.service_policies]
+        if len(policy_ids) != len(set(policy_ids)):
+            raise FatalContractError(f"Provider {provider_id} declares duplicate service_id values")
         declared.append(DeclaredProvider(provider_id, value))
     return tuple(declared)
 
@@ -380,6 +391,7 @@ def register_manifest(
                 credential_headers=declaration.credential_headers,
                 credential_exchange=declaration.credential_exchange,
                 public_archive_access=declaration.public_archive_access,
+                service_policies=declaration.service_policies,
             )
         elif isinstance(kind, LiveStages):
             registry.register(
@@ -391,6 +403,7 @@ def register_manifest(
                 credential_headers=declaration.credential_headers,
                 credential_exchange=declaration.credential_exchange,
                 public_archive_access=declaration.public_archive_access,
+                service_policies=declaration.service_policies,
             )
         elif isinstance(kind, BulkStore):
             registry.register(
@@ -404,6 +417,7 @@ def register_manifest(
                 credential_headers=declaration.credential_headers,
                 credential_exchange=declaration.credential_exchange,
                 public_archive_access=declaration.public_archive_access,
+                service_policies=declaration.service_policies,
             )
         else:  # load_manifest closes this union before any catalogue is loaded.
             raise AssertionError(f"unreachable provider kind for {item.provider_id}")
