@@ -385,6 +385,59 @@ def test_live_index_http_403_is_issue(monkeypatch: pytest.MonkeyPatch) -> None:
     assert issue.details == {"url": generator.CATALOGUE_URL, "status": 403}
 
 
+def test_request_bytes_uses_declared_publisher_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.transport import (
+        HttpMethod,
+        TransportFailure,
+        TransportFailureReason,
+        TransportRequest,
+        TransportResponse,
+    )
+
+    built: list[str] = []
+    closed: list[object] = []
+
+    class _StubTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("missing.pdf"):
+                raise TransportFailure(
+                    request,
+                    TransportFailureReason.HTTP_STATUS,
+                    1,
+                    status_code=404,
+                    response=TransportResponse(
+                        content=b"not found",
+                        status_code=404,
+                        retrieved_at=ATTESTED_RETRIEVED_AT.value,
+                        content_type="text/plain",
+                        url=request.url,
+                        request_parameters=request.params or {},
+                    ),
+                )
+            assert request.method == HttpMethod.GET
+            return TransportResponse(
+                content=b"ok",
+                status_code=200,
+                retrieved_at=ATTESTED_RETRIEVED_AT.value,
+                content_type="text/html",
+                url=request.url,
+                request_parameters=request.params or {},
+            )
+
+    stub = _StubTransport()
+    monkeypatch.setattr(
+        generator,
+        "build_publisher_transport",
+        lambda policy: (built.append(policy.service_id), stub)[1],
+    )
+    monkeypatch.setattr(generator, "close_transport", closed.append)
+
+    assert generator._request_bytes(generator.CATALOGUE_URL) == (b"ok", 200)
+    assert generator._request_bytes(generator.CATALOGUE_BASE + "missing.pdf") == (b"not found", 404)
+    assert built == ["za_dws.dws_catalogue", "za_dws.dws_catalogue"]
+    assert closed == [stub, stub]
+
+
 @pytest.mark.parametrize(("status", "code"), [(None, "pdf-request-failed"), (403, "pdf-http-error")])
 def test_live_pdf_failure_names_url(monkeypatch: pytest.MonkeyPatch, status: int | None, code: str) -> None:
     pdf_url = generator.CATALOGUE_BASE + "dwafapp2_wma/" + generator.EXPECTED_PDF_FILENAMES[0]

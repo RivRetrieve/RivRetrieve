@@ -157,10 +157,26 @@ def test_repository_configuration_enforces_transport_boundary() -> None:
     assert set(ruff_lint["flake8-tidy-imports"]["banned-api"]) == {"httpx", "requests", "urllib"}
     assert ruff_lint["per-file-ignores"] == {
         "src/rivretrieve/_internal/transport.py": ["TID251"],
-        "src/rivretrieve/_internal/providers/*/generate_catalogue.py": ["TID251"],
         "tests/**": ["TID251"],
     }
     assert config["tool"]["pytest"]["ini_options"]["testpaths"] == ["tests"]
+
+
+def test_all_provider_modules_use_shared_publisher_transport() -> None:
+    http_import_violations: dict[str, set[str]] = {}
+    bare_client_violations: list[str] = []
+    for path in sorted(PROVIDERS_ROOT.glob("**/*.py")):
+        if imports := _direct_http_imports(path):
+            http_import_violations[str(path.relative_to(PROVIDERS_ROOT))] = imports
+        for node in ast.walk(_tree(path)):
+            if isinstance(node, ast.Call):
+                func = node.func
+                if (isinstance(func, ast.Name) and func.id == "HttpClient") or (
+                    isinstance(func, ast.Attribute) and func.attr == "HttpClient"
+                ):
+                    bare_client_violations.append(f"{path.relative_to(PROVIDERS_ROOT)}:{node.lineno}")
+    assert http_import_violations == {}
+    assert bare_client_violations == []
 
 
 def test_runtime_engine_has_no_provider_id_switch() -> None:

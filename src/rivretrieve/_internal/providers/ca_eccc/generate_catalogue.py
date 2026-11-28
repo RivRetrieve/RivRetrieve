@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 from collections.abc import Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
@@ -13,7 +14,6 @@ from pathlib import Path
 from typing import cast
 
 import polars as pl
-import requests
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
@@ -43,12 +43,29 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.ca_eccc.declaration import _MSC_GEOMET_POLICY
 from rivretrieve._internal.providers.ca_eccc.origins import (
     NATIVE_TABLE_BYTE_SIZE,
     NATIVE_TABLE_SHA256,
     build_acquisition_provenance,
 )
 from rivretrieve._internal.providers.ca_eccc.series import source_description
+from rivretrieve._internal.request_policy import resolve_service_policy
+from rivretrieve._internal.transport import (
+    HttpMethod,
+    Transport,
+    TransportFailure,
+    TransportRequest,
+    build_publisher_transport,
+    close_transport,
+)
+
+_ACTIVE_TRANSPORT: ContextVar[Transport | None] = ContextVar("_ACTIVE_TRANSPORT", default=None)
+
+
+def _build_catalogue_transport() -> Transport:
+    return build_publisher_transport(resolve_service_policy(_MSC_GEOMET_POLICY, provider_ids=(str(PROVIDER_ID),)))
+
 
 PROVIDER_ID = ProviderId("ca_eccc")
 PROVIDER_NAME = "ECCC Hydrometric — Environment and Climate Change Canada"
@@ -209,130 +226,136 @@ def refresh_native_table_from_live(
     page_signatures: set[tuple[str, ...]] = set()
     expected_total: int | None = None
     offset = 0
-    while expected_total is None or len(features) < expected_total:
-        try:
-            payload = _request_station_page(offset=offset, limit=page_size)
-        except KeyError as exc:
-            return _refresh_failure(
-                retrieved_at,
-                CatalogueIssueCode.REFRESH_MISSING_PAGE,
-                f"ca_eccc station page is missing at offset {offset}: {exc}",
-                {"offset": offset},
-            )
-        except (requests.RequestException, ValueError) as exc:
-            return _refresh_failure(
-                retrieved_at,
-                CatalogueIssueCode.REFRESH_REQUEST_FAILED,
-                f"ca_eccc station page request failed at offset {offset}: {exc}",
-                {"offset": offset},
-            )
-        page_features, page_issues = _validate_feature_collection(payload)
-        if page_issues:
-            return WithIssues(value=_empty_native_table(retrieved_at), issues=tuple(page_issues))
-        page = cast("dict[str, object]", payload)
-        page_total = cast("int", page["numberMatched"])
-        number_returned = cast("int", page["numberReturned"])
-        if expected_total is None:
-            expected_total = page_total
-        elif page_total != expected_total:
-            return _refresh_failure(
-                retrieved_at,
-                CatalogueIssueCode.REFRESH_INCONSISTENT_TOTAL,
-                f"ca_eccc page offset {offset} changed numberMatched from {expected_total} to {page_total}",
-                {"offset": offset, "expected": expected_total, "actual": page_total},
-            )
-        ids: list[str] = []
-        for index, item in enumerate(page_features):
-            if not isinstance(item, dict):
+    transport = _build_catalogue_transport()
+    token = _ACTIVE_TRANSPORT.set(transport)
+    try:
+        while expected_total is None or len(features) < expected_total:
+            try:
+                payload = _request_station_page(offset=offset, limit=page_size)
+            except KeyError as exc:
                 return _refresh_failure(
                     retrieved_at,
-                    CatalogueIssueCode.REFRESH_INVALID_PAGE,
-                    f"ca_eccc page offset {offset} contains an invalid feature at index {index}",
-                    {"offset": offset, "index": index},
+                    CatalogueIssueCode.REFRESH_MISSING_PAGE,
+                    f"ca_eccc station page is missing at offset {offset}: {exc}",
+                    {"offset": offset},
                 )
-            item_data = cast("dict[str, object]", item)
-            if not isinstance(item_data.get("id"), str):
+            except (TransportFailure, ValueError) as exc:
                 return _refresh_failure(
                     retrieved_at,
-                    CatalogueIssueCode.REFRESH_INVALID_PAGE,
-                    f"ca_eccc page offset {offset} contains an invalid feature at index {index}",
-                    {"offset": offset, "index": index},
+                    CatalogueIssueCode.REFRESH_REQUEST_FAILED,
+                    f"ca_eccc station page request failed at offset {offset}: {exc}",
+                    {"offset": offset},
                 )
-            feature_id = cast("str", item_data["id"])
-            ids.append(feature_id)
-        signature = tuple(ids)
-        if signature and signature in page_signatures:
-            return _refresh_failure(
-                retrieved_at,
-                CatalogueIssueCode.REFRESH_DUPLICATE_PAGE,
-                f"ca_eccc page offset {offset} repeats an earlier page",
-                {"offset": offset},
-            )
-        for feature_id in ids:
-            if feature_id in feature_ids:
+            page_features, page_issues = _validate_feature_collection(payload)
+            if page_issues:
+                return WithIssues(value=_empty_native_table(retrieved_at), issues=tuple(page_issues))
+            page = cast("dict[str, object]", payload)
+            page_total = cast("int", page["numberMatched"])
+            number_returned = cast("int", page["numberReturned"])
+            if expected_total is None:
+                expected_total = page_total
+            elif page_total != expected_total:
                 return _refresh_failure(
                     retrieved_at,
-                    CatalogueIssueCode.REFRESH_DUPLICATE_FEATURE,
-                    f"ca_eccc page offset {offset} repeats feature id {feature_id}",
-                    {"offset": offset, "diagnostic_id": feature_id},
+                    CatalogueIssueCode.REFRESH_INCONSISTENT_TOTAL,
+                    f"ca_eccc page offset {offset} changed numberMatched from {expected_total} to {page_total}",
+                    {"offset": offset, "expected": expected_total, "actual": page_total},
                 )
-        page_signatures.add(signature)
-        feature_ids.update(ids)
-        if number_returned == 0 and len(features) < expected_total:
+            ids: list[str] = []
+            for index, item in enumerate(page_features):
+                if not isinstance(item, dict):
+                    return _refresh_failure(
+                        retrieved_at,
+                        CatalogueIssueCode.REFRESH_INVALID_PAGE,
+                        f"ca_eccc page offset {offset} contains an invalid feature at index {index}",
+                        {"offset": offset, "index": index},
+                    )
+                item_data = cast("dict[str, object]", item)
+                if not isinstance(item_data.get("id"), str):
+                    return _refresh_failure(
+                        retrieved_at,
+                        CatalogueIssueCode.REFRESH_INVALID_PAGE,
+                        f"ca_eccc page offset {offset} contains an invalid feature at index {index}",
+                        {"offset": offset, "index": index},
+                    )
+                feature_id = cast("str", item_data["id"])
+                ids.append(feature_id)
+            signature = tuple(ids)
+            if signature and signature in page_signatures:
+                return _refresh_failure(
+                    retrieved_at,
+                    CatalogueIssueCode.REFRESH_DUPLICATE_PAGE,
+                    f"ca_eccc page offset {offset} repeats an earlier page",
+                    {"offset": offset},
+                )
+            for feature_id in ids:
+                if feature_id in feature_ids:
+                    return _refresh_failure(
+                        retrieved_at,
+                        CatalogueIssueCode.REFRESH_DUPLICATE_FEATURE,
+                        f"ca_eccc page offset {offset} repeats feature id {feature_id}",
+                        {"offset": offset, "diagnostic_id": feature_id},
+                    )
+            page_signatures.add(signature)
+            feature_ids.update(ids)
+            if number_returned == 0 and len(features) < expected_total:
+                return _refresh_failure(
+                    retrieved_at,
+                    CatalogueIssueCode.REFRESH_PREMATURE_EMPTY_PAGE,
+                    f"ca_eccc page offset {offset} is empty before numberMatched is reached",
+                    {"offset": offset, "accumulated": len(features), "numberMatched": expected_total},
+                )
+            if number_returned < page_size and len(features) + number_returned < expected_total:
+                return _refresh_failure(
+                    retrieved_at,
+                    CatalogueIssueCode.REFRESH_SHORT_PAGE,
+                    f"ca_eccc page offset {offset} is short before numberMatched is reached",
+                    {"offset": offset, "numberReturned": number_returned, "numberMatched": expected_total},
+                )
+            features.extend(page_features)
+            if len(features) > expected_total:
+                return _refresh_failure(
+                    retrieved_at,
+                    CatalogueIssueCode.REFRESH_COUNT_OVERFLOW,
+                    f"ca_eccc accumulated {len(features)} features above numberMatched {expected_total}",
+                    {"accumulated": len(features), "numberMatched": expected_total},
+                )
+            offset += page_size
+        if expected_total is None or len(features) != expected_total:
             return _refresh_failure(
                 retrieved_at,
-                CatalogueIssueCode.REFRESH_PREMATURE_EMPTY_PAGE,
-                f"ca_eccc page offset {offset} is empty before numberMatched is reached",
-                {"offset": offset, "accumulated": len(features), "numberMatched": expected_total},
-            )
-        if number_returned < page_size and len(features) + number_returned < expected_total:
-            return _refresh_failure(
-                retrieved_at,
-                CatalogueIssueCode.REFRESH_SHORT_PAGE,
-                f"ca_eccc page offset {offset} is short before numberMatched is reached",
-                {"offset": offset, "numberReturned": number_returned, "numberMatched": expected_total},
-            )
-        features.extend(page_features)
-        if len(features) > expected_total:
-            return _refresh_failure(
-                retrieved_at,
-                CatalogueIssueCode.REFRESH_COUNT_OVERFLOW,
-                f"ca_eccc accumulated {len(features)} features above numberMatched {expected_total}",
+                CatalogueIssueCode.REFRESH_COUNT_UNDERFLOW,
+                f"ca_eccc accumulated {len(features)} features below numberMatched {expected_total}",
                 {"accumulated": len(features), "numberMatched": expected_total},
             )
-        offset += page_size
-    if expected_total is None or len(features) != expected_total:
-        return _refresh_failure(
-            retrieved_at,
-            CatalogueIssueCode.REFRESH_COUNT_UNDERFLOW,
-            f"ca_eccc accumulated {len(features)} features below numberMatched {expected_total}",
-            {"accumulated": len(features), "numberMatched": expected_total},
-        )
-    envelope = {
-        "type": "FeatureCollection",
-        "numberMatched": expected_total,
-        "numberReturned": expected_total,
-        "features": features,
-    }
-    outcome = refresh_native_table(envelope, retrieved_at=retrieved_at)
-    if outcome.issues:
-        return outcome
-    station_outcome = _iter_station_rows(_canonical_station_input(outcome.value))
-    if station_outcome.issues:
-        return WithIssues(value=outcome.value, issues=station_outcome.issues)
-    if len(station_outcome.value) < minimum_stations:
-        return WithIssues(
-            value=outcome.value,
-            issues=(
-                _issue(
-                    CatalogueIssueCode.REFRESH_BELOW_MINIMUM,
-                    f"ca_eccc live catalogue returned only {len(station_outcome.value)} usable stations "
-                    f"(expected at least {minimum_stations})",
-                    {"actual": len(station_outcome.value), "minimum": minimum_stations},
+        envelope = {
+            "type": "FeatureCollection",
+            "numberMatched": expected_total,
+            "numberReturned": expected_total,
+            "features": features,
+        }
+        outcome = refresh_native_table(envelope, retrieved_at=retrieved_at)
+        if outcome.issues:
+            return outcome
+        station_outcome = _iter_station_rows(_canonical_station_input(outcome.value))
+        if station_outcome.issues:
+            return WithIssues(value=outcome.value, issues=station_outcome.issues)
+        if len(station_outcome.value) < minimum_stations:
+            return WithIssues(
+                value=outcome.value,
+                issues=(
+                    _issue(
+                        CatalogueIssueCode.REFRESH_BELOW_MINIMUM,
+                        f"ca_eccc live catalogue returned only {len(station_outcome.value)} usable stations "
+                        f"(expected at least {minimum_stations})",
+                        {"actual": len(station_outcome.value), "minimum": minimum_stations},
+                    ),
                 ),
-            ),
-        )
-    return outcome
+            )
+        return outcome
+    finally:
+        _ACTIVE_TRANSPORT.reset(token)
+        close_transport(transport)
 
 
 def build_catalogue(native_table: NativeTable, origins: OriginDeclarations) -> GeneratedCaEcccCatalogue:
@@ -668,14 +691,22 @@ def _empty_native_table(retrieved_at: RetrievedAt) -> NativeTable:
 
 
 def _request_station_page(*, offset: int, limit: int) -> object:
-    response = requests.get(
-        STATIONS_URL,
-        params={"f": "json", "limit": limit, "offset": offset},
-        timeout=60,
+    request = TransportRequest(
+        method=HttpMethod.GET,
+        url=STATIONS_URL,
+        params={"f": "json", "limit": str(limit), "offset": str(offset)},
         headers={"Accept": "application/json"},
     )
-    response.raise_for_status()
-    return response.json()
+    active = _ACTIVE_TRANSPORT.get()
+    if active is not None:
+        response = active.send(request)
+        return json.loads(response.content.decode("utf-8"))
+    transport = _build_catalogue_transport()
+    try:
+        response = transport.send(request)
+        return json.loads(response.content.decode("utf-8"))
+    finally:
+        close_transport(transport)
 
 
 def _issue(code: CatalogueIssueCode, message: str, details: dict[str, object]) -> Issue:

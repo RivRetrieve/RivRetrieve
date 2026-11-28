@@ -6,7 +6,6 @@ import argparse
 import gzip
 import hashlib
 import json
-import urllib.request
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -574,52 +573,9 @@ def refresh_native_table_from_rdb_directory(
     )
 
 
-def _read_rdb_url(url: str, *, source_name: str, series: bool) -> list[dict[str, str]]:
-    try:
-        with urllib.request.urlopen(url, timeout=60) as response:
-            if response.status < 200 or response.status >= 300:
-                raise FatalContractError(f"USGS site service request failed with HTTP {response.status}: {url}")
-            content = response.read().decode("utf-8")
-    except OSError as exc:
-        raise FatalContractError(f"USGS site service request failed: {url}") from exc
-    if series:
-        return parse_series_rdb(content)
-    return parse_expanded_rdb(content)
-
-
-def read_live_native_rows() -> tuple[list[dict[str, str]], list[dict[str, str]]]:
-    series_rows: list[dict[str, str]] = []
-    expanded_rows: list[dict[str, str]] = []
-    for state_cd in _US_STATE_CODES:
-        series_rows.extend(
-            _read_rdb_url(
-                SERIES_CATALOGUE_URL.format(state_cd=state_cd),
-                source_name=f"{state_cd} series catalogue",
-                series=True,
-            )
-        )
-        expanded_rows.extend(
-            _read_rdb_url(
-                EXPANDED_SITE_URL.format(state_cd=state_cd),
-                source_name=f"{state_cd} expanded site",
-                series=False,
-            )
-        )
-    return series_rows, expanded_rows
-
-
-def refresh_native_table_from_live(*, retrieved_at: RetrievedAt) -> WithIssues[NativeTable]:
-    series_rows, expanded_rows = read_live_native_rows()
-    return refresh_native_table(
-        series_rows,
-        expanded_rows,
-        retrieved_at=retrieved_at,
-    )
-
-
 def read_modern_metadata(directory: Path):
     """Verify exact publisher bytes and every link in both saved metadata chains."""
-    from urllib.parse import parse_qs, urlsplit
+    from urllib.parse import parse_qs, urlsplit  # noqa: TID251  # Structural URL parsing only; no network access.
 
     features = []
     receipts = []
@@ -695,7 +651,7 @@ def read_modern_metadata(directory: Path):
 
 def read_monitoring_locations(manifest_path: Path):
     """Verify explicitly selected modern location response bodies and receipts."""
-    from urllib.parse import parse_qs, urlsplit
+    from urllib.parse import parse_qs, urlsplit  # noqa: TID251  # Structural URL parsing only; no network access.
 
     requests = json.loads(manifest_path.read_text())
     if not isinstance(requests, list):

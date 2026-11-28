@@ -44,14 +44,15 @@ from rivretrieve._internal.catalogues.schemas import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.no_nve.declaration import declaration as no_nve_declaration
 from rivretrieve._internal.record_observations import credential_value
+from rivretrieve._internal.request_policy import AuthTier, resolve_service_policy
 from rivretrieve._internal.transport import (
-    AuthenticatedTransport,
-    CredentialHeader,
-    HttpClient,
     HttpMethod,
     Transport,
     TransportRequest,
+    build_publisher_transport,
+    close_transport,
 )
 
 PROVIDER_ID = ProviderId("no_nve")
@@ -943,22 +944,31 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "--capture-responses requires --env-file, --capture-record-out, and --native-out; it cannot use --out"
             )
         secret = credential_value("NVE_API_KEY", os.environ, args.env_file)
-        transport = AuthenticatedTransport(
-            HttpClient(), (CredentialHeader("X-API-Key", secret, ("https://hydapi.nve.no",)),)
+        transport = build_publisher_transport(
+            resolve_service_policy(
+                no_nve_declaration.service_policies[0],
+                provider_ids=(str(PROVIDER_ID),),
+                auth_tier=AuthTier.KEYED,
+            ),
+            credential_values={"NVE_API_KEY": secret},
+            credential_bindings=no_nve_declaration.credential_headers,
         )
         try:
-            evidence_root = args.evidence_root.resolve()
-            response_repository_directory = args.capture_responses.resolve().relative_to(evidence_root).as_posix()
-            native_repository_path = args.native_out.resolve().relative_to(evidence_root).as_posix()
-        except ValueError as exc:
-            raise FatalContractError(
-                "no_nve capture response and native paths must be inside the evidence root"
-            ) from exc
-        responses, bodies = capture_station_catalogue(
-            transport,
-            args.capture_responses,
-            response_repository_directory,
-        )
+            try:
+                evidence_root = args.evidence_root.resolve()
+                response_repository_directory = args.capture_responses.resolve().relative_to(evidence_root).as_posix()
+                native_repository_path = args.native_out.resolve().relative_to(evidence_root).as_posix()
+            except ValueError as exc:
+                raise FatalContractError(
+                    "no_nve capture response and native paths must be inside the evidence root"
+                ) from exc
+            responses, bodies = capture_station_catalogue(
+                transport,
+                args.capture_responses,
+                response_repository_directory,
+            )
+        finally:
+            close_transport(transport)
         placeholder_native_identity = NativeTableAttestation("pending", 1, "0" * 64, "0" * 64)
         active_only_rows = _parse_station_response(
             bodies[StationActivityFilter.ACTIVE_ONLY], StationActivityFilter.ACTIVE_ONLY

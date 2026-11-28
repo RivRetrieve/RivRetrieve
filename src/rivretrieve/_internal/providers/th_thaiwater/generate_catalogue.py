@@ -13,7 +13,6 @@ import hashlib
 import io
 import json
 import re
-import urllib.request
 from collections.abc import Sequence
 from dataclasses import InitVar, dataclass, field
 from datetime import UTC, date, datetime
@@ -58,6 +57,15 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.th_thaiwater.config import SERIES_MAPPINGS, ThThaiWaterSourceCoordinates
 from rivretrieve._internal.providers.th_thaiwater.config import config as source_config
+from rivretrieve._internal.providers.th_thaiwater.declaration import _THAIWATER_POLICY
+from rivretrieve._internal.request_policy import resolve_service_policy
+from rivretrieve._internal.transport import (
+    HttpMethod,
+    TransportFailure,
+    TransportRequest,
+    build_publisher_transport,
+    close_transport,
+)
 
 PROVIDER_ID = ProviderId("th_thaiwater")
 PROVIDER_NAME = "ThaiWater public API / Hydro-Informatics Institute (HII)"
@@ -625,15 +633,18 @@ def _read_fixture_json(path: Path) -> dict[str, object]:
 
 
 def _read_live_json(url: str) -> dict[str, object]:
+    transport = build_publisher_transport(resolve_service_policy(_THAIWATER_POLICY, provider_ids=(str(PROVIDER_ID),)))
     try:
-        with urllib.request.urlopen(url, timeout=60) as response:
-            if response.status < 200 or response.status >= 300:
-                raise FatalContractError(f"ThaiWater metadata live request failed with HTTP {response.status}")
-            value = json.load(response)
-    except OSError as exc:
+        response = transport.send(TransportRequest(method=HttpMethod.GET, url=url))
+        value = json.loads(response.content.decode("utf-8"))
+    except TransportFailure as exc:
+        if exc.status_code is not None:
+            raise FatalContractError(f"ThaiWater metadata live request failed with HTTP {exc.status_code}") from exc
         raise FatalContractError("ThaiWater metadata live request failed") from exc
-    except json.JSONDecodeError as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise FatalContractError("ThaiWater metadata live response is not valid JSON") from exc
+    finally:
+        close_transport(transport)
     if not isinstance(value, dict):
         raise FatalContractError("ThaiWater metadata live response must contain a JSON object")
     return cast("dict[str, object]", value)

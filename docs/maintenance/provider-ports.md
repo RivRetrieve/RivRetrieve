@@ -244,11 +244,16 @@ limits. Identify necessary shared-engine changes rather than hiding them in sour
 
 **Build toward:** the agreed scope working through the public discovery and retrieval APIs.
 
-Connect catalogue artifacts, configuration, request declarations, fetch/parse stages
-or bulk download/compile operations, and the provider declaration. Start with a
-representative end-to-end path and extend to the agreed products and real source
-differences. Develop focused tests alongside implementation. Return to research when
-code would otherwise encode an unsupported assumption.
+Connect catalogue artifacts, configuration, request declarations, `service_policies`
+(`PublisherServicePolicy`), `SourceRequestPlanner` / `parse` stages or bulk
+download/compile operations, and the provider declaration. Maintained capture and
+catalogue CLIs must obtain pooled, policy-bound transport through
+`build_publisher_transport(resolve_service_policy(...))` and release it with
+`close_transport`; direct HTTP client imports inside provider modules are rejected
+by the repository `TID251` lint boundary. Start with a representative end-to-end path
+and extend to the agreed products and real source differences. Develop focused tests
+alongside implementation. Return to research when code would otherwise encode an
+unsupported assumption.
 
 The [declaration example](../../src/rivretrieve/_internal/providers/lt_lhmt/declaration.py)
 and [manifest](../../src/rivretrieve/_internal/provider_manifest.py) show

@@ -63,6 +63,16 @@ Identical prerequisite metadata calls run once per identity and supply resolved 
 to dependent requests, while supported multi-station or multi-series endpoints batch
 selectors within publisher limits and keep consumer attribution separate.
 
+Publisher access rules resolve once through the shared
+[request policy](reference.md#requestpolicy) layer before execution begins. Service
+declarations record established publisher restrictions and correctness bounds,
+operating recommendations, and caller preferences in `RequestPolicy`. At runtime,
+`build_publisher_transport` attaches pooled HTTP transport to the process-local
+`ProcessQuotaCoordinator` so live retrieval, bulk downloads, and maintained capture
+commands share host/account pacing, bounded concurrency, and `max_pending_results`
+backpressure across one Python process without cross-process persistence. Bulk
+downloads stream through hidden temporary files and commit verified outputs atomically.
+
 When a planner or fetch stage decodes a shared or paginated response directly, it
 narrows each consumer pair with `narrow_payload_for_pair`, decodes once through
 `interpret_group`, `resolve_payload`, or `SharedParseProvider`, attaches

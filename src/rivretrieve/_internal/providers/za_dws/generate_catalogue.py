@@ -7,9 +7,8 @@ import hashlib
 import io
 import json
 import re
-import urllib.error
-import urllib.request
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
@@ -47,7 +46,20 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.za_dws.declaration import _DWS_CATALOGUE_POLICY
 from rivretrieve._internal.providers.za_dws.origins import unsigned_dms_coordinates
+from rivretrieve._internal.request_policy import resolve_service_policy
+from rivretrieve._internal.transport import (
+    HttpMethod,
+    Transport,
+    TransportFailure,
+    TransportFailureReason,
+    TransportRequest,
+    build_publisher_transport,
+    close_transport,
+)
+
+_ACTIVE_TRANSPORT: ContextVar[Transport | None] = ContextVar("_ACTIVE_TRANSPORT", default=None)
 
 PROVIDER_ID = ProviderId("za_dws")
 PROVIDER_NAME = "Department of Water and Sanitation — Verified Hydrology (DWS, South Africa)"
@@ -526,53 +538,77 @@ def refresh_native_table_from_fixture(path: Path | str, *, retrieved_at: Retriev
     return WithIssues(value=stamp_native_table(source, retrieved_at), issues=())
 
 
-def _request_bytes(url: str) -> tuple[bytes, int]:
-    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+def _send_bytes(transport: Transport, url: str) -> tuple[bytes, int]:
+    request = TransportRequest(method=HttpMethod.GET, url=url)
     try:
-        with urllib.request.urlopen(request, timeout=120) as response:
-            return response.read(), response.status
-    except urllib.error.HTTPError as exc:
-        return exc.read(), exc.code
+        response = transport.send(request)
+    except TransportFailure as exc:
+        if exc.reason == TransportFailureReason.HTTP_STATUS and exc.status_code is not None:
+            body = exc.response.content if exc.response is not None else b""
+            return body, exc.status_code
+        raise
+    return response.content, response.status_code
+
+
+def _build_catalogue_transport() -> Transport:
+    return build_publisher_transport(resolve_service_policy(_DWS_CATALOGUE_POLICY, provider_ids=(str(PROVIDER_ID),)))
+
+
+def _request_bytes(url: str) -> tuple[bytes, int]:
+    active = _ACTIVE_TRANSPORT.get()
+    if active is not None:
+        return _send_bytes(active, url)
+    transport = _build_catalogue_transport()
+    try:
+        return _send_bytes(transport, url)
+    finally:
+        close_transport(transport)
 
 
 def refresh_native_table_from_live(*, retrieved_at: RetrievedAt) -> WithIssues[NativeTable]:
+    transport = _build_catalogue_transport()
+    token = _ACTIVE_TRANSPORT.set(transport)
     try:
-        index_bytes, status = _request_bytes(CATALOGUE_URL)
-    except Exception as exc:
-        return _failure(
-            CatalogueIssueCode.INDEX_REQUEST_FAILED,
-            f"za_dws: index request failed for {CATALOGUE_URL}",
-            {"url": CATALOGUE_URL, "error": str(exc)},
-        )
-    if status != 200:
-        return _failure(
-            CatalogueIssueCode.INDEX_HTTP_ERROR,
-            f"za_dws: index HTTP {status} for {CATALOGUE_URL}",
-            {"url": CATALOGUE_URL, "status": status},
-        )
-    links = _PDF_LINK_PATTERN.findall(index_bytes.decode("utf-8", errors="replace"))
-    captures: dict[str, tuple[bytes, RetrievedAt]] = {}
-    for link in links:
-        filename = Path(link).name
-        if filename not in EXPECTED_PDF_FILENAMES:
-            continue
-        url = link if link.startswith("http") else CATALOGUE_BASE + link.lstrip("/")
         try:
-            payload, status = _request_bytes(url)
+            index_bytes, status = _request_bytes(CATALOGUE_URL)
         except Exception as exc:
             return _failure(
-                CatalogueIssueCode.PDF_REQUEST_FAILED,
-                f"za_dws: PDF request failed for {url}",
-                {"url": url, "error": str(exc)},
+                CatalogueIssueCode.INDEX_REQUEST_FAILED,
+                f"za_dws: index request failed for {CATALOGUE_URL}",
+                {"url": CATALOGUE_URL, "error": str(exc)},
             )
         if status != 200:
             return _failure(
-                CatalogueIssueCode.PDF_HTTP_ERROR,
-                f"za_dws: PDF HTTP {status} for {url}",
-                {"url": url, "status": status},
+                CatalogueIssueCode.INDEX_HTTP_ERROR,
+                f"za_dws: index HTTP {status} for {CATALOGUE_URL}",
+                {"url": CATALOGUE_URL, "status": status},
             )
-        captures[filename] = (payload, retrieved_at)
-    return refresh_native_table_from_captures(index_bytes, captures)
+        links = _PDF_LINK_PATTERN.findall(index_bytes.decode("utf-8", errors="replace"))
+        captures: dict[str, tuple[bytes, RetrievedAt]] = {}
+        for link in links:
+            filename = Path(link).name
+            if filename not in EXPECTED_PDF_FILENAMES:
+                continue
+            url = link if link.startswith("http") else CATALOGUE_BASE + link.lstrip("/")
+            try:
+                payload, status = _request_bytes(url)
+            except Exception as exc:
+                return _failure(
+                    CatalogueIssueCode.PDF_REQUEST_FAILED,
+                    f"za_dws: PDF request failed for {url}",
+                    {"url": url, "error": str(exc)},
+                )
+            if status != 200:
+                return _failure(
+                    CatalogueIssueCode.PDF_HTTP_ERROR,
+                    f"za_dws: PDF HTTP {status} for {url}",
+                    {"url": url, "status": status},
+                )
+            captures[filename] = (payload, retrieved_at)
+        return refresh_native_table_from_captures(index_bytes, captures)
+    finally:
+        _ACTIVE_TRANSPORT.reset(token)
+        close_transport(transport)
 
 
 def _parse_manifest_retrieved_at(value: object, filename: str) -> RetrievedAt:
