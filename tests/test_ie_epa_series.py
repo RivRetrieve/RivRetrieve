@@ -181,6 +181,12 @@ def test_descriptions_keep_one_identity_per_published_column_with_every_clock_se
     } <= every_fact
 
 
+@pytest.mark.parametrize("product_id", ["stage_daily", "discharge_15min"])
+def test_rows_outside_the_three_clock_offsets_have_no_fact_segment(product_id: str) -> None:
+    with pytest.raises(FatalContractError, match="no '\\+03:00' fact segment"):
+        _definition(product_id).facts_for_offset("+03:00")
+
+
 def test_annotation_schemas_keep_quality_codes_verbatim_and_datum_as_series_attribute() -> None:
     (quality,) = IE_EPA_OBSERVATION_SCHEMA.fields
     (datum,) = IE_EPA_STATION_DATUM_SCHEMA.fields

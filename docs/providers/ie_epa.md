@@ -8,7 +8,9 @@
 | Licence | CC BY 4.0 |
 
 This page describes the packaged station catalogue and what each published value
-means. Retrieval and the full user guide come in later steps of the port.
+means. Retrieval and the full user guide come in later steps of the port. Where
+the page describes results, conversion and requests, it states how they will
+behave once retrieval is available.
 
 ## Terms
 
@@ -71,18 +73,21 @@ The 15-minute stage file has two value columns, published as two variants of
   station's gauge datum.
 
 Without `variant`, a `stage_15min` selection covers both series. Select one with
-`rr.pick(..., variant="relative")` or `variant="absolute"`; the published column
-names `"Value"` and `"Absolute Value"` also work. The two series are never
+`rr.pick(..., variant="relative")` or `variant="absolute"`. Within
+`stage_15min`, the published column names `"Value"` and `"Absolute Value"` also
+work; `stage_daily` also publishes a `Value` column. The two series are never
 merged.
 
 The gauge datum has changed over time at many stations. Within each period
 `Absolute Value` minus `Value` is constant; it steps when the datum changed. In a
 sample of 33 stations with a datum, 13 had steps, from 1 mm up to 6.295 m. At
 `19019` the datum steps from 6.295 m to 0 on 2010-04-14. HydroNet names only the
-current datum. The register's datum value matched the latest period at all but
-one sampled station. Older periods are on datums HydroNet does not name. The current labels are `m OD Malin (OSGM02)`,
-`m OD Malin (OSGM15)`, `m OD (Poolbeg)`, `m (TBM)` (a local temporary
-benchmark, not sea level), `---` (datum 0) and blank. At stations with a blank
+current datum. The register's datum value matched the latest period at every
+sampled station. Among the rolling three-month files, only `17001` differed, by
+6 mm. Older periods are on datums HydroNet does not name. The
+current labels are `m OD Malin (OSGM02)`, `m OD Malin (OSGM15)`,
+`m OD (Poolbeg)`, `m (TBM)` (a local temporary benchmark, not sea level), `---`
+(datum 0) and blank. At stations with a blank
 datum, `Absolute Value` is empty and daily stage holds no values.
 
 For these reasons, `vertical_reference` and `vertical_datum` are unknown for the
@@ -121,6 +126,12 @@ When the clocks go back, an hour repeats and appears twice in the file. The
 first copy takes the earlier offset (`+01:00`, or `+02:00` during double summer
 time) and the second the later one. The skipped hour when the clocks go forward
 has no rows.
+
+The second copy is recognised only where the labels step back. Sparse early
+records can hold a repeated hour with no step back, for example a single reading
+in it, or only readings from its second copy. Those readings take the earlier
+offset, so a reading from the second copy converts to a UTC time one hour early.
+The files carry nothing that resolves this. Daily values are unaffected.
 
 Use `rr.to_utc(result)` to convert to UTC. A repeated hour then becomes two
 distinct UTC hours. For example, stage at `14057` has the labels 2016-10-30
@@ -174,7 +185,10 @@ annotation `quality_code_name` (schema `ie_epa.observation`). RivRetrieve does
 not rank the codes or report them as issues.
 
 The codes in the files differ from those in the
-[HydroNet FAQ](https://epawebapp.epa.ie/Hydronet/output/html/FAQ.html):
+[HydroNet FAQ](https://epawebapp.epa.ie/Hydronet/output/html/FAQ.html). The
+daily codes come from every station's files and the 15-minute codes from a sample
+of 70 full-history files, so other codes may appear. The rolling three-month
+files also contain `Pumping`.
 
 | File | Codes |
 | --- | --- |
@@ -184,8 +198,8 @@ The codes in the files differ from those in the
 | Discharge, daily | `Good`, `Extrapolated`, `Unchecked`, `Estimated`, `Suspect`, `Fair`, `Uncertain`, `Poor`, `Excellent` |
 
 The FAQ defines `Estimated` only for water level, so it has no published meaning
-for discharge. The FAQ does not list `Fair`, `Excellent`, `Poor`, `Uncertain` or
-plain `Extrapolated`, so those codes have no published meaning. The FAQ's
+for discharge. The FAQ does not list `Fair`, `Excellent`, `Poor`, `Uncertain`,
+`Pumping` or plain `Extrapolated`, so those codes have no published meaning. The FAQ's
 `Missing` code does not appear.
 
 A missing value is an empty `Value` with an empty code; there is no sentinel

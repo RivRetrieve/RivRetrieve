@@ -28,8 +28,7 @@ Time
 Daily means
     Mean over the GMT day 00:00-24:00 UTC, labelled at its start: local 00:00 in
     the ``+00:00`` segment, 01:00 in the ``+01:00`` segment and 02:00 in the
-    ``+02:00`` segment. HydroNet also
-    publishes discharge means for partial days.
+    ``+02:00`` segment. HydroNet also publishes discharge means for partial days.
 
 15-minute files
     Instantaneous readings at their measurement time. Early records are chart
@@ -184,7 +183,7 @@ class SeriesDefinition:
 
     def facts_for_offset(self, offset: str) -> PhysicalFacts:
         """Physical facts of rows whose clock offset is ``offset``."""
-        if offset not in DAILY_LABEL_TIMES:
+        if offset not in CLOCK_OFFSETS:
             raise FatalContractError(f"EPA HydroNet rows have no {offset!r} fact segment")
         spec = self.spec
         if spec.daily:

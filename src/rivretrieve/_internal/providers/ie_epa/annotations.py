@@ -13,7 +13,7 @@ QUALITY_CODE_NAME_FIELD = AnnotationField(
         "HydroNet's `Quality Code Name` for the value, exactly as written in the export. It is empty "
         "when the value is empty. The HydroNet FAQ describes some of these names, and describes "
         "`Estimated` only for water level. Names it does not list, such as `Fair`, `Excellent`, "
-        "`Poor`, `Uncertain` and plain `Extrapolated`, have no published meaning. "
+        "`Poor`, `Uncertain`, `Pumping` and plain `Extrapolated`, have no published meaning. "
         "RivRetrieve does not rank or interpret the codes."
     ),
     reference_url=FAQ_URL,
