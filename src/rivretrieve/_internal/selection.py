@@ -743,13 +743,13 @@ def _is_lazy_field(selection: _Selection, name: str) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class _Selection:
-    """A search to retrieve later: requested filters plus the catalogue evidence found.
+    """A search to retrieve later: requested filters plus the matching catalogue rows retained offline.
 
     A selection is returned by ``find``, ``pick`` and ``from_bundle`` and cannot
     be changed in place. Pass it to the public functions rather than building
-    one directly. The known series are evidence, and the filters remain the
-    request, so retrieval can include series found later. ``series(selection)``
-    shows their contents as a frame.
+    one directly. Full Profile 3 catalogue provenance is loaded on demand with
+    ``provenance(provider)`` rather than attached to the selection. ``series(selection)``
+    shows the retained series as a frame.
 
     Attributes
     ----------
@@ -757,9 +757,11 @@ class _Selection:
         Requested filters and source restrictions. ``fetch`` retrieves by this
         intent, not only by the known members below.
     known_series : tuple[SourceSeries, ...]
-        Source-series definitions retained from packaged evidence for the
-        selected stations and access routes. Some may not match the physical
-        filters.
+        Source-series definitions retained from packaged catalogues for the
+        selected stations, filters and access routes. When physical filters
+        such as ``quantity`` or ``frequency`` are given, predicate pushdown
+        during Parquet scanning retains only matching series; station- or
+        provider-only queries retain all known series for those stations.
     inventories : tuple[InventorySnapshot, ...]
         Packaged inventory snapshots for the selected coordinates.
     issues : tuple[Issue, ...]

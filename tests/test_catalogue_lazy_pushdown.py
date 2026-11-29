@@ -641,3 +641,138 @@ def test_all_24_packaged_catalogues_v3_and_terms_parity() -> None:
     for pid in BUILTIN_PROVIDER_IDS:
         ev = rr.provenance(pid)
         assert ev.header.provider_id == pid
+
+
+def test_load_packaged_catalogue_artifact_rejects_provenance_sha256_mismatch(tmp_path: Path) -> None:
+    from rivretrieve._internal.catalogues.artifact import (
+        CorruptCatalogArtifactError,
+        load_packaged_catalogue_artifact,
+    )
+
+    cat_dir = _copy_catalogue_without("ee_est", tmp_path / "ee_cat_bad_sha")
+    fmt_path = cat_dir / "format.json"
+    fmt = json.loads(fmt_path.read_text(encoding="utf-8"))
+    fmt["provenance_sha256"] = "0" * 64
+    fmt_path.write_text(json.dumps(fmt), encoding="utf-8")
+
+    with pytest.raises(CorruptCatalogArtifactError, match="provenance_sha256"):
+        load_packaged_catalogue_artifact(cat_dir, on_issue="raise")
+
+
+def test_result_bundle_include_provenance_records_sha_and_rejects_tampering() -> None:
+    from datetime import UTC, datetime
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    import polars as pl
+
+    from rivretrieve._internal.engine import WindowEndpoint
+    from rivretrieve._internal.observations import (
+        ObservationDataSchema,
+        ObservationProvenance,
+        ObservationResult,
+        Receipts,
+    )
+    from rivretrieve._internal.primitives import ProviderId
+    from rivretrieve._internal.source_series import SeriesScope
+
+    result = ObservationResult(
+        data=pl.DataFrame(schema=ObservationDataSchema.polars_schema),
+        provenance=ObservationProvenance(
+            source="live",
+            provider_id=ProviderId("br_ana"),
+            requested_at=datetime(2026, 1, 1, tzinfo=UTC),
+            catalogue_provenance_sha256=None,
+        ),
+        issues=(),
+        receipts=Receipts(provider_id=ProviderId("br_ana"), entries=()),
+        source_series=(),
+        inventories=(),
+        outcomes=(),
+        scope=SeriesScope(provider_ids=("br_ana",), station_ids=("15400000",)),
+        request_start=WindowEndpoint.from_datetime(datetime(2026, 1, 1)),
+        request_end=WindowEndpoint.from_datetime(datetime(2026, 1, 2)),
+    )
+    archival = rr.to_bundle(result, include_provenance=True)
+    with ZipFile(BytesIO(archival), "r") as zin:
+        manifest = json.loads(zin.read("manifest.json"))
+        assert manifest["provenance"]["catalogue_provenance_sha256"] is not None
+
+    extracted = rr.bundle_provenance(archival)
+    assert list(extracted) == ["br_ana"]
+
+    # Tampering provenance.json with valid JSON must still be caught via SHA-256 check.
+    buf_json = BytesIO()
+    with ZipFile(BytesIO(archival), "r") as zin, ZipFile(buf_json, "w") as zout:
+        for info in zin.infolist():
+            payload = zin.read(info.filename)
+            if info.filename == "provenance/br_ana/provenance.json":
+                doc = json.loads(payload.decode("utf-8"))
+                doc["notes"] = list(doc.get("notes", ())) + ["tampered"]
+                payload = json.dumps(doc).encode("utf-8")
+            zout.writestr(info, payload)
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        rr.bundle_provenance(buf_json.getvalue())
+
+    # Tampering provenance_facts.parquet must be caught by table digest check.
+    buf_pq = BytesIO()
+    with ZipFile(BytesIO(archival), "r") as zin, ZipFile(buf_pq, "w") as zout:
+        for info in zin.infolist():
+            payload = zin.read(info.filename)
+            if info.filename == "provenance/br_ana/provenance_facts.parquet":
+                payload = b"PAR1tampered"
+            zout.writestr(info, payload)
+    with pytest.raises(ValueError, match="digest or byte count mismatch"):
+        rr.bundle_provenance(buf_pq.getvalue())
+
+    # Retired v5 bundles must be refused by bundle_provenance as well as from_bundle.
+    buf_v5 = BytesIO()
+    with ZipFile(BytesIO(archival), "r") as zin, ZipFile(buf_v5, "w") as zout:
+        for info in zin.infolist():
+            payload = zin.read(info.filename)
+            if info.filename == "manifest.json":
+                doc = json.loads(payload.decode("utf-8"))
+                doc["version"] = 5
+                payload = json.dumps(doc).encode("utf-8")
+            zout.writestr(info, payload)
+    with pytest.raises(ValueError, match="version"):
+        rr.bundle_provenance(buf_v5.getvalue())
+
+
+def test_za_dws_croissant_descriptor_valid() -> None:
+    import mlcroissant as mlc
+
+    cat_dir = Path(str(files("rivretrieve._internal.providers").joinpath("za_dws", "catalogue")))
+    croissant_path = cat_dir / "croissant.json"
+    doc = json.loads(croissant_path.read_text(encoding="utf-8"))
+    mlc.Dataset(croissant_path)
+    for dist in doc.get("distribution", []):
+        if dist.get("@type") == "cr:FileObject":
+            target = cat_dir / dist["contentUrl"]
+            assert target.is_file()
+            raw = target.read_bytes()
+            assert dist["sha256"] == hashlib.sha256(raw).hexdigest()
+            assert dist["contentSize"] == f"{len(raw)} B"
+
+
+def test_catalogue_content_without_build_identity_strips_format_and_provenance_digests() -> None:
+    from tests._catalogue import catalogue_content_without_build_identity
+
+    raw = (
+        Path(str(files("rivretrieve._internal.providers").joinpath("ar_ina", "catalogue"))) / "croissant.json"
+    ).read_bytes()
+    doc = json.loads(raw)
+    rebuilt = json.loads(raw)
+    for dist in rebuilt["distribution"]:
+        if dist["@id"] in {"provenance.json", "format.json"}:
+            dist["sha256"] = "0" * 64
+            dist["contentSize"] = "999 B"
+    assert catalogue_content_without_build_identity("croissant.json", json.dumps(doc).encode()) == (
+        catalogue_content_without_build_identity("croissant.json", json.dumps(rebuilt).encode())
+    )
+    for dist in rebuilt["distribution"]:
+        if dist["@id"] == "source_series.parquet":
+            dist["sha256"] = "f" * 64
+    assert catalogue_content_without_build_identity("croissant.json", json.dumps(doc).encode()) != (
+        catalogue_content_without_build_identity("croissant.json", json.dumps(rebuilt).encode())
+    )

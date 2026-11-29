@@ -60,3 +60,27 @@ def test_catalogue_evidence_markdown():
     ]
     assert scope["graph_document"]["about"]
     assert len(scope["graph"]) > 0
+    assert scope["archived_header"] == scope["evidence"].header
+    assert scope["archived"]["ba_fhmzbih"].facts.height == scope["evidence"].facts.height
+
+
+def test_maintenance_testing_markdown():
+    execute("docs/maintenance/testing.md")
+
+
+def test_usage_offline_discovery_bundle_and_provenance_markdown(tmp_path, monkeypatch):
+    from tests.test_documentation_examples import blocks, execute_block
+
+    monkeypatch.chdir(tmp_path)
+    usage_blocks = blocks("docs/usage.md")
+    provenance_block = next(block for block in usage_blocks if "catalogue_evidence =" in block)
+    scope = {}
+    # Block 0: find/pick/series with exact # Output assertions.
+    checked = execute_block(usage_blocks[0], scope, "docs/usage.md:block-0")
+    # Block 1: metadata summary with exact # Output assertions.
+    checked.extend(execute_block(usage_blocks[1], scope, "docs/usage.md:block-1"))
+    # Block 2: selection bundle save/restore with exact # Output assertions.
+    checked.extend(execute_block(usage_blocks[2], scope, "docs/usage.md:block-2"))
+    # Provenance block: rr.provenance, include_provenance=True, and rr.bundle_provenance with exact # Output assertions.
+    checked.extend(execute_block(provenance_block, scope, "docs/usage.md:catalogue-provenance"))
+    assert len(checked) == 5

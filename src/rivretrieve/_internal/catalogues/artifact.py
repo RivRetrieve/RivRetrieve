@@ -140,8 +140,11 @@ def load_packaged_catalogue_artifact(
     acquisition_provenance = _read_provenance_json(provenance_path)
     raw_sha = format_doc.get("provenance_sha256")
     provenance_sha256: str | None = raw_sha if isinstance(raw_sha, str) else None
-    if provenance_sha256 is None and provenance_path.exists():
-        provenance_sha256 = sha256(provenance_path.read_bytes()).hexdigest()
+    if provenance_path.exists():
+        actual_provenance_sha256 = sha256(provenance_path.read_bytes()).hexdigest()
+        if provenance_sha256 is not None and provenance_sha256 != actual_provenance_sha256:
+            raise CorruptCatalogArtifactError("Catalogue format.json provenance_sha256 does not match provenance.json")
+        provenance_sha256 = actual_provenance_sha256
 
     return packaged_catalogue_artifact_from_components(
         provider_info,

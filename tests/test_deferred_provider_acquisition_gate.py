@@ -19,7 +19,12 @@ from rivretrieve._internal.catalogues.artifact import (
     load_packaged_catalogue_artifact,
 )
 from tests._catalogue import catalogue_path, catalogue_reader
-from tests._provenance import canonical_legacy_provenance, legacy_document, legacy_provenance
+from tests._provenance import (
+    canonical_legacy_provenance,
+    legacy_document,
+    legacy_provenance,
+    sync_format_provenance_sha256,
+)
 
 
 @pytest.mark.derived("tests/test_data/br_ana_inventory/capture.json")
@@ -252,6 +257,7 @@ def test_packaged_reader_normalizes_genuine_v2_to_the_same_evidence(tmp_path: Pa
     expected = load_packaged_catalogue_artifact(copied, on_issue="raise").acquisition_provenance
     assert expected is not None
     (copied / "provenance.json").write_text(legacy_provenance(expected).model_dump_json())
+    sync_format_provenance_sha256(copied)
     actual = load_packaged_catalogue_artifact(copied, on_issue="raise").acquisition_provenance
     assert actual is not None
     assert actual.header.schema_version == 3

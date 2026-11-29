@@ -257,11 +257,13 @@ def find(
 ) -> _Selection:
     """Search the packaged catalogues for source series that match the given filters.
 
-    ``find`` reads the packaged catalogues only. It does not contact observation
-    services, read credentials or use the observation cache. The returned
-    selection records the filters as request intent together with the catalogue
-    evidence known today. ``fetch`` uses that intent, so an unrestricted
-    selection also includes matching series that a source response reveals later.
+    ``find`` scans the packaged columnar catalogues offline without contacting
+    observation services, reading credentials, using the observation cache, or
+    parsing archival ``provenance.json`` tables. Physical filters are pushed
+    down during Parquet scanning so only matching series are retained, while
+    unrestricted selections keep all known series for the selected scope and
+    can still include matching series that a source response reveals later.
+    Call ``provenance(provider)`` when full Profile 3 provenance is needed.
 
     Parameters
     ----------

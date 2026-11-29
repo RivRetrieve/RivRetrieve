@@ -46,6 +46,7 @@ from tests._provenance import (
     legacy_document,
     remove_binding_fact,
     remove_external_inputs,
+    sync_format_provenance_sha256,
     write_evidence_table,
 )
 from tests.test_catalogue_origin_certification import _catalogue_recording_paths
@@ -629,6 +630,7 @@ def test_packaged_poland_rejects_exposed_withheld_provider_scalar(tmp_path: Path
         }
     )
     (mutated / "provenance.json").write_text(json.dumps(document))
+    sync_format_provenance_sha256(mutated)
     with pytest.raises(CorruptCatalogArtifactError, match="withheld provider.name remains exposed"):
         load_packaged_catalogue_artifact(mutated, on_issue="raise")
 
