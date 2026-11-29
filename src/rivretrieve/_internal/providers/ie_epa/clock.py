@@ -5,7 +5,7 @@ rules (``Europe/London``), which equal Irish clock time from 18 April 1948.
 Each label maps to the fixed offset those rules used at that instant:
 ``+00:00`` for Greenwich Mean Time, ``+01:00`` for summer time (including the
 year-round ``+01:00`` of 1968-71) and ``+02:00`` for the double summer time
-of 1941-45 and 1947.
+of 1943-45 and 1947.
 
 A repeated hour appears twice in UTC order. Within it, labels take the earlier
 (larger) offset until they step back, and the later offset from that step. A

@@ -18,7 +18,7 @@ Time
     (``Europe/London``), which equal Irish clock time from 18 April 1948. Every
     series has three fact segments that differ only in fixed offset: ``+00:00``
     (Greenwich Mean Time), ``+01:00`` (summer time) and ``+02:00`` (the double
-    summer time of 1941-45 and 1947). Rows take the offset the UK rules used at
+    summer time of 1943-45 and 1947). Rows take the offset the UK rules used at
     their instant, with each repeated hour resolved by file order
     (``clock.label_offsets``). A parser sets each row's ``time_zone`` and its
     ``facts_id`` (``facts_for_offset``) from that one result, because row
