@@ -46,7 +46,9 @@ taken on 2026-11-29, showed these files:
 | `Q/complete_daymean`, `Q/1year_daymean` | `Day.Mean` | `Timestamp;Value;Quality Code Name` |
 
 The sample captures were provisional and are not archived evidence. #875
-mentions `Cmd.RC`, which the sample did not show.
+mentions `Cmd.RC` at station `31002` (discharge, 15-minute). The sample did not
+show it. Figures below come from that sample: 15 stations, of which 13 have a
+gauge datum, and 54 files, of which 31 are daily.
 
 ## Stage: two references, one changing datum
 
@@ -76,9 +78,13 @@ Settled:
 - `stage_daily` is the published absolute daily mean. Do not derive a daily
   relative stage; HydroNet does not publish one.
 - For the absolute variant and `stage_daily`, leave `vertical_reference` and
-  `vertical_datum` `not_established`. This matches every earlier port with mixed
-  or changing datums, including `ie_opw`. Do not split series into datum
-  periods.
+  `vertical_datum` `not_established`. Sea level cannot be claimed: today's labels
+  include `m (TBM)`, blank and `---`, and older periods sit on unnamed datums.
+  `ie_opw` differs. It claims `vertical_reference="above_sea_level"` and leaves
+  only `vertical_datum` unknown, so do not describe the two providers as
+  equivalent here. Do not split series into datum periods.
+- For the relative variant, `dk_vanda`'s `result` is precedent for recording
+  the datum as `source_silent`.
 - Keep the file header's `#station_gauge_datum_unit` as a non-identity series
   annotation on each absolute series. Describe it as the station's current datum
   only, which may not apply to earlier records. `vertical_datum` is a reserved
@@ -120,19 +126,35 @@ windows"):
 - Do not use `Europe/Dublin` as the row zone. `rr.to_utc` resolves ambiguous IANA
   labels with the earlier instant, so both copies of a repeated hour would
   collapse (`src/rivretrieve/_internal/utc.py`).
-- Request windows use these Irish clock labels.
+- 15-minute request windows use these Irish clock labels. Daily date requests
+  follow the established calendar facts (see Daily means).
 - Do not contact the EPA about the time convention.
 
 The engine constrains this. Row `time_zone` is a per-row column, but
 `PhysicalFacts.time_zone` and `label_time` hold one value per fact segment.
 `physical_window.native_window` shifts calendar bounds by that one fixed offset,
 and `conversion.validate_native_rows` requires every row of a segment with
-`label_time` set to carry that clock time. Choose explicitly between two fact
-segments per series (GMT rows and summer-time rows) and a shared-engine change.
-Do not hide the choice in provider code. Verify clipping, row validation and
-`rr.to_utc` on both sides of spring and autumn transitions. Setting `time_zone`
+`label_time` set to carry that clock time.
+
+Two fact segments per series appear to fit today's engine without change: GMT
+rows with `+00:00`, and summer-time rows with `+01:00`. For daily products these
+are labelled `00:00` and `01:00` respectively, both with day definition
+`+00:00`. Confirm that and prefer it. A shared-engine change is a fallback,
+needed only if the two-segment layout proves unworkable. It affects every
+provider, so it would need maintainer agreement, the all-provider checks and
+its own pull request rather than being folded into this port. Record the chosen
+layout and why in the research record and the pull request. Setting `time_zone`
 and `label_time` is a provider-wide claim; the evidence below must support it
 across regions.
+
+Step 3 delivers the offset rule and segment declarations, not the parser. Specify
+the rule (historical Europe/Dublin offsets plus the file-order rule for the
+repeated hour) in the series definitions and research record. Test the declared
+segments with synthetic rows against clipping, row validation and `rr.to_utc` on
+both sides of spring and autumn transitions. Applying the rule to genuine
+responses during parsing is Step 5, and verification against retained
+responses is Step 6. A small tested helper for the rule may be added now if
+Step 5 can reuse it.
 
 ## Daily means
 
@@ -219,7 +241,7 @@ do not start another record.
   15-minute files across regions, eras, datum labels and DST transitions,
   including pre-1981 and 1968–71. Use it to confirm the time pattern and file
   order, check for `Cmd.RC` or other timeseries names, and complete the
-  observed quality-code and column sets.
+  observed quality-code and column sets. Include `31002` for `Cmd.RC`.
 - Retain the daily-mean recomputation and the `10047`–`10050` comparison with
   OPW. The comparison is supporting evidence, not a substitute for HydroNet
   originals.
@@ -247,9 +269,8 @@ after `rr.to_utc`. The `ie_opw` page is on `port/ie-opw`, so coordinate rather
 than merge it. Post a safe public summary on #1100. Keep private material out of
 this repository and public issues.
 
-Left to the implementing agent: variant and annotation names, the segment
-layout, fact value spellings, and how the relative variant's datum state is
-recorded. Also left to the agent: sampling mechanics and interim provider-page
+Left to the implementing agent: variant and annotation names, fact value
+spellings, and which segment's facts the single catalogue product row carries. Also left to the agent: sampling mechanics and interim provider-page
 wording.
 
 Step 3 is complete when:
