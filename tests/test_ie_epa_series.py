@@ -229,6 +229,25 @@ def test_third_pass_through_a_repeated_hour_is_refused() -> None:
         label_offsets(labels)
 
 
+def test_repeated_hour_state_does_not_carry_into_the_next_year() -> None:
+    labels = [_at("2016-10-30 01:40"), _at("2016-10-30 01:20"), _at("2017-10-29 01:10"), _at("2017-10-29 01:40")]
+    assert label_offsets(labels) == (IST, GMT, IST, IST)
+
+
+@pytest.mark.parametrize("label", ["1975-03-16 02:00", "1968-02-18 02:30", "1972-03-19 02:30"])
+def test_pre_1981_skipped_spring_hour_at_two_is_refused(label: str) -> None:
+    with pytest.raises(UnsupportedSourceStructureError, match="skipped"):
+        label_offsets([_at(label)])
+
+
+def test_pre_1981_spring_hour_boundaries_are_accepted() -> None:
+    assert label_offsets([_at("1975-03-16 01:59"), _at("1975-03-16 03:00")]) == (GMT, IST)
+
+
+def test_1971_repeated_hour_at_two_is_summer_time_then_gmt() -> None:
+    assert label_offsets([_at("1971-10-31 02:30"), _at("1971-10-31 02:15")]) == (IST, GMT)
+
+
 def test_1968_to_1971_irish_standard_time_is_plus_one_all_year() -> None:
     labels = [_at("1969-12-15 01:00"), _at("1970-01-15 12:00"), _at("1971-11-01 00:00")]
     assert label_offsets(labels) == (IST, IST, GMT)

@@ -7,8 +7,14 @@ for Greenwich Mean Time and ``+01:00`` for Irish summer time, including the
 year-round ``+01:00`` of 1968-71. The repeated autumn hour appears twice in
 UTC order; within it, labels are summer time until they step back, and GMT
 from that step. A lone label in the repeated hour is taken as the first copy.
+Each repeated hour is resolved on its own: leaving one ends its second pass.
 Labels in the skipped spring hour, a third pass through a repeated hour, and
 labels outside these two offsets do not fit the supported source structure.
+
+A parser must take each row's ``time_zone`` and its ``facts_id``
+(``SeriesDefinition.facts_for_offset``) from the same ``label_offsets``
+result. ``conversion.validate_native_rows`` does not check that a row's
+``time_zone`` equals the ``time_zone`` of the segment its ``facts_id`` names.
 """
 
 from __future__ import annotations
@@ -32,6 +38,11 @@ def _offset(label: datetime, *, fold: int) -> str:
             f"HydroNet label {label} falls outside the Irish clock offsets +00:00/+01:00"
         )
     return _OFFSETS[offset]
+
+
+def _repeated_hour(label: datetime) -> datetime:
+    """Identify the repeated clock hour a label belongs to by its date and hour."""
+    return label.replace(minute=0, second=0, microsecond=0)
 
 
 def label_offsets(labels: Iterable[datetime]) -> tuple[str, ...]:
@@ -66,6 +77,8 @@ def label_offsets(labels: Iterable[datetime]) -> tuple[str, ...]:
             continue
         if first == GMT:
             raise UnsupportedSourceStructureError(f"HydroNet label {label} falls in the skipped spring hour")
+        if previous is not None and _repeated_hour(previous) != _repeated_hour(label):
+            previous, second_pass = None, False
         if previous is not None and label <= previous:
             if second_pass:
                 raise UnsupportedSourceStructureError(f"HydroNet label {label} passes the repeated autumn hour again")

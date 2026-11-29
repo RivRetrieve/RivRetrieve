@@ -120,17 +120,18 @@ two distinct UTC hours. For example, at `14057` the labels 2016-10-30 01:00 to
 RivRetrieve does not use `Europe/Dublin` as the row zone, because that zone
 cannot tell the two copies of the repeated hour apart.
 
+Each `ie_epa` series has a `+00:00` and a `+01:00` segment, so
+`rr.pick(result, time_zone="+00:00")` keeps only the GMT rows of a result.
+
 Request windows for 15-minute products use the published clock labels. A window
 from 2016-10-30 01:00 to 01:59 includes both copies of the repeated hour.
 
 ## Daily means
 
-Daily values are means over the GMT day, 00:00 to 24:00 UTC, labelled at the
-start of that day. In winter the label is 00:00; in summer it is 01:00, the same
-instant in Irish summer time. The label hour changes the day after each clock
-change, for example 1985-03-31 00:00 and 1985-04-01 01:00. Recomputed from the
-15-minute files, the means match the published values when the readings are
-time-weighted over the GMT day.
+Daily values are means over the GMT day, 00:00–24:00 UTC, labelled at the start
+of the day. In winter the label is 00:00; in summer it is 01:00, the same instant
+in Irish summer time. The label hour changes the day after each clock change,
+for example 1985-03-31 00:00 and 1985-04-01 01:00.
 
 A date request selects the daily values whose GMT day falls on those dates,
 whatever the label hour. For example, a request for 1985-04-01 returns the row
@@ -177,8 +178,9 @@ are kept as published.
 `10047`–`10050` are also published by `ie_opw`, the Office of Public Works
 provider, which is still in development. `ie_opw` labels its readings in UTC;
 `ie_epa` uses Irish clock time. In summer the same reading therefore has a label
-one hour later in `ie_epa`. After `rr.to_utc`, the 15-minute stage readings of
-the two providers agree.
+one hour later in `ie_epa`. After `rr.to_utc`, the reading times of the two
+providers' 15-minute stage line up. Which `ie_epa` stage variant matches the
+`ie_opw` values is not yet confirmed.
 
 ## Availability
 

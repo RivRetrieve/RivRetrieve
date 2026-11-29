@@ -308,7 +308,7 @@ def check_series_meaning(raw: bytes, *, station_no: str, parameter: str, file: s
     value may be empty. Findings about the values themselves are checked by the
     private verifier, not here.
     """
-    layout = next((value for key, value in FILE_LAYOUTS.items() if key == (parameter, file)), None)
+    layout = FILE_LAYOUTS.get((parameter, file))
     if layout is None:
         raise FatalContractError(f"No EPA HydroNet layout is declared for {parameter}/{file}")
     spec = next(spec for spec in PRODUCT_SPECS if spec.parameter == parameter)

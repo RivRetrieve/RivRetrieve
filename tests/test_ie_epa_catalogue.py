@@ -496,7 +496,7 @@ def _provenance(facts: tuple[str, ...]):
     )
 
 
-def test_provenance_requires_every_series_meaning_fact_cited_by_the_series() -> None:
+def test_provenance_requires_every_series_meaning_fact() -> None:
     base = (
         "source.station.registry",
         "source.station.catchment_size_unit",

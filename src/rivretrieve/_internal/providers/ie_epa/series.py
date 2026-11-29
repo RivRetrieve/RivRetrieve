@@ -18,7 +18,9 @@ Time
     segments that differ only in fixed offset: ``+00:00`` (Greenwich Mean Time)
     and ``+01:00`` (Irish summer time). Rows take the offset Irish clocks used at
     their instant under the historical ``Europe/Dublin`` rules, with the repeated
-    autumn hour resolved by file order (``clock.label_offsets``). ``Europe/Dublin``
+    autumn hour resolved by file order (``clock.label_offsets``). A parser sets each
+    row's ``time_zone`` and its ``facts_id`` (``facts_for_offset``) from that one
+    result, because row validation does not check that the two agree. ``Europe/Dublin``
     itself is not used as the row zone because its repeated hour is ambiguous.
 
 Daily means
@@ -63,7 +65,6 @@ _INSTANTANEOUS_VALUES = "catalogue:ie_epa:source.series.instantaneous_values"
 type Parameter = Literal["S", "Q"]
 type FullHistoryFile = Literal["complete_daymean", "complete_15min"]
 type RollingFile = Literal["1year_daymean", "3_months"]
-type HostedFile = FullHistoryFile | RollingFile
 type ClockOffset = Literal["+00:00", "+01:00"]
 
 FULL_HISTORY_FILES: tuple[FullHistoryFile, ...] = ("complete_daymean", "complete_15min")
@@ -84,7 +85,7 @@ class FileLayout:
 
 _INSTANT_STAGE = FileLayout("Cmd.Base", ("Timestamp", "Value", "Absolute Value", "Quality Code Name"))
 _INSTANT_DISCHARGE = FileLayout("Cmd.Base", ("Timestamp", "Value", "Quality Code Name"))
-FILE_LAYOUTS: dict[tuple[Parameter, HostedFile], FileLayout] = {
+FILE_LAYOUTS: dict[tuple[str, str], FileLayout] = {
     ("S", "complete_15min"): _INSTANT_STAGE,
     ("S", "3_months"): _INSTANT_STAGE,
     ("Q", "complete_15min"): _INSTANT_DISCHARGE,
