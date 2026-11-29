@@ -233,7 +233,11 @@ def test_ar_ina_page_retrieval_example_matches_recorded_responses(
     retained_evidence_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     page = PAGE.read_text(encoding="utf-8")
-    matched = re.findall(r"```python\n(.*?)```\n\nOutput:\n\n```text\n(.*?)```", page, re.DOTALL)
+    matched = re.findall(
+        r"```python\n((?:(?!```).)*?)```\n\nOutput:\n\n```text\n((?:(?!```).)*?)```",
+        page,
+        re.DOTALL,
+    )
     assert len(matched) == 2
 
     class _DocReplayTransport:
