@@ -35,7 +35,7 @@ The target architecture must make **every** discovery, inspection, and startup w
   - Predicate-pushdown query engine for `find()`, `pick()`, `products()`, and `metadata()`, plus zero-catalogue-load paths for `providers()`, `policy()`, `fetch()`/`fetch_by_provider()`, and cache/bulk verbs.
   - Polars-backed `_Selection`, narrowed pushdown semantics, explicit `rr.provenance()` and `rr.bundle_provenance()`, and bundle format v6.
   - Deterministic structural I/O & pushdown tests plus a reproducible cold-process benchmark suite (`tests/benchmarks/catalogue_discovery.py`).
-  - Minimal docstring and documentation updates strictly required to keep CI (`mkdocs build --strict`, API reference rendering, doctests, doc-drift checks) passing.
+  - Minimal docstring and documentation updates strictly required to keep CI (`mkdocs build --strict`, API reference rendering in `docs/reference.md`, doctests, doc-drift checks) passing.
 - **Explicitly excluded:**
   - **Issue #602 (typed / provider-specific station metadata)** is out of scope because `station_metadata.parquet` is independent of `find()`'s discovery path. Keep `station_metadata.parquet`'s schema and `rr.metadata()`'s output contract unchanged; only add `scan_parquet` `station_id` pushdown to `rr.metadata()`.
   - **Comprehensive user-facing documentation rewrite and independent post-implementation audit** are deferred to [issue #1137](https://github.com/RivRetrieve/RivRetrieve/issues/1137), which starts against `feat/1134-columnar-catalogue` only after Step 1 lands and passes verification there.
@@ -55,7 +55,7 @@ The target architecture must make **every** discovery, inspection, and startup w
 - Keep providers independent and self-contained under `src/rivretrieve/_internal/providers/<provider_id>/catalogue/`. Do not introduce a merged cross-provider binary catalogue file that creates merge conflicts across active provider-port PRs or breaks per-provider `croissant.json` descriptors.
 - Replace `source_series.json` with columnar Parquet files (separating the tiny `physical_facts` table from the series descriptions table) and bump `catalogue_format_version` from `2` to `3` in `format.json`. Migrate all 23 packaged catalogues (22 built-in + `za_dws`) and remove legacy v2 runtime fallback.
 - Across the 21 providers measured at `751b814c`, there are only **198** unique `PhysicalFacts` total (2–48 per provider; `si_arso` adds 21). Filtering each provider's tiny `physical_facts` table on physical predicates prunes non-matching providers in microseconds before opening any station, station-product, series, or claim Parquet files.
-- Regenerate `croissant.json` for every migrated catalogue so file distributions, SHA-256 digests, byte sizes, and record sets remain valid under `mlcroissant` validation in CI.
+- Regenerate `croissant.json` for every migrated catalogue so `distribution` `FileObject` entries (SHA-256 digests, byte sizes, media types) and `mlcroissant` validation remain valid in CI. Like `source_series.json` and `series_claims.parquet` today, the new v3 Parquet file(s) may be declared as `distribution` `FileObject` entries without requiring new `cr:RecordSet` entries.
 
 ### 2. Rectify `provider.json` terms and enforce CI parity
 
@@ -68,7 +68,7 @@ The target architecture must make **every** discovery, inspection, and startup w
 
 ### 3. Validation boundary: CI/build vs. runtime hot path
 
-- Full cross-table referential validation, SHA-256 digest checks, row-locator completeness checks, provenance-DAG cycle/closure checks, and full-manifest checks belong in CI/build tests, explicit `load_packaged_catalogue_artifact()`, and explicit `rr.provenance()` / `rr.bundle_provenance()`.
+- Full cross-table referential validation, SHA-256 digest checks, row-locator completeness checks (`validate_catalogue_locators` against `stations` and `station_products`), provenance-DAG cycle/closure checks, and full-manifest checks belong in CI/build tests, explicit `load_packaged_catalogue_artifact()`, and `rr.provenance()`. `rr.bundle_provenance()` validates the Profile 3 provenance files embedded in an archival bundle (`provenance.json` and the five `provenance_*.parquet` tables—header schema, SHA-256 file digests, DAG closure, and recorded absence markers) without requiring full packaged `stations.parquet`/`station_products.parquet` tables.
 - Normal runtime query paths validate only the format version and schema boundary of the slices actually read. Remove the runtime eager all-provider manifest validation behavior (where a corrupt catalogue for provider X refuses a query scoped to unrelated provider Y) while preserving full-manifest integrity checks in CI.
 
 ### 4. Predicate pushdown and Polars-backed `_Selection`
@@ -77,14 +77,14 @@ The target architecture must make **every** discovery, inspection, and startup w
 - Push `station_id` filtering into `rr.metadata(selection)` via `scan_parquet` on `station_metadata.parquet` and `stations.parquet`.
 - Back `_Selection` internally with compact Polars DataFrames so `find()`, `pick()`, `series()`, `as_frame()`, `metadata()`, `map()`, and `fetch()` operate without eagerly constructing hundreds of thousands of Pydantic `SourceSeries`, `InventorySnapshot`, and `StationLocation` objects.
 - Keep `.series`, `.known_series`, `.inventories`, and `.locations` working as on-demand properties computed from the internal frames.
-- **Narrowed pushdown semantics:** Physically filtered selections retain only matching series, inventories, and stations rather than carrying unrelated quantities/frequencies in `known_series` or `locations`. Preserve the existing exception for unresolved explicit `variant` / `series_id` restrictions: retain matching physical+coordinate routes so `fetch()` still queries the publisher for unlisted variants/IDs. Unfiltered `find(provider=...)` retains all stations of that provider in `locations`.
+- **Narrowed pushdown semantics:** Physically filtered selections retain only matching series, inventories, and the stations associated with those retained matching series (consistent with current station derivation from matching series/station-products rather than `unavailable` entries) instead of carrying unrelated quantities/frequencies in `known_series` or `locations`. Preserve the existing exception for unresolved explicit `variant` / `series_id` restrictions: retain matching physical+coordinate routes so `fetch()` still queries the publisher for unlisted variants/IDs. Unfiltered `find(provider=...)` retains all stations of that provider in `locations`.
 
 ### 5. Decoupled provenance API (intentional small breaking change)
 
-- Remove embedded `CatalogueEvidence` (`acquisition_provenance`) from `_Selection` and `ObservationProvenance` ([observations.py](../../src/rivretrieve/_internal/observations.py)). Retain lightweight catalogue identity and terms (`provider_id`, `catalogue_version`, `license`, `citation`, and a compact SHA-256 fingerprint of the provider's `provenance.json` header).
+- Remove embedded `CatalogueEvidence` (`acquisition_provenance`) from `_Selection` and `ObservationProvenance` ([observations.py](../../src/rivretrieve/_internal/observations.py)). Retain lightweight catalogue identity and terms (`provider_id`, `catalogue_version`, `license`, `citation`, and a compact SHA-256 fingerprint of the provider's `provenance.json` header metadata).
 - Expose two explicit public functions on `rivretrieve`:
-  - `rr.provenance(provider: str) -> CatalogueEvidence` (mirroring `rr.describe(provider)`): loads and validates that built-in provider's Profile 3 `CatalogueEvidence` on demand from disk.
-  - `rr.bundle_provenance(content: bytes) -> dict[str, CatalogueEvidence]`: extracts and validates archived `CatalogueEvidence` directly from archival bundle bytes (returning `{}` for bundles exported without provenance).
+  - `rr.provenance(provider: str) -> CatalogueEvidence` (mirroring `rr.describe(provider)` over `BUILTIN_PROVIDER_IDS`, raising `UnknownProviderError` otherwise): loads and validates that built-in provider's Profile 3 `CatalogueEvidence` (including `validate_catalogue_locators` against `stations` and `station_products`) on demand from disk.
+  - `rr.bundle_provenance(content: bytes) -> dict[str, CatalogueEvidence]`: extracts and validates archived Profile 3 `CatalogueEvidence` directly from archival bundle bytes (returning `{}` for bundles exported without provenance).
 - Keep Profile 3 `CatalogueEvidence` schemas, normalized relations, and offline `resolve_evidence` unchanged ([docs/catalogue-evidence.md](../../docs/catalogue-evidence.md)).
 
 ### 6. Exported bundle format (v5 → v6)
@@ -92,7 +92,7 @@ The target architecture must make **every** discovery, inspection, and startup w
 - Bump [export_bundle.py](../../src/rivretrieve/_internal/export_bundle.py) from bundle version `5` to `6`.
 - Add `include_provenance: bool = False` to `rr.to_bundle(value, *, include_provenance: bool = False)`:
   - Default (`include_provenance=False`): store only lightweight provenance identity and provenance header fingerprint—no 5-table provenance dump.
-  - Opt-in (`include_provenance=True`): embed each referenced provider's `provenance.json` and five `provenance_*.parquet` files as archival Parquet/JSON entries in the ZIP for long-term offline reproducibility.
+  - Opt-in (`include_provenance=True`): load each referenced built-in provider's `provenance.json` and five `provenance_*.parquet` files on demand from disk and embed them as archival JSON/Parquet entries in the ZIP for long-term offline reproducibility (failing explicitly rather than silently dropping provenance if requested for a source whose packaged provenance is unavailable).
 - `rr.from_bundle(content)` remains offline-independent from installed catalogues and fast/memory-light: it never eagerly decodes embedded archival provenance tables (researchers read them via `rr.bundle_provenance(content)`).
 - Store selection `series`, `inventories`, and `locations` as Parquet inside the v6 ZIP (rather than large JSON arrays in `manifest.json`) so global selection bundles are also compact and fast.
 
@@ -128,7 +128,7 @@ Add `tests/benchmarks/catalogue_discovery.py` measuring cold subprocesses (after
 | `find(usgs_nwis, discharge, P1D)` | 4.84 s, +1,421 MB RSS | > 10× delta RSS reduction, > 5× faster |
 | `find(discharge, P1D)` → `series(...)` → `pick(...)` | 9.67 s, +3,380 MB RSS | < 250 MB delta RSS (> 12×), > 5–10× faster |
 | `to_bundle` + `from_bundle` (1-station `br_ana`, default) | 3.36 s, +991 MB, **1.86 MB ZIP** | < 20 KB ZIP (~100× smaller), < 50 MB delta RSS |
-| Packaged catalogue size on disk (built-in providers) | ~75 MB (~52 MB JSON) | > 50% size reduction |
+| Packaged catalogue size on disk (built-in providers) | ~75 MB (~52 MB JSON at `751b814c`; ~85 MB / ~55 MB JSON at `ebe8bddd`) | > 50% size reduction vs. `ebe8bddd` |
 
 ## Key pitfalls and implementation discretion
 
@@ -136,9 +136,9 @@ Add `tests/benchmarks/catalogue_discovery.py` measuring cold subprocesses (after
   - `find(series_id=...)` on product-wide providers (`au_bom`, `br_ana`, etc.) where `series_id` is derived by hashing `(provider_id, station_id, identity_key)` rather than stored per-station in `source_series.json`: ensure `series_id` lookup remains exact without breaking template compactness or inflating disk size.
   - Tests that register synthetic in-memory providers via `_registry.register(...)` or monkeypatch `_DEFAULT_PROVIDER_REGISTRATION_ENABLED`: ensure synthetic providers continue to work seamlessly through the same discovery/query boundary without reintroducing eager loading of built-in providers.
   - Tests that asserted `selection.known_series` or `selection.locations` retained non-matching physical series, or asserted raw `provider.json` values for the 7 drifted providers, or tested runtime cross-provider refusal in `register_manifest`: update those tests deliberately to match the settled contracts while preserving all genuine source-fidelity and CI integrity checks.
-  - Importing all 22 `declaration.py` modules transitively pulls in provider `fetch.py`/`parse.py` modules; keep lightweight provider metadata (`provider_id`, credentials, service policies, bulk/live kind) cheap to inspect without importing heavy runtime retrieval code until needed.
+  - Importing all 22 `declaration.py` modules transitively pulls in provider `fetch.py`/`parse.py` modules, and `ee_est/declaration.py` and `usgs_nwis/declaration.py` eagerly read and SHA-256-verify `croissant.json`, `station_codes.json`, and `monitoring_locations.json` at import time when constructing `_Stages`. Keep lightweight provider metadata (`provider_id`, credentials, service policies, bulk/live kind) cheap to inspect without importing heavy runtime retrieval modules or opening per-provider catalogue JSON files until execution actually needs them.
 - **Left to the implementing agent:**
   - Exact Parquet column schemas, sort orders, and row-group sizes for `physical_facts` and `source_series` tables (including template-join vs. pre-expanded storage tradeoffs).
-  - Internal catalogue-store / query-engine abstraction and registry wiring.
-  - Exact bundle v6 internal ZIP member layout, selection Parquet schemas, and provenance header fingerprint serialization.
-  - Commit and PR sequencing within Step 1.
+  - Internal catalogue-store / query-engine abstraction, registry wiring, and internal `CatalogProvenance` / `CatalogueReader` alignment ([results.py](../../src/rivretrieve/_internal/results.py), [catalogue_reader.py](../../src/rivretrieve/_internal/catalogue_reader.py)).
+  - Exact bundle v6 internal ZIP member layout, selection Parquet schemas, and whether the provenance header SHA-256 fingerprint is exposed as an explicit field on `_Selection`/`ObservationProvenance` (updating `docs/reference.md` if public) or carried internally/in bundles.
+  - Commit and PR sequencing within Step 1 (targeting `feat/1134-columnar-catalogue`).
