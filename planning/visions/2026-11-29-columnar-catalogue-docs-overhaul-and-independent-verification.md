@@ -20,7 +20,7 @@ A fresh, independent agent (not the Step 1 implementer) now audits Step 1 end-to
 - **In scope:**
   1. Independent audit, verification (public + private-archive recorded suites), and direct defect fixing for Step 1 on `feat/1134-columnar-catalogue`.
   2. Comprehensive overhaul of user, API, architecture, evidence, provenance, example, and maintainer documentation, keeping `README.md` simple and lean.
-  3. Execution and output verification of every Python code snippet across `README.md` and `docs/` (all 91 existing blocks plus every added or updated block).
+  3. Execution and output verification of every Python code snippet across `README.md` and `docs/` (all 91 unique tracked blocks across `README.md` and `docs/**/*.md`, excluding the generated `docs/index.md` mirror of `README.md`, plus every added or updated block).
   4. Syncing with `origin/main` if needed, re-verifying, and opening the single final PR from `feat/1134-columnar-catalogue` into `main` requesting and tagging `@kratzert`.
 - **Explicitly excluded:**
   - Issue #602 (typed/provider-specific `station_metadata.parquet` redesign) remains out of scope.
@@ -34,7 +34,7 @@ Independently review and re-verify Step 1 on `feat/1134-columnar-catalogue` agai
 1. **Packaged v3 catalogue & metadata integrity (all 24 catalogues: 23 built-in + `za_dws`):**
    - Confirm `format.json` uses `catalogue_format_version: 3` with `provenance_sha256`, `physical_facts.parquet` and `source_series.parquet` exist, zero `source_series.json` files remain, and `**/provenance*` and `uv.lock` remain unaltered relative to `origin/main`.
    - Confirm exact `provider.json` (`license`, `citation`) parity with `verified_catalogue_terms(provenance)` across all 24 packaged catalogues.
-   - Confirm valid `croissant.json` descriptors (`mlcroissant` validation and SHA-256/byte-size consistency) across all 24 catalogues.
+   - Confirm valid `croissant.json` descriptors (`mlcroissant` validation and SHA-256/byte-size consistency) across all 24 catalogues (note that [tests/test_catalogue_descriptor.py](../../tests/test_catalogue_descriptor.py) currently checks `BUILTIN_PROVIDER_IDS` (23), so verify `za_dws/catalogue/croissant.json` explicitly as well).
 2. **Layer 1 structural I/O & pushdown invariants:**
    - Audit [tests/test_catalogue_lazy_pushdown.py](../../tests/test_catalogue_lazy_pushdown.py) and the implementation in `src/rivretrieve/_internal/` against every Layer 1 requirement and pitfall in the Step 1 vision:
      - Zero-catalogue-load verbs (`providers()`, `policy()`, `cache_status()`, `clear_cache()`, `audit_cache()`, `recover_cache()`, `download()` pre-checks) open zero catalogue data or provenance files.
@@ -47,7 +47,7 @@ Independently review and re-verify Step 1 on `feat/1134-columnar-catalogue` agai
      - Narrowed pushdown semantics hold (physically filtered selections retain only matching series, inventories, and stations associated with those matching series; unresolved explicit `variant`/`series_id` routes still reach the publisher; unfiltered `find(provider=...)` retains all stations of that provider).
      - Bundle v6 semantics hold: default `to_bundle(...)` embeds zero provenance relation tables; `to_bundle(..., include_provenance=True)` embeds validated Profile 3 files returning from `rr.bundle_provenance(content)` (failing explicitly if requested where packaged provenance is unavailable); `from_bundle()` validates offline without loading archival provenance tables and rejects v5 and earlier bundles.
 3. **Layer 2 cold-process benchmark suite:**
-   - Re-run [tests/benchmarks/catalogue_discovery.py](../../tests/benchmarks/catalogue_discovery.py) fresh against `origin/main` across all 23 built-in providers and confirm every target budget in the Step 1 vision passes.
+   - Re-run [tests/benchmarks/catalogue_discovery.py](../../tests/benchmarks/catalogue_discovery.py) fresh via `--baseline-repo` against a temporary `origin/main` checkout (placed under `.worktrees/` per checkout policy and removed after verification) across all 23 built-in providers, and confirm every target budget in the Step 1 vision holds relative to the `origin/main` baseline.
 4. **Public + private-archive test suites & wheel packaging:**
    - Public checks: `uv run --frozen pytest --logic-only`, `uv run --frozen ruff format --check`, `uv run --frozen ruff check`, `uv run --frozen ty check src`, `uv run --frozen python scripts/generate_reference.py --check`, wheel build (`uv build`) and installed-wheel offline discovery ([tests/test_packaging_carries_catalogues.py](../../tests/test_packaging_carries_catalogues.py)).
    - Private-archive recorded checks: execute the `@pytest.mark.recorded(...)` suites (documentation examples, provider replays, and [tests/test_catalogue_origin_certification.py](../../tests/test_catalogue_origin_certification.py)) using the local `verification-evidence` checkout following [docs/maintenance/evidence.md](../../docs/maintenance/evidence.md). Report any genuinely unavailable archive input as blocked rather than weakening assertions.
@@ -83,7 +83,7 @@ Update all user and maintainer documentation following [docs/AGENTS.md](../../do
 
 ### Executable code-snippet guarantee
 
-Every Python code snippet in `README.md` and `docs/` (all 91 existing blocks plus every added or updated block) must be **actually run and confirmed working with accurate displayed output**:
+Every Python code snippet in `README.md` and `docs/` (all 91 unique tracked blocks across `README.md` and `docs/**/*.md`, excluding the generated `docs/index.md` mirror, plus every added or updated block) must be **actually run and confirmed working with accurate displayed output**:
 
 1. **Automated recorded & offline doc suites:** Run all existing doc test suites with `verification-evidence` ([tests/test_documentation.py](../../tests/test_documentation.py), [tests/test_supporting_documentation.py](../../tests/test_supporting_documentation.py), [tests/test_documentation_examples.py](../../tests/test_documentation_examples.py), [tests/test_camels_documentation.py](../../tests/test_camels_documentation.py), and all 16 existing `tests/test_*_documentation.py` suites).
 2. **Automated CI coverage for new/edited offline snippets:** Add `--logic-only` executable test coverage for all new/edited offline examples (`rr.provenance()`, `rr.bundle_provenance()`, `to_bundle(..., include_provenance=True)`, etc.) so regressions are caught automatically.
