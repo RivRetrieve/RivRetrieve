@@ -88,6 +88,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
     [
         "ar_ina",
         "at_ehyd",
+        "be_wal",
         "no_nve",
         "br_ana",
         "ch_foen",
@@ -297,3 +298,44 @@ def test_ee_est_packaged_series_meaning_preserves_utc_vs_daily_silence_and_gauge
     assert by_product["stage_hourly_mean"].vertical_datum.value is None
     assert by_product["stage_hourly_mean"].clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
     assert by_product["stage_hourly_mean"].label_time is None
+
+
+def test_be_wal_packaged_series_meaning_preserves_cet_interval_start_vertical_ref_and_complete_silence():
+    from rivretrieve._internal.source_series import ClippingAxis
+
+    artifact = load_packaged_catalogue_artifact(BASE / "be_wal/catalogue")
+
+    # Station 3643 HYON publishes standard discharge and gauge-zero stage;
+    # 7102 LIEGE publishes absolute stage and water temperature.
+    series_3643, _ = catalogue_series(artifact, scope=SeriesScope(station_ids=("3643",)))
+    by_3643 = {item.product_id: item.facts[0] for item in series_3643}
+    series_7102, _ = catalogue_series(artifact, scope=SeriesScope(station_ids=("7102",)))
+    by_7102 = {item.product_id: item.facts[0] for item in series_7102}
+
+    assert by_3643["discharge_daily_mean"].frequency.value == "P1D"
+    assert by_3643["discharge_daily_mean"].statistic.value == "mean"
+    assert by_3643["discharge_daily_mean"].temporal_support.value == "interval"
+    assert by_3643["discharge_daily_mean"].timestamp_anchor.value == "start"
+    assert by_3643["discharge_daily_mean"].time_zone.value == "+01:00"
+    assert by_3643["discharge_daily_mean"].day_definition.value == "+01:00"
+    assert by_3643["discharge_daily_mean"].clipping_axis is ClippingAxis.CALENDAR_DATE
+    assert by_3643["discharge_daily_mean"].label_time == "00:00"
+
+    assert by_3643["stage_hourly_mean"].vertical_reference.value == "gauge_zero"
+    assert by_3643["stage_hourly_mean"].vertical_datum.value is None
+    assert by_3643["stage_hourly_mean"].clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+    assert by_3643["stage_hourly_mean"].label_time is None
+
+    assert by_7102["stage_absolute_monthly_mean"].vertical_reference.value == "above_sea_level"
+    assert by_7102["stage_absolute_monthly_mean"].vertical_datum.value is None
+    assert by_7102["stage_absolute_monthly_mean"].frequency.value == "P1M"
+    assert by_7102["stage_absolute_monthly_mean"].clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+    assert by_7102["stage_absolute_monthly_mean"].label_time == "00:00"
+
+    assert by_7102["stage_absolute_complete"].frequency.value is None
+    assert by_7102["stage_absolute_complete"].statistic.value is None
+    assert by_7102["stage_absolute_complete"].temporal_support.value is None
+    assert by_7102["stage_absolute_complete"].timestamp_anchor.value is None
+    assert by_7102["stage_absolute_complete"].time_zone.value == "+01:00"
+    assert by_7102["stage_absolute_complete"].vertical_reference.value == "above_sea_level"
+    assert by_7102["stage_absolute_complete"].label_time is None
