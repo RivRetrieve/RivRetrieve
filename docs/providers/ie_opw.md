@@ -237,9 +237,14 @@ see [Usage](../usage.md#source-annotations).
 UTC. `ie_epa` labels them in Irish clock time with each row's fixed offset, so
 in summer the same reading has a label one hour later there. The two agree
 after `rr.to_utc`. Compare `ie_opw` stage with the `ie_epa` `absolute` stage
-variant; its `relative` variant is measured from the gauge zero. `ie_opw`
-describes its stage as above sea level, while `ie_epa` leaves the reference of
-its absolute stage unknown.
+variant; `ie_epa`'s `relative` variant is measured from the gauge zero.
+
+The values match, but the stated vertical facts differ. `ie_opw` sets
+`vertical_reference="above_sea_level"` with `vertical_datum` unknown (see
+[Stage references](#stage-references-water-temperature-caveats-and-flow-ratings)).
+`ie_epa` leaves both unknown, because its datum labels include local benchmarks
+and earlier datums are unnamed. A `vertical_reference="above_sea_level"` filter
+therefore selects only the `ie_opw` series.
 
 ## Terms and citation
 
