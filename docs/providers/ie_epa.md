@@ -83,8 +83,8 @@ The gauge datum has changed over time at many stations. Within each period
 sample of 33 stations with a datum, 13 had steps, from 1 mm up to 6.295 m. At
 `19019` the datum steps from 6.295 m to 0 on 2010-04-14. HydroNet names only the
 current datum. The register's datum value matched the latest period at every
-sampled station. Among the rolling three-month files, only `17001` differed, by
-6 mm. Older periods are on datums HydroNet does not name. The
+sampled station. Among the rolling three-month files, only at `17001` did the latest
+period differ from the register's datum, by 6 mm. Older periods are on datums HydroNet does not name. The
 current labels are `m OD Malin (OSGM02)`, `m OD Malin (OSGM15)`,
 `m OD (Poolbeg)`, `m (TBM)` (a local temporary benchmark, not sea level), `---`
 (datum 0) and blank. At stations with a blank
