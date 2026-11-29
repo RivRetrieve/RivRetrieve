@@ -147,7 +147,7 @@ receipt origins exclude request headers.
 
 ## Catalogue storage, provenance and station metadata
 
-Packaged catalogues use format version 3 (`format.json` recording `format_version: 3`
+Packaged catalogues use format version 3 (`format.json` recording `catalogue_format_version: 3`
 and `provenance_sha256`). Each provider directory stores columnar discovery and
 series tables (`products.parquet`, `stations.parquet`, `station_products.parquet`,
 `source_series.parquet`, `physical_facts.parquet`, `series_claims.parquet`, and
@@ -158,9 +158,10 @@ and five normalized `provenance_*.parquet` relation tables).
 Provider declarations use lazy loaders (`LiveStages(stages_loader=...)` and
 `BulkStore(config_loader=...)`) so discovery verbs (`providers`, `policy`,
 `products`, `find`, `metadata`) read only lightweight JSON headers and Parquet
-tables without importing observation stages or bulk storage code. `find` pushes
-physical predicates down through Polars `scan_parquet` scans across
-`stations.parquet`, `source_series.parquet` and `physical_facts.parquet`,
+tables without importing observation stages or bulk storage code. `find` reads
+`physical_facts.parquet` to resolve matching `facts_id` keys and prune
+providers, then pushes predicates down through Polars `scan_parquet` scans across
+`stations.parquet`, `source_series.parquet`, and `station_products.parquet`,
 materializing a Polars-backed `_Selection` that retains only matching series when
 physical filters are given and all known series for station- or provider-only
 selections. Runtime discovery reads `license` and `citation` scalars directly from
