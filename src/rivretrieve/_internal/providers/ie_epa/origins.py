@@ -33,10 +33,10 @@ from rivretrieve._internal.catalogue_origins import (
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.providers.ie_epa.annotations import FAQ_URL
 
 STATIONS_URL = "https://epawebapp.epa.ie/Hydronet/output/internet/stations/stations.json"
 DISCLAIMER_URL = "https://epawebapp.epa.ie/Hydronet/output/html/disclaimer.html"
-FAQ_URL = "https://epawebapp.epa.ie/Hydronet/output/html/FAQ.html"
 
 STATION_CATALOGUE_ORIGINS = {
     "provider_id": Authored(AuthoredValue("ie_epa")),
@@ -79,7 +79,15 @@ STATION_METADATA_FIELDS = (
 
 _CATALOGUE_SOURCE_FACTS = {
     "station": ("source.station.registry",),
-    "product": ("source.station_product.associations", "source.series.fields"),
+    "product": (
+        "source.station_product.associations",
+        "source.series.fields",
+        "source.series.stage_references",
+        "source.series.time_labels",
+        "source.series.daily_means",
+        "source.series.instantaneous_values",
+        "source.series.quality_codes",
+    ),
     "station_product": ("source.station_product.associations",),
 }
 
@@ -167,9 +175,14 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/ie_epa/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/ie_epa/origins.py", "STATION_METADATA_NOTICE"),
     ("src/rivretrieve/_internal/providers/ie_epa/generate_catalogue.py", "build_catalogue"),
+    ("src/rivretrieve/_internal/providers/ie_epa/annotations.py", "IE_EPA_OBSERVATION_SCHEMA"),
+    ("src/rivretrieve/_internal/providers/ie_epa/annotations.py", "IE_EPA_STATION_DATUM_SCHEMA"),
     ("src/rivretrieve/_internal/providers/ie_epa/series.py", "PRODUCT_SPECS"),
+    ("src/rivretrieve/_internal/providers/ie_epa/series.py", "SERIES_DEFINITIONS"),
+    ("src/rivretrieve/_internal/providers/ie_epa/series.py", "FILE_LAYOUTS"),
     ("src/rivretrieve/_internal/providers/ie_epa/series.py", "catalogue_product_rows"),
     ("src/rivretrieve/_internal/providers/ie_epa/series.py", "describe_associations"),
     ("src/rivretrieve/_internal/providers/ie_epa/generate_catalogue.py", "read_catalogue_sources"),
+    ("src/rivretrieve/_internal/providers/ie_epa/generate_catalogue.py", "check_series_captures"),
     ("src/rivretrieve/_internal/providers/ie_epa/station_metadata.py", "project_station_metadata"),
 )

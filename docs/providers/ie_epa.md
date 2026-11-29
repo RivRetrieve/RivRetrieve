@@ -7,8 +7,8 @@
 | Access | Catalogue only; observation retrieval is not yet available |
 | Licence | CC BY 4.0 |
 
-This page describes the packaged station catalogue. Retrieval, series meaning
-and the full user guide come in later steps of the port.
+This page describes the packaged station catalogue and what each published value
+means. Retrieval and the full user guide come in later steps of the port.
 
 ## Terms
 
@@ -39,23 +39,146 @@ The catalogue excludes:
 - stations whose file list names no files, including `09045`.
 
 `10047`–`10050` will also be published by `ie_opw`, the Office of Public Works
-provider, which is still in development. `09045` will be available only
-there.
+provider, which is still in development (see
+[Shared gauges with ie_opw](#shared-gauges-with-ie_opw)). `09045` will be
+available only there.
 
 Coordinates are HydroNet's `station_latitude` and `station_longitude`. No EPA or
 data.gov.ie statement gives their reference system, so `crs` is `unknown`.
 
 ## Products
 
-| Product | HydroNet file | Quantity | Unit |
-| --- | --- | --- | --- |
-| `stage_daily` | `S/complete_daymean.zip` | stage | m |
-| `stage_15min` | `S/complete_15min.zip` | stage | m |
-| `discharge_daily` | `Q/complete_daymean.zip` | discharge | m³/s |
-| `discharge_15min` | `Q/complete_15min.zip` | discharge | m³/s |
+| Product | HydroNet file | Series (`variant`) | Quantity | Unit | Frequency | Statistic |
+| --- | --- | --- | --- | --- | --- | --- |
+| `stage_daily` | `S/complete_daymean.zip` | `Value`, absolute daily mean | stage | m | `P1D` | mean |
+| `stage_15min` | `S/complete_15min.zip` | `Value` (`relative`) | stage | m | unknown | instantaneous |
+| `stage_15min` | `S/complete_15min.zip` | `Absolute Value` (`absolute`) | stage | m | unknown | instantaneous |
+| `discharge_daily` | `Q/complete_daymean.zip` | `Value` | discharge | m³/s | `P1D` | mean |
+| `discharge_15min` | `Q/complete_15min.zip` | `Value` | discharge | m³/s | unknown | instantaneous |
 
-Frequency, statistic and timestamp conventions are not yet established and
-remain `unknown`.
+The product names follow the HydroNet file, not a guaranteed cadence. See
+[15-minute files](#15-minute-files).
+
+### Two stage references
+
+The 15-minute stage file has two value columns, published as two variants of
+`stage_15min`:
+
+- `relative` is `Value`, the water level above the gauge zero. Its
+  `vertical_reference` is `gauge_zero`. HydroNet does not say what the gauge zero
+  is referenced to, so `vertical_datum` is `source_silent`.
+- `absolute` is `Absolute Value`, the level above the gauge zero plus the
+  station's gauge datum.
+
+Without `variant`, a `stage_15min` selection covers both series. Select one with
+`rr.pick(..., variant="relative")` or `variant="absolute"`; the published column
+names `"Value"` and `"Absolute Value"` also work. The two series are never
+merged.
+
+The gauge datum has changed over time at many stations. Within each period
+`Absolute Value` minus `Value` is constant; it steps when the datum changed. The
+steps range from a millimetre to several metres: at `19019` the datum moved by
+6.295 m. HydroNet names only the current datum, and older periods are on datums
+it does not name. Current labels include `m OD Malin (OSGM02)`,
+`m OD Malin (OSGM15)`, `m OD (Poolbeg)`, `m (TBM)` (a local temporary
+benchmark, not sea level), `---` (datum 0) and blank. At stations with a blank
+datum, `Absolute Value` is empty and daily stage holds no values.
+
+For these reasons, `vertical_reference` and `vertical_datum` are unknown for the
+`absolute` series and for `stage_daily`. Filters such as
+`vertical_reference="above_sea_level"` do not select them. `ie_opw` describes its
+own stage as above sea level, so do not treat the two providers' absolute stage
+as equivalent.
+
+`stage_daily` is the published daily mean of `Absolute Value`. It mixes datums
+across a station's history. For example, daily stage at `19019` is 6.875 m on
+1985-08-19 and 0.104 m on 2010-05-01, largely because the datum changed.
+HydroNet publishes no daily mean of the relative level, and RivRetrieve does not
+compute one.
+
+Each absolute series carries the file's `#station_gauge_datum_unit` header as
+the series annotation `station_gauge_datum_unit` (schema `ie_epa.station_datum`),
+exactly as written. It names the station's datum when the file was exported. It
+may not apply to earlier records.
+
+## Time
+
+HydroNet timestamps carry no offset. They are Irish clock time: Greenwich Mean
+Time (GMT) in winter and Irish summer time, one hour ahead, in summer. The FAQ's
+statement that "All data loggers are set to GMT" describes the loggers, not the
+exported timestamps.
+
+RivRetrieve returns every timestamp exactly as published. Each row's `time_zone`
+is its fixed offset under the historical Irish rules: `+00:00` for GMT and
+`+01:00` for summer time, including the year-round `+01:00` from 1968 to 1971.
+In autumn the clock hour repeats and appears twice in the file. The first copy is
+`+01:00` and the second `+00:00`. The skipped spring hour has no rows.
+
+Use `rr.to_utc(result)` to convert to UTC. The repeated autumn hour then becomes
+two distinct UTC hours. For example, at `14057` the labels 2016-10-30 01:00 to
+01:45 appear twice; after conversion they are 00:00–00:45 and 01:00–01:45 UTC.
+RivRetrieve does not use `Europe/Dublin` as the row zone, because that zone
+cannot tell the two copies of the repeated hour apart.
+
+Request windows for 15-minute products use the published clock labels. A window
+from 2016-10-30 01:00 to 01:59 includes both copies of the repeated hour.
+
+## Daily means
+
+Daily values are means over the GMT day, 00:00 to 24:00 UTC, labelled at the
+start of that day. In winter the label is 00:00; in summer it is 01:00, the same
+instant in Irish summer time. The label hour changes the day after each clock
+change, for example 1985-03-31 00:00 and 1985-04-01 01:00. Recomputed from the
+15-minute files, the means match the published values when the readings are
+time-weighted over the GMT day.
+
+A date request selects the daily values whose GMT day falls on those dates,
+whatever the label hour. For example, a request for 1985-04-01 returns the row
+labelled 1985-04-01 01:00.
+
+HydroNet publishes daily discharge means for partial days, for example at
+`29018` on 2009-10-02 from 74 of 96 readings. Daily stage is empty on such days.
+RivRetrieve keeps these values as published and does not judge their
+completeness.
+
+## 15-minute files
+
+The FAQ describes these files as "instantaneous values of water level, taken at
+15 minute intervals". Each value is a reading at its timestamp. Regular
+15-minute logger records start between about 1998 and 2010, depending on the
+station. Earlier rows in the same files are digitised from charts. Their spacing
+ranges from a few minutes to about one reading a day, and some carry seconds, such
+as `1994-03-27 04:30:55` at `08012`.
+
+Because the spacing is not regular throughout, frequency is unknown for
+`stage_15min` and `discharge_15min`. `rr.find(frequency="PT15M")` does not
+return them; select them by product or by `statistic="instantaneous"`.
+
+## Quality codes and missing values
+
+Each row's `Quality Code Name` is kept exactly as written in the observation
+annotation `quality_code_name` (schema `ie_epa.observation`). RivRetrieve does
+not rank the codes or report them as issues.
+
+The codes in the files differ from those in the
+[HydroNet FAQ](https://epawebapp.epa.ie/Hydronet/output/html/FAQ.html). Files
+use `Good`, `Unchecked`, `Fair`, `Suspect` and `Extrapolated`, and 15-minute
+stage also uses `Excellent`. The FAQ does not list `Fair`, `Excellent` or plain
+`Extrapolated`, so those codes have no published meaning. FAQ codes such as
+`Good,ed`, `Estimated` and `Missing` were not seen in the files.
+
+A missing value is an empty `Value` with an empty code; there is no sentinel
+value. Empty rows, such as gap markers one minute before data resumes and daily
+rows for dates without data, are kept as unmeasured slots. Negative stage values
+are kept as published.
+
+## Shared gauges with ie_opw
+
+`10047`–`10050` are also published by `ie_opw`, the Office of Public Works
+provider, which is still in development. `ie_opw` labels its readings in UTC;
+`ie_epa` uses Irish clock time. In summer the same reading therefore has a label
+one hour later in `ie_epa`. After `rr.to_utc`, the 15-minute stage readings of
+the two providers agree.
 
 ## Availability
 

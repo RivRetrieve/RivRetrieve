@@ -17,11 +17,14 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.ie_epa.generate_catalogue import (
     catalogue_tables,
+    check_series_captures,
     check_series_fields,
+    check_series_meaning,
     station_native_table,
     station_product_associations,
 )
 from rivretrieve._internal.providers.ie_epa.origins import STATION_CATALOGUE_ORIGINS
+from rivretrieve._internal.providers.ie_epa.series import describe_associations
 from rivretrieve._internal.providers.ie_epa.station_metadata import project_station_metadata
 
 RETRIEVED_AT = RetrievedAt(datetime(2026, 11, 27, 13, 0, tzinfo=UTC))
@@ -194,7 +197,7 @@ def test_unrecognised_hosted_file_is_rejected_rather_than_ignored() -> None:
         station_native_table(stations, file_lists, retrieved_at=RETRIEVED_AT)
 
 
-def test_catalogue_keeps_coordinates_with_unknown_crs_and_unknown_product_facts() -> None:
+def test_catalogue_keeps_coordinates_with_unknown_crs_and_established_product_facts() -> None:
     native = _native()
     products, stations, pairs = catalogue_tables(
         native, station_product_associations(native), checked_on=date(2026, 11, 28)
@@ -209,8 +212,11 @@ def test_catalogue_keeps_coordinates_with_unknown_crs_and_unknown_product_facts(
         ("stage_15min", "stage", "m"),
         ("stage_daily", "stage", "m"),
     ]
-    assert products.select("frequency", "statistic", "period_type", "period_anchor").unique().rows() == [
-        ("unknown", "unknown", "unknown", "unknown")
+    assert products.select("product_id", "frequency", "statistic", "period_type", "period_anchor").rows() == [
+        ("discharge_15min", "unknown", "instantaneous", "instant", "measurement_time"),
+        ("discharge_daily", "P1D", "mean", "calendar_day", "start"),
+        ("stage_15min", "unknown", "instantaneous", "instant", "measurement_time"),
+        ("stage_daily", "P1D", "mean", "calendar_day", "start"),
     ]
     assert set(pairs["availability"]) == {"available", "unknown"}
     assert pairs["published_record_start_date"].null_count() == pairs.height
@@ -264,6 +270,134 @@ def test_series_field_witness_requires_published_parameter_and_unit() -> None:
             )
 
 
+_LAYOUTS = {
+    ("S", "complete_15min"): ("Cmd.Base", "Timestamp;Value;Absolute Value;Quality Code Name"),
+    ("S", "3_months"): ("Cmd.Base", "Timestamp;Value;Absolute Value;Quality Code Name"),
+    ("Q", "complete_15min"): ("Cmd.Base", "Timestamp;Value;Quality Code Name"),
+    ("Q", "3_months"): ("Cmd.Base", "Timestamp;Value;Quality Code Name"),
+    ("S", "complete_daymean"): (
+        "Day.Mean.Abs",
+        "Timestamp;Value;Quality Code Name;Absolute Value;AV Quality Code Name",
+    ),
+    ("S", "1year_daymean"): ("Day.Mean.Abs", "Timestamp;Value;Quality Code Name"),
+    ("Q", "complete_daymean"): ("Day.Mean", "Timestamp;Value;Quality Code Name"),
+    ("Q", "1year_daymean"): ("Day.Mean", "Timestamp;Value;Quality Code Name"),
+}
+
+
+def _meaning_file(
+    parameter: str,
+    file: str,
+    *,
+    station_no: str = "14057",
+    columns: str | None = None,
+    datum: str | None = "m OD Malin (OSGM15)",
+    **overrides: str,
+) -> bytes:
+    timeseries, declared = _LAYOUTS[(parameter, file)]
+    stage = parameter == "S"
+    headers = {
+        "Station Name": "EXAMPLE",
+        "Station Number": station_no,
+        "Station Parameter Name": "Stage" if stage else "River Discharge",
+        "Timeseries Name": timeseries,
+        "Unit Symbol": "m" if stage else "m³/s",
+        "Rows": "2",
+    }
+    if stage and datum is not None:
+        headers["station_gauge_datum_unit"] = datum
+    headers.update(overrides)
+    text = "".join(f"#{key};{value}\n" for key, value in headers.items())
+    text += f"#{columns or declared}\n2016-10-30 01:00:00;1.0;Good\n2016-10-30 01:00:00;;\n"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(f"{file}.csv", text)
+    return buffer.getvalue()
+
+
+def _meaning(parameter: str, file: str, **kwargs: str) -> tuple[dict[str, str], bytes]:
+    capture = {"kind": "series_meaning", "site_no": "DUB", "station_no": "14057", "parameter": parameter, "file": file}
+    return capture, _meaning_file(parameter, file, **kwargs)
+
+
+def _fields(parameter: str, file: str) -> tuple[dict[str, str], bytes]:
+    capture = {"kind": "series_fields", "site_no": "DUB", "station_no": "14057", "parameter": parameter, "file": file}
+    return capture, _meaning_file(parameter, file)
+
+
+def _witnesses() -> list[tuple[dict[str, str], bytes]]:
+    products = [("S", "complete_15min"), ("S", "complete_daymean"), ("Q", "complete_15min"), ("Q", "complete_daymean")]
+    return [
+        *(_fields(*item) for item in products),
+        *(_meaning(*item) for item in products),
+        _meaning("S", "3_months"),
+        _meaning("Q", "1year_daymean"),
+        ({"kind": "context"}, b"OPW comparison"),
+    ]
+
+
+@pytest.mark.parametrize("layout", sorted(_LAYOUTS))
+def test_series_meaning_accepts_every_declared_layout(layout: tuple[str, str]) -> None:
+    check_series_meaning(_meaning_file(*layout), station_no="14057", parameter=layout[0], file=layout[1])
+
+
+def test_series_meaning_accepts_blank_and_placeholder_current_datum() -> None:
+    for datum in ("", "---", "m (TBM)"):
+        check_series_meaning(
+            _meaning_file("S", "complete_15min", datum=datum), station_no="14057", parameter="S", file="complete_15min"
+        )
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"columns": "Timestamp;Value;Quality Code Name"}, "columns"),
+        ({"Timeseries Name": "Cmd.RC"}, "Timeseries Name"),
+        ({"Unit Symbol": "cm"}, "Unit Symbol"),
+        ({"Station Number": "14058"}, "Station Number"),
+        ({"Station Parameter Name": "River Discharge"}, "Station Parameter Name"),
+        ({"datum": None}, "station_gauge_datum_unit"),
+    ],
+)
+def test_series_meaning_refuses_an_undeclared_layout(kwargs: dict[str, str | None], match: str) -> None:
+    raw = _meaning_file("S", "complete_15min", **kwargs)  # type: ignore[arg-type]
+    with pytest.raises(FatalContractError, match=match):
+        check_series_meaning(raw, station_no="14057", parameter="S", file="complete_15min")
+
+
+def test_series_meaning_refuses_files_outside_the_layout_table() -> None:
+    with pytest.raises(FatalContractError, match="No EPA HydroNet layout"):
+        check_series_meaning(b"", station_no="14057", parameter="Q", file="complete_gaugings")
+
+
+def test_series_captures_require_a_meaning_witness_for_every_product() -> None:
+    check_series_captures(_witnesses())
+    without_daily_stage = [
+        item
+        for item in _witnesses()
+        if not (
+            item[0]["kind"] == "series_meaning"
+            and item[0].get("file") == "complete_daymean"
+            and item[0]["parameter"] == "S"
+        )
+    ]
+    with pytest.raises(FatalContractError, match="series-meaning witness.*complete_daymean"):
+        check_series_captures(without_daily_stage)
+    # A rolling file is checked but does not witness the full-history product.
+    replaced = [*without_daily_stage, _meaning("S", "1year_daymean")]
+    with pytest.raises(FatalContractError, match="series-meaning witness"):
+        check_series_captures(replaced)
+
+
+def test_series_captures_refuse_an_undeclared_layout_and_unknown_kinds() -> None:
+    capture, _ = _meaning("Q", "complete_15min")
+    bad = (capture, _meaning_file("Q", "complete_15min", columns="Timestamp;Value;Absolute Value;Quality Code Name"))
+    with pytest.raises(FatalContractError, match="columns"):
+        check_series_captures([*_witnesses(), bad])
+    with pytest.raises(FatalContractError, match="Unknown capture kind"):
+        check_series_captures([*_witnesses(), ({"kind": "series_guess"}, b"")])
+
+
 @pytest.mark.governing(
     "maintenance/catalogue/ie_epa/official",
     "maintenance/catalogue/ie_epa/official/selection.json",
@@ -308,3 +442,82 @@ def test_selected_inputs_publish_deterministic_catalogue(
     for path in outputs[0].iterdir():
         if path.suffix == ".parquet":
             pl_testing.assert_frame_equal(pl.read_parquet(path), pl.read_parquet(outputs[1] / path.name))
+
+
+_SERIES_MEANING_FACTS = (
+    "source.series.stage_references",
+    "source.series.time_labels",
+    "source.series.daily_means",
+    "source.series.instantaneous_values",
+    "source.series.quality_codes",
+)
+
+
+def _provenance(facts: tuple[str, ...]):
+    from rivretrieve._internal.acquisition_provenance import (
+        AcquisitionRecord,
+        FactBinding,
+        NativeTableIdentity,
+        RecordingReference,
+    )
+    from rivretrieve._internal.providers.ie_epa.origins import build_acquisition_provenance
+
+    recording = RecordingReference(
+        recording_id="epa-stations-json",
+        repository_path="web/epa-stations-json.body",
+        source_url="https://epawebapp.epa.ie/Hydronet/output/internet/stations/stations.json",
+        retrieved_at=RETRIEVED_AT.value,
+        media_type="application/json",
+        sha256="a" * 64,
+    )
+    return build_acquisition_provenance(
+        NativeTableIdentity(
+            location_kind="retained",
+            repository_path="maintenance/catalogue/ie_epa/official/native.parquet",
+            revision="b" * 40,
+            sha256="c" * 64,
+            byte_size=20,
+        ),
+        (recording,),
+        acquisitions=(
+            AcquisitionRecord(
+                acquisition_id="epa-stations-json",
+                method="http_request",
+                instant_type="retrieval",
+                description="EPA HydroNet stations.json register",
+                requested_from=(recording.source_url,),
+                retrieved_at_start=RETRIEVED_AT.value,
+                recording_ids=("epa-stations-json",),
+            ),
+        ),
+        source_bindings=(
+            FactBinding(fact_group="sources", source_id="ie_epa", acquisition_id="epa-stations-json", facts=facts),
+        ),
+    )
+
+
+def test_provenance_requires_every_series_meaning_fact_cited_by_the_series() -> None:
+    base = (
+        "source.station.registry",
+        "source.station.catchment_size_unit",
+        "source.station_product.associations",
+        "source.series.fields",
+        "source.provider.terms",
+        "source.provider.attribution",
+    )
+    provenance = _provenance((*base, *_SERIES_MEANING_FACTS))
+    cited = {
+        ref.removeprefix("catalogue:ie_epa:")
+        for item in describe_associations().descriptions
+        for ref in item.identity.evidence
+        + tuple(
+            ref
+            for facts in item.facts
+            for name in type(facts).model_fields
+            for ref in getattr(getattr(facts, name), "evidence", ())
+        )
+    }
+    assert cited <= set(provenance.fact_universe)
+    for fact in _SERIES_MEANING_FACTS:
+        with pytest.raises(ValueError, match=fact):
+            _provenance((*base, *(item for item in _SERIES_MEANING_FACTS if item != fact)))

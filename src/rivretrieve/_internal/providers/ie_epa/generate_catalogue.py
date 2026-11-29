@@ -15,7 +15,7 @@ import io
 import json
 import math
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -41,6 +41,7 @@ from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.ie_epa.series import (
+    FILE_LAYOUTS,
     FULL_HISTORY_FILES,
     GAUGINGS_FILE,
     PARAMETERS,
@@ -258,33 +259,101 @@ def station_product_associations(native: NativeTable) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=ASSOCIATION_SCHEMA).sort("station_id", "product_id")
 
 
-def check_series_fields(raw: bytes, *, station_no: str, parameter: str, file: str) -> None:
-    """Verify that a hosted file's headers state the product's parameter and unit."""
-    spec = PRODUCT_BY_FILE.get((parameter, file))
-    if spec is None:
-        raise FatalContractError(f"No EPA product is declared for {parameter}/{file}")
+def _hosted_csv_header(raw: bytes, *, station_no: str, parameter: str, file: str) -> tuple[dict[str, str], str]:
+    """Return a hosted file's ``#key;value`` headers and its ``#``-prefixed column header."""
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         names = archive.namelist()
         if names != [f"{file}.csv"]:
             raise FatalContractError(f"Unexpected EPA {parameter}/{file}.zip members at {station_no}: {names!r}")
         text = archive.read(names[0]).decode("utf-8")
-    headers: dict[str, str] = {}
+    lines: list[str] = []
     for line in text.splitlines():
         if not line.startswith("#"):
             break
-        key, separator, value = line[1:].partition(";")
+        lines.append(line[1:])
+    if not lines or not lines[-1].startswith("Timestamp;"):
+        raise FatalContractError(f"EPA {parameter}/{file}.zip at {station_no} lacks a column header")
+    headers: dict[str, str] = {}
+    for line in lines[:-1]:
+        key, separator, value = line.partition(";")
         if separator:
             headers[key] = value
+    return headers, lines[-1]
+
+
+def _require_headers(headers: Mapping[str, str], expected: Mapping[str, str], *, where: str) -> None:
+    for key, value in expected.items():
+        if headers.get(key) != value:
+            raise FatalContractError(f"EPA {where} has {key} {headers.get(key)!r}, expected {value!r}")
+
+
+def check_series_fields(raw: bytes, *, station_no: str, parameter: str, file: str) -> None:
+    """Verify that a hosted file's headers state the product's parameter and unit."""
+    spec = PRODUCT_BY_FILE.get((parameter, file))
+    if spec is None:
+        raise FatalContractError(f"No EPA product is declared for {parameter}/{file}")
+    headers, _ = _hosted_csv_header(raw, station_no=station_no, parameter=parameter, file=file)
     expected = {
         "Station Number": station_no,
         "Station Parameter Name": spec.parameter_name,
         "Unit Symbol": spec.source_unit,
     }
-    for key, value in expected.items():
-        if headers.get(key) != value:
-            raise FatalContractError(
-                f"EPA {parameter}/{file}.zip at {station_no} has {key} {headers.get(key)!r}, expected {value!r}"
-            )
+    _require_headers(headers, expected, where=f"{parameter}/{file}.zip at {station_no}")
+
+
+def check_series_meaning(raw: bytes, *, station_no: str, parameter: str, file: str) -> None:
+    """Verify that a hosted file has the declared header and column layout for its parameter and file.
+
+    Stage files must also carry the ``#station_gauge_datum_unit`` header, whose
+    value may be empty. Findings about the values themselves are checked by the
+    private verifier, not here.
+    """
+    layout = next((value for key, value in FILE_LAYOUTS.items() if key == (parameter, file)), None)
+    if layout is None:
+        raise FatalContractError(f"No EPA HydroNet layout is declared for {parameter}/{file}")
+    spec = next(spec for spec in PRODUCT_SPECS if spec.parameter == parameter)
+    where = f"{parameter}/{file}.zip at {station_no}"
+    headers, columns = _hosted_csv_header(raw, station_no=station_no, parameter=parameter, file=file)
+    expected = {
+        "Station Number": station_no,
+        "Station Parameter Name": spec.parameter_name,
+        "Unit Symbol": spec.source_unit,
+        "Timeseries Name": layout.timeseries_name,
+    }
+    _require_headers(headers, expected, where=where)
+    if tuple(columns.split(";")) != layout.columns:
+        raise FatalContractError(f"EPA {where} has columns {columns!r}, expected {';'.join(layout.columns)!r}")
+    if parameter == "S" and "station_gauge_datum_unit" not in headers:
+        raise FatalContractError(f"EPA {where} lacks the station_gauge_datum_unit header")
+
+
+_CONTEXT_KINDS = frozenset({"terms", "context"})
+
+
+def check_series_captures(captures: Iterable[tuple[Mapping[str, Any], bytes]]) -> None:
+    """Check every selected series capture and require both witnesses for every product.
+
+    Each product needs a ``series_fields`` and a ``series_meaning`` capture of
+    its full-history file. Rolling-file ``series_meaning`` captures are checked
+    but witness no product.
+    """
+    witnessed: dict[str, set[tuple[str, str]]] = {"series_fields": set(), "series_meaning": set()}
+    for capture, raw in captures:
+        kind = capture["kind"]
+        if kind in _CONTEXT_KINDS:
+            continue
+        if kind == "series_fields":
+            check = check_series_fields
+        elif kind == "series_meaning":
+            check = check_series_meaning
+        else:
+            raise FatalContractError(f"Unknown capture kind {kind!r} in EPA selection")
+        check(raw, station_no=capture["station_no"], parameter=capture["parameter"], file=capture["file"])
+        witnessed[kind].add((capture["parameter"], capture["file"]))
+    products = {(spec.parameter, spec.file) for spec in PRODUCT_SPECS}
+    for kind, label in (("series_fields", "series-field"), ("series_meaning", "series-meaning")):
+        if missing := products - witnessed[kind]:
+            raise FatalContractError(f"EPA products lack a {label} witness: {sorted(missing)!r}")
 
 
 def catalogue_tables(
@@ -518,9 +587,6 @@ class CatalogueSources:
     checked_on: date
 
 
-_CONTEXT_KINDS = frozenset({"terms", "context"})
-
-
 def read_catalogue_sources(
     evidence_root: Path, *, selection_path: str, input_receipt: RetainedInputReceipt
 ) -> CatalogueSources:
@@ -551,22 +617,14 @@ def read_catalogue_sources(
         raise FatalContractError("EPA retained native table differs from selected original reconstruction")
 
     recordings = list(inputs.recordings)
-    witnessed: set[tuple[str, str]] = set()
+    series_captures: list[tuple[Mapping[str, Any], bytes]] = []
     for capture in captures:
-        kind = capture["kind"]
-        if kind in {"stations_json", "station_file_list"}:
+        if capture["kind"] in {"stations_json", "station_file_list"}:
             continue
         reference = _reference(capture)
-        raw = read_original(evidence_root, reference, input_receipt=input_receipt)
+        series_captures.append((capture, read_original(evidence_root, reference, input_receipt=input_receipt)))
         recordings.append(reference)
-        if kind in _CONTEXT_KINDS:
-            continue
-        if kind != "series_fields":
-            raise FatalContractError(f"Unknown capture kind {kind!r} in EPA selection")
-        check_series_fields(raw, station_no=capture["station_no"], parameter=capture["parameter"], file=capture["file"])
-        witnessed.add((capture["parameter"], capture["file"]))
-    if missing := {(spec.parameter, spec.file) for spec in PRODUCT_SPECS} - witnessed:
-        raise FatalContractError(f"EPA products lack a series-field witness: {sorted(missing)!r}")
+    check_series_captures(series_captures)
 
     associations = station_product_associations(native)
     provenance = build_acquisition_provenance(
