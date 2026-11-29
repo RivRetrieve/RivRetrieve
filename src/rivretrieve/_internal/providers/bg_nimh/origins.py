@@ -102,6 +102,8 @@ def build_acquisition_provenance(
     required.update(
         (
             "source.station.crs_epsg4326",
+            "source.provider.license",
+            "source.provider.citation",
             "source.provider.terms",
         )
     )

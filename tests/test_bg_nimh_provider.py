@@ -21,8 +21,9 @@ from rivretrieve._internal.providers.bg_nimh.annotations import (
     BG_NIMH_OBSERVATION_SCHEMA,
     BG_NIMH_SERIES_SCHEMA,
 )
-from rivretrieve._internal.providers.bg_nimh.config import config, window_declarations
-from rivretrieve._internal.providers.bg_nimh.fetch import BASE_CSV_URL, BgNimhDailyCsvRoute, fetch
+from rivretrieve._internal.providers.bg_nimh.config import BgNimhDailyCsvRoute, config, window_declarations
+from rivretrieve._internal.providers.bg_nimh.declaration import declaration
+from rivretrieve._internal.providers.bg_nimh.fetch import BASE_CSV_URL, SERVICE_ID, fetch
 from rivretrieve._internal.providers.bg_nimh.generate_catalogue import (
     normalize_cyrillic_homoglyphs,
     parse_reki_const,
@@ -181,7 +182,7 @@ def test_window_planning_emits_unpadded_single_days() -> None:
     ]
 
 
-def test_fetch_shares_one_get_across_products_and_maps_404_to_no_observations() -> None:
+def test_fetch_coalesces_across_stations_and_products_and_maps_404_to_no_observations() -> None:
     q_id = ProductId("discharge_daily_instantaneous")
     h_id = ProductId("stage_daily_instantaneous")
     fw = _make_fetch_window(
@@ -195,19 +196,36 @@ def test_fetch_shares_one_get_across_products_and_maps_404_to_no_observations() 
     transport = _StubTransport({url_0731: 404, url_0801: _SAMPLE_CSV})
 
     acq = fetch(
-        ("16850",),
+        ("16850", "51880", "71801"),
         (q_id, h_id),
         {q_id: rendered, h_id: rendered},
         fw,
         config(),
         transport,
     )
-    # Exactly 2 HTTP GETs (one per day), NOT 4 (shared across discharge & stage)
+    # Exactly 2 HTTP GETs (one per calendar day) across all 3 stations x 2 products (not 12!)
     assert transport.requested_urls == [url_0731, url_0801]
     assert len(acq.value) == 1
-    assert acq.value[0].station_products == (("16850", q_id), ("16850", h_id))
-    assert len(acq.failed_requests) == 2
+    assert acq.value[0].station_products == (
+        ("16850", q_id),
+        ("16850", h_id),
+        ("51880", q_id),
+        ("51880", h_id),
+        ("71801", q_id),
+        ("71801", h_id),
+    )
+    assert len(acq.failed_requests) == 6
     assert all(f.meaning is SourceResponseMeaning.NO_OBSERVATIONS for f in acq.failed_requests)
+
+
+def test_declaration_exposes_lazy_stages_and_service_policy() -> None:
+    assert declaration.required_credentials == ()
+    assert len(declaration.service_policies) == 1
+    policy = declaration.service_policies[0]
+    assert policy.service_id == SERVICE_ID
+    assert policy.host_origins == ("https://info.meteo.bg",)
+    assert policy.recommendations.minimum_interval_seconds == 1.0
+    assert policy.recommendations.max_in_flight == 2
 
 
 def test_parse_group_preserves_negative_stage_canals_unmeasured_slots_and_annotations() -> None:

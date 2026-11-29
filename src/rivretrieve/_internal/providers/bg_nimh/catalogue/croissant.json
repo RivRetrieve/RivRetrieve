@@ -38,14 +38,16 @@
       "name": "National Institute of Meteorology and Hydrology of Bulgaria (НИМХ / NIMH)"
     }
   ],
+  "license": "NIMH Open Data Terms (Directive (EU) 2019/1024, Directive 2003/4/EC, INSPIRE 2007/2/EC)",
+  "citation": "Primary hydrometric data provided by the National Institute of Meteorology and Hydrology of Bulgaria (НИМХ / NIMH, https://info.meteo.bg/openData/), reused under NIMH Open Data Terms (Directive (EU) 2019/1024 / Directive 2003/4/EC). Stage values converted by RivRetrieve from native centimetres (cm) to metres (m).",
   "distribution": [
     {
       "@id": "provider.json",
       "@type": "cr:FileObject",
       "contentUrl": "provider.json",
       "encodingFormat": "application/json",
-      "sha256": "194990243d00474e435290a164d54bb1f97491542f4870e4cde5666015b4167f",
-      "contentSize": "880 B"
+      "sha256": "77c5c50af8516bf507c4f05a115f1ee1b3903c6327acedf657f4e7549a4bfb85",
+      "contentSize": "883 B"
     },
     {
       "@id": "products.parquet",
@@ -76,16 +78,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "474801e67a50643ea5e45e2d29b3e0aa208ce1fd36baeee47cefe5efe1a131f2",
-      "contentSize": "15074 B"
+      "sha256": "23e1992c8c174550fd65b73617bbeb34d57e9abbc468194bb3be6bca0af9d8ea",
+      "contentSize": "15842 B"
     },
     {
       "@id": "provenance_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "289cd879f3d061cc08d2a0de609597fa045024c1d3cf16a03aab63b544ea944e",
-      "contentSize": "2742 B"
+      "sha256": "f9498ff262cdc9b4b61d5168b0354c4d3d79fc323b2c504531535dd3a0daea67",
+      "contentSize": "2769 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -108,32 +110,40 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "4fb6aa9a67ff147bd83b3a44424035c1b3dee4f603aa71a641734ab34935195e",
-      "contentSize": "1362 B"
+      "sha256": "86cc168ec1c8678a50df434a4ca93b2f77e05b313ef856e636c56ce106072467",
+      "contentSize": "1380 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "8e6d81260df97a8d43c5369b0d9f328c4498eb49f7162d24186fd7d89238a39f",
-      "contentSize": "1557 B"
+      "sha256": "1461f44053540d8297727b0f9eed8271e0242e75e031a077967a51b79a14809e",
+      "contentSize": "1565 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "c4bab2060a5568dbe61d84e8f505c3c2ae0f09484afb2f3146b6c1e87f67b00f",
-      "contentSize": "31 B"
+      "sha256": "4f55627beb192e3126260822edca14ba647b46900a5cb23f36756633ef5f7a3d",
+      "contentSize": "118 B"
     },
     {
-      "@id": "source_series.json",
+      "@id": "physical_facts.parquet",
       "@type": "cr:FileObject",
-      "contentUrl": "source_series.json",
-      "encodingFormat": "application/json",
-      "sha256": "fd6cf197894556cb4dcd51e447b98258bc65ba02142c3aa8db88473cdd368a73",
-      "contentSize": "290120 B"
+      "contentUrl": "physical_facts.parquet",
+      "encodingFormat": "application/x-parquet",
+      "sha256": "08be7419aedbc1be6296b57faa7e5d187e86f765b59d811338cc73cf0ebb5d89",
+      "contentSize": "19587 B"
+    },
+    {
+      "@id": "source_series.parquet",
+      "@type": "cr:FileObject",
+      "contentUrl": "source_series.parquet",
+      "encodingFormat": "application/x-parquet",
+      "sha256": "baf32b2f5a22e913d609646a7449591191fe582cba055cfb07ff8a4b8544a394",
+      "contentSize": "12914 B"
     },
     {
       "@id": "series_claims.parquet",

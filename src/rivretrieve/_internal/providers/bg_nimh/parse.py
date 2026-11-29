@@ -19,8 +19,7 @@ from rivretrieve._internal.providers.bg_nimh.annotations import (
     BG_NIMH_OBSERVATION_SCHEMA,
     BG_NIMH_SERIES_SCHEMA,
 )
-from rivretrieve._internal.providers.bg_nimh.config import BgNimhSourceCoordinates
-from rivretrieve._internal.providers.bg_nimh.fetch import BgNimhDailyCsvRoute
+from rivretrieve._internal.providers.bg_nimh.config import BgNimhDailyCsvRoute, BgNimhSourceCoordinates
 from rivretrieve._internal.providers.bg_nimh.series import (
     CSV_COLUMNS,
     MISSING_SENTINEL,

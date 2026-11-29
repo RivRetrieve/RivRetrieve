@@ -1,54 +1,98 @@
-"""Acquire NIMH daily multi-station river-runoff CSVs and retain bounded failures."""
+"""Plan and acquire NIMH daily multi-station river-runoff CSVs with cross-station coalescing."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Hashable, Mapping
 from datetime import datetime
-from uuid import uuid4
 
-from rivretrieve._internal.authentication import CredentialExchangeError
+from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
     FetchWindow,
-    Payload,
     ProviderConfig,
     RenderedWindow,
     SourceAcquisition,
-    SourceCallOrigin,
     SourceCoordinates,
-    UnknownOriginFact,
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.bg_nimh.config import BgNimhSourceCoordinates
-from rivretrieve._internal.providers.bg_nimh.series import SPECS_BY_PRODUCT_ID, source_series
-from rivretrieve._internal.source_acquisition import (
-    FailedSourceRequest,
-    SourceResponseMeaning,
-    attempt_request,
-    http_response_meaning,
+from rivretrieve._internal.providers.bg_nimh.config import (
+    BgNimhDailyCsvRoute,
+    BgNimhSourceCoordinates,
 )
-from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries
+from rivretrieve._internal.providers.bg_nimh.parse import parse_group
+from rivretrieve._internal.providers.bg_nimh.series import SPECS_BY_PRODUCT_ID, source_series
+from rivretrieve._internal.request_planning import (
+    ConsumerNeed,
+    LookupResolution,
+    ObservationPlan,
+    PlannedLookup,
+    PlannedObservationRequest,
+    execute_planned_acquisition,
+)
+from rivretrieve._internal.source_acquisition import SourceResponseMeaning
+from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
 from rivretrieve._internal.transport import (
     HttpMethod,
     Transport,
-    TransportFailure,
     TransportRequest,
-    TransportResponse,
 )
 
 BASE_CSV_URL = "https://info.meteo.bg/openData/static/hydro/maps"
+SERVICE_ID = "bg_nimh.opendata"
 
 # NIMH purges daily CSVs on a calendar-month boundary (~3-4 months rolling retention)
 # and today's CSV returns 404 before morning generation (~08:20-08:45 UTC).
 _DAILY_CSV_RESPONSE_MEANINGS = {404: SourceResponseMeaning.NO_OBSERVATIONS}
 
 
-@dataclass(frozen=True, slots=True)
-class BgNimhDailyCsvRoute:
-    """Single-day static CSV route co-publishing both stage (H) and discharge (Q)."""
+class BgNimhRequestPlanner:
+    """Coalesce NIMH daily CSV requests across all co-requested stations and products per day."""
 
-    calendar_date: str
+    def plan_lookups(
+        self,
+        needs: tuple[ConsumerNeed, ...],
+        config: ProviderConfig,
+    ) -> tuple[PlannedLookup, ...]:
+        del needs, config
+        return ()
+
+    def plan_observations(
+        self,
+        needs: tuple[ConsumerNeed, ...],
+        lookups: Mapping[tuple[Hashable, str, ProductId], LookupResolution],
+        config: ProviderConfig,
+    ) -> ObservationPlan:
+        del lookups
+        # Each WEB_stations_HYDRO{YYYYMMDD}.csv file contains all 68 operational stations
+        # and both stage (H) and discharge (Q) for one day: coalesce across stations & products.
+        groups: dict[RenderedWindow, list[ConsumerNeed]] = {}
+        for need in needs:
+            _coordinates(need.product, config)
+            for window in need.rendered:
+                if window.bounds is None:
+                    raise FatalContractError("bg_nimh requires engine-established daily bounds")
+                groups.setdefault(window, []).append(need)
+
+        requests: list[PlannedObservationRequest] = []
+        for window, group_needs in groups.items():
+            assert window.bounds is not None
+            calendar_date = _calendar_date(window)
+            consumers = tuple(group_needs)
+            requests.append(
+                PlannedObservationRequest(
+                    consumers=consumers,
+                    request=_request(calendar_date),
+                    source_coordinates=SourceCoordinates(BgNimhDailyCsvRoute(calendar_date)),
+                    fetch_window=window.bounds,
+                    service_id=SERVICE_ID,
+                    response_meanings=_DAILY_CSV_RESPONSE_MEANINGS,
+                    failure_targets=tuple(
+                        source_series(need.station, SPECS_BY_PRODUCT_ID[str(need.product)]) for need in consumers
+                    ),
+                    interpret_group=parse_group if len(consumers) > 1 else None,
+                )
+            )
+        return ObservationPlan(requests=tuple(requests))
 
 
 def fetch(
@@ -62,59 +106,38 @@ def fetch(
     scope: SeriesScope | None = None,
     known_series: tuple[SourceSeries, ...] = (),
 ) -> SourceAcquisition:
-    """Fetch per-day static NIMH CSVs, sharing one GET across co-requested products."""
-    del fetch_window
+    """Fetch per-day static NIMH CSVs, coalescing across all requested stations and products."""
     for product in products:
         _coordinates(product, config)
-
-    groups: dict[RenderedWindow, list[ProductId]] = {}
-    for product in products:
-        for window in rendered_windows[product]:
-            groups.setdefault(window, []).append(product)
-
-    payloads: list[Payload] = []
-    failures: list[FailedSourceRequest] = []
-    for station in stations:
-        for window, group_products in groups.items():
-            if window.bounds is None:
-                raise FatalContractError("bg_nimh requires engine-established daily bounds")
-            calendar_date = _calendar_date(window)
-            request = _request(calendar_date)
-            response = attempt_request(transport, request)
-            if isinstance(response, (TransportFailure, CredentialExchangeError)):
-                meaning = http_response_meaning(response, _DAILY_CSV_RESPONSE_MEANINGS)
-                call_id = uuid4().hex
-                for product in group_products:
-                    spec = SPECS_BY_PRODUCT_ID[str(product)]
-                    failures.append(
-                        FailedSourceRequest(
-                            uuid4().hex,
-                            source_series(station, spec),
-                            SeriesWindow(
-                                start=datetime.fromisoformat(window.bounds.start.isoformat()),
-                                end=datetime.fromisoformat(window.bounds.end.isoformat()),
-                            ),
-                            request,
-                            response,
-                            meaning=meaning,
-                            call_id=call_id,
-                        )
-                    )
-                continue
-            payloads.append(
-                Payload(
-                    source_coordinates=SourceCoordinates(BgNimhDailyCsvRoute(calendar_date)),
-                    station_products=tuple((station, product) for product in group_products),
-                    fetch_window=window.bounds,
-                    content=response.content,
-                    origin=_origin(response),
-                    prerequisite_calls=response.prerequisite_calls,
-                    scope=scope,
-                    known_series=known_series,
-                    attempt_traces=response.attempt_traces,
+    start = datetime.fromisoformat(fetch_window.start.isoformat())
+    end = datetime.fromisoformat(fetch_window.end.isoformat())
+    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
+    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
+    needs = tuple(
+        ConsumerNeed(
+            station=station,
+            product=product,
+            scope=(
+                scope.model_copy(
+                    update={
+                        "provider_ids": ("bg_nimh",),
+                        "station_ids": (station,),
+                        "product_ids": (str(product),),
+                    }
                 )
-            )
-    return SourceAcquisition(value=tuple(payloads), failed_requests=tuple(failures))
+                if scope is not None
+                else SeriesScope(provider_ids=("bg_nimh",), station_ids=(station,), product_ids=(str(product),))
+            ),
+            known_series=known_series,
+            interval=interval,
+            window=window,
+            fetch_window=fetch_window,
+            rendered=rendered_windows[product],
+        )
+        for station in stations
+        for product in products
+    )
+    return execute_planned_acquisition(BgNimhRequestPlanner(), needs, config, transport)
 
 
 def _coordinates(product: ProductId, config: ProviderConfig) -> BgNimhSourceCoordinates:
@@ -145,17 +168,4 @@ def _request(calendar_date: str) -> TransportRequest:
         method=HttpMethod.GET,
         url=f"{BASE_CSV_URL}/WEB_stations_HYDRO{compact}.csv",
         headers={"Accept": "text/csv, text/plain;q=0.9, */*;q=0.1"},
-    )
-
-
-def _origin(response: TransportResponse) -> SourceCallOrigin:
-    return SourceCallOrigin(
-        url=response.url,
-        request_parameters=response.request_parameters,
-        status_code=response.status_code,
-        retrieved_at=response.retrieved_at,
-        content_type=response.content_type if response.content_type is not None else UnknownOriginFact(),
-        source_path=UnknownOriginFact(),
-        query=UnknownOriginFact(),
-        attempts=response.attempts,
     )

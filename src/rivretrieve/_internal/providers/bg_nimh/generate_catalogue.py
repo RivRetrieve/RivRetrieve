@@ -334,7 +334,7 @@ def build_provider_info(catalogue_date: date) -> dict[str, object]:
         "live_station_products": False,
         "bulk_observations": (
             "true: daily static multi-station CSV requests (rolling current month + 3 prior calendar months); "
-            "co-published discharge and stage share one source call per station-day; "
+            "co-requested stations and products share one source call per calendar day; "
             "404 reported as no-observations"
         ),
         "catalogue_version": catalogue_date.isoformat(),

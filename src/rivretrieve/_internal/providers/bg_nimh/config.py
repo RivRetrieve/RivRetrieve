@@ -39,6 +39,13 @@ class BgNimhSourceCoordinates:
             raise ValueError(f"Unsupported bg_nimh csv_column: {self.csv_column!r}")
 
 
+@dataclass(frozen=True, slots=True)
+class BgNimhDailyCsvRoute:
+    """Single-day static CSV route co-publishing all 68 stations and both stage (H) and discharge (Q)."""
+
+    calendar_date: str
+
+
 # Each daily CSV covers a single calendar day's 08:00 Europe/Sofia snapshot (05:00Z/06:00Z),
 # which never crosses a UTC calendar boundary; zero fetch padding avoids extra daily GETs.
 _DAY_WINDOW = WindowDeclaration(
@@ -47,10 +54,6 @@ _DAY_WINDOW = WindowDeclaration(
     rendering=WindowRenderingVocabulary.DATE,
     stop_convention=StopConvention.INCLUSIVE,
     fetch_padding=timedelta(0),
-)
-
-SHARED_ACQUISITION_PRODUCTS: tuple[frozenset[ProductId], ...] = (
-    frozenset(ProductId(spec.product_id) for spec in PRODUCT_SPECS),
 )
 
 _CONFIG = ProviderConfig(
@@ -80,7 +83,7 @@ def window_declarations() -> ProductWindowDeclarations:
 
 
 __all__ = [
-    "SHARED_ACQUISITION_PRODUCTS",
+    "BgNimhDailyCsvRoute",
     "BgNimhSourceCoordinates",
     "config",
     "window_declarations",

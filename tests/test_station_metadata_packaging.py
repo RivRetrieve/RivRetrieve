@@ -81,6 +81,7 @@ for provider_id in provider_ids:
     if provider_id in {
         "ar_ina",
         "at_ehyd",
+        "bg_nimh",
         "br_ana",
         "ca_eccc",
         "cl_dga",
