@@ -11,21 +11,30 @@ catalogue now exists and `dk_vanda` is a `LiveStages` provider, registered in
 
 from pathlib import Path
 
-from rivretrieve._internal.providers.dk_vanda.config import config, window_declarations
-from rivretrieve._internal.providers.dk_vanda.fetch import DkVandaRequestPlanner
-from rivretrieve._internal.providers.dk_vanda.parse import parse
 from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
 
-class _Stages:
-    """VandA live observation stages consumed by the shared engine."""
+def _load_stages() -> type:
+    from rivretrieve._internal.providers.dk_vanda.config import (
+        config as _config,
+    )
+    from rivretrieve._internal.providers.dk_vanda.config import (
+        window_declarations as _window_declarations,
+    )
+    from rivretrieve._internal.providers.dk_vanda.fetch import DkVandaRequestPlanner
+    from rivretrieve._internal.providers.dk_vanda.parse import parse as _parse
 
-    observation_source = "live"
-    config = config()
-    window_declarations = window_declarations()
-    request_planner = DkVandaRequestPlanner()
-    parse = staticmethod(parse)
+    class _Stages:
+        """VandA live observation stages consumed by the shared engine."""
+
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = DkVandaRequestPlanner()
+        parse = staticmethod(_parse)
+
+    return _Stages
 
 
 _VANDA_POLICY = PublisherServicePolicy(
@@ -41,7 +50,7 @@ _VANDA_POLICY = PublisherServicePolicy(
 
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
-    observations=LiveStages(stages=_Stages),
+    observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
     service_policies=(_VANDA_POLICY,),
 )

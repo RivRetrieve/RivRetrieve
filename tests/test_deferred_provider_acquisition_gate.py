@@ -78,7 +78,7 @@ def test_brazil_unacquired_station_support_is_not_source_silence() -> None:
     assert evidence is not None
     assert {group.reason for group in evidence.header.withheld_facts} == {"no_acquisition_record_established"}
     czech = load_packaged_catalogue_artifact(catalogue_path("cz_chmi"), on_issue="raise")
-    assert czech.provider_info["license"] is None
+    assert czech.provider_info["license"] is not None
     origins_text = (catalogue_path("cz_chmi").parent / "origins.py").read_text(encoding="utf-8")
     assert "NotPublished" in origins_text
 
@@ -101,8 +101,8 @@ def test_brazil_selection_retains_unknown_candidate_reason_and_source_evidence(p
         provider="br_ana", station=candidate["station_id"], quantity="stage", timestamp_anchor="measurement_time"
     )
     assert selection.empty_reason is None
-    assert len(selection.acquisition_provenance) == 1
-    assert selection.acquisition_provenance[0].header.withheld_facts
+    assert list(selection.catalogue_provenance_sha256) == ["br_ana"]
+    assert rr.provenance("br_ana").header.withheld_facts
     unknown = selection.series[0]
     selected = rr.pick(selection, series_id=unknown.series_id)
     assert selected.series == (unknown,)

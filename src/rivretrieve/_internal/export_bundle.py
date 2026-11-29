@@ -7,15 +7,23 @@ import json
 from collections.abc import Mapping
 from dataclasses import asdict
 from datetime import date, datetime
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from typing import TypeIs, cast
+from typing import Any, TypeIs, cast
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 
 import polars as pl
 from pydantic import TypeAdapter, ValidationError
 
-from rivretrieve._internal.catalogues.evidence import CatalogueEvidence
+from rivretrieve._internal.catalogues.evidence import EVIDENCE_FILENAMES, CatalogueEvidence, EvidenceHeader
+from rivretrieve._internal.catalogues.evidence_encoding import parse_catalogue_evidence
+from rivretrieve._internal.catalogues.schemas import (
+    CATALOGUE_PHYSICAL_FACTS_SCHEMA,
+    STATION_CATALOG_SCHEMA,
+    validate_catalogue,
+)
+from rivretrieve._internal.catalogues.source_series import physical_facts_from_frame
 from rivretrieve._internal.engine import SourceCallOrigin, SourceQuery, UnknownOriginFact, UnknownOriginReason
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.observations import (
@@ -28,7 +36,19 @@ from rivretrieve._internal.observations import (
 )
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.publication_identity import publication_identity_fields
-from rivretrieve._internal.selection import StationLocation, _EmptyReason, _Selection
+from rivretrieve._internal.selection import (
+    _LAZY,
+    _SELECTION_INVENTORY_SCHEMA,
+    _SELECTION_SERIES_SCHEMA,
+    StationLocation,
+    _EmptyReason,
+    _inventories_tuple_to_df,
+    _is_lazy_field,
+    _locations_tuple_to_df,
+    _Selection,
+    _SelectionFrames,
+    _series_tuple_to_df,
+)
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     AnnotationSchema,
@@ -54,7 +74,14 @@ from rivretrieve._internal.source_series import (
 )
 
 _FORMAT = "rivretrieve-source-series"
-_VERSION = 5
+_VERSION = 6
+_PROVENANCE_ARCHIVE_FILENAMES = ("provenance.json", *EVIDENCE_FILENAMES.values())
+_SELECTION_PARQUET_FILES = (
+    "physical_facts.parquet",
+    "series.parquet",
+    "inventories.parquet",
+    "locations.parquet",
+)
 _PROVENANCE_VALUES = ("request", "calls_made", "time_windows", "query")
 _EMPTY_REASON_ADAPTER = TypeAdapter(_EmptyReason)
 _STATION_LOCATION_ADAPTER = TypeAdapter(StationLocation)
@@ -159,16 +186,46 @@ def _write_entry(archive: ZipFile, name: str, content: bytes) -> None:
     archive.writestr(entry, content)
 
 
-def _publication_identity(manifest: dict) -> dict[str, str]:
+def _write_parquet_entry(archive: ZipFile, name: str, frame: pl.DataFrame) -> None:
+    buf = BytesIO()
+    frame.write_parquet(buf)
+    _write_entry(archive, name, buf.getvalue())
+
+
+def _read_parquet_entry(archive: ZipFile, name: str, expected_schema: pl.Schema) -> pl.DataFrame:
+    try:
+        frame = pl.read_parquet(BytesIO(archive.read(name)))
+    except (pl.exceptions.PolarsError, OSError, ValueError, KeyError) as error:
+        raise ValueError(f"Invalid bundle parquet {name!r}: {error}") from error
+    if frame.schema != expected_schema:
+        raise ValueError(f"Bundle parquet {name!r} does not match expected schema")
+    return frame
+
+
+def _publication_identity(manifest: dict, extra_providers: set[str] | None = None) -> dict[str, str]:
     """Resolve provider identity from data and retained acquisition context."""
     providers = set(manifest.get("scope", {}).get("provider_ids", ()))
+    if extra_providers:
+        providers.update(extra_providers)
     providers.update(item.get("provider_id") for item in manifest.get("series", ()))
     providers.add(manifest.get("receipt_provider"))
     providers.add(manifest.get("provenance", {}).get("provider_id"))
     providers.update(item.get("provider_id") for item in manifest.get("locations", ()))
     for item in manifest.get("inventories", ()):
         providers.update(item.get("scope", {}).get("provider_ids", ()))
-    providers.update(item.get("header", {}).get("provider_id") for item in manifest.get("catalogue_evidence", ()))
+    raw_hashes = manifest.get("catalogue_provenance_sha256")
+    if isinstance(raw_hashes, dict):
+        providers.update(raw_hashes)
+    raw_prov_files = manifest.get("provenance_files")
+    if isinstance(raw_prov_files, dict):
+        providers.update(raw_prov_files)
+    raw_ev = manifest.get("catalogue_evidence")
+    if isinstance(raw_ev, list):
+        for item in raw_ev:
+            if isinstance(item, dict):
+                header = item.get("header")
+                if isinstance(header, dict):
+                    providers.add(header.get("provider_id"))
     return publication_identity_fields(provider for provider in providers if isinstance(provider, str))
 
 
@@ -481,49 +538,158 @@ def _decode_locations_list(raw_locations: list[object]) -> tuple[StationLocation
     return tuple(out)
 
 
-def encode_bundle(value: _Selection | ObservationResult) -> bytes:
-    """Encode exact metadata and receipt bytes; observation arrays retain their Parquet schema."""
+def _selection_to_frames(value: _Selection) -> _SelectionFrames:
+    frames = object.__getattribute__(value, "_frames")
+    if frames is not None:
+        facts_df = frames.facts_df
+        facts_by_id = dict(frames.facts_by_id)
+        if _is_lazy_field(value, "known_series"):
+            series_df = frames.series_df
+        else:
+            series_df, extra_facts_df, extra_facts = _series_tuple_to_df(value.known_series)
+            if not extra_facts_df.is_empty():
+                facts_df = extra_facts_df
+                facts_by_id = extra_facts
+        inventories_df = (
+            frames.inventories_df
+            if _is_lazy_field(value, "inventories")
+            else _inventories_tuple_to_df(value.inventories)
+        )
+        locations_df = (
+            frames.locations_df if _is_lazy_field(value, "locations") else _locations_tuple_to_df(value.locations)
+        )
+        return _SelectionFrames(
+            series_df=series_df,
+            inventories_df=inventories_df,
+            locations_df=locations_df,
+            facts_df=facts_df,
+            facts_by_id=facts_by_id,
+        )
+    series_df, facts_df, facts_by_id = _series_tuple_to_df(value.known_series)
+    return _SelectionFrames(
+        series_df=series_df,
+        inventories_df=_inventories_tuple_to_df(value.inventories),
+        locations_df=_locations_tuple_to_df(value.locations),
+        facts_df=facts_df,
+        facts_by_id=facts_by_id,
+    )
+
+
+def _resolve_provenance_files(provider_id: str, expected_sha256: str | None) -> dict[str, bytes]:
+    from importlib.resources import files
+
+    from rivretrieve._internal.catalogues.store import DiskCatalogueStore
+    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
+    from rivretrieve._internal.registry import _registry
+
+    raw_files: dict[str, bytes] | None = None
+    if provider_id in _registry.list_provider_ids():
+        raw_files = _registry.get(provider_id)._catalogue_store.packaged_provenance_files()
+    if raw_files is None and provider_id in BUILTIN_PROVIDER_IDS:
+        cat_resource = files("rivretrieve._internal.providers").joinpath(provider_id, "catalogue")
+        if isinstance(cat_resource, Path):
+            raw_files = DiskCatalogueStore(provider_id, cat_resource).packaged_provenance_files()
+    if raw_files is None or any(name not in raw_files for name in _PROVENANCE_ARCHIVE_FILENAMES):
+        raise FatalContractError(f"Packaged provenance is unavailable for provider {provider_id!r}")
+    actual_sha256 = sha256(raw_files["provenance.json"]).hexdigest()
+    if expected_sha256 is not None and actual_sha256 != expected_sha256:
+        raise ValueError(f"Packaged provenance SHA-256 mismatch for provider {provider_id!r}")
+    return raw_files
+
+
+def _write_provenance_entries(
+    archive: ZipFile,
+    provider_id: str,
+    expected_sha256: str | None,
+) -> tuple[list[str], str]:
+    files_map = _resolve_provenance_files(provider_id, expected_sha256)
+    actual_sha = sha256(files_map["provenance.json"]).hexdigest() if expected_sha256 is None else expected_sha256
+    paths: list[str] = []
+    for filename in _PROVENANCE_ARCHIVE_FILENAMES:
+        member = f"provenance/{provider_id}/{filename}"
+        _write_entry(archive, member, files_map[filename])
+        paths.append(member)
+    return paths, actual_sha
+
+
+def _validate_provenance_files_manifest(raw: object) -> dict[str, list[str]]:
+    if type(raw) is not dict:
+        raise ValueError("Bundle provenance_files must be an object")
+    out: dict[str, list[str]] = {}
+    for pid, paths in raw.items():
+        if (
+            type(pid) is not str
+            or not pid
+            or type(paths) is not list
+            or len(paths) != len(_PROVENANCE_ARCHIVE_FILENAMES)
+        ):
+            raise ValueError("Bundle provenance_files entry is malformed")
+        expected_paths = [f"provenance/{pid}/{filename}" for filename in _PROVENANCE_ARCHIVE_FILENAMES]
+        if paths != expected_paths:
+            raise ValueError(f"Bundle provenance_files paths for {pid!r} are invalid")
+        out[pid] = expected_paths
+    return out
+
+
+def encode_bundle(value: _Selection | ObservationResult, *, include_provenance: bool = False) -> bytes:
+    """Encode exact metadata and receipt bytes; selection tables and observations use Parquet."""
+    if type(include_provenance) is not bool:
+        raise TypeError("include_provenance must be a bool")
     if not isinstance(value, (_Selection, ObservationResult)):
         raise TypeError("to_bundle requires a selection or observation result")
-    selected = isinstance(value, _Selection)
-    definitions = value.known_series if selected else value.source_series
-    manifest: dict[str, object] = {
-        "format": _FORMAT,
-        "version": _VERSION,
-        "kind": "selection" if selected else "result",
-        "scope": value.scope.model_dump(mode="json"),
-        "series": _dump_series(definitions),
-        "inventories": _dump_inventories(value.inventories),
-        "issues": [item.model_dump(mode="json") for item in value.issues],
-    }
     destination = BytesIO()
     with ZipFile(destination, "w", compression=ZIP_DEFLATED) as archive:
         if isinstance(value, _Selection):
+            frames = _selection_to_frames(value)
             ann_bundle = (
                 value.series_annotations
                 if isinstance(value.series_annotations, AnnotationBundle)
                 else AnnotationBundle.empty()
             )
             schemas = ann_bundle.all_schemas()
-            manifest.update(
-                {
-                    "locations": [
-                        {
-                            "provider_id": item.provider_id,
-                            "station_id": item.station_id,
-                            "latitude": item.latitude,
-                            "longitude": item.longitude,
-                            "crs": item.crs,
-                        }
-                        for item in value.locations
-                    ],
-                    "catalogue_evidence": [item.to_json_dict() for item in value.acquisition_provenance],
-                    "empty_reason": asdict(value.empty_reason) if value.empty_reason is not None else None,
-                    "annotation_schemas": [dump_annotation_schema(schema) for schema in schemas],
-                    "series_annotations": dump_series_annotations(ann_bundle.series_tables),
-                }
+            prov_hashes = dict(value.catalogue_provenance_sha256)
+            providers_present = (
+                set(value.scope.provider_ids)
+                | set(frames.series_df["provider_id"].to_list())
+                | set(frames.locations_df["provider_id"].to_list())
+                | set(frames.inventories_df["scope_provider_ids"].explode().drop_nulls().to_list())
+                | set(prov_hashes)
             )
+            provenance_files_manifest: dict[str, list[str]] = {}
+            if include_provenance:
+                for pid in sorted(providers_present):
+                    paths, actual_sha = _write_provenance_entries(archive, pid, prov_hashes.get(pid))
+                    prov_hashes[pid] = actual_sha
+                    provenance_files_manifest[pid] = paths
+
+            _write_parquet_entry(archive, "physical_facts.parquet", frames.facts_df)
+            _write_parquet_entry(archive, "series.parquet", frames.series_df)
+            _write_parquet_entry(archive, "inventories.parquet", frames.inventories_df)
+            _write_parquet_entry(archive, "locations.parquet", frames.locations_df)
+
+            manifest: dict[str, object] = {
+                "format": _FORMAT,
+                "version": _VERSION,
+                "kind": "selection",
+                "scope": value.scope.model_dump(mode="json"),
+                "issues": [item.model_dump(mode="json") for item in value.issues],
+                "catalogue_provenance_sha256": prov_hashes,
+                "provenance_files": provenance_files_manifest,
+                "empty_reason": asdict(value.empty_reason) if value.empty_reason is not None else None,
+                "annotation_schemas": [dump_annotation_schema(schema) for schema in schemas],
+                "series_annotations": dump_series_annotations(ann_bundle.series_tables),
+            }
+            manifest.update(_publication_identity(manifest, providers_present))
         else:
+            manifest = {
+                "format": _FORMAT,
+                "version": _VERSION,
+                "kind": "result",
+                "scope": value.scope.model_dump(mode="json"),
+                "series": _dump_series(value.source_series),
+                "inventories": _dump_inventories(value.inventories),
+                "issues": [item.model_dump(mode="json") for item in value.issues],
+            }
             data = BytesIO()
             value.data.write_parquet(data)
             _write_entry(archive, "observations.parquet", data.getvalue())
@@ -540,6 +706,11 @@ def encode_bundle(value: _Selection | ObservationResult) -> bytes:
                 ann_name = f"annotations/{schema_id}.parquet"
                 _write_entry(archive, ann_name, ann_buf.getvalue())
                 ann_files.append({"schema_id": schema_id, "file": ann_name})
+            provenance_files_manifest = {}
+            if include_provenance:
+                pid = str(value.provenance.provider_id)
+                paths, _ = _write_provenance_entries(archive, pid, value.provenance.catalogue_provenance_sha256)
+                provenance_files_manifest[pid] = paths
             manifest.update(
                 {
                     "view_scope": value.view_scope.model_dump(mode="json") if value.view_scope is not None else None,
@@ -549,6 +720,7 @@ def encode_bundle(value: _Selection | ObservationResult) -> bytes:
                     "provenance_values": {
                         name: _origin_value(getattr(value.provenance, name)) for name in _PROVENANCE_VALUES
                     },
+                    "provenance_files": provenance_files_manifest,
                     "receipt_provider": str(value.receipts.provider_id),
                     "receipts": [],
                     "annotation_schemas": [dump_annotation_schema(schema) for schema in schemas],
@@ -583,7 +755,7 @@ def encode_bundle(value: _Selection | ObservationResult) -> bytes:
                     )
                 receipts.append(item)
             manifest["receipts"] = receipts
-        manifest.update(_publication_identity(manifest))
+            manifest.update(_publication_identity(manifest))
         _write_entry(archive, "manifest.json", _json(manifest))
     return destination.getvalue()
 
@@ -621,6 +793,18 @@ def _decode_bundle_annotations_metadata(
     return schemas_by_id, {table.schema.schema_id: table for table in series_tables}
 
 
+def _open_and_validate_manifest(archive: ZipFile) -> dict[str, Any]:
+    if archive.namelist().count("manifest.json") != 1 or len(archive.namelist()) != len(set(archive.namelist())):
+        raise ValueError("Bundle requires unique files and one manifest")
+    manifest = cast("dict[str, Any]", json.loads(archive.read("manifest.json"), object_pairs_hook=_unique_object))
+    if manifest.get("format") != _FORMAT or type(manifest.get("version")) is not int or manifest["version"] != _VERSION:
+        raise ValueError("Unsupported source-series bundle format version; export/refetch explicitly")
+    kind = manifest.get("kind")
+    if kind not in ("selection", "result"):
+        raise ValueError("Unknown source-series bundle kind")
+    return manifest
+
+
 def decode_bundle(content: bytes) -> _Selection | ObservationResult:
     """Validate imported identity, facts and format without consulting current catalogues."""
     if type(content) is not bytes:
@@ -630,18 +814,140 @@ def decode_bundle(content: bytes) -> _Selection | ObservationResult:
     except BadZipFile as error:
         raise ValueError("Invalid versioned source-series bundle format") from error
     with archive:
-        if archive.namelist().count("manifest.json") != 1 or len(archive.namelist()) != len(set(archive.namelist())):
-            raise ValueError("Bundle requires unique files and one manifest")
-        manifest = json.loads(archive.read("manifest.json"), object_pairs_hook=_unique_object)
-        if (
-            manifest.get("format") != _FORMAT
-            or type(manifest.get("version")) is not int
-            or manifest["version"] != _VERSION
-        ):
-            raise ValueError("Unsupported source-series bundle format version; export/refetch explicitly")
-        kind = manifest.get("kind")
-        if kind not in ("selection", "result"):
-            raise ValueError("Unknown source-series bundle kind")
+        manifest = _open_and_validate_manifest(archive)
+        kind = manifest["kind"]
+        if kind == "selection":
+            pre_identity = _publication_identity(manifest)
+            if any(manifest.get(field) != expected for field, expected in pre_identity.items()):
+                raise ValueError("Unsupported publication_service identity; export/refetch explicitly")
+            base_fields = {
+                "format",
+                "version",
+                "kind",
+                "scope",
+                "issues",
+                "catalogue_provenance_sha256",
+                "provenance_files",
+                "empty_reason",
+                "annotation_schemas",
+                "series_annotations",
+            }
+            prov_files = _validate_provenance_files_manifest(manifest.get("provenance_files"))
+            archived_prov_entries = [p for paths in prov_files.values() for p in paths]
+            if set(archive.namelist()) != {"manifest.json", *_SELECTION_PARQUET_FILES, *archived_prov_entries}:
+                raise ValueError("Selection bundle contains unexpected or missing files")
+
+            raw_hashes = manifest.get("catalogue_provenance_sha256")
+            if type(raw_hashes) is not dict or any(
+                type(k) is not str or (v is not None and type(v) is not str) for k, v in raw_hashes.items()
+            ):
+                raise ValueError("Bundle catalogue_provenance_sha256 must map provider strings to hex strings or null")
+            prov_hashes = cast("dict[str, str | None]", raw_hashes)
+
+            facts_df = _read_parquet_entry(
+                archive, "physical_facts.parquet", CATALOGUE_PHYSICAL_FACTS_SCHEMA.polars_schema
+            )
+            series_df = _read_parquet_entry(archive, "series.parquet", _SELECTION_SERIES_SCHEMA)
+            inventories_df = _read_parquet_entry(archive, "inventories.parquet", _SELECTION_INVENTORY_SCHEMA)
+            locations_df = _read_parquet_entry(archive, "locations.parquet", STATION_CATALOG_SCHEMA.polars_schema)
+
+            validate_catalogue(facts_df, CATALOGUE_PHYSICAL_FACTS_SCHEMA, on_issue="raise")
+            if facts_df["facts_id"].n_unique() != facts_df.height:
+                raise ValueError("Bundle redefines physical facts under one fact-segment identity")
+            facts_by_id = physical_facts_from_frame(facts_df)
+
+            if series_df["series_id"].n_unique() != series_df.height:
+                raise ValueError("Bundle contains duplicate source-series identities")
+            if series_df.filter(
+                pl.col("series_id").is_null()
+                | (pl.col("series_id") == "")
+                | pl.col("provider_id").is_null()
+                | pl.col("station_id").is_null()
+                | pl.col("product_id").is_null()
+                | (pl.col("facts_ids").list.len() == 0)
+            ).height:
+                raise ValueError("Bundle source series contains invalid identity or empty physical facts")
+            series_fids = (
+                set(series_df["facts_ids"].explode().drop_nulls().to_list()) if not series_df.is_empty() else set()
+            )
+            if not series_fids.issubset(facts_by_id):
+                raise ValueError("Bundle source series references missing physical facts")
+            for prov_id, ns, fids in zip(
+                series_df["provider_id"].to_list(),
+                series_df["identity_namespace"].to_list(),
+                series_df["facts_ids"].to_list(),
+                strict=True,
+            ):
+                for fid in fids:
+                    unit_def = facts_by_id[fid].source_unit_definition
+                    if unit_def is not None and (unit_def.provider_id != prov_id or unit_def.namespace != ns):
+                        raise ValueError(
+                            "Source-unit code definition does not apply to this provider and source namespace"
+                        )
+
+            definition_ids = set(series_df["series_id"].to_list())
+            if not inventories_df.is_empty():
+                inv_members = set(inventories_df["members"].explode().drop_nulls().to_list())
+                if not inv_members.issubset(definition_ids):
+                    raise ValueError("Bundle inventory references a missing source-series definition")
+                if (inventories_df["member_facts_json"] != "[]").any():
+                    series_fact_sets = dict(
+                        zip(
+                            series_df["series_id"].to_list(),
+                            [set(x) for x in series_df["facts_ids"].to_list()],
+                            strict=True,
+                        )
+                    )
+                    for mf_raw in inventories_df["member_facts_json"].to_list():
+                        if mf_raw == "[]":
+                            continue
+                        for member, fact_ids in json.loads(mf_raw):
+                            if member not in series_fact_sets or not set(fact_ids).issubset(series_fact_sets[member]):
+                                raise ValueError(
+                                    "Bundle inventory references missing physical facts for its source-series member"
+                                )
+
+            scope = SeriesScope.model_validate(manifest["scope"])
+            providers_present = (
+                set(scope.provider_ids)
+                | set(series_df["provider_id"].to_list())
+                | set(locations_df["provider_id"].to_list())
+                | set(inventories_df["scope_provider_ids"].explode().drop_nulls().to_list())
+                | set(prov_hashes)
+            )
+            identity = _publication_identity(manifest, providers_present)
+            if any(manifest.get(field) != expected for field, expected in identity.items()):
+                raise ValueError("Unsupported publication_service identity; export/refetch explicitly")
+            expected_fields = base_fields | set(identity)
+            if set(manifest) != expected_fields:
+                raise ValueError("Bundle manifest does not match its declared format schema")
+
+            issues = tuple(Issue.model_validate(item) for item in manifest["issues"])
+            _, series_tables_by_id = _decode_bundle_annotations_metadata(manifest, definition_ids)
+            reason = (
+                _EMPTY_REASON_ADAPTER.validate_json(_json(manifest["empty_reason"]))
+                if manifest["empty_reason"] is not None
+                else None
+            )
+            selection_annotations = AnnotationBundle(series_tables=series_tables_by_id) if series_tables_by_id else None
+            return _Selection(
+                scope=scope,
+                known_series=_LAZY,
+                inventories=_LAZY,
+                issues=issues,
+                locations=_LAZY,
+                catalogue_provenance_sha256=prov_hashes,
+                empty_reason=reason,
+                series_annotations=selection_annotations,
+                _frames=_SelectionFrames(
+                    series_df=series_df,
+                    inventories_df=inventories_df,
+                    locations_df=locations_df,
+                    facts_df=facts_df,
+                    facts_by_id=facts_by_id,
+                ),
+            )
+
         fields = {
             "format",
             "version",
@@ -652,24 +958,21 @@ def decode_bundle(content: bytes) -> _Selection | ObservationResult:
             "issues",
             "annotation_schemas",
             "series_annotations",
+            "view_scope",
+            "outcomes",
+            "supporting_outcomes",
+            "provenance",
+            "provenance_values",
+            "provenance_files",
+            "receipt_provider",
+            "receipts",
+            "annotation_files",
         }
-        fields.update(
-            {"locations", "catalogue_evidence", "empty_reason"}
-            if kind == "selection"
-            else {
-                "view_scope",
-                "outcomes",
-                "supporting_outcomes",
-                "provenance",
-                "provenance_values",
-                "receipt_provider",
-                "receipts",
-                "annotation_files",
-            }
-        )
         identity = _publication_identity(manifest)
         if any(manifest.get(field) != expected for field, expected in identity.items()):
             raise ValueError("Unsupported publication_service identity; export/refetch explicitly")
+        prov_files = _validate_provenance_files_manifest(manifest.get("provenance_files"))
+        archived_prov_entries = [p for paths in prov_files.values() for p in paths]
         fields.update(identity)
         if set(manifest) != fields:
             raise ValueError("Bundle manifest does not match its declared format schema")
@@ -706,30 +1009,6 @@ def decode_bundle(content: bytes) -> _Selection | ObservationResult:
                 if not set(fact_ids).issubset(available):
                     raise ValueError("Bundle inventory references missing physical facts for its source-series member")
         issues = tuple(Issue.model_validate(item) for item in manifest["issues"])
-        if kind == "selection":
-            if set(archive.namelist()) != {"manifest.json"}:
-                raise ValueError("Selection bundle contains unexpected files")
-            reason = (
-                _EMPTY_REASON_ADAPTER.validate_json(_json(manifest["empty_reason"]))
-                if manifest["empty_reason"] is not None
-                else None
-            )
-            raw_locations = manifest["locations"]
-            selection_annotations = AnnotationBundle(series_tables=series_tables_by_id) if series_tables_by_id else None
-            return _Selection(
-                scope=scope,
-                known_series=definitions,
-                inventories=inventories,
-                issues=issues,
-                locations=_decode_locations_list(raw_locations)
-                if type(raw_locations) is list
-                else tuple(_STATION_LOCATION_ADAPTER.validate_json(_json(item)) for item in raw_locations),
-                acquisition_provenance=tuple(
-                    CatalogueEvidence.from_parsed_json(item) for item in manifest["catalogue_evidence"]
-                ),
-                empty_reason=reason,
-                series_annotations=selection_annotations,
-            )
         raw_ann_files = manifest["annotation_files"]
         if type(raw_ann_files) is not list:
             raise ValueError("Bundle annotation_files must be a list")
@@ -751,9 +1030,13 @@ def decode_bundle(content: bytes) -> _Selection | ObservationResult:
             ann_entries.append((schema, ann_file))
         ann_file_names = [ann_file for _, ann_file in ann_entries]
         receipt_files = [item["file"] for item in manifest["receipts"]]
-        if set(archive.namelist()) != {"manifest.json", "observations.parquet", *receipt_files, *ann_file_names} or len(
-            set(receipt_files)
-        ) != len(receipt_files):
+        if set(archive.namelist()) != {
+            "manifest.json",
+            "observations.parquet",
+            *receipt_files,
+            *ann_file_names,
+            *archived_prov_entries,
+        } or len(set(receipt_files)) != len(receipt_files):
             raise ValueError("Result bundle receipt inventory does not match its files")
         receipts = []
         for item in manifest["receipts"]:
@@ -850,3 +1133,58 @@ def decode_bundle(content: bytes) -> _Selection | ObservationResult:
             except FatalContractError as error:
                 raise ValueError(f"Bundle annotation linkage failed: {error}") from error
         return result
+
+
+def extract_bundle_provenance(content: bytes) -> dict[str, CatalogueEvidence]:
+    """Extract and validate embedded Profile 3 provenance from bundle bytes without decoding observation data."""
+    if type(content) is not bytes:
+        raise TypeError("bundle_provenance requires versioned bundle bytes")
+    try:
+        archive = ZipFile(BytesIO(content))
+    except BadZipFile as error:
+        raise ValueError("Invalid versioned source-series bundle format") from error
+    with archive:
+        manifest = _open_and_validate_manifest(archive)
+        prov_files = _validate_provenance_files_manifest(manifest.get("provenance_files"))
+        if not prov_files:
+            return {}
+        kind = manifest["kind"]
+        if kind == "selection":
+            raw_hashes = manifest.get("catalogue_provenance_sha256")
+            if type(raw_hashes) is not dict:
+                raise ValueError("Bundle catalogue_provenance_sha256 must be an object")
+            expected_hashes = cast("dict[str, str | None]", raw_hashes)
+        else:
+            raw_prov = manifest.get("provenance")
+            if type(raw_prov) is not dict:
+                raise ValueError("Bundle provenance metadata must be an object")
+            res_pid = raw_prov.get("provider_id")
+            expected_hashes = {res_pid: raw_prov.get("catalogue_provenance_sha256")} if type(res_pid) is str else {}
+
+        names_set = set(archive.namelist())
+        extracted: dict[str, CatalogueEvidence] = {}
+        for pid in sorted(prov_files):
+            paths = prov_files[pid]
+            if any(path not in names_set for path in paths):
+                raise ValueError(f"Bundle is missing archival provenance file for {pid!r}")
+            file_bytes = {
+                filename: archive.read(f"provenance/{pid}/{filename}") for filename in _PROVENANCE_ARCHIVE_FILENAMES
+            }
+            prov_json_bytes = file_bytes["provenance.json"]
+            expected_sha = expected_hashes.get(pid)
+            if expected_sha is not None and sha256(prov_json_bytes).hexdigest() != expected_sha:
+                raise ValueError(f"Bundle archival provenance.json SHA-256 mismatch for {pid!r}")
+            try:
+                header = EvidenceHeader.model_validate_json(prov_json_bytes)
+            except (ValidationError, UnicodeDecodeError, ValueError) as error:
+                raise ValueError(f"Bundle archival provenance.json is invalid for {pid!r}: {error}") from error
+            if header.provider_id != pid:
+                raise ValueError(f"Bundle archival provenance header provider_id does not match {pid!r}")
+            table_bytes: dict[str, bytes] = {
+                filename: payload for filename, payload in file_bytes.items() if filename != "provenance.json"
+            }
+            try:
+                extracted[pid] = parse_catalogue_evidence(header, table_bytes)
+            except (ValidationError, FatalContractError, ValueError, TypeError, pl.exceptions.PolarsError) as error:
+                raise ValueError(f"Bundle archival provenance validation failed for {pid!r}: {error}") from error
+        return extracted

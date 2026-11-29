@@ -1185,6 +1185,8 @@ def build_station_products(availability: FranceAvailability) -> StationProductCa
 def build_provider_info(
     catalogue_date: date,
 ) -> dict[str, object]:
+    from rivretrieve._internal.providers.fr_hubeau.origins import _CITATION, _LICENSE
+
     return {
         "provider_id": PROVIDER_ID,
         "name": PROVIDER_NAME,
@@ -1196,8 +1198,8 @@ def build_provider_info(
             "partial failures reported as recoverable issues"
         ),
         "catalogue_version": catalogue_date.isoformat(),
-        "license": None,
-        "citation": None,
+        "license": _LICENSE,
+        "citation": _CITATION,
     }
 
 

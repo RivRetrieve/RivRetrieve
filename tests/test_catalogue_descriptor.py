@@ -88,7 +88,7 @@ def _inputs(provider: str):
         **evidence_files,
         **{
             name: (directory / name).read_bytes()
-            for name in ("format.json", "source_series.json", "series_claims.parquet")
+            for name in ("format.json", "physical_facts.parquet", "source_series.parquet", "series_claims.parquet")
         },
     }
     if provenance.header.build_inputs is not None:

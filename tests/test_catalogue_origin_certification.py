@@ -1574,7 +1574,8 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "provenance_binding_facts.parquet",
         "provenance_external_inputs.parquet",
         "format.json",
-        "source_series.json",
+        "physical_facts.parquet",
+        "source_series.parquet",
         "series_claims.parquet",
         "croissant.json",
     }
@@ -1584,15 +1585,15 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         expected_names.add("station_codes.json")
     expected_names.add("station_metadata.parquet")
     assert rebuilt_names == expected_names
-    # Build revisions deliberately change provenance and descriptor byte identities.
+    # Build revisions deliberately change provenance, format provenance_sha256, and descriptor byte identities.
     # Physical/catalogue claims and original acquisition identities must not change.
     unchanged = {
         "provider.json",
         "products.parquet",
         "stations.parquet",
         "station_products.parquet",
-        "format.json",
-        "source_series.json",
+        "physical_facts.parquet",
+        "source_series.parquet",
         "series_claims.parquet",
     }
     if adapter.provider_id == "usgs_nwis":

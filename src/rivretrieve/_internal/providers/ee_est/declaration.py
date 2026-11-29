@@ -9,9 +9,6 @@ from pathlib import Path
 from types import MappingProxyType
 
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.ee_est.config import config, window_declarations
-from rivretrieve._internal.providers.ee_est.fetch import EeEstRequestPlanner
-from rivretrieve._internal.providers.ee_est.parse import parse
 from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
 from rivretrieve._internal.request_policy import ConstraintBasis, OperatingRecommendation, PublisherServicePolicy
 
@@ -68,15 +65,34 @@ def _load_station_codes(catalogue: Path) -> Mapping[str, tuple[int, ...]]:
 
 
 _CATALOGUE_DIR = Path(__file__).with_name("catalogue")
-_STATION_CODES = _load_station_codes(_CATALOGUE_DIR)
 
 
-class _Stages:
-    observation_source = "live"
-    config = config()
-    window_declarations = window_declarations()
-    request_planner = EeEstRequestPlanner(station_codes=_STATION_CODES)
-    parse = staticmethod(parse)
+def _load_stages() -> type:
+    from rivretrieve._internal.providers.ee_est.config import (
+        config as _config,
+    )
+    from rivretrieve._internal.providers.ee_est.config import (
+        window_declarations as _window_declarations,
+    )
+    from rivretrieve._internal.providers.ee_est.fetch import EeEstRequestPlanner
+    from rivretrieve._internal.providers.ee_est.parse import parse as _parse
+
+    class _Stages:
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = EeEstRequestPlanner(station_codes=_load_station_codes(_CATALOGUE_DIR))
+        parse = staticmethod(_parse)
+
+    return _Stages
+
+
+def __getattr__(name: str) -> object:
+    if name == "_STATION_CODES":
+        value = _load_station_codes(_CATALOGUE_DIR)
+        globals()["_STATION_CODES"] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 _ESTMODEL_POLICY = PublisherServicePolicy(
@@ -111,7 +127,7 @@ _KESKKONNAANDMED_POLICY = PublisherServicePolicy(
 
 declaration = ProviderDeclaration(
     catalogue=_CATALOGUE_DIR,
-    observations=LiveStages(stages=_Stages),
+    observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
     service_policies=(_ESTMODEL_POLICY, _KESKKONNAANDMED_POLICY),
 )

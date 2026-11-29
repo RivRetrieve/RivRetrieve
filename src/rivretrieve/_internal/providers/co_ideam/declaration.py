@@ -2,19 +2,28 @@
 
 from pathlib import Path
 
-from rivretrieve._internal.providers.co_ideam.config import config, window_declarations
-from rivretrieve._internal.providers.co_ideam.fetch import CoIdeamRequestPlanner
-from rivretrieve._internal.providers.co_ideam.parse import parse
 from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
 
-class _Stages:
-    observation_source = "live"
-    config = config()
-    window_declarations = window_declarations()
-    request_planner = CoIdeamRequestPlanner()
-    parse = staticmethod(parse)
+def _load_stages() -> type:
+    from rivretrieve._internal.providers.co_ideam.config import (
+        config as _config,
+    )
+    from rivretrieve._internal.providers.co_ideam.config import (
+        window_declarations as _window_declarations,
+    )
+    from rivretrieve._internal.providers.co_ideam.fetch import CoIdeamRequestPlanner
+    from rivretrieve._internal.providers.co_ideam.parse import parse as _parse
+
+    class _Stages:
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = CoIdeamRequestPlanner()
+        parse = staticmethod(_parse)
+
+    return _Stages
 
 
 _IDEAM_POLICY = PublisherServicePolicy(
@@ -30,7 +39,7 @@ _IDEAM_POLICY = PublisherServicePolicy(
 
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
-    observations=LiveStages(stages=_Stages),
+    observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
     service_policies=(_IDEAM_POLICY,),
 )

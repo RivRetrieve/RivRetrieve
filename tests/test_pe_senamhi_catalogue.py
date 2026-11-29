@@ -449,7 +449,7 @@ def test_provenance_requires_direct_sources_and_retains_derived_native_identity(
 
     catalogue = replace(catalogue, station_metadata=project_station_metadata(rows, catalogue.stations))
     assert catalogue.provider_info["license"] is None
-    assert "SENAMHI" in catalogue.provider_info["citation"]
+    assert catalogue.provider_info["citation"] is None
 
     def code(path, symbol):
         return CodeReference(

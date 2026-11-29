@@ -210,7 +210,6 @@ def test_nve_daily_resolution_does_not_make_instantaneous_version_a_mean() -> No
 
 
 def test_prefetch_station_narrowing_exports_only_relevant_independent_inventory(monkeypatch) -> None:
-    import json
     from io import BytesIO
     from zipfile import ZipFile
 
@@ -222,10 +221,12 @@ def test_prefetch_station_narrowing_exports_only_relevant_independent_inventory(
     original_snapshots = two_stations.inventories
     selected = rr.pick(two_stations, station=station_ids[0])
     with ZipFile(BytesIO(rr.to_bundle(selected))) as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-    assert {item["station_id"] for item in manifest["series"]} == {station_ids[0]}
-    assert {station for item in manifest["inventories"] for station in item["scope"]["station_ids"]} == {station_ids[0]}
-    assert {item["station_id"] for item in manifest["locations"]} == {station_ids[0]}
+        series_df = pl.read_parquet(BytesIO(archive.read("series.parquet")))
+        inv_df = pl.read_parquet(BytesIO(archive.read("inventories.parquet")))
+        loc_df = pl.read_parquet(BytesIO(archive.read("locations.parquet")))
+    assert set(series_df["station_id"].to_list()) == {station_ids[0]}
+    assert set(inv_df["scope_station_ids"].explode().to_list()) == {station_ids[0]}
+    assert set(loc_df["station_id"].to_list()) == {station_ids[0]}
     assert two_stations.known_series == original_definitions
     assert two_stations.inventories == original_snapshots
     restored = rr.from_bundle(rr.to_bundle(selected))

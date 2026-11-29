@@ -2,21 +2,30 @@
 
 from pathlib import Path
 
-from rivretrieve._internal.providers.fr_hubeau.config import config, window_declarations
-from rivretrieve._internal.providers.fr_hubeau.fetch import FrHubeauRequestPlanner
-from rivretrieve._internal.providers.fr_hubeau.parse import parse
 from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
 from rivretrieve._internal.request_policy import ConstraintBasis, OperatingRecommendation, PublisherServicePolicy
 
 
-class _Stages:
-    """Hub’Eau live observation stages consumed by the shared engine."""
+def _load_stages() -> type:
+    from rivretrieve._internal.providers.fr_hubeau.config import (
+        config as _config,
+    )
+    from rivretrieve._internal.providers.fr_hubeau.config import (
+        window_declarations as _window_declarations,
+    )
+    from rivretrieve._internal.providers.fr_hubeau.fetch import FrHubeauRequestPlanner
+    from rivretrieve._internal.providers.fr_hubeau.parse import parse as _parse
 
-    observation_source = "live"
-    config = config()
-    window_declarations = window_declarations()
-    request_planner = FrHubeauRequestPlanner()
-    parse = staticmethod(parse)
+    class _Stages:
+        """Hub’Eau live observation stages consumed by the shared engine."""
+
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = FrHubeauRequestPlanner()
+        parse = staticmethod(_parse)
+
+    return _Stages
 
 
 _HUBEAU_POLICY = PublisherServicePolicy(
@@ -40,7 +49,7 @@ _HUBEAU_POLICY = PublisherServicePolicy(
 
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
-    observations=LiveStages(stages=_Stages),
+    observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
     service_policies=(_HUBEAU_POLICY,),
 )

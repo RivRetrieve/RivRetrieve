@@ -2,20 +2,30 @@
 
 from pathlib import Path
 
-from rivretrieve._internal.providers.pe_senamhi.config import config, window_declarations
-from rivretrieve._internal.providers.pe_senamhi.fetch import PeSenamhiRequestPlanner
-from rivretrieve._internal.providers.pe_senamhi.parse import parse, parse_group
 from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
 from rivretrieve._internal.request_policy import ConstraintBasis, OperatingRecommendation, PublisherServicePolicy
 
 
-class _Stages:
-    observation_source = "live"
-    config = config()
-    window_declarations = window_declarations()
-    request_planner = PeSenamhiRequestPlanner()
-    parse = staticmethod(parse)
-    parse_group = staticmethod(parse_group)
+def _load_stages() -> type:
+    from rivretrieve._internal.providers.pe_senamhi.config import (
+        config as _config,
+    )
+    from rivretrieve._internal.providers.pe_senamhi.config import (
+        window_declarations as _window_declarations,
+    )
+    from rivretrieve._internal.providers.pe_senamhi.fetch import PeSenamhiRequestPlanner
+    from rivretrieve._internal.providers.pe_senamhi.parse import parse as _parse
+    from rivretrieve._internal.providers.pe_senamhi.parse import parse_group as _parse_group
+
+    class _Stages:
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = PeSenamhiRequestPlanner()
+        parse = staticmethod(_parse)
+        parse_group = staticmethod(_parse_group)
+
+    return _Stages
 
 
 _SENAMHI_POLICY = PublisherServicePolicy(
@@ -43,7 +53,7 @@ _SENAMHI_POLICY = PublisherServicePolicy(
 
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
-    observations=LiveStages(stages=_Stages),
+    observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
     service_policies=(_SENAMHI_POLICY,),
 )

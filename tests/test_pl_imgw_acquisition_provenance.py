@@ -43,7 +43,6 @@ from rivretrieve._internal.providers.pl_imgw.origins import (
     build_acquisition_provenance,
 )
 from tests._provenance import (
-    assert_evidence_equal,
     legacy_document,
     remove_binding_fact,
     remove_external_inputs,
@@ -553,14 +552,20 @@ def test_committed_poland_private_statement_is_redacted_forwarded_evidence() -> 
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
 def test_packaged_poland_provenance_propagates_with_source_series_context(packaged_catalogue_inputs) -> None:
+    from hashlib import sha256
+
+    from rivretrieve._internal.catalogues.evidence_encoding import encode_catalogue_evidence
+
     artifact = packaged_catalogue_inputs.load(declaration.catalogue)
     assert artifact.acquisition_provenance is not None
     assert len(artifact.acquisition_provenance.header.source_records) == 2
+    expected_sha = sha256(encode_catalogue_evidence(artifact.acquisition_provenance)["provenance.json"]).hexdigest()
     result = CatalogueReader(artifact, ProviderId("pl_imgw")).read_stations(on_issue="raise")
     selection = rr.find(provider="pl_imgw", station="149180010", quantity="discharge", frequency="P1D")
-    assert result.provenance.acquisition_provenance is artifact.acquisition_provenance
-    assert len(selection.acquisition_provenance) == 1
-    assert_evidence_equal(selection.acquisition_provenance[0], artifact.acquisition_provenance)
+    assert result.provenance.catalogue_provenance_sha256 == expected_sha
+    assert selection.catalogue_provenance_sha256 == {"pl_imgw": expected_sha}
+    loaded_prov = rr.provenance("pl_imgw")
+    assert loaded_prov.header == artifact.acquisition_provenance.header
     frame = rr.as_frame(selection)
     assert frame["series_id"].to_list() == [selection.series[0].series_id]
     assert frame["quantity"].to_list() == ["discharge"]
@@ -579,8 +584,8 @@ def test_poland_observation_result_propagates_two_sources_and_series_context(
     result = rr.fetch(selection, start="2024-01-01", end="2024-01-02", on_issue="ignore")
 
     assert result.data.schema == CanonicalRowsSchema.polars_schema
-    assert result.provenance.acquisition_provenance is not None
-    assert [source.source_id for source in result.provenance.acquisition_provenance.header.source_records] == [
+    assert result.provenance.catalogue_provenance_sha256 == selection.catalogue_provenance_sha256["pl_imgw"]
+    assert [source.source_id for source in rr.provenance("pl_imgw").header.source_records] == [
         "sr.pl.imgw",
         "sr.pl.grdc",
     ]
@@ -593,7 +598,8 @@ def test_enrolled_poland_refuses_missing_provenance(tmp_path: Path) -> None:
         "stations.parquet",
         "station_products.parquet",
         "format.json",
-        "source_series.json",
+        "physical_facts.parquet",
+        "source_series.parquet",
         "series_claims.parquet",
     ):
         shutil.copy2(CATALOGUE / name, tmp_path / name)
