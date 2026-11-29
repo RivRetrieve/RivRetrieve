@@ -2,19 +2,28 @@
 
 from pathlib import Path
 
-from rivretrieve._internal.providers.fi_syke.config import config, window_declarations
-from rivretrieve._internal.providers.fi_syke.fetch import FiSykeRequestPlanner
-from rivretrieve._internal.providers.fi_syke.parse import parse
 from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
 from rivretrieve._internal.request_policy import ConstraintBasis, OperatingRecommendation, PublisherServicePolicy
 
 
-class _Stages:
-    observation_source = "live"
-    config = config()
-    window_declarations = window_declarations()
-    request_planner = FiSykeRequestPlanner()
-    parse = staticmethod(parse)
+def _load_stages() -> type:
+    from rivretrieve._internal.providers.fi_syke.config import (
+        config as _config,
+    )
+    from rivretrieve._internal.providers.fi_syke.config import (
+        window_declarations as _window_declarations,
+    )
+    from rivretrieve._internal.providers.fi_syke.fetch import FiSykeRequestPlanner
+    from rivretrieve._internal.providers.fi_syke.parse import parse as _parse
+
+    class _Stages:
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = FiSykeRequestPlanner()
+        parse = staticmethod(_parse)
+
+    return _Stages
 
 
 _SYKE_ODATA_POLICY = PublisherServicePolicy(
@@ -37,7 +46,7 @@ _SYKE_ODATA_POLICY = PublisherServicePolicy(
 
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
-    observations=LiveStages(stages=_Stages),
+    observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
     service_policies=(_SYKE_ODATA_POLICY,),
 )

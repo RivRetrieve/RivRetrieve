@@ -228,6 +228,10 @@ def build_station_products(station_dates: pl.DataFrame) -> StationProductCatalog
 def build_provider_info(
     catalogue_date: date,
 ) -> dict[str, object]:
+    from rivretrieve._internal.acquisition_provenance import verified_provider_terms
+
+    provenance = build_acquisition_provenance()
+    terms = verified_provider_terms(provenance.source_records, provenance.fact_bindings, provenance.withheld_facts)
     return {
         "provider_id": PROVIDER_ID,
         "name": PROVIDER_NAME,
@@ -239,8 +243,8 @@ def build_provider_info(
             "non-success HTTP responses fail the source contract"
         ),
         "catalogue_version": catalogue_date.isoformat(),
-        "license": None,
-        "citation": None,
+        "license": terms.get("license"),
+        "citation": terms.get("citation"),
     }
 
 

@@ -8,7 +8,7 @@ import threading
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, date, datetime, time
-from importlib.resources import files
+from importlib.resources import as_file, files
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -17,7 +17,6 @@ from dotenv import dotenv_values
 from platformdirs import user_cache_dir
 
 from rivretrieve._internal.authentication import CredentialExchangeTransport, process_token_cache
-from rivretrieve._internal.catalogue_reader import CatalogueReader
 from rivretrieve._internal.issues import FatalContractError, Issue, MissingCredentialError, apply_on_issue
 from rivretrieve._internal.observations import ObservationRequest, ObservationResult, ReceiptMode, Receipts
 from rivretrieve._internal.primitives import CacheMode
@@ -70,6 +69,7 @@ from rivretrieve._internal.transport import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from rivretrieve._internal.catalogues.artifact import CatalogueEvidence
     from rivretrieve._internal.engine import FetchWindow
     from rivretrieve._internal.primitives import OnIssue
     from rivretrieve._internal.providers.registration import PublicArchiveAccess
@@ -127,7 +127,7 @@ def providers() -> pl.DataFrame:
     Raises
     ------
     FatalContractError
-        If a shipped declaration or catalogue cannot be loaded.
+        If a shipped declaration cannot be loaded.
 
     Notes
     -----
@@ -257,11 +257,13 @@ def find(
 ) -> _Selection:
     """Search the packaged catalogues for source series that match the given filters.
 
-    ``find`` reads the packaged catalogues only. It does not contact observation
-    services, read credentials or use the observation cache. The returned
-    selection records the filters as request intent together with the catalogue
-    evidence known today. ``fetch`` uses that intent, so an unrestricted
-    selection also includes matching series that a source response reveals later.
+    ``find`` scans the packaged columnar catalogues offline without contacting
+    observation services, reading credentials, using the observation cache, or
+    parsing archival ``provenance.json`` tables. Physical filters are pushed
+    down during Parquet scanning so only matching series are retained, while
+    unrestricted selections keep all known series for the selected scope and
+    can still include matching series that a source response reveals later.
+    Call ``provenance(provider)`` when full Profile 3 provenance is needed.
 
     Parameters
     ----------
@@ -770,7 +772,7 @@ def from_frame(frame: pl.DataFrame) -> _Selection:
     return _selection_from_frame((), frame)
 
 
-def to_bundle(value: _Selection | ObservationResult) -> bytes:
+def to_bundle(value: _Selection | ObservationResult, *, include_provenance: bool = False) -> bytes:
     """Save a selection or result as bytes that ``from_bundle`` can restore.
 
     Parameters
@@ -778,26 +780,35 @@ def to_bundle(value: _Selection | ObservationResult) -> bytes:
     value : selection or ObservationResult
         Selection from ``find``, ``pick`` or ``from_bundle``, or a result to
         export, including a result view from ``pick``.
+    include_provenance : bool, default False
+        When ``True``, embed each referenced provider's packaged Profile 3
+        ``provenance.json`` and five ``provenance_*.parquet`` relation tables in
+        the bundle so ``bundle_provenance`` can inspect them offline. Fails
+        explicitly if packaged provenance is unavailable.
 
     Returns
     -------
     bytes
-        ZIP archive in bundle format version 5. Write the bytes to a file to
-        keep them. A selection bundle holds its request intent, source-series
-        definitions, inventories, issues, station locations, catalogue evidence
-        and empty-selection reason. A result bundle also holds the observation
-        rows as Parquet, any source annotations, the outcomes, the view scope,
-        provenance and any retained receipt bytes. Nothing is read from or
-        written to disk.
+        ZIP archive in bundle format version 6. Write the bytes to a file to
+        keep them. A selection bundle stores its request intent, issues,
+        catalogue provenance fingerprint and empty-selection reason in
+        ``manifest.json``, plus Parquet tables for source series, physical
+        facts, inventories and station locations. A result bundle also holds
+        the observation rows as Parquet, any source annotations, the outcomes,
+        the view scope, provenance and any retained receipt bytes.
 
     Raises
     ------
     TypeError
-        If ``value`` is neither a selection nor an observation result.
+        If ``value`` is neither a selection nor an observation result, or
+        ``include_provenance`` is not a bool.
+    FatalContractError
+        If ``include_provenance=True`` is requested when packaged provenance
+        cannot be loaded for a referenced provider.
     """
     from rivretrieve._internal.export_bundle import encode_bundle
 
-    return encode_bundle(value)
+    return encode_bundle(value, include_provenance=include_provenance)
 
 
 def from_bundle(content: bytes) -> _Selection | ObservationResult:
@@ -814,15 +825,15 @@ def from_bundle(content: bytes) -> _Selection | ObservationResult:
         The kind of value that was exported. Identities, physical facts,
         inventories, issues and, for results, observations, annotations,
         outcomes, provenance and receipts come from the bundle. The current
-        packaged catalogue is not consulted, so a restored selection keeps the
-        evidence it had when exported.
+        packaged catalogue is not consulted, and embedded archival provenance
+        tables are not decoded eagerly (use ``bundle_provenance`` when needed).
 
     Raises
     ------
     TypeError
         If ``content`` is not ``bytes``.
     ValueError
-        If the bytes are not a bundle, the bundle version is not 5, or its
+        If the bytes are not a bundle, the bundle version is not 6, or its
         contents fail validation. Bundles from other format versions must be
         exported again or re-fetched.
     ObservationDataSchemaError
@@ -834,6 +845,81 @@ def from_bundle(content: bytes) -> _Selection | ObservationResult:
     from rivretrieve._internal.export_bundle import decode_bundle
 
     return decode_bundle(content)
+
+
+def provenance(provider: str) -> CatalogueEvidence:
+    """Load and validate one built-in provider's packaged Profile 3 provenance offline.
+
+    Parameters
+    ----------
+    provider : str
+        Built-in provider identifier.
+
+    Returns
+    -------
+    CatalogueEvidence
+        Validated Profile 3 catalogue evidence header, normalized relation
+        tables and recorded withholding/absence markers.
+
+    Raises
+    ------
+    UnknownProviderError
+        If ``provider`` is not in the built-in manifest.
+    FatalContractError
+        If packaged provenance files, SHA-256 digests, DAG closure,
+        row-locator checks or ``provider.json`` term parity fail validation.
+    """
+    from hashlib import sha256
+
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
+
+    if provider not in BUILTIN_PROVIDER_IDS:
+        raise UnknownProviderError(provider)
+    with as_file(files("rivretrieve._internal.providers").joinpath(provider, "catalogue")) as catalogue_dir:
+        artifact = load_packaged_catalogue_artifact(catalogue_dir, on_issue="raise")
+        if artifact.acquisition_provenance is None:
+            raise FatalContractError(f"Provider {provider} catalogue does not carry packaged provenance")
+        prov_path = catalogue_dir / "provenance.json"
+        if not prov_path.is_file():
+            raise FatalContractError(f"Provider {provider} catalogue does not carry packaged provenance")
+        format_doc = json.loads((catalogue_dir / "format.json").read_bytes())
+        expected_sha = format_doc.get("provenance_sha256")
+        actual_sha = sha256(prov_path.read_bytes()).hexdigest()
+        if expected_sha != actual_sha:
+            raise FatalContractError(
+                f"Provider {provider} format.json provenance_sha256 does not match provenance.json"
+            )
+        return artifact.acquisition_provenance
+
+
+def bundle_provenance(content: bytes) -> dict[str, CatalogueEvidence]:
+    """Extract and validate archived Profile 3 catalogue provenance from bundle bytes.
+
+    Parameters
+    ----------
+    content : bytes
+        Bundle bytes produced by ``to_bundle``.
+
+    Returns
+    -------
+    dict[str, CatalogueEvidence]
+        Mapping from provider identifier to validated ``CatalogueEvidence`` for
+        each provider whose archival provenance was embedded with
+        ``include_provenance=True``, or ``{}`` when exported without
+        provenance.
+
+    Raises
+    ------
+    TypeError
+        If ``content`` is not ``bytes``.
+    ValueError
+        If the bundle format is invalid, its version is unsupported or embedded
+        provenance fails digest, schema or DAG closure validation.
+    """
+    from rivretrieve._internal.export_bundle import extract_bundle_provenance
+
+    return extract_bundle_provenance(content)
 
 
 def _validate_issue_policy(on_issue: OnIssue) -> None:
@@ -936,17 +1022,42 @@ def metadata(selection: _Selection, *, view: str = "summary") -> pl.DataFrame:
     stations = _selection_station_keys(selection)
     if stations.is_empty():
         return pl.DataFrame(schema=SOURCE_METADATA_SCHEMA if view == "source" else STATION_METADATA_SCHEMA)
+
+    def _scan_station_rows(catalogue: object, filename: str, station_ids: list[str]) -> pl.DataFrame:
+        if isinstance(catalogue, Path):
+            return cast(
+                "pl.DataFrame",
+                pl.scan_parquet(catalogue / filename, low_memory=True)
+                .filter(pl.col("station_id").is_in(station_ids))
+                .collect(engine="streaming"),
+            )
+        target = cast("Path", catalogue).joinpath(filename)
+        if isinstance(target, Path):
+            return cast(
+                "pl.DataFrame",
+                pl.scan_parquet(target, low_memory=True)
+                .filter(pl.col("station_id").is_in(station_ids))
+                .collect(engine="streaming"),
+            )
+        with target.open("rb") as stream:
+            return pl.read_parquet(stream, low_memory=True).filter(pl.col("station_id").is_in(station_ids))
+
+    registered_ids = set(_registry.list_provider_ids())
     frames = []
     locations = []
     for provider in stations["provider_id"].unique().sort():
-        catalogue = files("rivretrieve._internal.providers").joinpath(provider, "catalogue")
-        with catalogue.joinpath("station_metadata.parquet").open("rb") as stream:
-            packaged = pl.read_parquet(stream)
+        resource_cat = files("rivretrieve._internal.providers").joinpath(provider, "catalogue")
+        if isinstance(resource_cat, Path) and resource_cat.is_dir():
+            catalogue = resource_cat
+        else:
+            store_dir = _registry.get(provider)._catalogue_store.catalogue_path if provider in registered_ids else None
+            catalogue = store_dir if store_dir is not None else resource_cat
         selected = stations.filter(pl.col("provider_id") == provider)
+        station_ids = selected["station_id"].unique().to_list()
+        packaged = _scan_station_rows(catalogue, "station_metadata.parquet", station_ids)
         frames.append(source_metadata_frame(selected, packaged))
         if view == "summary":
-            with catalogue.joinpath("stations.parquet").open("rb") as stream:
-                canonical = pl.read_parquet(stream)
+            canonical = _scan_station_rows(catalogue, "stations.parquet", station_ids)
             locations.append(canonical.join(selected, on=["provider_id", "station_id"], how="semi"))
     source = pl.concat(frames)
     if view == "source":
@@ -1522,6 +1633,12 @@ def _selection_issues_for_result(selection: _Selection, result: ObservationResul
 
 
 def _selection_routes(selection: _Selection) -> dict[str, tuple[SourceSeries, ...]]:
+    from rivretrieve._internal.selection import (
+        _is_lazy_field,
+        _matching_fact_ids_from_map,
+        _series_df_to_tuple,
+        _series_match_expr,
+    )
     from rivretrieve._internal.source_series import RestrictionKind, ScopeState
 
     if selection.scope.state is ScopeState.EMPTY:
@@ -1531,6 +1648,27 @@ def _selection_routes(selection: _Selection) -> dict[str, tuple[SourceSeries, ..
     route_scope = selection.scope.model_copy(
         update={"restriction": RestrictionKind.ALL, "variants": (), "series_ids": ()}
     )
+    frames = selection._frames
+    if frames is not None and _is_lazy_field(selection, "known_series"):
+        m_fids = _matching_fact_ids_from_map(frames.facts_by_id, route_scope)
+        candidates_df = frames.series_df.filter(_series_match_expr(route_scope, m_fids))
+        if selection.scope.restriction is RestrictionKind.EXPLICIT and not candidates_df.is_empty():
+            sids_ok = True
+            if selection.scope.series_ids:
+                present_sids = set(candidates_df["series_id"].to_list())
+                sids_ok = all(sid in present_sids for sid in selection.scope.series_ids)
+            vars_ok = True
+            if selection.scope.variants:
+                present_vars = set(candidates_df["variant"].drop_nulls().to_list()) | set(
+                    candidates_df["identity_published_id"].drop_nulls().to_list()
+                )
+                vars_ok = all(variant in present_vars for variant in selection.scope.variants)
+            if sids_ok and vars_ok:
+                ex_fids = _matching_fact_ids_from_map(frames.facts_by_id, selection.scope)
+                candidates_df = candidates_df.filter(_series_match_expr(selection.scope, ex_fids))
+        candidates = _series_df_to_tuple(candidates_df, frames.facts_by_id)
+        return _partition_by_provider(candidates)
+
     candidates = tuple(item for item in selection.known_series if route_scope.matches(item))
     if selection.scope.restriction is RestrictionKind.EXPLICIT:
         identities_resolved = all(
@@ -1579,7 +1717,7 @@ def _parse_cache_mode(value: object) -> CacheMode:
 def _require_cache_mode_available(provider_ids: tuple[str, ...], cache: CacheMode) -> None:
     if cache == "refresh":
         for provider_id in provider_ids:
-            if _registry.get(provider_id)._store_config is not None:
+            if _registry.get(provider_id)._is_bulk_provider:
                 raise FatalContractError(
                     f"Provider {provider_id} uses a compiled store; refresh requires "
                     f'rivretrieve.download("{provider_id}"). No transfer was started.'
@@ -1814,6 +1952,33 @@ def _fetch_provider_series(
                 )
                 for sid, tr in service_transports.items()
             }
+    from rivretrieve._internal.selection import _is_lazy_field
+
+    frames = selection._frames
+    if frames is not None and _is_lazy_field(selection, "known_series"):
+        from rivretrieve._internal.selection import _series_df_to_tuple
+
+        known_for_provider = _series_df_to_tuple(
+            frames.series_df.filter(pl.col("provider_id") == provider_id),
+            frames.facts_by_id,
+        )
+    else:
+        known_for_provider = tuple(item for item in selection.known_series if item.provider_id == provider_id)
+    if frames is not None and _is_lazy_field(selection, "inventories"):
+        from rivretrieve._internal.selection import _inventories_df_to_tuple
+
+        inventories_for_provider = _inventories_df_to_tuple(
+            frames.inventories_df.filter(
+                (pl.col("scope_provider_ids").list.len() == 0) | pl.col("scope_provider_ids").list.contains(provider_id)
+            )
+        )
+    else:
+        inventories_for_provider = tuple(
+            item
+            for item in selection.inventories
+            if not item.scope.provider_ids or provider_id in item.scope.provider_ids
+        )
+
     raw_result = handle.observations(
         stations=stations,
         products=products,
@@ -1826,12 +1991,8 @@ def _fetch_provider_series(
         cache=cache,
         store=store,
         scope=selection.scope.model_copy(update={"provider_ids": (provider_id,)}),
-        known_series=tuple(item for item in selection.known_series if item.provider_id == provider_id),
-        inventories=tuple(
-            item
-            for item in selection.inventories
-            if not item.scope.provider_ids or provider_id in item.scope.provider_ids
-        ),
+        known_series=known_for_provider,
+        inventories=inventories_for_provider,
         service_policies=service_policies,
         service_transports=service_transports,
         default_service_id=default_service_id,
@@ -2035,21 +2196,18 @@ def products(provider: str | None = None) -> list[str]:
     provider_ids = _registry.list_provider_ids()
     if provider is not None and provider not in provider_ids:
         raise UnknownProviderError(provider)
-    selected_provider_ids = set(provider_ids if provider is None else [provider])
+    selected_provider_ids = [provider] if provider is not None else provider_ids
     return sorted(
         {
             product_id
-            for record in _registry.iter_records()
-            if record.provider_id in selected_provider_ids
-            for product_id in CatalogueReader(record.artifact, record.provider_id)
-            .read_products()
-            .data["product_id"]
-            .to_list()
+            for provider_id in selected_provider_ids
+            for product_id in _registry.get(provider_id)._catalogue_store.read_product_ids()
         }
     )
 
 
 _DEFAULT_REGISTRATION_GENERATION: int | None = None
+_DEFAULT_REGISTRATION_LOCK = threading.RLock()
 
 
 def _ensure_default_providers_registered() -> None:
@@ -2061,11 +2219,17 @@ def _ensure_default_providers_registered() -> None:
     if _registry.clear_generation == _DEFAULT_REGISTRATION_GENERATION:
         return
 
-    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-    from rivretrieve._internal.providers.registration import register_manifest
+    with _DEFAULT_REGISTRATION_LOCK:
+        if not _DEFAULT_PROVIDER_REGISTRATION_ENABLED:
+            return
+        if _registry.clear_generation == _DEFAULT_REGISTRATION_GENERATION:
+            return
 
-    register_manifest(_registry, BUILTIN_PROVIDER_IDS)
-    _DEFAULT_REGISTRATION_GENERATION = _registry.clear_generation
+        from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
+        from rivretrieve._internal.providers.registration import register_lazy_manifest
+
+        register_lazy_manifest(_registry, BUILTIN_PROVIDER_IDS)
+        _DEFAULT_REGISTRATION_GENERATION = _registry.clear_generation
 
 
 def download(

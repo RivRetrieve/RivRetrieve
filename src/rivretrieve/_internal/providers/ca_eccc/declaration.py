@@ -1,9 +1,10 @@
 """provider declaration : PackagedCatalogue × BulkStore → DeclaredProvider."""
 
-from pathlib import Path
+from __future__ import annotations
 
-from rivretrieve._internal.providers.ca_eccc import bulk
-from rivretrieve._internal.providers.ca_eccc.config import config
+from pathlib import Path
+from typing import TYPE_CHECKING
+
 from rivretrieve._internal.providers.registration import (
     BulkCompileRequest,
     BulkDownloadRequest,
@@ -12,11 +13,22 @@ from rivretrieve._internal.providers.registration import (
     ProviderDeclaration,
 )
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
-from rivretrieve._internal.store import ValidatedStore
+
+if TYPE_CHECKING:
+    from rivretrieve._internal.engine import ProviderConfig
+    from rivretrieve._internal.store import ValidatedStore
+
+
+def _load_config() -> ProviderConfig:
+    from rivretrieve._internal.providers.ca_eccc.config import config
+
+    return config
 
 
 def _download(request: BulkDownloadRequest) -> tuple[DownloadedBulkArtifact, ...]:
     """Adapt the shared bulk request to the publisher's download vocabulary."""
+    from rivretrieve._internal.providers.ca_eccc import bulk
+
     downloaded = bulk.download_hydat(
         request.destination,
         today=request.today,
@@ -30,6 +42,8 @@ def _download(request: BulkDownloadRequest) -> tuple[DownloadedBulkArtifact, ...
 
 def _compile(request: BulkCompileRequest) -> ValidatedStore:
     """Adapt the shared compile request to the publisher's request type."""
+    from rivretrieve._internal.providers.ca_eccc import bulk
+
     if len(request.publisher_artifacts) != 1:
         raise ValueError("HYDAT compilation requires exactly one publisher artifact")
     vintage = request.publisher_artifacts[0].source_vintage
@@ -77,7 +91,7 @@ _MSC_GEOMET_POLICY = PublisherServicePolicy(
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
     observations=BulkStore(
-        config=config,
+        config_loader=_load_config,
         download=_download,
         compile=_compile,
     ),

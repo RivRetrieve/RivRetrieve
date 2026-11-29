@@ -155,7 +155,13 @@ availability from a station listing or turn unknown coverage into a promise.
 Use the [catalogue schemas](../../src/rivretrieve/_internal/catalogues/schemas.py)
 and [publication path](../../src/rivretrieve/_internal/catalogues/publication.py).
 The [Lithuania builder](../../src/rivretrieve/_internal/providers/lt_lhmt/generate_catalogue.py)
-illustrates provider, product, station and station-product tables. Descriptive station
+illustrates provider, product, station, series and physical-fact tables. The
+publication path writes format version 3 (`format.json` with `provenance_sha256`),
+columnar discovery and series Parquets (`products.parquet`, `stations.parquet`,
+`station_products.parquet`, `source_series.parquet`, `physical_facts.parquet`,
+`series_claims.parquet`), `provider.json` (whose `license` and `citation` must
+match `verified_catalogue_terms` verbatim), `provenance.json`, the five
+`provenance_*.parquet` relation tables, and `croissant.json`. Descriptive station
 metadata and its supporting evidence are also published through the shared path.
 
 **Outcome:** supported field mappings, catalogue coverage limits and original inputs
@@ -257,7 +263,10 @@ unsupported assumption.
 
 The [declaration example](../../src/rivretrieve/_internal/providers/lt_lhmt/declaration.py)
 and [manifest](../../src/rivretrieve/_internal/provider_manifest.py) show
-registration. The [Lithuania parser](../../src/rivretrieve/_internal/providers/lt_lhmt/parse.py),
+registration. Keep `declaration.py` free of eager `fetch`, `parse`, `bulk`,
+`config`, or `stage` imports by passing lazy callables through
+`LiveStages(stages_loader=...)` or `BulkStore(config_loader=...)` so discovery
+commands load only catalogues and headers. The [Lithuania parser](../../src/rivretrieve/_internal/providers/lt_lhmt/parse.py),
 [Peru SENAMHI parser](../../src/rivretrieve/_internal/providers/pe_senamhi/parse.py),
 [Austria eHYD parser](../../src/rivretrieve/_internal/providers/at_ehyd/parse.py),
 [Hub'Eau parser](../../src/rivretrieve/_internal/providers/fr_hubeau/parse.py),
@@ -285,9 +294,12 @@ independent successful results. Registration alone is not a completed provider.
 are correct within the stated scope.
 
 Extend shared contracts and the [all-provider catalogue rebuild](../../tests/test_catalogue_origin_certification.py).
-Use genuine retained responses for distinct supported routes and independently
+Verify genuine retained responses for distinct supported routes and independently
 established expected results. Check identities, timestamps and values together.
-Verify relevant cache/store behavior, catalogue lineage and distribution contents.
+Verify relevant cache/store behavior, catalogue lineage, lazy declaration imports,
+columnar pushdown contracts in `tests/test_catalogue_lazy_pushdown.py`, and
+distribution contents. When discovery or catalogue layout changes, also check
+cold-process latency and memory in `tests/benchmarks/catalogue_discovery.py`.
 
 For national or federated providers spanning multiple time zones, DST regimes,
 or regional/sub-agency prefixes, stratify live probes and retained HTTP

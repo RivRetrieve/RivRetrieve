@@ -377,7 +377,10 @@ def test_build_and_write_catalogue_packages_stage_gauge_zero_and_metadata_projec
     assert loaded.stations["station_id"].to_list() == ["29", "96"]
     assert loaded.stations["crs"].to_list() == ["EPSG:4326", "EPSG:4326"]
     assert loaded.source_descriptions == descriptions
-    assert json.loads((out_dir / "source_series.json").read_bytes())["schema_version"] == 2
+    assert json.loads((out_dir / "format.json").read_bytes())["catalogue_format_version"] == 3
+    assert (out_dir / "physical_facts.parquet").is_file()
+    assert (out_dir / "source_series.parquet").is_file()
+    assert not (out_dir / "source_series.json").exists()
     assert STATION_METADATA_NOTICE in (out_dir / "croissant.json").read_text("utf-8")
 
     metadata_df = pl.read_parquet(out_dir / "station_metadata.parquet")

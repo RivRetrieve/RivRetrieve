@@ -23,7 +23,7 @@ from rivretrieve._internal.providers.registration import (
     load_manifest,
     register_manifest,
 )
-from rivretrieve._internal.registry import ProviderRegistry, _registry
+from rivretrieve._internal.registry import ProviderRegistry
 
 
 def test_duplicate_id_refuses_before_loading_a_declaration() -> None:
@@ -113,14 +113,14 @@ def test_bulk_store_requires_callable_operations_before_catalogue_loading(
 
 def test_default_registration_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = 0
-    original = registration.register_manifest
+    original = registration.register_lazy_manifest
 
-    def counted_register_manifest(*args, **kwargs):
+    def counted_register_lazy_manifest(*args, **kwargs):
         nonlocal calls
         calls += 1
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(registration, "register_manifest", counted_register_manifest)
+    monkeypatch.setattr(registration, "register_lazy_manifest", counted_register_lazy_manifest)
 
     assert len(rr.providers()) == len(BUILTIN_PROVIDER_IDS)
     assert rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
@@ -128,7 +128,7 @@ def test_default_registration_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> 
     assert calls == 1
 
 
-def test_missing_catalogue_refuses_manifest_without_partial_registration(
+def test_missing_catalogue_does_not_block_unrelated_provider_but_refuses_manifest_and_target(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -139,10 +139,11 @@ def test_missing_catalogue_refuses_manifest_without_partial_registration(
         replace(no_nve_declaration.declaration, catalogue=missing),
     )
 
-    with pytest.raises(FatalContractError, match=rf"Provider no_nve catalogue {missing}.*does not exist"):
-        rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
-
-    assert _registry.list_provider_ids() == []
+    assert rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
+    with pytest.raises(FatalContractError, match=rf"Packaged catalogue directory does not exist: {missing}"):
+        rr.find(provider="no_nve", station="1.46.0")
+    with pytest.raises(FatalContractError, match=rf"Packaged catalogue directory does not exist: {missing}"):
+        rr.products("no_nve")
 
 
 def test_builtin_provider_declarations_state_their_required_credentials() -> None:
@@ -355,3 +356,77 @@ def test_live_stages_rejects_compiled_store_but_accepts_max_retention(tmp_path: 
         ),
     )
     assert len(loaded) == 1
+
+
+def test_lazy_live_stages_and_bulk_store_equality_and_thread_safety(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _loader_a() -> object:
+        return object()
+
+    def _loader_b() -> object:
+        return object()
+
+    def _dl(_req: object) -> tuple[()]:
+        return ()
+
+    def _cp(req: object) -> object:
+        return req
+
+    assert LiveStages(stages_loader=_loader_a) == LiveStages(stages_loader=_loader_a)
+    assert LiveStages(stages_loader=_loader_a) != LiveStages(stages_loader=_loader_b)
+    assert BulkStore(config_loader=_loader_a, download=_dl, compile=_cp) == BulkStore(  # type: ignore[arg-type]
+        config_loader=_loader_a,
+        download=_dl,
+        compile=_cp,  # type: ignore[arg-type]
+    )
+    assert BulkStore(config_loader=_loader_a, download=_dl, compile=_cp) != BulkStore(  # type: ignore[arg-type]
+        config_loader=_loader_b,
+        download=_dl,
+        compile=_cp,  # type: ignore[arg-type]
+    )
+
+    stage_calls = 0
+
+    def _slow_stages() -> object:
+        nonlocal stage_calls
+        stage_calls += 1
+        return no_nve_declaration.declaration.observations.stages  # type: ignore[union-attr]
+
+    live = LiveStages(stages_loader=_slow_stages)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = [f.result() for f in [pool.submit(lambda: live.stages) for _ in range(16)]]
+    assert stage_calls == 1
+    assert all(item is results[0] for item in results)
+
+    cfg_calls = 0
+
+    def _slow_cfg():
+        nonlocal cfg_calls
+        cfg_calls += 1
+        return replace(bulk_config)
+
+    bulk = BulkStore(config_loader=_slow_cfg, download=lambda req: (), compile=lambda req: req)  # type: ignore[arg-type]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        cfg_results = [f.result() for f in [pool.submit(lambda: bulk.config) for _ in range(16)]]
+    assert cfg_calls == 1
+    assert all(item is cfg_results[0] for item in cfg_results)
+
+
+def test_bulk_store_validates_missing_observation_store_eagerly_and_lazily(tmp_path: Path) -> None:
+    from rivretrieve._internal.engine import CacheConfig
+    from rivretrieve._internal.providers.registration import register_lazy_manifest
+
+    bad_cfg = replace(bulk_config, cache=CacheConfig(store=None))
+    lazy_bad = ProviderDeclaration(
+        tmp_path / "catalogue",
+        BulkStore(config_loader=lambda: bad_cfg, download=lambda req: (), compile=lambda req: req),  # type: ignore[arg-type]
+        service_policies=no_nve_declaration.declaration.service_policies,
+    )
+    with pytest.raises(FatalContractError, match="observation store"):
+        load_manifest(("xx_test",), declaration_loader=lambda _: lazy_bad)
+
+    registry = ProviderRegistry()
+    register_lazy_manifest(registry, ("xx_test",), declaration_loader=lambda _: lazy_bad, cache_root=tmp_path)
+    with pytest.raises(FatalContractError, match="observation store"):
+        _ = registry.get("xx_test")._store_config

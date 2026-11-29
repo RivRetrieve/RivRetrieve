@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 
 import polars as pl
@@ -31,11 +33,15 @@ from rivretrieve._internal.catalogues.schemas import (
     CatalogueSchema,
     validate_catalogue,
 )
-from rivretrieve._internal.catalogues.source_series import SourceDescriptions, decode_source_descriptions
+from rivretrieve._internal.catalogues.source_series import SourceDescriptions, decode_source_descriptions_parquet
+from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 from rivretrieve._internal.frequency import Frequency
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import OnIssue
 from rivretrieve._internal.publication_identity import publication_identity_fields
+
+CATALOGUE_FORMAT_VERSION = 3
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
 REQUIRED_ARTIFACT_FILES = (
     "provider.json",
@@ -97,6 +103,7 @@ class PackagedCatalogArtifact:
     acquisition_provenance: CatalogueEvidence | None = None
     source_descriptions: SourceDescriptions | None = None
     catalogue_claims: pl.DataFrame | None = None
+    provenance_sha256: str | None = None
 
 
 def load_packaged_catalogue_artifact(
@@ -107,11 +114,19 @@ def load_packaged_catalogue_artifact(
     artifact_path = Path(path)
     _ensure_artifact_path(artifact_path)
     provider_info = _read_provider_json(artifact_path / "provider.json")
-    _validate_format(artifact_path, provider_info.get("provider_id"))
-    if not (artifact_path / "series_claims.parquet").is_file():
-        raise CorruptCatalogArtifactError("Catalogue format requires series_claims.parquet; rebuild catalogue")
+    format_doc = _validate_format(artifact_path, provider_info.get("provider_id"))
+    for filename in ("physical_facts.parquet", "source_series.parquet", "series_claims.parquet"):
+        file_path = artifact_path / filename
+        if file_path.is_symlink():
+            raise CorruptCatalogArtifactError(f"Catalogue files cannot be symlinks: {file_path}")
+        if not file_path.is_file():
+            raise CorruptCatalogArtifactError(f"Catalogue format requires {filename}; rebuild catalogue")
     try:
-        descriptions = decode_source_descriptions((artifact_path / "source_series.json").read_bytes())
+        descriptions = decode_source_descriptions_parquet(
+            (artifact_path / "physical_facts.parquet").read_bytes(),
+            (artifact_path / "source_series.parquet").read_bytes(),
+            provider_id=str(provider_info.get("provider_id")),
+        )
     except (OSError, ValueError, FatalContractError) as exc:
         raise CorruptCatalogArtifactError("Invalid source-series descriptions; rebuild catalogue") from exc
 
@@ -119,7 +134,16 @@ def load_packaged_catalogue_artifact(
     products = _read_parquet(artifact_path / "products.parquet")
     stations = _read_parquet(artifact_path / "stations.parquet")
     station_products = _read_parquet(artifact_path / "station_products.parquet")
-    acquisition_provenance = _read_provenance_json(artifact_path / "provenance.json")
+    provenance_path = artifact_path / "provenance.json"
+    if provenance_path.is_symlink():
+        raise CorruptCatalogArtifactError(f"Catalogue files cannot be symlinks: {provenance_path}")
+    acquisition_provenance = _read_provenance_json(provenance_path)
+    raw_sha = format_doc.get("provenance_sha256")
+    provenance_sha256: str | None = raw_sha if isinstance(raw_sha, str) else None
+    if provenance_path.exists():
+        actual_provenance_sha256 = sha256(provenance_path.read_bytes()).hexdigest()
+        if provenance_sha256 is None or provenance_sha256 != actual_provenance_sha256:
+            raise CorruptCatalogArtifactError("Catalogue format.json provenance_sha256 does not match provenance.json")
 
     return packaged_catalogue_artifact_from_components(
         provider_info,
@@ -129,6 +153,7 @@ def load_packaged_catalogue_artifact(
         acquisition_provenance=acquisition_provenance,
         source_descriptions=descriptions,
         catalogue_claims=claims,
+        provenance_sha256=provenance_sha256,
         withheld_rows_already_applied=True,
         on_issue=on_issue,
     )
@@ -143,6 +168,7 @@ def packaged_catalogue_artifact_from_components(
     acquisition_provenance: AcquisitionProvenance | CatalogueEvidence | None = None,
     source_descriptions: SourceDescriptions | None = None,
     catalogue_claims: pl.DataFrame | None = None,
+    provenance_sha256: str | None = None,
     withheld_rows_already_applied: bool = False,
     on_issue: OnIssue = "warn",
 ) -> PackagedCatalogArtifact:
@@ -194,6 +220,13 @@ def packaged_catalogue_artifact_from_components(
             )
         if acquisition_provenance is not None:
             validate_catalogue_locators(acquisition_provenance, stations=stations, station_products=station_products)
+            verified_terms = verified_catalogue_terms(acquisition_provenance)
+            actual_row = provider_info_df.row(0, named=True)
+            if (actual_row.get("license"), actual_row.get("citation")) != (
+                verified_terms.get("license"),
+                verified_terms.get("citation"),
+            ):
+                raise FatalContractError(f"provider.json terms do not match verified_catalogue_terms for {provider_id}")
     except (ValueError, FatalContractError, pl.exceptions.PolarsError) as exc:
         raise CorruptCatalogArtifactError(f"Catalogue evidence does not match canonical tables: {exc}") from exc
 
@@ -209,25 +242,38 @@ def packaged_catalogue_artifact_from_components(
         acquisition_provenance=acquisition_provenance,
         source_descriptions=source_descriptions,
         catalogue_claims=catalogue_claims,
+        provenance_sha256=provenance_sha256,
     )
 
 
-def _validate_format(path: Path, provider_id: object) -> None:
+def _validate_format(path: Path, provider_id: object) -> dict[str, object]:
+    format_path = path / "format.json"
+    if format_path.is_symlink():
+        raise CorruptCatalogArtifactError(f"Catalogue files cannot be symlinks: {format_path}")
     try:
-        document = json.loads((path / "format.json").read_bytes())
+        document = json.loads(format_path.read_bytes())
     except (OSError, ValueError) as exc:
         raise CorruptCatalogArtifactError("Unsupported catalogue format; rebuild with current generator") from exc
-    expected: dict[str, object] = {"catalogue_format_version": 2}
+    if not isinstance(document, dict):
+        raise CorruptCatalogArtifactError("Unsupported catalogue format; rebuild with current generator")
     identity = publication_identity_fields((str(provider_id),))
-    if identity and (
-        not isinstance(document, dict) or any(document.get(field) != value for field, value in identity.items())
-    ):
+    if identity and any(document.get(field) != value for field, value in identity.items()):
         raise CorruptCatalogArtifactError(
             f"Unsupported {provider_id} publication service identity; rebuild explicitly without reinterpreting source identities"
         )
-    expected.update(identity)
-    if document != expected or type(document.get("catalogue_format_version")) is not int:
+    allowed_keys = {"catalogue_format_version", "provenance_sha256", *identity}
+    if (
+        type(document.get("catalogue_format_version")) is not int
+        or document.get("catalogue_format_version") != CATALOGUE_FORMAT_VERSION
+        or not set(document).issubset(allowed_keys)
+    ):
         raise CorruptCatalogArtifactError("Unsupported catalogue format; rebuild with current generator")
+    prov_sha = document.get("provenance_sha256")
+    if "provenance_sha256" in document and (
+        not isinstance(prov_sha, str) or _SHA256_HEX_RE.fullmatch(prov_sha) is None
+    ):
+        raise CorruptCatalogArtifactError("Unsupported catalogue format; invalid provenance_sha256")
+    return document
 
 
 def _provenance_header(provenance: AcquisitionProvenance | CatalogueEvidence) -> AcquisitionProvenance | EvidenceHeader:
@@ -481,6 +527,8 @@ def _ensure_artifact_path(path: Path) -> None:
 
 
 def _read_provider_json(path: Path) -> Mapping[str, object]:
+    if path.is_symlink():
+        raise CorruptCatalogArtifactError(f"Catalogue files cannot be symlinks: {path}")
     try:
         with path.open(encoding="utf-8") as file:
             value = json.load(file)

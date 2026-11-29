@@ -33,7 +33,7 @@ from rivretrieve._internal.providers.cl_dga.config import (
 from rivretrieve._internal.providers.cl_dga.config import (
     MONTHLY_HEADER as MONTHLY_HEADER,
 )
-from rivretrieve._internal.providers.cl_dga.origins import DGA_CITATION, unsigned_dms_coordinate
+from rivretrieve._internal.providers.cl_dga.origins import unsigned_dms_coordinate
 from rivretrieve._internal.providers.cl_dga.series import SERIES_MAPPINGS
 
 _STATION_CODE_RE = re.compile(r"^\d{8}$")
@@ -440,6 +440,7 @@ def build_catalogue(
     station_metadata: pl.DataFrame | None = None,
 ) -> GeneratedClDgaCatalogue:
     """Assemble the offline DGA station catalogue from verified ZIP-backed native rows."""
+    from rivretrieve._internal.acquisition_provenance import verified_provider_terms
     from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
     from rivretrieve._internal.primitives import ProviderId
 
@@ -447,9 +448,7 @@ def build_catalogue(
     enforce_catalogue_origins(ProviderId("cl_dga"), origins, native_table, stations)
     if provenance is None or provenance.provider_id != "cl_dga":
         raise FatalContractError("Official DGA catalogue requires its selected acquisition provenance")
-    statements = {
-        statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
-    }
+    terms = verified_provider_terms(provenance.source_records, provenance.fact_bindings, provenance.withheld_facts)
     provider_info: dict[str, object] = {
         "provider_id": "cl_dga",
         "name": "Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP)",
@@ -462,8 +461,8 @@ def build_catalogue(
             "download; no authentication required"
         ),
         "catalogue_version": checked_on.isoformat(),
-        "license": statements.get("license"),
-        "citation": DGA_CITATION,
+        "license": terms.get("license"),
+        "citation": terms.get("citation"),
     }
     return GeneratedClDgaCatalogue(
         provider_info,

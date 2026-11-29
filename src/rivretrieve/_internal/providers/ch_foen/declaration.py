@@ -2,9 +2,6 @@
 
 from pathlib import Path
 
-from rivretrieve._internal.providers.ch_foen.official_config import config, window_declarations
-from rivretrieve._internal.providers.ch_foen.official_fetch import ChFoenRequestPlanner
-from rivretrieve._internal.providers.ch_foen.official_parse import parse
 from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
 from rivretrieve._internal.request_policy import (
     ConstraintBasis,
@@ -16,12 +13,24 @@ from rivretrieve._internal.request_policy import (
 )
 
 
-class _Stages:
-    observation_source = "live"
-    config = config()
-    window_declarations = window_declarations()
-    request_planner = ChFoenRequestPlanner()
-    parse = staticmethod(parse)
+def _load_stages() -> type:
+    from rivretrieve._internal.providers.ch_foen.official_config import (
+        config as _config,
+    )
+    from rivretrieve._internal.providers.ch_foen.official_config import (
+        window_declarations as _window_declarations,
+    )
+    from rivretrieve._internal.providers.ch_foen.official_fetch import ChFoenRequestPlanner
+    from rivretrieve._internal.providers.ch_foen.official_parse import parse as _parse
+
+    class _Stages:
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = ChFoenRequestPlanner()
+        parse = staticmethod(_parse)
+
+    return _Stages
 
 
 _BAFU_GRAPHQL_POLICY = PublisherServicePolicy(
@@ -55,7 +64,7 @@ _BAFU_GRAPHQL_POLICY = PublisherServicePolicy(
 
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
-    observations=LiveStages(stages=_Stages),
+    observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
     service_policies=(_BAFU_GRAPHQL_POLICY,),
 )

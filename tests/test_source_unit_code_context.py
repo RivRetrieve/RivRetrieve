@@ -134,7 +134,6 @@ def test_bound_code_preserves_native_values_and_context_through_store_conversion
 
 
 def test_binding_code_and_imported_context_are_checked_at_model_boundaries():
-    import json
     from io import BytesIO
     from zipfile import ZipFile
 
@@ -153,10 +152,13 @@ def test_binding_code_and_imported_context_are_checked_at_model_boundaries():
     with ZipFile(BytesIO(rr.to_bundle(selection))) as source, ZipFile(altered, "w") as target:
         for name in source.namelist():
             body = source.read(name)
-            if name == "manifest.json":
-                document = json.loads(body)
-                document["series"][0]["identity"]["namespace"] = "outside-qualified-Q-context"
-                body = json.dumps(document).encode()
+            if name == "series.parquet":
+                df = pl.read_parquet(BytesIO(body)).with_columns(
+                    pl.lit("outside-qualified-Q-context").alias("identity_namespace")
+                )
+                buf = BytesIO()
+                df.write_parquet(buf)
+                body = buf.getvalue()
             target.writestr(name, body)
     with pytest.raises(ValueError, match="namespace"):
         rr.from_bundle(altered.getvalue())

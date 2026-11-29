@@ -101,6 +101,18 @@ def assert_evidence_equal(actual: CatalogueEvidence, expected: CatalogueEvidence
         pl_testing.assert_frame_equal(getattr(actual, name), getattr(expected, name), check_exact=True)
 
 
+def sync_format_provenance_sha256(directory: Path) -> None:
+    """Refresh format.json's provenance_sha256 after intentional test edits to provenance.json."""
+    format_path = directory / "format.json"
+    provenance_path = directory / "provenance.json"
+    if not format_path.exists() or not provenance_path.exists():
+        return
+    format_doc = json.loads(format_path.read_text())
+    if "provenance_sha256" in format_doc:
+        format_doc["provenance_sha256"] = hashlib.sha256(provenance_path.read_bytes()).hexdigest()
+        format_path.write_text(json.dumps(format_doc))
+
+
 def write_evidence_table(directory: Path, filename: str, frame: pl.DataFrame) -> None:
     """Write one deliberately mutated v3 table and refresh its byte identity.
 
@@ -117,6 +129,7 @@ def write_evidence_table(directory: Path, filename: str, frame: pl.DataFrame) ->
     identity = header["files"][filename]
     identity.update(sha256=hashlib.sha256(body).hexdigest(), byte_count=len(body), row_count=frame.height)
     header_path.write_text(json.dumps(header))
+    sync_format_provenance_sha256(directory)
 
 
 def remove_binding_fact(directory: Path, name: str) -> None:

@@ -2,9 +2,6 @@
 
 from pathlib import Path
 
-from rivretrieve._internal.providers.lt_lhmt.config import config, window_declarations
-from rivretrieve._internal.providers.lt_lhmt.fetch import LtLhmtRequestPlanner
-from rivretrieve._internal.providers.lt_lhmt.parse import parse, parse_group
 from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
 from rivretrieve._internal.request_policy import (
     ConstraintBasis,
@@ -16,15 +13,28 @@ from rivretrieve._internal.request_policy import (
 )
 
 
-class _Stages:
-    """Meteo.lt live observation stages consumed by the shared engine."""
+def _load_stages() -> type:
+    from rivretrieve._internal.providers.lt_lhmt.config import (
+        config as _config,
+    )
+    from rivretrieve._internal.providers.lt_lhmt.config import (
+        window_declarations as _window_declarations,
+    )
+    from rivretrieve._internal.providers.lt_lhmt.fetch import LtLhmtRequestPlanner
+    from rivretrieve._internal.providers.lt_lhmt.parse import parse as _parse
+    from rivretrieve._internal.providers.lt_lhmt.parse import parse_group as _parse_group
 
-    observation_source = "live"
-    config = config()
-    window_declarations = window_declarations()
-    request_planner = LtLhmtRequestPlanner()
-    parse = staticmethod(parse)
-    parse_group = staticmethod(parse_group)
+    class _Stages:
+        """Meteo.lt live observation stages consumed by the shared engine."""
+
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = LtLhmtRequestPlanner()
+        parse = staticmethod(_parse)
+        parse_group = staticmethod(_parse_group)
+
+    return _Stages
 
 
 _METEO_LT_POLICY = PublisherServicePolicy(
@@ -62,7 +72,7 @@ _METEO_LT_POLICY = PublisherServicePolicy(
 
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
-    observations=LiveStages(stages=_Stages),
+    observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
     service_policies=(_METEO_LT_POLICY,),
 )

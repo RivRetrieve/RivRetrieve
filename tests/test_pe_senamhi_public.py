@@ -70,7 +70,7 @@ def test_public_daily_selection_fetch_and_reuse(monkeypatch):
     repeated = rr.fetch(selected, start="2024-01-02", end="2024-01-02T23:59:59", cache="reuse", on_issue="ignore")
     assert_frame_equal(result.data, repeated.data)
     assert len(replay.requests) == 1
-    source = result.provenance.acquisition_provenance.header.source_records[0]
+    source = rr.provenance("pe_senamhi").header.source_records[0]
     assert source.issuer == "Servicio Nacional de Meteorología e Hidrología del Perú (SENAMHI)"
     assert any(
         statement.kind == "terms" and "entera responsabilidad" in statement.exact_text

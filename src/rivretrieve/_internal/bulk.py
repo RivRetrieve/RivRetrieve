@@ -371,10 +371,14 @@ def _bulk_registration(provider: str) -> tuple[ProviderId, ObservationStoreConfi
         raise TypeError("provider must be a non-empty provider id")
     _ensure_default_providers_registered()
     handle: _ProviderHandle = _registry.get(provider)
-    config: ProviderConfig | None = handle._store_config
-    root = _resolve_store_root(provider, handle._store_root)
     operations = handle._bulk_operations
-    if config is None or config.cache is None or config.cache.store is None or operations is None:
+    root = _resolve_store_root(provider, handle._store_root)
+    if operations is None:
+        raise BulkOperationsUnavailableError(
+            f"Provider {provider} does not publish bulk observations; download() is available only for bulk providers."
+        )
+    config: ProviderConfig | None = handle._store_config
+    if config is None or config.cache is None or config.cache.store is None:
         raise BulkOperationsUnavailableError(
             f"Provider {provider} does not publish bulk observations; download() is available only for bulk providers."
         )

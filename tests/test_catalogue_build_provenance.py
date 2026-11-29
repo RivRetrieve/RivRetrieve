@@ -1053,6 +1053,9 @@ def test_station_metadata_notice_is_scoped_verbatim_and_readable_offline(tmp_pat
             "acquisition_id": "synthetic-terms",
         },
     )
+    provider_doc = json.loads(files["provider.json"])
+    provider_doc.update(terms)
+    files["provider.json"] = (json.dumps(provider_doc, sort_keys=True) + "\n").encode()
     notice = "RivRetrieve station metadata projection. Source names remain verbatim."
     metadata = build_catalogue_metadata(
         AcquisitionProvenance.model_validate(payload),

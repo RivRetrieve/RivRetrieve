@@ -88,7 +88,7 @@ def _inputs(provider: str):
         **evidence_files,
         **{
             name: (directory / name).read_bytes()
-            for name in ("format.json", "source_series.json", "series_claims.parquet")
+            for name in ("format.json", "physical_facts.parquet", "source_series.parquet", "series_claims.parquet")
         },
     }
     if provenance.header.build_inputs is not None:
@@ -450,12 +450,17 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
             provider,
             marks=pytest.mark.derived(
                 {
+                    "ar_ina": "maintenance/catalogue/ar_ina/official",
+                    "at_ehyd": "maintenance/catalogue/at_ehyd/official",
+                    "au_bom": "maintenance/catalogue/au_bom/official",
                     "usgs_nwis": "maintenance/catalogue/usgs_nwis",
                     "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
                     "cl_dga": "maintenance/catalogue/cl_dga/official/native.parquet",
                     "co_ideam": "maintenance/catalogue/co_ideam/official/native.parquet",
-                    "dk_vanda": "maintenance/catalogue/dk_vanda/official/native.parquet",
+                    "dk_vanda": "maintenance/catalogue/dk_vanda/official",
                     "ee_est": "maintenance/catalogue/ee_est/official/native.parquet",
+                    "fi_syke": "maintenance/catalogue/fi_syke/official",
+                    "pe_senamhi": "maintenance/catalogue/pe_senamhi/official",
                     "si_arso": "maintenance/catalogue/si_arso/official/native.parquet",
                 }.get(provider, f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet")
             ),

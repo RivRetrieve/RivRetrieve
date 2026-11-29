@@ -93,7 +93,8 @@ def test_public_catalogue_exposes_national_candidates_without_claiming_availabil
     pl_testing.assert_frame_equal(rr.as_frame(explicit), rr.as_frame(picked))
     assert len(explicit.series) == 1
     assert all(snapshot.reason for snapshot in explicit.inventories)
-    assert selection.acquisition_provenance
+    assert "br_ana" in selection.catalogue_provenance_sha256
+    assert rr.provenance("br_ana")
 
 
 def test_public_fetch_requires_both_ana_credentials_before_transport() -> None:

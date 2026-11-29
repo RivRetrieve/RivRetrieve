@@ -32,6 +32,7 @@ def test_init_public_surface_exports_catalogue_and_retrieval_functions() -> None
         "annotations",
         "as_frame",
         "audit_cache",
+        "bundle_provenance",
         "cache_status",
         "clear_cache",
         "describe",
@@ -46,6 +47,7 @@ def test_init_public_surface_exports_catalogue_and_retrieval_functions() -> None
         "pick",
         "policy",
         "products",
+        "provenance",
         "providers",
         "recover_cache",
         "series",
@@ -140,6 +142,26 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "CC BY 4.0",
         "Estonian Environment Agency (Keskkonnaagentuur)",
     )
+    expected_provider_terms["ca_eccc"] = (
+        "Use of any Information indicates your acceptance of the terms below. The Information Provider grants you a worldwide, royalty-free, perpetual, non-exclusive licence to use the Information, including for commercial purposes, subject to the terms below.",
+        "For real-time data retrieved from the Wateroffice web site:“Extracted from the Environment and Climate Change Canada Real-time Hydrometric Data web site (https://wateroffice.ec.gc.ca/mainmenu/real_time_data_index_e.html) on [DATE]” For historical data retrieved from the Wateroffice web site:“Extracted from the Environment and Climate Change Canada Historical Hydrometric Data web site (https://wateroffice.ec.gc.ca/mainmenu/historical_data_index_e.html) on [DATE]” For historical data retrieved from the MDB file:“Extracted from Environment and Climate Change Canada’s HYDAT.mdb, released on [DATE]”",
+    )
+    expected_provider_terms["cz_chmi"] = (
+        "Produkty Českého hydrometeorologického ústavu dostupné na těchto webových stránkách podléhají licenci Creative Commons 4.0 CC-BY.",
+        "Dílo smíte sdílet a upravovat za podmínky uvedení původu (zdroje ČHMÚ).",
+    )
+    expected_provider_terms["fr_hubeau"] = (
+        "La réutilisation des Jeux de données est régie par la licence ouverte Etalab, https://www.etalab.gouv.fr/licence-ouverte-open-licence. Les Jeux de données sont donc librement et gratuitement utilisables et réutilisables, y compris dans un but commercial.",
+        "L'utilisateur de ces données doit néanmoins veiller à citer l'auteur des Jeux de données.",
+    )
+    expected_provider_terms["lt_lhmt"] = (
+        "Per Meteo LT API teikiami duomenys (toliau – duomenys) yra viešai prieinami ir nemokami visuomeniniam naudojimui, platinimui ir tolimesniam apdorojimui, laikantis šių duomenų naudojimo sąlygų: 1) duomenys, jeigu nenustatyta kitaip, teikiami pagal Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0) tarptautinę duomenų naudojimo licenciją, būtina susipažinti su licencijos sąlygomis;",
+        "5) publikuojant, pakartotinai atkartojant ar kitaip naudojant duomenis, būtina nurodyti, kad duomenų šaltinis yra Tarnyba. Nenurodant duomenų šaltinio, gali būti nutraukta prieiga prie duomenų.",
+    )
+    expected_provider_terms["usgs_nwis"] = (
+        "USGS-authored or produced data and information are considered to be in the U.S. Public Domain.",
+        "Example of how to cite USGS Water Data for the Nation in general: U.S. Geological Survey, [2024], USGS Water Data for the Nation: U.S. Geological Survey National Water Information System database, accessed [April 8, 2024], at https://doi.org/10.5066/F7P55KJN.",
+    )
     expected_provider_terms["si_arso"] = (
         "Podatki so dostopni pod Creative Commons - Attribution 4.0 International (CC BY 4.0) licenco. (https://creativecommons.org/licenses/by/4.0)",
         "Pri objavi, distribuciji ali uporabi podatkov v kakršnekoli namene je potrebno citirati vir podatkov: Agencije Republike Slovenije za okolje (ali skrajšano: ARSO).",
@@ -153,12 +175,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "Os dados abertos são disponibilizados livremente para a utilização de toda a sociedade, sem restrição de licenças, patentes ou mecanismos de controle.",
         None,
     )
-    expected_provider_terms["cl_dga"] = (
-        None,
-        "Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP), Chile — Estadística Hidrométrica (https://mapas2.mop.gob.cl/); condiciones de uso: https://www.mop.gob.cl/condiciones-de-uso/",
-    )
+    expected_provider_terms["cl_dga"] = (None, None)
     expected_provider_terms["uk_nrfa"] = (
-        "https://eidc.ceh.ac.uk/licences/nrfa-data-terms-and-conditions-for-api-access-to-time-series-data-and-metadata/",
+        "Click-Through Licence for Access to UK National River Flow Archive Data "
+        "Available from the UK Centre for Ecology & Hydrology",
         "Data from the UK National River Flow Archive",
     )
     for provider_id in provider_ids:

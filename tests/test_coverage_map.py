@@ -502,9 +502,13 @@ def test_usgs_station_inventory_preserves_selected_source_scope(retained_evidenc
     assert_frame_equal(native.select(columns).sort("station_id"), stations.select(columns).sort("station_id"))
     assert {"435444087462300", "0167889257", "08041945", "09385701"} <= set(stations["station_id"])
     # Availability follows concrete supported source identities, not historical calendar claims.
-    from rivretrieve._internal.catalogues.source_series import decode_source_descriptions
+    from rivretrieve._internal.catalogues.source_series import decode_source_descriptions_parquet
 
-    descriptions = decode_source_descriptions((catalogue / "source_series.json").read_bytes())
+    descriptions = decode_source_descriptions_parquet(
+        (catalogue / "physical_facts.parquet").read_bytes(),
+        (catalogue / "source_series.parquet").read_bytes(),
+        provider_id="usgs_nwis",
+    )
     expected_daily = {
         item.station_id for item in descriptions.descriptions if item.product_id == "discharge_daily_mean"
     }

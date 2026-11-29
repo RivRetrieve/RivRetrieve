@@ -154,7 +154,13 @@ def _provider_info(
     live_stations: bool = False,
     live_products: bool = False,
     live_station_products: bool = False,
+    provenance: CatalogueEvidence | None = None,
 ) -> dict[str, object]:
+    terms = {"license": None, "citation": None}
+    if provenance is not None:
+        from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
+
+        terms = verified_catalogue_terms(provenance)
     return {
         "provider_id": provider_id,
         "name": f"{provider_id} Provider",
@@ -163,8 +169,8 @@ def _provider_info(
         "live_station_products": live_station_products,
         "bulk_observations": "none",
         "catalogue_version": catalogue_version,
-        "license": None,
-        "citation": None,
+        "license": terms.get("license"),
+        "citation": terms.get("citation"),
     }
 
 
@@ -357,6 +363,7 @@ def stub_packaged_catalogue_artifact(packaged_catalogue_inputs) -> Callable[...,
         live_products: bool = False,
         live_station_products: bool = False,
     ) -> PackagedCatalogArtifact:
+        prov = _resolve_stub_provenance(provider_id, packaged_catalogue_inputs)
         return packaged_catalogue_artifact_from_components(
             _provider_info(
                 provider_id,
@@ -364,11 +371,12 @@ def stub_packaged_catalogue_artifact(packaged_catalogue_inputs) -> Callable[...,
                 live_stations=live_stations,
                 live_products=live_products,
                 live_station_products=live_station_products,
+                provenance=prov,
             ),
             _products(provider_id),
             _stations(provider_id),
             _station_products(provider_id),
-            acquisition_provenance=_resolve_stub_provenance(provider_id, packaged_catalogue_inputs),
+            acquisition_provenance=prov,
             withheld_rows_already_applied=True,
             on_issue="raise",
         )
@@ -386,6 +394,7 @@ def stub_packaged_catalogue_artifact_rich(packaged_catalogue_inputs) -> Callable
         live_products: bool = False,
         live_station_products: bool = False,
     ) -> PackagedCatalogArtifact:
+        prov = _resolve_stub_provenance(provider_id, packaged_catalogue_inputs)
         return packaged_catalogue_artifact_from_components(
             _provider_info(
                 provider_id,
@@ -393,11 +402,12 @@ def stub_packaged_catalogue_artifact_rich(packaged_catalogue_inputs) -> Callable
                 live_stations=live_stations,
                 live_products=live_products,
                 live_station_products=live_station_products,
+                provenance=prov,
             ),
             _products(provider_id, rich=True),
             _stations(provider_id, rich=True),
             _station_products(provider_id, rich=True),
-            acquisition_provenance=_resolve_stub_provenance(provider_id, packaged_catalogue_inputs),
+            acquisition_provenance=prov,
             withheld_rows_already_applied=True,
             on_issue="raise",
         )
@@ -512,12 +522,13 @@ def source_terms_catalogue_artifact(packaged_catalogue_inputs) -> Callable[[str]
     """
 
     def build(provider_id: str) -> PackagedCatalogArtifact:
+        prov = _resolve_stub_provenance(provider_id, packaged_catalogue_inputs)
         return PackagedCatalogArtifact(
-            provider_info=_provider_info(provider_id, "2026.01"),
+            provider_info=_provider_info(provider_id, "2026.01", provenance=prov),
             products=_products(provider_id),
             stations=_stations(provider_id),
             station_products=_station_products(provider_id),
-            acquisition_provenance=_resolve_stub_provenance(provider_id, packaged_catalogue_inputs),
+            acquisition_provenance=prov,
         )
 
     return build

@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any, Self, cast
 import polars as pl
 from pydantic import BaseModel, ConfigDict, PrivateAttr, model_validator
 
-from rivretrieve._internal.catalogues.evidence import CatalogueEvidence
 from rivretrieve._internal.catalogues.schemas import CatalogueColumn, CatalogueSchema, validate_catalogue
 from rivretrieve._internal.coverage import CoverageInterval
 from rivretrieve._internal.engine import SourceCallOrigin, WindowEndpoint, ZoneValue
@@ -139,8 +138,8 @@ class ObservationProvenance(BaseModel):
         Checksum of the first publisher artifact for compiled-store provenance.
     publisher_artifact_checksums, publisher_artifact_urls : tuple[str, ...]
         Ordered identities of all compiled publisher artifacts.
-    acquisition_provenance : CatalogueEvidence or None
-        Normalized evidence for the packaged catalogue, not observation quality.
+    catalogue_provenance_sha256 : str or None
+        SHA-256 hex digest of the provider's ``provenance.json`` header metadata.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -166,7 +165,7 @@ class ObservationProvenance(BaseModel):
     publisher_artifact_checksum: str | None = None
     publisher_artifact_checksums: tuple[str, ...] = ()
     publisher_artifact_urls: tuple[str, ...] = ()
-    acquisition_provenance: CatalogueEvidence | None = None
+    catalogue_provenance_sha256: str | None = None
 
 
 class ReceiptMode(StrEnum):
