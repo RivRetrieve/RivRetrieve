@@ -294,6 +294,7 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
             ProviderId("pl_imgw"),
             ProviderId("si_arso"),
             ProviderId("th_thaiwater"),
+            ProviderId("uk_nrfa"),
             ProviderId("usgs_nwis"),
             ProviderId("za_dws"),
         }
