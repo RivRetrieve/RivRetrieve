@@ -46,8 +46,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provider.json",
       "encodingFormat": "application/json",
-      "sha256": "4e6731f7da845c85828bbea24bf1a7eae371a4f5f4d86a3094fbef5561312ce7",
-      "contentSize": "594 B"
+      "sha256": "ec1fa12ecb8ac491879f2675e5a9a7092032700e1189488e2b52a1bd7fda2398",
+      "contentSize": "611 B"
     },
     {
       "@id": "products.parquet",

@@ -242,6 +242,18 @@ def test_ar_ina_page_retrieval_example_matches_recorded_responses(
         def send(self, request: TransportRequest) -> TransportResponse:
             params = {str(k): str(v) for k, v in (request.params or {}).items()}
             self.calls.append((request.url, params))
+            if request.url == "https://alerta.ina.gob.ar/a5/obs/puntual/series" and params == {
+                "estacion_id": "8",
+                "var_id": "40",
+                "proc_id": "1",
+                "format": "json",
+            }:
+                return _response_from_capture(
+                    retained_evidence_root,
+                    "retrieval",
+                    "a5-series-lookup-st8-var40-proc1",
+                    actual_params=params,
+                )
             if request.url == "https://alerta.ina.gob.ar/a5/obs/puntual/series/26605/observaciones" and params == {
                 "timestart": "2023-12-30T00:00:00Z",
                 "timeend": "2024-01-08T00:59:59.999999Z",
@@ -266,7 +278,7 @@ def test_ar_ina_page_retrieval_example_matches_recorded_responses(
         with redirect_stdout(output):
             exec(compile(code, label, "exec"), namespace)
         assert output.getvalue() == expected_output
-    assert len(transport.calls) == 1
+    assert len(transport.calls) == 2
     result = namespace["result"]
     assert result.provenance.license == "Creative Commons Atribución 4.0 Internacional"  # type: ignore[attr-defined]
     assert result.provenance.citation is None  # type: ignore[attr-defined]
