@@ -356,3 +356,77 @@ def test_live_stages_rejects_compiled_store_but_accepts_max_retention(tmp_path: 
         ),
     )
     assert len(loaded) == 1
+
+
+def test_lazy_live_stages_and_bulk_store_equality_and_thread_safety(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _loader_a() -> object:
+        return object()
+
+    def _loader_b() -> object:
+        return object()
+
+    def _dl(_req: object) -> tuple[()]:
+        return ()
+
+    def _cp(req: object) -> object:
+        return req
+
+    assert LiveStages(stages_loader=_loader_a) == LiveStages(stages_loader=_loader_a)
+    assert LiveStages(stages_loader=_loader_a) != LiveStages(stages_loader=_loader_b)
+    assert BulkStore(config_loader=_loader_a, download=_dl, compile=_cp) == BulkStore(  # type: ignore[arg-type]
+        config_loader=_loader_a,
+        download=_dl,
+        compile=_cp,  # type: ignore[arg-type]
+    )
+    assert BulkStore(config_loader=_loader_a, download=_dl, compile=_cp) != BulkStore(  # type: ignore[arg-type]
+        config_loader=_loader_b,
+        download=_dl,
+        compile=_cp,  # type: ignore[arg-type]
+    )
+
+    stage_calls = 0
+
+    def _slow_stages() -> object:
+        nonlocal stage_calls
+        stage_calls += 1
+        return no_nve_declaration.declaration.observations.stages  # type: ignore[union-attr]
+
+    live = LiveStages(stages_loader=_slow_stages)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = [f.result() for f in [pool.submit(lambda: live.stages) for _ in range(16)]]
+    assert stage_calls == 1
+    assert all(item is results[0] for item in results)
+
+    cfg_calls = 0
+
+    def _slow_cfg():
+        nonlocal cfg_calls
+        cfg_calls += 1
+        return replace(bulk_config)
+
+    bulk = BulkStore(config_loader=_slow_cfg, download=lambda req: (), compile=lambda req: req)  # type: ignore[arg-type]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        cfg_results = [f.result() for f in [pool.submit(lambda: bulk.config) for _ in range(16)]]
+    assert cfg_calls == 1
+    assert all(item is cfg_results[0] for item in cfg_results)
+
+
+def test_bulk_store_validates_missing_observation_store_eagerly_and_lazily(tmp_path: Path) -> None:
+    from rivretrieve._internal.engine import CacheConfig
+    from rivretrieve._internal.providers.registration import register_lazy_manifest
+
+    bad_cfg = replace(bulk_config, cache=CacheConfig(store=None))
+    lazy_bad = ProviderDeclaration(
+        tmp_path / "catalogue",
+        BulkStore(config_loader=lambda: bad_cfg, download=lambda req: (), compile=lambda req: req),  # type: ignore[arg-type]
+        service_policies=no_nve_declaration.declaration.service_policies,
+    )
+    with pytest.raises(FatalContractError, match="observation store"):
+        load_manifest(("xx_test",), declaration_loader=lambda _: lazy_bad)
+
+    registry = ProviderRegistry()
+    register_lazy_manifest(registry, ("xx_test",), declaration_loader=lambda _: lazy_bad, cache_root=tmp_path)
+    with pytest.raises(FatalContractError, match="observation store"):
+        _ = registry.get("xx_test")._store_config

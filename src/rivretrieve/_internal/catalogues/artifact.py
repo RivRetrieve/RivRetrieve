@@ -142,9 +142,8 @@ def load_packaged_catalogue_artifact(
     provenance_sha256: str | None = raw_sha if isinstance(raw_sha, str) else None
     if provenance_path.exists():
         actual_provenance_sha256 = sha256(provenance_path.read_bytes()).hexdigest()
-        if provenance_sha256 is not None and provenance_sha256 != actual_provenance_sha256:
+        if provenance_sha256 is None or provenance_sha256 != actual_provenance_sha256:
             raise CorruptCatalogArtifactError("Catalogue format.json provenance_sha256 does not match provenance.json")
-        provenance_sha256 = actual_provenance_sha256
 
     return packaged_catalogue_artifact_from_components(
         provider_info,
@@ -528,6 +527,8 @@ def _ensure_artifact_path(path: Path) -> None:
 
 
 def _read_provider_json(path: Path) -> Mapping[str, object]:
+    if path.is_symlink():
+        raise CorruptCatalogArtifactError(f"Catalogue files cannot be symlinks: {path}")
     try:
         with path.open(encoding="utf-8") as file:
             value = json.load(file)

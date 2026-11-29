@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Protocol, cast
 
 import polars as pl
+from pydantic import ValidationError
 
 from rivretrieve._internal.catalogues.artifact import (
     CorruptCatalogArtifactError,
@@ -18,8 +19,8 @@ from rivretrieve._internal.catalogues.artifact import (
     _validate_format,
     load_packaged_catalogue_artifact,
 )
-from rivretrieve._internal.catalogues.evidence import EVIDENCE_FILENAMES
-from rivretrieve._internal.catalogues.evidence_encoding import encode_catalogue_evidence
+from rivretrieve._internal.catalogues.evidence import EVIDENCE_FILENAMES, EvidenceHeader
+from rivretrieve._internal.catalogues.evidence_encoding import encode_catalogue_evidence, parse_catalogue_evidence
 from rivretrieve._internal.catalogues.schemas import (
     CATALOGUE_SERIES_CLAIMS_SCHEMA,
     CATALOGUE_SOURCE_SERIES_SCHEMA,
@@ -223,9 +224,11 @@ class DiskCatalogueStore:
         products_path = self._path / "products.parquet"
         if products_path.is_symlink():
             raise CorruptCatalogArtifactError(f"Catalogue files cannot be symlinks: {products_path}")
+        if not products_path.is_file():
+            raise CorruptCatalogArtifactError("Packaged catalogue artifact is missing required file: products.parquet")
         try:
             data = pl.read_parquet(products_path, low_memory=True)
-        except pl.exceptions.PolarsError as exc:
+        except (pl.exceptions.PolarsError, OSError) as exc:
             raise CorruptCatalogArtifactError(f"Unable to read parquet catalogue file: {products_path}") from exc
         data, issues = _filter_products_frame(
             data,
@@ -285,9 +288,16 @@ class DiskCatalogueStore:
                     )
                 try:
                     frame = pl.read_parquet(facts_path, low_memory=True)
-                except pl.exceptions.PolarsError as exc:
+                    facts_map = physical_facts_from_frame(frame)
+                except (
+                    pl.exceptions.PolarsError,
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    ValidationError,
+                    FatalContractError,
+                ) as exc:
                     raise CorruptCatalogArtifactError(f"Unable to read physical_facts.parquet: {facts_path}") from exc
-                facts_map = physical_facts_from_frame(frame)
                 self._physical_facts_cache = (frame, facts_map)
             return self._physical_facts_cache
 
@@ -318,10 +328,12 @@ class DiskCatalogueStore:
         path = self._path / "station_products.parquet"
         if path.is_symlink():
             raise CorruptCatalogArtifactError(f"Catalogue files cannot be symlinks: {path}")
+        if not path.is_file():
+            raise CorruptCatalogArtifactError("Catalogue format requires station_products.parquet; rebuild catalogue")
         try:
             lf = pl.scan_parquet(path, low_memory=True)
             actual = lf.collect_schema()
-        except pl.exceptions.PolarsError as exc:
+        except (pl.exceptions.PolarsError, OSError) as exc:
             raise CorruptCatalogArtifactError(f"Unable to read station_products.parquet: {path}") from exc
         expected = STATION_PRODUCT_CATALOG_SCHEMA.polars_schema
         if actual != expected:
@@ -352,14 +364,33 @@ class DiskCatalogueStore:
 
     def packaged_provenance_files(self) -> dict[str, bytes] | None:
         prov_json = self._path / "provenance.json"
+        if prov_json.is_symlink():
+            raise CorruptCatalogArtifactError(f"Catalogue files cannot be symlinks: {prov_json}")
         if not prov_json.is_file():
             return None
-        files: dict[str, bytes] = {"provenance.json": prov_json.read_bytes()}
-        for filename in EVIDENCE_FILENAMES.values():
-            table_path = self._path / filename
-            if not table_path.is_file():
-                return None
-            files[filename] = table_path.read_bytes()
+        files: dict[str, bytes] = {}
+        try:
+            files["provenance.json"] = prov_json.read_bytes()
+            for filename in EVIDENCE_FILENAMES.values():
+                table_path = self._path / filename
+                if table_path.is_symlink():
+                    raise CorruptCatalogArtifactError(f"Catalogue files cannot be symlinks: {table_path}")
+                if not table_path.is_file():
+                    raise CorruptCatalogArtifactError(f"Packaged provenance is missing required file: {filename}")
+                files[filename] = table_path.read_bytes()
+            header = EvidenceHeader.model_validate_json(files["provenance.json"])
+            if header.provider_id != self.provider_id:
+                raise CorruptCatalogArtifactError(
+                    f"Packaged provenance header provider_id {header.provider_id!r} does not match {self.provider_id!r}"
+                )
+            table_bytes = {name: payload for name, payload in files.items() if name != "provenance.json"}
+            parse_catalogue_evidence(header, table_bytes)
+        except CorruptCatalogArtifactError:
+            raise
+        except (ValidationError, FatalContractError, ValueError, TypeError, OSError, pl.exceptions.PolarsError) as exc:
+            raise CorruptCatalogArtifactError(
+                f"Packaged provenance validation failed for {self.provider_id!r}: {exc}"
+            ) from exc
         return files
 
 

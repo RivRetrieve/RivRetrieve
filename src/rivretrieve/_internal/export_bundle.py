@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from datetime import date, datetime
 from hashlib import sha256
+from importlib.resources import as_file, files
 from io import BytesIO
 from pathlib import Path
 from typing import Any, TypeIs, cast
@@ -16,6 +17,7 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 import polars as pl
 from pydantic import TypeAdapter, ValidationError
 
+from rivretrieve._internal.catalogues.artifact import _SHA256_HEX_RE
 from rivretrieve._internal.catalogues.evidence import EVIDENCE_FILENAMES, CatalogueEvidence, EvidenceHeader
 from rivretrieve._internal.catalogues.evidence_encoding import parse_catalogue_evidence
 from rivretrieve._internal.catalogues.schemas import (
@@ -62,13 +64,16 @@ from rivretrieve._internal.source_annotations import (
     with_annotations,
 )
 from rivretrieve._internal.source_series import (
+    CatalogueSeriesClaim,
     InventoryCompleteness,
     InventorySnapshot,
     PhysicalFacts,
+    PhysicalPredicate,
     RestrictionKind,
     RetrievalOutcome,
     ScopeState,
     SeriesScope,
+    SeriesWindow,
     SourceIdentity,
     SourceSeries,
 )
@@ -111,6 +116,50 @@ _INVENTORY_KEYS = frozenset(
 )
 _INVENTORY_ORIGINS = frozenset({"catalogue", "response", "compiled"})
 _COMPLETENESS_MAP = {item.value: item for item in InventoryCompleteness}
+_SELECTION_BASE_FIELDS = frozenset(
+    {
+        "format",
+        "version",
+        "kind",
+        "scope",
+        "issues",
+        "catalogue_provenance_sha256",
+        "provenance_files",
+        "empty_reason",
+        "annotation_schemas",
+        "series_annotations",
+    }
+)
+_RESULT_BASE_FIELDS = frozenset(
+    {
+        "format",
+        "version",
+        "kind",
+        "scope",
+        "series",
+        "inventories",
+        "issues",
+        "annotation_schemas",
+        "series_annotations",
+        "view_scope",
+        "outcomes",
+        "supporting_outcomes",
+        "provenance",
+        "provenance_values",
+        "provenance_files",
+        "receipt_provider",
+        "receipts",
+        "annotation_files",
+    }
+)
+_LIST_NO_NULLS_COLS = (
+    "members",
+    "scope_provider_ids",
+    "scope_station_ids",
+    "scope_product_ids",
+    "scope_variants",
+    "scope_series_ids",
+)
 
 
 def _json(data: object) -> bytes:
@@ -576,8 +625,6 @@ def _selection_to_frames(value: _Selection) -> _SelectionFrames:
 
 
 def _resolve_provenance_files(provider_id: str, expected_sha256: str | None) -> dict[str, bytes]:
-    from importlib.resources import files
-
     from rivretrieve._internal.catalogues.store import DiskCatalogueStore
     from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
     from rivretrieve._internal.registry import _registry
@@ -587,13 +634,13 @@ def _resolve_provenance_files(provider_id: str, expected_sha256: str | None) -> 
         raw_files = _registry.get(provider_id)._catalogue_store.packaged_provenance_files()
     if raw_files is None and provider_id in BUILTIN_PROVIDER_IDS:
         cat_resource = files("rivretrieve._internal.providers").joinpath(provider_id, "catalogue")
-        if isinstance(cat_resource, Path):
-            raw_files = DiskCatalogueStore(provider_id, cat_resource).packaged_provenance_files()
+        with as_file(cat_resource) as cat_path:
+            raw_files = DiskCatalogueStore(provider_id, cat_path).packaged_provenance_files()
     if raw_files is None or any(name not in raw_files for name in _PROVENANCE_ARCHIVE_FILENAMES):
         raise FatalContractError(f"Packaged provenance is unavailable for provider {provider_id!r}")
     actual_sha256 = sha256(raw_files["provenance.json"]).hexdigest()
     if expected_sha256 is not None and actual_sha256 != expected_sha256:
-        raise ValueError(f"Packaged provenance SHA-256 mismatch for provider {provider_id!r}")
+        raise FatalContractError(f"Packaged provenance SHA-256 mismatch for provider {provider_id!r}")
     return raw_files
 
 
@@ -810,6 +857,280 @@ def _open_and_validate_manifest(archive: ZipFile) -> dict[str, Any]:
     return manifest
 
 
+def _require_valid_provenance_sha256(provider_id: str, digest: object) -> str:
+    if type(digest) is not str or _SHA256_HEX_RE.fullmatch(digest) is None:
+        raise ValueError(f"Bundle archival provenance requires a valid SHA-256 digest for {provider_id!r}")
+    return digest
+
+
+def _validate_selection_manifest_structure(
+    archive: ZipFile,
+    manifest: dict[str, Any],
+    providers_present: set[str],
+) -> tuple[dict[str, str | None], dict[str, list[str]]]:
+    pre_identity = _publication_identity(manifest)
+    if any(manifest.get(field) != expected for field, expected in pre_identity.items()):
+        raise ValueError("Unsupported publication_service identity; export/refetch explicitly")
+    prov_files = _validate_provenance_files_manifest(manifest.get("provenance_files"))
+    archived_prov_entries = [p for paths in prov_files.values() for p in paths]
+    names_set = set(archive.namelist())
+    if any(path not in names_set for path in archived_prov_entries):
+        raise ValueError("Bundle is missing archival provenance file")
+    if names_set != {"manifest.json", *_SELECTION_PARQUET_FILES, *archived_prov_entries}:
+        raise ValueError("Selection bundle contains unexpected or missing files")
+    raw_hashes = manifest.get("catalogue_provenance_sha256")
+    if type(raw_hashes) is not dict or any(
+        type(k) is not str or (v is not None and type(v) is not str) for k, v in raw_hashes.items()
+    ):
+        raise ValueError("Bundle catalogue_provenance_sha256 must map provider strings to hex strings or null")
+    prov_hashes = cast("dict[str, str | None]", raw_hashes)
+    for pid in prov_files:
+        _require_valid_provenance_sha256(pid, prov_hashes.get(pid))
+    all_providers = providers_present | set(prov_hashes) | set(prov_files)
+    identity = _publication_identity(manifest, all_providers)
+    if any(manifest.get(field) != expected for field, expected in identity.items()):
+        raise ValueError("Unsupported publication_service identity; export/refetch explicitly")
+    if set(manifest) != (_SELECTION_BASE_FIELDS | set(identity)):
+        raise ValueError("Bundle manifest does not match its declared format schema")
+    return prov_hashes, prov_files
+
+
+def _validate_selection_parquet_tables(
+    facts_df: pl.DataFrame,
+    series_df: pl.DataFrame,
+    inventories_df: pl.DataFrame,
+    locations_df: pl.DataFrame,
+) -> tuple[dict[str, PhysicalFacts], set[str]]:
+    try:
+        validate_catalogue(facts_df, CATALOGUE_PHYSICAL_FACTS_SCHEMA, on_issue="raise")
+        facts_by_id = physical_facts_from_frame(facts_df)
+        validate_catalogue(locations_df, STATION_CATALOG_SCHEMA, on_issue="raise")
+    except (FatalContractError, ValidationError, ValueError, TypeError) as error:
+        raise ValueError(f"Bundle parquet table failed catalogue validation: {error}") from error
+    if not locations_df.is_empty() and locations_df.select("provider_id", "station_id").is_duplicated().any():
+        raise ValueError("Bundle locations contain duplicate station keys")
+
+    if series_df["series_id"].n_unique() != series_df.height:
+        raise ValueError("Bundle contains duplicate source-series identities")
+    if (
+        not series_df.is_empty()
+        and series_df.filter(
+            pl.col("series_id").is_null()
+            | (pl.col("series_id") == "")
+            | pl.col("provider_id").is_null()
+            | (pl.col("provider_id") == "")
+            | pl.col("station_id").is_null()
+            | (pl.col("station_id") == "")
+            | pl.col("product_id").is_null()
+            | (pl.col("product_id") == "")
+            | pl.col("identity_namespace").is_null()
+            | (pl.col("identity_namespace") == "")
+            | pl.col("identity_origin").is_null()
+            | ~pl.col("identity_origin").is_in(list(_IDENTITY_ORIGINS))
+            | pl.col("identity_evidence").is_null()
+            | (pl.col("identity_evidence").list.len() == 0)
+            | pl.col("identity_evidence").list.eval(pl.element().is_null() | (pl.element() == "")).list.any()
+            | pl.col("facts_ids").is_null()
+            | (pl.col("facts_ids").list.len() == 0)
+            | pl.col("facts_ids").list.eval(pl.element().is_null() | (pl.element() == "")).list.any()
+            | (pl.col("facts_ids").list.unique().list.len() != pl.col("facts_ids").list.len())
+        ).height
+    ):
+        raise ValueError("Bundle source series contains invalid identity or empty physical facts")
+
+    series_fids = set(series_df["facts_ids"].explode().drop_nulls().to_list()) if not series_df.is_empty() else set()
+    if not series_fids.issubset(facts_by_id):
+        raise ValueError("Bundle source series references missing physical facts")
+    for prov_id, ns, fids in zip(
+        series_df["provider_id"].to_list(),
+        series_df["identity_namespace"].to_list(),
+        series_df["facts_ids"].to_list(),
+        strict=True,
+    ):
+        for fid in fids:
+            unit_def = facts_by_id[fid].source_unit_definition
+            if unit_def is not None and (unit_def.provider_id != prov_id or unit_def.namespace != ns):
+                raise ValueError("Source-unit code definition does not apply to this provider and source namespace")
+
+    definition_ids = set(series_df["series_id"].to_list())
+    if not inventories_df.is_empty():
+        invalid_list_cond = pl.any_horizontal(
+            *(
+                pl.col(col).is_null() | pl.col(col).list.eval(pl.element().is_null()).list.any()
+                for col in _LIST_NO_NULLS_COLS
+            )
+        )
+        if inventories_df.filter(
+            invalid_list_cond
+            | pl.col("snapshot_id").is_null()
+            | (pl.col("snapshot_id") == "")
+            | pl.col("access").is_null()
+            | (pl.col("access") == "")
+            | pl.col("scope_state").is_null()
+            | ~pl.col("scope_state").is_in(["active", "empty"])
+            | pl.col("scope_restriction").is_null()
+            | ~pl.col("scope_restriction").is_in(["all", "explicit"])
+            | pl.col("completeness").is_null()
+            | ~pl.col("completeness").is_in(list(_COMPLETENESS_MAP))
+            | pl.col("origin").is_null()
+            | ~pl.col("origin").is_in(list(_INVENTORY_ORIGINS))
+            | pl.col("member_facts_json").is_null()
+            | pl.col("scope_predicates_json").is_null()
+            | pl.col("catalogue_claims_json").is_null()
+            | pl.col("evidence").is_null()
+            | (pl.col("evidence").list.len() == 0)
+            | pl.col("evidence").list.eval(pl.element().is_null() | (pl.element() == "")).list.any()
+            | (pl.col("members").list.unique().list.len() != pl.col("members").list.len())
+            | (
+                (pl.col("scope_restriction") == "all")
+                & ((pl.col("scope_variants").list.len() > 0) | (pl.col("scope_series_ids").list.len() > 0))
+            )
+            | (
+                (pl.col("scope_restriction") == "explicit")
+                & (pl.col("scope_state") == "active")
+                & (pl.col("scope_variants").list.len() == 0)
+                & (pl.col("scope_series_ids").list.len() == 0)
+            )
+            | ((pl.col("completeness") != "complete") & (pl.col("reason").is_null() | (pl.col("reason") == "")))
+        ).height:
+            raise ValueError("Bundle inventory contains invalid metadata, scope, or completeness fields")
+
+        inv_members = set(inventories_df["members"].explode().drop_nulls().to_list())
+        if not inv_members.issubset(definition_ids):
+            raise ValueError("Bundle inventory references a missing source-series definition")
+
+        if (inventories_df["scope_predicates_json"] != "[]").any():
+            for raw_preds in inventories_df["scope_predicates_json"].to_list():
+                if raw_preds == "[]":
+                    continue
+                try:
+                    parsed = json.loads(raw_preds)
+                    if type(parsed) is not list:
+                        raise ValueError("Bundle inventory scope_predicates_json must be a JSON array")
+                    for item in parsed:
+                        PhysicalPredicate.model_validate(item)
+                except (json.JSONDecodeError, ValidationError, TypeError, ValueError) as error:
+                    raise ValueError(f"Bundle inventory has invalid scope predicates: {error}") from error
+
+        if (inventories_df["member_facts_json"] != "[]").any():
+            series_fact_sets = dict(
+                zip(
+                    series_df["series_id"].to_list(),
+                    [set(x) for x in series_df["facts_ids"].to_list()],
+                    strict=True,
+                )
+            )
+            for members_row, mf_raw in zip(
+                inventories_df["members"].to_list(),
+                inventories_df["member_facts_json"].to_list(),
+                strict=True,
+            ):
+                if mf_raw == "[]":
+                    continue
+                try:
+                    parsed = json.loads(mf_raw)
+                except (json.JSONDecodeError, TypeError, ValueError) as error:
+                    raise ValueError(f"Bundle inventory member_facts_json is invalid: {error}") from error
+                if type(parsed) is not list:
+                    raise ValueError("Bundle inventory member_facts_json must be a JSON array")
+                row_member_set = set(members_row)
+                seen_keys: set[str] = set()
+                for entry in parsed:
+                    if type(entry) is not list or len(entry) != 2:
+                        raise ValueError("Bundle inventory member_facts entry is malformed")
+                    member, fact_ids = entry[0], entry[1]
+                    if type(member) is not str or member in seen_keys or member not in row_member_set:
+                        raise ValueError("Bundle inventory member_facts references invalid or duplicate member")
+                    if (
+                        type(fact_ids) is not list
+                        or not fact_ids
+                        or any(type(fid) is not str or not fid for fid in fact_ids)
+                        or len(set(fact_ids)) != len(fact_ids)
+                    ):
+                        raise ValueError("Bundle inventory member_facts requires unique nonempty fact IDs")
+                    if not set(fact_ids).issubset(series_fact_sets[member]):
+                        raise ValueError(
+                            "Bundle inventory references missing physical facts for its source-series member"
+                        )
+                    seen_keys.add(member)
+
+        if (inventories_df["catalogue_claims_json"] != "[]").any():
+            for claims_raw in inventories_df["catalogue_claims_json"].to_list():
+                if claims_raw == "[]":
+                    continue
+                try:
+                    parsed = json.loads(claims_raw)
+                    if type(parsed) is not list:
+                        raise ValueError("Bundle inventory catalogue_claims_json must be a JSON array")
+                    for item in parsed:
+                        CatalogueSeriesClaim.model_validate(item)
+                except (json.JSONDecodeError, ValidationError, TypeError, ValueError) as error:
+                    raise ValueError(f"Bundle inventory has invalid catalogue claims: {error}") from error
+
+        if inventories_df["acquired_at"].null_count() < inventories_df.height:
+            for acq_raw in inventories_df["acquired_at"].drop_nulls().to_list():
+                try:
+                    datetime.fromisoformat(acq_raw)
+                except (TypeError, ValueError) as error:
+                    raise ValueError(f"Bundle inventory has invalid acquired_at timestamp: {error}") from error
+
+        if inventories_df["window_json"].null_count() < inventories_df.height:
+            for win_raw in inventories_df["window_json"].drop_nulls().to_list():
+                try:
+                    SeriesWindow.model_validate_json(win_raw)
+                except (ValidationError, ValueError) as error:
+                    raise ValueError(f"Bundle inventory has invalid window_json: {error}") from error
+
+    return facts_by_id, definition_ids
+
+
+def _validate_result_manifest_structure(
+    archive: ZipFile,
+    manifest: dict[str, Any],
+) -> tuple[dict[str, list[str]], dict[str, Any]]:
+    identity = _publication_identity(manifest)
+    if any(manifest.get(field) != expected for field, expected in identity.items()):
+        raise ValueError("Unsupported publication_service identity; export/refetch explicitly")
+    prov_files = _validate_provenance_files_manifest(manifest.get("provenance_files"))
+    archived_prov_entries = [p for paths in prov_files.values() for p in paths]
+    if set(manifest) != (_RESULT_BASE_FIELDS | set(identity)):
+        raise ValueError("Bundle manifest does not match its declared format schema")
+    raw_prov = manifest["provenance"]
+    if type(raw_prov) is not dict:
+        raise ValueError("Bundle provenance metadata must be an object")
+    res_pid = raw_prov.get("provider_id")
+    if type(res_pid) is not str or not res_pid:
+        raise ValueError("Result bundle provenance requires a provider_id string")
+    if prov_files and not set(prov_files).issubset({res_pid}):
+        raise ValueError("Result bundle provenance_files contains unexpected provider")
+    raw_receipts = manifest["receipts"]
+    raw_ann_files = manifest["annotation_files"]
+    if type(raw_receipts) is not list or type(raw_ann_files) is not list:
+        raise ValueError("Result bundle receipts and annotation_files must be lists")
+    receipt_files: list[str] = []
+    for item in raw_receipts:
+        if type(item) is not dict or type(item.get("file")) is not str:
+            raise ValueError("Result bundle receipt entry is malformed")
+        receipt_files.append(item["file"])
+    ann_file_names: list[str] = []
+    for entry in raw_ann_files:
+        if type(entry) is not dict or type(entry.get("file")) is not str:
+            raise ValueError("Bundle annotation_files entry is malformed")
+        ann_file_names.append(entry["file"])
+    names_set = set(archive.namelist())
+    if any(path not in names_set for path in archived_prov_entries):
+        raise ValueError("Bundle is missing archival provenance file")
+    if names_set != {
+        "manifest.json",
+        "observations.parquet",
+        *receipt_files,
+        *ann_file_names,
+        *archived_prov_entries,
+    } or len(set(receipt_files)) != len(receipt_files):
+        raise ValueError("Result bundle receipt inventory does not match its files")
+    return prov_files, raw_prov
+
+
 def decode_bundle(content: bytes) -> _Selection | ObservationResult:
     """Validate imported identity, facts and format without consulting current catalogues."""
     if type(content) is not bytes:
@@ -825,29 +1146,13 @@ def decode_bundle(content: bytes) -> _Selection | ObservationResult:
             pre_identity = _publication_identity(manifest)
             if any(manifest.get(field) != expected for field, expected in pre_identity.items()):
                 raise ValueError("Unsupported publication_service identity; export/refetch explicitly")
-            base_fields = {
-                "format",
-                "version",
-                "kind",
-                "scope",
-                "issues",
-                "catalogue_provenance_sha256",
-                "provenance_files",
-                "empty_reason",
-                "annotation_schemas",
-                "series_annotations",
-            }
-            prov_files = _validate_provenance_files_manifest(manifest.get("provenance_files"))
-            archived_prov_entries = [p for paths in prov_files.values() for p in paths]
-            if set(archive.namelist()) != {"manifest.json", *_SELECTION_PARQUET_FILES, *archived_prov_entries}:
+            prov_files_pre = _validate_provenance_files_manifest(manifest.get("provenance_files"))
+            archived_prov_entries = [p for paths in prov_files_pre.values() for p in paths]
+            names_set = set(archive.namelist())
+            if any(path not in names_set for path in archived_prov_entries):
+                raise ValueError("Bundle is missing archival provenance file")
+            if names_set != {"manifest.json", *_SELECTION_PARQUET_FILES, *archived_prov_entries}:
                 raise ValueError("Selection bundle contains unexpected or missing files")
-
-            raw_hashes = manifest.get("catalogue_provenance_sha256")
-            if type(raw_hashes) is not dict or any(
-                type(k) is not str or (v is not None and type(v) is not str) for k, v in raw_hashes.items()
-            ):
-                raise ValueError("Bundle catalogue_provenance_sha256 must map provider strings to hex strings or null")
-            prov_hashes = cast("dict[str, str | None]", raw_hashes)
 
             facts_df = _read_parquet_entry(
                 archive, "physical_facts.parquet", CATALOGUE_PHYSICAL_FACTS_SCHEMA.polars_schema
@@ -856,76 +1161,17 @@ def decode_bundle(content: bytes) -> _Selection | ObservationResult:
             inventories_df = _read_parquet_entry(archive, "inventories.parquet", _SELECTION_INVENTORY_SCHEMA)
             locations_df = _read_parquet_entry(archive, "locations.parquet", STATION_CATALOG_SCHEMA.polars_schema)
 
-            validate_catalogue(facts_df, CATALOGUE_PHYSICAL_FACTS_SCHEMA, on_issue="raise")
-            if facts_df["facts_id"].n_unique() != facts_df.height:
-                raise ValueError("Bundle redefines physical facts under one fact-segment identity")
-            facts_by_id = physical_facts_from_frame(facts_df)
-
-            if series_df["series_id"].n_unique() != series_df.height:
-                raise ValueError("Bundle contains duplicate source-series identities")
-            if series_df.filter(
-                pl.col("series_id").is_null()
-                | (pl.col("series_id") == "")
-                | pl.col("provider_id").is_null()
-                | pl.col("station_id").is_null()
-                | pl.col("product_id").is_null()
-                | (pl.col("facts_ids").list.len() == 0)
-            ).height:
-                raise ValueError("Bundle source series contains invalid identity or empty physical facts")
-            series_fids = (
-                set(series_df["facts_ids"].explode().drop_nulls().to_list()) if not series_df.is_empty() else set()
+            facts_by_id, definition_ids = _validate_selection_parquet_tables(
+                facts_df, series_df, inventories_df, locations_df
             )
-            if not series_fids.issubset(facts_by_id):
-                raise ValueError("Bundle source series references missing physical facts")
-            for prov_id, ns, fids in zip(
-                series_df["provider_id"].to_list(),
-                series_df["identity_namespace"].to_list(),
-                series_df["facts_ids"].to_list(),
-                strict=True,
-            ):
-                for fid in fids:
-                    unit_def = facts_by_id[fid].source_unit_definition
-                    if unit_def is not None and (unit_def.provider_id != prov_id or unit_def.namespace != ns):
-                        raise ValueError(
-                            "Source-unit code definition does not apply to this provider and source namespace"
-                        )
-
-            definition_ids = set(series_df["series_id"].to_list())
-            if not inventories_df.is_empty():
-                inv_members = set(inventories_df["members"].explode().drop_nulls().to_list())
-                if not inv_members.issubset(definition_ids):
-                    raise ValueError("Bundle inventory references a missing source-series definition")
-                if (inventories_df["member_facts_json"] != "[]").any():
-                    series_fact_sets = dict(
-                        zip(
-                            series_df["series_id"].to_list(),
-                            [set(x) for x in series_df["facts_ids"].to_list()],
-                            strict=True,
-                        )
-                    )
-                    for mf_raw in inventories_df["member_facts_json"].to_list():
-                        if mf_raw == "[]":
-                            continue
-                        for member, fact_ids in json.loads(mf_raw):
-                            if member not in series_fact_sets or not set(fact_ids).issubset(series_fact_sets[member]):
-                                raise ValueError(
-                                    "Bundle inventory references missing physical facts for its source-series member"
-                                )
-
             scope = SeriesScope.model_validate(manifest["scope"])
             providers_present = (
                 set(scope.provider_ids)
                 | set(series_df["provider_id"].to_list())
                 | set(locations_df["provider_id"].to_list())
                 | set(inventories_df["scope_provider_ids"].explode().drop_nulls().to_list())
-                | set(prov_hashes)
             )
-            identity = _publication_identity(manifest, providers_present)
-            if any(manifest.get(field) != expected for field, expected in identity.items()):
-                raise ValueError("Unsupported publication_service identity; export/refetch explicitly")
-            expected_fields = base_fields | set(identity)
-            if set(manifest) != expected_fields:
-                raise ValueError("Bundle manifest does not match its declared format schema")
+            prov_hashes, _ = _validate_selection_manifest_structure(archive, manifest, providers_present)
 
             issues = tuple(Issue.model_validate(item) for item in manifest["issues"])
             _, series_tables_by_id = _decode_bundle_annotations_metadata(manifest, definition_ids)
@@ -953,34 +1199,7 @@ def decode_bundle(content: bytes) -> _Selection | ObservationResult:
                 ),
             )
 
-        fields = {
-            "format",
-            "version",
-            "kind",
-            "scope",
-            "series",
-            "inventories",
-            "issues",
-            "annotation_schemas",
-            "series_annotations",
-            "view_scope",
-            "outcomes",
-            "supporting_outcomes",
-            "provenance",
-            "provenance_values",
-            "provenance_files",
-            "receipt_provider",
-            "receipts",
-            "annotation_files",
-        }
-        identity = _publication_identity(manifest)
-        if any(manifest.get(field) != expected for field, expected in identity.items()):
-            raise ValueError("Unsupported publication_service identity; export/refetch explicitly")
-        prov_files = _validate_provenance_files_manifest(manifest.get("provenance_files"))
-        archived_prov_entries = [p for paths in prov_files.values() for p in paths]
-        fields.update(identity)
-        if set(manifest) != fields:
-            raise ValueError("Bundle manifest does not match its declared format schema")
+        _validate_result_manifest_structure(archive, manifest)
         raw_series = manifest["series"]
         definitions = (
             _decode_series_list(raw_series)
@@ -1033,16 +1252,6 @@ def decode_bundle(content: bytes) -> _Selection | ObservationResult:
                 raise ValueError(f"Bundle annotation file path is invalid: {ann_file!r}")
             seen_ann_schemas.add(schema_id)
             ann_entries.append((schema, ann_file))
-        ann_file_names = [ann_file for _, ann_file in ann_entries]
-        receipt_files = [item["file"] for item in manifest["receipts"]]
-        if set(archive.namelist()) != {
-            "manifest.json",
-            "observations.parquet",
-            *receipt_files,
-            *ann_file_names,
-            *archived_prov_entries,
-        } or len(set(receipt_files)) != len(receipt_files):
-            raise ValueError("Result bundle receipt inventory does not match its files")
         receipts = []
         for item in manifest["receipts"]:
             origin = SourceCallOrigin(**{name: _read_origin_value(value) for name, value in item["origin"].items()})
@@ -1150,34 +1359,44 @@ def extract_bundle_provenance(content: bytes) -> dict[str, CatalogueEvidence]:
         raise ValueError("Invalid versioned source-series bundle format") from error
     with archive:
         manifest = _open_and_validate_manifest(archive)
-        prov_files = _validate_provenance_files_manifest(manifest.get("provenance_files"))
-        if not prov_files:
-            return {}
         kind = manifest["kind"]
         if kind == "selection":
-            raw_hashes = manifest.get("catalogue_provenance_sha256")
-            if type(raw_hashes) is not dict:
-                raise ValueError("Bundle catalogue_provenance_sha256 must be an object")
-            expected_hashes = cast("dict[str, str | None]", raw_hashes)
+            try:
+                scope = SeriesScope.model_validate(manifest["scope"])
+                s_provs = pl.read_parquet(BytesIO(archive.read("series.parquet")), columns=["provider_id"])[
+                    "provider_id"
+                ].to_list()
+                l_provs = pl.read_parquet(BytesIO(archive.read("locations.parquet")), columns=["provider_id"])[
+                    "provider_id"
+                ].to_list()
+                i_provs = (
+                    pl.read_parquet(BytesIO(archive.read("inventories.parquet")), columns=["scope_provider_ids"])[
+                        "scope_provider_ids"
+                    ]
+                    .explode()
+                    .drop_nulls()
+                    .to_list()
+                )
+            except (ValidationError, pl.exceptions.PolarsError, OSError, KeyError, ValueError) as error:
+                raise ValueError(f"Invalid selection bundle structure: {error}") from error
+            providers_present = set(scope.provider_ids) | set(s_provs) | set(l_provs) | set(i_provs)
+            expected_hashes, prov_files = _validate_selection_manifest_structure(archive, manifest, providers_present)
         else:
-            raw_prov = manifest.get("provenance")
-            if type(raw_prov) is not dict:
-                raise ValueError("Bundle provenance metadata must be an object")
-            res_pid = raw_prov.get("provider_id")
-            expected_hashes = {res_pid: raw_prov.get("catalogue_provenance_sha256")} if type(res_pid) is str else {}
+            prov_files, raw_prov = _validate_result_manifest_structure(archive, manifest)
+            res_pid = cast("str", raw_prov["provider_id"])
+            expected_hashes = {res_pid: raw_prov.get("catalogue_provenance_sha256")}
 
-        names_set = set(archive.namelist())
+        if not prov_files:
+            return {}
+
         extracted: dict[str, CatalogueEvidence] = {}
         for pid in sorted(prov_files):
-            paths = prov_files[pid]
-            if any(path not in names_set for path in paths):
-                raise ValueError(f"Bundle is missing archival provenance file for {pid!r}")
+            expected_sha = _require_valid_provenance_sha256(pid, expected_hashes.get(pid))
             file_bytes = {
                 filename: archive.read(f"provenance/{pid}/{filename}") for filename in _PROVENANCE_ARCHIVE_FILENAMES
             }
             prov_json_bytes = file_bytes["provenance.json"]
-            expected_sha = expected_hashes.get(pid)
-            if expected_sha is not None and sha256(prov_json_bytes).hexdigest() != expected_sha:
+            if sha256(prov_json_bytes).hexdigest() != expected_sha:
                 raise ValueError(f"Bundle archival provenance.json SHA-256 mismatch for {pid!r}")
             try:
                 header = EvidenceHeader.model_validate_json(prov_json_bytes)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -36,9 +37,10 @@ class CatalogueOnly:
 class LiveStages:
     """Declare a provider whose observations are fetched through engine stages."""
 
-    _stages: EngineProviderModule | None = field(init=False, repr=False, compare=False)
-    _stages_loader: Callable[[], object] | None = field(init=False, repr=False, compare=False)
+    _stages: EngineProviderModule | None = field(init=False, repr=False)
+    _stages_loader: Callable[[], object] | None = field(init=False, repr=False)
     _resolved: list[object] = field(default_factory=list, init=False, repr=False, compare=False)
+    _lock: threading.RLock = field(init=False, repr=False, compare=False)
 
     def __init__(
         self,
@@ -52,6 +54,7 @@ class LiveStages:
         object.__setattr__(self, "_stages", stages if has_stages else None)
         object.__setattr__(self, "_stages_loader", stages_loader)
         object.__setattr__(self, "_resolved", [])
+        object.__setattr__(self, "_lock", threading.RLock())
 
     @property
     def stages(self) -> EngineProviderModule:
@@ -59,7 +62,9 @@ class LiveStages:
             assert self._stages is not None
             return self._stages
         if not self._resolved:
-            self._resolved.append(self._stages_loader())
+            with self._lock:
+                if not self._resolved:
+                    self._resolved.append(self._stages_loader())
         return cast("EngineProviderModule", self._resolved[0])
 
 
@@ -137,9 +142,10 @@ BulkCompile = Callable[[BulkCompileRequest], ValidatedStore]
 class BulkStore:
     """Declare a provider whose observations are read from a compiled local store."""
 
-    _config: ProviderConfig | None = field(init=False, repr=False, compare=False)
-    _config_loader: Callable[[], ProviderConfig] | None = field(init=False, repr=False, compare=False)
+    _config: ProviderConfig | None = field(init=False, repr=False)
+    _config_loader: Callable[[], ProviderConfig] | None = field(init=False, repr=False)
     _resolved: list[ProviderConfig] = field(default_factory=list, init=False, repr=False, compare=False)
+    _lock: threading.RLock = field(init=False, repr=False, compare=False)
     download: BulkDownload
     compile: BulkCompile
 
@@ -157,6 +163,7 @@ class BulkStore:
         object.__setattr__(self, "_config", config if has_config else None)
         object.__setattr__(self, "_config_loader", config_loader)
         object.__setattr__(self, "_resolved", [])
+        object.__setattr__(self, "_lock", threading.RLock())
         object.__setattr__(self, "download", download)
         object.__setattr__(self, "compile", compile)
 
@@ -166,7 +173,9 @@ class BulkStore:
             assert self._config is not None
             return self._config
         if not self._resolved:
-            self._resolved.append(self._config_loader())
+            with self._lock:
+                if not self._resolved:
+                    self._resolved.append(self._config_loader())
         return self._resolved[0]
 
 
@@ -345,6 +354,12 @@ def _validate_live_stages_contract(
         )
 
 
+def _validate_bulk_store_contract(config: Any) -> None:
+    cache = getattr(config, "cache", None)
+    if not isinstance(config, ProviderConfig) or cache is None or cache.store is None:
+        raise FatalContractError("Bulk provider config must declare an observation store")
+
+
 def _load_declared_providers(
     provider_ids: Sequence[str],
     declaration_loader: DeclarationLoader,
@@ -362,12 +377,13 @@ def _load_declared_providers(
         except (ImportError, AttributeError) as exc:
             raise FatalContractError(f"Cannot load declaration for provider {provider_id}") from exc
         value = _validate_declaration_metadata(provider_id, raw_value)
-        if (
-            eager_stages
-            and isinstance(value.observations, LiveStages)
-            and value.observations._stages_loader is not None
-        ):
-            _validate_live_stages_contract(provider_id, value, value.observations.stages)
+        if isinstance(value.observations, BulkStore) and value.observations._config_loader is None:
+            _validate_bulk_store_contract(value.observations.config)
+        if eager_stages:
+            if isinstance(value.observations, LiveStages) and value.observations._stages_loader is not None:
+                _validate_live_stages_contract(provider_id, value, value.observations.stages)
+            elif isinstance(value.observations, BulkStore) and value.observations._config_loader is not None:
+                _validate_bulk_store_contract(value.observations.config)
         declared.append(DeclaredProvider(provider_id, value))
     return tuple(declared)
 

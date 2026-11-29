@@ -139,7 +139,10 @@ class _ProviderHandle:
     @property
     def _store_config(self) -> ProviderConfig | None:
         if self._bulk_operations is not None:
-            return self._bulk_operations.config
+            config = self._bulk_operations.config
+            if config.cache is None or config.cache.store is None:
+                raise FatalContractError("Bulk provider config must declare an observation store")
+            return config
         return self._eager_store_config
 
     @property

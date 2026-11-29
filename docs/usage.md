@@ -71,10 +71,12 @@ source description was recorded. The USGS variant above is a publisher series ID
 
 The packaged catalogue is a snapshot, not an exhaustive historical inventory.
 Retrieval can discover additional matching identities. When physical filters are
-given, `find` and `pick` push them down while scanning the packaged Parquet
-tables and retain only matching series and their station locations. When only
-`provider` or `station` is given, all known series for those stations stay in
-the selection. Unless narrowed by `variant` or `series_id`, a selection retains
+given, `find` pushes them down while scanning the packaged Parquet tables and
+retains only matching series and their station locations. `pick` narrows an
+existing selection's scope in memory without re-scanning Parquet tables;
+`rr.series(picked)` reflects the narrowed scope. When only `provider` or
+`station` is given to `find`, all known series for those stations stay in the
+selection. Unless narrowed by `variant` or `series_id`, a selection retains
 every matching supported identity; RivRetrieve does not choose a preferred series
 or infer a quality ranking.
 

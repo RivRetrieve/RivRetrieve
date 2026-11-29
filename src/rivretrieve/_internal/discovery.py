@@ -8,7 +8,7 @@ import threading
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, date, datetime, time
-from importlib.resources import files
+from importlib.resources import as_file, files
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -127,7 +127,7 @@ def providers() -> pl.DataFrame:
     Raises
     ------
     FatalContractError
-        If a shipped declaration or catalogue cannot be loaded.
+        If a shipped declaration cannot be loaded.
 
     Notes
     -----
@@ -876,18 +876,21 @@ def provenance(provider: str) -> CatalogueEvidence:
 
     if provider not in BUILTIN_PROVIDER_IDS:
         raise UnknownProviderError(provider)
-    catalogue_dir = files("rivretrieve._internal.providers").joinpath(provider, "catalogue")
-    if not isinstance(catalogue_dir, Path):
-        raise FatalContractError(f"Packaged provenance requires an on-disk catalogue directory for {provider}")
-    artifact = load_packaged_catalogue_artifact(catalogue_dir, on_issue="raise")
-    format_doc = json.loads((catalogue_dir / "format.json").read_bytes())
-    expected_sha = format_doc.get("provenance_sha256")
-    actual_sha = sha256((catalogue_dir / "provenance.json").read_bytes()).hexdigest()
-    if expected_sha != actual_sha:
-        raise FatalContractError(f"Provider {provider} format.json provenance_sha256 does not match provenance.json")
-    if artifact.acquisition_provenance is None:
-        raise FatalContractError(f"Provider {provider} catalogue does not carry packaged provenance")
-    return artifact.acquisition_provenance
+    with as_file(files("rivretrieve._internal.providers").joinpath(provider, "catalogue")) as catalogue_dir:
+        artifact = load_packaged_catalogue_artifact(catalogue_dir, on_issue="raise")
+        if artifact.acquisition_provenance is None:
+            raise FatalContractError(f"Provider {provider} catalogue does not carry packaged provenance")
+        prov_path = catalogue_dir / "provenance.json"
+        if not prov_path.is_file():
+            raise FatalContractError(f"Provider {provider} catalogue does not carry packaged provenance")
+        format_doc = json.loads((catalogue_dir / "format.json").read_bytes())
+        expected_sha = format_doc.get("provenance_sha256")
+        actual_sha = sha256(prov_path.read_bytes()).hexdigest()
+        if expected_sha != actual_sha:
+            raise FatalContractError(
+                f"Provider {provider} format.json provenance_sha256 does not match provenance.json"
+            )
+        return artifact.acquisition_provenance
 
 
 def bundle_provenance(content: bytes) -> dict[str, CatalogueEvidence]:
@@ -2204,6 +2207,7 @@ def products(provider: str | None = None) -> list[str]:
 
 
 _DEFAULT_REGISTRATION_GENERATION: int | None = None
+_DEFAULT_REGISTRATION_LOCK = threading.RLock()
 
 
 def _ensure_default_providers_registered() -> None:
@@ -2215,11 +2219,17 @@ def _ensure_default_providers_registered() -> None:
     if _registry.clear_generation == _DEFAULT_REGISTRATION_GENERATION:
         return
 
-    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-    from rivretrieve._internal.providers.registration import register_lazy_manifest
+    with _DEFAULT_REGISTRATION_LOCK:
+        if not _DEFAULT_PROVIDER_REGISTRATION_ENABLED:
+            return
+        if _registry.clear_generation == _DEFAULT_REGISTRATION_GENERATION:
+            return
 
-    register_lazy_manifest(_registry, BUILTIN_PROVIDER_IDS)
-    _DEFAULT_REGISTRATION_GENERATION = _registry.clear_generation
+        from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
+        from rivretrieve._internal.providers.registration import register_lazy_manifest
+
+        register_lazy_manifest(_registry, BUILTIN_PROVIDER_IDS)
+        _DEFAULT_REGISTRATION_GENERATION = _registry.clear_generation
 
 
 def download(

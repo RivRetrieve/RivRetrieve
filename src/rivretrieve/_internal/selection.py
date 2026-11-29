@@ -1797,7 +1797,7 @@ def _find(records: Sequence[_CatalogueRecord], *, on_issue: OnIssue = "warn", **
         store = _record_store(record)
         facts_df, facts_by_id = store.read_physical_facts()
         matching_fact_ids = _matching_fact_ids_from_df(facts_df, scope)
-        if not matching_fact_ids and (scope.predicates or is_explicit):
+        if not matching_fact_ids and scope.predicates:
             continue
 
         result = _expand_provider_series(
@@ -1811,6 +1811,8 @@ def _find(records: Sequence[_CatalogueRecord], *, on_issue: OnIssue = "warn", **
         if is_explicit:
             cdf = result[0] if result is not None else _empty_compact_df()
             tdf = result[1] if result is not None else _empty_templates_df()
+            unmatched_sp = result[2] if result is not None else None
+            has_unmatched = unmatched_sp is not None and not unmatched_sp.is_empty()
             explicit_hits = _empty_compact_df()
             if not cdf.is_empty():
                 explicit_hits = cdf
@@ -1835,8 +1837,8 @@ def _find(records: Sequence[_CatalogueRecord], *, on_issue: OnIssue = "warn", **
                                 if pub_val in target_vars:
                                     found_vars.add(pub_val)
             keep_for_unresolved = bool(scope.provider_ids or scope.station_ids or scope.predicates)
-            if not cdf.is_empty() and (keep_for_unresolved or not explicit_hits.is_empty()):
-                per_provider_raw.append((pid, store, facts_df, facts_by_id, cdf, tdf, None))
+            if (not cdf.is_empty() or has_unmatched) and (keep_for_unresolved or not explicit_hits.is_empty()):
+                per_provider_raw.append((pid, store, facts_df, facts_by_id, cdf, tdf, unmatched_sp))
             continue
 
         if result is None:
@@ -1867,7 +1869,10 @@ def _find(records: Sequence[_CatalogueRecord], *, on_issue: OnIssue = "warn", **
         if not has_series and not has_unmatched:
             continue
         cohort_df = cdf
-        if has_series and all_explicit_resolved:
+        effective_unmatched = unmatched_sp
+        if all_explicit_resolved:
+            if not has_series:
+                continue
             matched_rows = cohort_df
             if target_sids is not None:
                 matched_rows = matched_rows.filter(pl.col("series_id").is_in(list(target_sids)))
@@ -1883,6 +1888,7 @@ def _find(records: Sequence[_CatalogueRecord], *, on_issue: OnIssue = "warn", **
                 continue
             cohort_pairs = matched_rows.select("station_id", "product_id").unique()
             cohort_df = cohort_df.join(cohort_pairs, on=["station_id", "product_id"], how="semi")
+            effective_unmatched = None
 
         provenance_sha256[pid] = store.provenance_sha256()
         used_facts_map: dict[str, PhysicalFacts] = {}
@@ -1908,7 +1914,7 @@ def _find(records: Sequence[_CatalogueRecord], *, on_issue: OnIssue = "warn", **
                 store=store,
                 compact_df=cohort_df,
                 templates_df=tdf,
-                unmatched_pairs_df=unmatched_sp,
+                unmatched_pairs_df=effective_unmatched,
                 unfiltered_locations=unfiltered_locations,
                 location_station_ids=loc_station_filter,
                 facts_df=facts_df,
