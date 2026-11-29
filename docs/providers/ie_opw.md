@@ -102,7 +102,8 @@ filtered from `571` entries in OPW's static `stations.json` snapshot (2026-11-23
   the Dublin area carrying Environmental Protection Agency numbers (`09045`
   Botanic Gardens Backup, `10047` Glenavon Park, `10048` Cherry Wood, `10049`
   Meadow Vale Park, and `10050` Brides Glen) are published on OPW Hydro-Data and
-  retained in `ie_opw`. A future `ie_epa` provider may mirror these gauges.
+  retained in `ie_opw`. `10047`–`10050` are also published by the EPA (see
+  [Shared gauges with ie_epa](#shared-gauges-with-ie_epa)).
 - **Excluded Hydro-Data endpoints:** Spot flow-gauging measurements (`gaugings.json`),
   annual/hydrometric-year summaries (`annual_statistics.json`), and the 5-week
   live chart API (`waterlevel.ie/data/`) are outside RivRetrieve's scope.
@@ -228,6 +229,17 @@ native flags verbatim:
 Use `rr.annotations(result, schema="ie_opw.series")` or
 `result.to_polars(annotations=True)` to inspect quality codes alongside values;
 see [Usage](../usage.md#source-annotations).
+
+## Shared gauges with ie_epa
+
+`10047`–`10050` are also published by the EPA's HydroNet service, through the
+`ie_epa` provider, which is still in development. `ie_opw` labels readings in
+UTC. `ie_epa` labels them in Irish clock time with each row's fixed offset, so
+in summer the same reading has a label one hour later there. The two agree
+after `rr.to_utc`. Compare `ie_opw` stage with the `ie_epa` `absolute` stage
+variant; its `relative` variant is measured from the gauge zero. `ie_opw`
+describes its stage as above sea level, while `ie_epa` leaves the reference of
+its absolute stage unknown.
 
 ## Terms and citation
 
