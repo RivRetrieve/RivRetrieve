@@ -707,16 +707,21 @@ def encode_bundle(value: _Selection | ObservationResult, *, include_provenance: 
                 _write_entry(archive, ann_name, ann_buf.getvalue())
                 ann_files.append({"schema_id": schema_id, "file": ann_name})
             provenance_files_manifest = {}
+            prov_payload = json.loads(value.provenance.model_dump_json(exclude=set(_PROVENANCE_VALUES)))
             if include_provenance:
                 pid = str(value.provenance.provider_id)
-                paths, _ = _write_provenance_entries(archive, pid, value.provenance.catalogue_provenance_sha256)
+                paths, actual_sha = _write_provenance_entries(
+                    archive, pid, value.provenance.catalogue_provenance_sha256
+                )
                 provenance_files_manifest[pid] = paths
+                if prov_payload.get("catalogue_provenance_sha256") is None:
+                    prov_payload["catalogue_provenance_sha256"] = actual_sha
             manifest.update(
                 {
                     "view_scope": value.view_scope.model_dump(mode="json") if value.view_scope is not None else None,
                     "outcomes": [item.model_dump(mode="json") for item in value.outcomes],
                     "supporting_outcomes": [item.model_dump(mode="json") for item in value.supporting_outcomes],
-                    "provenance": json.loads(value.provenance.model_dump_json(exclude=set(_PROVENANCE_VALUES))),
+                    "provenance": prov_payload,
                     "provenance_values": {
                         name: _origin_value(getattr(value.provenance, name)) for name in _PROVENANCE_VALUES
                     },

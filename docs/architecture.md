@@ -23,11 +23,15 @@ share the same physical facts. RivRetrieve preserves each matching supported ide
 rather than choosing a preferred series or inferring a quality ranking. Physical-fact
 segments describe changes or distinctions within a series without losing its identity.
 
-Discovery reads packaged catalogues offline. A selection records physical constraints,
-source-identity restrictions and acquired catalogue evidence. An unrestricted selection
-retains the intent to include all matches, including identities discovered during
-retrieval. The packaged snapshot therefore supports discovery without claiming an
-exhaustive historical inventory.
+Discovery reads packaged columnar catalogues offline without importing provider
+fetch or bulk pipelines, or reading archival `provenance.json` tables. A
+selection records physical constraints, source-identity restrictions, matching
+catalogue rows, and each referenced provider's `catalogue_provenance_sha256`
+fingerprint. Physical filters push down into lazy Parquet scans so only
+matching series remain in the selection; an unrestricted selection retains the
+intent to include all matches, including identities discovered during
+retrieval. The packaged snapshot therefore supports discovery without claiming
+an exhaustive historical inventory.
 
 ## Shared engine and source responsibilities
 
@@ -141,23 +145,55 @@ makes the available evidence explicit without promising reproducibility from a c
 or URL alone. Credential transport restricts supplied secrets to declared source origins;
 receipt origins exclude request headers.
 
-## Catalogue evidence and station metadata
+## Catalogue storage, provenance and station metadata
 
-Catalogue builds check canonical columns against declared origins and acquisition evidence.
-Canonical station columns describe identity and geometry, not harmonised names, river labels, or quality judgements.
-Native tables are verified archive inputs supplied to catalogue builds. They are not a public wheel API.
+Packaged catalogues use format version 3 (`format.json` recording `format_version: 3`
+and `provenance_sha256`). Each provider directory stores columnar discovery and
+series tables (`products.parquet`, `stations.parquet`, `station_products.parquet`,
+`source_series.parquet`, `physical_facts.parquet`, `series_claims.parquet`, and
+optional `station_metadata.parquet`), provider terms in `provider.json`, the
+Croissant descriptor `croissant.json`, and Profile 3 provenance (`provenance.json`
+and five normalized `provenance_*.parquet` relation tables).
+
+Provider declarations use lazy loaders (`LiveStages(stages_loader=...)` and
+`BulkStore(config_loader=...)`) so discovery verbs (`providers`, `policy`,
+`products`, `find`, `metadata`) read only lightweight JSON headers and Parquet
+tables without importing observation stages or bulk storage code. `find` pushes
+physical predicates down through Polars `scan_parquet` scans across
+`stations.parquet`, `source_series.parquet` and `physical_facts.parquet`,
+materializing a Polars-backed `_Selection` that retains only matching series when
+physical filters are given and all known series for station- or provider-only
+selections. Runtime discovery reads `license` and `citation` scalars directly from
+`provider.json`, whose exact parity with `verified_catalogue_terms` is enforced
+in CI and by `rr.provenance(provider)`.
+
+Full Profile 3 catalogue provenance is decoupled from discovery and loaded on
+demand:
+
+- `rr.provenance(provider)` loads and validates `provenance.json`, verifies its
+  digest against `format.json`, checks all five relation tables, verifies DAG
+  closure and row locators, and checks `provider.json` term parity.
+- `rr.to_bundle(..., include_provenance=False)` writes export bundles in format
+  version 6 using Parquet tables and the `catalogue_provenance_sha256`
+  fingerprint; pass `include_provenance=True` to archive the full Profile 3
+  provenance files inside the bundle for offline inspection with
+  `rr.bundle_provenance(bundle_bytes)`.
+- `rr.describe(provider)` reads the packaged Croissant descriptor offline.
+
+Catalogue builds check canonical columns against declared origins and acquisition
+evidence. Canonical station columns describe identity and geometry, not harmonised
+names, river labels, or quality judgements. Native tables are verified archive
+inputs supplied to catalogue builds. They are not a public wheel API.
 `metadata` reads a packaged projection of approved station names, water-body names,
 drainage areas and elevations at provider-station grain. Its summary preserves
 canonical geometry and the one distinct nonblank station name, or null when no
 such name or several distinct names exist. Water-body names, areas and elevations
 use aligned field/value lists, with units and datums attached to the corresponding
 quantities. Scoped summary rules separate explicit inline units and remove leading
-padding from complete numeric strings in USGS `alt_va`, preserving numeric spelling. Its source view preserves source vocabulary,
-scalar types, source scopes, blank and null values, unexposed roles, and support
-links for values and datum associations. See [station metadata](station-metadata.md)
-for interpretation.
-`describe` reads the packaged Croissant descriptor offline.
-The current evidence representation uses a typed header and five normalized relations, with explicit resolution of individual fact lineage.
+padding from complete numeric strings in USGS `alt_va`, preserving numeric spelling.
+Its source view preserves source vocabulary, scalar types, source scopes, blank and
+null values, unexposed roles, and support links for values and datum associations.
+See [station metadata](station-metadata.md) for interpretation.
 
 ## Evidence and verification
 

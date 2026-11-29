@@ -70,9 +70,13 @@ silence or facts that have not been established. A null description means no
 source description was recorded. The USGS variant above is a publisher series ID.
 
 The packaged catalogue is a snapshot, not an exhaustive historical inventory.
-Retrieval can discover additional matching identities. Unless narrowed by `variant`
-or `series_id`, a selection retains every matching supported identity; RivRetrieve
-does not choose a preferred series or infer a quality ranking.
+Retrieval can discover additional matching identities. When physical filters are
+given, `find` and `pick` push them down while scanning the packaged Parquet
+tables and retain only matching series and their station locations. When only
+`provider` or `station` is given, all known series for those stations stay in
+the selection. Unless narrowed by `variant` or `series_id`, a selection retains
+every matching supported identity; RivRetrieve does not choose a preferred series
+or infer a quality ranking.
 
 ### Inspect station metadata
 
@@ -96,7 +100,10 @@ established, and explicit absence states. Both views work offline. The
 
 ### Save a selection
 
-Use a bundle to retain the selection's filters, identities and catalogue evidence:
+Use a bundle to retain the selection's filters, identities, physical facts and
+the provider `catalogue_provenance_sha256` fingerprint in bundle format version 6
+(pass `include_provenance=True` when you also want to archive the full Profile 3
+catalogue provenance tables inside the bundle):
 
 ```python
 from pathlib import Path
@@ -114,7 +121,7 @@ print(rr.series(restored_gauges).select("station_id").unique().rows())
 For custom table filtering, inspect `rr.series(selection)` and pass the selected
 identifiers back to `pick`. An observation or selection frame alone is not a
 lossless export; `from_frame` refuses bare frames. Export bundles from retired
-format versions (version 4 and earlier) are refused on import and must be
+format versions (version 5 and earlier) are refused on import and must be
 re-exported from a current selection or result.
 
 ## Retrieve and inspect results
@@ -540,6 +547,35 @@ therefore mention the same key in a mixed result. Use `result.data` for the
 selected answer; acquisition records do not define one-to-one row ownership.
 A source issue's count still describes its acquisition, not a new count
 over selected rows. Failed requests can leave no payload origin.
+
+### Catalogue provenance and archival bundles
+
+Discovery selections and `result.provenance` carry each provider's
+`catalogue_provenance_sha256` fingerprint rather than parsing archival lineage
+on every search. Call `rr.provenance(provider)` when you want the validated
+Profile 3 catalogue evidence tables, and pass `include_provenance=True` to
+`rr.to_bundle(...)` when archiving a selection or result bundle for
+self-contained offline inspection with `rr.bundle_provenance(...)`:
+
+```python
+catalogue_evidence = rr.provenance("usgs_nwis")
+archival_bundle = rr.to_bundle(chosen_gauges, include_provenance=True)
+archived_evidence = rr.bundle_provenance(archival_bundle)
+
+print(
+    catalogue_evidence.header.provider_id,
+    bool(chosen_gauges.catalogue_provenance_sha256["usgs_nwis"]),
+    archived_evidence["usgs_nwis"].header.provider_id,
+    rr.bundle_provenance(selection_path.read_bytes()),
+)
+
+# Output:
+# usgs_nwis True usgs_nwis {}
+```
+
+The same `catalogue_provenance_sha256` fingerprint and `include_provenance=True`
+option apply to observation results (`result.provenance.catalogue_provenance_sha256`
+and `rr.to_bundle(result, include_provenance=True)`).
 
 ## Receipts (optional)
 

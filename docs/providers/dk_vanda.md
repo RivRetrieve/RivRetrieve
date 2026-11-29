@@ -36,18 +36,18 @@ Output:
 
 ```text
 time,time_zone,value,unit
-2026-11-08T00:00:00.000000,+00:00,17.2515,m3/s
-2026-11-08T00:10:00.000000,+00:00,17.2126,m3/s
-2026-11-08T00:20:00.000000,+00:00,17.2126,m3/s
-881
+2026-11-08T00:00:00.000000,+00:00,17.7195,m3/s
+2026-11-08T00:10:00.000000,+00:00,17.6949,m3/s
+2026-11-08T00:20:00.000000,+00:00,17.695,m3/s
+998
 []
 ```
 
-The request returned 881 readings in m³/s, about ten minutes apart, for the
+The request returned 998 readings in m³/s, about ten minutes apart, for the
 seven-day window. The preview shows the first three. The empty issue list means
 retrieval reported no problems; it does not establish the quality of the values.
 `cache="bypass"` requests VandA's API rather than a local cache. This output was
-checked live on 2026-11-15; published values can change, and VandA's native
+checked live on 2026-11-29; published values can change, and VandA's native
 reading interval is set per station, so a later retrieval or a different station
 need not reproduce this exact spacing. See [Usage](../usage.md) for general
 selection and result handling.

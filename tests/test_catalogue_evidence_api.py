@@ -54,7 +54,7 @@ def test_recorded_public_fetch_normalized_provenance_serialization(
     from tests.usgs_modern_recordings import ModernReplay
 
     replay = ModernReplay("continuous-07374000-2010-discharge", evidence_root=retained_evidence_root)
-    monkeypatch.setattr(discovery, "_credentialed_transport", lambda provider_id, values: replay)
+    monkeypatch.setattr(discovery, "_credentialed_transport", lambda provider_id, values, **_kw: replay)
     selection = rr.find(
         provider="usgs_nwis", station="07374000", quantity="discharge", temporal_support="instantaneous"
     )
