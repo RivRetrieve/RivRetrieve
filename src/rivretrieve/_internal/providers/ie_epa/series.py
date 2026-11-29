@@ -14,18 +14,21 @@ Stage
     current datum label is kept as a series annotation on absolute series.
 
 Time
-    Labels are Irish clock time with no stated offset. Every series has two fact
-    segments that differ only in fixed offset: ``+00:00`` (Greenwich Mean Time)
-    and ``+01:00`` (Irish summer time). Rows take the offset Irish clocks used at
-    their instant under the historical ``Europe/Dublin`` rules, with the repeated
-    autumn hour resolved by file order (``clock.label_offsets``). A parser sets each
-    row's ``time_zone`` and its ``facts_id`` (``facts_for_offset``) from that one
-    result, because row validation does not check that the two agree. ``Europe/Dublin``
-    itself is not used as the row zone because its repeated hour is ambiguous.
+    Labels state no offset. They follow the historical UK clock rules
+    (``Europe/London``), which equal Irish clock time from 18 April 1948. Every
+    series has three fact segments that differ only in fixed offset: ``+00:00``
+    (Greenwich Mean Time), ``+01:00`` (summer time) and ``+02:00`` (the double
+    summer time of 1941-45 and 1947). Rows take the offset the UK rules used at
+    their instant, with each repeated hour resolved by file order
+    (``clock.label_offsets``). A parser sets each row's ``time_zone`` and its
+    ``facts_id`` (``facts_for_offset``) from that one result, because row
+    validation does not check that the two agree. ``Europe/London`` itself is
+    not used as the row zone because its repeated hours are ambiguous.
 
 Daily means
     Mean over the GMT day 00:00-24:00 UTC, labelled at its start: local 00:00 in
-    the ``+00:00`` segment and 01:00 in the ``+01:00`` segment. HydroNet also
+    the ``+00:00`` segment, 01:00 in the ``+01:00`` segment and 02:00 in the
+    ``+02:00`` segment. HydroNet also
     publishes discharge means for partial days.
 
 15-minute files
@@ -42,7 +45,7 @@ from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.ie_epa.annotations import IE_EPA_OBSERVATION_SCHEMA, IE_EPA_STATION_DATUM_SCHEMA
-from rivretrieve._internal.providers.ie_epa.clock import GMT, IRISH_SUMMER_TIME
+from rivretrieve._internal.providers.ie_epa.clock import DOUBLE_SUMMER_TIME, GMT, SUMMER_TIME
 from rivretrieve._internal.source_annotations import AnnotationSchema
 from rivretrieve._internal.source_series import (
     ClippingAxis,
@@ -65,14 +68,14 @@ _INSTANTANEOUS_VALUES = "catalogue:ie_epa:source.series.instantaneous_values"
 type Parameter = Literal["S", "Q"]
 type FullHistoryFile = Literal["complete_daymean", "complete_15min"]
 type RollingFile = Literal["1year_daymean", "3_months"]
-type ClockOffset = Literal["+00:00", "+01:00"]
+type ClockOffset = Literal["+00:00", "+01:00", "+02:00"]
 
 FULL_HISTORY_FILES: tuple[FullHistoryFile, ...] = ("complete_daymean", "complete_15min")
 ROLLING_FILES: tuple[RollingFile, ...] = ("1year_daymean", "3_months")
 PARAMETERS: tuple[Parameter, ...] = ("S", "Q")
 GAUGINGS_FILE = "Q/complete_gaugings.zip"
-CLOCK_OFFSETS: tuple[ClockOffset, ...] = (GMT, IRISH_SUMMER_TIME)
-DAILY_LABEL_TIMES: dict[str, str] = {GMT: "00:00", IRISH_SUMMER_TIME: "01:00"}
+CLOCK_OFFSETS: tuple[ClockOffset, ...] = (GMT, SUMMER_TIME, DOUBLE_SUMMER_TIME)
+DAILY_LABEL_TIMES: dict[str, str] = {GMT: "00:00", SUMMER_TIME: "01:00", DOUBLE_SUMMER_TIME: "02:00"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,11 +179,11 @@ class SeriesDefinition:
         )
 
     def segments(self) -> tuple[PhysicalFacts, ...]:
-        """Physical facts for ``+00:00`` and ``+01:00`` rows, in ``CLOCK_OFFSETS`` order."""
+        """Physical facts for ``+00:00``, ``+01:00`` and ``+02:00`` rows, in ``CLOCK_OFFSETS`` order."""
         return tuple(self.facts_for_offset(offset) for offset in CLOCK_OFFSETS)
 
     def facts_for_offset(self, offset: str) -> PhysicalFacts:
-        """Physical facts of rows whose Irish clock offset is ``offset``."""
+        """Physical facts of rows whose clock offset is ``offset``."""
         if offset not in DAILY_LABEL_TIMES:
             raise FatalContractError(f"EPA HydroNet rows have no {offset!r} fact segment")
         spec = self.spec
@@ -259,7 +262,7 @@ def catalogue_product_rows() -> list[dict[str, object]]:
 
 
 def describe_associations() -> SourceDescriptions:
-    """Describe each published value column with both Irish clock fact segments."""
+    """Describe each published value column with its three clock-offset fact segments."""
     return SourceDescriptions(
         provider_id=PROVIDER_ID,
         descriptions=tuple(

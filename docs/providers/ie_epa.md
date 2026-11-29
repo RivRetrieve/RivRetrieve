@@ -103,24 +103,31 @@ may not apply to earlier records.
 
 ## Time
 
-HydroNet timestamps carry no offset. They are Irish clock time: Greenwich Mean
-Time (GMT) in winter and Irish summer time, one hour ahead, in summer. The FAQ's
-statement that "All data loggers are set to GMT" describes the loggers, not the
-exported timestamps.
+HydroNet timestamps carry no offset. They follow the historical UK clock rules,
+which have equalled Irish clock time since 18 April 1948: Greenwich Mean Time
+(GMT) in winter and summer time, one hour ahead, in summer. The FAQ's statement
+that "All data loggers are set to GMT" describes the loggers, not the exported
+timestamps.
 
 RivRetrieve returns every timestamp exactly as published. Each row's `time_zone`
-is its fixed offset under the historical Irish rules: `+00:00` for GMT and
-`+01:00` for summer time, including the year-round `+01:00` from 1968 to 1971.
-In autumn the clock hour repeats and appears twice in the file. The first copy is
-`+01:00` and the second `+00:00`. The skipped spring hour has no rows.
+is its fixed offset under the historical UK rules: `+00:00` for GMT and `+01:00`
+for summer time, including the year-round `+01:00` from 1968 to 1971. The
+earliest records also have `+02:00` rows, for the double summer time of 1941–45
+and 1947; their daily values are labelled 02:00. Before 1948 these labels do not
+always match Irish legal time. For example, winter 1946 labels are `+00:00`.
 
-Use `rr.to_utc(result)` to convert to UTC. The repeated autumn hour then becomes
-two distinct UTC hours. For example, at `14057` the labels 2016-10-30 01:00 to
-01:45 appear twice; after conversion they are 00:00–00:45 and 01:00–01:45 UTC.
-RivRetrieve does not use `Europe/Dublin` as the row zone, because that zone
-cannot tell the two copies of the repeated hour apart.
+When the clocks go back, an hour repeats and appears twice in the file. The
+first copy takes the earlier offset (`+01:00`, or `+02:00` during double summer
+time) and the second the later one. The skipped hour when the clocks go forward
+has no rows.
 
-Each `ie_epa` series has a `+00:00` and a `+01:00` segment, so
+Use `rr.to_utc(result)` to convert to UTC. A repeated hour then becomes two
+distinct UTC hours. For example, at `14057` the labels 2016-10-30 01:00 to 01:45
+appear twice; after conversion they are 00:00–00:45 and 01:00–01:45 UTC.
+RivRetrieve does not use `Europe/London` or `Europe/Dublin` as the row zone,
+because a zone name cannot tell the two copies of a repeated hour apart.
+
+Each `ie_epa` series has a `+00:00`, a `+01:00` and a `+02:00` segment, so
 `rr.pick(result, time_zone="+00:00")` keeps only the GMT rows of a result.
 
 Request windows for 15-minute products use the published clock labels. A window
@@ -130,15 +137,15 @@ from 2016-10-30 01:00 to 01:59 includes both copies of the repeated hour.
 
 Daily values are means over the GMT day, 00:00–24:00 UTC, labelled at the start
 of the day. In winter the label is 00:00; in summer it is 01:00, the same instant
-in Irish summer time. The label hour changes the day after each clock change,
-for example 1985-03-31 00:00 and 1985-04-01 01:00.
+in summer time; under double summer time it is 02:00. The label hour changes the
+day after each clock change, for example 1985-03-31 00:00 and 1985-04-01 01:00.
 
 A date request selects the daily values whose GMT day falls on those dates,
 whatever the label hour. For example, a request for 1985-04-01 returns the row
 labelled 1985-04-01 01:00.
 
 HydroNet publishes daily discharge means for partial days, for example at
-`29018` on 2009-10-02 from 74 of 96 readings. Daily stage is empty on such days.
+`29018` on 507 days, such as 2009-10-02 from 74 of 96 readings. Daily stage is empty on such days.
 RivRetrieve keeps these values as published and does not judge their
 completeness.
 
@@ -163,10 +170,10 @@ not rank the codes or report them as issues.
 
 The codes in the files differ from those in the
 [HydroNet FAQ](https://epawebapp.epa.ie/Hydronet/output/html/FAQ.html). Files
-use `Good`, `Unchecked`, `Fair`, `Suspect` and `Extrapolated`, and 15-minute
-stage also uses `Excellent`. The FAQ does not list `Fair`, `Excellent` or plain
-`Extrapolated`, so those codes have no published meaning. FAQ codes such as
-`Good,ed`, `Estimated` and `Missing` were not seen in the files.
+use `Good`, `Excellent`, `Fair`, `Poor`, `Unchecked`, `Suspect`, `Uncertain`,
+`Estimated`, `Extrapolated` and `Pumping`. The FAQ defines `Estimated` only for
+water level. It does not list `Fair`, `Excellent`, `Poor`, `Uncertain`, `Pumping`
+or plain `Extrapolated`, so those codes have no published meaning.
 
 A missing value is an empty `Value` with an empty code; there is no sentinel
 value. Empty rows, such as gap markers one minute before data resumes and daily
@@ -177,7 +184,7 @@ are kept as published.
 
 `10047`–`10050` are also published by `ie_opw`, the Office of Public Works
 provider, which is still in development. `ie_opw` labels its readings in UTC;
-`ie_epa` uses Irish clock time. In summer the same reading therefore has a label
+`ie_epa` uses clock time. In summer the same reading therefore has a label
 one hour later in `ie_epa`. After `rr.to_utc`, the reading times of the two
 providers' 15-minute stage line up. Which `ie_epa` stage variant matches the
 `ie_opw` values is not yet confirmed.
