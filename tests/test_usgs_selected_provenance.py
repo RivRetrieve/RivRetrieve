@@ -305,7 +305,7 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
     }
     assert verified_catalogue_terms(loaded.acquisition_provenance) == expected_terms
     for kind, exact_text in expected_terms.items():
-        assert loaded.provider_info[kind] is None
+        assert loaded.provider_info[kind] == exact_text
         assert descriptor[kind] == exact_text
     assert any(item["contentUrl"] == "provenance_facts.parquet" for item in descriptor["distribution"])
 

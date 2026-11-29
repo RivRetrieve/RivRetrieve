@@ -181,8 +181,8 @@ def build_catalogue_descriptor(
     ):
         raise FatalContractError("A station metadata notice requires nonblank text and a metadata product")
     expected_files = (*REQUIRED_ARTIFACT_FILES, "provenance.json", *EVIDENCE_FILENAMES.values())
-    if "format.json" in files or "source_series.json" in files:
-        expected_files += ("format.json", "source_series.json", "series_claims.parquet")
+    if "format.json" in files or "physical_facts.parquet" in files or "source_series.parquet" in files:
+        expected_files += ("format.json", "physical_facts.parquet", "source_series.parquet", "series_claims.parquet")
     if evidence.header.build_inputs is not None:
         expected_files += ("station_metadata.parquet",)
     if "monitoring_locations.json" in files:

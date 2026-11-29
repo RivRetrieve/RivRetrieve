@@ -45,7 +45,18 @@ def test_empty_selection_bundle_round_trip(providers):
 
 
 @pytest.mark.parametrize(
-    "location", ["scope", "series", "receipt_provider", "provenance", "locations", "inventories", "catalogue_evidence"]
+    "location",
+    [
+        "scope",
+        "series",
+        "receipt_provider",
+        "provenance",
+        "locations",
+        "inventories",
+        "catalogue_provenance_sha256",
+        "provenance_files",
+        "catalogue_evidence",
+    ],
 )
 def test_usgs_identity_retained_from_each_bundle_context(location):
     contexts = {
@@ -55,6 +66,8 @@ def test_usgs_identity_retained_from_each_bundle_context(location):
         "provenance": {"provider_id": "usgs_nwis"},
         "locations": [{"provider_id": "usgs_nwis"}],
         "inventories": [{"scope": {"provider_ids": ["usgs_nwis"]}}],
+        "catalogue_provenance_sha256": {"usgs_nwis": "0" * 64},
+        "provenance_files": {"usgs_nwis": ["provenance/usgs_nwis/provenance.json"]},
         "catalogue_evidence": [{"header": {"provider_id": "usgs_nwis"}}],
     }
     assert export_bundle._publication_identity({location: contexts[location]}) == {
@@ -67,7 +80,7 @@ def test_usgs_identity_retained_from_each_bundle_context(location):
 def test_legacy_bundle_refused_before_values(identity, kind, tmp_path, monkeypatch):
     manifest = {
         "format": "rivretrieve-source-series",
-        "version": 5,
+        "version": 6,
         "kind": kind,
         "scope": {"provider_ids": ["usgs_nwis"]},
     }
@@ -82,10 +95,17 @@ def test_legacy_bundle_refused_before_values(identity, kind, tmp_path, monkeypat
         export_bundle.decode_bundle(content)
     assert path.read_bytes() == content
 
+    v5_manifest = {**manifest, "version": 5}
+    v5_buf = BytesIO()
+    with ZipFile(v5_buf, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(v5_manifest))
+    with pytest.raises(ValueError, match="Unsupported source-series bundle format version"):
+        export_bundle.decode_bundle(v5_buf.getvalue())
+
 
 @pytest.mark.parametrize("identity", [None, "nwis", "usgs-waterdata-v0"])
 def test_legacy_catalogue_refusal_is_non_destructive(identity, tmp_path):
-    document = {"catalogue_format_version": 2}
+    document = {"catalogue_format_version": 3}
     if identity is not None:
         document["usgs_publication_service"] = identity
     path = tmp_path / "format.json"
@@ -98,7 +118,7 @@ def test_legacy_catalogue_refusal_is_non_destructive(identity, tmp_path):
 
 def test_modern_catalogue_format(tmp_path):
     (tmp_path / "format.json").write_text(
-        json.dumps({"catalogue_format_version": 2, "usgs_publication_service": "usgs-waterdata-v1"})
+        json.dumps({"catalogue_format_version": 3, "usgs_publication_service": "usgs-waterdata-v1"})
     )
     _validate_format(tmp_path, "usgs_nwis")
 

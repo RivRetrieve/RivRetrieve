@@ -8,9 +8,6 @@ from types import MappingProxyType
 
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.registration import CredentialHeaderBinding, LiveStages, ProviderDeclaration
-from rivretrieve._internal.providers.usgs_nwis.config import config, window_declarations
-from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
-from rivretrieve._internal.providers.usgs_nwis.parse import parse
 from rivretrieve._internal.request_policy import (
     AuthTier,
     ConstraintBasis,
@@ -52,16 +49,28 @@ def _load_monitoring_locations(catalogue: Path) -> Mapping[str, str]:
     return MappingProxyType(locations)
 
 
-class _Stages:
-    """USGS live observation stages consumed by the shared engine."""
-
-    observation_source = "live"
-    config = config()
-    window_declarations = window_declarations()
-    request_planner = UsgsNwisRequestPlanner(
-        monitoring_locations=_load_monitoring_locations(Path(__file__).with_name("catalogue"))
+def _load_stages() -> type:
+    from rivretrieve._internal.providers.usgs_nwis.config import (
+        config as _config,
     )
-    parse = staticmethod(parse)
+    from rivretrieve._internal.providers.usgs_nwis.config import (
+        window_declarations as _window_declarations,
+    )
+    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.usgs_nwis.parse import parse as _parse
+
+    class _Stages:
+        """USGS live observation stages consumed by the shared engine."""
+
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = UsgsNwisRequestPlanner(
+            monitoring_locations=_load_monitoring_locations(Path(__file__).with_name("catalogue"))
+        )
+        parse = staticmethod(_parse)
+
+    return _Stages
 
 
 _WATERDATA_POLICY = PublisherServicePolicy(
@@ -130,7 +139,7 @@ _WATERDATA_POLICY = PublisherServicePolicy(
 
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
-    observations=LiveStages(stages=_Stages),
+    observations=LiveStages(stages_loader=_load_stages),
     optional_credentials=("USGS_API_KEY",),
     credential_headers=(CredentialHeaderBinding("USGS_API_KEY", "X-Api-Key", ("https://api.waterdata.usgs.gov",)),),
     service_policies=(_WATERDATA_POLICY,),

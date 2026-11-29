@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -14,7 +14,7 @@ import polars as pl
 
 from rivretrieve._internal.catalogue_reader import CatalogueReader
 from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
-from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
+from rivretrieve._internal.catalogues.store import CatalogueStore, MemoryCatalogueStore
 from rivretrieve._internal.driver import (
     PlannedAcquisitionProvider,
     _finite_selector_assessments,
@@ -60,6 +60,7 @@ if TYPE_CHECKING:
         BulkStore,
         CredentialExchangeBinding,
         CredentialHeaderBinding,
+        LiveStages,
         PublicArchiveAccess,
     )
     from rivretrieve._internal.request_policy import PublisherServicePolicy
@@ -102,11 +103,12 @@ def _unestablished_terms_issues(
 @dataclass(frozen=True)
 class _ProviderHandle:
     provider_id: ProviderId
-    _artifact: PackagedCatalogArtifact
+    _catalogue_store: CatalogueStore
     _module: ProviderModule | None = None
-    _stages: PlannedAcquisitionProvider | None = None
-    _observation_source: str | None = None
-    _store_config: ProviderConfig | None = None
+    _eager_stages: PlannedAcquisitionProvider | None = None
+    _eager_observation_source: str | None = None
+    _live_spec: LiveStages | None = None
+    _eager_store_config: ProviderConfig | None = None
     _store_root: StoreRoot | None = None
     _bulk_operations: BulkStore | None = None
     required_credentials: tuple[str, ...] = ()
@@ -117,14 +119,34 @@ class _ProviderHandle:
     service_policies: tuple[PublisherServicePolicy, ...] = ()
     _reader: StoreReader | None = None
 
+    @property
+    def _artifact(self) -> PackagedCatalogArtifact:
+        return self._catalogue_store.load_full_artifact()
+
+    @property
+    def _stages(self) -> PlannedAcquisitionProvider | None:
+        if self._live_spec is not None:
+            return self._live_spec.stages
+        return self._eager_stages
+
+    @property
+    def _observation_source(self) -> str | None:
+        if self._live_spec is not None:
+            return self._live_spec.stages.observation_source
+        return self._eager_observation_source
+
+    @property
+    def _store_config(self) -> ProviderConfig | None:
+        if self._bulk_operations is not None:
+            return self._bulk_operations.config
+        return self._eager_store_config
+
+    @property
+    def _is_bulk_provider(self) -> bool:
+        return self._bulk_operations is not None or self._eager_store_config is not None
+
     def info(self) -> ProviderInfo:
-        provenance = self._artifact.acquisition_provenance
-        terms = verified_catalogue_terms(provenance) if provenance is not None else {}
-        return replace(
-            ProviderInfo.from_row(self._artifact.provider_info),
-            license=terms.get("license"),
-            citation=terms.get("citation"),
-        )
+        return ProviderInfo.from_row(self._catalogue_store.provider_info())
 
     def products(
         self,
@@ -134,7 +156,7 @@ class _ProviderHandle:
         statistic: str | None = None,
         on_issue: OnIssue = "warn",
     ) -> CatalogResult[pl.DataFrame]:
-        return CatalogueReader(self._artifact, self.provider_id).read_products(
+        return CatalogueReader(self._catalogue_store, self.provider_id).read_products(
             observed_property=observed_property,
             frequency=frequency,
             statistic=statistic,
@@ -146,7 +168,7 @@ class _ProviderHandle:
         *,
         on_issue: OnIssue = "warn",
     ) -> CatalogResult[pl.DataFrame]:
-        return CatalogueReader(self._artifact, self.provider_id).read_stations(on_issue=on_issue)
+        return CatalogueReader(self._catalogue_store, self.provider_id).read_stations(on_issue=on_issue)
 
     def station_products(
         self,
@@ -154,7 +176,7 @@ class _ProviderHandle:
         *,
         on_issue: OnIssue = "warn",
     ) -> CatalogResult[pl.DataFrame]:
-        return CatalogueReader(self._artifact, self.provider_id).read_station_products(
+        return CatalogueReader(self._catalogue_store, self.provider_id).read_station_products(
             stations,
             on_issue=on_issue,
         )
@@ -287,7 +309,7 @@ class _ProviderHandle:
                 source=observation_source,
                 provider_id=self.provider_id,
                 catalogue_version=provider_info.catalogue_version,
-                acquisition_provenance=self._artifact.acquisition_provenance,
+                catalogue_provenance_sha256=self._catalogue_store.provenance_sha256(),
                 license=provider_info.license,
                 citation=provider_info.citation,
                 requested_at=requested_at,
@@ -460,7 +482,7 @@ class _ProviderHandle:
                     source="local",
                     provider_id=self.provider_id,
                     catalogue_version=provider_info.catalogue_version,
-                    acquisition_provenance=self._artifact.acquisition_provenance,
+                    catalogue_provenance_sha256=self._catalogue_store.provenance_sha256(),
                     license=provider_info.license,
                     citation=provider_info.citation,
                     requested_at=requested_at,
@@ -482,7 +504,7 @@ class _ProviderHandle:
                 source="local",
                 provider_id=self.provider_id,
                 catalogue_version=provider_info.catalogue_version,
-                acquisition_provenance=self._artifact.acquisition_provenance,
+                catalogue_provenance_sha256=self._catalogue_store.provenance_sha256(),
                 license=provider_info.license,
                 citation=provider_info.citation,
                 requested_at=requested_at,
@@ -530,8 +552,12 @@ class _ProviderHandle:
 @dataclass(frozen=True)
 class _ProviderRecord:
     provider_id: ProviderId
-    artifact: PackagedCatalogArtifact
+    catalogue_store: CatalogueStore
     handle: _ProviderHandle
+
+    @property
+    def artifact(self) -> PackagedCatalogArtifact:
+        return self.catalogue_store.load_full_artifact()
 
 
 class ProviderRegistry:
@@ -543,6 +569,50 @@ class ProviderRegistry:
     def clear_generation(self) -> int:
         """Return a token that changes whenever all registrations are cleared."""
         return self._clear_generation
+
+    def register_lazy(
+        self,
+        provider_id: str,
+        catalogue_store: CatalogueStore,
+        *,
+        live_spec: LiveStages | None = None,
+        observation_store: StoreRoot | None = None,
+        bulk_operations: BulkStore | None = None,
+        required_credentials: tuple[str, ...] = (),
+        optional_credentials: tuple[str, ...] = (),
+        credential_headers: tuple[CredentialHeaderBinding, ...] = (),
+        credential_exchange: CredentialExchangeBinding | None = None,
+        public_archive_access: PublicArchiveAccess | None = None,
+        service_policies: tuple[PublisherServicePolicy, ...] = (),
+    ) -> _ProviderHandle:
+        if not _PROVIDER_ID_PATTERN.fullmatch(provider_id):
+            raise FatalContractError(f"Provider ID has invalid format: {provider_id}")
+        if provider_id in self._providers:
+            raise FatalContractError(f"Provider ID is already registered: {provider_id}")
+        if live_spec is not None and bulk_operations is not None:
+            raise FatalContractError("Register either provider stages or an observation store, not both")
+        if (bulk_operations is None) != (observation_store is None):
+            raise FatalContractError("Bulk registration requires both config and observation store")
+        typed_provider_id = ProviderId(provider_id)
+        handle = _ProviderHandle(
+            provider_id=typed_provider_id,
+            _catalogue_store=catalogue_store,
+            _live_spec=live_spec,
+            _store_root=observation_store,
+            _bulk_operations=bulk_operations,
+            required_credentials=required_credentials,
+            optional_credentials=optional_credentials,
+            credential_headers=credential_headers,
+            credential_exchange=credential_exchange,
+            public_archive_access=public_archive_access,
+            service_policies=service_policies,
+        )
+        self._providers[provider_id] = _ProviderRecord(
+            provider_id=typed_provider_id,
+            catalogue_store=catalogue_store,
+            handle=handle,
+        )
+        return handle
 
     def register(
         self,
@@ -596,13 +666,14 @@ class ProviderRegistry:
             registered_module = provider_module
             stages = None
             observation_source = None
+        store = MemoryCatalogueStore(packaged_artifact)
         handle = _ProviderHandle(
             provider_id=typed_provider_id,
-            _artifact=packaged_artifact,
+            _catalogue_store=store,
             _module=registered_module,
-            _stages=stages,
-            _observation_source=observation_source,
-            _store_config=bulk_config,
+            _eager_stages=stages,
+            _eager_observation_source=observation_source,
+            _eager_store_config=bulk_config,
             _store_root=observation_store,
             _bulk_operations=bulk_operations,
             required_credentials=required_credentials,
@@ -614,7 +685,7 @@ class ProviderRegistry:
         )
         self._providers[provider_id] = _ProviderRecord(
             provider_id=typed_provider_id,
-            artifact=packaged_artifact,
+            catalogue_store=store,
             handle=handle,
         )
         return handle

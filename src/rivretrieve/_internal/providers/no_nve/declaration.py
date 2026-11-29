@@ -2,21 +2,30 @@
 
 from pathlib import Path
 
-from rivretrieve._internal.providers.no_nve.config import config, window_declarations
-from rivretrieve._internal.providers.no_nve.fetch import NoNveRequestPlanner
-from rivretrieve._internal.providers.no_nve.parse import parse
 from rivretrieve._internal.providers.registration import CredentialHeaderBinding, LiveStages, ProviderDeclaration
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
 
-class _Stages:
-    """NVE HydAPI live observation stages consumed by the shared engine."""
+def _load_stages() -> type:
+    from rivretrieve._internal.providers.no_nve.config import (
+        config as _config,
+    )
+    from rivretrieve._internal.providers.no_nve.config import (
+        window_declarations as _window_declarations,
+    )
+    from rivretrieve._internal.providers.no_nve.fetch import NoNveRequestPlanner
+    from rivretrieve._internal.providers.no_nve.parse import parse as _parse
 
-    observation_source = "live"
-    config = config()
-    window_declarations = window_declarations()
-    request_planner = NoNveRequestPlanner()
-    parse = staticmethod(parse)
+    class _Stages:
+        """NVE HydAPI live observation stages consumed by the shared engine."""
+
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = NoNveRequestPlanner()
+        parse = staticmethod(_parse)
+
+    return _Stages
 
 
 _HYDAPI_POLICY = PublisherServicePolicy(
@@ -33,7 +42,7 @@ _HYDAPI_POLICY = PublisherServicePolicy(
 
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
-    observations=LiveStages(stages=_Stages),
+    observations=LiveStages(stages_loader=_load_stages),
     required_credentials=("NVE_API_KEY",),
     credential_headers=(CredentialHeaderBinding("NVE_API_KEY", "X-API-Key", ("https://hydapi.nve.no",)),),
     service_policies=(_HYDAPI_POLICY,),

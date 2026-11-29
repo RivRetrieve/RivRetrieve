@@ -194,8 +194,8 @@ They are not duplicated in the evidence tables or inferred from acquisition text
 
 ### Offline Python and Polars inspection
 
-Selections carry catalogue evidence in `acquisition_provenance`, in selected-provider
-order. Each value is a `CatalogueEvidence`. Access source words through
+Load validated Profile 3 catalogue evidence on demand with ``rr.provenance(provider)``.
+Each call returns a ``CatalogueEvidence``. Access source words through
 `evidence.header.source_records`; inspect acquisition records through Polars relations.
 
 ```python
@@ -203,7 +203,7 @@ import polars as pl
 import rivretrieve as rr
 
 selection = rr.find(provider="ba_fhmzbih", station="2101-B", quantity="temperature")
-evidence = selection.acquisition_provenance[0]
+evidence = rr.provenance("ba_fhmzbih")
 row = rr.series(selection).row(0, named=True)
 fact = evidence.facts.filter(
     (pl.col("station_id") == row["station_id"])

@@ -1,9 +1,10 @@
 """provider declaration : PackagedCatalogue × BulkStore → DeclaredProvider."""
 
-from pathlib import Path
+from __future__ import annotations
 
-from rivretrieve._internal.providers.cl_dga import bulk
-from rivretrieve._internal.providers.cl_dga.config import config
+from pathlib import Path
+from typing import TYPE_CHECKING
+
 from rivretrieve._internal.providers.registration import (
     BulkCompileRequest,
     BulkDownloadRequest,
@@ -12,11 +13,22 @@ from rivretrieve._internal.providers.registration import (
     ProviderDeclaration,
 )
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
-from rivretrieve._internal.store import ValidatedStore
+
+if TYPE_CHECKING:
+    from rivretrieve._internal.engine import ProviderConfig
+    from rivretrieve._internal.store import ValidatedStore
+
+
+def _load_config() -> ProviderConfig:
+    from rivretrieve._internal.providers.cl_dga.config import config
+
+    return config
 
 
 def _download(request: BulkDownloadRequest) -> tuple[DownloadedBulkArtifact, ...]:
     """Adapt the shared bulk request to Chile DGA's undated pair of historical archives."""
+    from rivretrieve._internal.providers.cl_dga import bulk
+
     return bulk.download_dga_history(
         request.destination,
         today=request.today,
@@ -29,6 +41,8 @@ def _download(request: BulkDownloadRequest) -> tuple[DownloadedBulkArtifact, ...
 
 def _compile(request: BulkCompileRequest) -> ValidatedStore:
     """Adapt the shared compile request to Chile DGA's compile request."""
+    from rivretrieve._internal.providers.cl_dga import bulk
+
     if request.source_vintage is not None:
         raise ValueError("Chile DGA compilation does not support dated source_vintage values")
     return bulk.compile_cl_dga(
@@ -59,7 +73,7 @@ _DGA_BULK_POLICY = PublisherServicePolicy(
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
     observations=BulkStore(
-        config=config,
+        config_loader=_load_config,
         download=_download,
         compile=_compile,
     ),

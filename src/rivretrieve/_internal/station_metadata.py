@@ -430,12 +430,8 @@ def station_metadata_frame(stations: pl.DataFrame, source: pl.DataFrame, locatio
             out_el_unit.append(None)
             out_el_datum.append(None)
 
-    import pyarrow as pa
-
-    pa_str_list = pa.list_(pa.string())
-
     def _list_series(name: str, values: list[list[str] | None] | list[list[str | None] | None]) -> pl.Series:
-        return cast("pl.Series", pl.from_arrow(pa.array(values, type=pa_str_list))).rename(name)
+        return pl.Series(name, values, dtype=pl.List(pl.String))
 
     return pl.DataFrame(
         [

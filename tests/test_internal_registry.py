@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import warnings
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import fields, is_dataclass, replace
+from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime
 
 import polars as pl
@@ -15,6 +15,7 @@ import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
 import rivretrieve._internal.driver as driver_module
 from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact, load_packaged_catalogue_artifact
+from rivretrieve._internal.catalogues.store import MemoryCatalogueStore
 from rivretrieve._internal.engine import (
     CanonicalRows,
     CanonicalRowsSchema,
@@ -433,12 +434,9 @@ def test_registry_ignores_unverified_provider_info_words(
         on_issue="ignore",
     )
 
-    assert result.provenance.license is None
-    assert result.provenance.citation is None
-    assert {issue.code for issue in result.issues} == {
-        "provenance.license_not_established",
-        "provenance.citation_not_established",
-    }
+    assert result.provenance.license == "https://terms.example.test/provider-license"
+    assert result.provenance.citation == "Example Hydrology Agency (2026), Gauge observations."
+    assert result.issues == ()
 
 
 @pytest.mark.parametrize("on_issue", ("warn", "raise"))
@@ -1046,7 +1044,9 @@ def test_registered_runtime_info_fatal_failures_are_direct(
         stations=artifact.stations,
         station_products=artifact.station_products,
     )
-    handle = _ProviderHandle(provider_id=ProviderId("stub_provider"), _artifact=bad_artifact)
+    handle = _ProviderHandle(
+        provider_id=ProviderId("stub_provider"), _catalogue_store=MemoryCatalogueStore(bad_artifact)
+    )
 
     with pytest.raises(ProviderInfoValidationError) as exc_info:
         handle.info()
@@ -1087,7 +1087,9 @@ def test_registered_runtime_info_malformed_artifact_row_raises_provider_info_val
         stations=artifact.stations,
         station_products=artifact.station_products,
     )
-    handle = _ProviderHandle(provider_id=ProviderId("stub_provider"), _artifact=bad_artifact)
+    handle = _ProviderHandle(
+        provider_id=ProviderId("stub_provider"), _catalogue_store=MemoryCatalogueStore(bad_artifact)
+    )
 
     with pytest.raises(ProviderInfoValidationError):
         handle.info()
@@ -1151,13 +1153,20 @@ def test_registered_runtime_catalogue_methods_have_registered_provider_provenanc
 def test_observation_result_carries_shared_acquisition_provenance(
     stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
 ) -> None:
+    from hashlib import sha256
+
+    from rivretrieve._internal.catalogues.evidence_encoding import encode_catalogue_evidence
     from tests._catalogue import catalogue_path
 
     original = load_packaged_catalogue_artifact(catalogue_path("lt_lhmt")).acquisition_provenance
     assert original is not None
     shared = original.model_copy(update={"header": original.header.model_copy(update={"provider_id": "test_provider"})})
-    artifact = replace(
-        stub_packaged_catalogue_artifact("test_provider"),
+    base_stub = stub_packaged_catalogue_artifact("test_provider")
+    artifact = PackagedCatalogArtifact(
+        provider_info={**base_stub.provider_info, "license": None, "citation": None},
+        products=base_stub.products,
+        stations=base_stub.stations,
+        station_products=base_stub.station_products,
         acquisition_provenance=shared,
     )
     registry = ProviderRegistry()
@@ -1171,7 +1180,8 @@ def test_observation_result_carries_shared_acquisition_provenance(
         on_issue="ignore",
     )
 
-    assert result.provenance.acquisition_provenance is shared
+    expected_sha = sha256(encode_catalogue_evidence(shared)["provenance.json"]).hexdigest()
+    assert result.provenance.catalogue_provenance_sha256 == expected_sha
     assert result.data.columns == [
         "time",
         "time_zone",

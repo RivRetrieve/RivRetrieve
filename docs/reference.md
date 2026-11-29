@@ -18,6 +18,10 @@ Functions import from `rivretrieve`. The reference renders their source docstrin
 
 ::: rivretrieve.audit_cache
 
+### bundle_provenance
+
+::: rivretrieve.bundle_provenance
+
 ### recover_cache
 
 ::: rivretrieve.recover_cache
@@ -81,6 +85,10 @@ The columns of both views are listed in the
 
 ::: rivretrieve.products
 
+### provenance
+
+::: rivretrieve.provenance
+
 ### providers
 
 ::: rivretrieve.providers
@@ -127,7 +135,7 @@ These types are not re-exported from `rivretrieve`. Their headings identify thei
 
 ::: rivretrieve._internal.selection._Selection
     options:
-      members: [scope, known_series, inventories, issues, locations, acquisition_provenance, empty_reason, series]
+      members: [scope, known_series, inventories, issues, locations, catalogue_provenance_sha256, empty_reason, series]
 
 ### ObservationResult
 
@@ -147,7 +155,7 @@ These types are not re-exported from `rivretrieve`. Their headings identify thei
 
 ::: rivretrieve._internal.observations.ObservationProvenance
     options:
-      members: [source, provider_id, request, calls_made, time_windows, decomposition, endpoints, query, served_intervals, source_vintage, publisher_artifact_checksum, acquisition_provenance, rivretrieve_version, catalogue_version, license, citation, requested_at, retrieved_at, response_version, metadata, publisher_artifact_checksums, publisher_artifact_urls]
+      members: [source, provider_id, request, calls_made, time_windows, decomposition, endpoints, query, served_intervals, source_vintage, publisher_artifact_checksum, catalogue_provenance_sha256, rivretrieve_version, catalogue_version, license, citation, requested_at, retrieved_at, response_version, metadata, publisher_artifact_checksums, publisher_artifact_urls]
 
 ### Receipts
 

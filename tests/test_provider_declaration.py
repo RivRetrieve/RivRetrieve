@@ -23,7 +23,7 @@ from rivretrieve._internal.providers.registration import (
     load_manifest,
     register_manifest,
 )
-from rivretrieve._internal.registry import ProviderRegistry, _registry
+from rivretrieve._internal.registry import ProviderRegistry
 
 
 def test_duplicate_id_refuses_before_loading_a_declaration() -> None:
@@ -113,14 +113,14 @@ def test_bulk_store_requires_callable_operations_before_catalogue_loading(
 
 def test_default_registration_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = 0
-    original = registration.register_manifest
+    original = registration.register_lazy_manifest
 
-    def counted_register_manifest(*args, **kwargs):
+    def counted_register_lazy_manifest(*args, **kwargs):
         nonlocal calls
         calls += 1
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(registration, "register_manifest", counted_register_manifest)
+    monkeypatch.setattr(registration, "register_lazy_manifest", counted_register_lazy_manifest)
 
     assert len(rr.providers()) == len(BUILTIN_PROVIDER_IDS)
     assert rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
@@ -128,7 +128,7 @@ def test_default_registration_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> 
     assert calls == 1
 
 
-def test_missing_catalogue_refuses_manifest_without_partial_registration(
+def test_missing_catalogue_does_not_block_unrelated_provider_but_refuses_manifest_and_target(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -139,10 +139,11 @@ def test_missing_catalogue_refuses_manifest_without_partial_registration(
         replace(no_nve_declaration.declaration, catalogue=missing),
     )
 
-    with pytest.raises(FatalContractError, match=rf"Provider no_nve catalogue {missing}.*does not exist"):
-        rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
-
-    assert _registry.list_provider_ids() == []
+    assert rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
+    with pytest.raises(FatalContractError, match=rf"Packaged catalogue directory does not exist: {missing}"):
+        rr.find(provider="no_nve", station="1.46.0")
+    with pytest.raises(FatalContractError, match=rf"Packaged catalogue directory does not exist: {missing}"):
+        rr.products("no_nve")
 
 
 def test_builtin_provider_declarations_state_their_required_credentials() -> None:

@@ -344,15 +344,16 @@ def test_fetch_routes_only_selected_sparse_series(recording_stages: _RegisteredR
     assert result.provenance.source == "recording://usgs_nwis"
     assert result.provenance.provider_id == ProviderId("usgs_nwis")
     assert result.provenance.catalogue_version == "2026.01"
-    acquisition = result.provenance.acquisition_provenance
-    assert acquisition is not None
-    expected_terms = {
-        statement.kind: statement.exact_text
-        for source in acquisition.header.source_records
-        for statement in source.statements
-    }
-    assert result.provenance.license == expected_terms["license"]
-    assert result.provenance.citation == expected_terms["citation"]
+    from hashlib import sha256
+
+    expected_prov = rr.provenance("usgs_nwis")
+    assert expected_prov.header.provider_id == ProviderId("usgs_nwis")
+    expected_sha = sha256(
+        (Path(rr.__file__).resolve().parent / "_internal/providers/usgs_nwis/catalogue/provenance.json").read_bytes()
+    ).hexdigest()
+    assert result.provenance.catalogue_provenance_sha256 == expected_sha
+    assert result.provenance.license == "https://licenses.test/usgs_nwis"
+    assert result.provenance.citation == "Citation usgs_nwis"
     assert result.provenance.request == {
         "scope": result.scope.model_dump(mode="json"),
         "series": [
@@ -415,15 +416,18 @@ def test_fetch_by_provider_returns_one_singular_result_per_provider(
         assert result.provenance.source == f"recording://{provider_id}"
         assert result.provenance.provider_id == ProviderId(provider_id)
         assert result.provenance.catalogue_version == "2026.01"
-        acquisition = result.provenance.acquisition_provenance
-        assert acquisition is not None
-        expected_terms = {
-            statement.kind: statement.exact_text
-            for source in acquisition.header.source_records
-            for statement in source.statements
-        }
-        assert result.provenance.license == expected_terms["license"]
-        assert result.provenance.citation == expected_terms["citation"]
+        from hashlib import sha256
+
+        expected_prov = rr.provenance(provider_id)
+        assert expected_prov.header.provider_id == ProviderId(provider_id)
+        expected_sha = sha256(
+            (
+                Path(rr.__file__).resolve().parent / f"_internal/providers/{provider_id}/catalogue/provenance.json"
+            ).read_bytes()
+        ).hexdigest()
+        assert result.provenance.catalogue_provenance_sha256 == expected_sha
+        assert result.provenance.license == f"https://licenses.test/{provider_id}"
+        assert result.provenance.citation == f"Citation {provider_id}"
         assert result.provenance.request == {
             "scope": result.scope.model_dump(mode="json"),
             "series": [

@@ -1054,6 +1054,11 @@ def build_products() -> ProductCatalog:
 def build_provider_info(
     catalogue_date: date,
 ) -> dict[str, object]:
+    from rivretrieve._internal.acquisition_provenance import verified_provider_terms
+    from rivretrieve._internal.providers.usgs_nwis.origins import build_acquisition_provenance
+
+    provenance = build_acquisition_provenance()
+    terms = verified_provider_terms(provenance.source_records, provenance.fact_bindings, provenance.withheld_facts)
     return {
         "provider_id": PROVIDER_ID,
         "name": PROVIDER_NAME,
@@ -1066,8 +1071,8 @@ def build_provider_info(
             "partial failures reported as recoverable issues"
         ),
         "catalogue_version": catalogue_date.isoformat(),
-        "license": None,
-        "citation": None,
+        "license": terms.get("license"),
+        "citation": terms.get("citation"),
     }
 
 
@@ -1133,8 +1138,20 @@ def write_catalogue(
         raise FatalContractError("Modern publication requires explicit legacy enrichment and claims input")
     output_path = Path(out_dir)
     output_path.mkdir(parents=True, exist_ok=True)
+    from rivretrieve._internal.acquisition_provenance import verified_provider_terms
+
+    prov_terms = verified_provider_terms(
+        acquisition_provenance.source_records,
+        acquisition_provenance.fact_bindings,
+        acquisition_provenance.withheld_facts,
+    )
+    provider_info_doc = {
+        **catalogue.provider_info,
+        "license": prov_terms.get("license"),
+        "citation": prov_terms.get("citation"),
+    }
     with (output_path / "provider.json").open("w", encoding="utf-8") as file:
-        json.dump(catalogue.provider_info, file, sort_keys=True, separators=(",", ":"))
+        json.dump(provider_info_doc, file, sort_keys=True, separators=(",", ":"))
         file.write("\n")
     catalogue.products.write_parquet(output_path / "products.parquet")
     catalogue.stations.write_parquet(output_path / "stations.parquet")
@@ -1198,14 +1215,20 @@ def write_catalogue(
             },
         },
     )
-    from rivretrieve._internal.catalogues.source_series import decode_source_descriptions, encode_source_descriptions
-
-    metadata["source_series.json"] = encode_source_descriptions(descriptions, schema_version=2)
-    if decode_source_descriptions(metadata["source_series.json"]) != descriptions:
-        raise FatalContractError("Source-description encoding changed source definitions")
     from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
     from rivretrieve._internal.catalogues.evidence import EvidenceHeader
     from rivretrieve._internal.catalogues.evidence_encoding import EVIDENCE_FILENAMES, parse_catalogue_evidence
+    from rivretrieve._internal.catalogues.source_series import decode_source_descriptions_parquet
+
+    if (
+        decode_source_descriptions_parquet(
+            metadata["physical_facts.parquet"],
+            metadata["source_series.parquet"],
+            provider_id=descriptions.provider_id,
+        )
+        != descriptions
+    ):
+        raise FatalContractError("Source-description encoding changed source definitions")
 
     evidence = parse_catalogue_evidence(
         EvidenceHeader.model_validate_json(metadata["provenance.json"]),

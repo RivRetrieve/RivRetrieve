@@ -3,9 +3,6 @@
 from pathlib import Path
 
 from rivretrieve._internal.authentication import ExchangeSpec
-from rivretrieve._internal.providers.br_ana.config import config, window_declarations
-from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner
-from rivretrieve._internal.providers.br_ana.parse import parse, parse_group
 from rivretrieve._internal.providers.registration import (
     CredentialExchangeBinding,
     CredentialHeaderBinding,
@@ -15,15 +12,28 @@ from rivretrieve._internal.providers.registration import (
 from rivretrieve._internal.request_policy import ConstraintBasis, OperatingRecommendation, PublisherServicePolicy
 
 
-class _Stages:
-    """Adopted ANA telemetry stages consumed by the shared engine."""
+def _load_stages() -> type:
+    from rivretrieve._internal.providers.br_ana.config import (
+        config as _config,
+    )
+    from rivretrieve._internal.providers.br_ana.config import (
+        window_declarations as _window_declarations,
+    )
+    from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner
+    from rivretrieve._internal.providers.br_ana.parse import parse as _parse
+    from rivretrieve._internal.providers.br_ana.parse import parse_group as _parse_group
 
-    observation_source = "live"
-    config = config()
-    window_declarations = window_declarations()
-    request_planner = BrAnaRequestPlanner()
-    parse = staticmethod(parse)
-    parse_group = staticmethod(parse_group)
+    class _Stages:
+        """Adopted ANA telemetry stages consumed by the shared engine."""
+
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = BrAnaRequestPlanner()
+        parse = staticmethod(_parse)
+        parse_group = staticmethod(_parse_group)
+
+    return _Stages
 
 
 _HIDROWEB_POLICY = PublisherServicePolicy(
@@ -46,7 +56,7 @@ _HIDROWEB_POLICY = PublisherServicePolicy(
 
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
-    observations=LiveStages(stages=_Stages),
+    observations=LiveStages(stages_loader=_load_stages),
     required_credentials=("ANA_IDENTIFICADOR", "ANA_SENHA"),
     credential_exchange=CredentialExchangeBinding(
         spec=ExchangeSpec.ana(),

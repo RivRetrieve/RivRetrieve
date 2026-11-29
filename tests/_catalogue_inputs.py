@@ -27,7 +27,8 @@ from rivretrieve._internal.source_series import PhysicalFacts, SourceIdentity
 _INPUT_FILES = (
     *REQUIRED_ARTIFACT_FILES,
     "format.json",
-    "source_series.json",
+    "physical_facts.parquet",
+    "source_series.parquet",
     "series_claims.parquet",
     "provenance.json",
     *EVIDENCE_FILENAMES.values(),
@@ -170,6 +171,7 @@ def _detach_artifact(template: PackagedCatalogArtifact) -> PackagedCatalogArtifa
         "catalogue_claims",
         None if template.catalogue_claims is None else template.catalogue_claims.clone(),
     )
+    object.__setattr__(instance, "provenance_sha256", template.provenance_sha256)
     if template.acquisition_provenance is None:
         object.__setattr__(instance, "acquisition_provenance", None)
     else:

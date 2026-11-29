@@ -161,6 +161,7 @@ def test_public_daily_access_preserves_unknown_station_coordinates(monkeypatch, 
 
     import polars as pl
 
+    from rivretrieve._internal.catalogues.store import MemoryCatalogueStore
     from rivretrieve._internal.registry import _registry
     from tests.test_usgs_observation_acquisition import STATION, Transport, feature, page
 
@@ -173,11 +174,12 @@ def test_public_daily_access_preserves_unknown_station_coordinates(monkeypatch, 
         pl.when(pl.col("station_id") == STATION).then(pl.lit("unknown")).otherwise(pl.col("crs")).alias("crs")
     )
     artifact = replace(handle._artifact, stations=stations)
+    store = MemoryCatalogueStore(artifact)
     record = _registry._providers["usgs_nwis"]
     monkeypatch.setitem(
         _registry._providers,
         "usgs_nwis",
-        replace(record, artifact=artifact, handle=replace(handle, _artifact=artifact)),
+        replace(record, catalogue_store=store, handle=replace(handle, _catalogue_store=store)),
     )
     selected = rr.find(provider="usgs_nwis", station=STATION, quantity="discharge", frequency="P1D", statistic="mean")
     assert [(loc.latitude, loc.longitude, loc.crs) for loc in selected.locations] == [(None, None, "unknown")]

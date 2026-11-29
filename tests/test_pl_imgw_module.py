@@ -46,7 +46,8 @@ def test_pl_imgw_station_products_and_artifacts() -> None:
         "provenance_binding_facts.parquet",
         "provenance_external_inputs.parquet",
         "format.json",
-        "source_series.json",
+        "physical_facts.parquet",
+        "source_series.parquet",
         "series_claims.parquet",
         "station_metadata.parquet",
     }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
+from hashlib import sha256
 from io import BytesIO
 from typing import TYPE_CHECKING
 
@@ -28,12 +29,13 @@ from rivretrieve._internal.catalogues.evidence import CatalogueEvidence, normali
 from rivretrieve._internal.catalogues.evidence_encoding import encode_catalogue_evidence, reconstruct_provenance
 from rivretrieve._internal.catalogues.native import NativeTable
 from rivretrieve._internal.catalogues.schemas import CATALOGUE_SERIES_CLAIMS_SCHEMA
-from rivretrieve._internal.catalogues.source_series import SourceDescriptions, encode_source_descriptions
+from rivretrieve._internal.catalogues.source_series import SourceDescriptions, encode_source_descriptions_parquet
 from rivretrieve._internal.catalogues.station_metadata import (
     MetadataField,
     build_station_metadata,
     validate_metadata_fields,
 )
+from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.publication_identity import publication_identity_fields
 from rivretrieve._internal.station_metadata import metadata_support_fact, source_metadata_frame
@@ -135,6 +137,15 @@ def build_catalogue_metadata(
             provenance.header.row_locator_requirements if isinstance(provenance, CatalogueEvidence) else ()
         ),
     )
+    raw_provider_info = json.loads(files["provider.json"])
+    verified_terms = verified_catalogue_terms(evidence)
+    if (raw_provider_info.get("license"), raw_provider_info.get("citation")) != (
+        verified_terms.get("license"),
+        verified_terms.get("citation"),
+    ):
+        raise FatalContractError(
+            f"provider.json terms do not match verified_catalogue_terms for {evidence.header.provider_id}"
+        )
     metadata = encode_catalogue_evidence(evidence)
     buffer = BytesIO()
     station_metadata.write_parquet(buffer, compression="zstd", statistics=True)
@@ -147,7 +158,7 @@ def build_catalogue_metadata(
         )
 
         artifact = packaged_catalogue_artifact_from_components(
-            json.loads(files["provider.json"]),
+            raw_provider_info,
             pl.read_parquet(BytesIO(files["products.parquet"])),
             pl.read_parquet(BytesIO(files["stations.parquet"])),
             pl.read_parquet(BytesIO(files["station_products.parquet"])),
@@ -162,8 +173,13 @@ def build_catalogue_metadata(
             source_descriptions = build_source_descriptions(artifact, source_config, mappings=source_mappings)
     if source_descriptions.provider_id != evidence.header.provider_id:
         raise ValueError("Source descriptions provider does not match catalogue evidence")
-    metadata["source_series.json"] = encode_source_descriptions(source_descriptions)
-    format_identity: dict[str, object] = {"catalogue_format_version": 2}
+    physical_facts_bytes, source_series_bytes = encode_source_descriptions_parquet(source_descriptions)
+    metadata["physical_facts.parquet"] = physical_facts_bytes
+    metadata["source_series.parquet"] = source_series_bytes
+    format_identity: dict[str, object] = {
+        "catalogue_format_version": 3,
+        "provenance_sha256": sha256(metadata["provenance.json"]).hexdigest(),
+    }
     format_identity.update(publication_identity_fields((evidence.header.provider_id,)))
     metadata["format.json"] = (json.dumps(format_identity, separators=(",", ":")) + "\n").encode()
     claims = (
