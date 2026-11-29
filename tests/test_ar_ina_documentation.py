@@ -234,8 +234,7 @@ def test_ar_ina_page_retrieval_example_matches_recorded_responses(
 ) -> None:
     page = PAGE.read_text(encoding="utf-8")
     matched = re.findall(r"```python\n(.*?)```\n\nOutput:\n\n```text\n(.*?)```", page, re.DOTALL)
-    assert len(matched) == 1
-    code, expected_output = matched[0]
+    assert len(matched) == 2
 
     class _DocReplayTransport:
         calls: list[tuple[str, dict[str, str]]] = []
@@ -262,11 +261,11 @@ def test_ar_ina_page_retrieval_example_matches_recorded_responses(
     monkeypatch.chdir(tmp_path)
 
     namespace: dict[str, object] = {}
-    output = io.StringIO()
-    with redirect_stdout(output):
-        exec(compile(code, "ar_ina.md:retrieval", "exec"), namespace)
-
-    assert output.getvalue() == expected_output
+    for label, (code, expected_output) in zip(("ar_ina.md:retrieval", "ar_ina.md:annotations"), matched, strict=True):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            exec(compile(code, label, "exec"), namespace)
+        assert output.getvalue() == expected_output
     assert len(transport.calls) == 1
     result = namespace["result"]
     assert result.provenance.license == "Creative Commons Atribución 4.0 Internacional"  # type: ignore[attr-defined]

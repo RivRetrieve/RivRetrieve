@@ -753,3 +753,26 @@ def test_za_dws_croissant_descriptor_valid() -> None:
             raw = target.read_bytes()
             assert dist["sha256"] == hashlib.sha256(raw).hexdigest()
             assert dist["contentSize"] == f"{len(raw)} B"
+
+
+def test_catalogue_content_without_build_identity_strips_format_and_provenance_digests() -> None:
+    from tests._catalogue import catalogue_content_without_build_identity
+
+    raw = (
+        Path(str(files("rivretrieve._internal.providers").joinpath("ar_ina", "catalogue"))) / "croissant.json"
+    ).read_bytes()
+    doc = json.loads(raw)
+    rebuilt = json.loads(raw)
+    for dist in rebuilt["distribution"]:
+        if dist["@id"] in {"provenance.json", "format.json"}:
+            dist["sha256"] = "0" * 64
+            dist["contentSize"] = "999 B"
+    assert catalogue_content_without_build_identity("croissant.json", json.dumps(doc).encode()) == (
+        catalogue_content_without_build_identity("croissant.json", json.dumps(rebuilt).encode())
+    )
+    for dist in rebuilt["distribution"]:
+        if dist["@id"] == "source_series.parquet":
+            dist["sha256"] = "f" * 64
+    assert catalogue_content_without_build_identity("croissant.json", json.dumps(doc).encode()) != (
+        catalogue_content_without_build_identity("croissant.json", json.dumps(rebuilt).encode())
+    )

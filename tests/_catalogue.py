@@ -48,7 +48,7 @@ def catalogue_content_without_build_identity(name: str, content: bytes) -> objec
             transformation.pop("declaration", None)
     else:
         for distribution in document["distribution"]:
-            if distribution["@id"] == "provenance.json":
+            if distribution["@id"] in {"provenance.json", "format.json"}:
                 distribution.pop("sha256", None)
                 distribution.pop("contentSize", None)
     return document
