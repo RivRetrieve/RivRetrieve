@@ -50,6 +50,7 @@ _PROVENANCE_PROVIDER_IDS = {
     "pe_senamhi",
     "pl_imgw",
     "th_thaiwater",
+    "uk_nrfa",
     "usgs_nwis",
     "za_dws",
 }

@@ -96,6 +96,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         # Modern metadata UTC ranges do not establish calendar observation support.
         "usgs_nwis": (177_852, 0, 0),
         "za_dws": (8_715, 0, 0),
+        "uk_nrfa": (9_052, 0, 0),
     }
     expected_station_product_columns = (
         "provider_id",
@@ -126,6 +127,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "si_arso",
         "th_thaiwater",
         "usgs_nwis",
+        "uk_nrfa",
         "za_dws",
     )
     expected_provider_terms: dict[str, tuple[str | None, str | None]] = dict.fromkeys(provider_ids, (None, None))
@@ -174,6 +176,11 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         None,
     )
     expected_provider_terms["cl_dga"] = (None, None)
+    expected_provider_terms["uk_nrfa"] = (
+        "Click-Through Licence for Access to UK National River Flow Archive Data "
+        "Available from the UK Centre for Ecology & Hydrology",
+        "Data from the UK National River Flow Archive",
+    )
     for provider_id in provider_ids:
         catalogue_path = providers_root / provider_id / "catalogue"
         raw_provider_info = json.loads((catalogue_path / "provider.json").read_text())

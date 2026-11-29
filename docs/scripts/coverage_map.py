@@ -49,13 +49,13 @@ PROVIDER_COUNTRY = {
     "pl_imgw": "POL",
     "si_arso": "SVN",
     "th_thaiwater": "THA",
+    "uk_nrfa": "GBR",
     "usgs_nwis": "USA",
 }
 PLANNED_COUNTRY = {
     "BEL": "Belgium (Flanders, Wallonia)",
     "DEU": "Germany (federal waterways, Bavaria, Baden-Württemberg, Berlin, NRW)",
     "ESP": "Spain",
-    "GBR": "United Kingdom (EA, NRFA, SEPA)",
     "GRC": "Greece",
     "IRL": "Ireland (OPW, EPA)",
     "ITA": "Italy (Emilia-Romagna, Tuscany)",
