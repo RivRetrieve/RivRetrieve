@@ -93,8 +93,11 @@ marked `STA_PUBINT="no"` in SPW metadata (such as `"L8470"` Dinant) still publis
 anonymous HTTP 200 observations on KiWIS and remain selectable.
 
 No API key or account is required. RivRetrieve searches the packaged station and
-series catalogue offline, and `rr.fetch` requests observations over HTTPS while
-limiting requests to one call per second across the shared HTTP client.
+series catalogue offline, and `rr.fetch` requests observations over HTTPS using
+the shared request policy (`rr.policy("be_wal")`: `0.25 s` minimum interval and
+up to `2` in-flight requests by default). SPW publishes no numeric rate limit,
+while `LicServicesSPW.pdf` Art. 5 prohibits disproportionate or
+server-overloading calls.
 
 The packaged `be_wal` catalogue includes `338` geolocated flowing-water gauges
 (`327` `Limnimètre` and `11` `Debitmètre` stations) with at least one supported
