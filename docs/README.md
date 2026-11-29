@@ -34,6 +34,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [Slovenia: ARSO](providers/si_arso.md)
 - [Switzerland: FOEN](providers/ch_foen.md)
 - [Thailand: ThaiWater](providers/th_thaiwater.md)
+- [United Kingdom: NRFA](providers/uk_nrfa.md)
 - [United States — USGS](providers/usgs_nwis.md)
 
 ## Contribute and develop

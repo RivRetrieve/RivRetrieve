@@ -19,7 +19,7 @@ From floods to droughts: understanding and modelling rivers is a central environ
 RivRetrieve helps close this gap. It lets you find gauges, choose the physical observations you need, and retrieve them
 without learning a different Python interface for each agency. The map below shows countries where
 providers are already implemented and countries where data are coming soon. Currently, RivRetrieve retrieves observations
-from twenty-two different providers in twenty-one countries.
+from twenty-three different providers in twenty-two countries.
 
 ![Countries with implemented providers in solid green and countries coming soon in orange stripes; implemented providers are listed in the table below.](https://rivretrieve.github.io/assets/coverage-map.png)
 
@@ -58,6 +58,7 @@ for how to supply them.
 | Slovenia | Agencija Republike Slovenije za okolje (ARSO) | `si_arso` | 615 | Open |
 | Switzerland | Federal Office for the Environment (FOEN) | `ch_foen` | 558 | Open |
 | Thailand | Hydro-Informatics Institute (HII), ThaiWater | `th_thaiwater` | 825 | Open |
+| United Kingdom | UK National River Flow Archive (UK Centre for Ecology & Hydrology) | `uk_nrfa` | 1,604 | Open |
 | United States | U.S. Geological Survey (USGS) | `usgs_nwis` | 29,387 | Open |
 
 Station counts show gauges with supported series in the packaged catalogues, not guaranteed current data availability.
@@ -77,7 +78,7 @@ A station can appear under both French services; their series remain separate.
 Afghanistan, Armenia, Belgium, Benin, Bulgaria, Burkina Faso, Cameroon, Chad, Germany,
 Greece, Guinea, Indonesia, Ireland, Israel, Italy, Ivory Coast, Malaysia,
 Mali, Mexico, Netherlands, New Zealand, Niger, Nigeria, Portugal, Rwanda, South Africa,
-South Korea, Spain, Sri Lanka, Sweden, Taiwan and the United Kingdom.
+South Korea, Spain, Sri Lanka, Sweden and Taiwan.
 
 Some of these have a fetcher in the legacy
 [RivRetrieve-Python](https://github.com/kratzert/RivRetrieve-Python) that awaits porting; others

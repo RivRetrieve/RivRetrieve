@@ -265,6 +265,18 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "discharge_reported",
         "stage_reported",
     ],
+    "uk_nrfa": [
+        "amax-flow",
+        "amax-stage",
+        "gauging-flow",
+        "gauging-stage",
+        "gdf",
+        "gmf",
+        "ndf",
+        "nmf",
+        "pot-flow",
+        "pot-stage",
+    ],
     "usgs_nwis": [
         "discharge_daily_mean",
         "discharge_instantaneous",
@@ -287,6 +299,7 @@ EXPECTED_PRODUCT_IDS = sorted(
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ee_est"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["fi_syke"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["si_arso"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["uk_nrfa"])
 )
 
 
@@ -337,6 +350,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "pl_imgw",
         "si_arso",
         "th_thaiwater",
+        "uk_nrfa",
         "usgs_nwis",
     ]
     credentials = dict(result.select("provider_id", "credentials").iter_rows())

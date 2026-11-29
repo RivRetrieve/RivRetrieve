@@ -6,7 +6,7 @@ import re
 import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -54,6 +54,7 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 from rivretrieve._internal.store import StoreReader, StoreRoot
+from rivretrieve._internal.transport import _SystemClock
 
 if TYPE_CHECKING:
     from rivretrieve._internal.providers.registration import (
@@ -299,7 +300,7 @@ class _ProviderHandle:
                 else tuple((station, ProductId(product_id)) for station, product_id in station_products)
             ),
         )
-        requested_at = datetime.now(UTC)
+        requested_at = _SystemClock().utcnow()
         provider_info = self.info()
         provenance_issues = _unestablished_terms_issues(self.provider_id, provider_info.license, provider_info.citation)
         assembled = drive(
@@ -382,7 +383,7 @@ class _ProviderHandle:
                 else tuple((station, ProductId(product_id)) for station, product_id in station_products)
             ),
         )
-        requested_at = datetime.now(UTC)
+        requested_at = _SystemClock().utcnow()
         provider_info = self.info()
         from rivretrieve._internal.store.reader import require_readable_store
 

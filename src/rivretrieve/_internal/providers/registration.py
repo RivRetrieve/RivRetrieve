@@ -338,6 +338,11 @@ def _validate_live_stages_contract(
         )
     if value.public_archive_access is not None and stages_obj.config.zone.value != "+00:00":
         raise FatalContractError(f"Provider {provider_id} public archive horizon requires UTC source labels")
+    stages_cache = getattr(getattr(stages_obj, "config", None), "cache", None)
+    if stages_cache is not None and stages_cache.store is not None:
+        raise FatalContractError(
+            f"Provider {provider_id} has malformed LiveStages declaration: LiveStages cannot declare a compiled store"
+        )
 
 
 def _load_declared_providers(

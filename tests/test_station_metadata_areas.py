@@ -68,6 +68,7 @@ SOURCE_FIELDS = {
     "th_thaiwater": ("station.id", {}),
     "usgs_nwis": ("site_no", {"drain_area_va": "sq mi", "contrib_drain_area_va": "sq mi"}),
     "za_dws": ("Station", {"Catchment Area km**2": "km**2"}),
+    "uk_nrfa": ("station_id", {"catchment-area": "km²"}),
 }
 
 
