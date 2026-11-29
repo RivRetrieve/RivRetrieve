@@ -96,7 +96,7 @@ def test_unresolved_explicit_variant_retains_physical_coordinate_routes() -> Non
     assert len(routes["br_ana"]) == 2
 
 
-@pytest.mark.parametrize("provider_id", ["au_bom", "br_ana", "ch_foen", "cz_chmi", "no_nve", "usgs_nwis"])
+@pytest.mark.parametrize("provider_id", ["au_bom", "br_ana", "ch_foen", "cz_chmi", "no_nve", "uk_nrfa", "usgs_nwis"])
 def test_polars_series_frame_matches_object_materialized_frame(provider_id: str) -> None:
     station = {
         "au_bom": "001101A",
@@ -104,6 +104,7 @@ def test_polars_series_frame_matches_object_materialized_frame(provider_id: str)
         "ch_foen": "2135",
         "cz_chmi": "0-203-1-000400",
         "no_nve": "1.46.0",
+        "uk_nrfa": "39001",
         "usgs_nwis": "07374000",
     }[provider_id]
     sel = rr.find(provider=provider_id, station=station)
@@ -300,7 +301,7 @@ print(json.dumps({
     assert data["provider_submodules_after_ops"] == []
     assert data["audit_err"] == "ObservationStoreRefusedError"
     assert data["download_err"] == "BulkOperationsUnavailableError"
-    assert data["builtin_count"] == 22
+    assert data["builtin_count"] == 23
 
 
 def test_products_opens_only_products_parquet(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -608,12 +609,12 @@ def test_bundle_provenance_fails_explicitly_on_missing_or_corrupt_entries() -> N
         rr.bundle_provenance(buf2.getvalue())
 
 
-def test_all_23_packaged_catalogues_v3_and_terms_parity() -> None:
+def test_all_24_packaged_catalogues_v3_and_terms_parity() -> None:
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
     from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 
     provider_dirs = [*BUILTIN_PROVIDER_IDS, "za_dws"]
-    assert len(provider_dirs) == 23
+    assert len(provider_dirs) == 24
 
     providers_traversable = files("rivretrieve._internal.providers")
     for pid in provider_dirs:

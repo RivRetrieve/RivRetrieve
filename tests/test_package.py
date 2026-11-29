@@ -177,7 +177,8 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     )
     expected_provider_terms["cl_dga"] = (None, None)
     expected_provider_terms["uk_nrfa"] = (
-        "https://eidc.ceh.ac.uk/licences/nrfa-data-terms-and-conditions-for-api-access-to-time-series-data-and-metadata/",
+        "Click-Through Licence for Access to UK National River Flow Archive Data "
+        "Available from the UK Centre for Ecology & Hydrology",
         "Data from the UK National River Flow Archive",
     )
     for provider_id in provider_ids:

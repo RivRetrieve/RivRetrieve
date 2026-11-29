@@ -161,15 +161,24 @@ def _catalogue_disk_bytes(repo_root: Path) -> dict[str, int]:
     )
     builtin_total = 0
     all_total = 0
+    builtin_count = 0
+    all_count = 0
     for cat_dir in sorted(providers_dir.glob("*/catalogue")):
         if not cat_dir.is_dir():
             continue
         pid = cat_dir.parent.name
         dir_bytes = sum(f.stat().st_size for f in cat_dir.iterdir() if f.is_file())
         all_total += dir_bytes
+        all_count += 1
         if f'"{pid}"' in manifest_text or f"'{pid}'" in manifest_text:
             builtin_total += dir_bytes
-    return {"builtin_bytes": builtin_total, "all_23_bytes": all_total}
+            builtin_count += 1
+    return {
+        "builtin_bytes": builtin_total,
+        "all_bytes": all_total,
+        "builtin_count": builtin_count,
+        "all_count": all_count,
+    }
 
 
 def measure_repo(repo_root: Path, runs: int) -> dict[str, object]:
@@ -226,7 +235,7 @@ def _format_table(after: dict[str, object], before: dict[str, object] | None) ->
         a_mb = int(ad["builtin_bytes"]) / (1024 * 1024)
         reduction = (1.0 - a_mb / b_mb) * 100.0 if b_mb > 0 else 0.0
         lines.append(
-            f"| `packaged_catalogue_disk (22 built-in)` | {b_mb:.2f} MB | {a_mb:.2f} MB | {reduction:.1f}% smaller | - | - | - | - | - |"
+            f"| `packaged_catalogue_disk ({ad['builtin_count']} built-in)` | {b_mb:.2f} MB | {a_mb:.2f} MB | {reduction:.1f}% smaller | - | - | - | - | - |"
         )
     else:
         lines.append("| Workload | Wall (ms) | Delta RSS (MB) | Peak RSS (MB) | Py/Polars cat ops | Prov ops |")
@@ -239,8 +248,8 @@ def _format_table(after: dict[str, object], before: dict[str, object] | None) ->
             )
         ad = after["disk"]  # type: ignore[index]
         lines.append(
-            f"\nBuilt-in catalogue disk size (22): {int(ad['builtin_bytes']) / (1024 * 1024):.2f} MB "
-            f"(23 total: {int(ad['all_23_bytes']) / (1024 * 1024):.2f} MB)"
+            f"\nBuilt-in catalogue disk size ({ad['builtin_count']}): {int(ad['builtin_bytes']) / (1024 * 1024):.2f} MB "
+            f"({ad['all_count']} total: {int(ad['all_bytes']) / (1024 * 1024):.2f} MB)"
         )
     return "\n".join(lines)
 
