@@ -77,7 +77,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "e948f5282d696bcf4e0159116df290251d807d4194512bb74a2617a5666c2539",
+      "sha256": "335e8946c1485387ea7b582a4da71247739eda3db6f46c5c518452baf4033396",
       "contentSize": "3500612 B"
     },
     {
@@ -151,6 +151,14 @@
       "encodingFormat": "application/x-parquet",
       "sha256": "ed137e036055ca73c6fcfa591fd8a45ee030567215cd133af603d3b975a1d4f1",
       "contentSize": "16101 B"
+    },
+    {
+      "@id": "station_sites.json",
+      "@type": "cr:FileObject",
+      "contentUrl": "station_sites.json",
+      "encodingFormat": "application/json",
+      "sha256": "769a89651c9b8b98cde780f31a1cf28ef9f672fb9da89179a245c4a22324e6cc",
+      "contentSize": "5394 B"
     }
   ],
   "recordSet": [

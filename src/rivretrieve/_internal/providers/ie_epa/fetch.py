@@ -1,0 +1,242 @@
+"""Download whole HydroNet full-history files and isolate each file's failure.
+
+Each requested station-product downloads one static file,
+``{site_no}/{station_no}/{S|Q}/{file}.zip``. Both ``stage_15min`` series come
+from the one ``S/complete_15min.zip`` download, so its failure fails both. Every
+other file succeeds or fails on its own.
+
+The station file list is never fetched before a data request; a product that
+the catalogue marks ``unknown`` is requested anyway. Transport failures,
+including ``404``, are retained as failed requests for the engine to classify,
+with no declared "no observations" meaning, so a ``404`` never becomes a covered
+empty answer. A downloaded file that fails validation
+(``hosted_file.hosted_csv``) fails its series and is not handed to parsing.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import replace
+from datetime import datetime
+from uuid import uuid4
+
+from rivretrieve._internal.authentication import CredentialExchangeError
+from rivretrieve._internal.engine import (
+    FetchWindow,
+    Payload,
+    ProviderConfig,
+    RenderedWindow,
+    SourceAcquisition,
+    SourceCallOrigin,
+)
+from rivretrieve._internal.issues import FatalContractError, Issue
+from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.providers.ie_epa.config import IeEpaFileCoordinates
+from rivretrieve._internal.providers.ie_epa.hosted_file import InvalidHostedFile, hosted_csv
+from rivretrieve._internal.source_acquisition import FailedSourceRequest, SourceRequestTarget, attempt_request
+from rivretrieve._internal.source_series import (
+    OutcomeStatus,
+    RetrievalOutcome,
+    SeriesScope,
+    SeriesWindow,
+    SourceSeries,
+    stable_id,
+)
+from rivretrieve._internal.transport import (
+    HttpMethod,
+    Transport,
+    TransportFailure,
+    TransportRequest,
+    TransportResponse,
+)
+
+_PROVIDER_ID = ProviderId("ie_epa")
+_BASE_URL = "https://epawebapp.epa.ie/Hydronet/output/internet/stations"
+
+
+_PATH_SEGMENT = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def path_segment(value: object, label: str) -> str:
+    """Return ``value`` when it is a plain HydroNet path segment (ASCII letters, digits, ``_`` or ``-``)."""
+    if not isinstance(value, str) or _PATH_SEGMENT.fullmatch(value) is None:
+        raise FatalContractError(f"ie_epa {label} is not a plain URL path segment: {value!r}")
+    return value
+
+
+def file_url(site_no: str, station: str, coordinates: IeEpaFileCoordinates) -> str:
+    path_segment(site_no, "site_no")
+    path_segment(station, "station_id")
+    return f"{_BASE_URL}/{site_no}/{station}/{coordinates.path}"
+
+
+def fetch(
+    stations: tuple[str, ...],
+    products: tuple[ProductId, ...],
+    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
+    fetch_window: FetchWindow,
+    config: ProviderConfig,
+    transport: Transport,
+    *,
+    scope: SeriesScope | None = None,
+    known_series: tuple[SourceSeries, ...] = (),
+    station_sites: Mapping[str, str],
+) -> SourceAcquisition:
+    """Download each station-product's full-history file once and validate it.
+
+    ``station_sites`` maps each catalogue station to its regional folder
+    (``site_no``). Payloads carry the downloaded ``.zip`` bytes unchanged. Rendered windows are
+    empty because every product's window is source-fixed.
+    """
+    if not stations or not products:
+        raise FatalContractError("ie_epa fetch requires at least one station and product")
+    coordinates = {product: _coordinates(product, config) for product in products}
+    for product in products:
+        if rendered_windows.get(product, ()) != ():
+            raise FatalContractError(f"ie_epa source-fixed product received rendered windows: {product}")
+    window = SeriesWindow(
+        start=datetime.fromisoformat(fetch_window.start.isoformat()),
+        end=datetime.fromisoformat(fetch_window.end.isoformat()),
+    )
+
+    payloads: list[Payload] = []
+    failures: list[FailedSourceRequest] = []
+    outcomes: list[RetrievalOutcome] = []
+    issues: list[Issue] = []
+    calls: list[SourceCallOrigin] = []
+    call_station_products: list[tuple[str, tuple[tuple[str, ProductId], ...]]] = []
+
+    for station in stations:
+        site_no = station_sites.get(station)
+        if site_no is None:
+            raise FatalContractError(f"ie_epa station has no catalogued regional folder: {station!r}")
+        for product in products:
+            file = coordinates[product]
+            pair_scope = (scope or SeriesScope(provider_ids=(str(_PROVIDER_ID),))).model_copy(
+                update={"station_ids": (station,), "product_ids": (str(product),)}
+            )
+            pair_known = tuple(
+                item
+                for item in known_series
+                if item.station_id == station and item.product_id == str(product) and pair_scope.matches(item)
+            )
+            targets: tuple[SourceSeries | SourceRequestTarget, ...] = pair_known or (
+                SourceRequestTarget(station, str(product)),
+            )
+            request = TransportRequest(method=HttpMethod.GET, url=file_url(site_no, station, file))
+            attempted = attempt_request(transport, request)
+
+            if isinstance(attempted, (TransportFailure, CredentialExchangeError)):
+                call_id = uuid4().hex
+                failures.extend(
+                    FailedSourceRequest(uuid4().hex, target, window, request, attempted, call_id=call_id)
+                    for target in targets
+                )
+                continue
+
+            try:
+                hosted_csv(attempted.content, file=file.file)
+            except InvalidHostedFile as invalid:
+                _record_invalid(
+                    invalid,
+                    attempted,
+                    station,
+                    product,
+                    file,
+                    targets,
+                    window,
+                    outcomes=outcomes,
+                    issues=issues,
+                    calls=calls,
+                    call_station_products=call_station_products,
+                )
+                continue
+
+            payloads.append(
+                Payload(
+                    source_coordinates=config.products[product].coordinates,
+                    station_products=((station, product),),
+                    fetch_window=fetch_window,
+                    content=attempted.content,
+                    origin=SourceCallOrigin.from_response(attempted),
+                    prerequisite_calls=attempted.prerequisite_calls,
+                    scope=pair_scope,
+                    known_series=pair_known,
+                    attempt_traces=attempted.attempt_traces,
+                )
+            )
+
+    return SourceAcquisition(
+        value=tuple(payloads),
+        issues=tuple(issues),
+        outcomes=tuple(outcomes),
+        calls=tuple(calls),
+        failed_requests=tuple(failures),
+        call_station_products=tuple(call_station_products),
+    )
+
+
+def _coordinates(product: ProductId, config: ProviderConfig) -> IeEpaFileCoordinates:
+    try:
+        value = config.products[product].coordinates.value
+    except KeyError as error:
+        raise FatalContractError(f"ie_epa product is absent from provider config: {product}") from error
+    if not isinstance(value, IeEpaFileCoordinates):
+        raise FatalContractError(f"ie_epa product has invalid source coordinates: {product}")
+    return value
+
+
+def _record_invalid(
+    invalid: InvalidHostedFile,
+    response: TransportResponse,
+    station: str,
+    product: ProductId,
+    file: IeEpaFileCoordinates,
+    targets: tuple[SourceSeries | SourceRequestTarget, ...],
+    window: SeriesWindow,
+    *,
+    outcomes: list[RetrievalOutcome],
+    issues: list[Issue],
+    calls: list[SourceCallOrigin],
+    call_station_products: list[tuple[str, tuple[tuple[str, ProductId], ...]]],
+) -> None:
+    acquisition_id = uuid4().hex
+    calls.append(
+        replace(
+            SourceCallOrigin.from_response(response),
+            acquisition_id=acquisition_id,
+            attempt_traces=response.attempt_traces,
+        )
+    )
+    call_station_products.append((acquisition_id, ((station, product),)))
+    message = f"EPA HydroNet {file.path} at station {station} failed validation: {invalid.detail}."
+    for target in targets:
+        outcomes.append(
+            RetrievalOutcome(
+                outcome_id=stable_id(acquisition_id, station, str(product), target.series_id, "invalid"),
+                series_id=target.series_id,
+                station_id=station,
+                product_id=str(product),
+                window=window,
+                status=OutcomeStatus.FAILED,
+                reason=message,
+                retrieved_at=response.retrieved_at,
+                calls=(acquisition_id,),
+            )
+        )
+    issues.append(
+        Issue(
+            severity="error",
+            code=f"source.{invalid.reason.value}",
+            message=message,
+            details={
+                "station_id": station,
+                "product_id": str(product),
+                "reason": invalid.reason.value,
+                "request_url": response.url,
+                "call_id": acquisition_id,
+            },
+            provider_id=_PROVIDER_ID,
+        )
+    )
