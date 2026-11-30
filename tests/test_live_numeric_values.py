@@ -837,3 +837,103 @@ def test_ie_opw_numeric_guards_reject_unrepresentable_cells(
         assert changed.rows.height == baseline.rows.height
         assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
         assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize("route_kind", ["eve", "rt_data", "portata"])
+@pytest.mark.parametrize("mutation", [*BAD, "boolean", "zero", "finite", "null"])
+@pytest.mark.recorded("maintenance/observations/it_arpae/retrieval")
+def test_it_arpae_numeric_guards_reject_unrepresentable_cells(
+    retained_evidence_root: Path, route_kind: str, mutation: str
+) -> None:
+    from rivretrieve._internal.providers.it_arpae import declaration as it_arpae_declaration
+    from rivretrieve._internal.providers.it_arpae.config import config as it_arpae_config
+    from rivretrieve._internal.providers.it_arpae.parse import parse as it_arpae_parse
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    root = retained_evidence_root / "maintenance/observations/it_arpae/retrieval/web"
+    if route_kind == "eve":
+        slug, station_id, prod_id = "eve-11255-q-daily-2024", "11255", "discharge_daily_mean"
+        win = _make_fetch_window(
+            WindowEndpoint.from_datetime(datetime(2024, 1, 1)),
+            WindowEndpoint.from_datetime(datetime(2024, 12, 31, 23, 59, 59, 999999)),
+        )
+    elif route_kind == "rt_data":
+        slug, station_id, prod_id = "rt-11255-q-daily-2026-11", "11255", "discharge_daily_mean_realtime"
+        win = _make_fetch_window(
+            WindowEndpoint.from_datetime(datetime(2026, 11, 20)),
+            WindowEndpoint.from_datetime(datetime(2026, 11, 30, 23, 59, 59, 999999)),
+        )
+    else:
+        slug, station_id, prod_id = "portata-istantanea-retrieval", "3028", "discharge_subdaily_realtime"
+        win = _make_fetch_window(
+            WindowEndpoint.from_datetime(datetime(2026, 11, 20)),
+            WindowEndpoint.from_datetime(datetime(2026, 11, 30, 23, 59, 59, 999999)),
+        )
+
+    body = (root / f"{slug}.body").read_bytes()
+    receipt = json.loads((root / f"{slug}.receipt.json").read_text())
+    cfg = it_arpae_config()
+    prod = ProductId(prod_id)
+    coords = cfg.products[prod].coordinates
+    station_codes = it_arpae_declaration._load_station_codes(it_arpae_declaration._CATALOGUE_DIR)
+    origin = SourceCallOrigin(
+        str(receipt["url"]),
+        {},
+        int(receipt["http_status"]),
+        datetime.fromisoformat(str(receipt["retrieved_at"]).replace("Z", "+00:00")),
+        str(receipt["media_type"]),
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    source = Payload(
+        coords,
+        ((station_id, prod),),
+        win,
+        body,
+        origin,
+        (),
+    )
+    baseline = it_arpae_parse(source, cfg, station_codes=station_codes)
+    assert baseline.rows.height > 0
+
+    marker = "__IT_ARPAE_NUMERIC_CELL__"
+    raw_token = "true" if mutation == "boolean" else TOKENS[mutation]
+    if route_kind == "eve":
+        doc = json.loads(body)
+        doc["_items"][0]["value"] = marker
+        mutated_bytes = json.dumps(doc).encode().replace(json.dumps(marker).encode(), raw_token.encode())
+    elif route_kind == "rt_data":
+        rows = json.loads(body)
+        rows[0]["v"] = marker
+        mutated_bytes = json.dumps(rows).encode().replace(json.dumps(marker).encode(), raw_token.encode())
+    else:
+        lines = body.decode("utf-8").splitlines()
+        replaced = False
+        out_lines = []
+        for line in lines:
+            if not replaced and line.strip():
+                obj = json.loads(line)
+                if obj.get("network") == "simnpr" and obj.get("lon") == 1055893 and obj.get("lat") == 4490633:
+                    for block in obj.get("data", ()):
+                        vars_map = block.get("vars") or {}
+                        if "B13226" in vars_map:
+                            vars_map["B13226"]["v"] = marker
+                            replaced = True
+                            break
+                out_lines.append(json.dumps(obj).replace(json.dumps(marker), raw_token))
+            else:
+                out_lines.append(line)
+        assert replaced
+        mutated_bytes = ("\n".join(out_lines) + "\n").encode("utf-8")
+
+    changed = it_arpae_parse(replace(source, content=mutated_bytes), cfg, station_codes=station_codes)
+    if mutation in (*BAD, "boolean"):
+        assert [item.status for item in changed.outcomes] == [OutcomeStatus.FAILED], (route_kind, mutation)
+        assert changed.outcomes[0].reason
+        assert changed.rows.is_empty()
+    else:
+        assert [item.status for item in changed.outcomes] == [item.status for item in baseline.outcomes]
+        assert any(item.status is OutcomeStatus.SUCCESS for item in changed.outcomes)
+        assert changed.rows.height == baseline.rows.height
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25, "null": None}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))

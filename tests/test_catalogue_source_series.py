@@ -101,6 +101,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "de_pegelonline",
         "ee_est",
         "ie_opw",
+        "it_arpae",
         "nl_rws",
     ],
 )
@@ -376,6 +377,67 @@ def test_ie_opw_packaged_series_meaning_preserves_utc_daily_instantaneous_and_mi
     assert by_product["stage_instantaneous"].vertical_datum.value is None
     assert by_product["stage_instantaneous"].clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
     assert by_product["stage_instantaneous"].label_time is None
+
+
+def test_it_arpae_packaged_series_meaning_preserves_eve_rt_fidupo_and_temperature():
+    from rivretrieve._internal.source_series import ClippingAxis
+
+    artifact = load_packaged_catalogue_artifact(BASE / "it_arpae/catalogue")
+    s_11255, _ = catalogue_series(artifact, scope=SeriesScope(station_ids=("11255",)))
+    by_11255 = {item.product_id: item.facts[0] for item in s_11255}
+    assert set(by_11255) == {"discharge_daily_mean", "discharge_daily_mean_realtime", "stage_daily_noon"}
+
+    for pid in ("discharge_daily_mean", "discharge_daily_mean_realtime"):
+        assert by_11255[pid].frequency.value == "P1D"
+        assert by_11255[pid].statistic.value == "mean"
+        assert by_11255[pid].temporal_support.value == "interval"
+        assert by_11255[pid].timestamp_anchor.value == "end"
+        assert by_11255[pid].time_zone.value == "+00:00"
+        assert by_11255[pid].day_definition.value is None
+        assert by_11255[pid].source_unit.value == "M**3/S"
+        assert by_11255[pid].clipping_axis is ClippingAxis.CALENDAR_DATE
+        assert by_11255[pid].label_time == "00:00"
+
+    assert by_11255["stage_daily_noon"].frequency.value == "P1D"
+    assert by_11255["stage_daily_noon"].statistic.value == "instantaneous"
+    assert by_11255["stage_daily_noon"].temporal_support.value == "instantaneous"
+    assert by_11255["stage_daily_noon"].timestamp_anchor.value == "measurement_time"
+    assert by_11255["stage_daily_noon"].time_zone.value == "+00:00"
+    assert by_11255["stage_daily_noon"].source_unit.value == "M"
+    assert by_11255["stage_daily_noon"].vertical_reference.value == "gauge_zero"
+    assert by_11255["stage_daily_noon"].vertical_datum.value is None
+    assert by_11255["stage_daily_noon"].clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+    assert by_11255["stage_daily_noon"].label_time is None
+
+    s_3028, _ = catalogue_series(artifact, scope=SeriesScope(station_ids=("3028",)))
+    by_3028 = {item.product_id: item.facts[0] for item in s_3028}
+    assert set(by_3028) == {
+        "discharge_subdaily_realtime",
+        "stage_subdaily_telemetry",
+        "water_temperature_subdaily_realtime",
+    }
+
+    assert by_3028["stage_subdaily_telemetry"].frequency.value is None
+    assert by_3028["stage_subdaily_telemetry"].statistic.value == "instantaneous"
+    assert by_3028["stage_subdaily_telemetry"].temporal_support.value == "instantaneous"
+    assert by_3028["stage_subdaily_telemetry"].timestamp_anchor.value == "measurement_time"
+    assert by_3028["stage_subdaily_telemetry"].vertical_reference.value == "gauge_zero"
+    assert by_3028["stage_subdaily_telemetry"].source_unit.value == "M"
+
+    assert by_3028["discharge_subdaily_realtime"].frequency.value is None
+    assert by_3028["discharge_subdaily_realtime"].statistic.value == "instantaneous"
+    assert by_3028["discharge_subdaily_realtime"].temporal_support.value == "instantaneous"
+    assert by_3028["discharge_subdaily_realtime"].timestamp_anchor.value == "measurement_time"
+    assert by_3028["discharge_subdaily_realtime"].source_unit.value == "M**3/S"
+
+    wt = by_3028["water_temperature_subdaily_realtime"]
+    assert wt.frequency.value is None
+    assert wt.statistic.value == "instantaneous"
+    assert wt.temporal_support.value == "instantaneous"
+    assert wt.timestamp_anchor.value == "measurement_time"
+    assert wt.source_unit.value == "K"
+    assert wt.normalized_unit == "K"
+    assert wt.clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
 
 
 def test_bg_nimh_packaged_series_meaning_preserves_sofia_instantaneous_and_gauge_zero():

@@ -143,6 +143,7 @@ def _adapter(
         "dk_vanda",
         "ee_est",
         "ie_opw",
+        "it_arpae",
         "pe_senamhi",
         "si_arso",
     }:
@@ -295,7 +296,19 @@ def _adapter(
 
 @pytest.mark.parametrize(
     "provider",
-    ["ar_ina", "at_ehyd", "be_wal", "bg_nimh", "ch_foen", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"],
+    [
+        "ar_ina",
+        "at_ehyd",
+        "be_wal",
+        "bg_nimh",
+        "ch_foen",
+        "co_ideam",
+        "ee_est",
+        "ie_opw",
+        "it_arpae",
+        "pe_senamhi",
+        "si_arso",
+    ],
 )
 def test_selected_source_adapter_passes_explicit_source_selection(monkeypatch, tmp_path, provider):
     from types import SimpleNamespace
@@ -424,6 +437,7 @@ DECLARATIONS = {
         "fi_syke",
         "fr_hydroportail",
         "ie_opw",
+        "it_arpae",
         "lt_lhmt",
         "nl_rws",
         "no_nve",
@@ -471,6 +485,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "ee_est",
             "fi_syke",
             "ie_opw",
+            "it_arpae",
             "nl_rws",
             "pe_senamhi",
             "si_arso",
@@ -522,6 +537,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "ee_est",
             "fi_syke",
             "ie_opw",
+            "it_arpae",
             "nl_rws",
             "pe_senamhi",
             "si_arso",
@@ -755,6 +771,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("kesk_y", EstonianLest97ToWgs84Conversion()),
             "longitude": field("kesk_x", EstonianLest97ToWgs84Conversion()),
             "crs": documented("https://keskkonnaandmed.envir.ee/f_seirejaamad"),
+        },
+        (ProviderId("it_arpae"), "stations"): {
+            "provider_id": authored("it_arpae"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude"),
+            "longitude": field("longitude"),
+            "crs": documented("https://apps.arpae.it/REST/meteo_opendata_stazioni"),
         },
         (ProviderId("pl_imgw"), "stations"): {
             "provider_id": authored("pl_imgw"),
@@ -1016,6 +1039,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("fr_hubeau"), "temperature/station"): (872, "EPSG:4326"),
     (ProviderId("fr_hydroportail"), "stations"): (6_409, "EPSG:4326"),
     (ProviderId("ie_opw"), "stations"): (385, "EPSG:4326"),
+    (ProviderId("it_arpae"), "stations"): (380, "EPSG:4326"),
     (ProviderId("lt_lhmt"), "stations"): (97, "EPSG:4326"),
     (ProviderId("uk_nrfa"), "stations"): (1_604, "EPSG:4326"),
     (ProviderId("no_nve"), "stations"): (4_902, "unknown"),
@@ -1290,6 +1314,13 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "it_arpae",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/it_arpae/official",
+                "maintenance/catalogue/it_arpae/official/selection.json",
+            ),
+        ),
+        pytest.param(
             "de_pegelonline",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/de_pegelonline/official",
@@ -1500,6 +1531,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "fi_syke",
         "ie_opw",
+        "it_arpae",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1521,6 +1553,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "dk_vanda",
         "ee_est",
         "ie_opw",
+        "it_arpae",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1589,6 +1622,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "fi_syke",
         "ie_opw",
+        "it_arpae",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1627,6 +1661,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fi_syke",
         "fr_hubeau",
         "ie_opw",
+        "it_arpae",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1634,7 +1669,17 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         selected_receipt = product_root / f"{adapter.provider_id}.input-receipt.json"
         selected_receipt.write_text(catalogue_input_receipt.model_dump_json())
         arguments.extend(("--input-receipt", str(selected_receipt)))
-    if adapter.provider_id in {"at_ehyd", "be_wal", "bg_nimh", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"}:
+    if adapter.provider_id in {
+        "at_ehyd",
+        "be_wal",
+        "bg_nimh",
+        "co_ideam",
+        "ee_est",
+        "ie_opw",
+        "it_arpae",
+        "pe_senamhi",
+        "si_arso",
+    }:
         arguments.extend(
             (
                 "--evidence-root",
@@ -1760,7 +1805,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     }
     if adapter.provider_id == "usgs_nwis":
         expected_names.add("monitoring_locations.json")
-    elif adapter.provider_id == "ee_est":
+    elif adapter.provider_id in {"ee_est", "it_arpae"}:
         expected_names.add("station_codes.json")
     expected_names.add("station_metadata.parquet")
     assert rebuilt_names == expected_names
@@ -1777,7 +1822,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     }
     if adapter.provider_id == "usgs_nwis":
         unchanged.add("monitoring_locations.json")
-    elif adapter.provider_id == "ee_est":
+    elif adapter.provider_id in {"ee_est", "it_arpae"}:
         unchanged.add("station_codes.json")
     for name in unchanged:
         committed = (catalogue_dir / name).read_bytes()

@@ -49,6 +49,7 @@ _PROVENANCE_PROVIDER_IDS = {
     "fr_hubeau",
     "fr_hydroportail",
     "ie_opw",
+    "it_arpae",
     "lt_lhmt",
     "nl_rws",
     "no_nve",

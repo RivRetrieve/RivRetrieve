@@ -47,6 +47,7 @@ PROVIDER_COUNTRY = {
     "fr_hubeau": "FRA",
     "fr_hydroportail": "FRA",
     "ie_opw": "IRL",
+    "it_arpae": "ITA",
     "lt_lhmt": "LTU",
     "nl_rws": "NLD",
     "no_nve": "NOR",
@@ -60,7 +61,6 @@ PROVIDER_COUNTRY = {
 PLANNED_COUNTRY = {
     "ESP": "Spain",
     "GRC": "Greece",
-    "ITA": "Italy (Emilia-Romagna, Tuscany)",
     "KOR": "South Korea",
     "PRT": "Portugal",
     "RWA": "Rwanda",

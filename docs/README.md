@@ -31,6 +31,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [France: HydroPortail (`fr_hydroportail`)](providers/fr_hydroportail.md)
 - [Germany: PEGELONLINE](providers/de_pegelonline.md)
 - [Ireland: OPW](providers/ie_opw.md)
+- [Italy (Emilia-Romagna): ARPAE-SIMC](providers/it_arpae.md)
 - [Lithuania: LHMT](providers/lt_lhmt.md)
 - [Netherlands: Rijkswaterstaat](providers/nl_rws.md)
 - [Norway: NVE](providers/no_nve.md)
