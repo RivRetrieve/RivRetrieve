@@ -342,6 +342,7 @@ def test_metadata_projection_and_source_descriptions_preserve_units_and_null_cor
         "reason": None,
         "target_unit": "m3/s",
         "factor": 1.0,
+        "offset": 0.0,
     }
     nv_facts = descriptions["nv_media_d"].facts[0]
     assert admission(nv_facts).model_dump() == {
@@ -349,6 +350,7 @@ def test_metadata_projection_and_source_descriptions_preserve_units_and_null_cor
         "reason": None,
         "target_unit": "m",
         "factor": 0.01,
+        "offset": 0.0,
     }
     assert nv_facts.vertical_reference.value == "gauge_zero"
     assert nv_facts.vertical_datum.value is None

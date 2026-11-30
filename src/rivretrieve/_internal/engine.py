@@ -645,6 +645,7 @@ class Unit(StrEnum):
     L_S = "l/s"
     MM = "mm"
     DEG_C = "degC"
+    K = "K"
 
 
 @dataclass(frozen=True, slots=True)
