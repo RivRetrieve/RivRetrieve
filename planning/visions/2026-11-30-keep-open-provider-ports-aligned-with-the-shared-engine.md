@@ -10,7 +10,7 @@ Changes can also affect what a port ships. The UK National River Flow Archive mi
 
 Add a short clause under “Use a dedicated port branch,” immediately before the existing Step 8 manual review paragraph. Explain how an open port can miss a shared-engine migration and assign the following responsibility to the implementing agent:
 
-- Before requesting Step 8 review, bring `port/<provider>` up to date with `main`. Review changes to the engine and the port guide since the port was last checked, identify which changes apply, and adapt the provider to the current contracts.
+- Before requesting Step 8 review, bring `port/<provider>` up to date with `main`. Review engine and port guide changes since the previous alignment review, or since the port branched from `main` for its first review. Identify which changes apply and adapt the provider to the current contracts.
 - Rerun the affected Step 6 verification on the updated branch before handing the port to the designated reviewer.
 - If changes land on `main` during review that affect the port or its verification, repeat the alignment check and affected verification before merge.
 
