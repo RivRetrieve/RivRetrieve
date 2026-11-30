@@ -43,7 +43,7 @@ After Outcome 1 merges into `main`, merge `origin/main` into `port/it-arpae` and
   - `src/rivretrieve/_internal/catalogues/artifact.py`
   - `src/rivretrieve/_internal/provider_manifest.py`
   - `tests/test_catalogue_lazy_pushdown.py`, `tests/test_frequency.py`, and `tests/test_provider_service_policies.py`
-- Update all hardcoded provider, country, and catalogue counts to match `main` at the time of sync (`a1e359e9` has 26 built-in providers across 25 countries and 27 origin-enrolled providers across 26 countries; `it_arpae` adds 1 built-in provider and 1 origin-enrolled provider without adding a new country if Italy is not yet built-in, or re-check if another port such as `de_pegelonline` #1154 merges before sync).
+- Update all hardcoded provider, country, and catalogue counts to match `main` at the time of sync (`a1e359e9` has 26 built-in providers across 25 countries and 27 origin-enrolled providers across 26 countries; because Italy is currently in `PLANNED_COUNTRY` rather than `PROVIDER_COUNTRY`, adding `it_arpae` adds 1 built-in provider, 1 origin-enrolled provider, and 1 new country: 26 → 27 built-in, 25 → 26 built-in countries, 27 → 28 origin-enrolled, 26 → 27 origin-enrolled countries; re-check if another port such as `de_pegelonline` #1154 merges before sync).
 - Preserve all already-aligned `it_arpae` contracts: lazy `LiveStages(stages_loader=_load_stages)`, `ItArpaeRequestPlanner`, the three `PublisherServicePolicy` entries, TID251-clean transport, checksum-verified `station_codes.json`, and runtime `stable_id` parity.
 
 ## Outcome 3: Fix confirmed runtime, contract, and catalogue-builder defects on `port/it-arpae`
@@ -51,7 +51,7 @@ After Outcome 1 merges into `main`, merge `origin/main` into `port/it-arpae` and
 Fix these defects on `port/it-arpae` under `src/rivretrieve/_internal/providers/it_arpae/`:
 
 1. **Failure isolation (`parse.py`, `fetch.py`, `declaration.py`):**
-   - Catch `UnsupportedSourceStructureError` in `parse()`, `parse_group()`, and Eve pagination `_step_page()` so malformed JSON, missing expected fields, invalid timestamps, non-finite values, or `station_id` mismatches return `ParsedSeries` with `OutcomeStatus.UNRESOLVED` and an error `Issue` (matching `ie_opw` and `nl_rws`) rather than crashing `rr.fetch()` across sibling series or earlier pages.
+   - Catch `UnsupportedSourceStructureError` in `parse()`, `parse_group()`, and the Eve pagination `step_chain` callback so malformed JSON, missing expected fields, invalid timestamps, non-finite values, or `station_id` mismatches return `ParsedSeries` with `OutcomeStatus.UNRESOLVED` and an error `Issue` (matching `ie_opw` and `nl_rws`) rather than crashing `rr.fetch()` across sibling series or earlier pages. Ensure mid-pagination failures preserve `sanitize_on_stop=True` / `emit_unresolved_on_stop=True` semantics on `BatchPaginationSpec`.
    - Update `tests/test_it_arpae.py::test_parse_rejects_malformed_eve_json` to assert the isolated failure contract.
    - Harden `_load_station_codes()` in `declaration.py` so missing keys or invalid types in `station_codes.json` raise `FatalContractError` instead of raw `KeyError`/`ValueError`/`TypeError`.
 2. **Reuse `payload.known_series` and keep metadata deterministic (`parse.py`, `declaration.py`):**
@@ -67,18 +67,18 @@ Fix these defects on `port/it-arpae` under `src/rivretrieve/_internal/providers/
 5. **Duplicate-timestamp guard (`parse.py`):**
    - Replace silent `rows.unique(subset=["time"], keep="last", maintain_order=True)` with duplicate-timestamp detection that fails the affected series cleanly via `UnsupportedSourceStructureError` -> `OutcomeStatus.UNRESOLVED` + `Issue` (matching `ie_opw` and `nl_rws`).
 6. **Sub-daily Eve REST windowing (`config.py`):**
-   - Change `_EVE_SUBDAILY_WINDOW` from `WindowGranularity("year")` to `capped-span` (sized so even 5-minute stations stay comfortably below the 50,000-row page limit, e.g. 60–90 days) so short queries do not download an entire calendar year of telemetry.
+   - Change `_EVE_SUBDAILY_WINDOW` from `WindowGranularity("year")` to `WindowGranularity("capped-span")` with an explicit `size` in days (sized so even 5-minute stations stay comfortably below the 50,000-row page limit, e.g. 60–90 days) so short queries do not download an entire calendar year of telemetry.
 7. **Eve pagination hardening (`fetch.py`):**
-   - Replace the mutable `page_state = {"page": 1}` closure dict with immutable `BatchPaginationSpec` chain state (`init_chain` / `step_chain`), and check continuation against `_meta.get("max_results") or EVE_MAX_RESULTS` (live-verified on 2026-11-30: Eve REST returns `_meta: {"page": 1, "max_results": 50000}`).
+   - Replace `step_page` and the mutable `page_state = {"page": 1}` closure dict with `BatchPaginationSpec(init_chain=..., step_chain=..., ...)` using immutable chain state (note `BatchPaginationSpec` forbids setting both `step_page` and `step_chain`), and check continuation against `_meta.get("max_results") or EVE_MAX_RESULTS` (live-verified on 2026-11-30: Eve REST returns `_meta: {"page": 1, "max_results": 50000}`).
 8. **Fix `dballe_network` series annotation (`parse.py`):**
    - In `_build_series_annotations()`, derive `dballe_network` from `water_temperature_dballe_id` for `water_temperature_subdaily_realtime` (mirroring the `portata_istantanea_network` override), fixing stations `5393` and `12479` whose water temperature comes from `simnpr` / `simnbo` rather than `idrost`.
 9. **`parse_group` memory release and unmapped-station guard (`parse.py`):**
    - Eagerly `pop` each consumer's bucket from `buckets` and release `buckets` after building `ParsedSeries`.
-   - Fail explicitly (`FatalContractError` or `UNRESOLVED` / `NO_MATCH`) instead of silently returning `OutcomeStatus.EMPTY` if a numeric `station_id` is absent from `station_codes`.
+   - Raise `FatalContractError` (matching `_plan_rt_data_request`) if an expected packaged `station_codes` entry is missing for a requested numeric `station_id`, rather than silently returning `OutcomeStatus.EMPTY`.
 10. **Catalogue builder and offline rebuild contract (`generate_catalogue.py`, `origins.py`):**
     - Replace the hardcoded `>= "2026-01-01"` recency filter for `rt_data/archivesummary` with a cutoff relative to `captured.retrieved_at`.
     - Make coordinate-join tie-breaking deterministic (live probes on 2026-11-30 confirmed `meteo_opendata_stazioni` omits `network` and `ident`, so coordinate matching against `rt_data/stations` is required).
-    - Implement the standard offline rebuild interface (`build_catalogue(native_table, ...)`, `main()` with `--evidence-root` and `--input-receipt`, `CATALOGUE_DECLARATIONS` referencing real symbols and `declarations/it_arpae/catalogue.json`) so `provenance.json` records genuine `archive_revision`, `manifest_sha256`, and reachable build/declaration references.
+    - Implement the standard offline rebuild interface: `build_catalogue(native_table, ...)` and `main()` with `--evidence-root` and `--input-receipt` in `generate_catalogue.py` (following `be_wal` / `nl_rws`), plus `CATALOGUE_BUILD_DECLARATIONS` (required by `tests/test_station_metadata.py` and `tests/test_catalogue_evidence.py`, referencing real executable symbols and `declarations/it_arpae/catalogue.json`) and `CATALOGUE_SUPPORTING_INPUTS` (required by `tests/test_catalogue_origin_certification.py`) in `origins.py`, so `provenance.json` records genuine `archive_revision`, `manifest_sha256`, and reachable build/declaration references.
 
 ## Outcome 4: `verification-evidence` archive intake (`main`) and genuine v3 catalogue rebuild
 
@@ -93,15 +93,17 @@ Complete private archive intake and certification in `RivRetrieve/verification-e
 
 Bring all repository-wide contracts, provider test coverage, and documentation in line with `main`:
 
-- **Repo-wide test enrollments:** Enroll `it_arpae` in `tests/test_discovery.py`, `tests/test_packaging_carries_catalogues.py`, `tests/test_coverage_map.py`, `tests/test_documentation.py`, `tests/test_catalogue_origin_certification.py`, `tests/test_internal_catalogue_origins.py`, `tests/test_catalogue_evidence.py`, `tests/test_boundary_probe_harness.py`, `tests/test_station_metadata_areas.py`, `tests/test_station_metadata.py`, `tests/test_station_metadata_packaging.py`, `tests/test_catalogue_descriptor.py`, `tests/test_package.py`, `tests/test_catalogue_source_series.py`, `tests/test_public_representative_source_series.py`, `tests/test_live_numeric_values.py`, and `tests/_provenance.py`.
+- **Repo-wide test enrollments and contract updates:**
+  - Enroll `it_arpae` in explicit per-provider tables/lists across `tests/test_discovery.py`, `tests/test_packaging_carries_catalogues.py`, `tests/test_catalogue_origin_certification.py` (`ProviderAdapter`, `DeclarationCase`, `main`, `CATALOGUE_SUPPORTING_INPUTS`), `tests/test_internal_catalogue_origins.py` (`ORIGIN_GATE_ENROLLED_PROVIDERS`), `tests/test_catalogue_evidence.py` (modern-provider sets for historical projection plus lineage checks), `tests/test_boundary_probe_harness.py`, `tests/test_station_metadata_areas.py` (`SOURCE_FIELDS` and native scalar checks), `tests/test_station_metadata.py` (`CATALOGUE_BUILD_DECLARATIONS` / review path), `tests/test_station_metadata_packaging.py`, `tests/test_catalogue_descriptor.py`, `tests/test_package.py`, `tests/test_catalogue_source_series.py`, `tests/test_public_representative_source_series.py`, and `tests/test_live_numeric_values.py`.
+  - Update packaged catalogue count checks in `tests/test_catalogue_lazy_pushdown.py` (`test_all_27_packaged_catalogues_v3_and_terms_parity` -> 28, or current count at sync time), and ensure dynamic repo-wide contracts (`tests/_provenance.py`, `tests/test_coverage_map.py`, `tests/test_documentation.py`) pass.
 - **Expanded `it_arpae` tests:** Add focused unit, integration, recorded, and documentation contract coverage for end-to-end `rr.fetch` and `cache="reuse"` on rolling vs complete feeds, `payload.known_series` reuse, failure isolation across sibling stations/pages, duplicate-timestamp rejection, `dballe_network` water-temperature annotations, `generate_catalogue` unit tests, recorded HTTP replays, and `docs/providers/it_arpae.md` checks.
-- **Repo-wide docs and generated assets:** Update `README.md` (provider table, counts, and remove Italy from "Countries coming soon"), `docs/README.md`, `docs/station-metadata.md`, `docs/catalogue-provenance.md`, `docs/scripts/coverage_map.py` (`PROVIDER_COUNTRY["it_arpae"] = "ITA"`, remove `"ITA"` from `PLANNED_COUNTRY`), regenerate `docs/_generated/reference-tables.md` (`scripts/generate_reference.py`), and regenerate `docs/assets/coverage-map.png`.
+- **Repo-wide docs and generated assets:** Update `README.md` (provider table, counts, and remove Italy from "Countries coming soon"), `docs/README.md`, `docs/station-metadata.md`, `docs/catalogue-provenance.md` (certification-boundary provider/country counts), `docs/scripts/coverage_map.py` (`PROVIDER_COUNTRY["it_arpae"] = "ITA"`, remove `"ITA"` from `PLANNED_COUNTRY`), regenerate `docs/_generated/reference-tables.md` (`scripts/generate_reference.py`), and regenerate `docs/assets/coverage-map.png`.
 - **Provider documentation (`docs/providers/it_arpae.md`):**
-  - Follow `docs/AGENTS.md` (remove em dashes on lines 10, 68, and 206).
+  - Follow `docs/AGENTS.md` (remove em dashes on lines 9 and 68).
   - Correct the co-located *Annali* vs *Telemetry* site count from `122` to `123` (matching `stations.parquet`: 119 numeric pairs plus 4 *Annali* / `fidupo` pairs).
-  - Use canonical returned unit strings (`m3/s`, `degC`) in the "What you can retrieve" table and reflect `Unknown` (`not_established`) frequency for `discharge_subdaily_realtime` and `water_temperature_subdaily_realtime`.
+  - Use canonical returned unit strings (`m3/s`, `degC`) in the "What you can retrieve" table, reflect `Unknown` (`not_established`) frequency for `discharge_subdaily_realtime` and `water_temperature_subdaily_realtime`, and remove the hardcoded `PT15M` / `PT30M` cadence claims in the prose above that table (lines 118–119).
   - Add the standard request-pacing note pointing to `rr.policy("it_arpae")`.
-  - Verify `VERIFIED_LICENSE` / `VERIFIED_CITATION` verbatim parity against retained `note_legali.html` and re-check the live Bobbio example.
+  - Verify `VERIFIED_LICENSE` / `VERIFIED_CITATION` in `origins.py` (and `provider.json` / `provenance.json` parity) verbatim against retained `note_legali.html`, align `docs/providers/it_arpae.md` terms prose, and re-check the live Bobbio example.
 
 ## Outcome 6: Pre-review handoff to Thiago on #1064 (no merge to `main`)
 
