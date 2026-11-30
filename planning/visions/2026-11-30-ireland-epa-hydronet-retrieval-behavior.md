@@ -35,7 +35,8 @@ From earlier Steps:
 - Rows without values are unmeasured slots. Partial-day daily means are kept as
   published. Timestamps are clock labels with explicit per-row offsets; each
   series has `+00:00`, `+01:00` and `+02:00` fact segments, which fit the
-  current engine.
+  current engine. (The Step 3 vision expected two segments; its implementation
+  added `+02:00` for 1940s double summer time. See `ie_epa/clock.py`.)
 
 ## Source facts
 
@@ -92,10 +93,12 @@ requests.
 
 ### Coverage
 
-A successful full-history download covers the requested window up to the
-file's last row, whether or not that row holds a value.
+A successful full-history download covers the requested window up to and
+including the file's last row, whether or not that row holds a value. A daily
+last row covers its whole date.
 
-- Rows without values inside that span are unmeasured slots.
+- Rows without values inside that span are unmeasured slots. Timestamps with no
+  row inside that span are covered and have no observation.
 - Requested time after the last row stays unresolved, so later requests reaching
   it download again.
 - A `#Rows;0` file is a successful empty answer that covers nothing, so it is
@@ -103,14 +106,19 @@ file's last row, whether or not that row holds a value.
 
 The EPA's "complete" label is accepted for the past; nothing is claimed about
 data not yet uploaded. `at_ehyd` shows interval coverage with an unresolved
-remainder (`src/rivretrieve/_internal/providers/at_ehyd/parse.py`). Emitting
-the coverage outcome belongs to Step 5's parser; Step 4 specifies the rule and
-its tests' expectations.
+remainder: the `covered_bounds` block and `_append_disjoint_unresolved_bounds`
+in `src/rivretrieve/_internal/providers/at_ehyd/parse.py`. Its bounds come from
+the published export period; ours come from the file's last row. Emitting
+coverage outcomes is Step 5's parser work. Step 4 records the rule and its test
+cases (last row with and without a value, a window after the last row, a window
+before the first row, and `#Rows;0`) in the research record and on #1104; Step 4
+code does not emit outcomes.
 
 ### Failures
 
-Each series fails independently: a failed `S` file does not block `Q`, and daily
-and 15-minute files are independent. A corrupt or truncated zip, a member other
+Each file fails independently: a failed `S` file does not block `Q`, and daily
+and 15-minute files are independent. A failure of the shared `S/complete_15min`
+download fails both `stage_15min` variants. A corrupt or truncated zip, a member other
 than one `<file>.csv`, or a `#Rows` count that differs from the data rows is a
 failure for that series, never a silent drop. Retry policy is left to the
 implementing agent, within shared transport mechanics.
@@ -125,10 +133,12 @@ as in Steps 1–3.
 - **Acquisition code with tests**: URL construction from `site_no`; one shared
   `S/complete_15min` download for both stage variants; per-series `404`
   classification as above; and download-time validation of the zip member and
-  `#Rows`, handed to parsing through the shared stage contract
-  (`InterpretedPayload`, `narrow_payload_for_pair` in
-  `src/rivretrieve/_internal/engine.py`) or plain bytes, as the guide's fetcher
-  examples show. Window declaration follows other whole-file providers.
+  `#Rows`. In Step 4, validate and hand plain bytes to parsing.
+  `InterpretedPayload` (`src/rivretrieve/_internal/engine.py`) wraps parsed
+  series, so Step 5 may adopt it once the parser exists, to avoid decoding the
+  CSV twice. The fetcher reads `site_no` and listed-file facts from the
+  catalogue, as the `ar_ina`, `fi_syke` and `ee_est` fetchers read catalogue
+  facts. Declare a source-fixed window as `at_ehyd/config.py` does.
 - **Shared engine.** State in the research record and pull request whether any
   shared-engine change is needed. None is expected. If one is, raise it with the
   maintainer as its own pull request with the all-provider checks; do not hide
@@ -136,8 +146,8 @@ as in Steps 1–3.
 - **Revision evidence.** Recapture a fixed set of about 20 stations across
   regions, active and inactive, through the archive's intake process, then
   again at least 24 hours later. Confirm daily regeneration and record which
-  rows changed. Record whether older values are revised as an unknown, with a
-  prepared, unsent question for the EPA. Sending it needs maintainer
+  rows changed. Unless the captures show older values changing, record their
+  revision as an open unknown, with a prepared, unsent question for the EPA. Sending it needs maintainer
   authorisation.
 - **Research record.** Continue `research/ie-epa-source-access.md` in
   [verification-evidence](https://github.com/RivRetrieve/verification-evidence);
@@ -165,6 +175,9 @@ and wording, retry behaviour, validation details beyond those above, the
 revision-capture stations and timing, and test layout (synthetic tests plus
 retained genuine evidence).
 
-Step 4 is complete when the acquisition code and its tests implement this
-contract, the shared checks pass, the revision captures are retained, and the
-research record supports every adopted fact and records the remaining unknowns.
+Step 4 is complete when the acquisition code and its tests implement the
+acquisition parts of this contract (file choice, `404` handling, failures and
+download validation); the coverage rule and its test cases are recorded; the
+shared checks pass; the revision captures are retained; the shared-engine
+statement, provider-page update and public summary are done; and the research
+record supports every adopted fact and records the remaining unknowns.
