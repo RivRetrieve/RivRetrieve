@@ -419,7 +419,7 @@ def test_selected_inputs_publish_deterministic_catalogue(
     from pathlib import Path
 
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
-    from rivretrieve._internal.providers.ie_epa.declaration import load_station_files
+    from rivretrieve._internal.providers.ie_epa.declaration import load_station_sites
     from rivretrieve._internal.providers.ie_epa.generate_catalogue import main, read_catalogue_sources
 
     configured = os.environ.get("RIVRETRIEVE_CATALOGUE_PRODUCT_OUTPUT")
@@ -448,9 +448,9 @@ def test_selected_inputs_publish_deterministic_catalogue(
         counts = dict(pairs.group_by("availability").len().iter_rows())
         assert counts == {"available": 1352, "unknown": 188}
         # The packaged regional folders verify against the descriptor and cover every station.
-        files = load_station_files(output)
-        assert set(files) == set(stations["station_id"])
-        assert {item.site_no for item in files.values()} <= {"ATH", "CAS", "COR", "DUB", "KIK", "LIM", "MON"}
+        sites = load_station_sites(output)
+        assert set(sites) == set(stations["station_id"])
+        assert set(sites.values()) <= {"ATH", "CAS", "COR", "DUB", "KIK", "LIM", "MON"}
         assert not (output / "native.parquet").exists()
     assert {p.name for p in outputs[0].iterdir()} == {p.name for p in outputs[1].iterdir()}
     for path in outputs[0].iterdir():

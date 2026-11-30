@@ -9,20 +9,17 @@ The station file list is never fetched before a data request; a product that
 the catalogue marks ``unknown`` is requested anyway. Transport failures,
 including ``404``, are retained as failed requests for the engine to classify,
 with no declared "no observations" meaning, so a ``404`` never becomes a covered
-empty answer. ``StationFiles.listed`` keeps the catalogue listing that a
-listing-specific ``404`` reason needs; the engine has no provider hook for that
-reason yet. A downloaded file that fails validation
+empty answer. A downloaded file that fails validation
 (``hosted_file.hosted_csv``) fails its series and is not handed to parsing.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime
 from uuid import uuid4
-
-import polars as pl
 
 from rivretrieve._internal.authentication import CredentialExchangeError
 from rivretrieve._internal.engine import (
@@ -36,7 +33,7 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.ie_epa.config import IeEpaFileCoordinates
-from rivretrieve._internal.providers.ie_epa.hosted_file import IeEpaFailureReason, InvalidHostedFile, hosted_csv
+from rivretrieve._internal.providers.ie_epa.hosted_file import InvalidHostedFile, hosted_csv
 from rivretrieve._internal.source_acquisition import FailedSourceRequest, SourceRequestTarget, attempt_request
 from rivretrieve._internal.source_series import (
     OutcomeStatus,
@@ -54,62 +51,23 @@ from rivretrieve._internal.transport import (
     TransportResponse,
 )
 
-__all__ = ["IeEpaFailureReason", "StationFiles", "fetch", "file_url", "read_station_files"]
-
 _PROVIDER_ID = ProviderId("ie_epa")
 _BASE_URL = "https://epawebapp.epa.ie/Hydronet/output/internet/stations"
 
 
-def _path_segment(value: str, label: str) -> None:
-    if (
-        not value
-        or value.strip() != value
-        or value in {".", ".."}
-        or any(ch in "/\\?#%" or ch.isspace() for ch in value)
-    ):
-        raise FatalContractError(f"ie_epa {label} is not a safe URL path segment: {value!r}")
+_PATH_SEGMENT = re.compile(r"[A-Za-z0-9_-]+")
 
 
-@dataclass(frozen=True, slots=True)
-class StationFiles:
-    """Catalogue facts locating one station's HydroNet files.
-
-    ``site_no`` is the regional folder in the file path. ``listed`` names the
-    products whose full-history file the station's file list named when the
-    catalogue was built (catalogue availability ``available``).
-    """
-
-    site_no: str
-    listed: frozenset[ProductId]
-
-    def __post_init__(self) -> None:
-        _path_segment(self.site_no, "site_no")
-
-
-def read_station_files(station_products: pl.DataFrame, site_numbers: Mapping[str, str]) -> dict[str, StationFiles]:
-    """Combine catalogue availability with each station's regional folder.
-
-    Every station in ``site_numbers`` must be a catalogue station. A product is
-    listed when its ``station_products`` availability is ``available``.
-    """
-    listed: dict[str, set[ProductId]] = {}
-    for station, product, availability in station_products.select(
-        "station_id", "product_id", "availability"
-    ).iter_rows():
-        products = listed.setdefault(station, set())
-        if availability == "available":
-            products.add(ProductId(product))
-    if missing := sorted(set(site_numbers) - set(listed)):
-        raise FatalContractError(f"ie_epa site numbers name stations outside the catalogue: {missing[:5]!r}")
-    return {
-        station: StationFiles(site_no=site_no, listed=frozenset(listed[station]))
-        for station, site_no in site_numbers.items()
-    }
+def path_segment(value: object, label: str) -> str:
+    """Return ``value`` when it is a plain HydroNet path segment (ASCII letters, digits, ``_`` or ``-``)."""
+    if not isinstance(value, str) or _PATH_SEGMENT.fullmatch(value) is None:
+        raise FatalContractError(f"ie_epa {label} is not a plain URL path segment: {value!r}")
+    return value
 
 
 def file_url(site_no: str, station: str, coordinates: IeEpaFileCoordinates) -> str:
-    _path_segment(site_no, "site_no")
-    _path_segment(station, "station_id")
+    path_segment(site_no, "site_no")
+    path_segment(station, "station_id")
     return f"{_BASE_URL}/{site_no}/{station}/{coordinates.path}"
 
 
@@ -123,11 +81,12 @@ def fetch(
     *,
     scope: SeriesScope | None = None,
     known_series: tuple[SourceSeries, ...] = (),
-    station_files: Mapping[str, StationFiles],
+    station_sites: Mapping[str, str],
 ) -> SourceAcquisition:
     """Download each station-product's full-history file once and validate it.
 
-    Payloads carry the downloaded ``.zip`` bytes unchanged. Rendered windows are
+    ``station_sites`` maps each catalogue station to its regional folder
+    (``site_no``). Payloads carry the downloaded ``.zip`` bytes unchanged. Rendered windows are
     empty because every product's window is source-fixed.
     """
     if not stations or not products:
@@ -149,8 +108,8 @@ def fetch(
     call_station_products: list[tuple[str, tuple[tuple[str, ProductId], ...]]] = []
 
     for station in stations:
-        files = station_files.get(station)
-        if files is None:
+        site_no = station_sites.get(station)
+        if site_no is None:
             raise FatalContractError(f"ie_epa station has no catalogued regional folder: {station!r}")
         for product in products:
             file = coordinates[product]
@@ -165,7 +124,7 @@ def fetch(
             targets: tuple[SourceSeries | SourceRequestTarget, ...] = pair_known or (
                 SourceRequestTarget(station, str(product)),
             )
-            request = TransportRequest(method=HttpMethod.GET, url=file_url(files.site_no, station, file))
+            request = TransportRequest(method=HttpMethod.GET, url=file_url(site_no, station, file))
             attempted = attempt_request(transport, request)
 
             if isinstance(attempted, (TransportFailure, CredentialExchangeError)):
