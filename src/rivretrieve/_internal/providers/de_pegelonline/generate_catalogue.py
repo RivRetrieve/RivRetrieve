@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -364,7 +363,12 @@ def describe_station_products(native_table: NativeTable) -> SourceDescriptions:
     return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))
 
 
-def build_provider_info(checked_on: date) -> dict[str, object]:
+def build_provider_info(
+    checked_on: date,
+    *,
+    license: str | None = "DL-DE->Zero-2.0",
+    citation: str | None = None,
+) -> dict[str, object]:
     return {
         "provider_id": str(PROVIDER_ID),
         "name": PROVIDER_NAME,
@@ -373,8 +377,8 @@ def build_provider_info(checked_on: date) -> dict[str, object]:
         "live_station_products": True,
         "bulk_observations": "none",
         "catalogue_version": checked_on.isoformat(),
-        "license": "DL-DE->Zero-2.0",
-        "citation": None,
+        "license": license,
+        "citation": citation,
     }
 
 
@@ -423,7 +427,16 @@ def build_catalogue(
     stations = build_stations(native_table)
     enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
     station_products = build_station_products(native_table, checked_on)
-    provider_info = build_provider_info(checked_on)
+    statements = {
+        statement.kind: statement.exact_text
+        for source in acquisition_provenance.source_records
+        for statement in source.statements
+    }
+    provider_info = build_provider_info(
+        checked_on,
+        license=statements.get("license"),
+        citation=statements.get("citation"),
+    )
     source_descriptions = describe_station_products(native_table)
 
     validate_generated_catalogue(provider_info, products, stations, station_products, acquisition_provenance)
@@ -482,15 +495,30 @@ def _read_fixture_json(path: Path) -> list[object]:
 
 
 def _read_live_json(url: str) -> list[object]:
+    from rivretrieve._internal.providers.de_pegelonline.declaration import _PEGELONLINE_REST_POLICY
+    from rivretrieve._internal.request_policy import resolve_service_policy
+    from rivretrieve._internal.transport import (
+        HttpMethod,
+        TransportFailure,
+        TransportRequest,
+        build_publisher_transport,
+        close_transport,
+    )
+
+    transport = build_publisher_transport(
+        resolve_service_policy(_PEGELONLINE_REST_POLICY, provider_ids=(str(PROVIDER_ID),))
+    )
     try:
-        with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 (fixed, documented https endpoint)
-            if response.status < 200 or response.status >= 300:
-                raise FatalContractError(f"PEGELONLINE live request failed with HTTP {response.status}")
-            value = json.load(response)
-    except OSError as exc:
+        response = transport.send(TransportRequest(method=HttpMethod.GET, url=url))
+        if response.status_code < 200 or response.status_code >= 300:
+            raise FatalContractError(f"PEGELONLINE live request failed with HTTP {response.status_code}")
+        value = json.loads(response.content)
+    except (OSError, TransportFailure) as exc:
         raise FatalContractError("PEGELONLINE live request failed") from exc
-    except json.JSONDecodeError as exc:
+    except (ValueError, UnicodeDecodeError) as exc:
         raise FatalContractError("PEGELONLINE live response is not valid JSON") from exc
+    finally:
+        close_transport(transport)
     if not isinstance(value, list):
         raise FatalContractError("PEGELONLINE live response must contain a JSON array")
     return cast("list[object]", value)

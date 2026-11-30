@@ -25,7 +25,10 @@ from rivretrieve._internal.catalogues.schemas import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.de_pegelonline import generate_catalogue
-from rivretrieve._internal.providers.de_pegelonline.origins import STATION_CATALOGUE_ORIGINS, build_acquisition_provenance
+from rivretrieve._internal.providers.de_pegelonline.origins import (
+    STATION_CATALOGUE_ORIGINS,
+    build_acquisition_provenance,
+)
 
 RETRIEVED_AT = RetrievedAt(datetime(2026, 11, 24, 17, 20, 15, tzinfo=UTC))
 
@@ -346,7 +349,7 @@ def test_build_provider_info_uses_the_settled_licence_and_live_flags():
     catalogue = _catalogue()
     info = catalogue.provider_info
 
-    assert info["license"] == "DL-DE->Zero-2.0"
+    assert info["license"] == "placeholder licence text for schema-only tests"
     assert info["live_stations"] is True
     assert info["live_products"] is True
     assert info["live_station_products"] is True

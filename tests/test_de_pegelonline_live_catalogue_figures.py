@@ -33,7 +33,10 @@ from rivretrieve._internal.acquisition_provenance import NativeTableIdentity, Re
 from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
 from rivretrieve._internal.catalogues.native import read_native_table
 from rivretrieve._internal.providers.de_pegelonline import generate_catalogue
-from rivretrieve._internal.providers.de_pegelonline.origins import STATION_CATALOGUE_ORIGINS, build_acquisition_provenance
+from rivretrieve._internal.providers.de_pegelonline.origins import (
+    STATION_CATALOGUE_ORIGINS,
+    build_acquisition_provenance,
+)
 
 FIXTURE_PATH = Path("tests/test_data/de_pegelonline_stations.json")
 CATALOGUE_DIR = Path("src/rivretrieve/_internal/providers/de_pegelonline/catalogue")
@@ -131,7 +134,7 @@ def test_station_product_availability_matches_attested_per_timeseries_counts(ret
 def test_provider_info_license_matches_the_settled_value(retained_evidence_root) -> None:
     catalogue = _catalogue(retained_evidence_root)
 
-    assert catalogue.provider_info["license"] == "DL-DE->Zero-2.0"
+    assert catalogue.provider_info["license"] == "placeholder licence text for figure checks"
     assert catalogue.provider_info["citation"] is None
     assert catalogue.provider_info["catalogue_version"] == CHECKED_ON.isoformat()
 

@@ -37,9 +37,7 @@ def test_pegelonline_page_example_matches_recorded_response(retained_evidence_ro
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
 def test_pegelonline_page_catalogue_count_units_and_index():
     assert len(rr.find(provider="de_pegelonline").locations) == 787
-    candidates = rr.series(
-        rr.find(provider="de_pegelonline", station="616dd98e-816d-4e17-b8cd-57b163dbc8a2")
-    )
+    candidates = rr.series(rr.find(provider="de_pegelonline", station="616dd98e-816d-4e17-b8cd-57b163dbc8a2"))
     rows = candidates.select("quantity", "source_unit", "unit").sort("quantity").rows()
     assert ("discharge", "m³/s", "m3/s") in rows
     assert "providers/de_pegelonline.md" in (ROOT / "docs/README.md").read_text()

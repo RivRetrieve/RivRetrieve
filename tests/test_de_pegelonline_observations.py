@@ -36,7 +36,8 @@ _RECENT_START, _RECENT_END = "2026-11-22T00:00:00", "2026-11-28T23:59:59.999999"
 
 def _window(start: str, end: str) -> RenderedWindow:
     bounds = _make_fetch_window(
-        WindowEndpoint.from_datetime(datetime.fromisoformat(start)), WindowEndpoint.from_datetime(datetime.fromisoformat(end))
+        WindowEndpoint.from_datetime(datetime.fromisoformat(start)),
+        WindowEndpoint.from_datetime(datetime.fromisoformat(end)),
     )
     return RenderedWindow("ignored-start", "ignored-stop", bounds)
 

@@ -137,6 +137,10 @@ source, and retain the station, quantity, requested period and access date to
 make the retrieved record traceable. This is practical guidance, not a
 PEGELONLINE citation template.
 
+WSV/ITZBund publishes no numeric rate limit for REST API v2; RivRetrieve's
+default operating recommendation (`rr.policy("de_pegelonline")`) paces live
+requests conservatively at `0.25 s` (`max_in_flight=2`).
+
 ## Sources
 
 Publisher pages checked on 2026-11-26:
