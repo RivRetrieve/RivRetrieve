@@ -195,7 +195,23 @@ def test_file_url_uses_the_regional_folder() -> None:
     )
 
 
-@pytest.mark.parametrize("value", ["", "CA/S", " CAS", "..", "../x", "CAS?x", "CAS#", "C%41S", "CÁS", "CAS\n", "C.S"])
+@pytest.mark.parametrize(
+    "value",
+    ["", "CA/S", " CAS", "..", "../x", "CAS?x", "CAS#", "C%41S", "CÁS", "CAS\n", "C.S"],
+    ids=[
+        "empty",
+        "slash",
+        "leading-space",
+        "parent",
+        "parent-path",
+        "query",
+        "fragment",
+        "percent-escape",
+        "non-ascii",
+        "newline",
+        "dot",
+    ],
+)
 def test_file_url_refuses_anything_but_plain_path_segments(value: str) -> None:
     coordinates = IeEpaFileCoordinates("Q", "complete_daymean")
     with pytest.raises(FatalContractError):
@@ -444,6 +460,27 @@ def _with_member_header(content: bytes, *, method: int | None = None, flags: int
         (_with_member_header(_STORED, method=1), IeEpaFailureReason.CORRUPT_ARCHIVE),
         (_with_member_header(_STORED, flags=0x1), IeEpaFailureReason.CORRUPT_ARCHIVE),
     ],
+    ids=[
+        "html-body",
+        "half-archive",
+        "truncated-archive",
+        "no-member",
+        "other-member",
+        "extra-member",
+        "rows-overstated",
+        "rows-understated",
+        "rows-zero-with-data",
+        "no-rows-header",
+        "rows-not-integer",
+        "no-column-header",
+        "rows-not-ascii",
+        "rows-repeated",
+        "trailing-blank-line",
+        "invalid-deflate-block",
+        "flipped-compressed-bytes",
+        "unsupported-compression",
+        "encrypted-member",
+    ],
 )
 def test_invalid_download_is_refused(content: bytes, reason: IeEpaFailureReason) -> None:
     with pytest.raises(InvalidHostedFile) as raised:
@@ -544,6 +581,7 @@ def test_station_sites_need_a_descriptor_digest(tmp_path: Path) -> None:
         lambda sites: sites.update({"34031": "CA/S"}),
         lambda sites: sites.update({"34031": 7}),
     ],
+    ids=["missing-station", "extra-station", "unsafe-folder", "non-string-folder"],
 )
 def test_station_sites_must_cover_exactly_the_catalogue_with_safe_folders(tmp_path: Path, change) -> None:
     stations = pl.read_parquet(CATALOGUE / "stations.parquet")["station_id"].to_list()
