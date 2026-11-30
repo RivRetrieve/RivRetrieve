@@ -133,7 +133,17 @@ def _adapter(
             return generated
     else:
         build = generator.build_catalogue
-    if provider in {"ar_ina", "at_ehyd", "ch_foen", "co_ideam", "dk_vanda", "ee_est", "ie_opw", "pe_senamhi", "si_arso"}:
+    if provider in {
+        "ar_ina",
+        "at_ehyd",
+        "ch_foen",
+        "co_ideam",
+        "dk_vanda",
+        "ee_est",
+        "ie_opw",
+        "pe_senamhi",
+        "si_arso",
+    }:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -271,7 +281,9 @@ def _adapter(
     )
 
 
-@pytest.mark.parametrize("provider", ["ar_ina", "at_ehyd", "ch_foen", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"])
+@pytest.mark.parametrize(
+    "provider", ["ar_ina", "at_ehyd", "ch_foen", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"]
+)
 def test_selected_source_adapter_passes_explicit_source_selection(monkeypatch, tmp_path, provider):
     from types import SimpleNamespace
 
