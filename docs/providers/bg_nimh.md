@@ -34,7 +34,7 @@ result = rr.fetch(selection, start="2026-11-29", end="2026-11-30", cache="bypass
 preview = result.data.select("time", "time_zone", "value", "unit")
 print(preview.write_csv(), end="")
 
-print(result.issues)
+print([(issue.severity, issue.code) for issue in result.issues])
 ```
 
 Output:
@@ -43,14 +43,17 @@ Output:
 time,time_zone,value,unit
 2026-11-29T08:00:00.000000,Europe/Sofia,11.738,m3/s
 2026-11-30T08:00:00.000000,Europe/Sofia,10.297,m3/s
-()
+[('info', 'provenance.license_not_established')]
 ```
 
 The request returned two instantaneous 08:00 `Europe/Sofia` provisional
 discharge readings in m³/s from NIMH's daily `WEB_stations_HYDRO{YYYYMMDD}.csv`
-files. The empty tuple `()` shows this retrieval reported zero transport or
-structural issues. Mandatory attribution and transformation-notice terms apply
-when reusing the data; see [Terms and citation](#terms-and-citation).
+files with zero transport or structural issues. The informational issue
+`provenance.license_not_established` means the packaged provider catalogue
+leaves `license` unset (`None`) because NIMH publishes bespoke Bulgarian Open
+Data Terms (`consent.js`) rather than a standard SPDX licence identifier; it
+does not indicate a retrieval failure or mean attribution is optional; see
+[Terms and citation](#terms-and-citation).
 
 `cache="bypass"`, the default for live `rr.fetch` calls, requests NIMH's daily
 CSV files directly without reading or writing a local cache. Passing
