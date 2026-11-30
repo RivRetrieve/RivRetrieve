@@ -609,12 +609,12 @@ def test_bundle_provenance_fails_explicitly_on_missing_or_corrupt_entries() -> N
         rr.bundle_provenance(buf2.getvalue())
 
 
-def test_all_28_packaged_catalogues_v3_and_terms_parity() -> None:
+def test_all_29_packaged_catalogues_v3_and_terms_parity() -> None:
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
     from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 
     provider_dirs = [*BUILTIN_PROVIDER_IDS, "za_dws"]
-    assert len(provider_dirs) == 28
+    assert len(provider_dirs) == 29
 
     providers_traversable = files("rivretrieve._internal.providers")
     for pid in provider_dirs:
