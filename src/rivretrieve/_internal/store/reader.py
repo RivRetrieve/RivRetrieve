@@ -305,16 +305,17 @@ class StoreReader:
     def _prepare(self, store: StoreRoot, provider_id: ProviderId, *, allow_pending: bool = False) -> SealedStore:
         from rivretrieve._internal.store import integrity
 
-        key = (store, provider_id)
-        witness = _inventory_witness(store)
+        canonical = _canonical_store_root(store)
+        key = (canonical, provider_id)
+        witness = _inventory_witness(canonical)
         previous = self._sealed.get(key)
         if previous is not None and witness == self._witnesses[key]:
             return previous
-        sealed = integrity.inspect_integrity(store, provider_id, allow_pending=allow_pending)
+        sealed = integrity.inspect_integrity(canonical, provider_id, allow_pending=allow_pending)
         if previous is not None and previous.generation_id != sealed.generation_id:
-            integrity._fail(store, provider_id, "generation_changed")
+            integrity._fail(canonical, provider_id, "generation_changed")
         self._sealed[key] = sealed
-        self._witnesses[key] = _inventory_witness(store)
+        self._witnesses[key] = _inventory_witness(canonical)
         self._verified[key] = set()
         return sealed
 
@@ -334,7 +335,8 @@ class StoreReader:
         from rivretrieve._internal.store.remote import RemoteStoreRoot, materialize_verified_remote_partitions
 
         require_readable_store(query.store)
-        sealed = self._prepare(query.store, query.provider_id)
+        canonical = _canonical_store_root(query.store)
+        sealed = self._prepare(canonical, query.provider_id)
         validated = sealed.store
         executed = _executed_query(query)
         executed_products = {str(product) for product in executed.products}
@@ -370,7 +372,7 @@ class StoreReader:
                 rows = _engine_rows(physical_rows)
                 annotations = _read_annotations(validated.manifest, executed, {}, rows)
         else:
-            verified = self._verified[(query.store, query.provider_id)]
+            verified = self._verified[(canonical, query.provider_id)]
             verify_inspected_files(sealed, all_candidates.keys() - verified)
             verified.update(all_candidates)
             if candidates:
@@ -488,6 +490,15 @@ def _inventory_witness(store: StoreRoot) -> tuple[tuple[object, ...], ...]:
     except OSError:
         # Inspection supplies the established malformed-store refusal.
         return ()
+
+
+def _canonical_store_root(store: StoreRoot) -> StoreRoot:
+    from rivretrieve._internal.store.lifecycle import _root
+    from rivretrieve._internal.store.remote import RemoteStoreRoot
+
+    if isinstance(store, RemoteStoreRoot):
+        return store
+    return StoreRoot(_root(Path(store)))
 
 
 def require_readable_store(store: StoreRoot) -> None:
