@@ -176,12 +176,13 @@ uniform UTC axis.
 PEGELONLINE's REST API v2 serves a rolling window of roughly the last 31 days;
 there is no historical archive behind this route. A request for dates older than
 that buffer (or in the future, or for an inactive timeseries) returns `HTTP 200`
-with `[]`, not a dry riverbed or an inactive gauge. RivRetrieve marks empty or
-unretained rolling responses as incomplete/unresolved in `result.issues` so they
-are never stored as complete observations in your local cache. Covered windows
-within the ~31-day rolling buffer can still accumulate locally with
-`cache="reuse"` for offline reuse. Check [issues](../usage.md#issues) before
-interpreting an empty result or partial outcome as anything else.
+with `[]`, not a dry riverbed or an inactive gauge. RivRetrieve records empty or
+unretained rolling responses as incomplete/unresolved in `rr.series(result)` so
+they are never stored as complete observations in your local cache. Covered
+windows within the ~31-day rolling buffer can still accumulate locally with
+`cache="reuse"` for offline reuse. Check [issues](../usage.md#issues) and
+`rr.series(result)` before interpreting an empty result or partial outcome as
+anything else.
 
 ## Terms and citation
 
