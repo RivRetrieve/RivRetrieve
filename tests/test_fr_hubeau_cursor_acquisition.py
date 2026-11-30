@@ -12,11 +12,12 @@ from rivretrieve._internal.driver import drive
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptAuthorship, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.fr_hubeau.config import config, window_declarations
-from rivretrieve._internal.providers.fr_hubeau.fetch import fetch
+from rivretrieve._internal.providers.fr_hubeau.fetch import FrHubeauRequestPlanner, fetch
 from rivretrieve._internal.providers.fr_hubeau.parse import parse
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.store import StoreReader, StoreRoot
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
+from tests._planner_helpers import WrappingPlanner
 
 PRODUCT = ProductId("discharge_daily_mean")
 STATION = "1011000101"
@@ -67,7 +68,7 @@ def test_incomplete_cursor_refuses_rows_retains_bytes_and_retries_uncovered_wind
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        fetch = staticmethod(fetch)
+        request_planner = FrHubeauRequestPlanner()
         parse = staticmethod(parse)
 
     request = engine.ObservationRequest(
@@ -303,7 +304,7 @@ def test_hubeau_paginated_retrieval_decodes_each_page_once_and_skips_driver_pars
     class ReusedStages:
         config = config()
         window_declarations = window_declarations()
-        fetch = staticmethod(fetch)
+        request_planner = FrHubeauRequestPlanner()
 
         @staticmethod
         def parse(payload, provider_config):
@@ -314,11 +315,10 @@ def test_hubeau_paginated_retrieval_decodes_each_page_once_and_skips_driver_pars
     class BaselineStages:
         config = config()
         window_declarations = window_declarations()
-
-        @staticmethod
-        def fetch(*args, **kwargs):
-            return replace(fetch(*args, **kwargs), interpretations=())
-
+        request_planner = WrappingPlanner(
+            FrHubeauRequestPlanner(),
+            lambda acq: replace(acq, interpretations=()),
+        )
         parse = staticmethod(parse)
 
     request = engine.ObservationRequest(
@@ -412,7 +412,7 @@ def test_hubeau_refresh_retains_held_data_and_original_retrieved_at_on_late_fail
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        fetch = staticmethod(fetch)
+        request_planner = FrHubeauRequestPlanner()
         parse = staticmethod(parse)
 
     request = engine.ObservationRequest(

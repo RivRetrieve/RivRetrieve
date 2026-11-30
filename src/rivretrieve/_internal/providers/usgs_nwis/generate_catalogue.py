@@ -6,7 +6,6 @@ import argparse
 import gzip
 import hashlib
 import json
-import urllib.request
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -574,52 +573,9 @@ def refresh_native_table_from_rdb_directory(
     )
 
 
-def _read_rdb_url(url: str, *, source_name: str, series: bool) -> list[dict[str, str]]:
-    try:
-        with urllib.request.urlopen(url, timeout=60) as response:
-            if response.status < 200 or response.status >= 300:
-                raise FatalContractError(f"USGS site service request failed with HTTP {response.status}: {url}")
-            content = response.read().decode("utf-8")
-    except OSError as exc:
-        raise FatalContractError(f"USGS site service request failed: {url}") from exc
-    if series:
-        return parse_series_rdb(content)
-    return parse_expanded_rdb(content)
-
-
-def read_live_native_rows() -> tuple[list[dict[str, str]], list[dict[str, str]]]:
-    series_rows: list[dict[str, str]] = []
-    expanded_rows: list[dict[str, str]] = []
-    for state_cd in _US_STATE_CODES:
-        series_rows.extend(
-            _read_rdb_url(
-                SERIES_CATALOGUE_URL.format(state_cd=state_cd),
-                source_name=f"{state_cd} series catalogue",
-                series=True,
-            )
-        )
-        expanded_rows.extend(
-            _read_rdb_url(
-                EXPANDED_SITE_URL.format(state_cd=state_cd),
-                source_name=f"{state_cd} expanded site",
-                series=False,
-            )
-        )
-    return series_rows, expanded_rows
-
-
-def refresh_native_table_from_live(*, retrieved_at: RetrievedAt) -> WithIssues[NativeTable]:
-    series_rows, expanded_rows = read_live_native_rows()
-    return refresh_native_table(
-        series_rows,
-        expanded_rows,
-        retrieved_at=retrieved_at,
-    )
-
-
 def read_modern_metadata(directory: Path):
     """Verify exact publisher bytes and every link in both saved metadata chains."""
-    from urllib.parse import parse_qs, urlsplit
+    from urllib.parse import parse_qs, urlsplit  # noqa: TID251  # Structural URL parsing only; no network access.
 
     features = []
     receipts = []
@@ -695,7 +651,7 @@ def read_modern_metadata(directory: Path):
 
 def read_monitoring_locations(manifest_path: Path):
     """Verify explicitly selected modern location response bodies and receipts."""
-    from urllib.parse import parse_qs, urlsplit
+    from urllib.parse import parse_qs, urlsplit  # noqa: TID251  # Structural URL parsing only; no network access.
 
     requests = json.loads(manifest_path.read_text())
     if not isinstance(requests, list):
@@ -1098,6 +1054,11 @@ def build_products() -> ProductCatalog:
 def build_provider_info(
     catalogue_date: date,
 ) -> dict[str, object]:
+    from rivretrieve._internal.acquisition_provenance import verified_provider_terms
+    from rivretrieve._internal.providers.usgs_nwis.origins import build_acquisition_provenance
+
+    provenance = build_acquisition_provenance()
+    terms = verified_provider_terms(provenance.source_records, provenance.fact_bindings, provenance.withheld_facts)
     return {
         "provider_id": PROVIDER_ID,
         "name": PROVIDER_NAME,
@@ -1110,8 +1071,8 @@ def build_provider_info(
             "partial failures reported as recoverable issues"
         ),
         "catalogue_version": catalogue_date.isoformat(),
-        "license": None,
-        "citation": None,
+        "license": terms.get("license"),
+        "citation": terms.get("citation"),
     }
 
 
@@ -1177,8 +1138,20 @@ def write_catalogue(
         raise FatalContractError("Modern publication requires explicit legacy enrichment and claims input")
     output_path = Path(out_dir)
     output_path.mkdir(parents=True, exist_ok=True)
+    from rivretrieve._internal.acquisition_provenance import verified_provider_terms
+
+    prov_terms = verified_provider_terms(
+        acquisition_provenance.source_records,
+        acquisition_provenance.fact_bindings,
+        acquisition_provenance.withheld_facts,
+    )
+    provider_info_doc = {
+        **catalogue.provider_info,
+        "license": prov_terms.get("license"),
+        "citation": prov_terms.get("citation"),
+    }
     with (output_path / "provider.json").open("w", encoding="utf-8") as file:
-        json.dump(catalogue.provider_info, file, sort_keys=True, separators=(",", ":"))
+        json.dump(provider_info_doc, file, sort_keys=True, separators=(",", ":"))
         file.write("\n")
     catalogue.products.write_parquet(output_path / "products.parquet")
     catalogue.stations.write_parquet(output_path / "stations.parquet")
@@ -1242,14 +1215,20 @@ def write_catalogue(
             },
         },
     )
-    from rivretrieve._internal.catalogues.source_series import decode_source_descriptions, encode_source_descriptions
-
-    metadata["source_series.json"] = encode_source_descriptions(descriptions, schema_version=2)
-    if decode_source_descriptions(metadata["source_series.json"]) != descriptions:
-        raise FatalContractError("Source-description encoding changed source definitions")
     from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
     from rivretrieve._internal.catalogues.evidence import EvidenceHeader
     from rivretrieve._internal.catalogues.evidence_encoding import EVIDENCE_FILENAMES, parse_catalogue_evidence
+    from rivretrieve._internal.catalogues.source_series import decode_source_descriptions_parquet
+
+    if (
+        decode_source_descriptions_parquet(
+            metadata["physical_facts.parquet"],
+            metadata["source_series.parquet"],
+            provider_id=descriptions.provider_id,
+        )
+        != descriptions
+    ):
+        raise FatalContractError("Source-description encoding changed source definitions")
 
     evidence = parse_catalogue_evidence(
         EvidenceHeader.model_validate_json(metadata["provenance.json"]),

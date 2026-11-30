@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from rivretrieve._internal.catalogues.source_series import decode_source_descriptions
+from rivretrieve._internal.catalogues.source_series import decode_source_descriptions_parquet
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.usgs_nwis.catalogue_series import modern_source_descriptions
 from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import read_modern_metadata
@@ -15,7 +15,11 @@ CATALOGUE = Path("src/rivretrieve/_internal/providers/usgs_nwis/catalogue")
 
 
 def test_modern_concrete_snapshot_retains_siblings_unknowns_and_selected_station_scope():
-    descriptions = decode_source_descriptions((CATALOGUE / "source_series.json").read_bytes())
+    descriptions = decode_source_descriptions_parquet(
+        (CATALOGUE / "physical_facts.parquet").read_bytes(),
+        (CATALOGUE / "source_series.parquet").read_bytes(),
+        provider_id="usgs_nwis",
+    )
     locations = json.loads((CATALOGUE / "monitoring_locations.json").read_text())
     assert len(locations) == 29642
     # Independently reconciled current source metadata plus 26 unchanged historical series.
@@ -35,7 +39,7 @@ def test_modern_concrete_snapshot_retains_siblings_unknowns_and_selected_station
     unknowns = [item for item in descriptions.descriptions if item.facts[0].statistic.value is None]
     assert len(unknowns) == 7
     assert all(item.facts[0].temporal_support.value is None for item in unknowns)
-    assert (CATALOGUE / "source_series.json").stat().st_size < 100_000_000
+    assert (CATALOGUE / "source_series.parquet").stat().st_size < 10_000_000
 
 
 @pytest.mark.recorded("research/usgs-modern-coverage")

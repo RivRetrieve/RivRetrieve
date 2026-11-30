@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -454,97 +453,15 @@ def test_fixture_refresh_preserves_exact_source_data_and_alignment(
     }
 
 
-class _FixtureResponse(io.BytesIO):
-    status = 200
-
-
-def test_live_transport_includes_all_site_types_across_50_states_and_dc(monkeypatch: pytest.MonkeyPatch) -> None:
-    from urllib.parse import parse_qs, urlsplit
-
-    # Authored source rows: site classification must not exclude daily discharge.
-    expanded_row = dict.fromkeys(EXPANDED_HEADER, "")
-    expanded_row.update(agency_cd="USGS", site_no="synthetic-field", site_tp_cd="FA-FON")
-    series_row = {name: expanded_row.get(name, "") for name in SERIES_HEADER}
-    series_row.update(data_type_cd="dv", parm_cd="00060", stat_cd="00003")
-    series_bytes = _rdb_text(SERIES_HEADER, SERIES_FORMAT, [series_row]).encode()
-    expanded_bytes = _rdb_text(EXPANDED_HEADER, EXPANDED_FORMAT, [expanded_row]).encode()
-    calls: list[str] = []
-
-    def fake_urlopen(url: str, *, timeout: int) -> _FixtureResponse:
-        calls.append(url)
-        return _FixtureResponse(series_bytes if "seriesCatalogOutput=true" in url else expanded_bytes)
-
-    monkeypatch.setattr(generator.urllib.request, "urlopen", fake_urlopen)
-    series, expanded = generator.read_live_native_rows()
-
-    states = [
-        "AL",
-        "AK",
-        "AZ",
-        "AR",
-        "CA",
-        "CO",
-        "CT",
-        "DE",
-        "FL",
-        "GA",
-        "HI",
-        "ID",
-        "IL",
-        "IN",
-        "IA",
-        "KS",
-        "KY",
-        "LA",
-        "ME",
-        "MD",
-        "MA",
-        "MI",
-        "MN",
-        "MS",
-        "MO",
-        "MT",
-        "NE",
-        "NV",
-        "NH",
-        "NJ",
-        "NM",
-        "NY",
-        "NC",
-        "ND",
-        "OH",
-        "OK",
-        "OR",
-        "PA",
-        "RI",
-        "SC",
-        "SD",
-        "TN",
-        "TX",
-        "UT",
-        "VT",
-        "VA",
-        "WA",
-        "WV",
-        "WI",
-        "WY",
-        "DC",
-    ]
-    expected = [
-        {
-            "format": ["rdb"],
-            "parameterCd": ["00060,00065"],
-            "stateCd": [state],
-            **output,
-        }
-        for state in states
-        for output in ({"seriesCatalogOutput": ["true"]}, {"siteOutput": ["expanded"]})
-    ]
-    actual = [parse_qs(urlsplit(url).query) for url in calls]
-    assert len(actual) == 102
-    assert all(query in actual for query in expected)
-    assert series == [series_row] * 51
-    assert expanded == [expanded_row] * 51
+def test_obsolete_live_rdb_wrappers_are_retired_while_offline_rdb_parsers_remain() -> None:
+    assert not hasattr(generator, "urllib")
+    assert not hasattr(generator, "_read_rdb_url")
+    assert not hasattr(generator, "read_live_native_rows")
+    assert not hasattr(generator, "refresh_native_table_from_live")
+    assert callable(generator.parse_series_rdb)
+    assert callable(generator.parse_expanded_rdb)
+    assert callable(generator.refresh_native_table_from_rdb_directory)
+    assert len(generator._US_STATE_CODES) == 51
 
 
 @pytest.mark.derived("tests/test_data/usgs_nwis_historical/native.parquet")

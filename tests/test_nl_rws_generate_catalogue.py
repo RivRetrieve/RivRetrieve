@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from rivretrieve._internal.acquisition_provenance import (
     FactBinding,
     NativeTableIdentity,
     RecordingReference,
+    RetainedInputReceipt,
+    RetainedInputReference,
     RetainedInputUse,
     SourceStatement,
 )
@@ -445,3 +448,198 @@ def test_packaged_nl_rws_catalogue_loads_cleanly() -> None:
     assert artifact.stations["crs"].unique().to_list() == ["EPSG:4258"]
     assert "lobith.bovenrijn.tolkamer" in artifact.stations["station_id"].to_list()
     assert "kralendijk.plazabeachterminal" in artifact.stations["station_id"].to_list()
+
+
+def _write_retained_fixture(
+    evidence_root: Path,
+    *,
+    catalogus_utc: str = "2026-11-28T09:15:30Z",
+    latest_utc: str = "2026-11-28T09:20:45Z",
+    acquired_date: str = "2026-11-28",
+    drop_consumer_path: str | None = None,
+) -> RetainedInputReceipt:
+    official_dir = evidence_root / "maintenance/catalogue/nl_rws/official"
+    access_dir = official_dir / "access"
+    access_dir.mkdir(parents=True, exist_ok=True)
+
+    catalogus_bytes = json.dumps(_synthetic_catalogus()).encode("utf-8")
+    catalogus_path = access_dir / "01b_catalogus_extended.json"
+    catalogus_path.write_bytes(catalogus_bytes)
+    catalogus_sha = hashlib.sha256(catalogus_bytes).hexdigest()
+
+    parsed_cat_utc = datetime.fromisoformat(catalogus_utc.replace("Z", "+00:00"))
+    native, _ = generate_catalogue.station_native_table(
+        json.loads(catalogus_bytes), retrieved_at=RetrievedAt(parsed_cat_utc)
+    )
+    native_path = official_dir / "native.parquet"
+    write_native_table(native, native_path)
+    native_bytes = native_path.read_bytes()
+    native_sha = hashlib.sha256(native_bytes).hexdigest()
+
+    receipts_doc = {
+        "provider_id": "nl_rws",
+        "acquired_date": acquired_date,
+        "requests": [
+            {
+                "file": "01b_catalogus_extended.json",
+                "url": "https://ddapi20-waterwebservices.rijkswaterstaat.nl/METADATASERVICES/OphalenCatalogus",
+                "status": 200,
+                "utc": catalogus_utc,
+                "bytes": len(catalogus_bytes),
+                "sha256": catalogus_sha,
+            },
+            {
+                "file": "02_obs.json",
+                "url": "https://ddapi20-waterwebservices.rijkswaterstaat.nl/ONLINEWAARNEMINGENSERVICES/OphalenWaarnemingen",
+                "status": 200,
+                "utc": latest_utc,
+                "bytes": 12,
+                "sha256": "1" * 64,
+            },
+        ],
+    }
+    receipts_bytes = json.dumps(receipts_doc).encode("utf-8")
+    receipts_path = access_dir / "acquisition-receipts.json"
+    receipts_path.write_bytes(receipts_bytes)
+    receipts_sha = hashlib.sha256(receipts_bytes).hexdigest()
+
+    archive_rev = "e" * 40
+    members = [
+        (
+            "maintenance/catalogue/nl_rws/official/native.parquet",
+            "nl_rws-verification-2026-11-27-v1",
+            "nl-rws-native",
+            "derived_input",
+            native_sha,
+            len(native_bytes),
+        ),
+        (
+            "maintenance/catalogue/nl_rws/official/access/01b_catalogus_extended.json",
+            "nl_rws-access-2026-11-25-v1",
+            "nl-rws-catalogus",
+            "response_recording",
+            catalogus_sha,
+            len(catalogus_bytes),
+        ),
+        (
+            "maintenance/catalogue/nl_rws/official/access/acquisition-receipts.json",
+            "nl_rws-access-2026-11-25-v1",
+            "nl-rws-receipts",
+            "acquisition_receipt",
+            receipts_sha,
+            len(receipts_bytes),
+        ),
+    ]
+    return RetainedInputReceipt(
+        schema_version=3,
+        code_revision="a" * 40,
+        declaration_revision="a" * 40,
+        archive_code_revision=archive_rev,
+        inputs=tuple(
+            RetainedInputReference(
+                consumer_path=cpath,
+                archive_repository="https://github.com/RivRetrieve/verification-evidence",
+                archive_revision=archive_rev,
+                collection_id=cid,
+                manifest_sha256="b" * 64,
+                artifact_id=aid,
+                sha256=sha,
+                byte_size=size,
+                role=role,
+            )
+            for cpath, cid, aid, role, sha, size in members
+            if cpath != drop_consumer_path
+        ),
+    )
+
+
+def test_read_catalogue_sources_uses_actual_hashes_sizes_and_per_file_times(tmp_path: Path) -> None:
+    evidence_root = tmp_path / "evidence"
+    receipt = _write_retained_fixture(evidence_root)
+
+    sources = generate_catalogue.read_catalogue_sources(evidence_root, input_receipt=receipt)
+    assert sources.checked_on == date(2026, 11, 28)
+
+    native_ref = sources.provenance.native_table
+    assert native_ref is not None
+    expected_native_bytes = (evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet").read_bytes()
+    assert native_ref.revision == "e" * 40
+    assert native_ref.sha256 == hashlib.sha256(expected_native_bytes).hexdigest()
+    assert native_ref.byte_size == len(expected_native_bytes)
+
+    recordings = {ev.recording.recording_id: ev.recording for ev in sources.provenance.source_records[0].evidence}
+    cat_rec = recordings["nl_rws_catalogus_extended"]
+    terms_rec = recordings["nl_rws_terms_receipt"]
+    assert (
+        cat_rec.sha256
+        == hashlib.sha256(
+            (evidence_root / "maintenance/catalogue/nl_rws/official/access/01b_catalogus_extended.json").read_bytes()
+        ).hexdigest()
+    )
+    assert cat_rec.retrieved_at == datetime(2026, 11, 28, 9, 15, 30, tzinfo=UTC)
+    assert (
+        terms_rec.sha256
+        == hashlib.sha256(
+            (evidence_root / "maintenance/catalogue/nl_rws/official/access/acquisition-receipts.json").read_bytes()
+        ).hexdigest()
+    )
+    assert terms_rec.retrieved_at == datetime(2026, 11, 28, 9, 20, 45, tzinfo=UTC)
+
+
+def test_read_catalogue_sources_requires_receipt_and_rejects_missing_or_mismatched_inputs(tmp_path: Path) -> None:
+    evidence_root = tmp_path / "evidence"
+    receipt = _write_retained_fixture(evidence_root)
+
+    with pytest.raises(FatalContractError):
+        generate_catalogue.read_catalogue_sources(evidence_root, input_receipt=None)
+
+    for dropped in (
+        "maintenance/catalogue/nl_rws/official/native.parquet",
+        "maintenance/catalogue/nl_rws/official/access/01b_catalogus_extended.json",
+        "maintenance/catalogue/nl_rws/official/access/acquisition-receipts.json",
+    ):
+        sub_root = tmp_path / f"drop_{Path(dropped).name}"
+        incomplete_receipt = _write_retained_fixture(sub_root, drop_consumer_path=dropped)
+        with pytest.raises(FatalContractError):
+            generate_catalogue.read_catalogue_sources(sub_root, input_receipt=incomplete_receipt)
+
+    # Mismatched sha256 inside acquisition-receipts.json against verified catalogus bytes
+    tampered_root = tmp_path / "tampered_receipt_entry"
+    _write_retained_fixture(tampered_root)
+    receipts_path = tampered_root / "maintenance/catalogue/nl_rws/official/access/acquisition-receipts.json"
+    bad_doc = json.loads(receipts_path.read_text())
+    bad_doc["requests"][0]["sha256"] = "0" * 64
+    new_bytes = json.dumps(bad_doc).encode("utf-8")
+    receipts_path.write_bytes(new_bytes)
+    new_receipt = RetainedInputReceipt(
+        schema_version=3,
+        code_revision=receipt.code_revision,
+        declaration_revision=receipt.declaration_revision,
+        archive_code_revision=receipt.archive_code_revision,
+        inputs=tuple(
+            item.model_copy(update={"sha256": hashlib.sha256(new_bytes).hexdigest(), "byte_size": len(new_bytes)})
+            if item.consumer_path.endswith("acquisition-receipts.json")
+            else item
+            for item in receipt.inputs
+        ),
+    )
+    with pytest.raises(FatalContractError, match="sha256"):
+        generate_catalogue.read_catalogue_sources(tampered_root, input_receipt=new_receipt)
+
+
+def test_main_requires_input_receipt(tmp_path: Path) -> None:
+    evidence_root = tmp_path / "evidence"
+    _write_retained_fixture(evidence_root)
+    build_inputs = tmp_path / "build-inputs.json"
+    build_inputs.write_text("{}")
+    with pytest.raises(SystemExit):
+        generate_catalogue.main(
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--build-inputs",
+                str(build_inputs),
+                "--out",
+                str(tmp_path / "out"),
+            ]
+        )

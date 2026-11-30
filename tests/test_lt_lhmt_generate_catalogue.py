@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -61,23 +60,39 @@ def _build_committed_catalogue(retained_evidence_root) -> generate_catalogue.Gen
     )
 
 
-class _FixtureResponse(io.BytesIO):
-    status = 200
-
-
-def _fake_urlopen_calls(
+def _fake_transport_calls(
     retained_evidence_root,
     monkeypatch: pytest.MonkeyPatch,
-) -> list[tuple[str, int]]:
+) -> tuple[list[tuple[str, str]], list[object]]:
+    from rivretrieve._internal.transport import TransportRequest, TransportResponse
+
     fixture_bytes = (retained_evidence_root / FIXTURE_PATH).read_bytes()
-    calls: list[tuple[str, int]] = []
+    calls: list[tuple[str, str]] = []
+    closed: list[object] = []
 
-    def fake_urlopen(url: str, *, timeout: int) -> _FixtureResponse:
-        calls.append((url, timeout))
-        return _FixtureResponse(fixture_bytes)
+    class _StubTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            return TransportResponse(
+                content=fixture_bytes,
+                status_code=200,
+                retrieved_at=ATTESTED_DATETIME,
+                content_type="application/json",
+                url=request.url,
+                request_parameters=request.params or {},
+            )
 
-    monkeypatch.setattr(generate_catalogue.urllib.request, "urlopen", fake_urlopen)
-    return calls
+    stub = _StubTransport()
+
+    def build(policy):
+        def _send(request: TransportRequest) -> TransportResponse:
+            calls.append((policy.service_id, request.url))
+            return stub.send(request)
+
+        return type("_BoundTransport", (), {"send": staticmethod(_send)})()
+
+    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", build)
+    monkeypatch.setattr(generate_catalogue, "close_transport", closed.append)
+    return calls, closed
 
 
 @pytest.mark.derived("src/rivretrieve/_internal/providers/lt_lhmt/catalogue/native.parquet")
@@ -133,11 +148,12 @@ def test_refresh_native_table_from_live_exercises_transport_seam_offline(
     retained_evidence_root,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = _fake_urlopen_calls(retained_evidence_root, monkeypatch)
+    calls, closed = _fake_transport_calls(retained_evidence_root, monkeypatch)
 
     outcome = generate_catalogue.refresh_native_table_from_live(retrieved_at=ATTESTED_RETRIEVED_AT)
 
-    assert calls == [("https://api.meteo.lt/v1/hydro-stations", 30)]
+    assert calls == [("lt_lhmt.meteo_lt", "https://api.meteo.lt/v1/hydro-stations")]
+    assert len(closed) == 1
     assert outcome.value.data.height == 97
     assert outcome.issues == ()
 
@@ -148,7 +164,7 @@ def test_native_live_cli_branch_writes_expected_table_offline(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    calls = _fake_urlopen_calls(retained_evidence_root, monkeypatch)
+    calls, closed = _fake_transport_calls(retained_evidence_root, monkeypatch)
     output_path = tmp_path / "native.parquet"
 
     result = generate_catalogue.main(
@@ -162,7 +178,8 @@ def test_native_live_cli_branch_writes_expected_table_offline(
     )
 
     assert result == 0
-    assert calls == [("https://api.meteo.lt/v1/hydro-stations", 30)]
+    assert calls == [("lt_lhmt.meteo_lt", "https://api.meteo.lt/v1/hydro-stations")]
+    assert len(closed) == 1
     pl_testing.assert_frame_equal(
         read_native_table(output_path).data,
         _expected_native_frame(retained_evidence_root),
@@ -173,14 +190,22 @@ def test_live_refresh_transport_failure_is_fatal_and_silent(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    def fail_urlopen(url: str, *, timeout: int) -> object:
-        raise OSError("bulk request failed")
+    from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportRequest
 
-    monkeypatch.setattr(generate_catalogue.urllib.request, "urlopen", fail_urlopen)
+    closed: list[object] = []
+
+    class _FailingTransport:
+        def send(self, request: TransportRequest) -> object:
+            raise TransportFailure(request, TransportFailureReason.TERMINAL_SENDER_FAILURE, 1)
+
+    stub = _FailingTransport()
+    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", lambda _policy: stub)
+    monkeypatch.setattr(generate_catalogue, "close_transport", closed.append)
 
     with pytest.raises(FatalContractError, match="Lithuania metadata live request failed"):
         generate_catalogue.refresh_native_table_from_live(retrieved_at=ATTESTED_RETRIEVED_AT)
 
+    assert closed == [stub]
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
@@ -273,3 +298,17 @@ def test_native_build_requires_explicit_evidence_root(tmp_path: Path) -> None:
         generate_catalogue.main(["--native", str(tmp_path / "native.parquet"), "--out", str(tmp_path / "catalogue")])
 
     assert exc_info.value.code == 2
+
+
+def test_read_live_json_rejects_non_2xx_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.transport import TransportResponse
+
+    class _StubTransport:
+        def send(self, _request: object) -> TransportResponse:
+            return TransportResponse(b"[]", 404, ATTESTED_DATETIME, "application/json", "", {})
+
+    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", lambda _policy: _StubTransport())
+    monkeypatch.setattr(generate_catalogue, "close_transport", lambda _transport: None)
+
+    with pytest.raises(FatalContractError, match="HTTP 404"):
+        generate_catalogue._read_live_json("https://api.meteo.lt/v1/hydro-stations")

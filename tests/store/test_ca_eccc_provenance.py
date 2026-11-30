@@ -99,3 +99,59 @@ def test_hydat_download_resolves_publisher_dated_release(tmp_path: Path) -> None
     assert result.source_vintage == date(2024, 6, 1)
     assert result.url.endswith("Hydat_sqlite3_20240601.zip")
     assert destination.read_bytes() == b"publisher bytes"
+
+
+def test_hydat_download_batched_lookahead_probes_choose_newest_2xx_and_fail_on_non_404(tmp_path: Path) -> None:
+    import pytest
+
+    transferred: list[str] = []
+
+    def probe_two_releases(url: str) -> int:
+        if url.endswith("20240601.zip") or url.endswith("20240531.zip"):
+            return 200
+        return 404
+
+    res = download_hydat(
+        tmp_path / "winner.zip",
+        today=date(2024, 6, 3),
+        probe=probe_two_releases,
+        transfer=lambda url, path: (transferred.append(url), path.write_bytes(b"hydat")),
+        max_in_flight=4,
+    )
+    assert res.source_vintage == date(2024, 6, 1)
+    assert len(transferred) == 1 and transferred[0].endswith("20240601.zip")
+
+    # A non-404 AFTER a valid newest 2xx in the same wave does not mask the valid newer release
+    def probe_older_503(url: str) -> int:
+        if url.endswith("20240602.zip"):
+            return 200
+        if url.endswith("20240601.zip") or url.endswith("20240531.zip"):
+            return 503
+        return 404
+
+    res2 = download_hydat(
+        tmp_path / "winner2.zip",
+        today=date(2024, 6, 3),
+        probe=probe_older_503,
+        transfer=lambda _u, path: path.write_bytes(b"hydat2"),
+        max_in_flight=4,
+    )
+    assert res2.source_vintage == date(2024, 6, 2)
+
+    # A non-404 BEFORE the first 2xx fails loudly
+    def probe_newer_503(url: str) -> int:
+        if url.endswith("20240602.zip"):
+            return 503
+        if url.endswith("20240601.zip"):
+            return 200
+        return 404
+
+    with pytest.raises(OSError, match="HTTP 503"):
+        download_hydat(
+            tmp_path / "should-not-write.zip",
+            today=date(2024, 6, 3),
+            probe=probe_newer_503,
+            transfer=lambda _u, path: path.write_bytes(b"unexpected"),
+            max_in_flight=4,
+        )
+    assert not (tmp_path / "should-not-write.zip").exists()

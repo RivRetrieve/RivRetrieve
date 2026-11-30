@@ -45,7 +45,13 @@ def _descriptor(provider: str) -> dict:
 
 def _inputs(provider: str):
     directory = _path(provider).absolute()
-    extra_files = ("station_metadata.parquet",) + (("monitoring_locations.json",) if provider == "usgs_nwis" else ())
+    extra_files = ("station_metadata.parquet",) + (
+        ("monitoring_locations.json",)
+        if provider == "usgs_nwis"
+        else ("station_codes.json",)
+        if provider == "ee_est"
+        else ()
+    )
     fp = _fingerprint(directory, extra_files=extra_files)
     cached = _INPUTS_CACHE.get(directory)
     if fp is not None and cached is not None and cached[0] == fp:
@@ -82,13 +88,15 @@ def _inputs(provider: str):
         **evidence_files,
         **{
             name: (directory / name).read_bytes()
-            for name in ("format.json", "source_series.json", "series_claims.parquet")
+            for name in ("format.json", "physical_facts.parquet", "source_series.parquet", "series_claims.parquet")
         },
     }
     if provenance.header.build_inputs is not None:
         files["station_metadata.parquet"] = (directory / "station_metadata.parquet").read_bytes()
     if provider == "usgs_nwis":
         files["monitoring_locations.json"] = (directory / "monitoring_locations.json").read_bytes()
+    if provider == "ee_est":
+        files["station_codes.json"] = (directory / "station_codes.json").read_bytes()
     if fp is not None and _fingerprint(directory, extra_files=extra_files) == fp:
         _INPUTS_CACHE[directory] = (fp, provenance, origins, files)
         return _detach_evidence(provenance), origins, dict(files)
@@ -442,12 +450,21 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
             provider,
             marks=pytest.mark.derived(
                 {
+                    "ar_ina": "maintenance/catalogue/ar_ina/official",
+                    "at_ehyd": "maintenance/catalogue/at_ehyd/official",
+                    "au_bom": "maintenance/catalogue/au_bom/official",
+                    "be_wal": "maintenance/catalogue/be_wal/official/native.parquet",
                     "usgs_nwis": "maintenance/catalogue/usgs_nwis",
                     "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
                     "cl_dga": "maintenance/catalogue/cl_dga/official/native.parquet",
                     "co_ideam": "maintenance/catalogue/co_ideam/official/native.parquet",
-                    "dk_vanda": "maintenance/catalogue/dk_vanda/official/native.parquet",
+                    "dk_vanda": "maintenance/catalogue/dk_vanda/official",
+                    "ee_est": "maintenance/catalogue/ee_est/official/native.parquet",
+                    "fi_syke": "maintenance/catalogue/fi_syke/official",
+                    "ie_opw": "maintenance/catalogue/ie_opw/official/native.parquet",
                     "nl_rws": "maintenance/catalogue/nl_rws/official/native.parquet",
+                    "pe_senamhi": "maintenance/catalogue/pe_senamhi/official",
+                    "si_arso": "maintenance/catalogue/si_arso/official/native.parquet",
                 }.get(provider, f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet")
             ),
         )

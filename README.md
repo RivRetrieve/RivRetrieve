@@ -19,7 +19,7 @@ From floods to droughts: understanding and modelling rivers is a central environ
 RivRetrieve helps close this gap. It lets you find gauges, choose the physical observations you need, and retrieve them
 without learning a different Python interface for each agency. The map below shows countries where
 providers are already implemented and countries where data are coming soon. Currently, RivRetrieve retrieves observations
-from twenty-one different providers in twenty countries.
+from twenty-six different providers in twenty-five countries.
 
 ![Countries with implemented providers in solid green and countries coming soon in orange stripes; implemented providers are listed in the table below.](https://rivretrieve.github.io/assets/coverage-map.png)
 
@@ -40,6 +40,7 @@ for how to supply them.
 | Argentina | Instituto Nacional del Agua (INA), Alerta5 | `ar_ina` | 829 | Open |
 | Australia | Bureau of Meteorology (BoM) | `au_bom` | 8,120 | Open |
 | Austria | Federal Ministry of Agriculture and Forestry, Climate and Environmental Protection, Regions and Water Management / Bundesministerium für Land- und Forstwirtschaft, Klima- und Umweltschutz, Regionen und Wasserwirtschaft (BMLUK), eHYD | `at_ehyd` | 744 | Open |
+| Belgium (Wallonia) | Service public de Wallonie (SPW), Hydrométrie | `be_wal` | 338 | Open |
 | Bosnia and Herzegovina | Agencija za vodno područje rijeke Save (AVP Sava) | `ba_fhmzbih` | 60 | Open |
 | Brazil | Agência Nacional de Águas e Saneamento Básico (ANA) | `br_ana` | 17,914 | Credentials required |
 | Canada | Environment and Climate Change Canada (ECCC) | `ca_eccc` | 8,057 | Bulk download |
@@ -47,16 +48,20 @@ for how to supply them.
 | Colombia | Instituto de Hidrología, Meteorología y Estudios Ambientales (IDEAM) | `co_ideam` | 1,372 | Open |
 | Czechia | Czech Hydrometeorological Institute (CHMI) | `cz_chmi` | 831 | Open |
 | Denmark | Miljøstyrelsen (Danish Environmental Protection Agency) / Danmarks Miljøportal (VandA) | `dk_vanda` | 1,388 | Open |
+| Estonia | Estonian Environment Agency (Keskkonnaagentuur) | `ee_est` | 60 | Open |
 | Finland | Finnish Environment Institute (Syke), Hydrologiarajapinta | `fi_syke` | 2,543 | Open |
 | France | Hub'Eau | `fr_hubeau` | 7,347 | Open |
 | France | HydroPortail | `fr_hydroportail` | 6,409 | Open |
+| Ireland | Office of Public Works (OPW) | `ie_opw` | 385 | Open |
 | Lithuania | Lithuanian Hydrometeorological Service (LHMT) | `lt_lhmt` | 97 | Open |
 | Netherlands | Rijkswaterstaat (Waterwebservices DDAPI 2.0) | `nl_rws` | 1,706 | Open |
 | Norway | Norwegian Water Resources and Energy Directorate (NVE) | `no_nve` | 3,804 | Credentials required |
 | Peru | Servicio Nacional de Meteorología e Hidrología del Perú (SENAMHI) | `pe_senamhi` | 270 | Open |
 | Poland | Institute of Meteorology and Water Management (IMGW) | `pl_imgw` | 1,301 | Bulk download |
+| Slovenia | Agencija Republike Slovenije za okolje (ARSO) | `si_arso` | 615 | Open |
 | Switzerland | Federal Office for the Environment (FOEN) | `ch_foen` | 558 | Open |
 | Thailand | Hydro-Informatics Institute (HII), ThaiWater | `th_thaiwater` | 825 | Open |
+| United Kingdom | UK National River Flow Archive (UK Centre for Ecology & Hydrology) | `uk_nrfa` | 1,604 | Open |
 | United States | U.S. Geological Survey (USGS) | `usgs_nwis` | 29,387 | Open |
 
 Station counts show gauges with supported series in the packaged catalogues, not guaranteed current data availability.
@@ -64,6 +69,8 @@ See the [Argentine provider guide](https://rivretrieve.github.io/providers/ar_in
 Austria's `at_ehyd` catalogue retains 746 river station identities; 744 have selectable series in this snapshot.
 See the [Austrian provider guide](https://rivretrieve.github.io/providers/at_ehyd/) for catalogue coverage and limitations.
 SENAMHI retains 771 station identities; 270 have selectable series in this snapshot.
+Slovenia's `si_arso` catalogue retains 619 river and canal station identities; 615 have selectable series in this snapshot.
+See the [Slovenian provider guide](https://rivretrieve.github.io/providers/si_arso/) for network scope, coordinate transformations and sentinel drainage areas.
 A station can appear under both French services; their series remain separate.
 
 </details>
@@ -71,9 +78,10 @@ A station can appear under both French services; their series remain separate.
 <details>
 <summary>Countries coming soon</summary>
 
-Afghanistan, Armenia, Belgium, Benin, Bulgaria, Burkina Faso, Cameroon, Chad, Estonia, Germany, Greece, Guinea, Indonesia, Ireland, Israel, Italy, Ivory Coast, Malaysia,
-Mali, Mexico, New Zealand, Niger, Nigeria, Portugal, Rwanda, Slovenia, South Africa,
-South Korea, Spain, Sri Lanka, Sweden, Taiwan and the United Kingdom.
+Afghanistan, Armenia, Benin, Bulgaria, Burkina Faso, Cameroon, Chad, Germany,
+Greece, Guinea, Indonesia, Israel, Italy, Ivory Coast, Malaysia,
+Mali, Mexico, New Zealand, Niger, Nigeria, Portugal, Rwanda, South Africa,
+South Korea, Spain, Sri Lanka, Sweden and Taiwan.
 
 Some of these have a fetcher in the legacy
 [RivRetrieve-Python](https://github.com/kratzert/RivRetrieve-Python) that awaits porting; others
@@ -118,22 +126,26 @@ import rivretrieve as rr
 
 gauges = rr.find(
     provider="usgs_nwis", quantity="discharge",
-    frequency="daily", statistic="mean",
+    frequency="P1D", statistic="mean",
 )
 selected = rr.pick(gauges, station=["07374000"])
 result = rr.fetch(selected, start="2023-01-01", end="2023-01-01")
 
-# Inspect observations, retrieval issues, and source-series outcomes.
+# Inspect observations, retrieval issues, source-series outcomes, and source annotations.
 result.data
 result.issues
 rr.series(result)
+rr.annotations(result)
+result.to_polars(annotations=True)
 
 This illustrates the API; only retrieve data needed for the user's task.
 Catalogue searches are offline; fetching contacts providers.
 
 RivRetrieve harmonises units and structure. It does not perform quality
-control, gap filling, or aggregation. Read timestamps with their time-zone
-information. Returned rows do not imply complete coverage or no failures.
+control, gap filling, or aggregation. Published quality flags are preserved
+as optional, uninterpreted source annotations. Read timestamps with their
+time-zone information. Returned rows do not imply complete coverage or no
+failures.
 
 Consult documentation as needed:
 - Usage, selections, results, credentials:
@@ -177,13 +189,27 @@ print(result.issues)
 
 # Output:
 # ()
+
+# Discover and project source-published annotations.
+print(rr.annotations(result).select("schema", "name", "dtype").rows())
+
+# Output:
+# [('usgs_nwis.daily', 'approval_status', 'String'), ('usgs_nwis.daily', 'qualifier', 'List(String)')]
+
+print(result.to_polars(annotations=True).select("station_id", "approval_status", "qualifier").rows())
+
+# Output:
+# [('07374000', 'Approved', None)]
 ```
 
 The displayed values come from a recorded USGS response. Live source responses can change.
 The empty tuple means this retrieval reported no issues.
 
-`result.data` is a Polars table of observations. Use `rr.series(result)` to inspect the returned
-source series and their outcomes.
+`result.data` is a Polars table of harmonised observations. Use `rr.series(result)` to inspect the
+returned source series and their outcomes. Use `rr.annotations(result)` to discover provider-specific
+source annotations and `annotations=True` on `to_polars` or `to_pandas` to project them; see
+[source annotations](https://rivretrieve.github.io/usage/#source-annotations) for series-grain and
+direct schema options.
 Discharge values use m³/s. Read timestamps together with their zone column. Inspect `result.issues`
 even when rows come back. A successful call does not establish continuous records or scientific
 comparability. Downloading observations requires internet access.
@@ -241,7 +267,7 @@ streamflow for several gauges at once.
 
 Start with the [documentation index](https://rivretrieve.github.io/).
 
-- [Usage](https://rivretrieve.github.io/usage/): selections, results, windows, issues, credentials, cache and receipts.
+- [Usage](https://rivretrieve.github.io/usage/): selections, results, source annotations, windows, issues, credentials, cache and receipts.
 - [Station metadata](https://rivretrieve.github.io/station-metadata/): names, coordinates, areas and elevations, and the
   [field names each provider uses](https://rivretrieve.github.io/station-metadata/#fields-by-provider).
 - [Example: Recent streamflow for CAMELS-US gauges](https://rivretrieve.github.io/examples/camels-us/).

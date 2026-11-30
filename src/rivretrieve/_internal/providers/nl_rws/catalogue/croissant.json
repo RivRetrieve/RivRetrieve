@@ -78,7 +78,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "6c1fdce6c23ee48f85dfb8b3b8d2e6291c55357911212a1840496716b5239ce7",
+      "sha256": "03ea2627e76da6b13a5969eb440e85cb2035744fafa67bd0477c3708349f5c5c",
       "contentSize": "10081 B"
     },
     {
@@ -94,8 +94,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_acquisitions.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "c81c557d510284c6e342ace695628bb234f34922072ee759c06a23ac01754c37",
-      "contentSize": "6200 B"
+      "sha256": "558c4860015faf26f65fc2f1be3bc624bcfdd458a7e9fbb7c4ad151e051341ad",
+      "contentSize": "6219 B"
     },
     {
       "@id": "provenance_bindings.parquet",
@@ -126,16 +126,24 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "c4bab2060a5568dbe61d84e8f505c3c2ae0f09484afb2f3146b6c1e87f67b00f",
-      "contentSize": "31 B"
+      "sha256": "c1e19da2bf85d5914053fc3927146cb5d865b2c1cc2ee6af2221189048c4a656",
+      "contentSize": "118 B"
     },
     {
-      "@id": "source_series.json",
+      "@id": "physical_facts.parquet",
       "@type": "cr:FileObject",
-      "contentUrl": "source_series.json",
-      "encodingFormat": "application/json",
-      "sha256": "974712128ab499192dc308686296898a8fd204e6ee96545ede39553395d9fb4c",
-      "contentSize": "17298 B"
+      "contentUrl": "physical_facts.parquet",
+      "encodingFormat": "application/x-parquet",
+      "sha256": "d462e3cb7c3b1ff1e5f7dfaba4ecc1aaadca10b0a5ba4eca48a4e04ac0ba12ea",
+      "contentSize": "19677 B"
+    },
+    {
+      "@id": "source_series.parquet",
+      "@type": "cr:FileObject",
+      "contentUrl": "source_series.parquet",
+      "encodingFormat": "application/x-parquet",
+      "sha256": "35d1dfb4e5c23a4cedde005655ec19c3d70d44decc22d3fbe081f0e11b23dee6",
+      "contentSize": "7812 B"
     },
     {
       "@id": "series_claims.parquet",

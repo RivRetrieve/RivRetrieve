@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from typing import cast
@@ -381,14 +382,42 @@ class CatalogueSources:
     provenance: AcquisitionProvenance
 
 
+def _parse_utc_timestamp(value: object, label: str) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise FatalContractError(f"nl_rws receipt {label} must be a non-empty ISO-8601 UTC timestamp")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise FatalContractError(f"nl_rws receipt {label} has invalid timestamp {value!r}") from error
+    if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
+        raise FatalContractError(f"nl_rws receipt {label} must use UTC (+00:00), got {value!r}")
+    return parsed
+
+
+def _read_verified_input_bytes(
+    evidence_root: Path,
+    selected: Mapping[str, object],
+    rel_path: str,
+) -> tuple[bytes, str, int]:
+    from rivretrieve._internal.acquisition_provenance import RetainedInputReference
+
+    member = selected.get(rel_path)
+    if not isinstance(member, RetainedInputReference):
+        raise FatalContractError(f"nl_rws build requires retained input {rel_path!r} in input receipt")
+    raw = (evidence_root / rel_path).read_bytes()
+    sha256 = hashlib.sha256(raw).hexdigest()
+    byte_size = len(raw)
+    if sha256 != member.sha256 or byte_size != member.byte_size:
+        raise FatalContractError(f"nl_rws retained input {rel_path!r} sha256/byte_size disagrees with input receipt")
+    return raw, sha256, byte_size
+
+
 def read_catalogue_sources(
     evidence_root: Path,
     *,
-    input_receipt: object | None = None,
+    input_receipt: object,
 ) -> CatalogueSources:
-    """Read retained nl_rws OphalenCatalogus and native.parquet inputs offline."""
-    from datetime import UTC, datetime
-
+    """Read and verify retained nl_rws OphalenCatalogus, acquisition receipts, and native.parquet inputs offline."""
     from rivretrieve._internal.acquisition_provenance import (
         AcquisitionRecord,
         FactBinding,
@@ -401,38 +430,89 @@ def read_catalogue_sources(
     from rivretrieve._internal.catalogues.native import read_native_table
     from rivretrieve._internal.providers.nl_rws import origins
 
+    if not isinstance(input_receipt, RetainedInputReceipt):
+        raise FatalContractError("nl_rws catalogue build requires a RetainedInputReceipt")
+
+    verify_retained_input_files(input_receipt, evidence_root)
+    selected = {item.consumer_path: item for item in input_receipt.inputs}
+
     catalogus_rel = "maintenance/catalogue/nl_rws/official/access/01b_catalogus_extended.json"
     receipts_rel = "maintenance/catalogue/nl_rws/official/access/acquisition-receipts.json"
     native_rel = "maintenance/catalogue/nl_rws/official/native.parquet"
 
-    selected = {}
-    if isinstance(input_receipt, RetainedInputReceipt):
-        verify_retained_input_files(input_receipt, evidence_root)
-        selected = {item.consumer_path: item for item in input_receipt.inputs}
-
     native_member = selected.get(native_rel)
-    if native_member is not None:
-        retained_native = read_native_table(
-            evidence_root / native_rel,
-            expected_sha256=native_member.sha256,
-            expected_byte_size=native_member.byte_size,
+    if native_member is None:
+        raise FatalContractError("nl_rws build requires native.parquet in input receipt")
+    retained_native = read_native_table(
+        evidence_root / native_rel,
+        expected_sha256=native_member.sha256,
+        expected_byte_size=native_member.byte_size,
+    )
+    native_rev = native_member.archive_revision
+    native_sha = native_member.sha256
+    native_size = native_member.byte_size
+
+    catalogus_bytes, catalogus_sha256, catalogus_size = _read_verified_input_bytes(
+        evidence_root, selected, catalogus_rel
+    )
+    receipts_bytes, receipts_sha256, _ = _read_verified_input_bytes(evidence_root, selected, receipts_rel)
+
+    try:
+        catalogus_doc = json.loads(catalogus_bytes)
+        receipts_doc = json.loads(receipts_bytes)
+    except (ValueError, UnicodeDecodeError) as error:
+        raise FatalContractError("nl_rws retained JSON input could not be decoded") from error
+
+    if not isinstance(receipts_doc, dict):
+        raise FatalContractError("nl_rws acquisition-receipts.json must be a JSON object")
+    acquired_date_raw = receipts_doc.get("acquired_date")
+    if not isinstance(acquired_date_raw, str):
+        raise FatalContractError("nl_rws acquisition-receipts.json missing acquired_date string")
+    try:
+        checked_on = date.fromisoformat(acquired_date_raw)
+    except ValueError as error:
+        raise FatalContractError(f"nl_rws invalid acquired_date in receipts: {acquired_date_raw!r}") from error
+
+    raw_requests = receipts_doc.get("requests")
+    if not isinstance(raw_requests, list) or not raw_requests:
+        raise FatalContractError("nl_rws acquisition-receipts.json missing requests list")
+    request_entries = [entry for entry in raw_requests if isinstance(entry, dict)]
+    if len(request_entries) != len(raw_requests):
+        raise FatalContractError("nl_rws acquisition-receipts.json entries must be JSON objects")
+
+    catalogus_matches = [entry for entry in request_entries if entry.get("file") == "01b_catalogus_extended.json"]
+    if len(catalogus_matches) != 1:
+        raise FatalContractError(
+            "nl_rws acquisition-receipts.json must contain exactly one entry for 01b_catalogus_extended.json"
         )
-        native_rev = native_member.archive_revision
-        native_sha = native_member.sha256
-        native_size = native_member.byte_size
-    else:
-        retained_native = read_native_table(evidence_root / native_rel)
-        native_rev = "983ebb162a4fa6064ec8bee56427fb7d4e0161d3"
-        native_sha = "b9ea91a1285fdc1476592c75e4636f3bbb0ec5b215dc3c715155815ebf92dc0c"
-        native_size = (evidence_root / native_rel).stat().st_size
+    cat_entry = catalogus_matches[0]
+    if cat_entry.get("sha256") != catalogus_sha256:
+        raise FatalContractError("nl_rws 01b_catalogus_extended.json sha256 disagrees with acquisition-receipts.json")
+    if cat_entry.get("bytes") != catalogus_size:
+        raise FatalContractError(
+            "nl_rws 01b_catalogus_extended.json byte count disagrees with acquisition-receipts.json"
+        )
+    catalogus_url = cat_entry.get("url")
+    if not isinstance(catalogus_url, str) or not catalogus_url:
+        raise FatalContractError("nl_rws 01b_catalogus_extended.json entry missing url in acquisition-receipts.json")
+    catalogus_retrieved_at = _parse_utc_timestamp(cat_entry.get("utc"), "01b_catalogus_extended.json")
 
-    catalogus_bytes = (evidence_root / catalogus_rel).read_bytes()
-    catalogus_doc = json.loads(catalogus_bytes)
-    retrieved_at = retained_native.data["retrieved_at"][0]
-    if not isinstance(retrieved_at, datetime):
-        retrieved_at = datetime(2026, 11, 25, 13, 44, 26, tzinfo=UTC)
-    native, associations = station_native_table(catalogus_doc, retrieved_at=RetrievedAt(retrieved_at))
+    all_request_utcs = [
+        _parse_utc_timestamp(entry.get("utc"), str(entry.get("file", "request"))) for entry in request_entries
+    ]
+    terms_entry = next(
+        (
+            entry
+            for entry in request_entries
+            if isinstance(entry.get("url"), str) and "rijkswaterstaat.nl/copyright" in str(entry.get("url"))
+        ),
+        None,
+    )
+    terms_retrieved_at = (
+        _parse_utc_timestamp(terms_entry.get("utc"), "terms") if terms_entry is not None else max(all_request_utcs)
+    )
 
+    native, associations = station_native_table(catalogus_doc, retrieved_at=RetrievedAt(catalogus_retrieved_at))
     if not native.data.equals(retained_native.data):
         raise FatalContractError("nl_rws recomputed native table differs from its separately retained identity")
 
@@ -448,18 +528,18 @@ def read_catalogue_sources(
             RecordingReference(
                 recording_id="nl_rws_catalogus_extended",
                 repository_path=catalogus_rel,
-                source_url="https://ddapi20-waterwebservices.rijkswaterstaat.nl/METADATASERVICES/OphalenCatalogus",
-                retrieved_at=retrieved_at,
+                source_url=catalogus_url,
+                retrieved_at=catalogus_retrieved_at,
                 media_type="application/json",
-                sha256="80db05e8f6fd3dbf5d2322e654b13a8e9e0c2b188e70a0731e37129559239919",
+                sha256=catalogus_sha256,
             ),
             RecordingReference(
                 recording_id="nl_rws_terms_receipt",
                 repository_path=receipts_rel,
                 source_url="https://www.rijkswaterstaat.nl/copyright",
-                retrieved_at=retrieved_at,
+                retrieved_at=terms_retrieved_at,
                 media_type="application/json",
-                sha256="f8022d9799e057c00b28ed0c818b5de9a828cbfc668489a822b1285808e47b28",
+                sha256=receipts_sha256,
             ),
         ),
         acquisitions=(
@@ -468,10 +548,8 @@ def read_catalogue_sources(
                 method="http_request",
                 instant_type="retrieval",
                 description="Extended DDAPI 2.0 OphalenCatalogus snapshot (nl_rws-access-2026-11-25-v1)",
-                requested_from=(
-                    "https://ddapi20-waterwebservices.rijkswaterstaat.nl/METADATASERVICES/OphalenCatalogus",
-                ),
-                retrieved_at_start=retrieved_at,
+                requested_from=(catalogus_url,),
+                retrieved_at_start=catalogus_retrieved_at,
                 recording_ids=("nl_rws_catalogus_extended",),
             ),
             AcquisitionRecord(
@@ -480,7 +558,7 @@ def read_catalogue_sources(
                 instant_type="retrieval",
                 description="Rijkswaterstaat open data licence (Public Domain Mark 1.0 / CC0 1.0) and recommended attribution",
                 requested_from=("https://www.rijkswaterstaat.nl/copyright",),
-                retrieved_at_start=retrieved_at,
+                retrieved_at_start=terms_retrieved_at,
                 recording_ids=("nl_rws_terms_receipt",),
             ),
         ),
@@ -518,7 +596,7 @@ def read_catalogue_sources(
             ),
         ),
     )
-    return CatalogueSources(native, associations, date(2026, 11, 25), provenance)
+    return CatalogueSources(native, associations, checked_on, provenance)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -530,7 +608,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--input-receipt", type=Path, default=None)
+    parser.add_argument("--input-receipt", type=Path, required=True)
     parser.add_argument("--build-inputs", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -544,11 +622,7 @@ def main(argv: list[str] | None = None) -> int:
         raise FatalContractError("nl_rws catalogue output must be a new path separate from retained inputs")
     if any((parent / ".git").exists() for parent in (output, *output.parents)):
         raise FatalContractError("nl_rws catalogue output must stay outside source checkouts")
-    receipt = (
-        RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-        if args.input_receipt is not None
-        else None
-    )
+    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
     sources = read_catalogue_sources(evidence_root, input_receipt=receipt)
     catalogue = build_catalogue(
         sources.native_table,

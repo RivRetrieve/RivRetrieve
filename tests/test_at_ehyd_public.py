@@ -191,10 +191,12 @@ def test_public_owf_shared_acquisition_units_provenance_and_bounded_cache(monkey
     assert flow_rows["unit"].unique().to_list() == ["m3/s"]
 
     # Provenance carries CC BY 4.0 and Datenquelle: ehyd.gv.at attribution.
-    records = first.provenance.acquisition_provenance.header.source_records
+    records = rr.provenance("at_ehyd").header.source_records
     statements = [stmt for record in records for stmt in record.statements]
     assert any(stmt.kind == "license" and "CC BY 4.0" in stmt.exact_text for stmt in statements)
     assert any(stmt.kind == "citation" and "Datenquelle: ehyd.gv.at" in stmt.exact_text for stmt in statements)
+    assert first.provenance.license == "CC BY 4.0"
+    assert first.provenance.citation == "Datenquelle: ehyd.gv.at"
 
     # Repeat historical query inside 2020..2023 reuses local store with 0 additional HTTP requests.
     reused = rr.fetch(selected, start="2020-01-01", end="2020-01-04T23:59:59", cache="reuse")

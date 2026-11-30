@@ -27,10 +27,11 @@ from rivretrieve._internal.providers.nl_rws.config import (
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.nl_rws.declaration import _Stages
+from rivretrieve._internal.providers.nl_rws.declaration import declaration
 from rivretrieve._internal.providers.nl_rws.fetch import NlRwsRequestPlanner, fetch
 from rivretrieve._internal.providers.nl_rws.parse import parse, parse_group
-from rivretrieve._internal.source_series import OutcomeStatus
+from rivretrieve._internal.providers.registration import LiveStages
+from rivretrieve._internal.source_series import OutcomeStatus, RestrictionKind, SeriesScope, SourceSeries
 from rivretrieve._internal.transport import (
     HttpMethod,
     ReplaySafety,
@@ -211,7 +212,10 @@ def test_config_and_window_declarations_match_empirically_validated_spans() -> N
         else:
             assert decl.size == 90
 
-    assert isinstance(_Stages.request_planner, NlRwsRequestPlanner)
+    assert isinstance(declaration.observations, LiveStages)
+    stages = declaration.observations.stages
+    assert not hasattr(stages, "fetch")
+    assert isinstance(stages.request_planner, NlRwsRequestPlanner)
 
 
 def test_fetch_single_product_enforces_meting_and_preserves_milliseconds() -> None:
@@ -429,6 +433,7 @@ def test_parse_merges_duplicate_methods_ignores_malformed_out_of_scope_and_prese
     )
     body = json.dumps(
         {
+            "Succesvol": True,
             "WaarnemingenLijst": [
                 # Out-of-scope forecast with malformed MetingenLijst must be skipped before row parsing
                 {
@@ -499,7 +504,7 @@ def test_parse_merges_duplicate_methods_ignores_malformed_out_of_scope_and_prese
                     },
                     "MetingenLijst": [],
                 },
-            ]
+            ],
         }
     ).encode("utf-8")
 
@@ -523,3 +528,537 @@ def test_parse_merges_duplicate_methods_ignores_malformed_out_of_scope_and_prese
     assert statuses[f007.series_id] is OutcomeStatus.SUCCESS
     f008 = next(s for s in res.series if s.variant == "other:F008")
     assert statuses[f008.series_id] is OutcomeStatus.EMPTY
+
+
+def test_failed_request_targets_every_known_series_in_scope_and_uses_request_target_when_unknown() -> None:
+    from rivretrieve._internal.providers.nl_rws.series import resolve_response_series
+
+    cfg = config()
+    s1 = datetime(2020, 3, 1, 0, 0, 0, tzinfo=UTC)
+    s2 = datetime(2020, 3, 2, 0, 0, 0, tzinfo=UTC)
+    fw = _window(s1, s2)
+    p_nvt = ProductId("discharge_m3s_nvt")
+
+    def _known(wbp: str) -> SourceSeries:
+        series = resolve_response_series(
+            station_id="lobith.bovenrijn.tolkamer",
+            aquo_metadata={
+                "Compartiment": {"Code": "OW"},
+                "Grootheid": {"Code": "Q"},
+                "Eenheid": {"Code": "m3/s"},
+                "Hoedanigheid": {"Code": "NVT"},
+                "ProcesType": "meting",
+                "WaardeBewerkingsMethode": {"Code": "NVT"},
+                "WaardeBepalingsMethode": {"Code": wbp},
+                "Groepering": {"Code": ""},
+            },
+            offsets=("+01:00",),
+        )
+        assert series is not None
+        return series
+
+    f216 = _known("other:F216")
+    f230 = _known("other:F230")
+
+    # 1. Both parallel series in known_series receive FAILED outcomes on HTTP error.
+    acq_all = fetch(
+        ("lobith.bovenrijn.tolkamer",),
+        (p_nvt,),
+        {p_nvt: (_rendered(s1, s2),)},
+        fw,
+        cfg,
+        _RecordingTransport([500]),
+        known_series=(f216, f230),
+    )
+    assert {fr.series.series_id for fr in acq_all.failed_requests} == {f216.series_id, f230.series_id}
+
+    # 2. Scope narrowed to other:F230 targets only other:F230.
+    acq_scoped = fetch(
+        ("lobith.bovenrijn.tolkamer",),
+        (p_nvt,),
+        {p_nvt: (_rendered(s1, s2),)},
+        fw,
+        cfg,
+        _RecordingTransport([500]),
+        scope=SeriesScope(
+            provider_ids=("nl_rws",),
+            station_ids=("lobith.bovenrijn.tolkamer",),
+            product_ids=(str(p_nvt),),
+            restriction=RestrictionKind.EXPLICIT,
+            series_ids=(f230.series_id,),
+        ),
+        known_series=(f216, f230),
+    )
+    assert [fr.series.series_id for fr in acq_scoped.failed_requests] == [f230.series_id]
+
+    # 3. Unknown series uses SourceRequestTarget (series_id is None), not an invented series id.
+    acq_unknown = fetch(
+        ("lobith.bovenrijn.tolkamer",),
+        (p_nvt,),
+        {p_nvt: (_rendered(s1, s2),)},
+        fw,
+        cfg,
+        _RecordingTransport([500]),
+    )
+    assert len(acq_unknown.failed_requests) == 1
+    assert acq_unknown.failed_requests[0].series.series_id is None
+    assert acq_unknown.failed_requests[0].series.station_id == "lobith.bovenrijn.tolkamer"
+    assert acq_unknown.failed_requests[0].series.product_id == str(p_nvt)
+
+
+def test_parse_treats_unsuccessful_or_missing_waarnemingenlijst_as_failed_and_empty_list_as_no_match() -> None:
+    cfg = config()
+    s1 = datetime(2020, 3, 1, 0, 0, 0, tzinfo=UTC)
+    s2 = datetime(2020, 3, 2, 0, 0, 0, tzinfo=UTC)
+    fw = _window(s1, s2)
+    p_nvt = ProductId("discharge_m3s_nvt")
+    origin = SourceCallOrigin(
+        url="https://ddapi20-waterwebservices.rijkswaterstaat.nl/ONLINEWAARNEMINGENSERVICES/OphalenWaarnemingen",
+        request_parameters={},
+        status_code=200,
+        retrieved_at=datetime(2026, 11, 26, 10, 0, 0, tzinfo=UTC),
+        content_type="application/json",
+        source_path=UnknownOriginFact(),
+        query=UnknownOriginFact(),
+        attempts=1,
+    )
+
+    def _run(body: bytes) -> OutcomeStatus:
+        payload = Payload(
+            source_coordinates=SourceCoordinates(cfg.products[p_nvt].coordinates.value),
+            station_products=(("lobith.bovenrijn.tolkamer", p_nvt),),
+            fetch_window=fw,
+            content=body,
+            origin=origin,
+            prerequisite_calls=(),
+        )
+        res = parse(payload, cfg)
+        assert len(res.outcomes) == 1
+        return res.outcomes[0].status
+
+    # Succesvol=false error payload -> FAILED with server Foutmelding reason
+    p_err = Payload(
+        source_coordinates=SourceCoordinates(cfg.products[p_nvt].coordinates.value),
+        station_products=(("lobith.bovenrijn.tolkamer", p_nvt),),
+        fetch_window=fw,
+        content=json.dumps({"Succesvol": False, "Foutmelding": "Too many records"}).encode("utf-8"),
+        origin=origin,
+        prerequisite_calls=(),
+    )
+    err_res = parse(p_err, cfg)
+    assert [o.status for o in err_res.outcomes] == [OutcomeStatus.FAILED]
+    assert "Too many records" in (err_res.outcomes[0].reason or "")
+    assert len(err_res.issues) == 1
+    assert err_res.issues[0].severity == "error"
+    assert err_res.issues[0].code == "source.unsupported_structure"
+    assert (err_res.issues[0].details or {}).get("outcome_id") == err_res.outcomes[0].outcome_id
+
+    assert _run(json.dumps({"Succesvol": True}).encode("utf-8")) is OutcomeStatus.FAILED
+    assert _run(json.dumps({"WaarnemingenLijst": []}).encode("utf-8")) is OutcomeStatus.FAILED
+    assert _run(json.dumps({"Succesvol": True, "WaarnemingenLijst": None}).encode("utf-8")) is OutcomeStatus.FAILED
+
+    # Genuine empty answers remain NO_MATCH
+    assert _run(b"") is OutcomeStatus.NO_MATCH
+    assert _run(json.dumps({"Succesvol": True, "WaarnemingenLijst": []}).encode("utf-8")) is OutcomeStatus.NO_MATCH
+
+
+def test_missing_waarde_bepalings_methode_isolates_affected_product_and_keeps_sibling() -> None:
+    cfg = config()
+    s1 = datetime(2020, 3, 1, 0, 0, 0, tzinfo=UTC)
+    s2 = datetime(2020, 3, 2, 0, 0, 0, tzinfo=UTC)
+    fw = _window(s1, s2)
+    p_nvt = ProductId("discharge_m3s_nvt")
+    p_gem = ProductId("discharge_m3s_gem24h")
+    origin = SourceCallOrigin(
+        url="https://ddapi20-waterwebservices.rijkswaterstaat.nl/ONLINEWAARNEMINGENSERVICES/OphalenWaarnemingen",
+        request_parameters={},
+        status_code=200,
+        retrieved_at=datetime(2026, 11, 26, 10, 0, 0, tzinfo=UTC),
+        content_type="application/json",
+        source_path=UnknownOriginFact(),
+        query=UnknownOriginFact(),
+        attempts=1,
+    )
+    body = json.dumps(
+        {
+            "Succesvol": True,
+            "WaarnemingenLijst": [
+                {
+                    "AquoMetadata": {
+                        "Compartiment": {"Code": "OW"},
+                        "Grootheid": {"Code": "Q"},
+                        "Eenheid": {"Code": "m3/s"},
+                        "Hoedanigheid": {"Code": "NVT"},
+                        "ProcesType": "meting",
+                        "WaardeBewerkingsMethode": {"Code": "NVT"},
+                        "WaardeBepalingsMethode": {"Code": ""},
+                        "Groepering": {"Code": ""},
+                    },
+                    "MetingenLijst": [
+                        {
+                            "Tijdstip": "2020-03-01T12:00:00.000+01:00",
+                            "Meetwaarde": {"Waarde_Numeriek": 100.0, "Waarde_Alfanumeriek": "100"},
+                            "WaarnemingMetadata": {"Statuswaarde": "Gecontroleerd", "Kwaliteitswaardecode": "00"},
+                        }
+                    ],
+                },
+                {
+                    "AquoMetadata": {
+                        "Compartiment": {"Code": "OW"},
+                        "Grootheid": {"Code": "Q"},
+                        "Eenheid": {"Code": "m3/s"},
+                        "Hoedanigheid": {"Code": "NVT"},
+                        "ProcesType": "meting",
+                        "WaardeBewerkingsMethode": {"Code": "GEM24H"},
+                        "WaardeBepalingsMethode": {"Code": "other:F216"},
+                        "Groepering": {"Code": ""},
+                    },
+                    "MetingenLijst": [
+                        {
+                            "Tijdstip": "2020-03-01T00:00:00.000+01:00",
+                            "Meetwaarde": {"Waarde_Numeriek": 4312.0, "Waarde_Alfanumeriek": "4312"},
+                            "WaarnemingMetadata": {"Statuswaarde": "Gecontroleerd", "Kwaliteitswaardecode": "00"},
+                        }
+                    ],
+                },
+            ],
+        }
+    ).encode("utf-8")
+
+    shared = Payload(
+        source_coordinates=SourceCoordinates(cfg.products[p_nvt].coordinates.value),
+        station_products=(("lobith.bovenrijn.tolkamer", p_nvt), ("lobith.bovenrijn.tolkamer", p_gem)),
+        fetch_window=fw,
+        content=body,
+        origin=origin,
+        prerequisite_calls=(),
+    )
+    grouped = parse_group(
+        shared,
+        {("lobith.bovenrijn.tolkamer", p_nvt): shared, ("lobith.bovenrijn.tolkamer", p_gem): shared},
+        cfg,
+    )
+    nvt_res = grouped[("lobith.bovenrijn.tolkamer", p_nvt)]
+    assert nvt_res.rows.is_empty()
+    assert len(nvt_res.outcomes) == 1
+    assert nvt_res.outcomes[0].series_id is None
+    assert nvt_res.outcomes[0].status is OutcomeStatus.FAILED
+    assert "WaardeBepalingsMethode" in (nvt_res.outcomes[0].reason or "")
+    assert len(nvt_res.issues) == 1
+    assert nvt_res.issues[0].severity == "error"
+    assert nvt_res.issues[0].code == "source.unsupported_structure"
+    assert (nvt_res.issues[0].details or {}).get("outcome_id") == nvt_res.outcomes[0].outcome_id
+
+    gem_res = grouped[("lobith.bovenrijn.tolkamer", p_gem)]
+    assert gem_res.rows["value"].to_list() == [4312.0]
+    assert [o.status for o in gem_res.outcomes] == [OutcomeStatus.SUCCESS]
+    assert gem_res.issues == ()
+
+
+def test_missing_waarde_bepalings_methode_preserves_valid_sibling_series_in_same_product() -> None:
+    from rivretrieve._internal.source_series import InventoryCompleteness
+
+    cfg = config()
+    s1 = datetime(2020, 3, 1, 0, 0, 0, tzinfo=UTC)
+    s2 = datetime(2020, 3, 2, 0, 0, 0, tzinfo=UTC)
+    fw = _window(s1, s2)
+    p_nvt = ProductId("discharge_m3s_nvt")
+    origin = SourceCallOrigin(
+        url="https://ddapi20-waterwebservices.rijkswaterstaat.nl/ONLINEWAARNEMINGENSERVICES/OphalenWaarnemingen",
+        request_parameters={},
+        status_code=200,
+        retrieved_at=datetime(2026, 11, 26, 10, 0, 0, tzinfo=UTC),
+        content_type="application/json",
+        source_path=UnknownOriginFact(),
+        query=UnknownOriginFact(),
+        attempts=1,
+    )
+    body = json.dumps(
+        {
+            "Succesvol": True,
+            "WaarnemingenLijst": [
+                {
+                    "AquoMetadata": {
+                        "Compartiment": {"Code": "OW"},
+                        "Grootheid": {"Code": "Q"},
+                        "Eenheid": {"Code": "m3/s"},
+                        "Hoedanigheid": {"Code": "NVT"},
+                        "ProcesType": "meting",
+                        "WaardeBewerkingsMethode": {"Code": "NVT"},
+                        "WaardeBepalingsMethode": {"Code": "other:F216"},
+                        "Groepering": {"Code": ""},
+                    },
+                    "MetingenLijst": [
+                        {
+                            "Tijdstip": "2020-03-01T12:00:00.000+01:00",
+                            "Meetwaarde": {"Waarde_Numeriek": 4242.0, "Waarde_Alfanumeriek": "4242"},
+                            "WaarnemingMetadata": {"Statuswaarde": "Gecontroleerd", "Kwaliteitswaardecode": "00"},
+                        }
+                    ],
+                },
+                {
+                    "AquoMetadata": {
+                        "Compartiment": {"Code": "OW"},
+                        "Grootheid": {"Code": "Q"},
+                        "Eenheid": {"Code": "m3/s"},
+                        "Hoedanigheid": {"Code": "NVT"},
+                        "ProcesType": "meting",
+                        "WaardeBewerkingsMethode": {"Code": "NVT"},
+                        "WaardeBepalingsMethode": {"Code": ""},
+                        "Groepering": {"Code": ""},
+                    },
+                    "MetingenLijst": [
+                        {
+                            "Tijdstip": "2020-03-01T12:00:00.000+01:00",
+                            "Meetwaarde": {"Waarde_Numeriek": 100.0, "Waarde_Alfanumeriek": "100"},
+                            "WaarnemingMetadata": {"Statuswaarde": "Gecontroleerd", "Kwaliteitswaardecode": "00"},
+                        }
+                    ],
+                },
+            ],
+        }
+    ).encode("utf-8")
+
+    payload = Payload(
+        source_coordinates=SourceCoordinates(cfg.products[p_nvt].coordinates.value),
+        station_products=(("lobith.bovenrijn.tolkamer", p_nvt),),
+        fetch_window=fw,
+        content=body,
+        origin=origin,
+        prerequisite_calls=(),
+    )
+    res = parse(payload, cfg)
+    assert [s.variant for s in res.series] == ["other:F216"]
+    assert res.rows["value"].to_list() == [4242.0]
+    assert len(res.inventories) == 1
+    assert res.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
+    assert "WaardeBepalingsMethode" in (res.inventories[0].reason or "")
+    by_status = {o.status: o for o in res.outcomes}
+    assert set(by_status) == {OutcomeStatus.SUCCESS, OutcomeStatus.UNRESOLVED}
+    unresolved = by_status[OutcomeStatus.UNRESOLVED]
+    assert unresolved.series_id is None
+    assert "WaardeBepalingsMethode" in (unresolved.reason or "")
+    assert len(res.issues) == 1
+    assert res.issues[0].severity == "error"
+    assert res.issues[0].code == "source.unsupported_structure"
+    assert (res.issues[0].details or {}).get("outcome_id") == unresolved.outcome_id
+
+
+def test_duplicate_timestamp_guard_deduplicates_exact_matches_and_fails_conflicting_series_alone() -> None:
+    cfg = config()
+    s1 = datetime(2020, 3, 1, 0, 0, 0, tzinfo=UTC)
+    s2 = datetime(2020, 3, 2, 0, 0, 0, tzinfo=UTC)
+    fw = _window(s1, s2)
+    p_nvt = ProductId("discharge_m3s_nvt")
+    origin = SourceCallOrigin(
+        url="https://ddapi20-waterwebservices.rijkswaterstaat.nl/ONLINEWAARNEMINGENSERVICES/OphalenWaarnemingen",
+        request_parameters={},
+        status_code=200,
+        retrieved_at=datetime(2026, 11, 26, 10, 0, 0, tzinfo=UTC),
+        content_type="application/json",
+        source_path=UnknownOriginFact(),
+        query=UnknownOriginFact(),
+        attempts=1,
+    )
+
+    def _entry(wbp: str, metingen: list[dict[str, object]], app: str = "sensor-A") -> dict[str, object]:
+        return {
+            "AquoMetadata": {
+                "Compartiment": {"Code": "OW"},
+                "Grootheid": {"Code": "Q"},
+                "Eenheid": {"Code": "m3/s"},
+                "Hoedanigheid": {"Code": "NVT"},
+                "ProcesType": "meting",
+                "WaardeBewerkingsMethode": {"Code": "NVT"},
+                "WaardeBepalingsMethode": {"Code": wbp},
+                "Groepering": {"Code": ""},
+                "MeetApparaat": {"Code": app},
+            },
+            "MetingenLijst": metingen,
+        }
+
+    def _row(ts: str, val: float, qcode: str = "00", status: str = "Gecontroleerd") -> dict[str, object]:
+        return {
+            "Tijdstip": ts,
+            "Meetwaarde": {"Waarde_Numeriek": val, "Waarde_Alfanumeriek": str(val)},
+            "WaarnemingMetadata": {"Statuswaarde": status, "Kwaliteitswaardecode": qcode},
+        }
+
+    # 1. Value conflict in other:F230 fails only other:F230 while other:F216 (including exact duplicate) returns.
+    conflict_body = json.dumps(
+        {
+            "Succesvol": True,
+            "WaarnemingenLijst": [
+                _entry(
+                    "other:F216",
+                    [
+                        _row("2020-03-01T12:00:00.000+01:00", 4242.0),
+                        _row("2020-03-01T12:00:00.000+01:00", 4242.0),
+                    ],
+                ),
+                _entry("other:F230", [_row("2020-03-01T12:00:00.000+01:00", 4200.0)], app="sensor-1"),
+                _entry("other:F230", [_row("2020-03-01T12:00:00.000+01:00", 4300.0)], app="sensor-2"),
+            ],
+        }
+    ).encode("utf-8")
+    res = parse(
+        Payload(
+            source_coordinates=SourceCoordinates(cfg.products[p_nvt].coordinates.value),
+            station_products=(("lobith.bovenrijn.tolkamer", p_nvt),),
+            fetch_window=fw,
+            content=conflict_body,
+            origin=origin,
+            prerequisite_calls=(),
+        ),
+        cfg,
+    )
+    by_variant = {s.variant: s.series_id for s in res.series}
+    outcomes = {o.series_id: o for o in res.outcomes}
+    assert outcomes[by_variant["other:F216"]].status is OutcomeStatus.SUCCESS
+    assert outcomes[by_variant["other:F230"]].status is OutcomeStatus.FAILED
+    assert "conflict" in (outcomes[by_variant["other:F230"]].reason or "").lower()
+    assert len(res.issues) == 1
+    assert res.issues[0].severity == "error"
+    assert res.issues[0].code == "source.unsupported_structure"
+    assert (res.issues[0].details or {}).get("outcome_id") == outcomes[by_variant["other:F230"]].outcome_id
+    # Only the deduplicated row from other:F216 survives.
+    assert res.rows["series_id"].to_list() == [by_variant["other:F216"]]
+    assert res.rows["value"].to_list() == [4242.0]
+    ann_table = res.annotations.observation_tables[NL_RWS_OBSERVATION_SCHEMA.schema_id]
+    assert len(ann_table.rows) == 1
+
+    # 2. Annotation-only conflict at identical timestamp and value fails that series.
+    ann_conflict_body = json.dumps(
+        {
+            "Succesvol": True,
+            "WaarnemingenLijst": [
+                _entry(
+                    "other:F230",
+                    [
+                        _row("2020-03-01T12:00:00.000+01:00", 4200.0, qcode="00"),
+                        _row("2020-03-01T12:00:00.000+01:00", 4200.0, qcode="25"),
+                    ],
+                )
+            ],
+        }
+    ).encode("utf-8")
+    ann_res = parse(
+        Payload(
+            source_coordinates=SourceCoordinates(cfg.products[p_nvt].coordinates.value),
+            station_products=(("lobith.bovenrijn.tolkamer", p_nvt),),
+            fetch_window=fw,
+            content=ann_conflict_body,
+            origin=origin,
+            prerequisite_calls=(),
+        ),
+        cfg,
+    )
+    assert ann_res.rows.is_empty()
+    assert [o.status for o in ann_res.outcomes] == [OutcomeStatus.FAILED]
+
+    # 3. Null vs finite value conflict at same timestamp fails that series.
+    null_conflict_body = json.dumps(
+        {
+            "Succesvol": True,
+            "WaarnemingenLijst": [
+                _entry(
+                    "other:F230",
+                    [
+                        _row("2020-03-01T12:00:00.000+01:00", 9.99999e37, qcode="99"),
+                        _row("2020-03-01T12:00:00.000+01:00", 4200.0, qcode="00"),
+                    ],
+                )
+            ],
+        }
+    ).encode("utf-8")
+    null_res = parse(
+        Payload(
+            source_coordinates=SourceCoordinates(cfg.products[p_nvt].coordinates.value),
+            station_products=(("lobith.bovenrijn.tolkamer", p_nvt),),
+            fetch_window=fw,
+            content=null_conflict_body,
+            origin=origin,
+            prerequisite_calls=(),
+        ),
+        cfg,
+    )
+    assert null_res.rows.is_empty()
+    assert [o.status for o in null_res.outcomes] == [OutcomeStatus.FAILED]
+
+
+def test_parse_missing_values_only_sentinel_or_missing_numeric_blanks_value() -> None:
+    cfg = config()
+    s1 = datetime(2020, 3, 1, 0, 0, 0, tzinfo=UTC)
+    s2 = datetime(2020, 3, 2, 0, 0, 0, tzinfo=UTC)
+    fw = _window(s1, s2)
+    p_nvt = ProductId("discharge_m3s_nvt")
+    origin = SourceCallOrigin(
+        url="https://ddapi20-waterwebservices.rijkswaterstaat.nl/ONLINEWAARNEMINGENSERVICES/OphalenWaarnemingen",
+        request_parameters={},
+        status_code=200,
+        retrieved_at=datetime(2026, 11, 26, 10, 0, 0, tzinfo=UTC),
+        content_type="application/json",
+        source_path=UnknownOriginFact(),
+        query=UnknownOriginFact(),
+        attempts=1,
+    )
+    body = json.dumps(
+        {
+            "Succesvol": True,
+            "WaarnemingenLijst": [
+                {
+                    "AquoMetadata": {
+                        "Compartiment": {"Code": "OW"},
+                        "Grootheid": {"Code": "Q"},
+                        "Eenheid": {"Code": "m3/s"},
+                        "Hoedanigheid": {"Code": "NVT"},
+                        "ProcesType": "meting",
+                        "WaardeBewerkingsMethode": {"Code": "NVT"},
+                        "WaardeBepalingsMethode": {"Code": "other:F216"},
+                        "Groepering": {"Code": ""},
+                    },
+                    "MetingenLijst": [
+                        # 1. Sentinel -> null + "99" annotation
+                        {
+                            "Tijdstip": "2020-03-01T00:00:00.000+01:00",
+                            "Meetwaarde": {"Waarde_Numeriek": 9.99999e37, "Waarde_Alfanumeriek": ".999999E+38"},
+                            "WaarnemingMetadata": {"Statuswaarde": "Ongecontroleerd", "Kwaliteitswaardecode": "99"},
+                        },
+                        # 2. Code "99" with real value -> keeps 12.3 + "99" annotation
+                        {
+                            "Tijdstip": "2020-03-01T00:10:00.000+01:00",
+                            "Meetwaarde": {"Waarde_Numeriek": 12.3, "Waarde_Alfanumeriek": "12.3"},
+                            "WaarnemingMetadata": {"Statuswaarde": "Ongecontroleerd", "Kwaliteitswaardecode": "99"},
+                        },
+                        # 3. Missing Waarde_Numeriek -> null + "00" annotation
+                        {
+                            "Tijdstip": "2020-03-01T00:20:00.000+01:00",
+                            "Meetwaarde": {},
+                            "WaarnemingMetadata": {"Statuswaarde": "Gecontroleerd", "Kwaliteitswaardecode": "00"},
+                        },
+                        # 4. Normal row -> unchanged
+                        {
+                            "Tijdstip": "2020-03-01T00:30:00.000+01:00",
+                            "Meetwaarde": {"Waarde_Numeriek": 4242.07, "Waarde_Alfanumeriek": "4242.07"},
+                            "WaarnemingMetadata": {"Statuswaarde": "Gecontroleerd", "Kwaliteitswaardecode": "00"},
+                        },
+                    ],
+                }
+            ],
+        }
+    ).encode("utf-8")
+
+    res = parse(
+        Payload(
+            source_coordinates=SourceCoordinates(cfg.products[p_nvt].coordinates.value),
+            station_products=(("lobith.bovenrijn.tolkamer", p_nvt),),
+            fetch_window=fw,
+            content=body,
+            origin=origin,
+            prerequisite_calls=(),
+        ),
+        cfg,
+    )
+    assert res.rows["value"].to_list() == [None, 12.3, None, 4242.07]
+    ann_table = res.annotations.observation_tables[NL_RWS_OBSERVATION_SCHEMA.schema_id]
+    assert ann_table.rows["kwaliteitswaardecode"].to_list() == ["99", "99", "00", "00"]

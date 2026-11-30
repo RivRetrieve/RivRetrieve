@@ -1,12 +1,15 @@
 """Acquire bounded anonymous official GraphQL queries and preserve partial results."""
 
+from __future__ import annotations
+
 import json
-from collections.abc import Mapping
+from collections.abc import Hashable, Mapping
+from dataclasses import replace
 from datetime import datetime, timedelta
-from functools import partial
+from enum import StrEnum
 from uuid import uuid4
 
-from rivretrieve._internal.authentication import CredentialExchangeError
+from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
     FetchWindow,
     InterpretedPayload,
@@ -23,14 +26,196 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.ch_foen.official_config import TIMESTAMP_PRECISION, OfficialRoute
 from rivretrieve._internal.providers.ch_foen.official_parse import parse_records
-from rivretrieve._internal.source_acquisition import FailedSourceRequest, SourceRequestTarget, attempt_request
-from rivretrieve._internal.source_series import OutcomeStatus, RetrievalOutcome, SeriesScope, SeriesWindow, SourceSeries
-from rivretrieve._internal.transport import HttpMethod, ReplaySafety, Transport, TransportFailure, TransportRequest
-from rivretrieve._internal.window_acquisition import WindowAcquisition, WindowResponseMeaning, acquire_window
+from rivretrieve._internal.request_planning import (
+    ConsumerNeed,
+    LookupResolution,
+    ObservationPlan,
+    PlannedLookup,
+    PlannedObservationRequest,
+    SubdivisionStep,
+    WindowSubdivisionSpec,
+    execute_planned_acquisition,
+)
+from rivretrieve._internal.source_acquisition import SourceRequestTarget
+from rivretrieve._internal.source_series import (
+    OutcomeStatus,
+    RetrievalOutcome,
+    SeriesScope,
+    SeriesWindow,
+    SourceSeries,
+    TimeAxis,
+)
+from rivretrieve._internal.transport import (
+    HttpMethod,
+    ReplaySafety,
+    Transport,
+    TransportRequest,
+    TransportResponse,
+)
+from rivretrieve._internal.window_planning import subdivide_window
 
 _ENDPOINT = "https://data.bafu.admin.ch/api"
 # Public pagination documentation defines this omitted-limit rejection.
 _OVERFLOW = "Query returned more than 10000 rows. Please narrow your query using filters or specify a limit."
+
+
+class _ResponseMeaning(StrEnum):
+    COMPLETE = "complete"
+    OVERFLOW = "overflow"
+
+
+def _series_window_from_bounds(bounds: FetchWindow) -> SeriesWindow:
+    return SeriesWindow(
+        start=datetime.fromisoformat(bounds.start.isoformat()),
+        end=datetime.fromisoformat(bounds.end.isoformat()),
+    )
+
+
+def _graphql_request(query: str) -> TransportRequest:
+    return TransportRequest(
+        HttpMethod.POST,
+        _ENDPOINT,
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        body=json.dumps({"query": query}),
+        replay_safety=ReplaySafety.SAFE,
+    )
+
+
+class ChFoenRequestPlanner:
+    """Plan BAFU Hydro Data GraphQL queries with overflow window bisection."""
+
+    def __init__(self, *, timestamp_precision: timedelta = TIMESTAMP_PRECISION) -> None:
+        self._timestamp_precision = timestamp_precision
+
+    def plan_lookups(
+        self,
+        needs: tuple[ConsumerNeed, ...],
+        config: ProviderConfig,
+    ) -> tuple[PlannedLookup, ...]:
+        del needs, config
+        return ()
+
+    def _window_request(
+        self,
+        need: ConsumerNeed,
+        coordinates: OfficialRoute,
+        window: RenderedWindow,
+    ) -> PlannedObservationRequest:
+        if window.bounds is None or window.stop is None:
+            raise FatalContractError("Official Swiss acquisition requires engine-rendered bounds")
+        query = _query(need.station, coordinates, window)
+        bounds = window.bounds
+        interval = _series_window_from_bounds(bounds)
+
+        def _on_response(
+            response: TransportResponse,
+            consumers: tuple[ConsumerNeed, ...],
+            acq_id: str,
+            cfg: ProviderConfig,
+            *,
+            _need: ConsumerNeed = need,
+            _coords: OfficialRoute = coordinates,
+            _window: RenderedWindow = window,
+            _bounds: FetchWindow = bounds,
+            _interval: SeriesWindow = interval,
+            _query_str: str = query,
+        ) -> SubdivisionStep:
+            del consumers
+            origin = SourceCallOrigin(
+                response.url,
+                response.request_parameters,
+                response.status_code,
+                response.retrieved_at,
+                response.content_type or UnknownOriginFact(),
+                UnknownOriginFact(),
+                SourceQuery(_query_str, ()),
+                attempts=response.attempts,
+                attempt_traces=response.attempt_traces,
+                acquisition_id=acq_id,
+            )
+            meaning, reason, records = _decode_response_meaning(response.content, _coords.route)
+            if reason is not None:
+                if meaning is _ResponseMeaning.OVERFLOW:
+                    children = subdivide_window(_window, precision=self._timestamp_precision)
+                    if children:
+                        child_requests = tuple(
+                            self._window_request(replace(_need, rendered=(child,)), _coords, child)
+                            for child in children
+                        )
+                        return SubdivisionStep(
+                            children=child_requests,
+                            stop_parent=True,
+                            record_parent_call=True,
+                            parent_origin=origin,
+                        )
+                failed_outcome = RetrievalOutcome(
+                    outcome_id=uuid4().hex,
+                    series_id=None,
+                    station_id=_need.station,
+                    product_id=str(_need.product),
+                    window=_interval,
+                    status=OutcomeStatus.FAILED,
+                    reason=reason,
+                    retrieved_at=response.retrieved_at,
+                    calls=(acq_id,),
+                )
+                return SubdivisionStep(
+                    children=(),
+                    outcomes=(failed_outcome,),
+                    stop_parent=True,
+                    record_parent_call=True,
+                    parent_origin=origin,
+                )
+
+            if records is None:
+                raise FatalContractError("Official Swiss successful response lacks decoded records")
+            payload = Payload(
+                SourceCoordinates(_coords),
+                ((_need.station, _need.product),),
+                _bounds,
+                response.content,
+                origin,
+                response.prerequisite_calls,
+                _need.scope,
+                _need.known_series,
+                attempt_traces=response.attempt_traces,
+                acquisition_id=acq_id,
+            )
+            parsed = parse_records(payload, cfg, records)
+            del records
+            return SubdivisionStep(
+                children=(),
+                payloads=(payload,),
+                interpretations=(InterpretedPayload.from_payload(payload, parsed),),
+                stop_parent=True,
+                record_parent_call=False,
+            )
+
+        return PlannedObservationRequest(
+            consumers=(need,),
+            request=_graphql_request(query),
+            source_coordinates=SourceCoordinates(coordinates),
+            fetch_window=bounds,
+            failure_targets=(SourceRequestTarget(need.station, str(need.product)),),
+            service_id="ch_foen.bafu_graphql",
+            subdivision=WindowSubdivisionSpec(on_response=_on_response),
+        )
+
+    def plan_observations(
+        self,
+        needs: tuple[ConsumerNeed, ...],
+        lookups: Mapping[tuple[Hashable, str, ProductId], LookupResolution],
+        config: ProviderConfig,
+    ) -> ObservationPlan:
+        del lookups
+        requests: list[PlannedObservationRequest] = []
+        for need in needs:
+            coordinates = config.products[need.product].coordinates.value
+            if not isinstance(coordinates, OfficialRoute):
+                raise FatalContractError("Official Swiss acquisition requires official route coordinates")
+            for window in need.rendered:
+                requests.append(self._window_request(need, coordinates, window))
+        return ObservationPlan(requests=tuple(requests))
 
 
 def fetch(
@@ -45,131 +230,47 @@ def fetch(
     scope: SeriesScope | None = None,
     known_series: tuple[SourceSeries, ...] = (),
 ) -> SourceAcquisition:
-    results = []
-    for station in stations:
-        for product in products:
-            coordinates = config.products[product].coordinates.value
-            if not isinstance(coordinates, OfficialRoute):
-                raise FatalContractError("Official Swiss acquisition requires official route coordinates")
-            for window in rendered_windows[product]:
-                acquire = partial(
-                    _acquire,
-                    station,
-                    product,
-                    coordinates,
-                    config,
-                    transport=transport,
-                    scope=scope,
-                    known_series=known_series,
+    """Acquire bounded official FOEN GraphQL windows via the shared request planner."""
+    start = datetime.fromisoformat(fetch_window.start.isoformat())
+    end = datetime.fromisoformat(fetch_window.end.isoformat())
+    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
+    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
+    needs = tuple(
+        ConsumerNeed(
+            station=station,
+            product=product,
+            scope=(
+                scope.model_copy(
+                    update={"provider_ids": ("ch_foen",), "station_ids": (station,), "product_ids": (str(product),)}
                 )
-                results.append(acquire_window(window, precision=timestamp_precision, acquire=acquire))
-    return SourceAcquisition(
-        value=tuple(item for result in results for item in result.value),
-        calls=tuple(item for result in results for item in result.calls),
-        outcomes=tuple(item for result in results for item in result.outcomes),
-        failed_requests=tuple(item for result in results for item in result.failed_requests),
-        interpretations=tuple(item for result in results for item in result.interpretations),
+                if scope is not None
+                else SeriesScope(provider_ids=("ch_foen",), station_ids=(station,), product_ids=(str(product),))
+            ),
+            known_series=known_series,
+            interval=interval,
+            window=window,
+            fetch_window=fetch_window,
+            rendered=rendered_windows[product],
+        )
+        for station in stations
+        for product in products
+    )
+    return execute_planned_acquisition(
+        ChFoenRequestPlanner(timestamp_precision=timestamp_precision),
+        needs,
+        config,
+        transport,
     )
 
 
-def _acquire(station, product, coordinates, config, window, transport, scope, known_series) -> WindowAcquisition:
-    if window.bounds is None or window.stop is None:
-        raise FatalContractError("Official Swiss acquisition requires engine-rendered bounds")
-    query = _query(station, coordinates, window)
-    request = TransportRequest(
-        HttpMethod.POST,
-        _ENDPOINT,
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
-        body=json.dumps({"query": query}),
-        replay_safety=ReplaySafety.SAFE,
-    )
-    response = attempt_request(transport, request)
-    interval = SeriesWindow(
-        start=datetime.fromisoformat(window.bounds.start.isoformat()),
-        end=datetime.fromisoformat(window.bounds.end.isoformat()),
-    )
-    if isinstance(response, (TransportFailure, CredentialExchangeError)):
-        return WindowAcquisition(
-            SourceAcquisition(
-                (),
-                failed_requests=(
-                    FailedSourceRequest(
-                        uuid4().hex,
-                        SourceRequestTarget(station, product),
-                        interval,
-                        request,
-                        response,
-                    ),
-                ),
-            )
-        )
-    call_id = uuid4().hex
-    origin = SourceCallOrigin(
-        response.url,
-        response.request_parameters,
-        response.status_code,
-        response.retrieved_at,
-        response.content_type or UnknownOriginFact(),
-        UnknownOriginFact(),
-        SourceQuery(query, ()),
-        attempts=response.attempts,
-        attempt_traces=response.attempt_traces,
-        acquisition_id=call_id,
-    )
-    if not 200 <= response.status_code < 300:
-        meaning, reason, records = WindowResponseMeaning.COMPLETE, f"Source returned HTTP {response.status_code}", None
-    else:
-        meaning, reason, records = _decode_response_meaning(response.content, coordinates.route)
-    if reason is not None:
-        outcome = RetrievalOutcome(
-            outcome_id=uuid4().hex,
-            series_id=None,
-            station_id=station,
-            product_id=product,
-            window=interval,
-            status=OutcomeStatus.FAILED,
-            reason=reason,
-            retrieved_at=response.retrieved_at,
-            calls=(call_id,),
-        )
-        return WindowAcquisition(
-            SourceAcquisition((), calls=(origin,), outcomes=(outcome,)),
-            meaning,
-            (outcome.outcome_id,) if meaning is WindowResponseMeaning.OVERFLOW else (),
-        )
-    payload = Payload(
-        SourceCoordinates(coordinates),
-        ((station, product),),
-        window.bounds,
-        response.content,
-        origin,
-        response.prerequisite_calls,
-        scope,
-        known_series,
-        attempt_traces=response.attempt_traces,
-    )
-    if records is None:
-        raise FatalContractError("Official Swiss successful response lacks decoded records")
-    parsed = parse_records(payload, config, records)
-    del records
-    return WindowAcquisition(
-        SourceAcquisition(
-            (payload,),
-            interpretations=(InterpretedPayload.from_payload(payload, parsed),),
-        )
-    )
-
-
-def _decode_response_meaning(
-    content: bytes, route: str
-) -> tuple[WindowResponseMeaning, str | None, list[object] | None]:
+def _decode_response_meaning(content: bytes, route: str) -> tuple[_ResponseMeaning, str | None, list[object] | None]:
     """Decode and classify the envelope once, returning raw observation records on success."""
     try:
         document = json.loads(content)
     except (ValueError, UnicodeDecodeError):
-        return WindowResponseMeaning.COMPLETE, "Source response is not valid JSON", None
+        return _ResponseMeaning.COMPLETE, "Source response is not valid JSON", None
     if not isinstance(document, dict):
-        return WindowResponseMeaning.COMPLETE, "Source response is not an object", None
+        return _ResponseMeaning.COMPLETE, "Source response is not an object", None
     errors = document.get("errors")
     if errors:
         overflow = (
@@ -184,10 +285,10 @@ def _decode_response_meaning(
             )
         )
         return (
-            (WindowResponseMeaning.OVERFLOW, "Source rejected the interval because it exceeds the row limit", None)
+            (_ResponseMeaning.OVERFLOW, "Source rejected the interval because it exceeds the row limit", None)
             if overflow
             else (
-                WindowResponseMeaning.COMPLETE,
+                _ResponseMeaning.COMPLETE,
                 "Source GraphQL errors: "
                 + json.dumps(
                     [
@@ -206,16 +307,11 @@ def _decode_response_meaning(
     try:
         records = document["data"]["water"]["observations"][route]
     except (KeyError, TypeError):
-        return WindowResponseMeaning.COMPLETE, "Source response lacks the requested observation route", None
+        return _ResponseMeaning.COMPLETE, "Source response lacks the requested observation route", None
     if not isinstance(records, list):
-        return WindowResponseMeaning.COMPLETE, "Source observation route is not an array", None
+        return _ResponseMeaning.COMPLETE, "Source observation route is not an array", None
     del document
-    return WindowResponseMeaning.COMPLETE, None, records
-
-
-def response_meaning(content: bytes, route: str) -> tuple[WindowResponseMeaning, str | None]:
-    """Classify the envelope, leaving observation interpretation to parsing."""
-    return _decode_response_meaning(content, route)[:2]
+    return _ResponseMeaning.COMPLETE, None, records
 
 
 def _query(station: str, coordinates: OfficialRoute, window: RenderedWindow) -> str:

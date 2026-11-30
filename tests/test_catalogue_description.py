@@ -35,12 +35,12 @@ def test_describe_rejects_unknown_provider(provider: str) -> None:
         rr.describe(provider)
 
 
-@pytest.mark.recorded("tests/test_data/usgs_modern")
+@pytest.mark.recorded("tests/test_data/usgs_modern_skip_geometry")
 def test_recorded_usgs_fetch_carries_exact_verified_source_words(
     monkeypatch: pytest.MonkeyPatch, retained_evidence_root: Path
 ) -> None:
     replay = ModernReplay("continuous-07374000-2010-discharge", evidence_root=retained_evidence_root)
-    monkeypatch.setattr(discovery, "_credentialed_transport", lambda provider_id, values: replay)
+    monkeypatch.setattr(discovery, "_credentialed_transport", lambda provider_id, values, **_kw: replay)
     result = rr.fetch(
         rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", temporal_support="instantaneous"),
         start="2010-06-01T05:00:00",

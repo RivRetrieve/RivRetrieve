@@ -383,6 +383,7 @@ def build_catalogue(
     witnessed station identities, while unknown station-product inventory stays
     open. Metadata must be separately verified and approved before publication.
     """
+    from rivretrieve._internal.acquisition_provenance import verified_provider_terms
     from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
     from rivretrieve._internal.primitives import ProviderId
 
@@ -390,9 +391,7 @@ def build_catalogue(
     enforce_catalogue_origins(ProviderId("pe_senamhi"), origins, native_table, stations)
     if provenance is None or provenance.provider_id != "pe_senamhi":
         raise FatalContractError("Official catalogue requires its selected acquisition provenance")
-    statements = {
-        statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
-    }
+    terms = verified_provider_terms(provenance.source_records, provenance.fact_bindings, provenance.withheld_facts)
     provider_info: dict[str, object] = {
         "provider_id": "pe_senamhi",
         "name": "Servicio Nacional de Meteorología e Hidrología del Perú (SENAMHI)",
@@ -401,8 +400,8 @@ def build_catalogue(
         "live_station_products": False,
         "bulk_observations": "none",
         "catalogue_version": checked_on.isoformat(),
-        "license": statements.get("license"),
-        "citation": "Servicio Nacional de Meteorología e Hidrología del Perú (SENAMHI)",
+        "license": terms.get("license"),
+        "citation": terms.get("citation"),
     }
     return GeneratedSenamhiCatalogue(
         provider_info,

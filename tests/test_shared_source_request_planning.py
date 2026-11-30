@@ -21,7 +21,6 @@ from rivretrieve._internal.engine import (
     ProductConfig,
     ProductWindowDeclarations,
     ProviderConfig,
-    RenderedWindow,
     RequestedWindow,
     Rows,
     RowsSchema,
@@ -56,6 +55,7 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 from rivretrieve._internal.transport import HttpClient
+from tests._planner_helpers import StaticAcquisitionPlanner
 
 
 def _utc(year: int, month: int, day: int, hour: int = 0, minute: int = 0) -> datetime:
@@ -126,29 +126,23 @@ class _RecordingPerPairProvider:
         self.window_declarations = _sparse_declarations()
         self.provider_id = provider_id
         self.fetched_pairs: list[tuple[str, ProductId]] = []
+        self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-    def fetch(
+    def _build_acquisition(
         self,
-        stations: tuple[str, ...],
-        products: tuple[ProductId, ...],
-        rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-        fetch_window: FetchWindow,
+        needs: tuple[object, ...],
         config: ProviderConfig,
-        transport: object,
-        *,
-        scope: SeriesScope | None = None,
-        known_series: tuple[SourceSeries, ...] = (),
     ) -> SourceAcquisition:
-        del rendered_windows, config, transport, scope, known_series
-        assert len(stations) == 1 and len(products) == 1
-        pair = (stations[0], products[0])
-        self.fetched_pairs.append(pair)
-        return SourceAcquisition(
-            value=(
+        del config
+        payloads = []
+        for need in needs:
+            pair = (need.station, need.product)
+            self.fetched_pairs.append(pair)
+            payloads.append(
                 Payload(
                     source_coordinates=SourceCoordinates(str(pair[1])),
                     station_products=(pair,),
-                    fetch_window=fetch_window,
+                    fetch_window=need.fetch_window,
                     content=f"{pair[0]}:{pair[1]}".encode(),
                     origin=SourceCallOrigin(
                         f"https://example.invalid/{pair[0]}/{pair[1]}",
@@ -160,9 +154,9 @@ class _RecordingPerPairProvider:
                         UnknownOriginFact(),
                     ),
                     prerequisite_calls=(),
-                ),
+                )
             )
-        )
+        return SourceAcquisition(value=tuple(payloads))
 
     def parse(self, payload: Payload, config: ProviderConfig) -> ParsedSeries:
         del config
@@ -1087,6 +1081,7 @@ def test_live_stages_allows_request_planner_without_fetch(tmp_path: Path) -> Non
     from rivretrieve._internal.issues import FatalContractError
     from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration, load_manifest
     from rivretrieve._internal.request_planning import ConsumerNeed, ObservationPlan, PlannedLookup
+    from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
     class _Planner:
         def plan_lookups(self, needs: tuple[ConsumerNeed, ...], config: ProviderConfig) -> tuple[PlannedLookup, ...]:
@@ -1112,7 +1107,16 @@ def test_live_stages_allows_request_planner_without_fetch(tmp_path: Path) -> Non
     loaded = load_manifest(
         ("xx_planner",),
         declaration_loader=lambda _pid: ProviderDeclaration(
-            tmp_path / "catalogue", LiveStages(stages=_PlannerOnlyStages)
+            tmp_path / "catalogue",
+            LiveStages(stages=_PlannerOnlyStages),
+            service_policies=(
+                PublisherServicePolicy(
+                    "xx_planner.api",
+                    ("https://example.invalid",),
+                    ("observations",),
+                    OperatingRecommendation(0.0, 1),
+                ),
+            ),
         ),
     )
     assert loaded[0].provider_id == "xx_planner"

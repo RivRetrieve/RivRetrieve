@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from functools import partial
-
 import polars as pl
 
 import rivretrieve as rr
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.providers.usgs_nwis.config import config, window_declarations
 from rivretrieve._internal.providers.usgs_nwis.declaration import declaration
-from rivretrieve._internal.providers.usgs_nwis.fetch import fetch
+from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
 from rivretrieve._internal.providers.usgs_nwis.parse import parse
 from tests._catalogue import catalogue_path, catalogue_reader, provider_info
 
@@ -23,10 +21,10 @@ def test_usgs_nwis_in_providers_list() -> None:
 def test_usgs_nwis_declares_the_engine_stage_contract() -> None:
     assert stages.config is config()
     assert stages.window_declarations is window_declarations()
-    assert isinstance(stages.fetch, partial)
-    assert stages.fetch.func is fetch
-    assert len(stages.fetch.keywords["monitoring_locations"]) == 29_642
-    assert stages.fetch.keywords["monitoring_locations"]["07374000"] == "USGS-07374000"
+    assert isinstance(stages.request_planner, UsgsNwisRequestPlanner)
+    assert not hasattr(stages, "fetch")
+    assert len(stages.request_planner._monitoring_locations) == 29_642
+    assert stages.request_planner._monitoring_locations["07374000"] == "USGS-07374000"
     assert stages.parse is parse
     assert stages.observation_source == "live"
 

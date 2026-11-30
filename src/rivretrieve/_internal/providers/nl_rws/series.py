@@ -13,6 +13,7 @@ from typing import cast
 
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
 from rivretrieve._internal.source_series import (
     ClippingAxis,
     EvidenceFact,
@@ -30,11 +31,13 @@ CATALOGUS_EVIDENCE = "https://ddapi20-waterwebservices.rijkswaterstaat.nl/METADA
 WAARNEMINGEN_EVIDENCE = (
     "https://ddapi20-waterwebservices.rijkswaterstaat.nl/ONLINEWAARNEMINGENSERVICES/OphalenWaarnemingen"
 )
-AQUO_GEM24H_EVIDENCE = "Aquo WaardeBewerkingsMethode GEM24H (Etmaalgemiddelde) in OphalenCatalogus"
+AQUO_GEM24H_EVIDENCE = (
+    "Aquo WaardeBewerkingsMethode GEM24H (Etmaalgemiddelde): "
+    "https://www.aquo.nl/index.php/Id-4b3daf74-8b50-4a9f-a959-7ddfd48a7da8"
+)
 
 MISSING_SENTINEL_THRESHOLD = 1e37
 MISSING_ALPHANUMERIC_SENTINEL = ".999999E+38"
-MISSING_QUALITY_CODE = "99"
 
 
 @dataclass(frozen=True)
@@ -252,16 +255,16 @@ def parse_tijdstip_offset(tijdstip: str) -> tuple[datetime, str]:
 def is_missing_observation_value(
     numeric_value: float | int | None,
     alphanumeric_value: str | None,
-    quality_code: str | None,
+    quality_code: str | None = None,
 ) -> bool:
-    """Return True when a DDAPI 2.0 observation slot represents a published missing value.
+    """Return True when a DDAPI 2.0 observation slot has a sentinel or missing numeric value.
 
-    Empirical verification across 211,262 Lobith discharge rows established a 1-to-1 match
-    between ``Kwaliteitswaardecode == "99"`` and ``Waarde_Numeriek == 9.99999e+37``
-    (``".999999E+38"``). Valid ``0.0`` and negative readings return False.
+    Only numeric sentinels (``abs(val) >= 1e37`` or non-finite values), the alphanumeric
+    ``".999999E+38"`` sentinel, or a missing ``Waarde_Numeriek`` produce a null value.
+    ``Kwaliteitswaardecode == "99"`` is retained as an observation annotation without nulling
+    a finite numeric reading. Valid ``0.0`` and negative readings return False.
     """
-    if quality_code == MISSING_QUALITY_CODE:
-        return True
+    del quality_code
     if numeric_value is None:
         return True
     if isinstance(numeric_value, bool):
@@ -324,18 +327,8 @@ def build_physical_facts(
     )
 
 
-def resolve_response_series(
-    *,
-    station_id: str,
-    aquo_metadata: Mapping[str, object],
-    offsets: Sequence[str],
-) -> SourceSeries | None:
-    """Resolve one ``WaarnemingenLijst`` item's ``AquoMetadata`` into a distinct ``SourceSeries``.
-
-    Returns ``None`` for out-of-scope series (forecasts, astronomical tides, non-OW
-    compartments, non-empty ``Groepering``, or unadmitted ``WaardeBewerkingsMethode``).
-    Raises ``FatalContractError`` when an admitted series lacks ``WaardeBepalingsMethode.Code``.
-    """
+def match_admitted_product_id(aquo_metadata: Mapping[str, object]) -> str | None:
+    """Return the admitted product_id for an in-scope OW meting AquoMetadata block, or None."""
     if _nested_code(aquo_metadata, "Compartiment") != "OW":
         return None
     if aquo_metadata.get("ProcesType") != "meting":
@@ -348,13 +341,29 @@ def resolve_response_series(
         _nested_code(aquo_metadata, "Hoedanigheid"),
         _nested_code(aquo_metadata, "WaardeBewerkingsMethode"),
     )
-    product_id = ADMITTED_PRODUCT_KEY_TO_ID.get(key)
+    return ADMITTED_PRODUCT_KEY_TO_ID.get(key)
+
+
+def resolve_response_series(
+    *,
+    station_id: str,
+    aquo_metadata: Mapping[str, object],
+    offsets: Sequence[str],
+) -> SourceSeries | None:
+    """Resolve one ``WaarnemingenLijst`` item's ``AquoMetadata`` into a distinct ``SourceSeries``.
+
+    Returns ``None`` for out-of-scope series (forecasts, astronomical tides, non-OW
+    compartments, non-empty ``Groepering``, or unadmitted ``WaardeBewerkingsMethode``).
+    Raises ``UnsupportedSourceStructureError`` when an admitted series lacks
+    ``WaardeBepalingsMethode.Code``.
+    """
+    product_id = match_admitted_product_id(aquo_metadata)
     if product_id is None:
         return None
 
     variant = _nested_code(aquo_metadata, "WaardeBepalingsMethode").strip()
     if not variant:
-        raise FatalContractError(
+        raise UnsupportedSourceStructureError(
             f"nl_rws admitted response series for {station_id!r}/{product_id!r} is missing WaardeBepalingsMethode.Code"
         )
 

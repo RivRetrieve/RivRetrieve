@@ -36,6 +36,7 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     UnseenConsumerEvidence,
+    effective_service_policy,
     execute_planned_acquisition,
 )
 from rivretrieve._internal.source_series import (
@@ -252,6 +253,10 @@ class FrHubeauRequestPlanner:
             grouped.setdefault((need.product, need.rendered), []).append(need)
             all_definitions.append(_definition_for(need))
 
+        policy = effective_service_policy("fr_hubeau.api")
+        page_size = policy.page_size if policy is not None and policy.page_size is not None else _PAGE_SIZE
+        policy_batch_limit = policy.batch_size if policy is not None and policy.batch_size is not None else None
+
         requests: list[PlannedObservationRequest] = []
         for (product, rendered_windows), group_needs in grouped.items():
             source: SourceCoordinates = config.products[product].coordinates
@@ -263,7 +268,11 @@ class FrHubeauRequestPlanner:
             window = rendered_windows[0]
             if window.stop is None:
                 raise FatalContractError("fr_hubeau product requires a rendered stop")
-            batch_limit = _DAILY_BATCH_LIMIT if coordinates.family == "daily" else _temperature_batch_limit(window)
+            if coordinates.family == "daily":
+                batch_limit = policy_batch_limit if policy_batch_limit is not None else _DAILY_BATCH_LIMIT
+            else:
+                temp_safe = _temperature_batch_limit(window)
+                batch_limit = min(temp_safe, policy_batch_limit) if policy_batch_limit is not None else temp_safe
             batches = BatchSelector(max_items=batch_limit).pack_batches(group_needs)
             for batch in batches:
                 station_codes = ",".join(need.station for need in batch)
@@ -276,7 +285,7 @@ class FrHubeauRequestPlanner:
                             "date_debut_obs_elab": window.start,
                             "date_fin_obs_elab": window.stop,
                             "grandeur_hydro_elab": coordinates.field,
-                            "size": _PAGE_SIZE,
+                            "size": page_size,
                         },
                         {"Accept": "application/json"},
                     )
@@ -288,7 +297,7 @@ class FrHubeauRequestPlanner:
                             "code_station": station_codes,
                             "date_debut_mesure": window.start,
                             "date_fin_mesure": window.stop,
-                            "size": _PAGE_SIZE,
+                            "size": page_size,
                         },
                         {"Accept": "application/json"},
                     )
@@ -301,6 +310,7 @@ class FrHubeauRequestPlanner:
                         source_coordinates=source,
                         fetch_window=batch[0].fetch_window,
                         failure_targets=tuple(_definition_for(need) for need in batch),
+                        service_id="fr_hubeau.api",
                         pagination=_PAGINATION_SPEC,
                     )
                 )
