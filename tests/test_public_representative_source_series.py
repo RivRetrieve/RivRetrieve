@@ -166,6 +166,7 @@ def test_public_nve_failed_explicit_version_survives_physical_predicate(
         pytest.param("ar_ina", marks=pytest.mark.recorded("maintenance/observations/ar_ina/retrieval")),
         pytest.param("co_ideam", marks=pytest.mark.recorded("maintenance/observations/co_ideam/retrieval")),
         pytest.param("ee_est", marks=pytest.mark.recorded("maintenance/observations/ee_est/retrieval")),
+        pytest.param("ie_opw", marks=pytest.mark.recorded("maintenance/observations/ie_opw/retrieval")),
         pytest.param("uk_nrfa", marks=pytest.mark.recorded("maintenance/observations/uk_nrfa/retrieval")),
     ],
 )
@@ -260,6 +261,19 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
             statistic="mean",
         )
         start, end = "2026-01-01", "2026-01-10"
+    elif provider == "ie_opw":
+        from tests.test_ie_opw_retrieval_recorded import _envelope_from_capture
+
+        replay = ReplayTransport((_envelope_from_capture(retained_evidence_root, "opw-01041-q-year-json"),))
+        monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
+        selection = rr.find(
+            provider=provider,
+            station="01041",
+            quantity="discharge",
+            frequency="P1D",
+            statistic="mean",
+        )
+        start, end = "2025-07-01", "2025-07-10"
     elif provider == "ch_foen":
         from tests.test_partial_explicit_scope import _official_replay
 
