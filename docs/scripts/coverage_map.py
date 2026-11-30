@@ -39,6 +39,7 @@ PROVIDER_COUNTRY = {
     "cl_dga": "CHL",
     "co_ideam": "COL",
     "cz_chmi": "CZE",
+    "de_pegelonline": "DEU",
     "dk_vanda": "DNK",
     "ee_est": "EST",
     "fi_syke": "FIN",
@@ -56,7 +57,6 @@ PROVIDER_COUNTRY = {
     "usgs_nwis": "USA",
 }
 PLANNED_COUNTRY = {
-    "DEU": "Germany (federal waterways, Bavaria, Baden-Württemberg, Berlin, NRW)",
     "ESP": "Spain",
     "GRC": "Greece",
     "ITA": "Italy (Emilia-Romagna, Tuscany)",

@@ -179,6 +179,10 @@ def _adapter(
         build = partial(
             build, associations=sources.associations, checked_on=sources.checked_on, provenance=sources.provenance
         )
+    if provider == "de_pegelonline":
+        sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
+        native_path = retained_evidence_root / "maintenance/catalogue/de_pegelonline/official/native.parquet"
+        build = partial(build, acquisition_provenance=sources.provenance)
     if provider == "nl_rws":
         sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
         native_path = retained_evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet"
@@ -412,6 +416,7 @@ DECLARATIONS = {
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_pegelonline",
         "dk_vanda",
         "ee_est",
         "fi_syke",
@@ -458,6 +463,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "ch_foen",
             "cl_dga",
             "co_ideam",
+            "de_pegelonline",
             "dk_vanda",
             "ee_est",
             "fi_syke",
@@ -507,6 +513,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "ch_foen",
             "cl_dga",
             "co_ideam",
+            "de_pegelonline",
             "dk_vanda",
             "ee_est",
             "fi_syke",
@@ -557,6 +564,7 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         return Withheld()
 
     from rivretrieve._internal.providers.au_bom.origins import GeorefsystemToEpsgConversion
+    from rivretrieve._internal.providers.de_pegelonline.origins import CrsFromCoordinatePresenceConversion
 
     return {
         (ProviderId("ar_ina"), "stations"): {
@@ -648,6 +656,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("GEOGR1", FloatConversion()),
             "longitude": field("GEOGR2", FloatConversion()),
             "crs": unpublished("https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf"),
+        },
+        (ProviderId("de_pegelonline"), "stations"): {
+            "provider_id": authored("de_pegelonline"),
+            "station_id": field("uuid"),
+            "latitude": field("latitude"),
+            "longitude": field("longitude"),
+            "crs": field("latitude", CrsFromCoordinatePresenceConversion()),
         },
         (ProviderId("fi_syke"), "stations"): {
             "provider_id": authored("fi_syke"),
@@ -781,6 +796,9 @@ def test_provider_declarations_preserve_reviewed_identity_and_coordinate_fields(
     # deliberately absent from BUILTIN_PROVIDER_IDS. dk_vanda was in that same
     # state during Effort #800, step 5, until its real catalogue was built and
     # it was registered as a LiveStages provider (see declaration.py).
+    # de_pegelonline went through that same transition at #1020: its origin
+    # declarations and packaged catalogue existed from Effort #1017, step 2, and
+    # it is now registered as a LiveStages provider too.
     assert registered == ORIGIN_GATE_ENROLLED_PROVIDERS - {ProviderId("za_dws")}
     assert {(provider, case.identity): case.declarations for provider, case in CASES} == _expected_declarations()
     assert all(tuple(case.declarations) == SCHEMA_COLUMNS for _, case in CASES)
@@ -1056,6 +1074,16 @@ def _assert_reviewed_crs(
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "KoordErTmIta"
         assert stations["crs"].unique().to_list() == ["EPSG:4258"]
+    elif adapter.provider_id == ProviderId("de_pegelonline"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "latitude"
+        assert stations.height == 764
+        assert stations.filter(pl.col("crs") == "EPSG:4326").height == 711
+        assert stations.filter(pl.col("crs") == "unknown").height == 53
+        expected_crs = [
+            "EPSG:4326" if val is not None else "unknown" for val in case_native.data.sort("uuid")["latitude"].to_list()
+        ]
+        assert stations.sort("station_id")["crs"].to_list() == expected_crs
     elif adapter.provider_id == ProviderId("nl_rws"):
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "Coordinatenstelsel"
@@ -1240,6 +1268,13 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ie_opw/official",
                 "maintenance/catalogue/ie_opw/official/selection.json",
+            ),
+        ),
+        pytest.param(
+            "de_pegelonline",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/de_pegelonline/official",
+                "maintenance/catalogue/station_metadata/review.json",
             ),
         ),
         pytest.param(
@@ -1440,6 +1475,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ch_foen",
         "cl_dga",
         "co_ideam",
+        "de_pegelonline",
         "dk_vanda",
         "ee_est",
         "fi_syke",
@@ -1460,6 +1496,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ch_foen",
         "cl_dga",
         "co_ideam",
+        "de_pegelonline",
         "dk_vanda",
         "ee_est",
         "ie_opw",
@@ -1525,6 +1562,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ch_foen",
         "cl_dga",
         "co_ideam",
+        "de_pegelonline",
         "dk_vanda",
         "ee_est",
         "fi_syke",
@@ -1542,6 +1580,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ch_foen",
         "cl_dga",
         "cz_chmi",
+        "de_pegelonline",
         "fi_syke",
         "lt_lhmt",
         "nl_rws",
@@ -1559,6 +1598,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ch_foen",
         "cl_dga",
         "co_ideam",
+        "de_pegelonline",
         "dk_vanda",
         "ee_est",
         "fi_syke",

@@ -12,6 +12,7 @@ BUILTIN_PROVIDER_IDS = (
     "cl_dga",
     "co_ideam",
     "cz_chmi",
+    "de_pegelonline",
     "dk_vanda",
     "ee_est",
     "fi_syke",
