@@ -90,6 +90,7 @@ for provider_id in provider_ids:
         "ee_est",
         "fr_hubeau",
         "ie_opw",
+        "it_arpae",
         "lt_lhmt",
         "no_nve",
         "uk_nrfa",
@@ -295,6 +296,23 @@ assert dict(ie_opw_source.select("attribute_role", "state").iter_rows()) == {
     "water_body_name": "value",
     "drainage_area": "value",
     "elevation": "no_metadata",
+}
+
+it_arpae_gauge = rr.find(provider="it_arpae", station="11255")
+it_arpae_summary = rr.metadata(it_arpae_gauge).row(0, named=True)
+assert it_arpae_summary["station_name"] == "Bobbio"
+assert it_arpae_summary["water_body_name_field"] == ["subbasin_name"]
+assert it_arpae_summary["water_body_name_value"] == ["TREBBIA"]
+assert it_arpae_summary["drainage_area_value"] is None
+assert it_arpae_summary["elevation_field"] == ["height"]
+assert it_arpae_summary["elevation_value"] == ["272.0"]
+assert it_arpae_summary["elevation_unit"] == ["m"]
+it_arpae_source = rr.metadata(it_arpae_gauge, view="source")
+assert dict(it_arpae_source.select("attribute_role", "state").iter_rows()) == {
+    "station_name": "value",
+    "water_body_name": "value",
+    "drainage_area": "no_metadata",
+    "elevation": "value",
 }
 
 thames = rr.find(provider="uk_nrfa", station="39001")

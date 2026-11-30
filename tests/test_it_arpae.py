@@ -368,7 +368,7 @@ def test_parse_rejects_malformed_eve_json():
     facts = definition.facts[0]
     assert parsed.rows.is_empty()
     assert len(parsed.outcomes) == 1
-    assert parsed.outcomes[0].status is OutcomeStatus.UNRESOLVED
+    assert parsed.outcomes[0].status is OutcomeStatus.FAILED
     assert parsed.outcomes[0].series_id == definition.series_id
     assert parsed.outcomes[0].facts_ids == (facts.facts_id,)
     assert parsed.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
@@ -539,7 +539,7 @@ def test_parse_isolates_malformed_payloads_and_duplicate_timestamps():
             config(),
         )
         assert parsed.rows.is_empty()
-        assert parsed.outcomes[0].status is OutcomeStatus.UNRESOLVED
+        assert parsed.outcomes[0].status is OutcomeStatus.FAILED
         assert parsed.outcomes[0].series_id == parsed.series[0].series_id
         assert parsed.issues and parsed.issues[0].severity == "error"
         assert parsed.issues[0].code == "source.unsupported_structure"
@@ -599,7 +599,7 @@ def test_parse_group_isolates_malformed_ndjson_duplicates_and_unmapped_station()
     bad_res = parse_group(base_bad, pairs_bad, config(), station_codes=codes)
     for pair in pairs_bad:
         assert bad_res[pair].rows.is_empty()
-        assert bad_res[pair].outcomes[0].status is OutcomeStatus.UNRESOLVED
+        assert bad_res[pair].outcomes[0].status is OutcomeStatus.FAILED
         assert bad_res[pair].issues[0].code == "source.unsupported_structure"
 
     dup_body = "\n".join(
@@ -635,7 +635,7 @@ def test_parse_group_isolates_malformed_ndjson_duplicates_and_unmapped_station()
     ).encode("utf-8")
     base_dup, pairs_dup = _group_payload(dup_body, ("3028", "-/999503,4512860/fidupo"))
     dup_res = parse_group(base_dup, pairs_dup, config(), station_codes=codes)
-    assert dup_res[("3028", ProductId("discharge_subdaily_realtime"))].outcomes[0].status is OutcomeStatus.UNRESOLVED
+    assert dup_res[("3028", ProductId("discharge_subdaily_realtime"))].outcomes[0].status is OutcomeStatus.FAILED
     assert dup_res[("3028", ProductId("discharge_subdaily_realtime"))].issues[0].code == "source.unsupported_structure"
     assert dup_res[("-/999503,4512860/fidupo", ProductId("discharge_subdaily_realtime"))].rows.height == 1
 
@@ -726,10 +726,8 @@ def test_parse_reuses_known_series_adds_member_facts_and_preserves_none_retrieve
 
 
 def test_rolling_feeds_emit_observation_keys_disjoint_unresolved_and_reuse_cache(monkeypatch, tmp_path):
-    import dataclasses
 
     from rivretrieve._internal import discovery
-    from rivretrieve._internal.providers.it_arpae.series import source_series
 
     coords = ItArpaeRtDataCoordinates("0,0,86400/1,-,-,-/B13226", "B13226")
     parsed = parse(
@@ -801,9 +799,6 @@ def test_rolling_feeds_emit_observation_keys_disjoint_unresolved_and_reuse_cache
     stub = _RollingStub()
     monkeypatch.setattr(discovery, "HttpClient", lambda: stub)
     sel = rr.find(provider="it_arpae", station="11255", variant="discharge_daily_mean_realtime")
-    sel = dataclasses.replace(
-        sel, known_series=(source_series("11255", "discharge_daily_mean_realtime", origin="catalogue"),)
-    )
     first = rr.fetch(sel, start="2026-11-18", end="2026-11-21", cache="reuse", on_issue="ignore")
     assert first.data["value"].to_list() == pytest.approx([41.2, 42.8])
     second_with_post_gap = rr.fetch(sel, start="2026-11-18", end="2026-11-22", cache="reuse", on_issue="ignore")
@@ -1415,3 +1410,48 @@ def test_generate_catalogue_relative_cutoff_deterministic_ties_and_offline_cli(t
     )
     with pytest.raises(FatalContractError, match="checked_on"):
         read_catalogue_sources(ev_root, selection_path=selection_rel, input_receipt=bad_receipt)
+
+
+def test_eve_daily_cache_reuse_serves_without_network(monkeypatch, tmp_path):
+    from rivretrieve._internal import discovery
+    from rivretrieve._internal.recordings import ReplayTransport
+
+    class _CountingStub:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def send(self, request: TransportRequest) -> TransportResponse:
+            self.calls += 1
+            body = json.dumps(
+                {
+                    "_items": [
+                        {"station_id": "11255", "reftime": "Mon, 01 Jan 2024 00:00:00 GMT", "value": 26.92},
+                        {"station_id": "11255", "reftime": "Tue, 02 Jan 2024 00:00:00 GMT", "value": 52.79},
+                    ],
+                    "_meta": {"page": 1, "max_results": 50000},
+                }
+            ).encode("utf-8")
+            return TransportResponse(
+                status_code=200,
+                content=body,
+                content_type="application/json",
+                retrieved_at=datetime(2026, 11, 30, 8, 0, tzinfo=UTC),
+                url=request.url,
+                request_parameters=dict(request.params or {}),
+            )
+
+    stub = _CountingStub()
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(discovery, "HttpClient", lambda: stub)
+    sel = rr.from_bundle(
+        rr.to_bundle(rr.pick(rr.find(provider="it_arpae", station="11255"), variant="discharge_daily_mean"))
+    )
+    live = rr.fetch(sel, start="2024-01-01", end="2024-01-02", cache="refresh", receipts=True)
+    assert stub.calls == 1
+    assert live.data.height == 2
+
+    monkeypatch.setattr(discovery, "HttpClient", lambda: ReplayTransport(()))
+    cached = rr.fetch(sel, start="2024-01-01", end="2024-01-02", cache="reuse", receipts=True)
+    assert cached.data.height == 2
+    assert cached.provenance.served_intervals
+    assert stub.calls == 1

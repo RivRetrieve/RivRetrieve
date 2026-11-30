@@ -40,7 +40,6 @@ from rivretrieve._internal.source_series import (
     OutcomeStatus,
     ParsedSeries,
     PhysicalFacts,
-    RestrictionKind,
     RetrievalOutcome,
     SeriesScope,
     SeriesWindow,
@@ -131,7 +130,10 @@ def _parse_numeric_or_null(raw: object) -> float | None:
         return None
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         raise UnsupportedSourceStructureError(f"it_arpae observation value must be numeric or null: {raw!r}")
-    value = float(raw)
+    try:
+        value = float(raw)
+    except OverflowError as exc:
+        raise UnsupportedSourceStructureError(f"it_arpae observation value overflows Float64: {raw!r}") from exc
     if not isfinite(value):
         raise UnsupportedSourceStructureError(f"it_arpae observation value is non-finite: {raw!r}")
     return value
@@ -209,11 +211,10 @@ def _unresolved_parse_result(
     window = _payload_window(payload)
     retrieved = _retrieved_at(payload)
     acq_id = payload.acquisition_id
-    scope = SeriesScope(
+    scope = payload.scope or SeriesScope(
+        provider_ids=("it_arpae",),
         station_ids=(station_id,),
         product_ids=(str(product_id),),
-        restriction=RestrictionKind.EXPLICIT,
-        series_ids=(definition.series_id,),
     )
     outcome = RetrievalOutcome(
         outcome_id=stable_id(acq_id, station_id, str(product_id), definition.series_id, "unresolved"),
@@ -221,7 +222,7 @@ def _unresolved_parse_result(
         station_id=station_id,
         product_id=str(product_id),
         window=window,
-        status=OutcomeStatus.UNRESOLVED,
+        status=OutcomeStatus.FAILED,
         facts_ids=(facts.facts_id,),
         reason=reason,
         retrieved_at=retrieved,
@@ -355,11 +356,10 @@ def _finalize_parsed_series(
     validate_series_rows(rows, (definition,))
 
     window = _payload_window(payload)
-    scope = SeriesScope(
+    scope = payload.scope or SeriesScope(
+        provider_ids=("it_arpae",),
         station_ids=(station_id,),
         product_ids=(str(product_id),),
-        restriction=RestrictionKind.EXPLICIT,
-        series_ids=(definition.series_id,),
     )
     retrieved = _retrieved_at(payload)
     acq_id = payload.acquisition_id
