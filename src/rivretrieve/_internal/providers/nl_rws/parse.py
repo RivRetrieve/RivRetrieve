@@ -10,7 +10,7 @@ from typing import cast
 import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
-from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
 from rivretrieve._internal.providers.nl_rws.annotations import NL_RWS_OBSERVATION_SCHEMA
@@ -103,7 +103,18 @@ def _failed_parsed(payload: Payload, station: str, product: ProductId, reason: s
         reason=reason,
         retrieved_at=retrieved,
     )
-    return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,))
+    issue = Issue(
+        severity="error",
+        code="source.unsupported_structure",
+        message=reason,
+        details={
+            "station_id": station,
+            "product_id": str(product),
+            "outcome_id": outcome.outcome_id,
+        },
+        provider_id=PROVIDER_ID,
+    )
+    return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,), (issue,))
 
 
 def _parse_decoded_for_product(
@@ -124,6 +135,8 @@ def _parse_decoded_for_product(
     ann_rows: list[dict[str, object]] = []
     series_list: list[SourceSeries] = []
     outcomes: list[RetrievalOutcome] = []
+    issues: list[Issue] = []
+    malformed_reasons: list[str] = []
 
     # Group matching entries by concrete series_id (WaardeBepalingsMethode) before parsing MetingenLijst,
     # so out-of-scope / sibling-product entries are skipped cheaply and duplicate WaardeBepalingsMethode
@@ -145,11 +158,15 @@ def _parse_decoded_for_product(
         if match_admitted_product_id(aquo_meta) != product_str:
             continue
 
-        probe = resolve_response_series(
-            station_id=station,
-            aquo_metadata=aquo_meta,
-            offsets=(),
-        )
+        try:
+            probe = resolve_response_series(
+                station_id=station,
+                aquo_metadata=aquo_meta,
+                offsets=(),
+            )
+        except UnsupportedSourceStructureError as error:
+            malformed_reasons.append(str(error))
+            continue
         assert probe is not None
 
         raw_metingen = entry.get("MetingenLijst")
@@ -230,17 +247,30 @@ def _parse_decoded_for_product(
 
         if conflict_reason is not None:
             series_conflict_reason = series_conflict_reason or conflict_reason
-            outcomes.append(
-                RetrievalOutcome(
-                    outcome_id=stable_id(payload.acquisition_id, resolved.series_id, product_str, "conflict"),
-                    series_id=resolved.series_id,
-                    station_id=station,
-                    product_id=product,
-                    window=window,
-                    facts_ids=tuple(f.facts_id for f in resolved.facts),
-                    status=OutcomeStatus.FAILED,
-                    reason=conflict_reason,
-                    retrieved_at=retrieved,
+            conflict_outcome = RetrievalOutcome(
+                outcome_id=stable_id(payload.acquisition_id, resolved.series_id, product_str, "conflict"),
+                series_id=resolved.series_id,
+                station_id=station,
+                product_id=product,
+                window=window,
+                facts_ids=tuple(f.facts_id for f in resolved.facts),
+                status=OutcomeStatus.FAILED,
+                reason=conflict_reason,
+                retrieved_at=retrieved,
+            )
+            outcomes.append(conflict_outcome)
+            issues.append(
+                Issue(
+                    severity="error",
+                    code="source.unsupported_structure",
+                    message=conflict_reason,
+                    details={
+                        "station_id": station,
+                        "product_id": product_str,
+                        "series_id": resolved.series_id,
+                        "outcome_id": conflict_outcome.outcome_id,
+                    },
+                    provider_id=PROVIDER_ID,
                 )
             )
             continue
@@ -314,6 +344,34 @@ def _parse_decoded_for_product(
             )
         )
 
+    if not series_list and malformed_reasons:
+        for idx, reason in enumerate(malformed_reasons):
+            outcome = RetrievalOutcome(
+                outcome_id=stable_id(payload.acquisition_id, station, product_str, "missing-method", str(idx)),
+                series_id=None,
+                station_id=station,
+                product_id=product,
+                window=window,
+                status=OutcomeStatus.FAILED,
+                reason=reason,
+                retrieved_at=retrieved,
+            )
+            outcomes.append(outcome)
+            issues.append(
+                Issue(
+                    severity="error",
+                    code="source.unsupported_structure",
+                    message=reason,
+                    details={
+                        "station_id": station,
+                        "product_id": product_str,
+                        "outcome_id": outcome.outcome_id,
+                    },
+                    provider_id=PROVIDER_ID,
+                )
+            )
+        return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), tuple(outcomes), tuple(issues))
+
     if not series_list:
         reason = f"No Rijkswaterstaat DDAPI 2.0 observations returned for {station}/{product_str} in requested window"
         evidence = f"source-call:{payload.acquisition_id}"
@@ -341,7 +399,34 @@ def _parse_decoded_for_product(
         )
         return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (empty_inventory,), (no_match_outcome,))
 
+    for idx, reason in enumerate(malformed_reasons):
+        outcome = RetrievalOutcome(
+            outcome_id=stable_id(payload.acquisition_id, station, product_str, "missing-method", str(idx)),
+            series_id=None,
+            station_id=station,
+            product_id=product,
+            window=window,
+            status=OutcomeStatus.UNRESOLVED,
+            reason=reason,
+            retrieved_at=retrieved,
+        )
+        outcomes.append(outcome)
+        issues.append(
+            Issue(
+                severity="error",
+                code="source.unsupported_structure",
+                message=reason,
+                details={
+                    "station_id": station,
+                    "product_id": product_str,
+                    "outcome_id": outcome.outcome_id,
+                },
+                provider_id=PROVIDER_ID,
+            )
+        )
+
     evidence = f"source-call:{payload.acquisition_id}"
+    incomplete_reason = series_conflict_reason or (malformed_reasons[0] if malformed_reasons else None)
     inventory = InventorySnapshot(
         snapshot_id=stable_id(payload.acquisition_id, station, product_str, "inventory"),
         scope=payload.scope
@@ -349,14 +434,14 @@ def _parse_decoded_for_product(
         members=tuple(s.series_id for s in series_list),
         member_facts=tuple((s.series_id, tuple(f.facts_id for f in s.facts)) for s in series_list),
         completeness=(
-            InventoryCompleteness.INCOMPLETE if series_conflict_reason is not None else InventoryCompleteness.COMPLETE
+            InventoryCompleteness.INCOMPLETE if incomplete_reason is not None else InventoryCompleteness.COMPLETE
         ),
         access=product_str,
         origin="response",
         acquired_at=retrieved,
         window=window,
         evidence=(evidence,),
-        reason=series_conflict_reason,
+        reason=incomplete_reason,
     )
     if ann_rows:
         ann_frame = pl.DataFrame(
@@ -377,6 +462,7 @@ def _parse_decoded_for_product(
         tuple(series_list),
         (inventory,),
         tuple(outcomes),
+        issues=tuple(issues),
         annotations=annotations,
     )
 

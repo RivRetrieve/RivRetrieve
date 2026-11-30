@@ -10,7 +10,8 @@ import pytest
 
 import rivretrieve as rr
 from rivretrieve._internal import discovery
-from rivretrieve._internal.source_series import OutcomeStatus
+from rivretrieve._internal.issues import IssuePolicyError
+from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus
 from rivretrieve._internal.transport import (
     HttpMethod,
     TransportFailure,
@@ -535,31 +536,41 @@ def test_fetch_isolates_duplicate_timestamp_conflict_to_conflicting_series(
             ),
         ]
     )
-    monkeypatch.setattr(discovery, "HttpClient", lambda: _RecordingTransport([payload]))
+    monkeypatch.setattr(
+        discovery,
+        "HttpClient",
+        lambda: _RecordingTransport(
+            {
+                ("lobith.bovenrijn.tolkamer", "m3/s"): payload,
+                ("lobith.bovenrijn.tolkamer", "m3/d"): b"",
+            }
+        ),
+    )
     sel = rr.find(
         provider="nl_rws",
         station="lobith.bovenrijn.tolkamer",
         quantity="discharge",
-        unit="m3/s",
-        frequency="unknown",
     )
-    # Narrow directly to discharge_m3s_nvt
-    frame = rr.as_frame(sel)
-    nvt_sel = rr.from_frame(frame.filter(frame["product_id"] == "discharge_m3s_nvt"))
     res = rr.fetch(
-        nvt_sel,
+        sel,
         start="2020-03-01T00:00:00",
         end="2020-03-02T00:00:00",
         cache="bypass",
         on_issue="ignore",
     )
     assert res.data["value"].to_list() == pytest.approx([4242.0])
-    by_variant = {s.variant: s.series_id for s in res.series}
+    by_variant = {s.variant: s.series_id for s in res.source_series if s.product_id == "discharge_m3s_nvt"}
     assert res.data["series_id"].to_list() == [by_variant["other:F216"]]
     outcomes = {o.series_id: o for o in res.outcomes}
     assert outcomes[by_variant["other:F216"]].status is OutcomeStatus.SUCCESS
     assert outcomes[by_variant["other:F230"]].status is OutcomeStatus.FAILED
     assert "conflict" in (outcomes[by_variant["other:F230"]].reason or "").lower()
+    assert any(
+        issue.severity == "error"
+        and issue.code == "source.unsupported_structure"
+        and "outcome_id" in (issue.details or {})
+        for issue in res.issues
+    )
 
 
 def test_fetch_isolates_missing_waarde_bepalings_methode_within_coacquired_group(
@@ -609,3 +620,94 @@ def test_fetch_isolates_missing_waarde_bepalings_methode_within_coacquired_group
     assert by_prod["discharge_m3s_nvt"].series_id is None
     assert "WaardeBepalingsMethode" in (by_prod["discharge_m3s_nvt"].reason or "")
     assert by_prod["discharge_m3s_gem24h"].status is OutcomeStatus.SUCCESS
+    assert any(
+        issue.severity == "error"
+        and issue.code == "source.unsupported_structure"
+        and "outcome_id" in (issue.details or {})
+        for issue in res.issues
+    )
+
+
+def test_fetch_preserves_valid_sibling_series_in_same_product_when_wbm_missing_and_raises_on_issue(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = _waarnemingen(
+        [
+            _series_entry(
+                grootheid="Q",
+                eenheid="m3/s",
+                hoedanigheid="NVT",
+                wbw="NVT",
+                wbm="other:F216",
+                metingen=[_obs("2020-03-01T12:00:00.000+01:00", 4242.0)],
+            ),
+            _series_entry(
+                grootheid="Q",
+                eenheid="m3/s",
+                hoedanigheid="NVT",
+                wbw="NVT",
+                wbm="",
+                metingen=[_obs("2020-03-01T12:00:00.000+01:00", 100.0)],
+            ),
+        ]
+    )
+    sel = rr.find(
+        provider="nl_rws",
+        station="lobith.bovenrijn.tolkamer",
+        quantity="discharge",
+    )
+
+    def _transport(m3s_body: bytes) -> _RecordingTransport:
+        return _RecordingTransport(
+            {
+                ("lobith.bovenrijn.tolkamer", "m3/s"): m3s_body,
+                ("lobith.bovenrijn.tolkamer", "m3/d"): b"",
+            }
+        )
+
+    monkeypatch.setattr(discovery, "HttpClient", lambda: _transport(payload))
+    res = rr.fetch(
+        sel,
+        start="2020-03-01T00:00:00",
+        end="2020-03-02T00:00:00",
+        cache="bypass",
+        on_issue="ignore",
+    )
+    assert res.data["value"].to_list() == pytest.approx([4242.0])
+    assert [s.variant for s in res.source_series] == ["other:F216"]
+    success_outcomes = [o for o in res.outcomes if o.status is OutcomeStatus.SUCCESS]
+    unresolved_outcomes = [o for o in res.outcomes if o.status is OutcomeStatus.UNRESOLVED]
+    assert len(success_outcomes) == 1
+    assert success_outcomes[0].series_id == res.source_series[0].series_id
+    assert len(unresolved_outcomes) == 1
+    assert unresolved_outcomes[0].series_id is None
+    assert "WaardeBepalingsMethode" in (unresolved_outcomes[0].reason or "")
+    assert any(inv.completeness is InventoryCompleteness.INCOMPLETE for inv in res.inventories)
+    assert any(
+        issue.severity == "error"
+        and issue.code == "source.unsupported_structure"
+        and "outcome_id" in (issue.details or {})
+        for issue in res.issues
+    )
+
+    monkeypatch.setattr(discovery, "HttpClient", lambda: _transport(payload))
+    with pytest.raises(IssuePolicyError):
+        rr.fetch(
+            sel,
+            start="2020-03-01T00:00:00",
+            end="2020-03-02T00:00:00",
+            cache="bypass",
+            on_issue="raise",
+        )
+
+    # Succesvol=false must also raise IssuePolicyError when on_issue="raise"
+    err_payload = json.dumps({"Succesvol": False, "Foutmelding": "Service unavailable"}).encode("utf-8")
+    monkeypatch.setattr(discovery, "HttpClient", lambda: _transport(err_payload))
+    with pytest.raises(IssuePolicyError):
+        rr.fetch(
+            sel,
+            start="2020-03-01T00:00:00",
+            end="2020-03-02T00:00:00",
+            cache="bypass",
+            on_issue="raise",
+        )

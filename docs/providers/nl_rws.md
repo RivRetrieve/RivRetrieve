@@ -61,7 +61,7 @@ DDAPI 2.0, and RivRetrieve's default operating recommendation
 (`rr.policy("nl_rws")`) paces live requests sequentially at `1.0 s`
 (`max_in_flight=1`).
 
-This output was checked live on 2026-11-28. Published values can change, so a
+This output was checked live on 2026-11-30. Published values can change, so a
 later retrieval need not reproduce this output exactly. See
 [Usage](../usage.md) for general selection and result handling.
 

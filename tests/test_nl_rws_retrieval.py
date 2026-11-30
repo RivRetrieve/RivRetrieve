@@ -648,6 +648,10 @@ def test_parse_treats_unsuccessful_or_missing_waarnemingenlijst_as_failed_and_em
     err_res = parse(p_err, cfg)
     assert [o.status for o in err_res.outcomes] == [OutcomeStatus.FAILED]
     assert "Too many records" in (err_res.outcomes[0].reason or "")
+    assert len(err_res.issues) == 1
+    assert err_res.issues[0].severity == "error"
+    assert err_res.issues[0].code == "source.unsupported_structure"
+    assert (err_res.issues[0].details or {}).get("outcome_id") == err_res.outcomes[0].outcome_id
 
     assert _run(json.dumps({"Succesvol": True}).encode("utf-8")) is OutcomeStatus.FAILED
     assert _run(json.dumps({"WaarnemingenLijst": []}).encode("utf-8")) is OutcomeStatus.FAILED
@@ -740,10 +744,104 @@ def test_missing_waarde_bepalings_methode_isolates_affected_product_and_keeps_si
     assert nvt_res.outcomes[0].series_id is None
     assert nvt_res.outcomes[0].status is OutcomeStatus.FAILED
     assert "WaardeBepalingsMethode" in (nvt_res.outcomes[0].reason or "")
+    assert len(nvt_res.issues) == 1
+    assert nvt_res.issues[0].severity == "error"
+    assert nvt_res.issues[0].code == "source.unsupported_structure"
+    assert (nvt_res.issues[0].details or {}).get("outcome_id") == nvt_res.outcomes[0].outcome_id
 
     gem_res = grouped[("lobith.bovenrijn.tolkamer", p_gem)]
     assert gem_res.rows["value"].to_list() == [4312.0]
     assert [o.status for o in gem_res.outcomes] == [OutcomeStatus.SUCCESS]
+    assert gem_res.issues == ()
+
+
+def test_missing_waarde_bepalings_methode_preserves_valid_sibling_series_in_same_product() -> None:
+    from rivretrieve._internal.source_series import InventoryCompleteness
+
+    cfg = config()
+    s1 = datetime(2020, 3, 1, 0, 0, 0, tzinfo=UTC)
+    s2 = datetime(2020, 3, 2, 0, 0, 0, tzinfo=UTC)
+    fw = _window(s1, s2)
+    p_nvt = ProductId("discharge_m3s_nvt")
+    origin = SourceCallOrigin(
+        url="https://ddapi20-waterwebservices.rijkswaterstaat.nl/ONLINEWAARNEMINGENSERVICES/OphalenWaarnemingen",
+        request_parameters={},
+        status_code=200,
+        retrieved_at=datetime(2026, 11, 26, 10, 0, 0, tzinfo=UTC),
+        content_type="application/json",
+        source_path=UnknownOriginFact(),
+        query=UnknownOriginFact(),
+        attempts=1,
+    )
+    body = json.dumps(
+        {
+            "Succesvol": True,
+            "WaarnemingenLijst": [
+                {
+                    "AquoMetadata": {
+                        "Compartiment": {"Code": "OW"},
+                        "Grootheid": {"Code": "Q"},
+                        "Eenheid": {"Code": "m3/s"},
+                        "Hoedanigheid": {"Code": "NVT"},
+                        "ProcesType": "meting",
+                        "WaardeBewerkingsMethode": {"Code": "NVT"},
+                        "WaardeBepalingsMethode": {"Code": "other:F216"},
+                        "Groepering": {"Code": ""},
+                    },
+                    "MetingenLijst": [
+                        {
+                            "Tijdstip": "2020-03-01T12:00:00.000+01:00",
+                            "Meetwaarde": {"Waarde_Numeriek": 4242.0, "Waarde_Alfanumeriek": "4242"},
+                            "WaarnemingMetadata": {"Statuswaarde": "Gecontroleerd", "Kwaliteitswaardecode": "00"},
+                        }
+                    ],
+                },
+                {
+                    "AquoMetadata": {
+                        "Compartiment": {"Code": "OW"},
+                        "Grootheid": {"Code": "Q"},
+                        "Eenheid": {"Code": "m3/s"},
+                        "Hoedanigheid": {"Code": "NVT"},
+                        "ProcesType": "meting",
+                        "WaardeBewerkingsMethode": {"Code": "NVT"},
+                        "WaardeBepalingsMethode": {"Code": ""},
+                        "Groepering": {"Code": ""},
+                    },
+                    "MetingenLijst": [
+                        {
+                            "Tijdstip": "2020-03-01T12:00:00.000+01:00",
+                            "Meetwaarde": {"Waarde_Numeriek": 100.0, "Waarde_Alfanumeriek": "100"},
+                            "WaarnemingMetadata": {"Statuswaarde": "Gecontroleerd", "Kwaliteitswaardecode": "00"},
+                        }
+                    ],
+                },
+            ],
+        }
+    ).encode("utf-8")
+
+    payload = Payload(
+        source_coordinates=SourceCoordinates(cfg.products[p_nvt].coordinates.value),
+        station_products=(("lobith.bovenrijn.tolkamer", p_nvt),),
+        fetch_window=fw,
+        content=body,
+        origin=origin,
+        prerequisite_calls=(),
+    )
+    res = parse(payload, cfg)
+    assert [s.variant for s in res.series] == ["other:F216"]
+    assert res.rows["value"].to_list() == [4242.0]
+    assert len(res.inventories) == 1
+    assert res.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
+    assert "WaardeBepalingsMethode" in (res.inventories[0].reason or "")
+    by_status = {o.status: o for o in res.outcomes}
+    assert set(by_status) == {OutcomeStatus.SUCCESS, OutcomeStatus.UNRESOLVED}
+    unresolved = by_status[OutcomeStatus.UNRESOLVED]
+    assert unresolved.series_id is None
+    assert "WaardeBepalingsMethode" in (unresolved.reason or "")
+    assert len(res.issues) == 1
+    assert res.issues[0].severity == "error"
+    assert res.issues[0].code == "source.unsupported_structure"
+    assert (res.issues[0].details or {}).get("outcome_id") == unresolved.outcome_id
 
 
 def test_duplicate_timestamp_guard_deduplicates_exact_matches_and_fails_conflicting_series_alone() -> None:
@@ -819,6 +917,10 @@ def test_duplicate_timestamp_guard_deduplicates_exact_matches_and_fails_conflict
     assert outcomes[by_variant["other:F216"]].status is OutcomeStatus.SUCCESS
     assert outcomes[by_variant["other:F230"]].status is OutcomeStatus.FAILED
     assert "conflict" in (outcomes[by_variant["other:F230"]].reason or "").lower()
+    assert len(res.issues) == 1
+    assert res.issues[0].severity == "error"
+    assert res.issues[0].code == "source.unsupported_structure"
+    assert (res.issues[0].details or {}).get("outcome_id") == outcomes[by_variant["other:F230"]].outcome_id
     # Only the deduplicated row from other:F216 survives.
     assert res.rows["series_id"].to_list() == [by_variant["other:F216"]]
     assert res.rows["value"].to_list() == [4242.0]
