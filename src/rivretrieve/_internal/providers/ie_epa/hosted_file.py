@@ -14,12 +14,8 @@ from enum import StrEnum
 
 
 class IeEpaFailureReason(StrEnum):
-    """Why one HydroNet file request failed for its series."""
+    """Why a downloaded HydroNet file was refused before parsing."""
 
-    FILE_NOT_LISTED = "file_not_listed"
-    """HTTP 404 for a file the station's catalogued file list does not name."""
-    LISTED_FILE_MISSING = "listed_file_missing"
-    """HTTP 404 for a file the station's catalogued file list names."""
     CORRUPT_ARCHIVE = "corrupt_archive"
     """The body is not a readable, complete ``.zip`` archive."""
     UNEXPECTED_MEMBERS = "unexpected_members"

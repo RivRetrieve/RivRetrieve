@@ -274,10 +274,8 @@ station's file list:
 Once retrieval is available, an `unknown` station-product is requested in the
 same way as an available one. If HydroNet has since published the file, its data
 is returned. If the file does not exist, HydroNet answers with HTTP 404 and the
-request is reported as a failure saying that the station's file list does not
-list the file. It is not treated as a successful answer with no data. A 404 for
-a file that the catalogue lists as available is reported as a different
-failure: the listed file is missing from HydroNet.
+request is reported as a failed request for that series. It is not treated as a
+successful answer with no data, so a later request tries again.
 
 Rolling files (`1year_daymean.zip`, `3_months.zip`) never set availability.
 The register's free-text `DATA_AVAILABLE` field is not used either, because it

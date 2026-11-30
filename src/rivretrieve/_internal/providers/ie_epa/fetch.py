@@ -6,9 +6,12 @@ from the one ``S/complete_15min.zip`` download, so its failure fails both. Every
 other file succeeds or fails on its own.
 
 The station file list is never fetched before a data request; a product that
-the catalogue marks ``unknown`` is requested anyway. A ``404`` is a failure with
-one of two reasons, depending on whether the catalogue lists the file; it never
-becomes a covered empty answer. A downloaded file that fails validation
+the catalogue marks ``unknown`` is requested anyway. Transport failures,
+including ``404``, are retained as failed requests for the engine to classify,
+with no declared "no observations" meaning, so a ``404`` never becomes a covered
+empty answer. ``StationFiles.listed`` keeps the catalogue listing that a
+listing-specific ``404`` reason needs; the engine has no provider hook for that
+reason yet. A downloaded file that fails validation
 (``hosted_file.hosted_csv``) fails its series and is not handed to parsing.
 """
 
@@ -47,7 +50,6 @@ from rivretrieve._internal.transport import (
     HttpMethod,
     Transport,
     TransportFailure,
-    TransportFailureReason,
     TransportRequest,
     TransportResponse,
 )
@@ -172,13 +174,6 @@ def fetch(
                     FailedSourceRequest(uuid4().hex, target, window, request, attempted, call_id=call_id)
                     for target in targets
                 )
-                if _not_found(attempted):
-                    reason = (
-                        IeEpaFailureReason.LISTED_FILE_MISSING
-                        if product in files.listed
-                        else IeEpaFailureReason.FILE_NOT_LISTED
-                    )
-                    issues.append(_not_found_issue(reason, station, product, file, request.url, call_id))
                 continue
 
             try:
@@ -231,48 +226,6 @@ def _coordinates(product: ProductId, config: ProviderConfig) -> IeEpaFileCoordin
     if not isinstance(value, IeEpaFileCoordinates):
         raise FatalContractError(f"ie_epa product has invalid source coordinates: {product}")
     return value
-
-
-def _not_found(failure: TransportFailure | CredentialExchangeError) -> bool:
-    return (
-        isinstance(failure, TransportFailure)
-        and failure.reason is TransportFailureReason.HTTP_STATUS
-        and failure.status_code == 404
-    )
-
-
-def _not_found_issue(
-    reason: IeEpaFailureReason,
-    station: str,
-    product: ProductId,
-    file: IeEpaFileCoordinates,
-    url: str,
-    call_id: str,
-) -> Issue:
-    if reason is IeEpaFailureReason.FILE_NOT_LISTED:
-        message = (
-            f"EPA HydroNet returned HTTP 404 for {file.path} at station {station}. The station's file list in "
-            f"the catalogue does not list this file, so the source may not publish product {product}."
-        )
-    else:
-        message = (
-            f"EPA HydroNet returned HTTP 404 for {file.path} at station {station}, although the station's "
-            f"file list in the catalogue lists it. The listed file is missing from the source."
-        )
-    return Issue(
-        severity="warning",
-        code=f"source.{reason.value}",
-        message=message,
-        details={
-            "station_id": station,
-            "product_id": str(product),
-            "reason": reason.value,
-            "request_url": url,
-            "status_code": 404,
-            "call_id": call_id,
-        },
-        provider_id=_PROVIDER_ID,
-    )
 
 
 def _record_invalid(

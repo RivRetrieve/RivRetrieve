@@ -300,11 +300,8 @@ def test_each_file_fails_independently() -> None:
     assert {(item.product_id, item.status) for item in acquired.outcomes} == {("discharge_15min", OutcomeStatus.FAILED)}
 
 
-@pytest.mark.parametrize(
-    ("listed", "reason"),
-    [((), IeEpaFailureReason.FILE_NOT_LISTED), (("discharge_daily",), IeEpaFailureReason.LISTED_FILE_MISSING)],
-)
-def test_missing_file_is_a_failure_with_its_listing_reason(listed: tuple[str, ...], reason: IeEpaFailureReason) -> None:
+@pytest.mark.parametrize("listed", [(), ("discharge_daily",)])
+def test_missing_file_is_a_failure_never_an_empty_answer(listed: tuple[str, ...]) -> None:
     files = _files(**{"25046": ("ATH", listed)})
     url = f"{BASE}/ATH/25046/Q/complete_daymean.zip"
     transport = FileTransport({url: 404})
@@ -318,33 +315,9 @@ def test_missing_file_is_a_failure_with_its_listing_reason(listed: tuple[str, ..
     (event,) = acquired.failed_requests
     assert event.series == known[0]
     assert event.failure.status_code == 404
-    # Never a covered empty answer: the engine must not read this 404 as "no observations".
+    # The engine must not read this 404 as "no observations", which would cover the window.
     assert event.meaning is SourceResponseMeaning.UNSPECIFIED
     assert not acquired.outcomes
-    (issue,) = acquired.issues
-    assert issue.code == f"source.{reason.value}"
-    assert issue.details is not None
-    assert issue.details["reason"] == reason.value
-    assert issue.details["request_url"] == url
-    assert issue.details["station_id"] == "25046"
-    assert issue.details["product_id"] == "discharge_daily"
-    assert issue.details["call_id"] == event.call_id
-
-
-def test_listing_reasons_have_distinct_wording() -> None:
-    url = f"{BASE}/ATH/25046/Q/complete_daymean.zip"
-    messages = {}
-    for listed in ((), ("discharge_daily",)):
-        acquired = _fetch(
-            FileTransport({url: 404}),
-            _files(**{"25046": ("ATH", listed)}),
-            ("25046",),
-            (ProductId("discharge_daily"),),
-        )
-        (issue,) = acquired.issues
-        messages[listed] = issue.message
-    assert "does not list" in messages[()]
-    assert "lists" in messages[("discharge_daily",)] and "missing" in messages[("discharge_daily",)]
 
 
 def test_unknown_station_product_returns_data_once_published() -> None:
@@ -359,7 +332,7 @@ def test_unknown_station_product_returns_data_once_published() -> None:
     assert not acquired.issues
 
 
-def test_other_http_failures_carry_no_listing_reason() -> None:
+def test_unestablished_series_fails_as_its_request_target() -> None:
     files = _files(**{"25046": ("ATH", ())})
     url = f"{BASE}/ATH/25046/Q/complete_daymean.zip"
 
@@ -368,7 +341,6 @@ def test_other_http_failures_carry_no_listing_reason() -> None:
     (event,) = acquired.failed_requests
     assert event.failure.status_code == 500
     assert event.series == SourceRequestTarget("25046", "discharge_daily")
-    assert not acquired.issues
 
 
 def test_station_outside_the_catalogue_is_a_contract_error() -> None:
