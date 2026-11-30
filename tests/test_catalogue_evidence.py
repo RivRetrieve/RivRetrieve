@@ -170,7 +170,7 @@ def test_complete_ordered_provenance_roundtrip(provider):
     assert reconstruct_provenance(parsed).model_dump(mode="json") == old.model_dump(mode="json")
 
 
-@pytest.mark.parametrize("provider", ["at_ehyd", "co_ideam", "pe_senamhi"])
+@pytest.mark.parametrize("provider", ["at_ehyd", "be_wal", "bg_nimh", "co_ideam", "pe_senamhi"])
 def test_selected_metadata_publication_has_declared_source_lineage(provider: str):
     from importlib import import_module
 
@@ -710,7 +710,21 @@ def _assert_metadata_source_extensions_and_restore_original(provenance):
     tuple(
         p
         for p in BUILTIN_PROVIDER_IDS
-        if p not in {"at_ehyd", "ch_foen", "co_ideam", "dk_vanda", "ee_est", "pe_senamhi", "si_arso"}
+        if p
+        not in {
+            "at_ehyd",
+            "be_wal",
+            "bg_nimh",
+            "ch_foen",
+            "co_ideam",
+            "de_pegelonline",
+            "dk_vanda",
+            "ee_est",
+            "ie_opw",
+            "nl_rws",
+            "pe_senamhi",
+            "si_arso",
+        }
     ),
 )
 def test_historical_projection_preserves_sources_and_validates_metadata(provider):
@@ -729,7 +743,21 @@ def test_historical_projection_preserves_sources_and_validates_metadata(provider
     tuple(
         p
         for p in BUILTIN_PROVIDER_IDS
-        if p not in {"at_ehyd", "ch_foen", "co_ideam", "dk_vanda", "ee_est", "pe_senamhi", "si_arso"}
+        if p
+        not in {
+            "at_ehyd",
+            "be_wal",
+            "bg_nimh",
+            "ch_foen",
+            "co_ideam",
+            "de_pegelonline",
+            "dk_vanda",
+            "ee_est",
+            "ie_opw",
+            "nl_rws",
+            "pe_senamhi",
+            "si_arso",
+        }
     ),
 )
 def test_historical_projection_rejects_changed_current_producer(provider):

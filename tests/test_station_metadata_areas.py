@@ -43,16 +43,19 @@ SOURCE_FIELDS = {
     "at_ehyd": ("hzbnr", {"orogr.Einzugsgebiet [km²]": "km²"}),
     "au_bom": ("station_no", {}),
     "ba_fhmzbih": ("metadata_station_no", {"metadata_CATCHMENT_SIZE": None}),
+    "be_wal": ("station_no", {"CATCHMENT_SIZE": "km2"}),
     "br_ana": ("codigoestacao", {"Area_Drenagem": None}),
     "ca_eccc": ("STATION_NUMBER", {"DRAINAGE_AREA_GROSS": "km2", "DRAINAGE_AREA_EFFECT": "km2"}),
     "ch_foen": ("name", {}),
     "cl_dga": ("CODIGO ESTACION", {}),
     "co_ideam": ("Codigo", {}),
     "cz_chmi": ("objID", {"PLO_STA": "km²"}),
+    "de_pegelonline": ("uuid", {}),
     "dk_vanda": ("stationId", {"catchmentAreaKm2": "km2"}),
     "ee_est": ("kkr_kood", {"area": "km2"}),
     "fr_hubeau": ("code_station", {"superficie_topo": None, "superficie_reelle": None}),
     "fr_hydroportail": ("bookmarkCode", {}),
+    "ie_opw": ("station_no", {"CATCHMENT_SIZE": None}),
     "lt_lhmt": ("code", {}),
     "no_nve": (
         "stationId",
@@ -155,16 +158,22 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "ar_ina"
                 else "maintenance/catalogue/at_ehyd/official"
                 if provider == "at_ehyd"
+                else "maintenance/catalogue/be_wal/official"
+                if provider == "be_wal"
                 else "maintenance/catalogue/usgs_nwis"
                 if provider == "usgs_nwis"
                 else "maintenance/catalogue/cl_dga/official/native.parquet"
                 if provider == "cl_dga"
                 else "maintenance/catalogue/co_ideam/official/native.parquet"
                 if provider == "co_ideam"
+                else "maintenance/catalogue/de_pegelonline/official/native.parquet"
+                if provider == "de_pegelonline"
                 else "maintenance/catalogue/dk_vanda/official"
                 if provider == "dk_vanda"
                 else "maintenance/catalogue/ee_est/official"
                 if provider == "ee_est"
+                else "maintenance/catalogue/ie_opw/official"
+                if provider == "ie_opw"
                 else "maintenance/catalogue/si_arso/official/native.parquet"
                 if provider == "si_arso"
                 else f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"
@@ -179,6 +188,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
     native_path = (
         retained_evidence_root / "maintenance/catalogue/at_ehyd/official/native.parquet"
         if provider == "at_ehyd"
+        else retained_evidence_root / "maintenance/catalogue/be_wal/official/native.parquet"
+        if provider == "be_wal"
         else retained_evidence_root / "maintenance/catalogue/usgs_nwis/legacy-native.parquet"
         if provider == "usgs_nwis"
         else retained_evidence_root / "maintenance/catalogue/ar_ina/official/native.parquet"
@@ -187,10 +198,14 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "cl_dga"
         else retained_evidence_root / "maintenance/catalogue/co_ideam/official/native.parquet"
         if provider == "co_ideam"
+        else retained_evidence_root / "maintenance/catalogue/de_pegelonline/official/native.parquet"
+        if provider == "de_pegelonline"
         else retained_evidence_root / "maintenance/catalogue/dk_vanda/official/native.parquet"
         if provider == "dk_vanda"
         else retained_evidence_root / "maintenance/catalogue/ee_est/official/native.parquet"
         if provider == "ee_est"
+        else retained_evidence_root / "maintenance/catalogue/ie_opw/official/native.parquet"
+        if provider == "ie_opw"
         else retained_evidence_root / "maintenance/catalogue/si_arso/official/native.parquet"
         if provider == "si_arso"
         else retained_evidence_root / "src/rivretrieve/_internal/providers" / provider / "catalogue/native.parquet"
@@ -319,7 +334,7 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         )
         assert_frame_equal(restored, native.select(identity, field))
         assert set(rows["source_dtype"]) == {str(native.schema[field])}
-        if provider == "ba_fhmzbih":
+        if provider in {"ba_fhmzbih", "ie_opw"}:
             # These retained native area columns contain only complete quantities
             # or blanks/nulls. This check does not certify missing source originals.
             assert rows["source_unit"].to_list() == [

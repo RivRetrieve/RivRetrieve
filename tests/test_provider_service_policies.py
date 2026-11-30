@@ -97,7 +97,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
 
     covered_providers = {pid for service in effective.services for pid in service.provider_ids}
     assert covered_providers == set(BUILTIN_PROVIDER_IDS)
-    assert len(covered_providers) == 23
+    assert len(covered_providers) == 28
 
     df = effective.to_polars()
     assert not df.is_empty()
@@ -930,3 +930,89 @@ def test_default_service_policy_recommendations_do_not_undercut_declared_product
                             tier_rec.request_window_years,
                             wd.size,
                         )
+
+
+def test_ie_opw_service_policy_uses_overridable_sequential_recommendation() -> None:
+    effective = rr.policy("ie_opw")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "ie_opw.hydro_data"
+    assert svc.host_origins == ("https://waterlevel.ie",)
+    assert svc.operations == ("observations",)
+    assert svc.minimum_interval_seconds == 1.0
+    assert svc.max_in_flight == 1
+    assert "waterlevel@opw.ie" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "ie_opw",
+        policy=RequestPolicy(
+            services={"ie_opw.hydro_data": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 2
+
+
+def test_de_pegelonline_service_policy_uses_overridable_recommendation() -> None:
+    effective = rr.policy("de_pegelonline")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "de_pegelonline.rest_v2"
+    assert svc.host_origins == ("https://www.pegelonline.wsv.de",)
+    assert svc.operations == ("observations",)
+    assert svc.minimum_interval_seconds == 0.25
+    assert svc.max_in_flight == 2
+    assert "31-day" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "de_pegelonline",
+        policy=RequestPolicy(
+            services={"de_pegelonline.rest_v2": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=1)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 1
+
+
+def test_nl_rws_service_policy_uses_overridable_sequential_recommendation() -> None:
+    effective = rr.policy("nl_rws")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "nl_rws.ddapi20"
+    assert svc.host_origins == ("https://ddapi20-waterwebservices.rijkswaterstaat.nl",)
+    assert svc.operations == ("observations",)
+    assert svc.minimum_interval_seconds == 1.0
+    assert svc.max_in_flight == 1
+    assert svc.request_window_days is None
+    assert "no numeric rate limit" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "nl_rws",
+        policy=RequestPolicy(
+            services={"nl_rws.ddapi20": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 2
+
+
+def test_bg_nimh_service_policy_uses_overridable_recommendation() -> None:
+    effective = rr.policy("bg_nimh")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "bg_nimh.opendata"
+    assert svc.host_origins == ("https://info.meteo.bg",)
+    assert svc.operations == ("observations", "catalogue_capture")
+    assert svc.minimum_interval_seconds == 0.25
+    assert svc.max_in_flight == 2
+    assert svc.request_window_days is None
+    assert "no numeric rate limit" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "bg_nimh",
+        policy=RequestPolicy(
+            services={"bg_nimh.opendata": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=4)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 4

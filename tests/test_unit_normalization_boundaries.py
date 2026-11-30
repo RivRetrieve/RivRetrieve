@@ -180,18 +180,20 @@ def test_public_recorded_conversion_rejects_internal_scale_change_under_every_po
 
 
 @pytest.mark.parametrize(
-    ("source_unit", "normalized", "quantity", "factor"),
+    ("source_unit", "normalized", "quantity", "factor", "offset", "input_value", "expected"),
     [
-        ("cm", "cm", "stage", 0.01),
-        ("mm", "mm", "stage", 0.001),
-        ("m³/s", "m3/s", "discharge", 1.0),
-        ("ft³/s", "ft3/s", "discharge", 0.028316846592),
-        ("°C", "degC", "temperature", 1.0),
-        ("publisher-Q-code", "l/s", "discharge", 0.001),
+        ("cm", "cm", "stage", 0.01, 0.0, 12.0, 0.12),
+        ("mm", "mm", "stage", 0.001, 0.0, 12.0, 0.012),
+        ("m³/s", "m3/s", "discharge", 1.0, 0.0, 12.0, 12.0),
+        ("ft³/s", "ft3/s", "discharge", 0.028316846592, 0.0, 12.0, 12.0 * 0.028316846592),
+        ("°C", "degC", "temperature", 1.0, 0.0, 12.0, 12.0),
+        ("K", "K", "temperature", 1.0, -273.15, 283.15, 10.0),
+        ("K", "K", "temperature", 1.0, -273.15, 270.15, -3.0),
+        ("publisher-Q-code", "l/s", "discharge", 0.001, 0.0, 12.0, 0.012),
     ],
 )
 def test_established_spelling_aliases_and_documented_codes_roundtrip_native_store_and_convert_once(
-    tmp_path, source_unit, normalized, quantity, factor
+    tmp_path, source_unit, normalized, quantity, factor, offset, input_value, expected
 ):
     base = _definition("known-unit")
     fact = PhysicalFacts(
@@ -200,14 +202,18 @@ def test_established_spelling_aliases_and_documented_codes_roundtrip_native_stor
         source_unit=known(source_unit, "publisher unit-code definition: explicit normalized meaning"),
         normalized_unit=normalized,
     )
+    decision = admission(fact)
+    assert decision.status == "supported"
+    assert decision.factor == pytest.approx(factor)
+    assert decision.offset == pytest.approx(offset)
     definition = base.model_copy(update={"facts": (fact,)})
-    outcome, replacement = _success(definition.series_id, "source-answer", [12.0])
+    outcome, replacement = _success(definition.series_id, "source-answer", [input_value])
     rows = replacement.rows.with_columns(pl.lit(source_unit).alias("source_unit"))
     replacement = replace(replacement, rows=rows)
     store = StoreRoot(tmp_path / "store")
     accumulate(store, ProviderId("fixture_live"), StoreUpdate((definition,), (), (outcome,), (replacement,)))
     read = _query(store)
-    assert read.rows["value"].item() == 12.0
+    assert read.rows["value"].item() == input_value
     assert read.manifest.series[0].facts[0].source_unit.value == source_unit
     result = convert(
         read.rows,
@@ -215,7 +221,7 @@ def test_established_spelling_aliases_and_documented_codes_roundtrip_native_stor
         _window(outcome.window.start, outcome.window.end),
         series=read.manifest.series,
     )
-    assert result.value["value"].item() == pytest.approx(12.0 * factor)
+    assert result.value["value"].item() == pytest.approx(expected)
     assert result.value["source_unit"].item() == source_unit
 
 
@@ -227,9 +233,24 @@ def test_unknown_source_unit_and_absent_source_unit_remain_distinct_unsupported_
     )
     absent = PhysicalFacts(facts_id="absent", quantity=known("stage", "source definition"), source_unit=EvidenceFact())
     assert admission(unknown).status == admission(absent).status == "unsupported"
+    assert admission(unknown).factor is None and admission(unknown).offset is None
+    assert admission(absent).factor is None and admission(absent).offset is None
     assert unknown.source_unit.value == "unrecognised-publisher-unit"
     assert absent.source_unit.value is None
     assert admission(unknown).reason != admission(absent).reason
+
+
+def test_kelvin_stage_dimensional_mismatch_is_unsupported_with_null_factor_and_offset():
+    facts = PhysicalFacts(
+        facts_id="stage-kelvin",
+        quantity=known("stage", "source definition"),
+        source_unit=known("K", "publisher unit spelling"),
+        normalized_unit="K",
+    )
+    decision = admission(facts)
+    assert decision.status == "unsupported"
+    assert decision.factor is None
+    assert decision.offset is None
 
 
 def test_unknown_evidence_state_cannot_use_a_copied_normalized_meaning():

@@ -52,6 +52,7 @@ from rivretrieve._internal.providers.ee_est.origins import EstonianLest97ToWgs84
 from rivretrieve._internal.providers.fi_syke.origins import ConstantCrsConversion
 from rivretrieve._internal.providers.fr_hubeau.generate_catalogue import decode_availability
 from rivretrieve._internal.providers.fr_hubeau.origins import HydrometryCoordinateConversion
+from rivretrieve._internal.providers.nl_rws.origins import Etrs89CrsConversion
 from rivretrieve._internal.providers.pe_senamhi.origins import CoordinateConversion
 from rivretrieve._internal.providers.si_arso.origins import D48GkCrsConversion, D48GkToWgs84Conversion
 from rivretrieve._internal.providers.th_thaiwater.generate_catalogue import GraphAvailabilityEvidence
@@ -133,7 +134,18 @@ def _adapter(
             return generated
     else:
         build = generator.build_catalogue
-    if provider in {"ar_ina", "at_ehyd", "ch_foen", "co_ideam", "dk_vanda", "ee_est", "pe_senamhi", "si_arso"}:
+    if provider in {
+        "ar_ina",
+        "at_ehyd",
+        "be_wal",
+        "ch_foen",
+        "co_ideam",
+        "dk_vanda",
+        "ee_est",
+        "ie_opw",
+        "pe_senamhi",
+        "si_arso",
+    }:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -148,13 +160,13 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider == "cl_dga":
+    if provider in {"bg_nimh", "cl_dga"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
-            selection_path="maintenance/catalogue/cl_dga/official/selection.json",
+            selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
             input_receipt=input_receipt,
         )
-        native_path = retained_evidence_root / "maintenance/catalogue/cl_dga/official/native.parquet"
+        native_path = retained_evidence_root / f"maintenance/catalogue/{provider}/official/native.parquet"
         build = partial(
             build,
             checked_on=sources.checked_on,
@@ -164,6 +176,16 @@ def _adapter(
     if provider in {"au_bom", "fi_syke"}:
         sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
         native_path = retained_evidence_root / f"maintenance/catalogue/{provider}/official/native.parquet"
+        build = partial(
+            build, associations=sources.associations, checked_on=sources.checked_on, provenance=sources.provenance
+        )
+    if provider == "de_pegelonline":
+        sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
+        native_path = retained_evidence_root / "maintenance/catalogue/de_pegelonline/official/native.parquet"
+        build = partial(build, acquisition_provenance=sources.provenance)
+    if provider == "nl_rws":
+        sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
+        native_path = retained_evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet"
         build = partial(
             build, associations=sources.associations, checked_on=sources.checked_on, provenance=sources.provenance
         )
@@ -271,7 +293,10 @@ def _adapter(
     )
 
 
-@pytest.mark.parametrize("provider", ["ar_ina", "at_ehyd", "ch_foen", "co_ideam", "ee_est", "pe_senamhi", "si_arso"])
+@pytest.mark.parametrize(
+    "provider",
+    ["ar_ina", "at_ehyd", "be_wal", "bg_nimh", "ch_foen", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"],
+)
 def test_selected_source_adapter_passes_explicit_source_selection(monkeypatch, tmp_path, provider):
     from types import SimpleNamespace
 
@@ -385,17 +410,22 @@ DECLARATIONS = {
         "at_ehyd",
         "au_bom",
         "ba_fhmzbih",
+        "be_wal",
+        "bg_nimh",
         "br_ana",
         "ca_eccc",
         "ch_foen",
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_pegelonline",
         "dk_vanda",
         "ee_est",
         "fi_syke",
         "fr_hydroportail",
+        "ie_opw",
         "lt_lhmt",
+        "nl_rws",
         "no_nve",
         "pe_senamhi",
         "pl_imgw",
@@ -431,12 +461,17 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "ar_ina",
             "at_ehyd",
             "au_bom",
+            "be_wal",
+            "bg_nimh",
             "ch_foen",
             "cl_dga",
             "co_ideam",
+            "de_pegelonline",
             "dk_vanda",
             "ee_est",
             "fi_syke",
+            "ie_opw",
+            "nl_rws",
             "pe_senamhi",
             "si_arso",
         }
@@ -477,12 +512,17 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "ar_ina",
             "at_ehyd",
             "au_bom",
+            "be_wal",
+            "bg_nimh",
             "ch_foen",
             "cl_dga",
             "co_ideam",
+            "de_pegelonline",
             "dk_vanda",
             "ee_est",
             "fi_syke",
+            "ie_opw",
+            "nl_rws",
             "pe_senamhi",
             "si_arso",
             "usgs_nwis",
@@ -528,6 +568,7 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         return Withheld()
 
     from rivretrieve._internal.providers.au_bom.origins import GeorefsystemToEpsgConversion
+    from rivretrieve._internal.providers.de_pegelonline.origins import CrsFromCoordinatePresenceConversion
 
     return {
         (ProviderId("ar_ina"), "stations"): {
@@ -566,6 +607,24 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("metadata_station_latitude", FloatConversion()),
             "longitude": field("metadata_station_longitude", FloatConversion()),
             "crs": unpublished("https://vodostaji.voda.ba/data/internet/stations/stations.json"),
+        },
+        (ProviderId("be_wal"), "stations"): {
+            "provider_id": authored("be_wal"),
+            "station_id": field("station_no"),
+            "latitude": field("station_latitude", FloatConversion()),
+            "longitude": field("station_longitude", FloatConversion()),
+            "crs": documented(
+                "https://hydrometrie.wallonie.be/services/KiWIS/KiWIS"
+                "?service=kisters&type=queryServices&datasource=0&format=json"
+                "&request=getStationList&returnfields=all&ca_sta=all"
+            ),
+        },
+        (ProviderId("bg_nimh"), "stations"): {
+            "provider_id": authored("bg_nimh"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude", FloatConversion()),
+            "longitude": field("longitude", FloatConversion()),
+            "crs": documented("https://www.danubehis.org/results/BG16850_HYDRO"),
         },
         (ProviderId("ca_eccc"), "stations"): {
             "provider_id": authored("ca_eccc"),
@@ -609,6 +668,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("GEOGR2", FloatConversion()),
             "crs": unpublished("https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf"),
         },
+        (ProviderId("de_pegelonline"), "stations"): {
+            "provider_id": authored("de_pegelonline"),
+            "station_id": field("uuid"),
+            "latitude": field("latitude"),
+            "longitude": field("longitude"),
+            "crs": field("latitude", CrsFromCoordinatePresenceConversion()),
+        },
         (ProviderId("fi_syke"), "stations"): {
             "provider_id": authored("fi_syke"),
             "station_id": field("Paikka_Id"),
@@ -632,6 +698,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("x"),
             "crs": documented("https://hydro.eaufrance.fr/build/8529.fdb00780.js"),
         },
+        (ProviderId("ie_opw"), "stations"): {
+            "provider_id": authored("ie_opw"),
+            "station_id": field("station_no"),
+            "latitude": field("station_latitude", FloatConversion()),
+            "longitude": field("station_longitude", FloatConversion()),
+            "crs": documented("https://waterlevel.ie/geojson/"),
+        },
         (ProviderId("fr_hubeau"), "temperature/station"): {
             "provider_id": authored("fr_hubeau"),
             "station_id": field("code_station"),
@@ -645,6 +718,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("coordinates", StructMemberConversion()),
             "longitude": field("coordinates", StructMemberConversion()),
             "crs": documented("https://api.meteo.lt/"),
+        },
+        (ProviderId("nl_rws"), "stations"): {
+            "provider_id": authored("nl_rws"),
+            "station_id": field("Code"),
+            "latitude": field("Lat"),
+            "longitude": field("Lon"),
+            "crs": field("Coordinatenstelsel", Etrs89CrsConversion()),
         },
         (ProviderId("uk_nrfa"), "stations"): {
             "provider_id": authored("uk_nrfa"),
@@ -727,6 +807,9 @@ def test_provider_declarations_preserve_reviewed_identity_and_coordinate_fields(
     # deliberately absent from BUILTIN_PROVIDER_IDS. dk_vanda was in that same
     # state during Effort #800, step 5, until its real catalogue was built and
     # it was registered as a LiveStages provider (see declaration.py).
+    # de_pegelonline went through that same transition at #1020: its origin
+    # declarations and packaged catalogue existed from Effort #1017, step 2, and
+    # it is now registered as a LiveStages provider too.
     assert registered == ORIGIN_GATE_ENROLLED_PROVIDERS - {ProviderId("za_dws")}
     assert {(provider, case.identity): case.declarations for provider, case in CASES} == _expected_declarations()
     assert all(tuple(case.declarations) == SCHEMA_COLUMNS for _, case in CASES)
@@ -922,6 +1005,8 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("ar_ina"), "stations"): (829, "EPSG:4326"),
     (ProviderId("at_ehyd"), "stations"): (746, "EPSG:4326"),
     (ProviderId("ba_fhmzbih"), "stations"): (60, "unknown"),
+    (ProviderId("be_wal"), "stations"): (338, "EPSG:4326"),
+    (ProviderId("bg_nimh"), "stations"): (68, "EPSG:4326"),
     (ProviderId("ca_eccc"), "stations"): (8_057, "EPSG:4326"),
     (ProviderId("cz_chmi"), "stations"): (831, "unknown"),
     (ProviderId("dk_vanda"), "stations"): (1_565, "EPSG:4326"),
@@ -930,6 +1015,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("fr_hubeau"), "hydrometrie/referentiel/stations"): (6_475, "EPSG:4326"),
     (ProviderId("fr_hubeau"), "temperature/station"): (872, "EPSG:4326"),
     (ProviderId("fr_hydroportail"), "stations"): (6_409, "EPSG:4326"),
+    (ProviderId("ie_opw"), "stations"): (385, "EPSG:4326"),
     (ProviderId("lt_lhmt"), "stations"): (97, "EPSG:4326"),
     (ProviderId("uk_nrfa"), "stations"): (1_604, "EPSG:4326"),
     (ProviderId("no_nve"), "stations"): (4_902, "unknown"),
@@ -999,6 +1085,20 @@ def _assert_reviewed_crs(
     elif adapter.provider_id == ProviderId("fi_syke"):
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "KoordErTmIta"
+        assert stations["crs"].unique().to_list() == ["EPSG:4258"]
+    elif adapter.provider_id == ProviderId("de_pegelonline"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "latitude"
+        assert stations.height == 764
+        assert stations.filter(pl.col("crs") == "EPSG:4326").height == 711
+        assert stations.filter(pl.col("crs") == "unknown").height == 53
+        expected_crs = [
+            "EPSG:4326" if val is not None else "unknown" for val in case_native.data.sort("uuid")["latitude"].to_list()
+        ]
+        assert stations.sort("station_id")["crs"].to_list() == expected_crs
+    elif adapter.provider_id == ProviderId("nl_rws"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "Coordinatenstelsel"
         assert stations["crs"].unique().to_list() == ["EPSG:4258"]
     elif adapter.provider_id == ProviderId("si_arso"):
         assert isinstance(origin, Field)
@@ -1155,6 +1255,20 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "be_wal",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/be_wal/official",
+                "maintenance/catalogue/be_wal/official/selection.json",
+            ),
+        ),
+        pytest.param(
+            "bg_nimh",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/bg_nimh/official",
+                "maintenance/catalogue/bg_nimh/official/selection.json",
+            ),
+        ),
+        pytest.param(
             "dk_vanda",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/dk_vanda/official",
@@ -1166,6 +1280,27 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ee_est/official",
                 "maintenance/catalogue/ee_est/official/selection.json",
+            ),
+        ),
+        pytest.param(
+            "ie_opw",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/ie_opw/official",
+                "maintenance/catalogue/ie_opw/official/selection.json",
+            ),
+        ),
+        pytest.param(
+            "de_pegelonline",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/de_pegelonline/official",
+                "maintenance/catalogue/station_metadata/review.json",
+            ),
+        ),
+        pytest.param(
+            "nl_rws",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/nl_rws/official",
+                "maintenance/catalogue/station_metadata/review.json",
             ),
         ),
         pytest.param(
@@ -1355,12 +1490,17 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ar_ina",
         "at_ehyd",
         "au_bom",
+        "be_wal",
+        "bg_nimh",
         "ch_foen",
         "cl_dga",
         "co_ideam",
+        "de_pegelonline",
         "dk_vanda",
         "ee_est",
         "fi_syke",
+        "ie_opw",
+        "nl_rws",
         "pe_senamhi",
         "si_arso",
     }:
@@ -1372,11 +1512,16 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     elif adapter.provider_id in {
         "ar_ina",
         "at_ehyd",
+        "be_wal",
+        "bg_nimh",
         "ch_foen",
         "cl_dga",
         "co_ideam",
+        "de_pegelonline",
         "dk_vanda",
         "ee_est",
+        "ie_opw",
+        "nl_rws",
         "pe_senamhi",
         "si_arso",
     }:
@@ -1434,12 +1579,17 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ar_ina",
         "at_ehyd",
         "au_bom",
+        "be_wal",
+        "bg_nimh",
         "ch_foen",
         "cl_dga",
         "co_ideam",
+        "de_pegelonline",
         "dk_vanda",
         "ee_est",
         "fi_syke",
+        "ie_opw",
+        "nl_rws",
         "pe_senamhi",
         "si_arso",
     }:
@@ -1452,8 +1602,10 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ch_foen",
         "cl_dga",
         "cz_chmi",
+        "de_pegelonline",
         "fi_syke",
         "lt_lhmt",
+        "nl_rws",
         "uk_nrfa",
         "no_nve",
         "th_thaiwater",
@@ -1464,20 +1616,25 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ar_ina",
         "at_ehyd",
         "au_bom",
+        "be_wal",
+        "bg_nimh",
         "ch_foen",
         "cl_dga",
         "co_ideam",
+        "de_pegelonline",
         "dk_vanda",
         "ee_est",
         "fi_syke",
         "fr_hubeau",
+        "ie_opw",
+        "nl_rws",
         "pe_senamhi",
         "si_arso",
     }:
         selected_receipt = product_root / f"{adapter.provider_id}.input-receipt.json"
         selected_receipt.write_text(catalogue_input_receipt.model_dump_json())
         arguments.extend(("--input-receipt", str(selected_receipt)))
-    if adapter.provider_id in {"at_ehyd", "co_ideam", "ee_est", "pe_senamhi", "si_arso"}:
+    if adapter.provider_id in {"at_ehyd", "be_wal", "bg_nimh", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"}:
         arguments.extend(
             (
                 "--evidence-root",

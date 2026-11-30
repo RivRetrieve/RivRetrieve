@@ -7,10 +7,11 @@ import json
 import re
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
+from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 from types import MappingProxyType
@@ -40,7 +41,9 @@ from rivretrieve._internal.source_annotations import (
 from rivretrieve._internal.source_series import (
     InventorySnapshot,
     OutcomeStatus,
+    PhysicalFacts,
     RetrievalOutcome,
+    SourceIdentity,
     SourceSeries,
     admission,
 )
@@ -283,6 +286,21 @@ class _JSONObject(list[tuple[str, object]]):
     pass
 
 
+class _DuplicateJSONKeyError(Exception):
+    pass
+
+
+def _reject_json_constant(value: str) -> NoReturn:
+    raise ValueError(value)
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise _DuplicateJSONKeyError()
+    return result
+
+
 _PARTITION_FILE = re.compile(r"product=[^/=]+/year=[0-9]{4}/[^/]+\.parquet")
 _ANN_PARTITION_FILE = re.compile(r"product=[^/=]+/year=[0-9]{4}/annotations=[^/]+/[^/]+\.parquet")
 _PARTITION_DIRECTORY = re.compile(r"product=[^/=]+/year=[0-9]{4}")
@@ -322,39 +340,51 @@ def _materialize_json(value: object, path: tuple[str, ...]) -> object:
     return value
 
 
-def _read_raw_manifest(store: StoreRoot, provider_id: ProviderId) -> dict[str, Any]:
+def _read_manifest_bytes(store: StoreRoot, provider_id: ProviderId) -> bytes:
     try:
-        manifest_bytes = (Path(store) / "manifest.json").read_bytes()
+        return (Path(store) / "manifest.json").read_bytes()
     except OSError:
         _refuse(StoreRefusalKind.MALFORMED, store, provider_id, "manifest.io:manifest.json")
+
+
+def _parse_raw_manifest_bytes(manifest_bytes: bytes, store: StoreRoot, provider_id: ProviderId) -> dict[str, Any]:
     try:
         manifest_text = manifest_bytes.decode("utf-8", errors="strict")
     except UnicodeDecodeError:
         _refuse(StoreRefusalKind.MALFORMED, store, provider_id, "manifest.utf8:manifest.json")
     try:
-        parsed = json.loads(
+        materialized = json.loads(
             manifest_text,
-            object_pairs_hook=_JSONObject,
-            parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)),
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_json_constant,
         )
-    except json.JSONDecodeError:
-        _refuse(StoreRefusalKind.MALFORMED, store, provider_id, "manifest.json:syntax")
-    except ValueError as error:
-        if isinstance(error, json.JSONDecodeError):
+    except _DuplicateJSONKeyError:
+        try:
+            parsed = json.loads(
+                manifest_text,
+                object_pairs_hook=_JSONObject,
+                parse_constant=_reject_json_constant,
+            )
+        except (json.JSONDecodeError, ValueError):
             _refuse(StoreRefusalKind.MALFORMED, store, provider_id, "manifest.json:syntax")
+        try:
+            materialized = _materialize_json(parsed, ())
+        except ValueError as error:
+            _refuse(
+                StoreRefusalKind.MALFORMED,
+                store,
+                provider_id,
+                f"manifest.json:duplicate:{error}",
+            )
+    except (json.JSONDecodeError, ValueError):
         _refuse(StoreRefusalKind.MALFORMED, store, provider_id, "manifest.json:syntax")
-    try:
-        materialized = _materialize_json(parsed, ())
-    except ValueError as error:
-        _refuse(
-            StoreRefusalKind.MALFORMED,
-            store,
-            provider_id,
-            f"manifest.json:duplicate:{error}",
-        )
     if not isinstance(materialized, dict):
         _refuse(StoreRefusalKind.MALFORMED, store, provider_id, "manifest.root:type")
     return cast(dict[str, Any], materialized)
+
+
+def _read_raw_manifest(store: StoreRoot, provider_id: ProviderId) -> dict[str, Any]:
+    return _parse_raw_manifest_bytes(_read_manifest_bytes(store, provider_id), store, provider_id)
 
 
 def _check_revision(raw: dict[str, Any], store: StoreRoot, provider_id: ProviderId) -> None:
@@ -405,13 +435,18 @@ def _schema_error_path(error: Any, raw: dict[str, Any]) -> str:
     return ".".join(path) if path else "root"
 
 
-def _validate_manifest_schema(raw: dict[str, Any], store: StoreRoot, provider_id: ProviderId) -> None:
+@lru_cache(maxsize=2)
+def _manifest_schema_validator(format_version: int) -> Any:
     schema_resource = resources.files(__package__).joinpath("manifest.schema.json")
     schema = json.loads(schema_resource.read_text(encoding="utf-8"))
-    if raw["format_version"] == 11:
+    if format_version == 11:
         schema = schema["$defs"]["accumulated"]
     Draft202012Validator.check_schema(schema)
-    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    return Draft202012Validator(schema, format_checker=FormatChecker())
+
+
+def _validate_manifest_schema(raw: dict[str, Any], store: StoreRoot, provider_id: ProviderId) -> None:
+    validator = _manifest_schema_validator(raw["format_version"])
     errors = sorted(
         validator.iter_errors(raw),
         key=lambda error: (
@@ -870,11 +905,13 @@ def _validate_annotation_partitions(
 def _parse_manifest(
     raw: dict[str, Any],
     *,
+    metadata: _ValidatedManifestMetadata | None = None,
     annotation_schemas: tuple[AnnotationSchema, ...] = (),
     annotation_partition_row_counts: Mapping[PartitionIdentifier, int] | None = None,
     series_annotations: tuple[SeriesAnnotationTable, ...] = (),
 ) -> StoreManifest:
     source_schema = raw["source_schema"]
+    manifest_metadata = metadata.manifest_fields() if metadata is not None else _metadata(raw)
     return StoreManifest(
         format_version=12,
         provider_id=ProviderId(raw["provider_id"]),
@@ -911,7 +948,7 @@ def _parse_manifest(
         annotation_schemas=annotation_schemas,
         annotation_partition_row_counts=annotation_partition_row_counts or {},
         series_annotations=series_annotations,
-        **_metadata(raw),
+        **manifest_metadata,
     )
 
 
@@ -924,9 +961,34 @@ def _validate_store_contents(
     store: StoreRoot,
     provider_id: ProviderId,
     checked_partitions: frozenset[PartitionIdentifier] | None = None,
+    *,
+    raw_manifest: dict[str, Any] | None = None,
 ) -> ValidatedStore:
+    validated, _ = _validate_store_contents_with_metadata(
+        store,
+        provider_id,
+        checked_partitions,
+        raw_manifest=raw_manifest,
+    )
+    return validated
+
+
+def _validate_store_contents_with_metadata(
+    store: StoreRoot,
+    provider_id: ProviderId,
+    checked_partitions: frozenset[PartitionIdentifier] | None = None,
+    *,
+    raw_manifest: dict[str, Any] | None = None,
+    validated_metadata: _ValidatedManifestMetadata | None = None,
+) -> tuple[ValidatedStore, _ValidatedManifestMetadata]:
     try:
-        return _validate_contents(store, provider_id, checked_partitions)
+        return _validate_contents_with_metadata(
+            store,
+            provider_id,
+            checked_partitions,
+            raw_manifest=raw_manifest,
+            validated_metadata=validated_metadata,
+        )
     except (OSError, pa.ArrowException) as error:
         _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.parquet:{error}")
 
@@ -936,31 +998,49 @@ def _validate_contents(
     provider_id: ProviderId,
     checked_partitions: frozenset[PartitionIdentifier] | None,
 ) -> ValidatedStore:
+    validated, _ = _validate_contents_with_metadata(store, provider_id, checked_partitions)
+    return validated
+
+
+def _validate_contents_with_metadata(
+    store: StoreRoot,
+    provider_id: ProviderId,
+    checked_partitions: frozenset[PartitionIdentifier] | None,
+    *,
+    raw_manifest: dict[str, Any] | None = None,
+    validated_metadata: _ValidatedManifestMetadata | None = None,
+) -> tuple[ValidatedStore, _ValidatedManifestMetadata]:
     # A subset is only used by integrity.py after proving unchanged support.
-    raw = _read_raw_manifest(store, provider_id)
-    _check_revision(raw, store, provider_id)
-    stored_provider = raw.get("provider_id")
-    identity = publication_identity_fields((stored_provider,)) if isinstance(stored_provider, str) else {}
-    for field_name, expected in identity.items():
-        if raw.get(field_name) != expected:
-            _refuse(StoreRefusalKind.INCOMPATIBLE, store, provider_id, f"{field_name}:expected {expected}")
-    _validate_manifest_schema(raw, store, provider_id)
-    if raw["provider_id"] != str(provider_id):
-        _refuse(StoreRefusalKind.INCOMPATIBLE, store, provider_id, f"manifest.provider_id:{raw['provider_id']!r}")
-    _validate_metadata(raw, store, provider_id)
-    definitions = {item.series_id: item for item in _metadata(raw)["series"]}
+    raw = _read_raw_manifest(store, provider_id) if raw_manifest is None else raw_manifest
+    if validated_metadata is None:
+        _check_revision(raw, store, provider_id)
+        stored_provider = raw.get("provider_id")
+        identity = publication_identity_fields((stored_provider,)) if isinstance(stored_provider, str) else {}
+        for field_name, expected in identity.items():
+            if raw.get(field_name) != expected:
+                _refuse(StoreRefusalKind.INCOMPATIBLE, store, provider_id, f"{field_name}:expected {expected}")
+        _validate_manifest_schema(raw, store, provider_id)
+        if raw["provider_id"] != str(provider_id):
+            _refuse(StoreRefusalKind.INCOMPATIBLE, store, provider_id, f"manifest.provider_id:{raw['provider_id']!r}")
+        metadata = _validate_metadata(raw, store, provider_id)
+    else:
+        metadata = validated_metadata
+    definitions = {item.series_id: item for item in metadata.series}
     ann_schemas, ann_counts, ser_tables = _parse_annotations_metadata(raw, store, provider_id, definitions)
     schemas_by_id = {item.schema_id: item for item in ann_schemas}
     if raw["format_version"] == 11:
-        return _validate_accumulated(
+        validated = _validate_accumulated(
             raw,
             store,
             provider_id,
             checked_partitions,
+            metadata=metadata,
+            definitions=definitions,
             ann_schemas=ann_schemas,
             ann_counts=ann_counts,
             ser_tables=ser_tables,
         )
+        return validated, metadata
     _validate_source_contract(raw, store, provider_id)
     partition_files, ann_partition_files = _discover_partitions(raw, store, provider_id)
     retained_columns = tuple(
@@ -981,7 +1061,7 @@ def _validate_contents(
             store,
             provider_id,
         )
-    _validate_series_partitions(raw, checked_files, store, provider_id)
+    _validate_series_partitions(definitions, checked_files, store, provider_id)
     _validate_annotation_partitions(
         raw,
         partition_files,
@@ -994,15 +1074,19 @@ def _validate_contents(
     )
     manifest = _parse_manifest(
         raw,
+        metadata=metadata,
         annotation_schemas=ann_schemas,
         annotation_partition_row_counts=ann_counts,
         series_annotations=ser_tables,
     )
-    return ValidatedStore(
-        root=store,
-        manifest=manifest,
-        partition_files=partition_files,
-        annotation_partition_files=ann_partition_files,
+    return (
+        ValidatedStore(
+            root=store,
+            manifest=manifest,
+            partition_files=partition_files,
+            annotation_partition_files=ann_partition_files,
+        ),
+        metadata,
     )
 
 
@@ -1012,12 +1096,18 @@ def _validate_accumulated(
     provider_id: ProviderId,
     checked_partitions: frozenset[PartitionIdentifier] | None = None,
     *,
+    metadata: _ValidatedManifestMetadata | None = None,
+    definitions: Mapping[str, SourceSeries] | None = None,
     ann_schemas: tuple[AnnotationSchema, ...] = (),
     ann_counts: Mapping[PartitionIdentifier, int] | None = None,
     ser_tables: tuple[SeriesAnnotationTable, ...] = (),
 ) -> ValidatedStore:
+    manifest_metadata = metadata.manifest_fields() if metadata is not None else _metadata(raw)
+    series_definitions = (
+        definitions if definitions is not None else {item.series_id: item for item in manifest_metadata["series"]}
+    )
     coverage: list[CoverageInterval] = []
-    outcomes = {item.outcome_id: item for item in _metadata(raw)["outcomes"]}
+    outcomes = {item.outcome_id: item for item in manifest_metadata["outcomes"]}
     for index, item in enumerate(raw["coverage"]):
         try:
             record = CoverageInterval(
@@ -1103,8 +1193,7 @@ def _validate_accumulated(
                     and (series_id, facts_id, timestamp, time_zone) not in observed_keys
                 ):
                     _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"coverage.row:{identifier}")
-    _validate_series_partitions(raw, checked_files, store, provider_id)
-    definitions = {item.series_id: item for item in _metadata(raw)["series"]}
+    _validate_series_partitions(series_definitions, checked_files, store, provider_id)
     schemas_by_id = {item.schema_id: item for item in ann_schemas}
     _validate_annotation_partitions(
         raw,
@@ -1112,7 +1201,7 @@ def _validate_accumulated(
         ann_partitions,
         checked_partitions,
         schemas_by_id,
-        definitions,
+        series_definitions,
         store,
         provider_id,
         starts=starts,
@@ -1128,7 +1217,7 @@ def _validate_accumulated(
         annotation_schemas=ann_schemas,
         annotation_partition_row_counts=ann_counts or {},
         series_annotations=ser_tables,
-        **_metadata(raw),
+        **manifest_metadata,
     )
     return ValidatedStore(
         root=store,
@@ -1138,13 +1227,70 @@ def _validate_accumulated(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _ValidatedManifestMetadata:
+    series: tuple[SourceSeries, ...]
+    inventories: tuple[InventorySnapshot, ...]
+    outcomes: tuple[RetrievalOutcome, ...]
+    issues: tuple[Issue, ...]
+    source_calls: tuple[dict[str, object], ...]
+    supporting_outcomes: tuple[RetrievalOutcome, ...]
+
+    def manifest_fields(self) -> dict[str, Any]:
+        return {
+            "series": self.series,
+            "inventories": self.inventories,
+            "outcomes": self.outcomes,
+            "issues": self.issues,
+            "source_calls": self.source_calls,
+        }
+
+
 def _supporting_outcomes(raw: dict[str, Any]) -> tuple[RetrievalOutcome, ...]:
     return tuple(RetrievalOutcome.model_validate(item) for item in raw.get("supporting_outcomes", ()))
 
 
+def _validate_series_list(raw_series: Sequence[object]) -> tuple[SourceSeries, ...]:
+    identity_cache: dict[str, SourceIdentity] = {}
+    facts_cache: dict[str, PhysicalFacts] = {}
+    validated: list[SourceSeries] = []
+    for item in raw_series:
+        if type(item) is not dict:
+            validated.append(SourceSeries.model_validate(item))
+            continue
+        item_dict = cast(dict[str, Any], item)
+        raw_identity = item_dict.get("identity")
+        raw_facts = item_dict.get("facts")
+        if type(raw_identity) is not dict or type(raw_facts) is not list:
+            validated.append(SourceSeries.model_validate(item_dict))
+            continue
+        try:
+            ident_key = json.dumps(raw_identity, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            identity = identity_cache.get(ident_key)
+            if identity is None:
+                identity = SourceIdentity.model_validate(raw_identity)
+                identity_cache[ident_key] = identity
+            parsed_facts: list[PhysicalFacts] = []
+            for fact_item in cast(list[object], raw_facts):
+                if type(fact_item) is not dict:
+                    raise TypeError("fact item must be a dict")
+                fact_key = json.dumps(fact_item, sort_keys=True, separators=(",", ":"), allow_nan=False)
+                fact = facts_cache.get(fact_key)
+                if fact is None:
+                    fact = PhysicalFacts.model_validate(fact_item)
+                    facts_cache[fact_key] = fact
+                parsed_facts.append(fact)
+            validated.append(
+                SourceSeries.model_validate({**item_dict, "identity": identity, "facts": tuple(parsed_facts)})
+            )
+        except (ValidationError, ValueError, TypeError):
+            validated.append(SourceSeries.model_validate(item_dict))
+    return tuple(validated)
+
+
 def _metadata(raw: dict[str, Any]) -> dict[str, Any]:
     return {
-        "series": tuple(SourceSeries.model_validate(item) for item in raw["series"]),
+        "series": _validate_series_list(raw["series"]),
         "inventories": tuple(InventorySnapshot.model_validate(item) for item in raw["inventories"]),
         "outcomes": tuple(RetrievalOutcome.model_validate(item) for item in raw["outcomes"]),
         "issues": tuple(Issue.model_validate(item) for item in raw["issues"]),
@@ -1152,7 +1298,7 @@ def _metadata(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _validate_metadata(raw: dict[str, Any], store: StoreRoot, provider_id: ProviderId) -> None:
+def _validate_metadata(raw: dict[str, Any], store: StoreRoot, provider_id: ProviderId) -> _ValidatedManifestMetadata:
     try:
         metadata = _metadata(raw)
         support = _supporting_outcomes(raw)
@@ -1283,12 +1429,24 @@ def _validate_metadata(raw: dict[str, Any], store: StoreRoot, provider_id: Provi
                 or len(set(references)) != len(references)
             ):
                 _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"issue.acquisitions:{index}")
+    return _ValidatedManifestMetadata(
+        series=metadata["series"],
+        inventories=metadata["inventories"],
+        outcomes=metadata["outcomes"],
+        issues=metadata["issues"],
+        source_calls=metadata["source_calls"],
+        supporting_outcomes=support,
+    )
 
 
 def _validate_series_partitions(
-    raw: dict[str, Any], partitions: Mapping[PartitionIdentifier, Path], store: StoreRoot, provider_id: ProviderId
+    definitions: Mapping[str, SourceSeries],
+    partitions: Mapping[PartitionIdentifier, Path],
+    store: StoreRoot,
+    provider_id: ProviderId,
 ) -> None:
-    definitions = {item.series_id: item for item in _metadata(raw)["series"]}
+    if not partitions:
+        return
     for identifier, path in partitions.items():
         product = str(identifier).split("/", 1)[0].removeprefix("product=")
         for batch in _open_parquet(path).iter_batches(columns=["station_id", "series_id", "facts_id", "source_unit"]):

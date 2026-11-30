@@ -78,6 +78,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "ar_ina": (10_777, 0, 0),
         "at_ehyd": (8_206, 0, 0),
         "ba_fhmzbih": (180, 0, 0),
+        "be_wal": (20_956, 0, 0),
         "bg_nimh": (136, 0, 0),
         "br_ana": (107_484, 0, 0),
         "ca_eccc": (16_114, 0, 0),
@@ -85,11 +86,14 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "cl_dga": (1_568, 0, 0),
         "co_ideam": (27_440, 0, 0),
         "cz_chmi": (4_155, 0, 0),
+        "de_pegelonline": (3_820, 0, 0),
         "ee_est": (1_080, 0, 0),
         # Native inventories acquired 2026-09-21; these are snapshot checks.
         "fr_hubeau": (20_297, 0, 0),
         "fr_hydroportail": (12_818, 0, 0),
+        "ie_opw": (4_620, 0, 0),
         "lt_lhmt": (194, 0, 0),
+        "nl_rws": (17_060, 0, 0),
         "no_nve": (44_118, 0, 0),
         "pl_imgw": (3_903, 0, 0),
         "si_arso": (11_142, 4_038, 4_038),
@@ -113,6 +117,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "ar_ina",
         "at_ehyd",
         "ba_fhmzbih",
+        "be_wal",
         "bg_nimh",
         "br_ana",
         "ca_eccc",
@@ -120,10 +125,13 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_pegelonline",
         "ee_est",
         "fr_hubeau",
         "fr_hydroportail",
+        "ie_opw",
         "lt_lhmt",
+        "nl_rws",
         "no_nve",
         "pl_imgw",
         "si_arso",
@@ -135,12 +143,13 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms: dict[str, tuple[str | None, str | None]] = dict.fromkeys(provider_ids, (None, None))
     expected_provider_terms["ar_ina"] = ("Creative Commons Atribución 4.0 Internacional", None)
     expected_provider_terms["at_ehyd"] = ("CC BY 4.0", "Datenquelle: ehyd.gv.at")
+    expected_provider_terms["be_wal"] = (
+        None,
+        "« Sources des données : Service public de Wallonie » ou « Sources des données : SPW »",
+    )
     expected_provider_terms["bg_nimh"] = (
-        "NIMH Open Data Terms (Directive (EU) 2019/1024, Directive 2003/4/EC, INSPIRE 2007/2/EC)",
-        "Primary hydrometric data provided by the National Institute of Meteorology and Hydrology of Bulgaria "
-        "(НИМХ / NIMH, https://info.meteo.bg/openData/), reused under NIMH Open Data Terms "
-        "(Directive (EU) 2019/1024 / Directive 2003/4/EC). Stage values converted by RivRetrieve from native "
-        "centimetres (cm) to metres (m).",
+        None,
+        "При всяко публикуване, разпространение или интегриране на данните — независимо от формата и целта — потребителят е длъжен ясно и видимо да посочи НИМХ като източник на първичните данни, включително когато данните са обработени, агрегирани или комбинирани с други източници.",
     )
     expected_provider_terms["ch_foen"] = ("Freie Nutzung. Quellenangabe ist Pflicht.", None)
     expected_provider_terms["co_ideam"] = (
@@ -159,6 +168,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "Produkty Českého hydrometeorologického ústavu dostupné na těchto webových stránkách podléhají licenci Creative Commons 4.0 CC-BY.",
         "Dílo smíte sdílet a upravovat za podmínky uvedení původu (zdroje ČHMÚ).",
     )
+    expected_provider_terms["de_pegelonline"] = (
+        "Informationen, Produkte oder Dienste, die Sie von dieser Website erhalten, dürfen übernommen werden. Dies geschieht auf der Grundlage der Lizenz DL-DE->Zero-2.0",
+        None,
+    )
     expected_provider_terms["fr_hubeau"] = (
         "La réutilisation des Jeux de données est régie par la licence ouverte Etalab, https://www.etalab.gouv.fr/licence-ouverte-open-licence. Les Jeux de données sont donc librement et gratuitement utilisables et réutilisables, y compris dans un but commercial.",
         "L'utilisateur de ces données doit néanmoins veiller à citer l'auteur des Jeux de données.",
@@ -174,6 +187,14 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["si_arso"] = (
         "Podatki so dostopni pod Creative Commons - Attribution 4.0 International (CC BY 4.0) licenco. (https://creativecommons.org/licenses/by/4.0)",
         "Pri objavi, distribuciji ali uporabi podatkov v kakršnekoli namene je potrebno citirati vir podatkov: Agencije Republike Slovenije za okolje (ali skrajšano: ARSO).",
+    )
+    expected_provider_terms["ie_opw"] = (
+        "CC BY 4.0",
+        "Contains Irish Public Sector Information licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence (source http://waterlevel.ie/hydro-data/ - provided by the Office of Public Works.)",
+    )
+    expected_provider_terms["nl_rws"] = (
+        "CC0-1.0",
+        "Bron: Rijkswaterstaat – Waterwebservices",
     )
     expected_provider_terms["no_nve"] = (
         "The data provided by the API is licensed under the Norwegian License for Open Government Data (NLOD) "

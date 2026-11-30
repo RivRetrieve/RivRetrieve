@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pyarrow.fs as pafs
@@ -29,13 +29,12 @@ from rivretrieve._internal.store.lifecycle import (
 from rivretrieve._internal.store.validation import (
     ObservationStoreRefusedError,
     PartitionIdentifier,
-    StoreRefusalKind,
     StoreRoot,
     ValidatedStore,
     _check_revision,
-    _refuse,
-    _supporting_outcomes,
-    _validate_store_contents,
+    _parse_raw_manifest_bytes,
+    _read_manifest_bytes,
+    _validate_store_contents_with_metadata,
     validate_store,
 )
 
@@ -537,16 +536,6 @@ def _rewrite_refusal_store(
     return ObservationStoreRefusedError(replace(error.refusal, store=target_store))
 
 
-def _read_raw_manifest_bytes(raw_bytes: bytes, store: StoreRoot, provider_id: ProviderId) -> dict[str, Any]:
-    try:
-        parsed = json.loads(raw_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"manifest.json:{error}")
-    if not isinstance(parsed, dict):
-        _refuse(StoreRefusalKind.MALFORMED, store, provider_id, "manifest.json:root must be a JSON object")
-    return parsed
-
-
 def inspect_remote_integrity(
     root: RemoteStoreRoot,
     provider_id: ProviderId,
@@ -567,7 +556,7 @@ def inspect_remote_integrity(
         manifest_bytes = root.client.get_bytes(root.child("manifest.json").prefix)
     except OSError as error:
         _fail(store_root, provider_id, f"manifest:{error}")
-    raw_manifest = _read_raw_manifest_bytes(manifest_bytes, store_root, provider_id)
+    raw_manifest = _parse_raw_manifest_bytes(manifest_bytes, store_root, provider_id)
     _check_revision(raw_manifest, store_root, provider_id)
 
     if SEAL_NAME not in remote_objects:
@@ -634,14 +623,18 @@ def inspect_remote_integrity(
 
     with TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
-        (tmp_path / "manifest.json").write_bytes(manifest_bytes)
         for name in files:
             if name != "manifest.json":
                 placeholder = tmp_path / name
                 placeholder.parent.mkdir(parents=True, exist_ok=True)
                 placeholder.write_bytes(b"")
         try:
-            validated_local = _validate_store_contents(StoreRoot(tmp_path), provider_id, frozenset())
+            validated_local, validated_metadata = _validate_store_contents_with_metadata(
+                StoreRoot(tmp_path),
+                provider_id,
+                frozenset(),
+                raw_manifest=raw_manifest,
+            )
         except ObservationStoreRefusedError as error:
             raise _rewrite_refusal_store(error, store_root) from error
 
@@ -671,7 +664,7 @@ def inspect_remote_integrity(
         validated_remote,
         generation,
         files,
-        _supporting_outcomes(raw_manifest),
+        validated_metadata.supporting_outcomes,
         seal_size=remote_objects[SEAL_NAME][0],
     )
 
@@ -803,7 +796,17 @@ def seal_remote_stage(
             placeholder.write_bytes(b"")
 
     try:
-        candidate_meta = _validate_store_contents(stage_store, provider_id, frozenset())
+        raw_manifest = _parse_raw_manifest_bytes(
+            _read_manifest_bytes(stage_store, provider_id),
+            stage_store,
+            provider_id,
+        )
+        candidate_meta, validated_metadata = _validate_store_contents_with_metadata(
+            stage_store,
+            provider_id,
+            frozenset(),
+            raw_manifest=raw_manifest,
+        )
     except ObservationStoreRefusedError as error:
         raise _rewrite_refusal_store(error, remote_store) from error
 
@@ -825,10 +828,19 @@ def seal_remote_stage(
         _preserves_support(previous.store, candidate_meta, set(reused_map))
 
     checked_subset = frozenset(set(meta_files) - set(reused_map))
-    try:
-        candidate = _validate_store_contents(stage_store, provider_id, checked_subset)
-    except ObservationStoreRefusedError as error:
-        raise _rewrite_refusal_store(error, remote_store) from error
+    if checked_subset:
+        try:
+            candidate, validated_metadata = _validate_store_contents_with_metadata(
+                stage_store,
+                provider_id,
+                checked_subset,
+                raw_manifest=raw_manifest,
+                validated_metadata=validated_metadata,
+            )
+        except ObservationStoreRefusedError as error:
+            raise _rewrite_refusal_store(error, remote_store) from error
+    else:
+        candidate = candidate_meta
 
     expected_names = {
         "manifest.json",
@@ -857,7 +869,6 @@ def seal_remote_stage(
     seal_bytes = _canonical(payload)
     (stage_dir / SEAL_NAME).write_bytes(seal_bytes)
 
-    raw_manifest = _read_raw_manifest_bytes((stage_dir / "manifest.json").read_bytes(), remote_store, provider_id)
     remote_partitions = {
         identifier: remote_root.child(path.relative_to(stage_dir).as_posix())
         for identifier, path in candidate.partition_files.items()
@@ -876,7 +887,7 @@ def seal_remote_stage(
         validated_remote,
         generation,
         files,
-        _supporting_outcomes(raw_manifest),
+        validated_metadata.supporting_outcomes,
         seal_size=len(seal_bytes),
     )
 

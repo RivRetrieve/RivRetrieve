@@ -37,12 +37,17 @@ _NIMH_OPENDATA_POLICY = PublisherServicePolicy(
     host_origins=("https://info.meteo.bg",),
     operations=("observations", "catalogue_capture"),
     recommendations=OperatingRecommendation(
-        minimum_interval_seconds=1.0,
+        minimum_interval_seconds=0.25,
         max_in_flight=2,
         reason=(
-            "Polite RivRetrieve operating recommendation for Bulgaria NIMH's static Open Data CSV server "
-            "(no published numeric rate limit)."
+            "NIMH publishes no numeric rate limit; polite RivRetrieve operating recommendation for "
+            "Bulgaria NIMH's static Open Data CSV server (callers can adjust pacing via "
+            "RequestPolicy, ServicePolicyOverride, or RIVRETRIEVE_MAX_IN_FLIGHT)."
         ),
+    ),
+    notes=(
+        "NIMH publishes no numeric rate limit for its static Open Data CSV server; "
+        "callers can adjust pacing via RequestPolicy, ServicePolicyOverride, or RIVRETRIEVE_MAX_IN_FLIGHT."
     ),
 )
 

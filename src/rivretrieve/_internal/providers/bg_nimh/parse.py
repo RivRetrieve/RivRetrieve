@@ -50,11 +50,11 @@ _OBSERVATION_TIME = time(8, 0, 0)
 
 
 @dataclass(frozen=True, slots=True)
-class _ParsedStationRow:
+class _RawStationRow:
     station_id: str
-    stage_cm: float | None
-    discharge_m3s: float | None
-    delta_h_cm: int | None
+    raw_stage_cm: str
+    raw_discharge_m3s: str
+    raw_delta_h_cm: str
     flow_threshold_code: str
     stage_trend_code: str
 
@@ -86,7 +86,7 @@ def _parse_optional_int(raw: str, *, field: str, station_id: str) -> int | None:
         ) from error
 
 
-def _decode_daily_csv(content: bytes) -> dict[str, _ParsedStationRow]:
+def _decode_daily_csv_structure(content: bytes) -> dict[str, _RawStationRow]:
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError as error:
@@ -103,7 +103,7 @@ def _decode_daily_csv(content: bytes) -> dict[str, _ParsedStationRow]:
             f"bg_nimh daily CSV header mismatch: expected {list(CSV_COLUMNS)!r}, got {header!r}"
         )
 
-    rows: dict[str, _ParsedStationRow] = {}
+    rows: dict[str, _RawStationRow] = {}
     for line_no, raw_row in enumerate(reader, start=2):
         if len(raw_row) != len(CSV_COLUMNS):
             raise UnsupportedSourceStructureError(
@@ -114,11 +114,11 @@ def _decode_daily_csv(content: bytes) -> dict[str, _ParsedStationRow]:
             raise UnsupportedSourceStructureError(f"bg_nimh daily CSV line {line_no} has blank station code N")
         if station_id in rows:
             raise UnsupportedSourceStructureError(f"bg_nimh daily CSV contains duplicate station code {station_id!r}")
-        rows[station_id] = _ParsedStationRow(
+        rows[station_id] = _RawStationRow(
             station_id=station_id,
-            stage_cm=_parse_optional_float(raw_row[1], field="H", station_id=station_id),
-            discharge_m3s=_parse_optional_float(raw_row[2], field="Q", station_id=station_id),
-            delta_h_cm=_parse_optional_int(raw_row[3], field="dH", station_id=station_id),
+            raw_stage_cm=raw_row[1],
+            raw_discharge_m3s=raw_row[2],
+            raw_delta_h_cm=raw_row[3],
             flow_threshold_code=raw_row[4].strip(),
             stage_trend_code=raw_row[5].strip(),
         )
@@ -214,7 +214,7 @@ def _build_pair_parsed_series(
     station: str,
     product: ProductId,
     obs_time: datetime,
-    station_row: _ParsedStationRow | None,
+    station_row: _RawStationRow | None,
 ) -> ParsedSeries:
     spec = SPECS_BY_PRODUCT_ID[str(product)]
     definition = source_series(station, spec)
@@ -264,7 +264,12 @@ def _build_pair_parsed_series(
             AnnotationBundle(series_tables={BG_NIMH_SERIES_SCHEMA.schema_id: series_table}),
         )
 
-    value = station_row.discharge_m3s if spec.csv_column == "Q" else station_row.stage_cm
+    try:
+        raw_value = station_row.raw_discharge_m3s if spec.csv_column == "Q" else station_row.raw_stage_cm
+        value = _parse_optional_float(raw_value, field=spec.csv_column, station_id=station)
+        delta_h_cm = _parse_optional_int(station_row.raw_delta_h_cm, field="dH", station_id=station)
+    except UnsupportedSourceStructureError as error:
+        return _failed_parsed_series(pair_payload, station, product, error)
     measured = value is not None
 
     ann_schema = {**OBSERVATION_STRUCTURAL_SCHEMA, **BG_NIMH_OBSERVATION_SCHEMA.polars_schema()}
@@ -277,7 +282,7 @@ def _build_pair_parsed_series(
             "time": [obs_time],
             "time_zone": ["Europe/Sofia"],
             "measured": [measured],
-            "delta_h_cm": [station_row.delta_h_cm],
+            "delta_h_cm": [delta_h_cm],
             "flow_threshold_code": [station_row.flow_threshold_code],
             "stage_trend_code": [station_row.stage_trend_code],
         },
@@ -360,7 +365,7 @@ def parse_group(
 
     obs_time = _calendar_date_from_payload(payload)
     try:
-        station_rows = _decode_daily_csv(payload.content)
+        station_rows = _decode_daily_csv_structure(payload.content)
     except UnsupportedSourceStructureError as error:
         return {
             key: _failed_parsed_series(pair_payload, key[0], key[1], error)

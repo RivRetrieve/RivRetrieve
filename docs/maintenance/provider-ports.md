@@ -43,6 +43,24 @@ Use `port/<provider>` as the base branch for all pull requests in Steps 1–7,
 including vision publication and user documentation. Verify the base branch
 when opening each pull request.
 
+While a port is in progress on `port/<provider>`, refactors on `main` can
+change how providers retrieve data, load their code or package their
+catalogues. A shared-engine migration that updates every applicable provider
+on `main` can miss a provider still on a port branch, and a clean merge with
+passing provider tests can leave that provider using outdated contracts. The
+implementing agent is responsible for keeping the port aligned with `main`:
+
+- Before requesting Step 8 review, bring `port/<provider>` up to date with
+  `main`. Review changes to the shared engine and this guide since the
+  previous alignment review, or since the port branched from `main` for its
+  first review. Identify which changes apply and adapt the provider to the
+  current contracts.
+- Rerun the affected Step 6 verification on the updated branch before handing
+  the port to the designated reviewer.
+- If changes land on `main` during review that affect the port or its
+  verification, repeat the alignment check and affected verification before
+  merge.
+
 Track the final manual review in a separate Step 8 issue. Once Steps 1–7 are
 complete, the designated reviewer checks the provider, verification results
 and user documentation. Keep any review fixes on the port branch. Merge the

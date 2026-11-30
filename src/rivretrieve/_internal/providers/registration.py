@@ -413,7 +413,7 @@ def register_lazy_manifest(
 
     declared = _load_declared_providers(provider_ids, declaration_loader, eager_stages=False)
     registered = set(registry.list_provider_ids())
-    root = cache_root if cache_root is not None else Path(user_cache_dir("rivretrieve"))
+    root = (cache_root if cache_root is not None else Path(user_cache_dir("rivretrieve"))).resolve()
     for item in declared:
         if item.provider_id in registered:
             continue
@@ -513,7 +513,7 @@ def register_manifest(
             )
 
     registered = set(registry.list_provider_ids())
-    root = cache_root if cache_root is not None else Path(user_cache_dir("rivretrieve"))
+    root = (cache_root if cache_root is not None else Path(user_cache_dir("rivretrieve"))).resolve()
     for item, artifact in zip(declared, artifacts, strict=True):
         if item.provider_id in registered:
             continue

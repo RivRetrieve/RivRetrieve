@@ -797,3 +797,64 @@ def test_usage_remote_cache_example(monkeypatch, tmp_path, s3_server):
     execute_block(block, scope, "docs/usage.md:S3-compatible object storage")
     assert len(transport.requests) == 1
     pl_testing.assert_frame_equal(scope["result"].data, first.data)
+
+
+def test_remote_inspect_integrity_single_pass_and_strict_manifest_refusals(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    s3_server: S3TestServer,
+) -> None:
+    import json
+
+    import rivretrieve._internal.store.validation as validation
+    from rivretrieve._internal.store.remote import inspect_remote_integrity
+    from rivretrieve._internal.store.validation import StoreRefusalKind
+
+    monkeypatch.chdir(tmp_path)
+    s3_server.configure_env(monkeypatch, bucket="hydro-bucket", prefix="archive")
+    store = discovery._resolve_store_root("usgs_nwis", None)
+    assert isinstance(store, RemoteStoreRoot)
+    provider = ProviderId("usgs_nwis")
+
+    definition = _series_definition("s1")
+    out_1, rep_1 = _series_replacement("s1", "o-1", 2020, 1, [10.0])
+    accumulate(store, provider, StoreUpdate((definition,), (), (out_1,), (rep_1,)))
+
+    manifest_parses = 0
+    metadata_calls = 0
+    original_json_loads = json.loads
+    original_metadata = validation._metadata
+
+    def counted_loads(s: str | bytes, *args: object, **kwargs: object) -> object:
+        nonlocal manifest_parses
+        text = s.decode("utf-8", errors="ignore") if isinstance(s, bytes) else s
+        if '"format_version"' in text:
+            manifest_parses += 1
+        return original_json_loads(s, *args, **kwargs)  # type: ignore[arg-type]
+
+    def counted_metadata(raw: dict[str, object]) -> object:
+        nonlocal metadata_calls
+        metadata_calls += 1
+        return original_metadata(raw)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", counted_loads)
+        patch.setattr(validation, "_metadata", counted_metadata)
+        sealed = inspect_remote_integrity(store, provider)
+        assert sealed.generation_id
+        assert manifest_parses == 1
+        assert metadata_calls == 1
+
+    manifest_key = ("hydro-bucket", "archive/usgs_nwis/store/manifest.json")
+    for payload, expected_defect in (
+        (b'{"format_version": 11, "format_version": 11}', "manifest.json:duplicate:format_version"),
+        (b'{"format_version": 11, "bad": NaN}', "manifest.json:syntax"),
+        (b"\xff", "manifest.utf8:manifest.json"),
+        (b"[]", "manifest.root:type"),
+    ):
+        s3_server.objects[manifest_key] = payload
+        with pytest.raises(ObservationStoreRefusedError) as raised:
+            inspect_remote_integrity(store, provider)
+        assert raised.value.refusal.kind is StoreRefusalKind.MALFORMED
+        assert raised.value.refusal.store == store
+        assert raised.value.refusal.defect == expected_defect

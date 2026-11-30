@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping
+from dataclasses import replace
 from datetime import datetime
 
 from rivretrieve._internal.coverage import RequestedInterval
@@ -30,7 +31,15 @@ from rivretrieve._internal.request_planning import (
     execute_planned_acquisition,
 )
 from rivretrieve._internal.source_acquisition import SourceResponseMeaning
-from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
+from rivretrieve._internal.source_series import (
+    InventoryCompleteness,
+    InventorySnapshot,
+    SeriesScope,
+    SeriesWindow,
+    SourceSeries,
+    TimeAxis,
+    stable_id,
+)
 from rivretrieve._internal.transport import (
     HttpMethod,
     Transport,
@@ -66,8 +75,13 @@ class BgNimhRequestPlanner:
         # Each WEB_stations_HYDRO{YYYYMMDD}.csv file contains all 68 operational stations
         # and both stage (H) and discharge (Q) for one day: coalesce across stations & products.
         groups: dict[RenderedWindow, list[ConsumerNeed]] = {}
+        targets: dict[tuple[str, str], SourceSeries] = {}
         for need in needs:
             _coordinates(need.product, config)
+            targets.setdefault(
+                (need.station, str(need.product)),
+                source_series(need.station, SPECS_BY_PRODUCT_ID[str(need.product)]),
+            )
             for window in need.rendered:
                 if window.bounds is None:
                     raise FatalContractError("bg_nimh requires engine-established daily bounds")
@@ -86,13 +100,67 @@ class BgNimhRequestPlanner:
                     fetch_window=window.bounds,
                     service_id=SERVICE_ID,
                     response_meanings=_DAILY_CSV_RESPONSE_MEANINGS,
-                    failure_targets=tuple(
-                        source_series(need.station, SPECS_BY_PRODUCT_ID[str(need.product)]) for need in consumers
-                    ),
+                    failure_targets=tuple(targets[(need.station, str(need.product))] for need in consumers),
                     interpret_group=parse_group if len(consumers) > 1 else None,
                 )
             )
-        return ObservationPlan(requests=tuple(requests))
+        return ObservationPlan(
+            requests=tuple(requests),
+            finalize=lambda acq: _finalize_acquisition(acq, targets),
+        )
+
+
+def _finalize_acquisition(
+    acquisition: SourceAcquisition,
+    targets: Mapping[tuple[str, str], SourceSeries],
+) -> SourceAcquisition:
+    """Attach pair-scoped per-day acquisition inventories so multi-day store reuse can compose them."""
+    definitions: dict[str, SourceSeries] = {item.series_id: item for item in acquisition.series}
+    inventories: list[InventorySnapshot] = list(acquisition.inventories)
+    for item in acquisition.value:
+        if not isinstance(item.source_coordinates.value, BgNimhDailyCsvRoute):
+            continue
+        day_window = SeriesWindow(
+            start=datetime.fromisoformat(item.fetch_window.start.isoformat()),
+            end=datetime.fromisoformat(item.fetch_window.end.isoformat()),
+            axis=TimeAxis.NATIVE,
+        )
+        retrieved_at = item.origin.retrieved_at if isinstance(item.origin.retrieved_at, datetime) else None
+        for station, product in item.station_products:
+            target = targets.get((station, str(product)))
+            if target is None:
+                continue
+            definitions[target.series_id] = target
+            inventories.append(
+                InventorySnapshot(
+                    snapshot_id=stable_id(
+                        "bg_nimh",
+                        "daily-csv-acquired-inventory",
+                        station,
+                        str(product),
+                        day_window.model_dump_json(),
+                        item.acquisition_id,
+                    ),
+                    scope=SeriesScope(
+                        provider_ids=("bg_nimh",),
+                        station_ids=(station,),
+                        product_ids=(str(product),),
+                    ),
+                    members=(target.series_id,),
+                    member_facts=((target.series_id, tuple(fact.facts_id for fact in target.facts)),),
+                    completeness=InventoryCompleteness.COMPLETE,
+                    access="static/hydro/maps/WEB_stations_HYDRO",
+                    origin="response",
+                    acquired_at=retrieved_at,
+                    window=day_window,
+                    evidence=(f"source-call:{item.acquisition_id}",),
+                )
+            )
+    return replace(
+        acquisition,
+        series=tuple(definitions.values()),
+        inventories=tuple(inventories),
+    )
 
 
 def fetch(
