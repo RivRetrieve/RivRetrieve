@@ -23,11 +23,15 @@ share the same physical facts. RivRetrieve preserves each matching supported ide
 rather than choosing a preferred series or inferring a quality ranking. Physical-fact
 segments describe changes or distinctions within a series without losing its identity.
 
-Discovery reads packaged catalogues offline. A selection records physical constraints,
-source-identity restrictions and acquired catalogue evidence. An unrestricted selection
-retains the intent to include all matches, including identities discovered during
-retrieval. The packaged snapshot therefore supports discovery without claiming an
-exhaustive historical inventory.
+Discovery reads packaged columnar catalogues offline without importing provider
+fetch or bulk pipelines, or reading archival `provenance.json` tables. A
+selection records physical constraints, source-identity restrictions, matching
+catalogue rows, and each referenced provider's `catalogue_provenance_sha256`
+fingerprint. Physical filters push down into lazy Parquet scans so only
+matching series remain in the selection; an unrestricted selection retains the
+intent to include all matches, including identities discovered during
+retrieval. The packaged snapshot therefore supports discovery without claiming
+an exhaustive historical inventory.
 
 ## Shared engine and source responsibilities
 
@@ -41,33 +45,47 @@ sources. Live providers fetch bytes and parse native rows. Bulk providers downlo
 compile publisher artifacts for the shared store reader. Catalogue-only providers
 support discovery and refuse observation retrieval.
 
-The shared engine owns request planning, window arithmetic, unit conversion, clipping
-and assembly. Providers consume its rendered request bounds without shifting them.
-Keeping these operations shared prevents providers from developing incompatible
-interpretations of the same request.
+The shared engine owns whole-selection request planning, window arithmetic, unit
+conversion, clipping, and assembly. Providers consume its rendered request bounds
+without shifting them. Keeping these operations shared prevents providers from
+developing incompatible interpretations of the same request.
 
 The stages preserve distinct responsibilities:
 
-- **Fetch** supplies immutable bytes and their source-call origins.
-- **Parse** establishes native rows, series definitions, scoped inventories, outcomes
+- **Plan and Fetch** turn uncached station, product, and window selections into
+  bounded HTTP requests, returning immutable bytes and source-call origins.
+- **Parse** establishes native rows, series definitions, scoped inventories, outcomes,
   and issues from source responses.
-- **Convert** validates rows, applies declared unit conversions and clips to the
+- **Convert** validates rows, applies declared unit conversions, and clips to the
   requested window.
 - **Assemble** combines observations with the information needed to interpret and
   trace them, including outcomes without rows.
 
-When a provider's fetch stage must inspect a response directly, such as following
-cursor pagination chains, checking a response envelope, or reading a prerequisite
-lookup, it narrows each consumer pair with `narrow_payload_for_pair` when a payload
-serves multiple pairs, attaches context-bound `InterpretedPayload` entries alongside
-the payload, and drops decoded source structures before returning. The engine reuses
-each interpretation when effective parsing inputs match and falls back to **Parse**
-otherwise. When a provider implements `SharedParseProvider` and at least two
-co-acquired products share a response without pre-interpretation, the engine invokes
-`parse_group` once per shared payload so source bytes decode once into isolated
-per-product `ParsedSeries` outputs. The provider releases intermediate decoded
-structures before returning, and the engine clears unretained response bytes once every
-remaining consumer plan has an interpretation.
+Providers that implement `PlannedAcquisitionProvider` expose a `SourceRequestPlanner`
+so the engine plans lookups and observation requests across the full provider selection.
+Identical prerequisite metadata calls run once per identity and supply resolved mappings
+to dependent requests, while supported multi-station or multi-series endpoints batch
+selectors within publisher limits and keep consumer attribution separate.
+
+Publisher access rules resolve once through the shared
+[request policy](reference.md#requestpolicy) layer before execution begins. Service
+declarations (`PublisherServicePolicy`) record established publisher restrictions,
+correctness bounds, and operating recommendations, while callers supply preferences
+and explicit account allowances in `RequestPolicy`. At runtime, `build_publisher_transport`
+attaches pooled HTTP transport to the process-local `ProcessQuotaCoordinator` so
+live retrieval, bulk downloads, and maintained capture commands share host/account
+pacing and bounded concurrency within one Python process without cross-process
+persistence; during observation acquisition, the shared execution scheduler enforces
+`max_pending_results` backpressure. Bulk downloads stream through hidden temporary
+files and commit verified outputs atomically.
+
+When a planner or fetch stage decodes a shared or paginated response directly, it
+narrows each consumer pair with `narrow_payload_for_pair`, decodes once through
+`interpret_group`, `resolve_payload`, or `SharedParseProvider`, attaches
+context-bound `InterpretedPayload` entries, and releases intermediate decoded
+structures before returning. The engine reuses matching interpretations, falls back to
+**Parse** or `parse_group` when effective parsing inputs differ, and drops unretained
+response bytes once every remaining consumer plan has an interpretation.
 
 Typed contracts and runtime validation check the boundaries between these stages.
 A fetch window must contain its requested window; converted rows must remain within
@@ -127,23 +145,56 @@ makes the available evidence explicit without promising reproducibility from a c
 or URL alone. Credential transport restricts supplied secrets to declared source origins;
 receipt origins exclude request headers.
 
-## Catalogue evidence and station metadata
+## Catalogue storage, provenance and station metadata
 
-Catalogue builds check canonical columns against declared origins and acquisition evidence.
-Canonical station columns describe identity and geometry, not harmonised names, river labels, or quality judgements.
-Native tables are verified archive inputs supplied to catalogue builds. They are not a public wheel API.
+Packaged catalogues use format version 3 (`format.json` recording `catalogue_format_version: 3`
+and `provenance_sha256`). Each provider directory stores columnar discovery and
+series tables (`products.parquet`, `stations.parquet`, `station_products.parquet`,
+`source_series.parquet`, `physical_facts.parquet`, `series_claims.parquet`, and
+optional `station_metadata.parquet`), provider terms in `provider.json`, the
+Croissant descriptor `croissant.json`, and Profile 3 provenance (`provenance.json`
+and five normalized `provenance_*.parquet` relation tables).
+
+Provider declarations use lazy loaders (`LiveStages(stages_loader=...)` and
+`BulkStore(config_loader=...)`) so discovery verbs (`providers`, `policy`,
+`products`, `find`, `metadata`) read only lightweight JSON headers and Parquet
+tables without importing observation stages or bulk storage code. `find` reads
+`physical_facts.parquet` to resolve matching `facts_id` keys and prune
+providers, then pushes predicates down through Polars `scan_parquet` scans across
+`stations.parquet`, `source_series.parquet`, and `station_products.parquet`,
+materializing a Polars-backed `_Selection` that retains only matching series when
+physical filters are given and all known series for station- or provider-only
+selections. Runtime discovery reads `license` and `citation` scalars directly from
+`provider.json`, whose exact parity with `verified_catalogue_terms` is enforced
+in CI and by `rr.provenance(provider)`.
+
+Full Profile 3 catalogue provenance is decoupled from discovery and loaded on
+demand:
+
+- `rr.provenance(provider)` loads and validates `provenance.json`, verifies its
+  digest against `format.json`, checks all five relation tables, verifies DAG
+  closure and row locators, and checks `provider.json` term parity.
+- `rr.to_bundle(..., include_provenance=False)` writes export bundles in format
+  version 6 using Parquet tables and the `catalogue_provenance_sha256`
+  fingerprint; pass `include_provenance=True` to archive the full Profile 3
+  provenance files inside the bundle for offline inspection with
+  `rr.bundle_provenance(bundle_bytes)`.
+- `rr.describe(provider)` reads the packaged Croissant descriptor offline.
+
+Catalogue builds check canonical columns against declared origins and acquisition
+evidence. Canonical station columns describe identity and geometry, not harmonised
+names, river labels, or quality judgements. Native tables are verified archive
+inputs supplied to catalogue builds. They are not a public wheel API.
 `metadata` reads a packaged projection of approved station names, water-body names,
 drainage areas and elevations at provider-station grain. Its summary preserves
 canonical geometry and the one distinct nonblank station name, or null when no
 such name or several distinct names exist. Water-body names, areas and elevations
 use aligned field/value lists, with units and datums attached to the corresponding
 quantities. Scoped summary rules separate explicit inline units and remove leading
-padding from complete numeric strings in USGS `alt_va`, preserving numeric spelling. Its source view preserves source vocabulary,
-scalar types, source scopes, blank and null values, unexposed roles, and support
-links for values and datum associations. See [station metadata](station-metadata.md)
-for interpretation.
-`describe` reads the packaged Croissant descriptor offline.
-The current evidence representation uses a typed header and five normalized relations, with explicit resolution of individual fact lineage.
+padding from complete numeric strings in USGS `alt_va`, preserving numeric spelling.
+Its source view preserves source vocabulary, scalar types, source scopes, blank and
+null values, unexposed roles, and support links for values and datum associations.
+See [station metadata](station-metadata.md) for interpretation.
 
 ## Evidence and verification
 

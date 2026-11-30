@@ -18,6 +18,10 @@ Functions import from `rivretrieve`. The reference renders their source docstrin
 
 ::: rivretrieve.audit_cache
 
+### bundle_provenance
+
+::: rivretrieve.bundle_provenance
+
 ### recover_cache
 
 ::: rivretrieve.recover_cache
@@ -73,9 +77,17 @@ The columns of both views are listed in the
 
 ::: rivretrieve.pick
 
+### policy
+
+::: rivretrieve.policy
+
 ### products
 
 ::: rivretrieve.products
+
+### provenance
+
+::: rivretrieve.provenance
 
 ### providers
 
@@ -93,6 +105,28 @@ The columns of both views are listed in the
 
 ::: rivretrieve.to_utc
 
+## Public configuration types
+
+These classes are exported directly from `rivretrieve`.
+
+### RequestPolicy
+
+::: rivretrieve.RequestPolicy
+    options:
+      members: [max_quota_wait, max_in_flight, minimum_interval_seconds, batch_size, page_size, timeout_seconds, max_attempts, backoff_seconds, max_retry_delay_seconds, max_pending_results, request_window_days, services, account_allowances]
+
+### ServicePolicyOverride
+
+::: rivretrieve.ServicePolicyOverride
+    options:
+      members: [max_quota_wait, max_in_flight, minimum_interval_seconds, batch_size, page_size, timeout_seconds, max_attempts, backoff_seconds, max_retry_delay_seconds, max_pending_results, request_window_days]
+
+### AccountQuotaAllowance
+
+::: rivretrieve.AccountQuotaAllowance
+    options:
+      members: [service_id, rule_id, max_attempts, period_seconds, reason]
+
 ## Returned domain types
 
 These types are not re-exported from `rivretrieve`. Their headings identify their implementation locations. Create selections through the public functions rather than constructing `_Selection`.
@@ -101,7 +135,7 @@ These types are not re-exported from `rivretrieve`. Their headings identify thei
 
 ::: rivretrieve._internal.selection._Selection
     options:
-      members: [scope, known_series, inventories, issues, locations, acquisition_provenance, empty_reason, series]
+      members: [scope, known_series, inventories, issues, locations, catalogue_provenance_sha256, empty_reason, series]
 
 ### ObservationResult
 
@@ -121,7 +155,7 @@ These types are not re-exported from `rivretrieve`. Their headings identify thei
 
 ::: rivretrieve._internal.observations.ObservationProvenance
     options:
-      members: [source, provider_id, request, calls_made, time_windows, decomposition, endpoints, query, served_intervals, source_vintage, publisher_artifact_checksum, acquisition_provenance, rivretrieve_version, catalogue_version, license, citation, requested_at, retrieved_at, response_version, metadata, publisher_artifact_checksums, publisher_artifact_urls]
+      members: [source, provider_id, request, calls_made, time_windows, decomposition, endpoints, query, served_intervals, source_vintage, publisher_artifact_checksum, catalogue_provenance_sha256, rivretrieve_version, catalogue_version, license, citation, requested_at, retrieved_at, response_version, metadata, publisher_artifact_checksums, publisher_artifact_urls]
 
 ### Receipts
 
@@ -327,6 +361,60 @@ These types are not re-exported from `rivretrieve`. Their headings identify thei
     options:
       members: [provider_id, path, existed, bytes_freed, removed_paths]
 
+### AuthTier
+
+::: rivretrieve._internal.request_policy.AuthTier
+    options:
+      members: [ALL, PUBLIC, ANONYMOUS, KEYED]
+
+### ConstraintBasis
+
+::: rivretrieve._internal.request_policy.ConstraintBasis
+    options:
+      members: [ESTABLISHED_PUBLISHER_RESTRICTION, CORRECTNESS_BOUND, OPERATING_RECOMMENDATION, CALLER_PREFERENCE, ACCOUNT_ALLOWANCE]
+
+### QuotaDimension
+
+::: rivretrieve._internal.request_policy.QuotaDimension
+    options:
+      members: [IP, ACCOUNT, SERVICE, UNKNOWN]
+
+### QuotaAccountingKind
+
+::: rivretrieve._internal.request_policy.QuotaAccountingKind
+    options:
+      members: [ROLLING_WINDOW, FIXED_UNKNOWN_RESET, SERVER_HEADER_GUIDED, UNKNOWN]
+
+### RateLimitFeedbackSpec
+
+::: rivretrieve._internal.request_policy.RateLimitFeedbackSpec
+    options:
+      members: [limit_header, remaining_header, reset_header, retry_after_header, auth_tiers, reset_timing_known, edge_tolerance, notes]
+
+### PolicySetting
+
+::: rivretrieve._internal.request_policy.PolicySetting
+    options:
+      members: [name, value, unit, scope, basis, reason, evidence, publisher_bound, recommended_value]
+
+### QuotaRuleView
+
+::: rivretrieve._internal.request_policy.QuotaRuleView
+    options:
+      members: [rule_id, scope, dimension, auth_tier, max_attempts, period_seconds, accounting, basis, reason, evidence, remaining_known, reset_timing_known, account_allowance_applied]
+
+### EffectiveServicePolicy
+
+::: rivretrieve._internal.request_policy.EffectiveServicePolicy
+    options:
+      members: [service_id, provider_ids, host_origins, operations, auth_tier, settings, quotas, server_feedback, rate_limit_feedback, user_agent, retryable_status_codes, notes, minimum_interval_seconds, max_in_flight, max_quota_wait_seconds, timeout_seconds, stream_read_timeout_seconds, backoff_seconds, max_attempts, max_retry_delay_seconds, max_pending_results, stream_chunk_bytes, batch_size, page_size, request_window_days, request_window_years]
+
+### EffectivePolicy
+
+::: rivretrieve._internal.request_policy.EffectivePolicy
+    options:
+      members: [services, coordination_scope, service, to_polars]
+
 ## Exception imports
 
 Function Raises sections state the conditions. FatalContractError subclasses bypass the caller issue policy. Local I/O and bulk transfer failures can also propagate.
@@ -376,6 +464,12 @@ Function Raises sections state the conditions. FatalContractError subclasses byp
 ### IssuePolicyError
 
 ::: rivretrieve._internal.issues.IssuePolicyError
+    options:
+      members: []
+
+### PolicyViolationError
+
+::: rivretrieve._internal.request_policy.PolicyViolationError
     options:
       members: []
 

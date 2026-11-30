@@ -18,6 +18,7 @@ from rivretrieve._internal.engine import (
     ProviderConfig,
     RequestedWindow,
     RowsSchema,
+    SourceAcquisition,
     SourceCallOrigin,
     SourceCoordinates,
     StopConvention,
@@ -27,7 +28,6 @@ from rivretrieve._internal.engine import (
     WindowEndpoint,
     WindowGranularity,
     WindowRenderingVocabulary,
-    WithIssues,
     ZoneValue,
 )
 from rivretrieve._internal.observations import ReceiptMode
@@ -110,33 +110,36 @@ class _LookupThenFetchProvider:
             )
         }
     )
-    shared_acquisition_products = ()
 
     def __init__(self) -> None:
         self.config = ProviderConfig(
             zone=ZoneValue("+00:00"),
             products={_PRODUCT: ProductConfig(SourceCoordinates({}), Unit.M, Instant())},
         )
+        from tests._planner_helpers import StaticAcquisitionPlanner
 
-    def fetch(self, stations, products, rendered_windows, window, config, transport, *, scope, known_series):
-        station = stations[0]
+        self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
+
+    def _build_acquisition(self, needs, config):
+        del config
+        need = needs[0]
         lookup = Payload(
             source_coordinates=SourceCoordinates({"kind": "lookup"}),
-            station_products=((station, _PRODUCT),),
-            fetch_window=window,
+            station_products=((need.station, _PRODUCT),),
+            fetch_window=need.fetch_window,
             content=b"lookup",
             origin=_origin(),
             prerequisite_calls=(),
         )
         observations = Payload(
             source_coordinates=SourceCoordinates({"kind": "observations"}),
-            station_products=((station, _PRODUCT),),
-            fetch_window=window,
+            station_products=((need.station, _PRODUCT),),
+            fetch_window=need.fetch_window,
             content=b"observations",
             origin=_origin(),
             prerequisite_calls=(),
         )
-        return WithIssues(value=(lookup, observations))
+        return SourceAcquisition(value=(lookup, observations))
 
     def parse(self, payload: Payload, config: ProviderConfig) -> ParsedSeries:
         series = _series()

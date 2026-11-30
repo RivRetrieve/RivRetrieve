@@ -16,7 +16,6 @@ from rivretrieve._internal.catalogues.artifact import (
     load_packaged_catalogue_artifact,
 )
 from rivretrieve._internal.catalogues.evidence import EVIDENCE_SCHEMAS
-from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers import registration
 from rivretrieve._internal.providers.ba_fhmzbih import declaration as ba_declaration
 from rivretrieve._internal.registry import ProviderRegistry, _registry
@@ -86,7 +85,9 @@ def test_same_size_same_mtime_change_revalidates_actual_bytes(inputs):
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("filename", ["format.json", "source_series.json", "provenance_facts.parquet"])
+@pytest.mark.parametrize(
+    "filename", ["format.json", "physical_facts.parquet", "source_series.parquet", "provenance_facts.parquet"]
+)
 def test_corruption_after_warming_reaches_real_loader(inputs, filename):
     path, pool, calls = inputs
     pool.load(path)
@@ -146,12 +147,13 @@ def test_reused_inputs_register_fresh_handles_and_honor_changed_declarations(mon
     assert second._artifact.provider_info["name"] != first._artifact.provider_info["name"]
 
     corrupt = copytree(_SOURCE, tmp_path / "corrupt")
-    (corrupt / "source_series.json").write_bytes(b"corrupt")
+    (corrupt / "source_series.parquet").write_bytes(b"corrupt")
     monkeypatch.setattr(ba_declaration, "declaration", replace(ba_declaration.declaration, catalogue=corrupt))
     _registry.clear()
-    with pytest.raises(FatalContractError, match="Provider ba_fhmzbih catalogue"):
-        rr.providers()
-    assert _registry.iter_records() == ()
+    with pytest.raises(CorruptCatalogArtifactError):
+        rr.find(provider="ba_fhmzbih")
+    with pytest.raises(CorruptCatalogArtifactError):
+        load_packaged_catalogue_artifact(ba_declaration.declaration.catalogue, on_issue="raise")
 
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
@@ -192,7 +194,8 @@ def test_every_loader_input_change_invalidates_a_warm_template(inputs, monkeypat
         "stations.parquet",
         "station_products.parquet",
         "format.json",
-        "source_series.json",
+        "physical_facts.parquet",
+        "source_series.parquet",
         "series_claims.parquet",
         "provenance.json",
         "provenance_facts.parquet",

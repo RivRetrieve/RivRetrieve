@@ -179,6 +179,70 @@ def test_download_dga_history_refuses_existing_or_symlink_targets_and_cleans_par
     assert list(tmp_path.iterdir()) == []
 
 
+def test_download_dga_history_concurrent_preserves_order_and_cleans_partials_on_failure(tmp_path: Path) -> None:
+    import threading
+
+    from rivretrieve._internal.providers.cl_dga.bulk import (
+        CL_DGA_DAILY_URL,
+        CL_DGA_MONTHLY_URL,
+        download_dga_history,
+    )
+
+    destination = tmp_path / "publisher-artifact.download"
+    with pytest.raises(ValueError, match="max_in_flight"):
+        download_dga_history(
+            destination,
+            today=date(2026, 11, 19),
+            probe=lambda _: 405,
+            transfer=lambda _u, _p: None,
+            max_in_flight=0,
+        )
+
+    barrier = threading.Barrier(2, timeout=5.0)
+    daily_done = threading.Event()
+
+    def concurrent_transfer(url: str, target: Path) -> None:
+        barrier.wait()
+        if url == CL_DGA_DAILY_URL:
+            assert daily_done.wait(timeout=5.0)
+            target.write_bytes(b"daily-bytes")
+        else:
+            assert url == CL_DGA_MONTHLY_URL
+            target.write_bytes(b"monthly-bytes")
+            daily_done.set()
+
+    downloaded = download_dga_history(
+        destination,
+        today=date(2026, 11, 19),
+        probe=lambda _: 405,
+        transfer=concurrent_transfer,
+        max_in_flight=2,
+    )
+    assert [item.url for item in downloaded] == [CL_DGA_DAILY_URL, CL_DGA_MONTHLY_URL]
+
+    fail_dest = tmp_path / "fail" / "artifact.download"
+    fail_dest.parent.mkdir()
+    fail_barrier = threading.Barrier(2, timeout=5.0)
+
+    def fail_one(url: str, target: Path) -> None:
+        fail_barrier.wait()
+        if url == CL_DGA_DAILY_URL:
+            target.write_bytes(b"daily-ok")
+        else:
+            target.write_bytes(b"monthly-partial")
+            raise RuntimeError("concurrent transfer failure")
+
+    with pytest.raises(RuntimeError, match="concurrent transfer failure"):
+        download_dga_history(
+            fail_dest,
+            today=date(2026, 11, 19),
+            probe=lambda _: 405,
+            transfer=fail_one,
+            max_in_flight=2,
+        )
+    assert list(fail_dest.parent.iterdir()) == []
+
+
 def test_cl_dga_source_dispositions_and_compile_request_validation(tmp_path: Path) -> None:
     from rivretrieve._internal.providers.cl_dga.bulk import (
         CL_DGA_DAILY_URL,

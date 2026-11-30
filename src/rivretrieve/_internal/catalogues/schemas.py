@@ -174,3 +174,61 @@ CATALOGUE_SERIES_CLAIMS_SCHEMA = CatalogueSchema(
         CatalogueColumn("evidence", pl.List(pl.String)),
     ),
 )
+
+PHYSICAL_EVIDENCE_FIELDS = (
+    "quantity",
+    "source_unit",
+    "frequency",
+    "statistic",
+    "temporal_support",
+    "day_definition",
+    "timestamp_anchor",
+    "time_zone",
+    "vertical_reference",
+    "vertical_datum",
+)
+
+CATALOGUE_PHYSICAL_FACTS_SCHEMA = CatalogueSchema(
+    name="CataloguePhysicalFacts",
+    columns=(
+        CatalogueColumn("facts_id", pl.String),
+        *(
+            col
+            for field_name in PHYSICAL_EVIDENCE_FIELDS
+            for col in (
+                CatalogueColumn(field_name, pl.String, nullable=True),
+                CatalogueColumn(f"{field_name}_state", pl.String),
+                CatalogueColumn(f"{field_name}_evidence", pl.List(pl.String)),
+            )
+        ),
+        CatalogueColumn("normalized_unit", pl.String, nullable=True),
+        CatalogueColumn("source_unit_def_provider_id", pl.String, nullable=True),
+        CatalogueColumn("source_unit_def_namespace", pl.String, nullable=True),
+        CatalogueColumn("source_unit_def_code", pl.String, nullable=True),
+        CatalogueColumn("source_unit_def_unit", pl.String, nullable=True),
+        CatalogueColumn("source_unit_def_evidence", pl.List(pl.String), nullable=True),
+        CatalogueColumn("clipping_axis", pl.String),
+        CatalogueColumn("label_time", pl.String, nullable=True),
+    ),
+    unique_keys=(("facts_id",),),
+)
+
+CATALOGUE_SOURCE_SERIES_SCHEMA = CatalogueSchema(
+    name="CatalogueSourceSeries",
+    columns=(
+        CatalogueColumn("provider_id", pl.String),
+        CatalogueColumn("product_id", pl.String),
+        CatalogueColumn("station_id", pl.String, nullable=True),
+        CatalogueColumn("station_ids", pl.List(pl.String)),
+        CatalogueColumn("series_id", pl.String, nullable=True),
+        CatalogueColumn("identity_key", pl.List(pl.String), nullable=True),
+        CatalogueColumn("native_coordinate", pl.String, nullable=True),
+        CatalogueColumn("identity_namespace", pl.String),
+        CatalogueColumn("identity_published_id", pl.String, nullable=True),
+        CatalogueColumn("identity_description", pl.String, nullable=True),
+        CatalogueColumn("identity_origin", pl.String),
+        CatalogueColumn("identity_evidence", pl.List(pl.String)),
+        CatalogueColumn("variant", pl.String, nullable=True),
+        CatalogueColumn("facts_ids", pl.List(pl.String)),
+    ),
+)

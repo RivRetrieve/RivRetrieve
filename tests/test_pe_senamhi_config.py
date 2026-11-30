@@ -37,19 +37,20 @@ def test_complete_products_preserve_unknown_time_and_source_units():
 def test_live_stages_share_monthly_requests_and_forward_selection():
     from datetime import UTC, datetime
 
+    from rivretrieve._internal.coverage import RequestedInterval
     from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
     from rivretrieve._internal.providers.pe_senamhi.declaration import declaration
+    from rivretrieve._internal.providers.pe_senamhi.fetch import PeSenamhiRequestPlanner
     from rivretrieve._internal.providers.registration import LiveStages
+    from rivretrieve._internal.request_planning import ConsumerNeed, execute_planned_acquisition
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow
     from rivretrieve._internal.transport import TransportResponse
     from rivretrieve._internal.window_planning import plan_windows
 
     assert isinstance(declaration.observations, LiveStages)
     assert declaration.required_credentials == ()
     stages = declaration.observations.stages
-    monthly_products = frozenset(
-        product for product in stages.config.products if product.startswith("monthly_archive_")
-    )
-    assert stages.shared_acquisition_products == (monthly_products,)
+    assert isinstance(stages.request_planner, PeSenamhiRequestPlanner)
     products = ("monthly_archive_n_nivelagua", "monthly_archive_n_nivelmedio")
     bounds = _make_fetch_window(
         WindowEndpoint.from_datetime(datetime(2026, 1, 1)),
@@ -73,7 +74,21 @@ def test_live_stages_share_monthly_requests_and_forward_selection():
             )
 
     transport = Transport()
-    result = stages.fetch(("A",), products, windows, bounds, stages.config, transport)
+    interval = RequestedInterval(datetime(2026, 1, 1), datetime(2026, 1, 31, 23, 59, 59))
+    needs = tuple(
+        ConsumerNeed(
+            station="A",
+            product=product,
+            scope=SeriesScope(provider_ids=("pe_senamhi",), station_ids=("A",), product_ids=(product,)),
+            known_series=(),
+            interval=interval,
+            window=SeriesWindow(start=interval.start, end=interval.end),
+            fetch_window=bounds,
+            rendered=windows[product],
+        )
+        for product in products
+    )
+    result = execute_planned_acquisition(stages.request_planner, needs, stages.config, transport)
     assert len(transport.requests) == 1
     assert transport.requests[0].params == {"period": "202601"}
     assert result.value[0].station_products == (("A", products[0]), ("A", products[1]))

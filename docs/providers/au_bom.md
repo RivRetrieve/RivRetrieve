@@ -42,16 +42,16 @@ Output:
 
 ```text
 time,time_zone,value,unit
-2026-10-28T00:00:00.000000,+10:00,0.606,m
-2026-10-29T00:00:00.000000,+10:00,0.597,m
-2026-10-30T00:00:00.000000,+10:00,0.590,m
-2026-10-31T00:00:00.000000,+10:00,0.588,m
-2026-11-01T00:00:00.000000,+10:00,0.591,m
+2026-10-28T00:00:00.000000,+10:00,0.607,m
+2026-10-29T00:00:00.000000,+10:00,0.598,m
+2026-10-30T00:00:00.000000,+10:00,0.591,m
+2026-10-31T00:00:00.000000,+10:00,0.590,m
+2026-11-01T00:00:00.000000,+10:00,0.593,m
 5
 ```
 
 The request returned five daily means in metres, each labelled with BoM's
-stated `+10:00` offset. This output was checked on 2026-11-04. See
+stated `+10:00` offset. This output was checked on 2026-11-29. See
 [Usage](../usage.md) for general selection and result handling.
 
 ## Who measures, and who publishes
@@ -228,6 +228,21 @@ RivRetrieve returns that wall-clock value in `time`, paired with
 itself is timezone-naive. BoM's service does not name a time zone (such as
 AEST) for this offset, so RivRetrieve does not supply one.
 
+Although BoM serializes every response in `+10:00`, daily, monthly and yearly
+series remain anchored to the local standard time of the contributing state or
+territory agency (`+08:00` in Western Australia, `+09:30` in South Australia
+and the Northern Territory, `+10:00` in eastern states), with no daylight-saving
+shift. As a result, `24HR` daily, monthly and yearly timestamps arrive at
+`00:00` for `+10:00` series, `00:30` for `+09:30` series, and `02:00` for
+`+08:00` series; `09HR` daily timestamps arrive at `09:00`, `09:30`, and
+`11:00` respectively. Two series at the same station can use different local
+anchors: for example, at South Australian station `A5131021`, daily discharge
+is stamped at `00:00+10:00` while daily water temperature is stamped at
+`00:30+10:00`. RivRetrieve preserves each returned `+10:00` timestamp verbatim
+and records each populated series's established wall-clock anchor in
+`label_time` (`00:00`, `00:30`, or `02:00` for `24HR`, monthly, and yearly
+series; `09:00`, `09:30`, or `11:00` for `09HR` series).
+
 BoM publishes a `Quality Code` and `Quality Code Name` per observation (for
 example `10`/`quality-A`, `-1`/`quality-E`). RivRetrieve keeps the default
 observation table in `result.data` unchanged and preserves both fields as
@@ -262,12 +277,10 @@ time,value,unit,Quality_Code,Quality_Code_Name
 2026-11-01T00:00:00.000000,0.593,m,10,quality-A
 ```
 
-This annotation output was checked on 2026-11-23: all five observations from
-the first example above now carry `quality-A`, where the 2026-11-04 snapshot
-at the top of this page recorded most of the same rows as provisional
-(`quality-E`) or still-settling values. BoM revises recent observations as
-they move from provisional to final status; a quality code recorded here is
-not a permanent property of that observation.
+This annotation output was checked on 2026-11-29 (`410730` stage from the
+first example above; BoM revises recent observations as they move from
+provisional status to final `quality-A`, so a quality code recorded here is
+not a permanent property of that observation).
 
 Both fields are published together or not at all, and either can be null even
 when the other carries a value. These are BoM's own descriptions of the

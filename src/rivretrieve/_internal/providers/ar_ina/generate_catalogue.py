@@ -507,11 +507,8 @@ def write_catalogue(
     metadata_fields: tuple[MetadataField, ...] | None = None,
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
-    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
-    from rivretrieve._internal.catalogues.evidence import EvidenceHeader
-    from rivretrieve._internal.catalogues.evidence_encoding import EVIDENCE_FILENAMES, parse_catalogue_evidence
     from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
-    from rivretrieve._internal.catalogues.source_series import decode_source_descriptions, encode_source_descriptions
+    from rivretrieve._internal.catalogues.source_series import decode_source_descriptions_parquet
     from rivretrieve._internal.providers.ar_ina.origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
@@ -539,27 +536,15 @@ def write_catalogue(
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
     )
-    metadata["source_series.json"] = encode_source_descriptions(catalogue.source_descriptions, schema_version=2)
-    if decode_source_descriptions(metadata["source_series.json"]) != catalogue.source_descriptions:
-        raise FatalContractError("INA source-description encoding changed source definitions")
-    evidence = parse_catalogue_evidence(
-        EvidenceHeader.model_validate_json(metadata["provenance.json"]),
-        {filename: metadata[filename] for filename in EVIDENCE_FILENAMES.values()},
-    )
-    metadata.pop("croissant.json")
-    metadata["croissant.json"] = (
-        json.dumps(
-            build_catalogue_descriptor(
-                evidence,
-                (STATION_CATALOGUE_ORIGINS,),
-                {**files, **metadata},
-                station_metadata_notice=STATION_METADATA_NOTICE,
-            ),
-            ensure_ascii=False,
-            indent=2,
+    if (
+        decode_source_descriptions_parquet(
+            metadata["physical_facts.parquet"],
+            metadata["source_series.parquet"],
+            provider_id=catalogue.source_descriptions.provider_id,
         )
-        + "\n"
-    ).encode("utf-8")
+        != catalogue.source_descriptions
+    ):
+        raise FatalContractError("INA source-description encoding changed source definitions")
 
     output = Path(out_dir)
     output.mkdir(parents=True, exist_ok=True)

@@ -215,4 +215,5 @@ def test_france_unknown_pairs_remain_selectable(station, product):
     selection = rr.find(provider=provider, station=station, **PHYSICAL_FILTERS[product])
     assert len(selection.series) == (4 if provider == "fr_hydroportail" else 1)
     assert all(inventory.completeness == "incomplete" for inventory in selection.inventories)
-    assert not selection.acquisition_provenance[0].header.withheld_facts
+    assert not rr.provenance(provider).header.withheld_facts
+    assert provider in selection.catalogue_provenance_sha256

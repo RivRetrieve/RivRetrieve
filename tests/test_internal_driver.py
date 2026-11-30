@@ -52,6 +52,7 @@ from rivretrieve._internal.observations import (
     Receipts,
 )
 from rivretrieve._internal.primitives import IssueSeverity, ProductId, ProviderId
+from rivretrieve._internal.request_planning import ObservationPlan, PlannedObservationRequest
 from rivretrieve._internal.source_series import (
     ClippingAxis,
     InventoryCompleteness,
@@ -66,6 +67,7 @@ from rivretrieve._internal.source_series import (
     SourceSeries,
     known,
 )
+from tests._planner_helpers import StaticAcquisitionPlanner
 
 
 def _parsed(rows: Rows, payload: Payload, config: ProviderConfig, issues: tuple[Issue, ...] = ()) -> ParsedSeries:
@@ -160,49 +162,46 @@ class _ThrowawayProvider:
         self._parse_issues_by_station = parse_issues_by_station
         self._fetch_issues = fetch_issues
         self._events = events
+        self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-    def fetch(
+    def _build_acquisition(
         self,
-        stations: tuple[str, ...],
-        products: tuple[ProductId, ...],
-        rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-        window: FetchWindow,
+        needs: tuple[object, ...],
         config: ProviderConfig,
-        transport: object,
-        *,
-        scope: SeriesScope,
-        known_series: tuple[SourceSeries, ...],
-    ) -> WithIssues[tuple[Payload, ...]]:
-        self._events.append("fetch")
-        assert len(stations) == len(products) == 1
-        assert products == _PRODUCTS
-        assert rendered_windows == {ProductId("level"): (RenderedWindow(window.start.date, window.end.date),)}
-        assert all(payload.fetch_window == window for payload in self._payloads)
-        assert isinstance(window, FetchWindow)
-        assert not isinstance(window, RequestedWindow)
+    ) -> SourceAcquisition:
         assert config is self.config
-        matching = tuple(payload for payload in self._payloads if payload.station_products[0][0] == stations[0])
-        issues = self._fetch_issues if stations[0] == _STATIONS[0] else ()
-        if matching:
-            return WithIssues(value=matching, issues=issues)
-        return SourceAcquisition(
-            value=(),
-            issues=issues,
-            outcomes=(
-                RetrievalOutcome(
-                    outcome_id=f"{stations[0]}:failed",
-                    series_id=None,
-                    station_id=stations[0],
-                    product_id=str(products[0]),
-                    window=SeriesWindow(
-                        start=datetime.fromisoformat(window.start.isoformat()),
-                        end=datetime.fromisoformat(window.end.isoformat()),
-                    ),
-                    status=OutcomeStatus.FAILED,
-                    reason="Test source reported station not found",
-                ),
-            ),
-        )
+        payloads: list[Payload] = []
+        issues: list[Issue] = []
+        outcomes: list[RetrievalOutcome] = []
+        for need in needs:
+            self._events.append("fetch")
+            assert need.product == _PRODUCTS[0]
+            window = need.fetch_window
+            assert need.rendered == (RenderedWindow(window.start.date, window.end.date),)
+            assert all(payload.fetch_window == window for payload in self._payloads)
+            assert isinstance(window, FetchWindow)
+            assert not isinstance(window, RequestedWindow)
+            matching = tuple(payload for payload in self._payloads if payload.station_products[0][0] == need.station)
+            if need.station == _STATIONS[0]:
+                issues.extend(self._fetch_issues)
+            if matching:
+                payloads.extend(matching)
+            else:
+                outcomes.append(
+                    RetrievalOutcome(
+                        outcome_id=f"{need.station}:failed",
+                        series_id=None,
+                        station_id=need.station,
+                        product_id=str(need.product),
+                        window=SeriesWindow(
+                            start=datetime.fromisoformat(window.start.isoformat()),
+                            end=datetime.fromisoformat(window.end.isoformat()),
+                        ),
+                        status=OutcomeStatus.FAILED,
+                        reason="Test source reported station not found",
+                    )
+                )
+        return SourceAcquisition(value=tuple(payloads), issues=tuple(issues), outcomes=tuple(outcomes))
 
     def parse(
         self,
@@ -287,8 +286,11 @@ def test_drive_plans_each_requested_product_and_passes_immutable_keyed_rendering
             ),
         }
     )
-    shared = provider_id == "lt_lhmt" and equal_renderings
+    from rivretrieve._internal.transport import HttpMethod, TransportRequest
+
+    shared = equal_renderings
     received: list[tuple[Mapping[ProductId, tuple[RenderedWindow, ...]], FetchWindow]] = []
+    planned_requests: list[PlannedObservationRequest] = []
     planned_with: list[FetchWindow] = []
     real_plan_windows = driver_module.plan_windows
 
@@ -298,42 +300,54 @@ def test_drive_plans_each_requested_product_and_passes_immutable_keyed_rendering
 
     monkeypatch.setattr(driver_module, "plan_windows", recording_plan_windows)
 
-    class _CapturingProvider:
+    class _PlannedCapturingPlanner:
+        def plan_lookups(self, needs, supplied_config):
+            assert supplied_config is config
+            return ()
+
+        def plan_observations(self, needs, lookups, supplied_config):
+            assert supplied_config is config
+            assert {need.station for need in needs} == {"station-1"}
+            assert {need.product for need in needs} == set(products)
+            rendered_map = {need.product: need.rendered for need in needs}
+            from types import MappingProxyType
+
+            received.append((MappingProxyType(rendered_map), needs[0].fetch_window))
+            grouped: dict[tuple[str, tuple[RenderedWindow, ...]], list[object]] = {}
+            for need in needs:
+                grouped.setdefault((need.station, need.rendered), []).append(need)
+            for (station, _rendered), group in grouped.items():
+                planned_requests.append(
+                    PlannedObservationRequest(
+                        consumers=tuple(group),  # type: ignore[arg-type]
+                        request=TransportRequest(HttpMethod.GET, f"https://example.invalid/{station}"),
+                        source_coordinates=product_config.coordinates,
+                        fetch_window=needs[0].fetch_window,
+                    )
+                )
+            return ObservationPlan()
+
+    class _PlannedCapturingProvider:
         window_declarations = declarations
-        shared_acquisition_products = (frozenset(products),) if provider_id == "lt_lhmt" else ()
 
         def __init__(self) -> None:
             self.config = config
-
-        def fetch(
-            self,
-            stations: tuple[str, ...],
-            supplied_products: tuple[ProductId, ...],
-            rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-            fetch_window: FetchWindow,
-            supplied_config: ProviderConfig,
-            transport: object,
-            *,
-            scope: SeriesScope,
-            known_series: tuple[SourceSeries, ...],
-        ) -> WithIssues[tuple[Payload, ...]]:
-            assert stations == ("station-1",)
-            assert len(supplied_products) == (2 if shared else 1)
-            assert set(supplied_products).issubset(products)
-            assert supplied_config is config
-            received.append((rendered_windows, fetch_window))
-            return WithIssues(())
+            self.request_planner = _PlannedCapturingPlanner()
 
         def parse(self, payload: Payload, supplied_config: ProviderConfig) -> ParsedSeries:
             raise AssertionError("parse must not run")
 
+    provider: object = _PlannedCapturingProvider()
     result = driver_module.drive(
-        request, _CapturingProvider(), provenance=_provenance(request), receipts=ReceiptMode.OMIT
+        request,
+        provider,  # type: ignore[arg-type]
+        provenance=_provenance(request),
+        receipts=ReceiptMode.OMIT,
     )
 
     assert result.canonical_rows.is_empty()
-    assert len(received) == (1 if shared else 2)
-    assert [tuple(rendered) for rendered, _ in received] == ([products] if shared else [(products[0],), (products[1],)])
+    assert len(received) == 1
+    assert len(planned_requests) == (1 if shared else 2)
     rendered_by_product = {product: rendered[product] for rendered, _ in received for product in rendered}
     assert rendered_by_product == {
         ProductId("date_product"): (RenderedWindow("2025-12-30", "2026-01-04"),),
@@ -371,10 +385,10 @@ def test_drive_rejects_missing_product_window_declaration_before_fetch() -> None
 
         def __init__(self) -> None:
             self.config = config
+            self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-        def fetch(
-            self, *args: object, scope: SeriesScope, known_series: tuple[SourceSeries, ...]
-        ) -> WithIssues[tuple[Payload, ...]]:
+        def _build_acquisition(self, needs: object, supplied_config: ProviderConfig) -> WithIssues[tuple[Payload, ...]]:
+            del needs, supplied_config
             events.append("fetch")
             return WithIssues(())
 
@@ -450,9 +464,7 @@ def test_drive_enforces_payload_interval_ownership_without_deduplicating_rows(ac
 
         def __init__(self):
             self.config = config
-
-        def fetch(self, *args, **kwargs):
-            return WithIssues(payloads)
+            self.request_planner = StaticAcquisitionPlanner(lambda _needs, _cfg: WithIssues(payloads))
 
         def parse(self, payload, supplied_config):
             index = next(i for i, original in enumerate(payloads) if original.content == payload.content)
@@ -534,7 +546,7 @@ def test_drive_rejects_invalid_receipts_modes_before_provider_work(invalid_recei
     with pytest.raises(TypeError, match="^receipts must be ReceiptMode$"):
         driver_module.drive(
             request,
-            cast("driver_module.ProviderStages", object()),
+            cast("driver_module.PlannedAcquisitionProvider", object()),
             provenance=_provenance(request),
             receipts=cast("ReceiptMode", invalid_receipts),
         )
@@ -604,23 +616,19 @@ def test_drive_widens_fetch_window_by_exactly_two_calendar_days_across_month_and
         def __init__(self) -> None:
             self.config = config
             self.window_declarations = _LEVEL_WINDOW_DECLARATIONS
+            self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-        def fetch(
+        def _build_acquisition(
             self,
-            stations: tuple[str, ...],
-            products: tuple[ProductId, ...],
-            rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-            window: FetchWindow,
+            needs: tuple[object, ...],
             supplied_config: ProviderConfig,
-            transport: object,
-            *,
-            scope: SeriesScope,
-            known_series: tuple[SourceSeries, ...],
         ) -> WithIssues[tuple[Payload, ...]]:
-            assert stations == ("station-1",)
-            assert products == _PRODUCTS
+            assert len(needs) == 1
+            need = needs[0]
+            assert need.station == "station-1"
+            assert (need.product,) == _PRODUCTS
             assert supplied_config is config
-            received.append(window)
+            received.append(need.fetch_window)
             return WithIssues(value=())
 
         def parse(self, payload: Payload, supplied_config: ProviderConfig) -> ParsedSeries:
@@ -801,8 +809,8 @@ def test_drive_accumulates_every_stage_issue_in_encounter_order(
         assert entry.origin is payload.origin
     assert events == [
         "fetch",
-        "parse:station-1",
         "fetch",
+        "parse:station-1",
         "parse:station-2",
         "convert",
         "assemble",
@@ -970,13 +978,13 @@ def test_drive_returns_four_stations_and_one_issue_when_one_of_five_fails() -> N
     assert result.receipts == Receipts(provider_id=request.provider_id, entries=())
     assert events == [
         "fetch",
+        "fetch",
+        "fetch",
+        "fetch",
+        "fetch",
         "parse:station-1",
-        "fetch",
         "parse:station-2",
-        "fetch",
-        "fetch",
         "parse:station-4",
-        "fetch",
         "parse:station-5",
     ]
 
@@ -1054,8 +1062,8 @@ def test_drive_all_source_failure_reaches_convert_and_assemble(
     assert events == ["fetch"] * 5 + ["convert", "assemble"]
     assert {name for name in dir(provider) if not name.startswith("_")} == {
         "config",
-        "fetch",
         "parse",
+        "request_planner",
         "window_declarations",
     }
 
@@ -1073,27 +1081,21 @@ class _BoundaryProvider:
         self._payloads = payloads
         self._rows_by_payload = rows_by_payload
         self._events = events
+        self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-    def fetch(
+    def _build_acquisition(
         self,
-        stations: tuple[str, ...],
-        products: tuple[ProductId, ...],
-        rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-        window: FetchWindow,
+        needs: tuple[object, ...],
         config: ProviderConfig,
-        transport: object,
-        *,
-        scope: SeriesScope,
-        known_series: tuple[SourceSeries, ...],
     ) -> WithIssues[tuple[Payload, ...]]:
         self._events.append("fetch")
-        assert len(stations) == len(products) == 1
-        assert products == (ProductId("level"),)
-        assert window == self._payloads[0].fetch_window
         assert config is self.config
-        return WithIssues(
-            value=tuple(payload for payload in self._payloads if payload.station_products[0][0] == stations[0])
-        )
+        matched: list[Payload] = []
+        for need in needs:
+            assert need.product == ProductId("level")
+            assert need.fetch_window == self._payloads[0].fetch_window
+            matched.extend(payload for payload in self._payloads if payload.station_products[0][0] == need.station)
+        return WithIssues(value=tuple(matched))
 
     def parse(
         self,
@@ -1257,7 +1259,7 @@ def test_drive_rejects_malformed_second_parse_result(
     with pytest.raises(FatalContractError, match="Rows is missing required columns: time_zone"):
         _drive_boundary_rows((first_rows, malformed_rows), events)
 
-    assert events == ["fetch", "parse-1", "fetch", "parse-2"]
+    assert events == ["fetch", "parse-1", "parse-2"]
 
 
 def test_drive_rejects_malformed_canonical_rows_before_assemble(
@@ -1347,19 +1349,10 @@ def test_drive_rejects_engine_created_fetch_window_that_does_not_contain_request
         def __init__(self) -> None:
             self.config = config
             self.window_declarations = _LEVEL_WINDOW_DECLARATIONS
+            self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-        def fetch(
-            self,
-            stations: tuple[str, ...],
-            products: tuple[ProductId, ...],
-            rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-            window: FetchWindow,
-            supplied_config: ProviderConfig,
-            transport: object,
-            *,
-            scope: SeriesScope,
-            known_series: tuple[SourceSeries, ...],
-        ) -> WithIssues[tuple[Payload, ...]]:
+        def _build_acquisition(self, needs: object, supplied_config: ProviderConfig) -> WithIssues[tuple[Payload, ...]]:
+            del needs, supplied_config
             events.append("fetch")
             raise AssertionError("fetch must not run for a narrowed engine window")
 
@@ -1458,21 +1451,14 @@ def test_drive_rejects_post_convert_row_outside_fact_defined_axis_before_assembl
         def __init__(self) -> None:
             self.config = config
             self.window_declarations = _LEVEL_WINDOW_DECLARATIONS
+            self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-        def fetch(
-            self,
-            stations: tuple[str, ...],
-            products: tuple[ProductId, ...],
-            rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-            window: FetchWindow,
-            supplied_config: ProviderConfig,
-            transport: object,
-            *,
-            scope: SeriesScope,
-            known_series: tuple[SourceSeries, ...],
+        def _build_acquisition(
+            self, needs: tuple[object, ...], supplied_config: ProviderConfig
         ) -> WithIssues[tuple[Payload, ...]]:
+            del supplied_config
             events.append("fetch")
-            return WithIssues(value=(_payload("station-1", coordinates, window),))
+            return WithIssues(value=(_payload("station-1", coordinates, needs[0].fetch_window),))
 
         def parse(self, payload: Payload, supplied_config: ProviderConfig) -> ParsedSeries:
             events.append("parse")
@@ -1553,21 +1539,14 @@ def test_drive_daily_product_accepts_midday_start_and_returns_that_dates_row() -
         def __init__(self) -> None:
             self.config = config
             self.window_declarations = _LEVEL_WINDOW_DECLARATIONS
+            self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-        def fetch(
-            self,
-            stations: tuple[str, ...],
-            products: tuple[ProductId, ...],
-            rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-            window: FetchWindow,
-            supplied_config: ProviderConfig,
-            transport: object,
-            *,
-            scope: SeriesScope,
-            known_series: tuple[SourceSeries, ...],
+        def _build_acquisition(
+            self, needs: tuple[object, ...], supplied_config: ProviderConfig
         ) -> WithIssues[tuple[Payload, ...]]:
+            del supplied_config
             events.append("fetch")
-            return WithIssues(value=(_payload("station-1", coordinates, window),))
+            return WithIssues(value=(_payload("station-1", coordinates, needs[0].fetch_window),))
 
         def parse(self, payload: Payload, supplied_config: ProviderConfig) -> ParsedSeries:
             events.append("parse:station-1")
@@ -2014,9 +1993,14 @@ def test_driver_honors_declaration_fetch_padding_override(
         config = provider_config
         window_declarations = declarations
 
-        def fetch(self, stations, products, windows, window, config, transport, **_kwargs):
-            seen_windows.append((window, tuple((item.start, item.stop) for item in windows[product])))
+        @staticmethod
+        def _build_acquisition(needs, config_arg):
+            del config_arg
+            need = needs[0]
+            seen_windows.append((need.fetch_window, tuple((item.start, item.stop) for item in need.rendered)))
             return WithIssues(())
+
+        request_planner = StaticAcquisitionPlanner(_build_acquisition)
 
         def parse(self, payload, config):
             raise AssertionError("parse should not run without payloads")
@@ -2160,9 +2144,7 @@ def test_require_canonical_rows_within_requested_is_independent_and_deduped(
         def __init__(self) -> None:
             self.config = config
             self.window_declarations = _LEVEL_WINDOW_DECLARATIONS
-
-        def fetch(self, stations, products, rendered_windows, window_arg, config_arg, transport, **_kw):
-            return WithIssues((payload,))
+            self.request_planner = StaticAcquisitionPlanner(lambda _needs, _cfg: WithIssues((payload,)))
 
         def parse(self, received, config_arg):
             native = pl.DataFrame(
@@ -2277,44 +2259,72 @@ def test_drive_releases_payload_bodies_after_consumers_and_preserves_provenance_
     base2 = sys.getrefcount(body2)
     observed: list[tuple[str, bool, int]] = []
 
+    from rivretrieve._internal.transport import TransportRequest, TransportResponse
+
+    responses = [
+        TransportResponse(
+            content=body1,
+            status_code=200,
+            retrieved_at=datetime(2026, 1, 3, 9, 1, tzinfo=UTC),
+            content_type="application/json",
+            url="https://example.invalid/1",
+            request_parameters={"page": "1"},
+            prerequisite_calls=(prereq,),
+            attempt_traces=(attempt,),
+        ),
+        TransportResponse(
+            content=body2,
+            status_code=200,
+            retrieved_at=datetime(2026, 1, 3, 9, 2, tzinfo=UTC),
+            content_type="application/json",
+            url="https://example.invalid/2",
+            request_parameters={"page": "2"},
+        ),
+    ]
+
+    class _SeqTransport:
+        def send(self, request):
+            return responses.pop(0)
+
+    class _SharedPlanner:
+        def plan_lookups(self, needs, cfg_arg):
+            return ()
+
+        def plan_observations(self, needs, lookups, cfg_arg):
+            flow_need = next(item for item in needs if item.product == "flow")
+            level_need = next(item for item in needs if item.product == "level")
+            return ObservationPlan(
+                requests=(
+                    PlannedObservationRequest(
+                        consumers=(flow_need, level_need),
+                        request=TransportRequest(HttpMethod.GET, "https://example.invalid/1", {"page": "1"}),
+                        source_coordinates=coords,
+                        fetch_window=fetch_window,
+                    ),
+                    PlannedObservationRequest(
+                        consumers=(flow_need,),
+                        request=TransportRequest(HttpMethod.GET, "https://example.invalid/2", {"page": "2"}),
+                        source_coordinates=coords,
+                        fetch_window=fetch_window,
+                    ),
+                )
+            )
+
     class _SharedProvider:
-        shared_acquisition_products = (frozenset(products),)
+        request_planner = _SharedPlanner()
 
         def __init__(self) -> None:
             self.config = config
             self.window_declarations = declarations
 
-        def fetch(self, stations, prod_arg, rendered_windows, window_arg, config_arg, transport, **_kw):
-            p1 = Payload(
-                source_coordinates=coords,
-                station_products=(("station-1", ProductId("flow")), ("station-1", ProductId("level"))),
-                fetch_window=fetch_window,
-                content=body1,
-                origin=_origin("1", datetime(2026, 1, 3, 9, 1, tzinfo=UTC)),
-                prerequisite_calls=(prereq,),
-                attempt_traces=(attempt,),
-                acquisition_id="acq-page-1",
-            )
-            p2 = Payload(
-                source_coordinates=coords,
-                station_products=(("station-1", ProductId("flow")),),
-                fetch_window=fetch_window,
-                content=body2,
-                origin=_origin("2", datetime(2026, 1, 3, 9, 2, tzinfo=UTC)),
-                prerequisite_calls=(),
-                acquisition_id="acq-page-2",
-                prerequisite_acquisition_ids=("acq-page-1",),
-            )
-            return WithIssues((p1, p2))
-
         def parse(self, payload: Payload, config_arg: ProviderConfig) -> ParsedSeries:
             gc.collect()
             body1_held = any(isinstance(r, (Payload, ReceiptEntry)) for r in gc.get_referrers(body1))
-            observed.append(
-                (f"{payload.acquisition_id}:{payload.station_products[0][1]}", body1_held, sys.getrefcount(body1))
-            )
+            is_page1 = payload.origin.request_parameters == {"page": "1"}
+            label = "acq-page-1" if is_page1 else "acq-page-2"
+            observed.append((f"{label}:{payload.station_products[0][1]}", body1_held, sys.getrefcount(body1)))
             station, product = payload.station_products[0]
-            ts = datetime(2026, 1, 1, 12, 0) if payload.acquisition_id == "acq-page-1" else datetime(2026, 1, 2, 12, 0)
+            ts = datetime(2026, 1, 1, 12, 0) if is_page1 else datetime(2026, 1, 2, 12, 0)
             unit_str = config_arg.products[product].unit.value
             qty = "discharge" if product == ProductId("flow") else "stage"
             fact = PhysicalFacts(
@@ -2374,6 +2384,7 @@ def test_drive_releases_payload_bodies_after_consumers_and_preserves_provenance_
         provenance=ObservationProvenance(source="test", provider_id=ProviderId("lt_lhmt")),
         receipts=ReceiptMode.OMIT,
         cache="bypass",
+        transport=_SeqTransport(),
     )
     gc.collect()
     # consumer 1 (flow on page1) sees page1 alive; page2 starts BEFORE level consumer finishes?
@@ -2403,30 +2414,30 @@ def test_drive_releases_payload_bodies_after_consumers_and_preserves_provenance_
             self.window_declarations = ProductWindowDeclarations(
                 {ProductId("flow"): declarations.products[ProductId("flow")]}
             )
-
-        def fetch(self, stations, prod_arg, rendered_windows, window_arg, config_arg, transport, **_kw):
-            return WithIssues(
-                (
-                    Payload(
-                        source_coordinates=coords,
-                        station_products=(("station-1", ProductId("flow")),),
-                        fetch_window=fetch_window,
-                        content=body1,
-                        origin=_origin("1", datetime(2026, 1, 3, 9, 1, tzinfo=UTC)),
-                        prerequisite_calls=(prereq,),
-                        attempt_traces=(attempt,),
-                        acquisition_id="acq-page-1",
-                    ),
-                    Payload(
-                        source_coordinates=coords,
-                        station_products=(("station-1", ProductId("flow")),),
-                        fetch_window=fetch_window,
-                        content=body2,
-                        origin=_origin("2", datetime(2026, 1, 3, 9, 2, tzinfo=UTC)),
-                        prerequisite_calls=(),
-                        acquisition_id="acq-page-2",
-                        prerequisite_acquisition_ids=("acq-page-1",),
-                    ),
+            self.request_planner = StaticAcquisitionPlanner(
+                lambda _needs, _cfg: WithIssues(
+                    (
+                        Payload(
+                            source_coordinates=coords,
+                            station_products=(("station-1", ProductId("flow")),),
+                            fetch_window=fetch_window,
+                            content=body1,
+                            origin=_origin("1", datetime(2026, 1, 3, 9, 1, tzinfo=UTC)),
+                            prerequisite_calls=(prereq,),
+                            attempt_traces=(attempt,),
+                            acquisition_id="acq-page-1",
+                        ),
+                        Payload(
+                            source_coordinates=coords,
+                            station_products=(("station-1", ProductId("flow")),),
+                            fetch_window=fetch_window,
+                            content=body2,
+                            origin=_origin("2", datetime(2026, 1, 3, 9, 2, tzinfo=UTC)),
+                            prerequisite_calls=(),
+                            acquisition_id="acq-page-2",
+                            prerequisite_acquisition_ids=("acq-page-1",),
+                        ),
+                    )
                 )
             )
 

@@ -523,3 +523,317 @@ def test_ch_foen_official_numeric_guards_reject_unrepresentable_cells(
         assert changed.rows.height == baseline.rows.height
         assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25, "null": None}[mutation]
         assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize("route_kind", ["estmodel", "f_hydroseire"])
+@pytest.mark.parametrize("mutation", [*BAD, "boolean", "zero", "finite", "null"])
+@pytest.mark.recorded("maintenance/observations/ee_est/retrieval")
+def test_ee_est_numeric_guards_reject_unrepresentable_cells(
+    retained_evidence_root: Path, route_kind: str, mutation: str
+) -> None:
+    from rivretrieve._internal.providers.ee_est.config import FHydroseireCoordinates
+    from rivretrieve._internal.providers.ee_est.config import config as ee_config
+    from rivretrieve._internal.providers.ee_est.parse import parse as ee_parse
+    from rivretrieve._internal.providers.ee_est.series import source_series as ee_source_series
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    root = retained_evidence_root / "maintenance/observations/ee_est/retrieval/web"
+    if route_kind == "estmodel":
+        slug, prod_id, field_name, jaam_kood = "em-sja8821000-q-mean-2026", "discharge_daily_mean", "value", None
+    else:
+        slug, prod_id, field_name, jaam_kood = (
+            "fh-41061-q-avg-dst-spring-2024",
+            "discharge_hourly_mean",
+            "vaartus",
+            41061,
+        )
+    body = (root / f"{slug}.body").read_bytes()
+    receipt = json.loads((root / f"{slug}.receipt.json").read_text())
+    cfg = ee_config()
+    prod = ProductId(prod_id)
+    coords = (
+        cfg.products[prod].coordinates
+        if jaam_kood is None
+        else SourceCoordinates(FHydroseireCoordinates("Äravool avg", prod_id, jaam_kood))
+    )
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2027, 1, 1)),
+    )
+    origin = SourceCallOrigin(
+        str(receipt["url"]),
+        {},
+        int(receipt["http_status"]),
+        datetime.fromisoformat(str(receipt["retrieved_at"])),
+        "application/json",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    source = Payload(
+        coords,
+        (("SJA8821000", prod),),
+        win,
+        body,
+        origin,
+        (),
+        known_series=(ee_source_series("SJA8821000", prod_id, jaam_kood=jaam_kood),),
+    )
+    baseline = ee_parse(source, cfg)
+    assert baseline.rows.height > 0
+
+    doc = json.loads(body)
+    marker = "__EE_EST_NUMERIC_CELL__"
+    doc[0][field_name] = marker
+    raw_token = "true" if mutation == "boolean" else TOKENS[mutation]
+    mutated_bytes = json.dumps(doc).encode().replace(json.dumps(marker).encode(), raw_token.encode())
+
+    changed = ee_parse(replace(source, content=mutated_bytes), cfg)
+    if mutation in (*BAD, "boolean"):
+        assert [item.status for item in changed.outcomes] == [OutcomeStatus.FAILED], (route_kind, mutation)
+        assert changed.outcomes[0].reason
+        assert changed.rows.is_empty()
+    else:
+        assert [item.status for item in changed.outcomes] == [item.status for item in baseline.outcomes]
+        assert all(item.status is OutcomeStatus.SUCCESS for item in changed.outcomes)
+        assert changed.rows.height == baseline.rows.height
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25, "null": None}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize("cell_shape", ["scalar", "flagged"])
+@pytest.mark.parametrize(
+    "mutation",
+    [*BAD, "very_huge_integer", "boolean", "zero", "finite", "null"],
+)
+@pytest.mark.recorded("maintenance/observations/uk_nrfa/retrieval")
+def test_uk_nrfa_live_numeric_cell_validation(
+    retained_evidence_root: Path,
+    cell_shape: str,
+    mutation: str,
+) -> None:
+    from urllib.parse import parse_qsl, urlsplit
+
+    from rivretrieve._internal.providers.uk_nrfa.config import UkNrfaSourceCoordinates, config
+    from rivretrieve._internal.providers.uk_nrfa.parse import parse
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    root = retained_evidence_root / "maintenance/observations/uk_nrfa/retrieval"
+    if cell_shape == "scalar":
+        filename, product, start_dt, end_dt = (
+            "ndf-39001-1995-01.json",
+            ProductId("ndf"),
+            datetime(1995, 1, 1),
+            datetime(1995, 1, 10, 23, 59, 59),
+        )
+    else:
+        filename, product, start_dt, end_dt = (
+            "gdf-39001-2020-01.json",
+            ProductId("gdf"),
+            datetime(2020, 1, 1),
+            datetime(2020, 1, 5, 23, 59, 59),
+        )
+
+    body = (root / filename).read_bytes()
+    receipt = json.loads((root / f"{filename}.receipt.json").read_bytes())
+    parts = urlsplit(str(receipt["url"]))
+    cfg = config()
+    source = Payload(
+        SourceCoordinates(UkNrfaSourceCoordinates(data_type=str(product))),
+        (("39001", product),),
+        _make_fetch_window(WindowEndpoint.from_datetime(start_dt), WindowEndpoint.from_datetime(end_dt)),
+        body,
+        SourceCallOrigin(
+            f"{parts.scheme}://{parts.netloc}{parts.path}",
+            dict(parse_qsl(parts.query, keep_blank_values=True)),
+            int(receipt["status"]),
+            datetime.fromisoformat(str(receipt["retrieved_at"])),
+            "application/json",
+            UnknownOriginFact(),
+            UnknownOriginFact(),
+        ),
+        (),
+    )
+    baseline = parse(source, cfg)
+
+    doc = json.loads(body)
+    marker = "__NRFA_NUMERIC_CELL__"
+    if cell_shape == "scalar":
+        doc["data-stream"][1] = marker
+    else:
+        doc["data-stream"][1][0] = marker
+
+    token_map = {**TOKENS, "very_huge_integer": "9" * 5000, "boolean": "true"}
+    mutated_bytes = json.dumps(doc).encode().replace(json.dumps(marker).encode(), token_map[mutation].encode())
+    changed = parse(replace(source, content=mutated_bytes), cfg)
+
+    invalid_mutations = {*BAD, "very_huge_integer", "boolean"}
+    if mutation in invalid_mutations:
+        assert [item.status for item in changed.outcomes] == [OutcomeStatus.FAILED]
+        assert changed.rows.is_empty()
+        assert changed.issues and changed.issues[0].code == "source.unsupported_structure"
+    else:
+        assert [item.status for item in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == baseline.rows.height
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25, "null": None}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize(
+    ("slug", "station_id", "prod_id"),
+    [
+        ("prod-1046-discharge-daily-mean", "1046", "discharge_daily_mean"),
+        ("prod-7102-water-temperature-daily-mean", "7102", "water_temperature_daily_mean"),
+    ],
+)
+@pytest.mark.parametrize("mutation", [*BAD, "boolean", "zero", "finite", "null"])
+@pytest.mark.recorded("maintenance/observations/be_wal/retrieval")
+def test_be_wal_numeric_guards_reject_unrepresentable_cells(
+    retained_evidence_root: Path, slug: str, station_id: str, prod_id: str, mutation: str
+) -> None:
+    from rivretrieve._internal.catalogues.source_series import catalogue_series
+    from rivretrieve._internal.providers.be_wal.config import config as be_wal_config
+    from rivretrieve._internal.providers.be_wal.parse import parse as be_wal_parse
+    from rivretrieve._internal.source_series import OutcomeStatus
+    from tests._catalogue import catalogue_reader
+
+    root = retained_evidence_root / "maintenance/observations/be_wal/retrieval/web"
+    body = (root / f"{slug}.body").read_bytes()
+    receipt = json.loads((root / f"{slug}.receipt.json").read_text())
+    cfg = be_wal_config()
+    prod = ProductId(prod_id)
+    pkg_series, _ = catalogue_series(catalogue_reader("be_wal").artifact)
+    known = next(s for s in pkg_series if s.station_id == station_id and s.product_id == prod_id)
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2025, 1, 1)),
+    )
+    origin = SourceCallOrigin(
+        str(receipt["url"]),
+        {},
+        int(receipt["http_status"]),
+        datetime.fromisoformat(str(receipt["retrieved_at"])),
+        "application/json",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    source = Payload(
+        cfg.products[prod].coordinates,
+        ((station_id, prod),),
+        win,
+        body,
+        origin,
+        (),
+        known_series=(known,),
+    )
+    baseline = be_wal_parse(source, cfg)
+    assert baseline.rows.height > 0
+
+    doc = json.loads(body)
+    marker = "__BE_WAL_NUMERIC_CELL__"
+    doc[0]["data"][0][1] = marker
+    raw_token = "true" if mutation == "boolean" else TOKENS[mutation]
+    mutated_bytes = json.dumps(doc).encode().replace(json.dumps(marker).encode(), raw_token.encode())
+
+    changed = be_wal_parse(replace(source, content=mutated_bytes), cfg)
+    if mutation in (*BAD, "boolean"):
+        assert [item.status for item in changed.outcomes] == [OutcomeStatus.FAILED], (slug, mutation)
+        assert changed.outcomes[0].reason
+        assert changed.rows.is_empty()
+    else:
+        assert [item.status for item in changed.outcomes] == [item.status for item in baseline.outcomes]
+        assert all(item.status is OutcomeStatus.SUCCESS for item in changed.outcomes)
+        assert changed.rows.height == baseline.rows.height
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25, "null": None}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize("route_kind", ["q_year_json", "s_year_json", "complete_zip"])
+@pytest.mark.parametrize("mutation", [*BAD, "boolean", "zero", "finite", "null"])
+@pytest.mark.recorded("maintenance/observations/ie_opw/retrieval")
+def test_ie_opw_numeric_guards_reject_unrepresentable_cells(
+    retained_evidence_root: Path, route_kind: str, mutation: str
+) -> None:
+    from rivretrieve._internal.providers.ie_opw.config import config as ie_config
+    from rivretrieve._internal.providers.ie_opw.parse import parse as ie_parse
+    from rivretrieve._internal.providers.ie_opw.series import source_series as ie_source_series
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    root = retained_evidence_root / "maintenance/observations/ie_opw/retrieval/web"
+    if route_kind == "q_year_json":
+        slug, station_id, prod_id = "opw-01041-q-year-json", "01041", "discharge_daily_mean"
+        media_type = "application/json"
+    elif route_kind == "s_year_json":
+        slug, station_id, prod_id = "opw-01041-s-year-json", "01041", "stage_daily_mean"
+        media_type = "application/json"
+    else:
+        slug, station_id, prod_id = "opw-14124-twater-complete-zip", "14124", "water_temperature_instantaneous"
+        media_type = "application/zip"
+
+    body = (root / f"{slug}.body").read_bytes()
+    receipt = json.loads((root / f"{slug}.receipt.json").read_text())
+    cfg = ie_config()
+    prod = ProductId(prod_id)
+    coords = cfg.products[prod].coordinates
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(1970, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2027, 1, 1)),
+    )
+    origin = SourceCallOrigin(
+        str(receipt["url"]),
+        {},
+        int(receipt["http_status"]),
+        datetime.fromisoformat(str(receipt["retrieved_at"])),
+        media_type,
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    source = Payload(
+        coords,
+        ((station_id, prod),),
+        win,
+        body,
+        origin,
+        (),
+        known_series=(ie_source_series(station_id, prod_id),),
+    )
+    baseline = ie_parse(source, cfg)
+    assert baseline.rows.height > 0
+
+    if route_kind in ("q_year_json", "s_year_json"):
+        doc = json.loads(body)
+        marker = "__IE_OPW_NUMERIC_CELL__"
+        target_block = next(block for block in doc if block["ts_shortname"] == "WEB.Day.Mean")
+        target_block["data"][0][1] = marker
+        raw_token = "true" if mutation == "boolean" else TOKENS[mutation]
+        mutated_bytes = json.dumps(doc).encode().replace(json.dumps(marker).encode(), raw_token.encode())
+    else:
+        with ZipFile(BytesIO(body)) as src_zf:
+            csv_text = src_zf.read("tsvalues.csv").decode("utf-8")
+        lines = csv_text.splitlines()
+        first_data_idx = next(
+            i for i, line in enumerate(lines) if not line.startswith("#") and line.split(";")[1] != ""
+        )
+        parts = lines[first_data_idx].split(";")
+        parts[1] = "true" if mutation == "boolean" else "" if mutation == "null" else TOKENS[mutation]
+        lines[first_data_idx] = ";".join(parts)
+        buf = BytesIO()
+        with ZipFile(buf, mode="w") as out_zf:
+            out_zf.writestr("tsvalues.csv", ("\n".join(lines) + "\n").encode("utf-8"))
+        mutated_bytes = buf.getvalue()
+
+    changed = ie_parse(replace(source, content=mutated_bytes), cfg)
+    if mutation in (*BAD, "boolean"):
+        assert [item.status for item in changed.outcomes] == [OutcomeStatus.FAILED], (route_kind, mutation)
+        assert changed.outcomes[0].reason
+        assert changed.rows.is_empty()
+    elif mutation == "null":
+        assert [item.status for item in changed.outcomes] == [item.status for item in baseline.outcomes]
+        assert any(item.status is OutcomeStatus.SUCCESS for item in changed.outcomes)
+        assert changed.rows.height == baseline.rows.height - 1
+        assert_frame_equal(changed.rows, baseline.rows.slice(1))
+    else:
+        assert [item.status for item in changed.outcomes] == [item.status for item in baseline.outcomes]
+        assert any(item.status is OutcomeStatus.SUCCESS for item in changed.outcomes)
+        assert changed.rows.height == baseline.rows.height
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))

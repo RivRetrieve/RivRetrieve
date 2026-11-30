@@ -184,8 +184,8 @@ def test_native_cli_rejects_raw_byte_substitution(
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
 def test_france_binds_official_publication_without_original_producer_overclaims() -> None:
     selected = rr.find(provider="fr_hubeau")
-    provenance = selected.acquisition_provenance[0]
-    assert provenance is not None
+    assert "fr_hubeau" in selected.catalogue_provenance_sha256
+    provenance = rr.provenance("fr_hubeau")
     provenance = legacy_provenance(provenance)
     assert not provenance.withheld_facts
     bound_station_facts = {
@@ -218,8 +218,7 @@ def test_france_binds_official_publication_without_original_producer_overclaims(
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
 def test_lithuania_runtime_provenance_names_the_exact_monthly_route() -> None:
-    provenance = rr.find(provider="lt_lhmt").acquisition_provenance[0]
-    assert provenance is not None
+    provenance = rr.provenance("lt_lhmt")
     provenance = legacy_provenance(provenance)
     runtime = next(
         acquisition

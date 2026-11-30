@@ -67,6 +67,7 @@ def acquire_pages(
     on_cycle: Callable[[], tuple[str, tuple[Issue, ...]]] | None = None,
     prerequisite_acquisition_ids: tuple[str, ...] = (),
     response_meanings: Mapping[int, SourceResponseMeaning] | None = None,
+    retain_bytes: bool = True,
 ) -> PageAcquisition:
     """Drive a paginated source request loop while keeping provider rules separate."""
     request: TransportRequest | None = initial_request
@@ -130,6 +131,8 @@ def acquire_pages(
             raise FatalContractError("Page acquisition interpret_page must return PageStep")
         if step.parsed is not None:
             interpretations.append(InterpretedPayload.from_payload(payload, step.parsed))
+        if not retain_bytes:
+            payloads[-1] = replace(payload, content=b"")
         issues.extend(step.issues)
 
         if step.stop_reason is not None:

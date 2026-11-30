@@ -20,7 +20,7 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.observations import ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.co_ideam.config import config, window_declarations
-from rivretrieve._internal.providers.co_ideam.fetch import fetch
+from rivretrieve._internal.providers.co_ideam.fetch import CoIdeamRequestPlanner
 from rivretrieve._internal.providers.co_ideam.parse import parse
 from rivretrieve._internal.providers.co_ideam.series import SERIES_SPECS, source_series
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
@@ -36,7 +36,7 @@ _SCOPE = "maintenance/observations/co_ideam/retrieval"
 class _CoIdeamStages:
     config: ProviderConfig = config()
     window_declarations: ProductWindowDeclarations = window_declarations()
-    fetch = staticmethod(fetch)
+    request_planner: CoIdeamRequestPlanner = CoIdeamRequestPlanner()
     parse = staticmethod(parse)
 
 

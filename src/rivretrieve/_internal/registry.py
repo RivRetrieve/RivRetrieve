@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+import threading
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -13,8 +14,13 @@ import polars as pl
 
 from rivretrieve._internal.catalogue_reader import CatalogueReader
 from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
-from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
-from rivretrieve._internal.driver import ProviderStages, _finite_selector_assessments, drive, drive_store
+from rivretrieve._internal.catalogues.store import CatalogueStore, MemoryCatalogueStore
+from rivretrieve._internal.driver import (
+    PlannedAcquisitionProvider,
+    _finite_selector_assessments,
+    drive,
+    drive_store,
+)
 from rivretrieve._internal.engine import CanonicalRowsSchema, ProductWindowDeclarations, ProviderConfig, RequestedWindow
 from rivretrieve._internal.engine import ObservationRequest as EngineObservationRequest
 from rivretrieve._internal.issues import (
@@ -33,6 +39,8 @@ from rivretrieve._internal.observations import ObservationRequest as LegacyObser
 from rivretrieve._internal.primitives import CacheMode, OnIssue, ProductId, ProviderId
 from rivretrieve._internal.provider_info import ProviderInfo
 from rivretrieve._internal.provider_module import ProviderModule
+from rivretrieve._internal.quota import CumulativeWaitBudget, QuotaCoordinator
+from rivretrieve._internal.request_policy import EffectiveServicePolicy
 from rivretrieve._internal.results import CatalogResult
 from rivretrieve._internal.source_annotations import with_annotations
 from rivretrieve._internal.source_series import (
@@ -46,22 +54,28 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 from rivretrieve._internal.store import StoreReader, StoreRoot
+from rivretrieve._internal.transport import _SystemClock
 
 if TYPE_CHECKING:
     from rivretrieve._internal.providers.registration import (
         BulkStore,
         CredentialExchangeBinding,
         CredentialHeaderBinding,
+        LiveStages,
         PublicArchiveAccess,
     )
+    from rivretrieve._internal.request_policy import PublisherServicePolicy
     from rivretrieve._internal.transport import Transport
 
 _PROVIDER_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
-class EngineProviderModule(ProviderStages, Protocol):
+class _PlannedProviderModule(PlannedAcquisitionProvider, Protocol):
     window_declarations: ProductWindowDeclarations
     observation_source: str
+
+
+type EngineProviderModule = _PlannedProviderModule
 
 
 class UnknownProviderError(FatalContractError):
@@ -90,11 +104,12 @@ def _unestablished_terms_issues(
 @dataclass(frozen=True)
 class _ProviderHandle:
     provider_id: ProviderId
-    _artifact: PackagedCatalogArtifact
+    _catalogue_store: CatalogueStore
     _module: ProviderModule | None = None
-    _stages: ProviderStages | None = None
-    _observation_source: str | None = None
-    _store_config: ProviderConfig | None = None
+    _eager_stages: PlannedAcquisitionProvider | None = None
+    _eager_observation_source: str | None = None
+    _live_spec: LiveStages | None = None
+    _eager_store_config: ProviderConfig | None = None
     _store_root: StoreRoot | None = None
     _bulk_operations: BulkStore | None = None
     required_credentials: tuple[str, ...] = ()
@@ -102,16 +117,40 @@ class _ProviderHandle:
     credential_headers: tuple[CredentialHeaderBinding, ...] = ()
     credential_exchange: CredentialExchangeBinding | None = None
     public_archive_access: PublicArchiveAccess | None = None
+    service_policies: tuple[PublisherServicePolicy, ...] = ()
     _reader: StoreReader | None = None
 
+    @property
+    def _artifact(self) -> PackagedCatalogArtifact:
+        return self._catalogue_store.load_full_artifact()
+
+    @property
+    def _stages(self) -> PlannedAcquisitionProvider | None:
+        if self._live_spec is not None:
+            return self._live_spec.stages
+        return self._eager_stages
+
+    @property
+    def _observation_source(self) -> str | None:
+        if self._live_spec is not None:
+            return self._live_spec.stages.observation_source
+        return self._eager_observation_source
+
+    @property
+    def _store_config(self) -> ProviderConfig | None:
+        if self._bulk_operations is not None:
+            config = self._bulk_operations.config
+            if config.cache is None or config.cache.store is None:
+                raise FatalContractError("Bulk provider config must declare an observation store")
+            return config
+        return self._eager_store_config
+
+    @property
+    def _is_bulk_provider(self) -> bool:
+        return self._bulk_operations is not None or self._eager_store_config is not None
+
     def info(self) -> ProviderInfo:
-        provenance = self._artifact.acquisition_provenance
-        terms = verified_catalogue_terms(provenance) if provenance is not None else {}
-        return replace(
-            ProviderInfo.from_row(self._artifact.provider_info),
-            license=terms.get("license"),
-            citation=terms.get("citation"),
-        )
+        return ProviderInfo.from_row(self._catalogue_store.provider_info())
 
     def products(
         self,
@@ -121,7 +160,7 @@ class _ProviderHandle:
         statistic: str | None = None,
         on_issue: OnIssue = "warn",
     ) -> CatalogResult[pl.DataFrame]:
-        return CatalogueReader(self._artifact, self.provider_id).read_products(
+        return CatalogueReader(self._catalogue_store, self.provider_id).read_products(
             observed_property=observed_property,
             frequency=frequency,
             statistic=statistic,
@@ -133,7 +172,7 @@ class _ProviderHandle:
         *,
         on_issue: OnIssue = "warn",
     ) -> CatalogResult[pl.DataFrame]:
-        return CatalogueReader(self._artifact, self.provider_id).read_stations(on_issue=on_issue)
+        return CatalogueReader(self._catalogue_store, self.provider_id).read_stations(on_issue=on_issue)
 
     def station_products(
         self,
@@ -141,7 +180,7 @@ class _ProviderHandle:
         *,
         on_issue: OnIssue = "warn",
     ) -> CatalogResult[pl.DataFrame]:
-        return CatalogueReader(self._artifact, self.provider_id).read_station_products(
+        return CatalogueReader(self._catalogue_store, self.provider_id).read_station_products(
             stations,
             on_issue=on_issue,
         )
@@ -161,6 +200,14 @@ class _ProviderHandle:
         scope: SeriesScope | None = None,
         known_series: tuple[SourceSeries, ...] = (),
         inventories: tuple[InventorySnapshot, ...] = (),
+        station_products: tuple[tuple[str, str], ...] | None = None,
+        service_policies: Mapping[str, EffectiveServicePolicy] | None = None,
+        service_transports: Mapping[str, Transport] | None = None,
+        default_service_id: str | None = None,
+        coordinator: QuotaCoordinator | None = None,
+        wait_budget: CumulativeWaitBudget | None = None,
+        account_keys: Mapping[str, str] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> ObservationResult:
         if self._stages is None and self._store_config is None:
             if self._module is not None:
@@ -187,6 +234,14 @@ class _ProviderHandle:
                 scope=scope,
                 known_series=known_series,
                 inventories=inventories,
+                station_products=station_products,
+                service_policies=service_policies,
+                service_transports=service_transports,
+                default_service_id=default_service_id,
+                coordinator=coordinator,
+                wait_budget=wait_budget,
+                account_keys=account_keys,
+                cancel_event=cancel_event,
             )
         elif self._store_config is not None and self._store_root is not None:
             if cache == "refresh":
@@ -202,6 +257,7 @@ class _ProviderHandle:
                 scope=scope,
                 known_series=known_series,
                 inventories=inventories,
+                station_products=station_products,
             )
         else:
             raise ObservationsUnavailableError(f"Provider {self.provider_id} has no observation stages registered")
@@ -211,7 +267,7 @@ class _ProviderHandle:
     def _drive_engine(
         self,
         request: LegacyObservationRequest,
-        stages: ProviderStages,
+        stages: PlannedAcquisitionProvider,
         observation_source: str,
         *,
         receipts: ReceiptMode = ReceiptMode.OMIT,
@@ -221,6 +277,14 @@ class _ProviderHandle:
         scope: SeriesScope | None = None,
         known_series: tuple[SourceSeries, ...] = (),
         inventories: tuple[InventorySnapshot, ...] = (),
+        station_products: tuple[tuple[str, str], ...] | None = None,
+        service_policies: Mapping[str, EffectiveServicePolicy] | None = None,
+        service_transports: Mapping[str, Transport] | None = None,
+        default_service_id: str | None = None,
+        coordinator: QuotaCoordinator | None = None,
+        wait_budget: CumulativeWaitBudget | None = None,
+        account_keys: Mapping[str, str] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> ObservationResult:
         engine_request = EngineObservationRequest(
             provider_id=self.provider_id,
@@ -233,8 +297,13 @@ class _ProviderHandle:
             scope=scope,
             known_series=known_series,
             inventories=inventories,
+            station_products=(
+                None
+                if station_products is None
+                else tuple((station, ProductId(product_id)) for station, product_id in station_products)
+            ),
         )
-        requested_at = datetime.now(UTC)
+        requested_at = _SystemClock().utcnow()
         provider_info = self.info()
         provenance_issues = _unestablished_terms_issues(self.provider_id, provider_info.license, provider_info.citation)
         assembled = drive(
@@ -244,7 +313,7 @@ class _ProviderHandle:
                 source=observation_source,
                 provider_id=self.provider_id,
                 catalogue_version=provider_info.catalogue_version,
-                acquisition_provenance=self._artifact.acquisition_provenance,
+                catalogue_provenance_sha256=self._catalogue_store.provenance_sha256(),
                 license=provider_info.license,
                 citation=provider_info.citation,
                 requested_at=requested_at,
@@ -261,6 +330,13 @@ class _ProviderHandle:
             cache=cache,
             store=store,
             reader=self._reader,
+            service_policies=service_policies,
+            service_transports=service_transports,
+            default_service_id=default_service_id,
+            coordinator=coordinator,
+            wait_budget=wait_budget,
+            account_keys=account_keys,
+            cancel_event=cancel_event,
         )
         return with_annotations(
             ObservationResult(
@@ -287,6 +363,14 @@ class _ProviderHandle:
         scope: SeriesScope | None = None,
         known_series: tuple[SourceSeries, ...] = (),
         inventories: tuple[InventorySnapshot, ...] = (),
+        station_products: tuple[tuple[str, str], ...] | None = None,
+        service_policies: Mapping[str, EffectiveServicePolicy] | None = None,
+        service_transports: Mapping[str, Transport] | None = None,
+        default_service_id: str | None = None,
+        coordinator: QuotaCoordinator | None = None,
+        wait_budget: CumulativeWaitBudget | None = None,
+        account_keys: Mapping[str, str] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> ObservationResult:
         engine_request = EngineObservationRequest(
             provider_id=self.provider_id,
@@ -296,8 +380,13 @@ class _ProviderHandle:
             scope=scope,
             known_series=known_series,
             inventories=inventories,
+            station_products=(
+                None
+                if station_products is None
+                else tuple((station, ProductId(product_id)) for station, product_id in station_products)
+            ),
         )
-        requested_at = datetime.now(UTC)
+        requested_at = _SystemClock().utcnow()
         provider_info = self.info()
         from rivretrieve._internal.store.reader import require_readable_store
 
@@ -329,56 +418,56 @@ class _ProviderHandle:
                 issue,
                 *_unestablished_terms_issues(self.provider_id, provider_info.license, provider_info.citation),
             ]
-            for station in request.stations:
-                for product in request.products:
-                    assessments.append(
-                        (
-                            requested_scope.model_copy(
-                                update={
-                                    "provider_ids": (str(self.provider_id),),
-                                    "station_ids": (station,),
-                                    "product_ids": (product,),
-                                }
+            for station, product_id in engine_request.pairs:
+                product = str(product_id)
+                assessments.append(
+                    (
+                        requested_scope.model_copy(
+                            update={
+                                "provider_ids": (str(self.provider_id),),
+                                "station_ids": (station,),
+                                "product_ids": (product,),
+                            }
+                        ),
+                        window,
+                    )
+                )
+                members = tuple(
+                    definition
+                    for definition in known_series
+                    if definition.station_id == station
+                    and definition.product_id == product
+                    and requested_scope.matches(definition)
+                )
+                # Explicit missing members are accounted for by the shared
+                # finite-selector assessment, not an anonymous duplicate.
+                targets = members or ((None,) if requested_scope.restriction is RestrictionKind.ALL else ())
+                for definition in targets:
+                    series_id = definition.series_id if definition is not None else None
+                    outcomes.append(
+                        RetrievalOutcome(
+                            outcome_id=stable_id(
+                                str(self.provider_id),
+                                station,
+                                product,
+                                series_id,
+                                window.model_dump_json(),
+                                requested_at.isoformat(),
+                                issue.code,
                             ),
-                            window,
-                        )
-                    )
-                    members = tuple(
-                        definition
-                        for definition in known_series
-                        if definition.station_id == station
-                        and definition.product_id == product
-                        and requested_scope.matches(definition)
-                    )
-                    # Explicit missing members are accounted for by the shared
-                    # finite-selector assessment, not an anonymous duplicate.
-                    targets = members or ((None,) if requested_scope.restriction is RestrictionKind.ALL else ())
-                    for definition in targets:
-                        series_id = definition.series_id if definition is not None else None
-                        outcomes.append(
-                            RetrievalOutcome(
-                                outcome_id=stable_id(
-                                    str(self.provider_id),
-                                    station,
-                                    product,
-                                    series_id,
-                                    window.model_dump_json(),
-                                    requested_at.isoformat(),
-                                    issue.code,
-                                ),
-                                series_id=series_id,
-                                station_id=station,
-                                product_id=product,
-                                window=window,
-                                status=OutcomeStatus.UNRESOLVED,
-                                facts_ids=tuple(
-                                    facts.facts_id for facts in definition.facts if requested_scope.matches_facts(facts)
-                                )
-                                if definition is not None
-                                else (),
-                                reason=issue.message,
+                            series_id=series_id,
+                            station_id=station,
+                            product_id=product,
+                            window=window,
+                            status=OutcomeStatus.UNRESOLVED,
+                            facts_ids=tuple(
+                                facts.facts_id for facts in definition.facts if requested_scope.matches_facts(facts)
                             )
+                            if definition is not None
+                            else (),
+                            reason=issue.message,
                         )
+                    )
             _finite_selector_assessments(
                 self.provider_id,
                 assessments,
@@ -397,7 +486,7 @@ class _ProviderHandle:
                     source="local",
                     provider_id=self.provider_id,
                     catalogue_version=provider_info.catalogue_version,
-                    acquisition_provenance=self._artifact.acquisition_provenance,
+                    catalogue_provenance_sha256=self._catalogue_store.provenance_sha256(),
                     license=provider_info.license,
                     citation=provider_info.citation,
                     requested_at=requested_at,
@@ -419,7 +508,7 @@ class _ProviderHandle:
                 source="local",
                 provider_id=self.provider_id,
                 catalogue_version=provider_info.catalogue_version,
-                acquisition_provenance=self._artifact.acquisition_provenance,
+                catalogue_provenance_sha256=self._catalogue_store.provenance_sha256(),
                 license=provider_info.license,
                 citation=provider_info.citation,
                 requested_at=requested_at,
@@ -467,8 +556,12 @@ class _ProviderHandle:
 @dataclass(frozen=True)
 class _ProviderRecord:
     provider_id: ProviderId
-    artifact: PackagedCatalogArtifact
+    catalogue_store: CatalogueStore
     handle: _ProviderHandle
+
+    @property
+    def artifact(self) -> PackagedCatalogArtifact:
+        return self.catalogue_store.load_full_artifact()
 
 
 class ProviderRegistry:
@@ -480,6 +573,50 @@ class ProviderRegistry:
     def clear_generation(self) -> int:
         """Return a token that changes whenever all registrations are cleared."""
         return self._clear_generation
+
+    def register_lazy(
+        self,
+        provider_id: str,
+        catalogue_store: CatalogueStore,
+        *,
+        live_spec: LiveStages | None = None,
+        observation_store: StoreRoot | None = None,
+        bulk_operations: BulkStore | None = None,
+        required_credentials: tuple[str, ...] = (),
+        optional_credentials: tuple[str, ...] = (),
+        credential_headers: tuple[CredentialHeaderBinding, ...] = (),
+        credential_exchange: CredentialExchangeBinding | None = None,
+        public_archive_access: PublicArchiveAccess | None = None,
+        service_policies: tuple[PublisherServicePolicy, ...] = (),
+    ) -> _ProviderHandle:
+        if not _PROVIDER_ID_PATTERN.fullmatch(provider_id):
+            raise FatalContractError(f"Provider ID has invalid format: {provider_id}")
+        if provider_id in self._providers:
+            raise FatalContractError(f"Provider ID is already registered: {provider_id}")
+        if live_spec is not None and bulk_operations is not None:
+            raise FatalContractError("Register either provider stages or an observation store, not both")
+        if (bulk_operations is None) != (observation_store is None):
+            raise FatalContractError("Bulk registration requires both config and observation store")
+        typed_provider_id = ProviderId(provider_id)
+        handle = _ProviderHandle(
+            provider_id=typed_provider_id,
+            _catalogue_store=catalogue_store,
+            _live_spec=live_spec,
+            _store_root=observation_store,
+            _bulk_operations=bulk_operations,
+            required_credentials=required_credentials,
+            optional_credentials=optional_credentials,
+            credential_headers=credential_headers,
+            credential_exchange=credential_exchange,
+            public_archive_access=public_archive_access,
+            service_policies=service_policies,
+        )
+        self._providers[provider_id] = _ProviderRecord(
+            provider_id=typed_provider_id,
+            catalogue_store=catalogue_store,
+            handle=handle,
+        )
+        return handle
 
     def register(
         self,
@@ -496,6 +633,7 @@ class ProviderRegistry:
         credential_headers: tuple[CredentialHeaderBinding, ...] = (),
         credential_exchange: CredentialExchangeBinding | None = None,
         public_archive_access: PublicArchiveAccess | None = None,
+        service_policies: tuple[PublisherServicePolicy, ...] = (),
     ) -> _ProviderHandle:
         if not _PROVIDER_ID_PATTERN.fullmatch(provider_id):
             raise FatalContractError(f"Provider ID has invalid format: {provider_id}")
@@ -522,7 +660,7 @@ class ProviderRegistry:
 
         typed_provider_id = ProviderId(provider_id)
         registered_module: ProviderModule | None
-        stages: ProviderStages | None
+        stages: PlannedAcquisitionProvider | None
         observation_source: str | None
         if engine_provider_module is not None:
             registered_module = None
@@ -532,13 +670,14 @@ class ProviderRegistry:
             registered_module = provider_module
             stages = None
             observation_source = None
+        store = MemoryCatalogueStore(packaged_artifact)
         handle = _ProviderHandle(
             provider_id=typed_provider_id,
-            _artifact=packaged_artifact,
+            _catalogue_store=store,
             _module=registered_module,
-            _stages=stages,
-            _observation_source=observation_source,
-            _store_config=bulk_config,
+            _eager_stages=stages,
+            _eager_observation_source=observation_source,
+            _eager_store_config=bulk_config,
             _store_root=observation_store,
             _bulk_operations=bulk_operations,
             required_credentials=required_credentials,
@@ -546,10 +685,11 @@ class ProviderRegistry:
             credential_headers=credential_headers,
             credential_exchange=credential_exchange,
             public_archive_access=public_archive_access,
+            service_policies=service_policies,
         )
         self._providers[provider_id] = _ProviderRecord(
             provider_id=typed_provider_id,
-            artifact=packaged_artifact,
+            catalogue_store=store,
             handle=handle,
         )
         return handle

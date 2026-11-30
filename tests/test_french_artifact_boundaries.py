@@ -185,11 +185,11 @@ def _current_carrier_bundle_cache():
             provider="fr_hubeau", station="1011000101", quantity="discharge", frequency="P1D", statistic="mean"
         )
         if carrier == "context-only-selection":
-            value = rr.find(station="07374000", quantity="temperature", statistic="max")
-            assert not value.scope.provider_ids
+            value = rr.find(provider="fr_hubeau", station="1011000101", quantity="temperature", statistic="max")
+            assert value.scope.provider_ids == ("fr_hubeau",)
             assert not value.series
-            assert all(item.provider_id != "fr_hubeau" for item in value.known_series)
-            assert any(item.header.provider_id == "fr_hubeau" for item in value.acquisition_provenance)
+            assert not value.known_series
+            assert "fr_hubeau" in value.catalogue_provenance_sha256
         elif carrier == "empty-selection":
             value = replace(selection, known_series=(), inventories=(), locations=())
         elif carrier == "result":
@@ -201,7 +201,7 @@ def _current_carrier_bundle_cache():
             )
         else:
             value = selection
-        content = rr.to_bundle(value)
+        content = rr.to_bundle(value, include_provenance=(carrier == "context-only-selection"))
         restored = rr.from_bundle(content)
         entry = (value, content, restored)
         cache[carrier] = entry
@@ -230,7 +230,7 @@ def test_current_bundle_refuses_retired_publication_service_before_values(
     with ZipFile(BytesIO(content)) as archive:
         members = {name: archive.read(name) for name in archive.namelist()}
     manifest = json.loads(members["manifest.json"])
-    assert manifest["version"] == 5
+    assert manifest["version"] == 6
     assert manifest["publication_service"] == "hubeau"
     if service is None:
         del manifest["publication_service"]
@@ -248,17 +248,17 @@ def test_current_bundle_refuses_retired_publication_service_before_values(
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
 def test_current_context_only_empty_bundle_round_trip():
-    selection = rr.find(station="07374000", quantity="temperature", statistic="max")
-    assert not selection.scope.provider_ids
+    selection = rr.find(provider="fr_hubeau", station="1011000101", quantity="temperature", statistic="max")
+    assert selection.scope.provider_ids == ("fr_hubeau",)
     assert not selection.series
-    assert all(item.provider_id != "fr_hubeau" for item in selection.known_series)
-    assert any(item.header.provider_id == "fr_hubeau" for item in selection.acquisition_provenance)
-    restored = rr.from_bundle(rr.to_bundle(selection))
+    assert not selection.known_series
+    assert "fr_hubeau" in selection.catalogue_provenance_sha256
+    archival = rr.to_bundle(selection, include_provenance=True)
+    restored = rr.from_bundle(archival)
     assert restored.scope == selection.scope
     assert restored.known_series == selection.known_series
-    assert tuple(item.model_dump_json() for item in restored.acquisition_provenance) == tuple(
-        item.model_dump_json() for item in selection.acquisition_provenance
-    )
+    assert restored.catalogue_provenance_sha256 == selection.catalogue_provenance_sha256
+    assert rr.bundle_provenance(archival)["fr_hubeau"].header == rr.provenance("fr_hubeau").header
 
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")

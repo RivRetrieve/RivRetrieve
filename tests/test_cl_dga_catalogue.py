@@ -714,7 +714,7 @@ def test_generate_catalogue_excludes_non_zip_stations_and_enforces_conflicts() -
     )
     assert cat.provider_info["license"] is None
     assert str(cat.provider_info["bulk_observations"]).startswith("true:")
-    assert "condiciones-de-uso" in str(cat.provider_info["citation"])
+    assert cat.provider_info["citation"] is None
     assert cat.stations["station_id"].to_list() == ["01001002", "02112007"]
     assert cat.stations["crs"].to_list() == ["unknown", "unknown"]
     assert cat.products["product_id"].to_list() == ["discharge_daily", "discharge_monthly_mean"]
