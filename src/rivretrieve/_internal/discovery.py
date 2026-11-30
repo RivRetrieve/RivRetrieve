@@ -1742,12 +1742,12 @@ def _resolve_store_root(provider_id: str, registered: StoreRoot | None) -> Store
     elif registered is not None:
         if isinstance(registered, RemoteStoreRoot):
             return registered
-        store = Path(registered)
+        store = Path(registered).absolute()
     else:
         store = Path(user_cache_dir("rivretrieve")).resolve() / provider_id / "store"
     if store.parent.is_symlink():
         raise FatalContractError(f'Managed provider directory must not be a symlink: "{store.parent}"')
-    return StoreRoot(store)
+    return StoreRoot(store.parent.resolve() / store.name)
 
 
 def _resolve_credentials(

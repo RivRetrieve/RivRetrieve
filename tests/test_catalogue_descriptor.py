@@ -462,6 +462,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                     "ee_est": "maintenance/catalogue/ee_est/official/native.parquet",
                     "fi_syke": "maintenance/catalogue/fi_syke/official",
                     "ie_opw": "maintenance/catalogue/ie_opw/official/native.parquet",
+                    "nl_rws": "maintenance/catalogue/nl_rws/official/native.parquet",
                     "pe_senamhi": "maintenance/catalogue/pe_senamhi/official",
                     "si_arso": "maintenance/catalogue/si_arso/official/native.parquet",
                 }.get(provider, f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet")

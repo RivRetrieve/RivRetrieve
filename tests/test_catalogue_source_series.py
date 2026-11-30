@@ -99,6 +99,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "co_ideam",
         "ee_est",
         "ie_opw",
+        "nl_rws",
     ],
 )
 def test_catalogue_fact_identity_includes_exact_facts_and_evidence(provider):

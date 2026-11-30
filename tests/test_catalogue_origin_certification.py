@@ -52,6 +52,7 @@ from rivretrieve._internal.providers.ee_est.origins import EstonianLest97ToWgs84
 from rivretrieve._internal.providers.fi_syke.origins import ConstantCrsConversion
 from rivretrieve._internal.providers.fr_hubeau.generate_catalogue import decode_availability
 from rivretrieve._internal.providers.fr_hubeau.origins import HydrometryCoordinateConversion
+from rivretrieve._internal.providers.nl_rws.origins import Etrs89CrsConversion
 from rivretrieve._internal.providers.pe_senamhi.origins import CoordinateConversion
 from rivretrieve._internal.providers.si_arso.origins import D48GkCrsConversion, D48GkToWgs84Conversion
 from rivretrieve._internal.providers.th_thaiwater.generate_catalogue import GraphAvailabilityEvidence
@@ -175,6 +176,12 @@ def _adapter(
     if provider in {"au_bom", "fi_syke"}:
         sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
         native_path = retained_evidence_root / f"maintenance/catalogue/{provider}/official/native.parquet"
+        build = partial(
+            build, associations=sources.associations, checked_on=sources.checked_on, provenance=sources.provenance
+        )
+    if provider == "nl_rws":
+        sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
+        native_path = retained_evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet"
         build = partial(
             build, associations=sources.associations, checked_on=sources.checked_on, provenance=sources.provenance
         )
@@ -412,6 +419,7 @@ DECLARATIONS = {
         "fr_hydroportail",
         "ie_opw",
         "lt_lhmt",
+        "nl_rws",
         "no_nve",
         "pe_senamhi",
         "pl_imgw",
@@ -455,6 +463,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "ee_est",
             "fi_syke",
             "ie_opw",
+            "nl_rws",
             "pe_senamhi",
             "si_arso",
         }
@@ -503,6 +512,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "ee_est",
             "fi_syke",
             "ie_opw",
+            "nl_rws",
             "pe_senamhi",
             "si_arso",
             "usgs_nwis",
@@ -691,6 +701,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("coordinates", StructMemberConversion()),
             "longitude": field("coordinates", StructMemberConversion()),
             "crs": documented("https://api.meteo.lt/"),
+        },
+        (ProviderId("nl_rws"), "stations"): {
+            "provider_id": authored("nl_rws"),
+            "station_id": field("Code"),
+            "latitude": field("Lat"),
+            "longitude": field("Lon"),
+            "crs": field("Coordinatenstelsel", Etrs89CrsConversion()),
         },
         (ProviderId("uk_nrfa"), "stations"): {
             "provider_id": authored("uk_nrfa"),
@@ -1051,6 +1068,10 @@ def _assert_reviewed_crs(
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "KoordErTmIta"
         assert stations["crs"].unique().to_list() == ["EPSG:4258"]
+    elif adapter.provider_id == ProviderId("nl_rws"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "Coordinatenstelsel"
+        assert stations["crs"].unique().to_list() == ["EPSG:4258"]
     elif adapter.provider_id == ProviderId("si_arso"):
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "gky"
@@ -1231,6 +1252,13 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ie_opw/official",
                 "maintenance/catalogue/ie_opw/official/selection.json",
+            ),
+        ),
+        pytest.param(
+            "nl_rws",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/nl_rws/official",
+                "maintenance/catalogue/station_metadata/review.json",
             ),
         ),
         pytest.param(
@@ -1428,6 +1456,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "fi_syke",
         "ie_opw",
+        "nl_rws",
         "pe_senamhi",
         "si_arso",
     }:
@@ -1446,6 +1475,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "dk_vanda",
         "ee_est",
         "ie_opw",
+        "nl_rws",
         "pe_senamhi",
         "si_arso",
     }:
@@ -1511,6 +1541,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "fi_syke",
         "ie_opw",
+        "nl_rws",
         "pe_senamhi",
         "si_arso",
     }:
@@ -1525,6 +1556,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "cz_chmi",
         "fi_syke",
         "lt_lhmt",
+        "nl_rws",
         "uk_nrfa",
         "no_nve",
         "th_thaiwater",
@@ -1544,6 +1576,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fi_syke",
         "fr_hubeau",
         "ie_opw",
+        "nl_rws",
         "pe_senamhi",
         "si_arso",
     }:

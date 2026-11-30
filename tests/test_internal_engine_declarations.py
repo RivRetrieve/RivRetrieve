@@ -38,8 +38,10 @@ def test_unit_enum_is_exactly_the_current_native_unit_vocabulary() -> None:
         ("L_S", "l/s"),
         ("MM", "mm"),
         ("DEG_C", "degC"),
+        ("K", "K"),
     ]
     assert Unit("m3/s") is Unit.M3_S
+    assert Unit("K") is Unit.K
     with pytest.raises(ValueError):
         Unit("kg/s")
 
