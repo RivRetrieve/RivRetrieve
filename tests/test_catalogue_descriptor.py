@@ -50,6 +50,8 @@ def _inputs(provider: str):
         if provider == "usgs_nwis"
         else ("station_codes.json",)
         if provider == "ee_est"
+        else ("station_sites.json",)
+        if provider == "ie_epa"
         else ()
     )
     fp = _fingerprint(directory, extra_files=extra_files)
@@ -97,6 +99,8 @@ def _inputs(provider: str):
         files["monitoring_locations.json"] = (directory / "monitoring_locations.json").read_bytes()
     if provider == "ee_est":
         files["station_codes.json"] = (directory / "station_codes.json").read_bytes()
+    if provider == "ie_epa":
+        files["station_sites.json"] = (directory / "station_sites.json").read_bytes()
     if fp is not None and _fingerprint(directory, extra_files=extra_files) == fp:
         _INPUTS_CACHE[directory] = (fp, provenance, origins, files)
         return _detach_evidence(provenance), origins, dict(files)
@@ -619,6 +623,16 @@ def test_descriptor_rejects_unexpected_file_authority():
     for name in ("native.parquet", "../private.parquet", "https://example.org/input"):
         with pytest.raises(FatalContractError, match="exactly the public"):
             build_catalogue_descriptor(evidence, origins, {**files, name: b"unexpected"})
+
+
+def test_descriptor_describes_an_optional_station_sites_file():
+    evidence, origins, files = _inputs("pl_imgw")
+    content = b'{"00001":"ATH"}\n'
+    descriptor = build_catalogue_descriptor(evidence, origins, {**files, "station_sites.json": content})
+    (entry,) = [item for item in descriptor["distribution"] if item["contentUrl"] == "station_sites.json"]
+    assert entry["sha256"] == sha256(content).hexdigest()
+    assert entry["contentSize"] == f"{len(content)} B"
+    assert entry["encodingFormat"] == "application/json"
 
 
 def test_evidence_recordsets_declare_exact_keys_and_physical_foreign_keys():
