@@ -10,13 +10,13 @@ from rivretrieve._internal.engine import (
     Daily,
     DailyLabelTime,
     DayDefinition,
+    Instant,
     ProductConfig,
     ProductWindowDeclarations,
     ProviderConfig,
     SourceCoordinates,
     StopConvention,
     Unit,
-    UnknownTemporalSupport,
     WindowDeclaration,
     WindowGranularity,
     WindowRenderingVocabulary,
@@ -83,10 +83,10 @@ def _product_coordinates(spec: ItArpaeProductSpec) -> ItArpaeSourceCoordinates:
     return ItArpaeRtDataCoordinates(variable_path="254,0,0/1,-,-,-/B13082", bcode="B13082")
 
 
-def _product_semantics(spec: ItArpaeProductSpec) -> Daily | UnknownTemporalSupport:
+def _product_semantics(spec: ItArpaeProductSpec) -> Daily | Instant:
     if spec.product_id in ("discharge_daily_mean", "discharge_daily_mean_realtime"):
         return Daily(DayDefinition("unknown"), DailyLabelTime("00:00"))
-    return UnknownTemporalSupport()
+    return Instant()
 
 
 # Eve REST daily products fit entire decades inside one max_results=50000 page (~3,650 rows/decade).
@@ -97,11 +97,12 @@ _EVE_DAILY_WINDOW = WindowDeclaration(
     fetch_padding=timedelta(0),
 )
 
-# Eve REST sub-daily telemetry stage: 1 calendar year at 15-min = 35,040 rows (< 50,000 page limit).
+# Eve REST sub-daily telemetry stage: 60-day capped spans keep even 5-minute gauges below 50,000 rows/page.
 _EVE_SUBDAILY_WINDOW = WindowDeclaration(
-    granularity=WindowGranularity("year"),
+    granularity=WindowGranularity("capped-span"),
     rendering=WindowRenderingVocabulary.DATE,
     stop_convention=StopConvention.INCLUSIVE,
+    size=60,
     fetch_padding=timedelta(0),
 )
 

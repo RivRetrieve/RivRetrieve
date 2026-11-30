@@ -6,6 +6,7 @@ import json
 from collections.abc import Mapping
 from functools import lru_cache
 from hashlib import sha256
+from math import isfinite
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -20,6 +21,41 @@ if TYPE_CHECKING:
 _CATALOGUE_DIR = Path(__file__).with_name("catalogue")
 
 
+def _require_non_empty_str(item: Mapping[str, object], key: str, station_id: str) -> str:
+    value = item.get(key)
+    if not isinstance(value, str) or not value:
+        raise FatalContractError(f"it_arpae station_codes.json {station_id!r} invalid {key!r}: {value!r}")
+    return value
+
+
+def _require_exact_int(item: Mapping[str, object], key: str, station_id: str) -> int:
+    value = item.get(key)
+    if type(value) is not int:
+        raise FatalContractError(f"it_arpae station_codes.json {station_id!r} invalid {key!r}: {value!r}")
+    return value
+
+
+def _optional_non_empty_str(item: Mapping[str, object], key: str, station_id: str) -> str | None:
+    value = item.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value:
+        raise FatalContractError(f"it_arpae station_codes.json {station_id!r} invalid {key!r}: {value!r}")
+    return value
+
+
+def _optional_finite_float(item: Mapping[str, object], key: str, station_id: str) -> float | None:
+    value = item.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise FatalContractError(f"it_arpae station_codes.json {station_id!r} invalid {key!r}: {value!r}")
+    result = float(value)
+    if not isfinite(result):
+        raise FatalContractError(f"it_arpae station_codes.json {station_id!r} non-finite {key!r}: {value!r}")
+    return result
+
+
 @lru_cache(maxsize=2)
 def _load_station_codes(catalogue: Path) -> Mapping[str, ItArpaeStationCodeEntry]:
     """Verify and load packaged ``station_codes.json`` against ``croissant.json`` digest."""
@@ -30,9 +66,11 @@ def _load_station_codes(catalogue: Path) -> Mapping[str, ItArpaeStationCodeEntry
         descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise FatalContractError(f"it_arpae croissant.json unreadable: {exc}") from exc
+    if not isinstance(descriptor, dict) or not isinstance(descriptor.get("distribution"), list):
+        raise FatalContractError("it_arpae croissant.json must decode to an object with a 'distribution' list")
     entries = {
         item.get("contentUrl"): item
-        for item in descriptor.get("distribution", [])
+        for item in descriptor["distribution"]
         if isinstance(item, dict) and isinstance(item.get("contentUrl"), str)
     }
     file_entry = entries.get("station_codes.json")
@@ -60,31 +98,13 @@ def _load_station_codes(catalogue: Path) -> Mapping[str, ItArpaeStationCodeEntry
         if not isinstance(station_id, str) or not station_id or not isinstance(item, dict):
             raise FatalContractError(f"it_arpae station_codes.json invalid entry for {station_id!r}")
         parsed[station_id] = ItArpaeStationCodeEntry(
-            dballe_id=str(item["dballe_id"]),
-            dballe_network=str(item["dballe_network"]),
-            lon_e5=int(item["lon_e5"]),
-            lat_e5=int(item["lat_e5"]),
-            river_gauge_datum_m=(
-                float(item["river_gauge_datum_m"]) if item.get("river_gauge_datum_m") is not None else None
-            ),
-            portata_istantanea_network=(
-                str(item["portata_istantanea_network"]) if item.get("portata_istantanea_network") is not None else None
-            ),
-            portata_istantanea_frequency=(
-                str(item["portata_istantanea_frequency"])
-                if item.get("portata_istantanea_frequency") is not None
-                else None
-            ),
-            water_temperature_dballe_id=(
-                str(item["water_temperature_dballe_id"])
-                if item.get("water_temperature_dballe_id") is not None
-                else None
-            ),
-            water_temperature_frequency=(
-                str(item["water_temperature_frequency"])
-                if item.get("water_temperature_frequency") is not None
-                else None
-            ),
+            dballe_id=_require_non_empty_str(item, "dballe_id", station_id),
+            dballe_network=_require_non_empty_str(item, "dballe_network", station_id),
+            lon_e5=_require_exact_int(item, "lon_e5", station_id),
+            lat_e5=_require_exact_int(item, "lat_e5", station_id),
+            river_gauge_datum_m=_optional_finite_float(item, "river_gauge_datum_m", station_id),
+            portata_istantanea_network=_optional_non_empty_str(item, "portata_istantanea_network", station_id),
+            water_temperature_dballe_id=_optional_non_empty_str(item, "water_temperature_dballe_id", station_id),
         )
     return MappingProxyType(parsed)
 
