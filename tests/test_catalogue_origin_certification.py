@@ -160,13 +160,13 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider == "cl_dga":
+    if provider in {"bg_nimh", "cl_dga"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
-            selection_path="maintenance/catalogue/cl_dga/official/selection.json",
+            selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
             input_receipt=input_receipt,
         )
-        native_path = retained_evidence_root / "maintenance/catalogue/cl_dga/official/native.parquet"
+        native_path = retained_evidence_root / f"maintenance/catalogue/{provider}/official/native.parquet"
         build = partial(
             build,
             checked_on=sources.checked_on,
@@ -294,7 +294,8 @@ def _adapter(
 
 
 @pytest.mark.parametrize(
-    "provider", ["ar_ina", "at_ehyd", "be_wal", "ch_foen", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"]
+    "provider",
+    ["ar_ina", "at_ehyd", "be_wal", "bg_nimh", "ch_foen", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"],
 )
 def test_selected_source_adapter_passes_explicit_source_selection(monkeypatch, tmp_path, provider):
     from types import SimpleNamespace
@@ -410,6 +411,7 @@ DECLARATIONS = {
         "au_bom",
         "ba_fhmzbih",
         "be_wal",
+        "bg_nimh",
         "br_ana",
         "ca_eccc",
         "ch_foen",
@@ -460,6 +462,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "at_ehyd",
             "au_bom",
             "be_wal",
+            "bg_nimh",
             "ch_foen",
             "cl_dga",
             "co_ideam",
@@ -510,6 +513,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "at_ehyd",
             "au_bom",
             "be_wal",
+            "bg_nimh",
             "ch_foen",
             "cl_dga",
             "co_ideam",
@@ -614,6 +618,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
                 "?service=kisters&type=queryServices&datasource=0&format=json"
                 "&request=getStationList&returnfields=all&ca_sta=all"
             ),
+        },
+        (ProviderId("bg_nimh"), "stations"): {
+            "provider_id": authored("bg_nimh"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude", FloatConversion()),
+            "longitude": field("longitude", FloatConversion()),
+            "crs": documented("https://www.danubehis.org/results/BG16850_HYDRO"),
         },
         (ProviderId("ca_eccc"), "stations"): {
             "provider_id": authored("ca_eccc"),
@@ -995,6 +1006,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("at_ehyd"), "stations"): (746, "EPSG:4326"),
     (ProviderId("ba_fhmzbih"), "stations"): (60, "unknown"),
     (ProviderId("be_wal"), "stations"): (338, "EPSG:4326"),
+    (ProviderId("bg_nimh"), "stations"): (68, "EPSG:4326"),
     (ProviderId("ca_eccc"), "stations"): (8_057, "EPSG:4326"),
     (ProviderId("cz_chmi"), "stations"): (831, "unknown"),
     (ProviderId("dk_vanda"), "stations"): (1_565, "EPSG:4326"),
@@ -1250,6 +1262,13 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "bg_nimh",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/bg_nimh/official",
+                "maintenance/catalogue/bg_nimh/official/selection.json",
+            ),
+        ),
+        pytest.param(
             "dk_vanda",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/dk_vanda/official",
@@ -1472,6 +1491,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "at_ehyd",
         "au_bom",
         "be_wal",
+        "bg_nimh",
         "ch_foen",
         "cl_dga",
         "co_ideam",
@@ -1493,6 +1513,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ar_ina",
         "at_ehyd",
         "be_wal",
+        "bg_nimh",
         "ch_foen",
         "cl_dga",
         "co_ideam",
@@ -1559,6 +1580,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "at_ehyd",
         "au_bom",
         "be_wal",
+        "bg_nimh",
         "ch_foen",
         "cl_dga",
         "co_ideam",
@@ -1595,6 +1617,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "at_ehyd",
         "au_bom",
         "be_wal",
+        "bg_nimh",
         "ch_foen",
         "cl_dga",
         "co_ideam",
@@ -1611,7 +1634,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         selected_receipt = product_root / f"{adapter.provider_id}.input-receipt.json"
         selected_receipt.write_text(catalogue_input_receipt.model_dump_json())
         arguments.extend(("--input-receipt", str(selected_receipt)))
-    if adapter.provider_id in {"at_ehyd", "be_wal", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"}:
+    if adapter.provider_id in {"at_ehyd", "be_wal", "bg_nimh", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"}:
         arguments.extend(
             (
                 "--evidence-root",

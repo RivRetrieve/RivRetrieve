@@ -18,6 +18,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [Austria: eHYD](providers/at_ehyd.md)
 - [Belgium (Wallonia): SPW Hydrométrie](providers/be_wal.md)
 - [Bosnia and Herzegovina: AVP Sava](providers/ba_fhmzbih.md)
+- [Bulgaria: NIMH](providers/bg_nimh.md)
 - [Brazil: ANA](providers/br_ana.md)
 - [Canada: Environment and Climate Change Canada](providers/ca_eccc.md)
 - [Chile: DGA](providers/cl_dga.md)

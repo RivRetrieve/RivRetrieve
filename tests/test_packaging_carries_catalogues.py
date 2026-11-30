@@ -36,6 +36,7 @@ _PROVENANCE_PROVIDER_IDS = {
     "au_bom",
     "ba_fhmzbih",
     "be_wal",
+    "bg_nimh",
     "br_ana",
     "ca_eccc",
     "ch_foen",

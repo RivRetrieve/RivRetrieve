@@ -229,6 +229,7 @@ ORIGIN_GATE_ENROLLED_PROVIDERS = frozenset(
         ProviderId("au_bom"),
         ProviderId("ba_fhmzbih"),
         ProviderId("be_wal"),
+        ProviderId("bg_nimh"),
         ProviderId("br_ana"),
         ProviderId("ca_eccc"),
         ProviderId("ch_foen"),
