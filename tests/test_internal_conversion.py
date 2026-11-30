@@ -230,7 +230,7 @@ def test_convert_rejects_invalid_zone_values_without_translation(zone: str) -> N
         (Unit.K, 270.15, -3.0),
     ],
 )
-def test_convert_converts_all_eight_units(unit: Unit, input_value: float, expected: float) -> None:
+def test_convert_converts_all_nine_units(unit: Unit, input_value: float, expected: float) -> None:
     from rivretrieve._internal.conversion import convert
 
     provider_config = _config({"product": _product(unit)})
