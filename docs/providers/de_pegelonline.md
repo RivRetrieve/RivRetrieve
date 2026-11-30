@@ -82,9 +82,9 @@ has the full station-level breakdown.
 |---|---|---|---|---|---|
 | `discharge` | `Q` | Unknown | Unknown | m³/s | m³/s |
 | `stage` | `W` | Unknown | Unknown | cm, m+NN, or m+PNP | m |
-| `water_temperature` | `WT` | Unknown | Unknown | °C | °C |
+| `temperature` | `WT` | Unknown | Unknown | °C | °C |
 | `stage` | `TRM` | Unknown | Unknown | cm | m |
-| `water_temperature` | `TRM_WT` | Unknown | Unknown | °C | °C |
+| `temperature` | `TRM_WT` | Unknown | Unknown | °C | °C |
 
 These source fields identify the published timeseries; there is no separate
 `variant` to choose for de_pegelonline's products. `TRM` and `TRM_WT` are their
