@@ -6,7 +6,7 @@ registration is #1020's job, not this step's).
 """
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from rivretrieve._internal.engine import (
     RenderedWindow,
@@ -22,7 +22,7 @@ from rivretrieve._internal.providers.de_pegelonline.config import config, window
 from rivretrieve._internal.providers.de_pegelonline.fetch import fetch
 from rivretrieve._internal.providers.de_pegelonline.series import source_series
 from rivretrieve._internal.source_acquisition import SourceResponseMeaning
-from rivretrieve._internal.source_series import OutcomeStatus
+from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
 
@@ -98,28 +98,79 @@ def test_request_uses_uuid_shortname_json_route_with_explicit_start_and_end():
     assert request.url == f"{_BASE}/stations/{_STATION}/W/measurements.json"
     # Never omit start: an absent start silently truncates to the last 10 days.
     assert request.params == {
-        "start": "2026-11-01T01:00:00+01:00",
-        "end": "2026-11-02T01:00:00+01:00",
+        "start": "2026-11-01T00:00:00+01:00",
+        "end": "2026-11-02T00:00:00+01:00",
+    }
+
+
+def test_request_uses_unshifted_cest_wall_clock_offset_in_summer():
+    product = ProductId("W")
+    window = _window(datetime(2026, 7, 1, 0, 0, 0), datetime(2026, 7, 2, 0, 0, 0))
+    transport = _FixedResponseTransport(200, [])
+
+    fetch((_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport)
+
+    assert transport.requests[0].params == {
+        "start": "2026-07-01T00:00:00+02:00",
+        "end": "2026-07-02T00:00:00+02:00",
     }
 
 
 def test_window_crossing_the_real_2026_10_25_dst_transition_renders_both_offsets():
-    """Live-verified against PEGELONLINE itself (issue #874).
-
-    `2026-10-25T01:00:00Z` is the exact Europe/Berlin fall-back instant (MESZ
-    `03:00` -> MEZ `02:00`). A window spanning it must render `+02:00` before
-    the boundary and `+01:00` from it onward, not one fixed offset.
-    """
+    """Naive Wall-clock endpoints map to Europe/Berlin with fold=0 on start and fold=1 on end."""
     product = ProductId("W")
-    window = _window(datetime(2026, 10, 24, 22, 0, 0), datetime(2026, 10, 25, 2, 0, 0))
+    window = _window(datetime(2026, 10, 25, 0, 0, 0), datetime(2026, 10, 25, 4, 0, 0))
     transport = _FixedResponseTransport(200, [])
 
     fetch((_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport)
 
     assert transport.requests[0].params == {
         "start": "2026-10-25T00:00:00+02:00",
-        "end": "2026-10-25T03:00:00+01:00",
+        "end": "2026-10-25T04:00:00+01:00",
     }
+
+    repeated_hour = _window(datetime(2026, 10, 25, 2, 0, 0), datetime(2026, 10, 25, 2, 0, 0))
+    fetch((_STATION,), (product,), {product: (repeated_hour,)}, repeated_hour.bounds, config(), transport)
+    assert transport.requests[1].params == {
+        "start": "2026-10-25T02:00:00+02:00",
+        "end": "2026-10-25T02:00:00+01:00",
+    }
+
+
+def test_spring_forward_nonexistent_local_times_advance_to_first_valid_instant():
+    """2026-03-29 02:00..02:59:59 does not exist in Europe/Berlin; advance cleanly to 03:00+02:00."""
+    product = ProductId("W")
+    transport = _FixedResponseTransport(200, [])
+
+    for start_dt, end_dt, expected_start, expected_end in (
+        (
+            datetime(2026, 3, 29, 2, 15, 0),
+            datetime(2026, 3, 29, 2, 45, 0),
+            "2026-03-29T03:00:00+02:00",
+            "2026-03-29T03:00:00+02:00",
+        ),
+        (
+            datetime(2026, 3, 29, 1, 30, 0),
+            datetime(2026, 3, 29, 2, 30, 0),
+            "2026-03-29T01:30:00+01:00",
+            "2026-03-29T03:00:00+02:00",
+        ),
+        (
+            datetime(2026, 3, 29, 2, 30, 0),
+            datetime(2026, 3, 29, 3, 30, 0),
+            "2026-03-29T03:00:00+02:00",
+            "2026-03-29T03:30:00+02:00",
+        ),
+        (
+            datetime(2026, 3, 29, 0, 0, 0),
+            datetime(2026, 3, 29, 23, 59, 59, 999999),
+            "2026-03-29T00:00:00+01:00",
+            "2026-03-29T23:59:59.999999+02:00",
+        ),
+    ):
+        window = _window(start_dt, end_dt)
+        fetch((_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport)
+        assert transport.requests[-1].params == {"start": expected_start, "end": expected_end}
 
 
 def test_plan_windows_renders_the_real_dst_transition_through_the_declared_window():
@@ -128,7 +179,7 @@ def test_plan_windows_renders_the_real_dst_transition_through_the_declared_windo
     own `WindowDeclaration` end to end."""
     product = ProductId("W")
     declaration = window_declarations().products[product]
-    fetch_window = _bounds(datetime(2026, 10, 24, 22, 0, 0), datetime(2026, 10, 25, 2, 0, 0))
+    fetch_window = _bounds(datetime(2026, 10, 25, 0, 0, 0), datetime(2026, 10, 25, 4, 0, 0))
     (rendered,) = plan_windows(fetch_window, declaration)
     transport = _FixedResponseTransport(200, [])
 
@@ -136,11 +187,11 @@ def test_plan_windows_renders_the_real_dst_transition_through_the_declared_windo
 
     assert transport.requests[0].params == {
         "start": "2026-10-25T00:00:00+02:00",
-        "end": "2026-10-25T03:00:00+01:00",
+        "end": "2026-10-25T04:00:00+01:00",
     }
 
 
-def test_http_200_empty_array_outside_retention_is_empty_not_error():
+def test_http_200_empty_array_outside_retention_is_unresolved_not_empty():
     product = ProductId("W")
     window = _window(datetime(2020, 1, 1), datetime(2020, 1, 2))
     series = source_series(_STATION, "W", unit="cm", equidistance=15)
@@ -151,11 +202,13 @@ def test_http_200_empty_array_outside_retention_is_empty_not_error():
     )
 
     assert acquired.failed_requests == ()
-    outcomes = acquired.interpretations[0].parsed.outcomes
-    assert len(outcomes) == 1
-    outcome = outcomes[0]
-    assert outcome.status is OutcomeStatus.EMPTY
+    parsed = acquired.interpretations[0].parsed
+    assert len(parsed.outcomes) == 1
+    outcome = parsed.outcomes[0]
+    assert outcome.status is OutcomeStatus.UNRESOLVED
     assert outcome.series_id == series.series_id
+    assert len(parsed.inventories) == 1
+    assert parsed.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
 
 
 def test_http_404_fails_loudly_and_is_not_mapped_to_no_observations():
@@ -262,6 +315,39 @@ def test_trm_product_captures_the_difference_annotation():
     assert table.rows.sort("time")["difference"].to_list() == [-3.0, None]
 
 
+def test_trm_wt_allows_absent_difference_while_trm_still_requires_it():
+    window = _window(datetime(2026, 11, 22), datetime(2026, 11, 24))
+    trm_wt_series = source_series(_STATION, "TRM_WT", unit="°C")
+    trm_series = source_series(_STATION, "TRM", unit="cm")
+    body = [{"timestamp": "2026-11-22T16:00:00+01:00", "value": 8.4}]
+
+    trm_wt_acquired = fetch(
+        (_STATION,),
+        (ProductId("TRM_WT"),),
+        {ProductId("TRM_WT"): (window,)},
+        window.bounds,
+        config(),
+        _FixedResponseTransport(200, body),
+        known_series=(trm_wt_series,),
+    )
+    trm_wt_parsed = trm_wt_acquired.interpretations[0].parsed
+    assert trm_wt_parsed.outcomes[0].status is OutcomeStatus.SUCCESS
+    assert trm_wt_parsed.rows["value"].to_list() == [8.4]
+    assert trm_wt_parsed.annotations.observation_tables["de_pegelonline.trm"].rows["difference"].to_list() == [None]
+
+    trm_acquired = fetch(
+        (_STATION,),
+        (ProductId("TRM"),),
+        {ProductId("TRM"): (window,)},
+        window.bounds,
+        config(),
+        _FixedResponseTransport(200, body),
+        known_series=(trm_series,),
+    )
+    assert trm_acquired.interpretations[0].parsed.outcomes[0].status is OutcomeStatus.FAILED
+    assert len(trm_acquired.interpretations[0].parsed.issues) == 1
+
+
 def test_w_product_never_carries_the_difference_annotation():
     product = ProductId("W")
     window = _window(datetime(2026, 11, 1), datetime(2026, 11, 2))
@@ -296,9 +382,21 @@ def test_malformed_json_response_fails_loudly():
 
     acquired = fetch((_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport)
 
-    outcomes = acquired.interpretations[0].parsed.outcomes
+    parsed = acquired.interpretations[0].parsed
+    outcomes = parsed.outcomes
     assert len(outcomes) == 1
     assert outcomes[0].status is OutcomeStatus.FAILED
+    assert outcomes[0].retrieved_at == datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
+    assert len(parsed.issues) == 1
+    issue = parsed.issues[0]
+    assert issue.severity == "error"
+    assert issue.code == "source.unsupported_structure"
+    assert issue.provider_id == "de_pegelonline"
+    assert issue.details == {
+        "station_id": _STATION,
+        "product_id": "W",
+        "outcome_id": outcomes[0].outcome_id,
+    }
 
 
 def test_config_declares_berlin_zone_canonical_units_and_no_cache():
@@ -322,3 +420,4 @@ def test_window_declarations_are_inclusive_iso_instant_without_precision():
         assert declaration.rendering is WindowRenderingVocabulary.ISO_INSTANT
         assert declaration.stop_convention is StopConvention.INCLUSIVE
         assert declaration.timestamp_precision is None
+        assert declaration.fetch_padding == timedelta(0)

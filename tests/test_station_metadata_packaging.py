@@ -87,6 +87,7 @@ for provider_id in provider_ids:
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_pegelonline",
         "ee_est",
         "fr_hubeau",
         "ie_opw",

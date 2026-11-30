@@ -1,15 +1,4 @@
-"""`declaration.py`'s shape (#1020): a valid `LiveStages` declaration, not yet built-in.
-
-`de_pegelonline` is deliberately not yet added to `provider_manifest.py`'s
-`BUILTIN_PROVIDER_IDS` or `catalogues/artifact.py`'s
-`ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS` (see `generate_catalogue.py`'s
-module docstring and the PR description): its packaged catalogue needs a
-genuine `verification-evidence` archive registration first, which `register_manifest`
-would otherwise load for every other built-in provider before any of them
-register (its own ordering safety rule). This module only proves the
-declaration itself is well-formed and passes the shared manifest validation
-`load_manifest` applies to every declared provider.
-"""
+"""`declaration.py`'s shape for built-in `de_pegelonline` `LiveStages` observation stages."""
 
 from __future__ import annotations
 
