@@ -218,5 +218,5 @@ Publisher pages, Aquo standards, and endpoints checked on 2026-11-25 through 202
 - E-STREAMS (do Nascimento et al., 2024, *Scientific Data*): independent hydrological cross-check against 6 matched Rijkswaterstaat stations with overlapping daily discharge records (10,787 daily pairs, 4 exact matches and `r >= 0.9999` across all 6).
 
 The station count describes the packaged catalogue. The example was retrieved
-live on 2026-11-28. The [private verification archive](https://github.com/RivRetrieve/verification-evidence#readme)
+live on 2026-11-30. The [private verification archive](https://github.com/RivRetrieve/verification-evidence#readme)
 retains commands, source checks, exact output and limitations.
