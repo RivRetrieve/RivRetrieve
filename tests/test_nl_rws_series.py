@@ -7,7 +7,7 @@ from datetime import datetime
 import polars as pl
 import pytest
 
-from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
 from rivretrieve._internal.providers.nl_rws.annotations import NL_RWS_OBSERVATION_SCHEMA
 from rivretrieve._internal.providers.nl_rws.series import (
     PRODUCT_DEFINITIONS,
@@ -160,7 +160,7 @@ def test_unadmitted_metadata_returns_none_and_missing_method_raises() -> None:
         is None
     )
 
-    with pytest.raises(FatalContractError, match="WaardeBepalingsMethode"):
+    with pytest.raises(UnsupportedSourceStructureError, match="WaardeBepalingsMethode"):
         resolve_response_series(
             station_id="lobith.bovenrijn.tolkamer",
             aquo_metadata=_aquo_meta(wbp=""),
@@ -184,13 +184,13 @@ def test_offset_parsing_and_mixed_offset_fact_segments() -> None:
 
 
 def test_missing_value_sentinel_classification() -> None:
-    # Missing slots -> True
+    # Missing slots -> True (only numeric/alphanumeric sentinel or missing Waarde_Numeriek)
     assert is_missing_observation_value(9.99999e37, ".999999E+38", "99") is True
     assert is_missing_observation_value(9.99999e37, None, "00") is True
-    assert is_missing_observation_value(12.3, "12.3", "99") is True
     assert is_missing_observation_value(None, None, "00") is True
     assert is_missing_observation_value(0.0, ".999999E+38", "00") is True
-    # Valid physical readings -> False
+    # Valid physical readings -> False, even when Kwaliteitswaardecode == "99"
+    assert is_missing_observation_value(12.3, "12.3", "99") is False
     assert is_missing_observation_value(0.0, "0", "00") is False
     assert is_missing_observation_value(-27.0, "-27", "00") is False
     assert is_missing_observation_value(-0.5, "-0.5", "25") is False

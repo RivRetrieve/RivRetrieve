@@ -289,7 +289,16 @@ def test_recorded_http_204_empty_and_http_400_error(
 
     raw_400 = (retained_evidence_root / _ACCESS / "14_obs_error_bad_station.json").read_bytes()
     assert len(raw_400) > 0
-    monkeypatch.setattr(discovery, "HttpClient", lambda: _RetainedReplayTransport(400))
+    seen_requests: list[object] = []
+
+    def _replay_400(req: object, timeout: float) -> tuple[bytes, int, str]:
+        del timeout
+        seen_requests.append(req)
+        return (raw_400, 400, "application/json")
+
+    from rivretrieve._internal.transport import HttpClient
+
+    monkeypatch.setattr(discovery, "HttpClient", lambda: HttpClient(sender=_replay_400, sleeper=lambda _: None))
     res_400 = rr.fetch(
         rr.find(provider="nl_rws", station="lobith.bovenrijn.tolkamer", quantity="discharge", frequency="P1D"),
         start="2020-03-01T00:00:00",
@@ -297,5 +306,6 @@ def test_recorded_http_204_empty_and_http_400_error(
         cache="bypass",
         on_issue="ignore",
     )
+    assert len(seen_requests) == 1
     assert res_400.data.is_empty()
     assert [o.status for o in res_400.outcomes] == [OutcomeStatus.FAILED]

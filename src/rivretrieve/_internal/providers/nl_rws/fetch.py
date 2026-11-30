@@ -19,12 +19,7 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.nl_rws.config import NlRwsProductCoordinates
 from rivretrieve._internal.providers.nl_rws.parse import parse_group
-from rivretrieve._internal.providers.nl_rws.series import (
-    PRODUCT_BY_ID,
-    PROVIDER_ID,
-    WAARNEMINGEN_EVIDENCE,
-    build_physical_facts,
-)
+from rivretrieve._internal.providers.nl_rws.series import PROVIDER_ID
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -36,10 +31,8 @@ from rivretrieve._internal.request_planning import (
 from rivretrieve._internal.source_series import (
     SeriesScope,
     SeriesWindow,
-    SourceIdentity,
     SourceSeries,
     TimeAxis,
-    stable_id,
 )
 from rivretrieve._internal.transport import (
     HttpMethod,
@@ -101,27 +94,6 @@ def _build_request(
     )
 
 
-def _failure_series(station: str, product: ProductId, known_series: tuple[SourceSeries, ...]) -> SourceSeries:
-    for item in known_series:
-        if item.station_id == station and item.product_id == str(product):
-            return item
-    definition = PRODUCT_BY_ID[str(product)]
-    facts = build_physical_facts(definition, time_zone_offset=None, facts_id=str(product))
-    return SourceSeries(
-        series_id=stable_id("nl_rws_failed_series", station, str(product)),
-        provider_id=PROVIDER_ID,
-        station_id=station,
-        product_id=str(product),
-        identity=SourceIdentity(
-            namespace=f"nl_rws/{product}",
-            origin="catalogue",
-            description=f"Rijkswaterstaat DDAPI 2.0 request target {definition.native_id}",
-            evidence=(WAARNEMINGEN_EVIDENCE,),
-        ),
-        facts=(facts,),
-    )
-
-
 class NlRwsRequestPlanner:
     """Coalesce DDAPI 2.0 POST requests across NVT and GEM24H products sharing station, coordinates, and window."""
 
@@ -166,9 +138,7 @@ class NlRwsRequestPlanner:
                     ),
                     source_coordinates=SourceCoordinates(primary_coords),
                     fetch_window=window.bounds,
-                    failure_targets=tuple(
-                        _failure_series(need.station, need.product, need.known_series) for need in consumers
-                    ),
+                    service_id="nl_rws.ddapi20",
                     interpret_group=parse_group if len(consumers) > 1 else None,
                 )
             )

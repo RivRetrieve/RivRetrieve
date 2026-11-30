@@ -951,3 +951,25 @@ def test_ie_opw_service_policy_uses_overridable_sequential_recommendation() -> N
     )
     assert relaxed.services[0].minimum_interval_seconds == 0.5
     assert relaxed.services[0].max_in_flight == 2
+
+
+def test_nl_rws_service_policy_uses_overridable_sequential_recommendation() -> None:
+    effective = rr.policy("nl_rws")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "nl_rws.ddapi20"
+    assert svc.host_origins == ("https://ddapi20-waterwebservices.rijkswaterstaat.nl",)
+    assert svc.operations == ("observations",)
+    assert svc.minimum_interval_seconds == 1.0
+    assert svc.max_in_flight == 1
+    assert svc.request_window_days is None
+    assert "no numeric rate limit" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "nl_rws",
+        policy=RequestPolicy(
+            services={"nl_rws.ddapi20": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 2

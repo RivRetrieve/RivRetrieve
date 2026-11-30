@@ -59,7 +59,7 @@ class _RecordingTransport:
 
 
 def _waarnemingen(series: list[dict[str, object]]) -> bytes:
-    return json.dumps({"WaarnemingenLijst": series}).encode("utf-8")
+    return json.dumps({"Succesvol": True, "WaarnemingenLijst": series}).encode("utf-8")
 
 
 def _series_entry(
@@ -456,3 +456,156 @@ def test_fetch_reuses_cache_for_single_product_and_coacquired_pair(
     assert sorted(reused_q.data["series_id"].to_list()) == sorted(first_q.data["series_id"].to_list())
     assert sorted(reused_q.data["facts_id"].to_list()) == sorted(first_q.data["facts_id"].to_list())
     assert reused_q.to_polars(annotations=True)["kwaliteitswaardecode"].to_list() == ["00", "00"]
+
+
+def test_fetch_isolates_missing_waarde_bepalings_methode_across_stations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gem_all = rr.find(provider="nl_rws", quantity="discharge", frequency="P1D")
+    stations = rr.as_frame(gem_all)["station_id"].unique().sort().to_list()[:2]
+    ok_station, bad_station = stations[0], stations[1]
+    transport = _RecordingTransport(
+        {
+            ok_station: _waarnemingen(
+                [
+                    _series_entry(
+                        grootheid="Q",
+                        eenheid="m3/s",
+                        hoedanigheid="NVT",
+                        wbw="GEM24H",
+                        wbm="other:F216",
+                        metingen=[_obs("2020-03-01T00:00:00.000+01:00", 123.4)],
+                    )
+                ]
+            ),
+            bad_station: _waarnemingen(
+                [
+                    _series_entry(
+                        grootheid="Q",
+                        eenheid="m3/s",
+                        hoedanigheid="NVT",
+                        wbw="GEM24H",
+                        wbm="",
+                        metingen=[_obs("2020-03-01T00:00:00.000+01:00", 50.0)],
+                    )
+                ]
+            ),
+        }
+    )
+    monkeypatch.setattr(discovery, "HttpClient", lambda: transport)
+    res = rr.fetch(
+        rr.pick(gem_all, station=[ok_station, bad_station]),
+        start="2020-03-01T00:00:00",
+        end="2020-03-02T00:00:00",
+        cache="bypass",
+        on_issue="ignore",
+    )
+    assert res.data["station_id"].to_list() == [ok_station]
+    assert res.data["value"].to_list() == pytest.approx([123.4])
+    by_station = {o.station_id: o for o in res.outcomes}
+    assert by_station[ok_station].status is OutcomeStatus.SUCCESS
+    assert by_station[bad_station].status is OutcomeStatus.FAILED
+    assert by_station[bad_station].series_id is None
+    assert "WaardeBepalingsMethode" in (by_station[bad_station].reason or "")
+
+
+def test_fetch_isolates_duplicate_timestamp_conflict_to_conflicting_series(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = _waarnemingen(
+        [
+            _series_entry(
+                grootheid="Q",
+                eenheid="m3/s",
+                hoedanigheid="NVT",
+                wbw="NVT",
+                wbm="other:F216",
+                metingen=[_obs("2020-03-01T12:00:00.000+01:00", 4242.0)],
+            ),
+            _series_entry(
+                grootheid="Q",
+                eenheid="m3/s",
+                hoedanigheid="NVT",
+                wbw="NVT",
+                wbm="other:F230",
+                metingen=[
+                    _obs("2020-03-01T12:00:00.000+01:00", 4200.0),
+                    _obs("2020-03-01T12:00:00.000+01:00", 4300.0),
+                ],
+            ),
+        ]
+    )
+    monkeypatch.setattr(discovery, "HttpClient", lambda: _RecordingTransport([payload]))
+    sel = rr.find(
+        provider="nl_rws",
+        station="lobith.bovenrijn.tolkamer",
+        quantity="discharge",
+        unit="m3/s",
+        frequency="unknown",
+    )
+    # Narrow directly to discharge_m3s_nvt
+    frame = rr.as_frame(sel)
+    nvt_sel = rr.from_frame(frame.filter(frame["product_id"] == "discharge_m3s_nvt"))
+    res = rr.fetch(
+        nvt_sel,
+        start="2020-03-01T00:00:00",
+        end="2020-03-02T00:00:00",
+        cache="bypass",
+        on_issue="ignore",
+    )
+    assert res.data["value"].to_list() == pytest.approx([4242.0])
+    by_variant = {s.variant: s.series_id for s in res.series}
+    assert res.data["series_id"].to_list() == [by_variant["other:F216"]]
+    outcomes = {o.series_id: o for o in res.outcomes}
+    assert outcomes[by_variant["other:F216"]].status is OutcomeStatus.SUCCESS
+    assert outcomes[by_variant["other:F230"]].status is OutcomeStatus.FAILED
+    assert "conflict" in (outcomes[by_variant["other:F230"]].reason or "").lower()
+
+
+def test_fetch_isolates_missing_waarde_bepalings_methode_within_coacquired_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = _waarnemingen(
+        [
+            _series_entry(
+                grootheid="Q",
+                eenheid="m3/s",
+                hoedanigheid="NVT",
+                wbw="NVT",
+                wbm="",
+                metingen=[_obs("2020-03-01T12:00:00.000+01:00", 100.0)],
+            ),
+            _series_entry(
+                grootheid="Q",
+                eenheid="m3/s",
+                hoedanigheid="NVT",
+                wbw="GEM24H",
+                wbm="other:F216",
+                metingen=[_obs("2020-03-01T00:00:00.000+01:00", 4312.0)],
+            ),
+        ]
+    )
+    monkeypatch.setattr(
+        discovery,
+        "HttpClient",
+        lambda: _RecordingTransport(
+            {
+                ("lobith.bovenrijn.tolkamer", "m3/s"): payload,
+                ("lobith.bovenrijn.tolkamer", "m3/d"): b"",
+            }
+        ),
+    )
+    res = rr.fetch(
+        rr.find(provider="nl_rws", station="lobith.bovenrijn.tolkamer", quantity="discharge"),
+        start="2020-03-01T00:00:00",
+        end="2020-03-02T00:00:00",
+        cache="bypass",
+        on_issue="ignore",
+    )
+    assert res.data["product_id"].to_list() == ["discharge_m3s_gem24h"]
+    assert res.data["value"].to_list() == pytest.approx([4312.0])
+    by_prod = {o.product_id: o for o in res.outcomes}
+    assert by_prod["discharge_m3s_nvt"].status is OutcomeStatus.FAILED
+    assert by_prod["discharge_m3s_nvt"].series_id is None
+    assert "WaardeBepalingsMethode" in (by_prod["discharge_m3s_nvt"].reason or "")
+    assert by_prod["discharge_m3s_gem24h"].status is OutcomeStatus.SUCCESS
