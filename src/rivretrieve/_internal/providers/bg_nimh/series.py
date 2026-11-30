@@ -97,19 +97,8 @@ def physical_facts(spec: BgNimhProductSpec) -> PhysicalFacts:
         if spec.quantity == "stage"
         else EvidenceFact(state=EvidenceState.SOURCE_SILENT)
     )
-    facts_id = stable_id(
-        "bg_nimh",
-        "facts",
-        spec.product_id,
-        spec.quantity,
-        spec.source_unit,
-        "P1D",
-        "instantaneous",
-        "Europe/Sofia",
-        "08:00",
-    )
-    return PhysicalFacts(
-        facts_id=facts_id,
+    draft = PhysicalFacts(
+        facts_id="pending",
         quantity=_known_many(spec.quantity, *_OPENDATA_EVIDENCE),
         source_unit=_known_many(spec.source_unit, *_OPENDATA_EVIDENCE),
         normalized_unit=spec.normalized_unit,
@@ -124,6 +113,7 @@ def physical_facts(spec: BgNimhProductSpec) -> PhysicalFacts:
         clipping_axis=ClippingAxis.SOURCE_TIMESTAMP,
         label_time="08:00",
     )
+    return draft.model_copy(update={"facts_id": stable_id(draft.model_dump_json(exclude={"facts_id"}))})
 
 
 def source_series(station_id: str, spec: BgNimhProductSpec) -> SourceSeries:

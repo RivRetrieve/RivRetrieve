@@ -24,7 +24,9 @@ from pypdf import PdfReader
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
+    RecordingReference,
     RetainedInputReceipt,
+    verified_source_terms,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
@@ -61,13 +63,6 @@ from rivretrieve._internal.providers.bg_nimh.series import (
 
 PROVIDER_ID = ProviderId("bg_nimh")
 PROVIDER_NAME = "National Institute of Meteorology and Hydrology of Bulgaria (NIMH)"
-PROVIDER_LICENSE = "NIMH Open Data Terms (Directive (EU) 2019/1024, Directive 2003/4/EC, INSPIRE 2007/2/EC)"
-PROVIDER_CITATION = (
-    "Primary hydrometric data provided by the National Institute of Meteorology and Hydrology of Bulgaria "
-    "(НИМХ / NIMH, https://info.meteo.bg/openData/), reused under NIMH Open Data Terms "
-    "(Directive (EU) 2019/1024 / Directive 2003/4/EC). Stage values converted by RivRetrieve from native "
-    "centimetres (cm) to metres (m)."
-)
 AVAILABILITY_REASON = (
     "Operational NIMH gauge published in daily WEB_stations_HYDRO{YYYYMMDD}.csv "
     "(rolling current month plus 3 prior calendar months)"
@@ -325,7 +320,8 @@ def build_source_descriptions(native_table: NativeTable) -> SourceDescriptions:
     return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=descriptions)
 
 
-def build_provider_info(catalogue_date: date) -> dict[str, object]:
+def build_provider_info(catalogue_date: date, provenance: AcquisitionProvenance) -> dict[str, object]:
+    terms = verified_source_terms(provenance.source_records)
     return {
         "provider_id": str(PROVIDER_ID),
         "name": PROVIDER_NAME,
@@ -338,8 +334,8 @@ def build_provider_info(catalogue_date: date) -> dict[str, object]:
             "404 reported as no-observations"
         ),
         "catalogue_version": catalogue_date.isoformat(),
-        "license": PROVIDER_LICENSE,
-        "citation": PROVIDER_CITATION,
+        "license": terms.get("license"),
+        "citation": terms.get("citation"),
     }
 
 
@@ -358,7 +354,7 @@ def build_catalogue(
     enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
     station_products = build_station_products(native_table, checked_on=checked_on)
     source_descriptions = build_source_descriptions(native_table)
-    provider_info = build_provider_info(checked_on)
+    provider_info = build_provider_info(checked_on, provenance)
 
     provider_info_df = pl.DataFrame([provider_info], schema=PROVIDER_INFO_CATALOG_SCHEMA.polars_schema)
     validate_catalogue(provider_info_df, PROVIDER_INFO_CATALOG_SCHEMA, on_issue="raise")
@@ -431,15 +427,91 @@ def write_catalogue(
         (output / name).write_bytes(content)
 
 
+def read_original(evidence_root: Path, reference: RecordingReference, *, input_receipt: RetainedInputReceipt) -> bytes:
+    """Verify one explicitly selected publisher body before parsing it."""
+    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
+
+    selected = {item.consumer_path: item for item in input_receipt.inputs}
+    member = selected.get(reference.repository_path)
+    if member is None:
+        raise FatalContractError(
+            f"bg_nimh original {reference.repository_path!r} is absent from selected retained inputs"
+        )
+    if member.sha256 != reference.sha256:
+        raise FatalContractError(f"bg_nimh original {reference.repository_path!r} differs from recording identity")
+    verify_retained_input_files(
+        input_receipt.model_copy(update={"inputs": (member,), "declaration_inputs": (), "support_inputs": ()}),
+        evidence_root,
+    )
+    return (evidence_root / reference.repository_path).read_bytes()
+
+
 def _read_selection(evidence_root: Path, selection_path: str, input_receipt: RetainedInputReceipt) -> dict[str, object]:
+    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
+
     declarations = {item.consumer_path: item for item in input_receipt.declaration_inputs}
     if selection_path not in declarations:
         raise FatalContractError(f"NIMH selection {selection_path!r} is absent from declaration_inputs")
+    verify_retained_input_files(input_receipt, evidence_root)
     raw = (evidence_root / selection_path).read_bytes()
     data = json.loads(raw)
-    if not isinstance(data, dict):
-        raise FatalContractError("NIMH catalogue selection must be a JSON object")
+    if not isinstance(data, dict) or not isinstance(data.get("captures"), list):
+        raise FatalContractError("NIMH catalogue selection must be a JSON object with explicit captures")
     return cast("dict[str, object]", data)
+
+
+def _read_selection_and_originals(
+    evidence_root: Path,
+    *,
+    selection_path: str,
+    input_receipt: RetainedInputReceipt,
+) -> tuple[dict[str, object], tuple[RecordingReference, ...], NativeTable]:
+    selection = _read_selection(evidence_root, selection_path, input_receipt)
+    recordings: list[RecordingReference] = []
+    pdf_bytes: bytes | None = None
+    pdf_retrieved_at: datetime | None = None
+    reki_bytes: bytes | None = None
+
+    for raw_capture in cast("list[dict[str, object]]", selection["captures"]):
+        kind = str(raw_capture["kind"])
+        reference = RecordingReference.model_validate(raw_capture["recording"])
+        if reference.repository_path != raw_capture["body"]:
+            raise FatalContractError(f"bg_nimh selected body disagrees with recording identity for {kind!r}")
+        raw = read_original(evidence_root, reference, input_receipt=input_receipt)
+        recordings.append(reference)
+        if kind == "registar_pdf":
+            if pdf_bytes is not None:
+                raise FatalContractError("bg_nimh selection requires exactly one registar_pdf capture")
+            pdf_bytes = raw
+            pdf_retrieved_at = reference.retrieved_at
+        elif kind == "reki_const":
+            if reki_bytes is not None:
+                raise FatalContractError("bg_nimh selection requires exactly one reki_const capture")
+            reki_bytes = raw
+        elif kind not in {"terms", "hydro_semantics", "daily_csv_schema", "danubehis_crs"}:
+            raise FatalContractError(f"Unsupported bg_nimh capture kind {kind!r}")
+
+    if pdf_bytes is None or pdf_retrieved_at is None or reki_bytes is None:
+        raise FatalContractError("bg_nimh selection requires both registar_pdf and reki_const captures")
+
+    reconstructed = station_native_table(
+        pdf_bytes,
+        reki_bytes,
+        retrieved_at=RetrievedAt(pdf_retrieved_at),
+    )
+    return selection, tuple(recordings), reconstructed
+
+
+def read_native_sources(
+    evidence_root: Path, *, selection_path: str, input_receipt: RetainedInputReceipt
+) -> NativeTable:
+    """Derive verified NIMH native station table from selected PDF and static metadata."""
+    _, _, native_table = _read_selection_and_originals(
+        evidence_root,
+        selection_path=selection_path,
+        input_receipt=input_receipt,
+    )
+    return native_table
 
 
 @dataclass(frozen=True)
@@ -458,22 +530,22 @@ def read_catalogue_sources(
         AcquisitionRecord,
         FactBinding,
         NativeTableIdentity,
-        RecordingReference,
         SourceStatement,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
     from rivretrieve._internal.providers.bg_nimh.origins import build_acquisition_provenance
     from rivretrieve._internal.providers.bg_nimh.station_metadata import project_station_metadata
 
-    selection = _read_selection(evidence_root, selection_path, input_receipt)
+    selection, recordings, reconstructed = _read_selection_and_originals(
+        evidence_root,
+        selection_path=selection_path,
+        input_receipt=input_receipt,
+    )
     selected = {item.consumer_path: item for item in input_receipt.inputs}
 
-    native_path = cast("str", selection["native_table"])
-    pdf_path = cast("str", selection["registar_pdf"])
-    reki_path = cast("str", selection["reki_const"])
-    for required_path in (native_path, pdf_path, reki_path):
-        if required_path not in selected:
-            raise FatalContractError(f"NIMH required input {required_path!r} is absent from selected inputs")
+    native_path = selection.get("native_table")
+    if not isinstance(native_path, str) or native_path not in selected:
+        raise FatalContractError(f"NIMH required input {native_path!r} is absent from selected inputs")
 
     native_member = selected[native_path]
     native = read_native_table(
@@ -481,18 +553,9 @@ def read_catalogue_sources(
         expected_sha256=native_member.sha256,
         expected_byte_size=native_member.byte_size,
     )
-    retrieved_at = RetrievedAt(datetime.fromisoformat(cast("str", selection["retrieved_at"])))
-    reconstructed = station_native_table(
-        (evidence_root / pdf_path).read_bytes(),
-        (evidence_root / reki_path).read_bytes(),
-        retrieved_at=retrieved_at,
-    )
     if not native.data.equals(reconstructed.data):
         raise FatalContractError("NIMH retained native table differs from selected original reconstruction")
 
-    recordings = tuple(
-        RecordingReference.model_validate(item) for item in cast("list[object]", selection["recordings"])
-    )
     acquisitions = tuple(
         AcquisitionRecord.model_validate(item) for item in cast("list[object]", selection["publication_acquisitions"])
     )
@@ -517,3 +580,56 @@ def read_catalogue_sources(
     checked_on = date.fromisoformat(cast("str", selection["checked_on"]))
     stations = build_stations(native)
     return CatalogueSources(native, provenance, project_station_metadata(native, stations), checked_on)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Compose a derived native candidate or runtime ``bg_nimh`` catalogue outside source checkouts."""
+    import argparse
+
+    from rivretrieve._internal.catalogues.native import write_native_table
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--evidence-root", type=Path, required=True)
+    parser.add_argument("--selection", default="maintenance/catalogue/bg_nimh/official/selection.json")
+    parser.add_argument("--input-receipt", type=Path, required=True)
+    parser.add_argument("--native-only", action="store_true")
+    parser.add_argument("--build-inputs", type=Path)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args(argv)
+
+    output = args.out.resolve()
+    evidence_root = args.evidence_root.resolve(strict=True)
+    if output.exists() or output.is_relative_to(evidence_root) or evidence_root.is_relative_to(output):
+        raise FatalContractError("bg_nimh catalogue output must be a new path separate from retained inputs")
+    if any((parent / ".git").exists() for parent in (output, *output.parents)):
+        raise FatalContractError("bg_nimh catalogue output must stay outside source checkouts")
+
+    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
+    if args.native_only:
+        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
+        write_native_table(native, output / "native.parquet")
+        return 0
+
+    if args.build_inputs is None:
+        raise FatalContractError("bg_nimh catalogue publication requires explicit --build-inputs")
+
+    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
+    catalogue = build_catalogue(
+        sources.native_table,
+        STATION_CATALOGUE_ORIGINS,
+        checked_on=sources.checked_on,
+        provenance=sources.provenance,
+        station_metadata=sources.station_metadata,
+    )
+    write_catalogue(
+        catalogue,
+        output,
+        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
+        native_table=sources.native_table,
+        metadata_fields=STATION_METADATA_FIELDS,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

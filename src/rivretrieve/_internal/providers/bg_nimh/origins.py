@@ -102,13 +102,14 @@ def build_acquisition_provenance(
     required.update(
         (
             "source.station.crs_epsg4326",
-            "source.provider.license",
-            "source.provider.citation",
             "source.provider.terms",
+            "source.provider.attribution",
         )
     )
     if missing := required - set(facts):
         raise ValueError(f"Missing NIMH source facts: {sorted(missing)!r}")
+    if not any(statement.kind == "terms" for statement in statements):
+        raise ValueError("bg_nimh catalogue requires selected NIMH terms statement")
 
     provenance = AcquisitionProvenance(
         schema_version=2,
@@ -155,12 +156,13 @@ def build_acquisition_provenance(
         )
     term_facts = tuple(statement.fact for statement in statements if statement.fact is not None) or (
         "source.provider.terms",
+        "source.provider.attribution",
     )
     provenance = complete_transformed_fact_universe(
         provenance,
         ("provider.license", "provider.citation"),
         transformation=Transformation(
-            name="NIMH Open Data Terms (consent.js; Directive (EU) 2019/1024, 2003/4/EC, INSPIRE)",
+            name="NIMH Open Data Terms (consent.js; Directive (EU) 2019/1024, 2003/4/EC, INSPIRE); license unset",
             external_inputs=tuple(ExternalFactReference(source_id="bg_nimh", fact=fact) for fact in term_facts),
         ),
         fact_group="canonical_bg_nimh_terms",
@@ -184,6 +186,11 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/bg_nimh/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/bg_nimh/origins.py", "STATION_METADATA_NOTICE"),
     ("src/rivretrieve/_internal/providers/bg_nimh/generate_catalogue.py", "build_catalogue"),
+    ("src/rivretrieve/_internal/providers/bg_nimh/generate_catalogue.py", "read_catalogue_sources"),
+    ("src/rivretrieve/_internal/providers/bg_nimh/annotations.py", "BG_NIMH_OBSERVATION_SCHEMA"),
+    ("src/rivretrieve/_internal/providers/bg_nimh/annotations.py", "BG_NIMH_SERIES_SCHEMA"),
     ("src/rivretrieve/_internal/providers/bg_nimh/station_metadata.py", "project_station_metadata"),
+    ("src/rivretrieve/_internal/providers/bg_nimh/series.py", "PRODUCT_SPECS"),
+    ("src/rivretrieve/_internal/providers/bg_nimh/series.py", "physical_facts"),
     ("src/rivretrieve/_internal/providers/bg_nimh/series.py", "source_series"),
 )

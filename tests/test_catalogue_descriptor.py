@@ -454,6 +454,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                     "at_ehyd": "maintenance/catalogue/at_ehyd/official",
                     "au_bom": "maintenance/catalogue/au_bom/official",
                     "be_wal": "maintenance/catalogue/be_wal/official/native.parquet",
+                    "bg_nimh": "maintenance/catalogue/bg_nimh/official/native.parquet",
                     "usgs_nwis": "maintenance/catalogue/usgs_nwis",
                     "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
                     "cl_dga": "maintenance/catalogue/cl_dga/official/native.parquet",

@@ -104,11 +104,6 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_reported",
         "water_temperature_reported",
     ],
-<<<<<<< HEAD
-    "bg_nimh": [
-        "discharge_daily_instantaneous",
-        "stage_daily_instantaneous",
-=======
     "be_wal": [
         "discharge_complete",
         "discharge_daily_max",
@@ -172,7 +167,10 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "water_temperature_monthly_max",
         "water_temperature_monthly_mean",
         "water_temperature_monthly_min",
->>>>>>> origin/main
+    ],
+    "bg_nimh": [
+        "discharge_daily_instantaneous",
+        "stage_daily_instantaneous",
     ],
     "br_ana": [
         "discharge_daily_mean_bruto",
