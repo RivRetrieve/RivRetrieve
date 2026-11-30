@@ -57,7 +57,9 @@ def _series(rows: pl.DataFrame, config: ProviderConfig) -> tuple[SourceSeries, .
     for row in rows.unique(subset=["station_id", "product_id"]).iter_rows(named=True):
         product = config.products.get(ProductId(row["product_id"]), _product())
         unit = row["source_unit"]
-        quantity = "discharge" if unit in ("m3/s", "ft3/s", "l/s") else "temperature" if unit == "degC" else "stage"
+        quantity = (
+            "discharge" if unit in ("m3/s", "ft3/s", "l/s") else "temperature" if unit in ("degC", "K") else "stage"
+        )
         daily = isinstance(product.semantics, Daily)
         facts = PhysicalFacts(
             facts_id=row["facts_id"],
@@ -223,6 +225,9 @@ def test_convert_rejects_invalid_zone_values_without_translation(zone: str) -> N
         (Unit.FT3_S, 2.0, 0.056633693184),
         (Unit.L_S, 2000.0, 2.0),
         (Unit.DEG_C, 2.0, 2.0),
+        (Unit.K, 283.15, 10.0),
+        (Unit.K, 273.15, 0.0),
+        (Unit.K, 270.15, -3.0),
     ],
 )
 def test_convert_converts_all_eight_units(unit: Unit, input_value: float, expected: float) -> None:
@@ -266,6 +271,7 @@ def test_convert_preserves_null_measurements_for_every_unit() -> None:
         "ft3-s": Unit.FT3_S,
         "l-s": Unit.L_S,
         "deg-c": Unit.DEG_C,
+        "k": Unit.K,
     }
     records = [
         {
@@ -290,8 +296,67 @@ def test_convert_preserves_null_measurements_for_every_unit() -> None:
         series=_series(native_rows, provider_config),
     )
 
-    assert result.value.height == 8
-    assert result.value["value"].null_count() == 8
+    assert result.value.height == 9
+    assert result.value["value"].null_count() == 9
+
+
+def test_convert_multi_facts_affine_and_multiplicative_preserves_nulls_and_precision() -> None:
+    from rivretrieve._internal.conversion import convert
+
+    provider_config = _config(
+        {
+            "temp_k": _product(Unit.K),
+            "temp_c": _product(Unit.DEG_C),
+            "stage_cm": _product(Unit.CM),
+        }
+    )
+    native_rows = _rows(
+        [
+            {
+                "station_id": "s1",
+                "product_id": "temp_k",
+                "time": datetime(2023, 1, 15, 12),
+                "value": 270.15,
+                "time_zone": "+00:00",
+            },
+            {
+                "station_id": "s1",
+                "product_id": "temp_k",
+                "time": datetime(2023, 1, 15, 13),
+                "value": None,
+                "time_zone": "+00:00",
+            },
+            {
+                "station_id": "s2",
+                "product_id": "temp_c",
+                "time": datetime(2023, 1, 15, 12),
+                "value": 12.5,
+                "time_zone": "+00:00",
+            },
+            {
+                "station_id": "s3",
+                "product_id": "stage_cm",
+                "time": datetime(2023, 1, 15, 12),
+                "value": 250.0,
+                "time_zone": "+00:00",
+            },
+        ],
+        units={key: value.unit for key, value in provider_config.products.items()},
+    )
+    result = convert(
+        native_rows,
+        provider_config,
+        _window(datetime(2023, 1, 15, 11), datetime(2023, 1, 15, 14)),
+        series=_series(native_rows, provider_config),
+    )
+
+    assert result.value.schema["value"] == pl.Float64
+    assert result.value["unit"].to_list() == ["degC", "degC", "degC", "m"]
+    values = result.value["value"].to_list()
+    assert values[0] == pytest.approx(-3.0)
+    assert values[1] is None
+    assert values[2] == pytest.approx(12.5)
+    assert values[3] == pytest.approx(2.5)
 
 
 def test_convert_instant_window_is_closed_at_both_endpoints() -> None:

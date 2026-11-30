@@ -155,22 +155,24 @@ class PhysicalFacts(BaseModel):
         return self
 
 
-# Conversion factors are dimensional mappings, not source-series classifications.
-_UNIT_DIMENSIONS = {
-    "m3/s": ("discharge", 1.0),
-    "m3/d": ("discharge", 1.0 / 86400.0),
-    "ft3/s": ("discharge", 0.028316846592),
-    "l/s": ("discharge", 0.001),
-    "m": ("stage", 1.0),
-    "cm": ("stage", 0.01),
-    "mm": ("stage", 0.001),
-    "ft": ("stage", 0.3048),
-    "degC": ("temperature", 1.0),
+# Conversion factors and affine offsets are dimensional mappings, not source-series classifications.
+_UNIT_DIMENSIONS: dict[str, tuple[str, float, float]] = {
+    "m3/s": ("discharge", 1.0, 0.0),
+    "m3/d": ("discharge", 1.0 / 86400.0, 0.0),
+    "ft3/s": ("discharge", 0.028316846592, 0.0),
+    "l/s": ("discharge", 0.001, 0.0),
+    "m": ("stage", 1.0, 0.0),
+    "cm": ("stage", 0.01, 0.0),
+    "mm": ("stage", 0.001, 0.0),
+    "ft": ("stage", 0.3048, 0.0),
+    "degC": ("temperature", 1.0, 0.0),
+    "K": ("temperature", 1.0, -273.15),
 }
 _TARGET_UNITS = {"discharge": "m3/s", "stage": "m", "temperature": "degC"}
 
-# These are spelling equivalences, never physical conversions. Kelvin is named
-# only to distinguish its zero from Celsius; this does not add Kelvin retrieval.
+# These are spelling equivalences, never physical conversions. Kelvin is kept
+# distinct from Celsius so normalization never shifts zero; K -> degC happens
+# through Admission affine conversion.
 _UNIT_SPELLINGS = {unit: unit for unit in _UNIT_DIMENSIONS} | {
     "m³/s": "m3/s",
     "m^3/s": "m3/s",
@@ -182,7 +184,6 @@ _UNIT_SPELLINGS = {unit: unit for unit in _UNIT_DIMENSIONS} | {
     "0C": "degC",
     "oC": "degC",
     "°C": "degC",
-    "K": "K",
     # Litres are a volume here, never an unqualified rate alias.
     "l": "l",
     "L": "l",
@@ -218,7 +219,8 @@ def _normalization_defect(
 class Admission(BaseModel):
     """Whether established quantity and unit facts permit harmonised numeric rows.
 
-    ``supported`` carries the target unit and multiplicative conversion factor.
+    ``supported`` carries the target unit, multiplicative conversion factor, and
+    additive offset (``value * factor + offset``).
     ``unsupported`` carries a reason. Admission does not rank source quality or
     require every temporal fact to be known."""
 
@@ -227,6 +229,7 @@ class Admission(BaseModel):
     reason: str | None = None
     target_unit: str | None = None
     factor: float | None = None
+    offset: float | None = None
 
 
 @lru_cache(maxsize=4096)
@@ -243,12 +246,12 @@ def admission(facts: PhysicalFacts) -> Admission:
     conversion = _UNIT_DIMENSIONS.get(_UNIT_SPELLINGS.get(facts.normalized_unit or "", ""))
     if conversion is None:
         return Admission(status="unsupported", reason=f"conversion is not established for {facts.source_unit.value!r}")
-    quantity, factor = conversion
+    quantity, factor, offset = conversion
     if quantity != facts.quantity.value:
         return Admission(
             status="unsupported", reason="source unit is dimensionally incompatible with physical quantity"
         )
-    return Admission(status="supported", target_unit=_TARGET_UNITS[quantity], factor=factor)
+    return Admission(status="supported", target_unit=_TARGET_UNITS[quantity], factor=factor, offset=offset)
 
 
 class SourceIdentity(BaseModel):

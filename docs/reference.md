@@ -209,7 +209,7 @@ These types are not re-exported from `rivretrieve`. Their headings identify thei
 
 ::: rivretrieve._internal.source_series.Admission
     options:
-      members: [status, reason, target_unit, factor]
+      members: [status, reason, target_unit, factor, offset]
 
 ### SourceIdentity
 
