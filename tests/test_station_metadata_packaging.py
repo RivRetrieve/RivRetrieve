@@ -81,14 +81,18 @@ for provider_id in provider_ids:
     if provider_id in {
         "ar_ina",
         "at_ehyd",
+        "be_wal",
         "br_ana",
         "ca_eccc",
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "ee_est",
         "fr_hubeau",
+        "ie_opw",
         "lt_lhmt",
         "no_nve",
+        "uk_nrfa",
         "usgs_nwis",
     }:
         expected_notice = import_module(f"rivretrieve._internal.providers.{provider_id}.origins").STATION_METADATA_NOTICE
@@ -206,6 +210,30 @@ assert dict(ar_ina_source.select("attribute_role", "state").iter_rows()) == {
     "elevation": "no_metadata",
 }
 
+be_wal_gauge = rr.find(provider="be_wal", station="1046")
+be_wal_summary = rr.metadata(be_wal_gauge).row(0, named=True)
+assert be_wal_summary["station_name"] == "BIERGES"
+assert be_wal_summary["water_body_name_field"] == ["river_name"]
+assert be_wal_summary["water_body_name_value"] == ["Dyle"]
+assert be_wal_summary["drainage_area_field"] == ["CATCHMENT_SIZE"]
+assert be_wal_summary["drainage_area_value"] == ["310.19"]
+assert be_wal_summary["drainage_area_unit"] == ["km2"]
+assert be_wal_summary["elevation_value"] is None
+be_wal_source = rr.metadata(be_wal_gauge, view="source")
+assert dict(be_wal_source.select("attribute_role", "state").iter_rows()) == {
+    "station_name": "value",
+    "water_body_name": "value",
+    "drainage_area": "value",
+    "elevation": "no_metadata",
+}
+be_wal_liege_source = rr.metadata(rr.find(provider="be_wal", station="7102"), view="source")
+assert dict(be_wal_liege_source.select("attribute_role", "state").iter_rows()) == {
+    "station_name": "value",
+    "water_body_name": "value",
+    "drainage_area": "source_null",
+    "elevation": "no_metadata",
+}
+
 cl_dga_elev_gauge = rr.find(provider="cl_dga", station="01001001")
 cl_dga_elev_source = rr.metadata(cl_dga_elev_gauge, view="source")
 assert cl_dga_elev_source.filter(pl.col("attribute_role") == "station_name")["source_value"].to_list() == [
@@ -234,6 +262,56 @@ assert cl_dga_null_elev["source_dtype"] == "Int64"
 assert cl_dga_null_elev["source_unit"] == "m"
 assert cl_dga_null_elev["state"] == "source_null"
 assert cl_dga_null_elev["source_datum"] is None
+
+ee_est_gauge = rr.find(provider="ee_est", station="SJA8821000")
+ee_est_summary = rr.metadata(ee_est_gauge).row(0, named=True)
+assert ee_est_summary["station_name"] == "Ahja HJ"
+assert ee_est_summary["water_body_name_field"] == ["veekogu_nimi"]
+assert ee_est_summary["water_body_name_value"] == ["Ahja jõgi"]
+assert ee_est_summary["drainage_area_field"] == ["area"]
+assert ee_est_summary["drainage_area_value"] == ["896.51"]
+assert ee_est_summary["drainage_area_unit"] == ["km2"]
+assert ee_est_summary["elevation_value"] is None
+ee_est_source = rr.metadata(ee_est_gauge, view="source")
+assert dict(ee_est_source.select("attribute_role", "state").iter_rows()) == {
+    "station_name": "value",
+    "water_body_name": "value",
+    "drainage_area": "value",
+    "elevation": "no_metadata",
+}
+
+ie_opw_gauge = rr.find(provider="ie_opw", station="01041")
+ie_opw_summary = rr.metadata(ie_opw_gauge).row(0, named=True)
+assert ie_opw_summary["station_name"] == "Sandy Mills"
+assert ie_opw_summary["water_body_name_field"] == ["WTO_OBJECT"]
+assert ie_opw_summary["water_body_name_value"] == ["DEELE"]
+assert ie_opw_summary["drainage_area_field"] == ["CATCHMENT_SIZE"]
+assert ie_opw_summary["drainage_area_value"] == ['"113.00"']
+assert ie_opw_summary["drainage_area_unit"] == ["km²"]
+assert ie_opw_summary["elevation_value"] is None
+ie_opw_source = rr.metadata(ie_opw_gauge, view="source")
+assert dict(ie_opw_source.select("attribute_role", "state").iter_rows()) == {
+    "station_name": "value",
+    "water_body_name": "value",
+    "drainage_area": "value",
+    "elevation": "no_metadata",
+}
+
+thames = rr.find(provider="uk_nrfa", station="39001")
+thames_elev = rr.metadata(thames, view="source").filter(pl.col("attribute_role") == "elevation").row(0, named=True)
+assert thames_elev["source_field"] == "station-level"
+assert thames_elev["source_value"] == "4.7"
+assert thames_elev["source_datum"] == "Ordnance Datum"
+ni = rr.find(provider="uk_nrfa", station="201002")
+ni_elev = rr.metadata(ni, view="source").filter(pl.col("attribute_role") == "elevation").row(0, named=True)
+assert ni_elev["source_value"] == "61.0"
+assert ni_elev["source_datum"] == "Malin Head"
+null_elev = rr.metadata(rr.find(provider="uk_nrfa", station="15046"), view="source").filter(
+    pl.col("attribute_role") == "elevation"
+).row(0, named=True)
+assert null_elev["state"] == "source_null"
+assert null_elev["source_value"] is None
+assert null_elev["source_datum"] == "Ordnance Datum"
 
 empty = rr.pick(rr.pick(selection, quantity="discharge"), quantity="stage")
 assert_frame_equal(rr.metadata(empty, view="source"), pl.DataFrame(schema=schema))

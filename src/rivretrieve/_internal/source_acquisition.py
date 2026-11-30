@@ -11,6 +11,7 @@ from rivretrieve._internal.source_series import SeriesWindow, SourceSeries
 from rivretrieve._internal.transport import (
     Transport,
     TransportFailure,
+    TransportFailureCategory,
     TransportFailureReason,
     TransportRequest,
     TransportResponse,
@@ -99,6 +100,17 @@ def attempt_request(
 ) -> TransportResponse | TransportFailure | CredentialExchangeError:
     """Retain supported source failure values even before a concrete identity is established."""
     try:
-        return transport.send(request)
+        response = transport.send(request)
     except (TransportFailure, CredentialExchangeError) as failure:
         return failure
+    if 200 <= response.status_code < 300:
+        return response
+    return TransportFailure(
+        request,
+        TransportFailureReason.HTTP_STATUS,
+        response.attempts,
+        status_code=response.status_code,
+        category=TransportFailureCategory.HTTP_STATUS,
+        response=response,
+        attempt_traces=response.attempt_traces,
+    )

@@ -50,7 +50,16 @@ from rivretrieve._internal.observations import ObservationProvenance
 from rivretrieve._internal.observations import ObservationRequest as PublicObservationRequest
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.registration import LiveStages, load_manifest
+from rivretrieve._internal.quota import CumulativeWaitBudget, opaque_account_slot, process_quota_coordinator
 from rivretrieve._internal.recordings import RecordingEnvelope, RecordingTransport, write_recording
+from rivretrieve._internal.request_policy import (
+    AuthTier,
+    RequestPolicy,
+    default_service_policy_for_provider,
+    resolve_dotenv,
+    resolve_policy_env,
+    resolve_service_policy,
+)
 from rivretrieve._internal.source_series import RestrictionKind, SeriesScope
 from rivretrieve._internal.transport import (
     AuthenticatedTransport,
@@ -58,6 +67,11 @@ from rivretrieve._internal.transport import (
     HttpClient,
     Transport,
     _SystemClock,
+    build_publisher_transport,
+    close_transport,
+)
+from rivretrieve._internal.transport import (
+    HttpClient as _RealHttpClient,
 )
 
 
@@ -73,17 +87,54 @@ def record_observations(
     transport: Transport | None = None,
     *,
     variants: Sequence[str] = (),
+    max_quota_wait: float | None = None,
+    policy: RequestPolicy | None = None,
+    wait_budget: CumulativeWaitBudget | None = None,
 ) -> tuple[Path, ...]:
     """Drive one live provider through a recording transport and write what it exchanged.
 
-    ``transport`` is the live transport to record through; it defaults to the engine ``HttpClient``.
-    Source selectors come from the declared catalogue or explicit ``variants``;
-    an absent inventory does not authorize an upstream default version.
+    ``transport`` is the live transport to record through; it defaults to a pooled
+    policy-bound engine transport. Source selectors come from the declared catalogue or
+    explicit ``variants``; an absent inventory does not authorize an upstream default version.
     """
     (declared,) = load_manifest((provider_id,))
     observations = declared.declaration.observations
     if not isinstance(observations, LiveStages):
         raise FatalContractError(f"Provider {provider_id} is not a LiveStages provider; nothing to record")
+    dotenv = resolve_dotenv()
+    policy_env = resolve_policy_env(os.environ)
+    auth_tier = (
+        AuthTier.KEYED
+        if credentials
+        or declared.declaration.credential_headers
+        or declared.declaration.credential_exchange is not None
+        else AuthTier.PUBLIC
+    )
+    decls = declared.declaration.service_policies or (default_service_policy_for_provider(provider_id),)
+    service_policies = {
+        decl.service_id: resolve_service_policy(
+            decl,
+            provider_ids=(provider_id,),
+            auth_tier=auth_tier,
+            caller_policy=policy,
+            max_quota_wait=max_quota_wait,
+            env=policy_env,
+            dotenv=dotenv,
+        )
+        for decl in decls
+    }
+    default_service_id = decls[0].service_id
+    primary_policy = service_policies[default_service_id]
+    coordinator = process_quota_coordinator()
+    budget_limit = (
+        max_quota_wait
+        if max_quota_wait is not None
+        else max(
+            (pol.max_quota_wait_seconds for pol in service_policies.values()),
+            default=primary_policy.max_quota_wait_seconds,
+        )
+    )
+    resolved_wait_budget = CumulativeWaitBudget(limit_seconds=budget_limit) if wait_budget is None else wait_budget
     public_request = PublicObservationRequest.from_inputs(
         provider_id=provider_id,
         stations=tuple(stations),
@@ -109,8 +160,39 @@ def record_observations(
         known_series=known_series,
         inventories=inventories,
     )
-    client = HttpClient() if transport is None else transport
-    recording_transport = RecordingTransport(AuthenticatedTransport(client, credentials) if credentials else client)
+    owned_transports: list[Transport] = []
+    service_transports: dict[str, Transport] | None = None
+    account_key: str | None = None
+    if credentials:
+        cred_pairs = sorted((c.name, c._value, ",".join(sorted(c.origins))) for c in credentials)
+        raw_account = "\0".join(f"{hdr}={val}@{orig}" for hdr, val, orig in cred_pairs)
+        account_key = f"sha256:{opaque_account_slot(raw_account)}"
+        del raw_account, cred_pairs
+    account_keys = dict.fromkeys(service_policies, account_key) if account_key is not None else None
+    if transport is None:
+        if HttpClient is _RealHttpClient:
+            service_transports = {}
+            for sid, svc_pol in service_policies.items():
+                raw_tr = HttpClient(
+                    service_policy=svc_pol,
+                    coordinator=coordinator,
+                    wait_budget=resolved_wait_budget,
+                    account_key=account_key,
+                )
+                bound_tr: Transport = AuthenticatedTransport(raw_tr, credentials) if credentials else raw_tr
+                owned_transports.append(bound_tr)
+                service_transports[sid] = RecordingTransport(bound_tr)
+            recording_transport = cast_primary_rec = service_transports[default_service_id]
+            assert isinstance(cast_primary_rec, RecordingTransport)
+        else:
+            raw_tr = HttpClient()
+            bound_tr = AuthenticatedTransport(raw_tr, credentials) if credentials else raw_tr
+            owned_transports.append(bound_tr)
+            recording_transport = RecordingTransport(bound_tr)
+    else:
+        base_tr = AuthenticatedTransport(transport, credentials) if credentials else transport
+        recording_transport = RecordingTransport(base_tr)
+    del credentials
     try:
         result = drive(
             request,
@@ -118,10 +200,25 @@ def record_observations(
             provenance=ObservationProvenance(source="live", provider_id=public_request.provider_id),
             transport=recording_transport,
             credential_names=declared.declaration.required_credentials,
+            service_policies=service_policies,
+            service_transports=service_transports,
+            default_service_id=default_service_id,
+            coordinator=coordinator,
+            wait_budget=resolved_wait_budget,
+            account_keys=account_keys,
         )
         apply_on_issue(tuple(issue for issue in result.issues if issue.severity == "error"), "raise")
     finally:
-        written = _write(recording_transport.recordings, out_dir, name)
+        for owned in owned_transports:
+            close_transport(owned)
+        if service_transports is not None:
+            all_recs = tuple(
+                env for tr in service_transports.values() if isinstance(tr, RecordingTransport) for env in tr.recordings
+            )
+        else:
+            assert isinstance(recording_transport, RecordingTransport)
+            all_recs = recording_transport.recordings
+        written = _write(all_recs, out_dir, name)
     return written
 
 
@@ -181,6 +278,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--credential-env", help="Environment variable holding the credential value.")
     parser.add_argument("--credential-origin", help="Exact origin the credential is scoped to, e.g. https://host.")
     parser.add_argument("--env-file", type=Path, help="Dotenv-style file consulted when the variable is not set.")
+    parser.add_argument(
+        "--max-quota-wait",
+        type=float,
+        default=None,
+        help="Cumulative quota wait allowance in seconds across this recording run.",
+    )
     arguments = parser.parse_args(argv)
     credential_options = (arguments.credential_header, arguments.credential_env, arguments.credential_origin)
     if any(option is not None for option in credential_options) and not all(credential_options):
@@ -194,20 +297,64 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("declared credential exchange cannot be overridden by direct credential options")
     credentials: tuple[CredentialHeader, ...] = ()
     transport: Transport | None = None
+    dotenv = resolve_dotenv(env_file=arguments.env_file)
+    policy_env = resolve_policy_env(os.environ)
+    decls = declaration.service_policies or (default_service_policy_for_provider(arguments.provider),)
+    resolved_policies = {
+        decl.service_id: resolve_service_policy(
+            decl,
+            provider_ids=(arguments.provider,),
+            auth_tier=AuthTier.KEYED
+            if (exchange is not None or any(credential_options) or declaration.credential_headers)
+            else AuthTier.PUBLIC,
+            max_quota_wait=arguments.max_quota_wait,
+            env=policy_env,
+            dotenv=dotenv,
+        )
+        for decl in decls
+    }
+    primary_policy = resolved_policies[decls[0].service_id]
+    budget_limit = (
+        arguments.max_quota_wait
+        if arguments.max_quota_wait is not None
+        else max(
+            (pol.max_quota_wait_seconds for pol in resolved_policies.values()),
+            default=primary_policy.max_quota_wait_seconds,
+        )
+    )
+    wait_budget = CumulativeWaitBudget(limit_seconds=budget_limit)
+    coordinator = process_quota_coordinator()
     if all(credential_options):
         value = credential_value(arguments.credential_env, os.environ, arguments.env_file)
         credentials = (CredentialHeader(arguments.credential_header, value, (arguments.credential_origin,)),)
     else:
         bindings = declaration.credential_headers if exchange is None else exchange.credential_headers
-        credentials = tuple(
-            CredentialHeader(
-                binding.header, credential_value(binding.variable, os.environ, arguments.env_file), binding.origins
-            )
-            for binding in bindings
-        )
+        credential_values = {
+            binding.variable: credential_value(binding.variable, os.environ, arguments.env_file) for binding in bindings
+        }
         if exchange is not None:
-            transport = CredentialExchangeTransport(HttpClient(), credentials, exchange.spec, _SystemClock())
-            credentials = ()
+            if HttpClient is _RealHttpClient:
+                transport = build_publisher_transport(
+                    primary_policy,
+                    credential_values=credential_values,
+                    exchange_spec=exchange.spec,
+                    exchange_bindings=exchange.credential_headers,
+                    coordinator=coordinator,
+                    wait_budget=wait_budget,
+                )
+            else:
+                direct_creds = tuple(
+                    CredentialHeader(binding.header, credential_values[binding.variable], binding.origins)
+                    for binding in bindings
+                )
+                transport = CredentialExchangeTransport(HttpClient(), direct_creds, exchange.spec, _SystemClock())
+                del direct_creds
+        else:
+            credentials = tuple(
+                CredentialHeader(binding.header, credential_values[binding.variable], binding.origins)
+                for binding in bindings
+            )
+        del credential_values
     try:
         record_observations(
             arguments.provider,
@@ -220,11 +367,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             credentials,
             transport=transport,
             variants=arguments.variant,
+            max_quota_wait=arguments.max_quota_wait,
+            wait_budget=wait_budget,
         )
     except IssuePolicyError as error:
         for issue in error.issues:
             print(f"recording failed: {issue.message}", file=sys.stderr)
         return 1
+    finally:
+        if transport is not None:
+            close_transport(transport)
     return 0
 
 

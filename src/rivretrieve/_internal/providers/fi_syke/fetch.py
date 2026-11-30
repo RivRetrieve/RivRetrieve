@@ -2,32 +2,39 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Hashable, Mapping
 from datetime import datetime
 from urllib.parse import parse_qsl, urlsplit  # noqa: TID251 - URL validation only; no network access
 
+from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
     FetchWindow,
-    InterpretedPayload,
     Payload,
     ProviderConfig,
     RenderedWindow,
     SourceAcquisition,
-    SourceCallOrigin,
 )
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.page_acquisition import PageStep, acquire_pages
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
 from rivretrieve._internal.providers.fi_syke.config import FiSykeSourceCoordinates
 from rivretrieve._internal.providers.fi_syke.parse import interpret_page
-from rivretrieve._internal.source_acquisition import FailedSourceRequest, SourceRequestTarget
-from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries
+from rivretrieve._internal.request_planning import (
+    BatchPageStep,
+    BatchPaginationSpec,
+    ConsumerNeed,
+    LookupResolution,
+    ObservationPlan,
+    PlannedLookup,
+    PlannedObservationRequest,
+    execute_planned_acquisition,
+)
+from rivretrieve._internal.source_acquisition import SourceRequestTarget
+from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
 from rivretrieve._internal.transport import (
     HttpMethod,
     Transport,
     TransportRequest,
-    TransportResponse,
 )
 
 _BASE_URL = "https://rajapinnat.ymparisto.fi/api/Hydrologiarajapinta/1.1/odata"
@@ -76,15 +83,82 @@ def _next_request_from_link(
     return request, identity
 
 
-def _step_page(payload: Payload, initial: TransportRequest, config: ProviderConfig) -> PageStep:
+def _step_batch_page(
+    payload: Payload,
+    consumers: tuple[ConsumerNeed, ...],
+    config: ProviderConfig,
+) -> BatchPageStep:
+    need = consumers[0]
+    coords = payload.source_coordinates.value
+    if not isinstance(coords, FiSykeSourceCoordinates):
+        raise FatalContractError(f"fi_syke payload has invalid source coordinates: {need.product}")
+    initial = _request(coords.native_table, need.station, need.rendered[0])
     interpreted = interpret_page(payload, config)
+    interpretations = {(need.station, need.product): interpreted.parsed} if interpreted.parsed is not None else {}
     try:
         next_request, cursor_key = _next_request_from_link(interpreted.next_link, initial)
     except UnsupportedSourceStructureError:
         # Parse independently classifies this payload's own content;
         # a malformed nextLink stops paging without discarding it.
-        return PageStep(parsed=interpreted.parsed, stop_reason="fi_syke invalid odata.nextLink")
-    return PageStep(parsed=interpreted.parsed, next_request=next_request, cursor_key=cursor_key)
+        return BatchPageStep(
+            interpretations=interpretations,
+            stop_reason="fi_syke invalid odata.nextLink",
+        )
+    return BatchPageStep(
+        interpretations=interpretations,
+        next_request=next_request,
+        cursor_key=cursor_key,
+    )
+
+
+_PAGINATION_SPEC = BatchPaginationSpec(
+    step_page=_step_batch_page,
+    on_cycle=None,
+    sanitize_on_stop=False,
+    emit_unresolved_on_stop=False,
+)
+
+
+class FiSykeRequestPlanner:
+    """Plan singleton OData observation requests with ``odata.nextLink`` pagination."""
+
+    def plan_lookups(
+        self,
+        needs: tuple[ConsumerNeed, ...],
+        config: ProviderConfig,
+    ) -> tuple[PlannedLookup, ...]:
+        del needs, config
+        return ()
+
+    def plan_observations(
+        self,
+        needs: tuple[ConsumerNeed, ...],
+        lookups: Mapping[tuple[Hashable, str, ProductId], LookupResolution],
+        config: ProviderConfig,
+    ) -> ObservationPlan:
+        del lookups
+        requests: list[PlannedObservationRequest] = []
+        for need in needs:
+            if need.product not in config.products:
+                raise FatalContractError(f"fi_syke product is absent from provider config: {need.product}")
+            coords = config.products[need.product].coordinates.value
+            if not isinstance(coords, FiSykeSourceCoordinates):
+                raise FatalContractError(f"fi_syke product has invalid source coordinates: {need.product}")
+            if len(need.rendered) != 1:
+                raise FatalContractError(f"fi_syke product requires exactly one rendered window: {need.product}")
+            initial = _request(coords.native_table, need.station, need.rendered[0])
+            requests.append(
+                PlannedObservationRequest(
+                    consumers=(need,),
+                    request=initial,
+                    source_coordinates=config.products[need.product].coordinates,
+                    fetch_window=need.fetch_window,
+                    failure_targets=(_request_target(need.station, need.product, need.known_series),),
+                    service_id="fi_syke.odata",
+                    pagination=_PAGINATION_SPEC,
+                )
+            )
+        return ObservationPlan(requests=tuple(requests))
 
 
 def fetch(
@@ -108,66 +182,37 @@ def fetch(
     if not stations or not products:
         raise FatalContractError("fi_syke fetch requires at least one station and product")
 
-    window = SeriesWindow(
-        start=datetime.fromisoformat(fetch_window.start.isoformat()),
-        end=datetime.fromisoformat(fetch_window.end.isoformat()),
-    )
-    payloads: list[Payload] = []
-    interpretations: list[InterpretedPayload] = []
-    failures: list[FailedSourceRequest] = []
+    for product in products:
+        if product not in config.products:
+            raise FatalContractError(f"fi_syke product is absent from provider config: {product}")
+        if len(rendered_windows.get(product, ())) != 1:
+            raise FatalContractError(f"fi_syke product requires exactly one rendered window: {product}")
 
-    for station in stations:
-        for product in products:
-            if product not in config.products:
-                raise FatalContractError(f"fi_syke product is absent from provider config: {product}")
-            coords = config.products[product].coordinates.value
-            if not isinstance(coords, FiSykeSourceCoordinates):
-                raise FatalContractError(f"fi_syke product has invalid source coordinates: {product}")
-            windows = rendered_windows.get(product, ())
-            if len(windows) != 1:
-                raise FatalContractError(f"fi_syke product requires exactly one rendered window: {product}")
-            initial = _request(coords.native_table, station, windows[0])
-            product_coordinates = config.products[product].coordinates
-
-            def _build_payload(
-                response: TransportResponse,
-                *,
-                product_coordinates=product_coordinates,
-                station=station,
-                product=product,
-            ) -> Payload:
-                return Payload(
-                    source_coordinates=product_coordinates,
-                    station_products=((station, product),),
-                    fetch_window=fetch_window,
-                    content=response.content,
-                    origin=SourceCallOrigin.from_response(response),
-                    prerequisite_calls=response.prerequisite_calls,
-                    scope=scope,
-                    known_series=known_series,
-                    attempt_traces=response.attempt_traces,
+    start = datetime.fromisoformat(fetch_window.start.isoformat())
+    end = datetime.fromisoformat(fetch_window.end.isoformat())
+    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
+    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
+    needs = tuple(
+        ConsumerNeed(
+            station=station,
+            product=product,
+            scope=(
+                scope.model_copy(
+                    update={"provider_ids": ("fi_syke",), "station_ids": (station,), "product_ids": (str(product),)}
                 )
-
-            page_acq = acquire_pages(
-                initial,
-                transport=transport,
-                window=window,
-                build_payload=_build_payload,
-                interpret_page=lambda payload, initial=initial: _step_page(payload, initial, config),
-                failure_targets=lambda station=station, product=product: (
-                    _request_target(station, product, known_series),
-                ),
-                on_cycle=None,
-            )
-            payloads.extend(page_acq.payloads)
-            interpretations.extend(page_acq.interpretations)
-            failures.extend(page_acq.failed_requests)
-
-    return SourceAcquisition(
-        value=tuple(payloads),
-        failed_requests=tuple(failures),
-        interpretations=tuple(interpretations),
+                if scope is not None
+                else SeriesScope(provider_ids=("fi_syke",), station_ids=(station,), product_ids=(str(product),))
+            ),
+            known_series=known_series,
+            interval=interval,
+            window=window,
+            fetch_window=fetch_window,
+            rendered=rendered_windows[product],
+        )
+        for station in stations
+        for product in products
     )
+    return execute_planned_acquisition(FiSykeRequestPlanner(), needs, config, transport)
 
 
 def _request_target(

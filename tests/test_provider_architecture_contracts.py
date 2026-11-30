@@ -112,19 +112,28 @@ def test_runtime_direct_http_imports_are_only_declared_cache_carve_outs() -> Non
 
 
 def test_registry_matches_declared_provider_kinds() -> None:
+    from rivretrieve._internal.request_planning import SourceRequestPlanner
+
     declared = load_manifest(BUILTIN_PROVIDER_IDS)
     assert set(rr.providers().get_column("provider_id").to_list()) == set(BUILTIN_PROVIDER_IDS)
     records = {str(record.provider_id): record.handle for record in _registry.iter_records()}
+    registered_policy_providers = {pid for svc in rr.policy().services for pid in svc.provider_ids}
 
     for item in declared:
         handle = records[item.provider_id]
         kind = item.declaration.observations
         assert handle.required_credentials == item.declaration.required_credentials
         assert handle.credential_headers == item.declaration.credential_headers
+        if not isinstance(kind, CatalogueOnly):
+            assert item.declaration.service_policies
+            assert handle.service_policies == item.declaration.service_policies
+            assert item.provider_id in registered_policy_providers
         if isinstance(kind, LiveStages):
             assert handle._module is None
             assert handle._stages is kind.stages
             assert handle._bulk_operations is None
+            assert isinstance(kind.stages.request_planner, SourceRequestPlanner)
+            assert not hasattr(kind.stages, "fetch")
         elif isinstance(kind, BulkStore):
             assert handle._module is None
             assert handle._stages is None
@@ -148,10 +157,26 @@ def test_repository_configuration_enforces_transport_boundary() -> None:
     assert set(ruff_lint["flake8-tidy-imports"]["banned-api"]) == {"httpx", "requests", "urllib"}
     assert ruff_lint["per-file-ignores"] == {
         "src/rivretrieve/_internal/transport.py": ["TID251"],
-        "src/rivretrieve/_internal/providers/*/generate_catalogue.py": ["TID251"],
         "tests/**": ["TID251"],
     }
     assert config["tool"]["pytest"]["ini_options"]["testpaths"] == ["tests"]
+
+
+def test_all_provider_modules_use_shared_publisher_transport() -> None:
+    http_import_violations: dict[str, set[str]] = {}
+    bare_client_violations: list[str] = []
+    for path in sorted(PROVIDERS_ROOT.glob("**/*.py")):
+        if imports := _direct_http_imports(path):
+            http_import_violations[str(path.relative_to(PROVIDERS_ROOT))] = imports
+        for node in ast.walk(_tree(path)):
+            if isinstance(node, ast.Call):
+                func = node.func
+                if (isinstance(func, ast.Name) and func.id == "HttpClient") or (
+                    isinstance(func, ast.Attribute) and func.attr == "HttpClient"
+                ):
+                    bare_client_violations.append(f"{path.relative_to(PROVIDERS_ROOT)}:{node.lineno}")
+    assert http_import_violations == {}
+    assert bare_client_violations == []
 
 
 def test_runtime_engine_has_no_provider_id_switch() -> None:
@@ -178,7 +203,7 @@ def test_runtime_engine_has_no_provider_id_switch() -> None:
 
 def test_provider_fetch_delegates_transport_failures_to_engine() -> None:
     provider_violations: list[str] = []
-    for path in PROVIDERS_ROOT.glob("*/fetch.py"):
+    for path in sorted((*PROVIDERS_ROOT.glob("*/fetch.py"), *PROVIDERS_ROOT.glob("*/*_fetch.py"))):
         tree = _tree(path)
         for node in ast.walk(tree):
             if isinstance(node, ast.ExceptHandler) and node.type is not None:

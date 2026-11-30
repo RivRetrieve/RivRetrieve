@@ -173,7 +173,10 @@ Before putting both on one axis, remember:
 - Check units and the daily time definition on both sides.
 
 Save the table with `result.data.write_parquet("usgs_daily.parquet")`. To keep the
-source definitions, outcomes and provenance with it, use `rr.to_bundle(result)`.
+source definitions, outcomes, provenance metadata and `catalogue_provenance_sha256`
+fingerprint with it, use `rr.to_bundle(result)` (or
+`rr.to_bundle(result, include_provenance=True)` to embed the full Profile 3
+catalogue provenance tables for offline inspection with `rr.bundle_provenance(...)`).
 The [usage guide](../usage.md) explains issues, time handling and cache reuse.
 
 ## Licence, citation and credit

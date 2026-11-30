@@ -62,6 +62,13 @@ entry point with selected inputs. It checks offline operation, unchanged inputs,
 output completeness, source identity and approved catalogue contents. Add a new
 provider there rather than copying a second successful national rebuild.
 
+Columnar catalogue storage, lazy declaration imports, Parquet predicate
+pushdown, `provider.json` term parity, `format.json` `provenance_sha256`
+validation and bundle v6 provenance archiving are protected by the shared
+source-independent contract tests in `tests/test_catalogue_lazy_pushdown.py`
+and `tests/test_catalogue_evidence_api.py`. Cold-process discovery latency and
+memory behavior are tracked by `tests/benchmarks/catalogue_discovery.py`.
+
 A shared small test covers each origin-validation rule. One negative build per
 provider or distinct partition proves that the generator calls that validation.
 A full national build for every missing column repeats the same local rule.

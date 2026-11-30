@@ -266,6 +266,7 @@ def test_driver_reuses_prerequisite_lookup_interpretation_without_second_decode(
     import rivretrieve._internal.providers.ar_ina.fetch as ar_ina_fetch
     import rivretrieve._internal.providers.ar_ina.parse as ar_ina_parse
     from rivretrieve._internal.driver import drive
+    from tests._planner_helpers import WrappingPlanner
     from tests.test_ar_ina_retrieval import _ArInaStages
     from tests.test_internal_driver import _provenance
 
@@ -334,9 +335,10 @@ def test_driver_reuses_prerequisite_lookup_interpretation_without_second_decode(
             return ar_ina_parse.parse(payload, provider_config)
 
     class BaselineStages(_ArInaStages):
-        @staticmethod
-        def fetch(*args, **kwargs):
-            return replace(ar_ina_fetch.fetch(*args, **kwargs), interpretations=())
+        request_planner = WrappingPlanner(
+            ar_ina_fetch.ArInaRequestPlanner(),
+            lambda acq: replace(acq, interpretations=()),
+        )
 
     monkeypatch.setattr(json, "loads", counted_loads)
     monkeypatch.setattr(ar_ina_parse, "resolve_series_lookup", counted_parse_resolve)
@@ -448,6 +450,7 @@ def test_prerequisite_lookup_reuse_preserves_evidence_when_observations_fail(mon
     import rivretrieve._internal.providers.ar_ina.fetch as ar_ina_fetch
     import rivretrieve._internal.providers.ar_ina.parse as ar_ina_parse
     from rivretrieve._internal.driver import drive
+    from tests._planner_helpers import WrappingPlanner
     from tests.test_ar_ina_retrieval import _ArInaStages
     from tests.test_internal_driver import _provenance
 
@@ -494,9 +497,10 @@ def test_prerequisite_lookup_reuse_preserves_evidence_when_observations_fail(mon
             return ar_ina_parse.parse(payload, provider_config)
 
     class BaselineStages(_ArInaStages):
-        @staticmethod
-        def fetch(*args, **kwargs):
-            return replace(ar_ina_fetch.fetch(*args, **kwargs), interpretations=())
+        request_planner = WrappingPlanner(
+            ar_ina_fetch.ArInaRequestPlanner(),
+            lambda acq: replace(acq, interpretations=()),
+        )
 
     monkeypatch.setattr(json, "loads", counted_loads)
     req = ObservationRequest(

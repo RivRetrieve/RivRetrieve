@@ -11,13 +11,19 @@ from pathlib import Path
 import polars as pl
 import polars.testing as pl_testing
 import pytest
-import requests
 
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, read_native_table
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.ca_eccc import generate_catalogue
 from rivretrieve._internal.providers.ca_eccc.origins import STATION_CATALOGUE_ORIGINS
+from rivretrieve._internal.transport import (
+    HttpMethod,
+    TransportFailure,
+    TransportFailureReason,
+    TransportRequest,
+    TransportResponse,
+)
 
 FIXTURE_PATH = Path("tests/test_data/ca_eccc_metadata.json")
 NATIVE_PATH = Path("src/rivretrieve/_internal/providers/ca_eccc/catalogue/native.parquet")
@@ -200,12 +206,114 @@ def test_live_refresh_pages_to_number_matched_and_accepts_terminal_short_page(
 
 def test_live_refresh_returns_named_request_issue(monkeypatch: pytest.MonkeyPatch) -> None:
     def fail_page(*, offset: int, limit: int) -> object:
-        raise requests.RequestException("offline")
+        raise TransportFailure(
+            TransportRequest(HttpMethod.GET, generate_catalogue.STATIONS_URL),
+            TransportFailureReason.RETRY_EXHAUSTED,
+            1,
+        )
 
     monkeypatch.setattr(generate_catalogue, "_request_station_page", fail_page)
     outcome = generate_catalogue.refresh_native_table_from_live(retrieved_at=ATTESTED_RETRIEVED_AT, page_size=2)
 
     assert [issue.code for issue in outcome.issues] == ["refresh_request_failed"]
+
+
+def test_request_station_page_routes_through_shared_publisher_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    built: list[str] = []
+    closed: list[object] = []
+    sent: list[TransportRequest] = []
+    sample = {
+        "id": "CA-01AD002",
+        "STATION_NUMBER": "01AD002",
+        "STATION_NAME": "Sample",
+        "IDENTIFIER": "01AD002",
+        "PROV_TERR_STATE_LOC": "NB",
+        "STATUS_EN": "Active",
+        "STATUS_FR": "Actif",
+        "CONTRIBUTOR_EN": "ECCC",
+        "CONTRIBUTOR_FR": "ECCC",
+        "VERTICAL_DATUM": "CGVD28",
+        "REAL_TIME": 1,
+        "RHBN": 1,
+        "DRAINAGE_AREA_GROSS": 1.0,
+        "DRAINAGE_AREA_EFFECT": 1.0,
+        "geometry": {"type": "Point", "coordinates": [-68.0, 47.0]},
+    }
+
+    class _StubTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            sent.append(request)
+            body = json.dumps(_page([sample], 1)).encode("utf-8")
+            return TransportResponse(
+                content=body,
+                status_code=200,
+                retrieved_at=ATTESTED_DATETIME,
+                content_type="application/json",
+                url=request.url,
+                request_parameters=request.params or {},
+            )
+
+    stub = _StubTransport()
+    monkeypatch.setattr(
+        generate_catalogue,
+        "build_publisher_transport",
+        lambda policy: (built.append(policy.service_id), stub)[1],
+    )
+    monkeypatch.setattr(generate_catalogue, "close_transport", closed.append)
+
+    payload = generate_catalogue._request_station_page(offset=0, limit=1)
+    assert isinstance(payload, dict)
+    assert payload["numberMatched"] == 1
+    assert built == ["ca_eccc.msc_geomet"]
+    assert closed == [stub]
+    assert sent[0].method == HttpMethod.GET
+    assert sent[0].params == {"f": "json", "limit": "1", "offset": "0"}
+
+
+@pytest.mark.recorded("tests/test_data/ca_eccc_metadata.json")
+def test_live_refresh_routes_pages_through_one_pooled_publisher_transport(
+    retained_evidence_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    features = _features(retained_evidence_root)
+    built: list[str] = []
+    closed: list[object] = []
+    sent: list[TransportRequest] = []
+
+    class _StubTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            sent.append(request)
+            offset = int(str((request.params or {})["offset"]))
+            body = json.dumps(_page(features[offset : offset + 2], 3)).encode("utf-8")
+            return TransportResponse(
+                content=body,
+                status_code=200,
+                retrieved_at=ATTESTED_DATETIME,
+                content_type="application/json",
+                url=request.url,
+                request_parameters=request.params or {},
+            )
+
+    stub = _StubTransport()
+    monkeypatch.setattr(
+        generate_catalogue,
+        "build_publisher_transport",
+        lambda policy: (built.append(policy.service_id), stub)[1],
+    )
+    monkeypatch.setattr(generate_catalogue, "close_transport", closed.append)
+
+    outcome = generate_catalogue.refresh_native_table_from_live(
+        retrieved_at=ATTESTED_RETRIEVED_AT, page_size=2, minimum_stations=0
+    )
+
+    assert outcome.issues == ()
+    assert outcome.value.data.height == 3
+    assert built == ["ca_eccc.msc_geomet"]
+    assert closed == [stub]
+    assert [req.params for req in sent] == [
+        {"f": "json", "limit": "2", "offset": "0"},
+        {"f": "json", "limit": "2", "offset": "2"},
+    ]
+    assert all(req.method == HttpMethod.GET and req.url == generate_catalogue.STATIONS_URL for req in sent)
 
 
 @pytest.mark.recorded("tests/test_data/ca_eccc_metadata.json")
@@ -537,3 +645,17 @@ def test_canonical_build_requires_explicit_evidence_root(tmp_path: Path) -> None
     with pytest.raises(SystemExit) as exc_info:
         generate_catalogue.main(["--native", str(tmp_path / "absent.parquet"), "--out", str(tmp_path / "out")])
     assert exc_info.value.code == 2
+
+
+def test_live_refresh_maps_non_2xx_page_response_to_refresh_request_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _StubTransport:
+        def send(self, _request: object) -> TransportResponse:
+            return TransportResponse(
+                b'{"code": "NotFound"}', 404, ATTESTED_RETRIEVED_AT.value, "application/json", "", {}
+            )
+
+    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", lambda _policy: _StubTransport())
+    monkeypatch.setattr(generate_catalogue, "close_transport", lambda _transport: None)
+
+    outcome = generate_catalogue.refresh_native_table_from_live(retrieved_at=ATTESTED_RETRIEVED_AT, page_size=2)
+    assert [issue.code for issue in outcome.issues] == ["refresh_request_failed"]

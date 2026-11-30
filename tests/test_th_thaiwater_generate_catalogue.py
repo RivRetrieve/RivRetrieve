@@ -532,17 +532,70 @@ def test_complete_native_table_has_pinned_full_content(retained_evidence_root: P
     )
 
 
+def test_read_live_json_routes_through_shared_publisher_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.transport import HttpMethod, TransportRequest, TransportResponse
+
+    built: list[str] = []
+    closed: list[object] = []
+    sent: list[TransportRequest] = []
+
+    class _StubTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            sent.append(request)
+            return TransportResponse(
+                content=b'{"result": "OK"}',
+                status_code=200,
+                retrieved_at=ATTESTED_DATETIME,
+                content_type="application/json",
+                url=request.url,
+                request_parameters=request.params or {},
+            )
+
+    stub = _StubTransport()
+    monkeypatch.setattr(
+        generate_catalogue,
+        "build_publisher_transport",
+        lambda policy: (built.append(policy.service_id), stub)[1],
+    )
+    monkeypatch.setattr(generate_catalogue, "close_transport", closed.append)
+
+    assert generate_catalogue._read_live_json(generate_catalogue.METADATA_URL) == {"result": "OK"}
+    assert built == ["th_thaiwater.api_v3"]
+    assert closed == [stub]
+    assert [(req.method, req.url) for req in sent] == [(HttpMethod.GET, generate_catalogue.METADATA_URL)]
+
+
 @pytest.mark.derived("tests/test_data/th_thaiwater_metadata.json")
 def test_live_native_cli_uses_exact_transport_seam(
     retained_evidence_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    calls: list[tuple[str, int]] = []
+    from rivretrieve._internal.transport import TransportRequest, TransportResponse
 
-    def fake_urlopen(url: str, *, timeout: int) -> _FixtureResponse:
-        calls.append((url, timeout))
-        return _FixtureResponse((retained_evidence_root / FIXTURE_PATH).read_bytes())
+    calls: list[tuple[str, str]] = []
+    closed: list[object] = []
 
-    monkeypatch.setattr(generate_catalogue.urllib.request, "urlopen", fake_urlopen)
+    class _StubTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            return TransportResponse(
+                content=(retained_evidence_root / FIXTURE_PATH).read_bytes(),
+                status_code=200,
+                retrieved_at=ATTESTED_DATETIME,
+                content_type="application/json",
+                url=request.url,
+                request_parameters=request.params or {},
+            )
+
+    stub = _StubTransport()
+
+    def build(policy):
+        def _send(request: TransportRequest) -> TransportResponse:
+            calls.append((policy.service_id, request.url))
+            return stub.send(request)
+
+        return type("_BoundTransport", (), {"send": staticmethod(_send)})()
+
+    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", build)
+    monkeypatch.setattr(generate_catalogue, "close_transport", closed.append)
     output_path = tmp_path / "native.parquet"
     result = generate_catalogue.main(
         [
@@ -554,7 +607,8 @@ def test_live_native_cli_uses_exact_transport_seam(
         ]
     )
     assert result == 0
-    assert calls == [(generate_catalogue.METADATA_URL, 60)]
+    assert calls == [("th_thaiwater.api_v3", generate_catalogue.METADATA_URL)]
+    assert len(closed) == 1
     pl_testing.assert_frame_equal(
         read_native_table(output_path).data,
         _expected_fixture_native_frame(retained_evidence_root),
@@ -873,3 +927,17 @@ def test_each_governing_product_uses_the_official_graph_field(retained_evidence_
     assert all(
         fields[pair.product_id] == pair.native_field for pair in _availability_evidence(retained_evidence_root).pairs
     )
+
+
+def test_read_live_json_rejects_non_2xx_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.transport import TransportResponse
+
+    class _StubTransport:
+        def send(self, _request: object) -> TransportResponse:
+            return TransportResponse(b'{"result": "error"}', 403, datetime(2026, 8, 2, tzinfo=UTC), None, "", {})
+
+    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", lambda _policy: _StubTransport())
+    monkeypatch.setattr(generate_catalogue, "close_transport", lambda _transport: None)
+
+    with pytest.raises(FatalContractError, match="HTTP 403"):
+        generate_catalogue._read_live_json("https://api-v3.thaiwater.net/api/v1/thaiwater3d/provinces")

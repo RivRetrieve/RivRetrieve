@@ -1,0 +1,949 @@
+"""Tests for non-starving bounded concurrent scheduling, backpressure, subdivision, and planner execution."""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import polars as pl
+import pytest
+
+from rivretrieve._internal.coverage import RequestedInterval
+from rivretrieve._internal.engine import (
+    Daily,
+    DailyLabelTime,
+    DayDefinition,
+    Payload,
+    ProductConfig,
+    ProviderConfig,
+    RenderedWindow,
+    RowsSchema,
+    SourceCoordinates,
+    Unit,
+    WindowEndpoint,
+    ZoneValue,
+    _make_fetch_window,
+)
+from rivretrieve._internal.execution import RequestScheduler, ScheduledTask
+from rivretrieve._internal.issues import Issue
+from rivretrieve._internal.page_acquisition import PageAcquisition
+from rivretrieve._internal.primitives import ProductId
+from rivretrieve._internal.quota import CumulativeWaitBudget, ProcessQuotaCoordinator
+from rivretrieve._internal.request_planning import (
+    BatchPageStep,
+    BatchPaginationSpec,
+    ChainFinalization,
+    ConsumerNeed,
+    LookupResolution,
+    ObservationPlan,
+    PlannedLookup,
+    PlannedObservationRequest,
+    ResolvedLookup,
+    SubdivisionStep,
+    WindowSubdivisionSpec,
+    effective_service_policy,
+    execute_planned_acquisition,
+)
+from rivretrieve._internal.request_policy import (
+    ConstraintBasis,
+    EffectiveServicePolicy,
+    OperatingRecommendation,
+    PublisherServicePolicy,
+    QuotaAccountingKind,
+    QuotaDimension,
+    QuotaRule,
+    resolve_service_policy,
+)
+from rivretrieve._internal.source_series import (
+    OutcomeStatus,
+    ParsedSeries,
+    RetrievalOutcome,
+    SeriesScope,
+    SeriesWindow,
+    TimeAxis,
+    stable_id,
+)
+from rivretrieve._internal.transport import (
+    HttpMethod,
+    TransportFailureReason,
+    TransportRequest,
+    TransportResponse,
+)
+
+
+class _ThreadClock:
+    def __init__(self, start: float = 0.0) -> None:
+        self._lock = threading.Lock()
+        self.now = start
+
+    def monotonic(self) -> float:
+        with self._lock:
+            return self.now
+
+    def utcnow(self) -> datetime:
+        with self._lock:
+            return datetime(2026, 11, 28, 12, 0, tzinfo=UTC) + timedelta(seconds=self.now)
+
+    def advance(self, seconds: float) -> None:
+        with self._lock:
+            self.now += seconds
+
+
+class _ThreadSleeper:
+    def __init__(self, clock: _ThreadClock) -> None:
+        self.clock = clock
+        self.sleeps: list[float] = []
+
+    def __call__(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.clock.advance(seconds)
+
+
+def _policy(
+    service_id: str,
+    *,
+    quotas: tuple[QuotaRule, ...] = (),
+    minimum_interval_seconds: float = 0.0,
+    max_in_flight: int = 2,
+    max_quota_wait_seconds: float = 30.0,
+    max_pending_results: int = 8,
+) -> EffectiveServicePolicy:
+    decl = PublisherServicePolicy(
+        service_id=service_id,
+        host_origins=("https://service.example",),
+        operations=("observations",),
+        recommendations=OperatingRecommendation(
+            minimum_interval_seconds=minimum_interval_seconds,
+            max_in_flight=max_in_flight,
+            max_quota_wait_seconds=max_quota_wait_seconds,
+            max_pending_results=max_pending_results,
+            reason=f"Test policy for {service_id}.",
+        ),
+        quotas=quotas,
+    )
+    return resolve_service_policy(decl, provider_ids=("test_provider",))
+
+
+def _test_config() -> ProviderConfig:
+    return ProviderConfig(
+        zone=ZoneValue("+00:00"),
+        products={
+            ProductId("discharge"): ProductConfig(
+                SourceCoordinates("discharge"),
+                Unit.M3_S,
+                Daily(DayDefinition("00:00"), DailyLabelTime("00:00")),
+            )
+        },
+    )
+
+
+def _make_need(station: str, product: str = "discharge") -> ConsumerNeed:
+    start = datetime(2026, 1, 1)
+    end = datetime(2026, 1, 3, 23, 59, 59)
+    scope = SeriesScope(provider_ids=("test_provider",), station_ids=(station,), product_ids=(product,))
+    pid = ProductId(product)
+    fw = _make_fetch_window(WindowEndpoint.from_datetime(start), WindowEndpoint.from_datetime(end))
+    rw = RenderedWindow(start="2026-01-01", stop="2026-01-03", bounds=fw)
+    return ConsumerNeed(
+        station=station,
+        product=pid,
+        scope=scope,
+        known_series=(),
+        interval=RequestedInterval(start=start, end=end),
+        window=SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE),
+        fetch_window=fw,
+        rendered=(rw,),
+    )
+
+
+def _make_parsed(station: str, product: ProductId, value: float, need: ConsumerNeed) -> ParsedSeries:
+    rows = pl.DataFrame(
+        {
+            "station_id": [station],
+            "product_id": [str(product)],
+            "time": [datetime(2026, 1, 2)],
+            "value": [value],
+            "time_zone": ["UTC"],
+            "series_id": [f"{station}-{product}"],
+            "facts_id": [f"facts-{station}"],
+            "source_unit": ["m3/s"],
+        },
+        schema=RowsSchema.polars_schema,
+    )
+    return ParsedSeries(
+        rows=rows,
+        series=(),
+        inventories=(),
+        outcomes=(
+            RetrievalOutcome(
+                outcome_id=stable_id("ok", station, str(product)),
+                series_id=f"{station}-{product}",
+                station_id=station,
+                product_id=str(product),
+                facts_ids=(f"facts-{station}",),
+                window=need.window,
+                status=OutcomeStatus.SUCCESS,
+            ),
+        ),
+    )
+
+
+def test_scheduler_does_not_starve_ready_service_when_other_service_is_quota_deferred() -> None:
+    clock = _ThreadClock(0.0)
+    sleeper = _ThreadSleeper(clock)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    rule_a = QuotaRule(
+        rule_id="a_slow",
+        dimension=QuotaDimension.IP,
+        max_attempts=1,
+        period_seconds=60.0,
+        accounting=QuotaAccountingKind.ROLLING_WINDOW,
+        basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        reason="1 req / 60s.",
+    )
+    pol_a = _policy("svc.a", quotas=(rule_a,), max_in_flight=1, max_quota_wait_seconds=120.0)
+    pol_b = _policy("svc.b", max_in_flight=2, max_quota_wait_seconds=120.0)
+    budget = CumulativeWaitBudget(limit_seconds=120.0, clock=clock)
+    scheduler = RequestScheduler(
+        service_policies={"svc.a": pol_a, "svc.b": pol_b},
+        default_policy=pol_b,
+        coordinator=coord,
+        wait_budget=budget,
+        clock=clock,
+        sleeper=sleeper,
+    )
+    completion_order: list[str] = []
+    lock = threading.Lock()
+
+    def make_task(task_id: str, service_id: str, idx: int) -> ScheduledTask[str]:
+        def run() -> str:
+            with lock:
+                completion_order.append(task_id)
+            return task_id
+
+        return ScheduledTask(task_id=task_id, service_id=service_id, order_key=(idx,), run=run)
+
+    tasks = [
+        make_task("a-1", "svc.a", 0),
+        make_task("a-2", "svc.a", 1),
+        make_task("b-1", "svc.b", 2),
+        make_task("b-2", "svc.b", 3),
+        make_task("b-3", "svc.b", 4),
+    ]
+    outcomes = scheduler.run(tasks)
+    assert [o.task_id for o in outcomes] == ["a-1", "a-2", "b-1", "b-2", "b-3"]
+    assert all(o.error is None and o.quota_refused is None for o in outcomes)
+    # B's ready tasks must finish BEFORE A's deferred 2nd task!
+    assert completion_order.index("b-1") < completion_order.index("a-2")
+    assert completion_order.index("b-2") < completion_order.index("a-2")
+    assert completion_order.index("b-3") < completion_order.index("a-2")
+
+
+def test_overlapping_quota_waits_count_once_and_exceeded_isolates_affected_service() -> None:
+    clock = _ThreadClock(0.0)
+    sleeper = _ThreadSleeper(clock)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    rule_a = QuotaRule(
+        rule_id="a_limit",
+        dimension=QuotaDimension.IP,
+        max_attempts=1,
+        period_seconds=20.0,
+        accounting=QuotaAccountingKind.ROLLING_WINDOW,
+        basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        reason="1 req / 20s.",
+    )
+    pol_a = _policy("svc.a", quotas=(rule_a,), max_in_flight=2, max_quota_wait_seconds=10.0)
+    pol_b = _policy("svc.b", max_in_flight=2, max_quota_wait_seconds=10.0)
+    budget = CumulativeWaitBudget(limit_seconds=10.0, clock=clock)
+    scheduler = RequestScheduler(
+        service_policies={"svc.a": pol_a, "svc.b": pol_b},
+        default_policy=pol_b,
+        coordinator=coord,
+        wait_budget=budget,
+        clock=clock,
+        sleeper=sleeper,
+    )
+
+    tasks = [
+        ScheduledTask(task_id="a-1", service_id="svc.a", order_key=(0,), run=lambda: "a-1"),
+        ScheduledTask(task_id="a-2", service_id="svc.a", order_key=(1,), run=lambda: "a-2"),
+        ScheduledTask(task_id="a-3", service_id="svc.a", order_key=(2,), run=lambda: "a-3"),
+        ScheduledTask(task_id="b-1", service_id="svc.b", order_key=(3,), run=lambda: "b-1"),
+    ]
+    outcomes = {o.task_id: o for o in scheduler.run(tasks)}
+    assert outcomes["a-1"].value == "a-1"
+    assert outcomes["b-1"].value == "b-1"
+    assert outcomes["a-2"].quota_refused is not None
+    assert outcomes["a-2"].quota_refused.wait_budget_exceeded is True
+    assert outcomes["a-3"].quota_refused is not None
+
+    # Overlapping concurrent quota waits on CumulativeWaitBudget count elapsed interval once.
+    b2 = CumulativeWaitBudget(limit_seconds=15.0, clock=clock)
+    b2.begin_wait(clock.monotonic())
+    b2.begin_wait(clock.monotonic())
+    clock.advance(4.0)
+    b2.end_wait(clock.monotonic())
+    clock.advance(2.0)
+    b2.end_wait(clock.monotonic())
+    assert b2.used_seconds(clock.monotonic()) == pytest.approx(6.0)
+
+
+def test_out_of_order_completion_preserves_data_attribution_and_actual_timestamps() -> None:
+    needs = tuple(_make_need(f"S{i}") for i in range(4))
+    delays = {"S0": 0.06, "S1": 0.04, "S2": 0.02, "S3": 0.0}
+    ts_by_station = {
+        "S0": datetime(2026, 11, 28, 12, 0, 4, tzinfo=UTC),
+        "S1": datetime(2026, 11, 28, 12, 0, 3, tzinfo=UTC),
+        "S2": datetime(2026, 11, 28, 12, 0, 2, tzinfo=UTC),
+        "S3": datetime(2026, 11, 28, 12, 0, 1, tzinfo=UTC),
+    }
+
+    class _OutOfOrderTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            station = request.url.rsplit("/", 1)[-1]
+            time.sleep(delays[station])
+            return TransportResponse(
+                content=station.encode("utf-8"),
+                status_code=200,
+                retrieved_at=ts_by_station[station],
+                content_type="text/plain",
+                url=request.url,
+                request_parameters={},
+            )
+
+    class _Planner:
+        def plan_lookups(self, n: tuple[ConsumerNeed, ...], cfg: ProviderConfig) -> tuple[PlannedLookup, ...]:
+            return ()
+
+        def plan_observations(
+            self,
+            n: tuple[ConsumerNeed, ...],
+            lookups: Mapping[tuple[Any, str, ProductId], LookupResolution],
+            cfg: ProviderConfig,
+        ) -> ObservationPlan:
+            return ObservationPlan(
+                requests=tuple(
+                    PlannedObservationRequest(
+                        consumers=(item,),
+                        request=TransportRequest(HttpMethod.GET, f"https://service.example/obs/{item.station}"),
+                        source_coordinates=SourceCoordinates(str(item.product)),
+                        fetch_window=item.fetch_window,
+                        interpret_payload=lambda payload, _cfg, it=item: _make_parsed(
+                            it.station, it.product, float(int(it.station[1:]) + 1), it
+                        ),
+                    )
+                    for item in n
+                )
+            )
+
+    pol_concurrent = _policy("svc.obs", max_in_flight=4)
+    pol_serial = _policy("svc.obs", max_in_flight=1)
+    cfg = _test_config()
+    acq_conc = execute_planned_acquisition(
+        _Planner(),
+        needs,
+        cfg,
+        _OutOfOrderTransport(),
+        service_policies={"svc.obs": pol_concurrent},
+        default_service_id="svc.obs",
+    )
+    acq_ser = execute_planned_acquisition(
+        _Planner(),
+        needs,
+        cfg,
+        _OutOfOrderTransport(),
+        service_policies={"svc.obs": pol_serial},
+        default_service_id="svc.obs",
+    )
+    assert [p.station_products for p in acq_conc.value] == [p.station_products for p in acq_ser.value]
+    assert [p.origin.retrieved_at for p in acq_conc.value] == [ts_by_station[f"S{i}"] for i in range(4)]
+    conc_rows = pl.concat([ip.parsed.rows for ip in acq_conc.interpretations])
+    ser_rows = pl.concat([ip.parsed.rows for ip in acq_ser.interpretations])
+    assert conc_rows.equals(ser_rows)
+
+
+def test_window_subdivision_preserves_parent_lineage_and_child_isolation() -> None:
+    need = _make_need("S_SUB")
+    cfg = _test_config()
+
+    class _SubdivTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/parent"):
+                return TransportResponse(
+                    b"OVERFLOW",
+                    200,
+                    datetime(2026, 11, 28, 12, 0, 1, tzinfo=UTC),
+                    "text/plain",
+                    request.url,
+                    {},
+                )
+            if request.url.endswith("/child1"):
+                return TransportResponse(
+                    b"CHILD1",
+                    200,
+                    datetime(2026, 11, 28, 12, 0, 2, tzinfo=UTC),
+                    "text/plain",
+                    request.url,
+                    {},
+                )
+            raise TransportFailureReason  # never used directly
+
+    from rivretrieve._internal.transport import TransportFailure
+
+    class _SubdivTransportWithFailure(_SubdivTransport):
+        def send(self, request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/child2"):
+                raise TransportFailure(request, TransportFailureReason.HTTP_STATUS, 1, status_code=502)
+            return super().send(request)
+
+    def on_subdiv(
+        response: TransportResponse,
+        consumers: tuple[ConsumerNeed, ...],
+        parent_acq_id: str,
+        _cfg: ProviderConfig,
+    ) -> SubdivisionStep | None:
+        item = consumers[0]
+        c1 = PlannedObservationRequest(
+            consumers=consumers,
+            request=TransportRequest(HttpMethod.GET, "https://service.example/child1"),
+            source_coordinates=SourceCoordinates(str(item.product)),
+            fetch_window=_make_fetch_window(
+                WindowEndpoint.from_datetime(datetime(2026, 1, 1)),
+                WindowEndpoint.from_datetime(datetime(2026, 1, 2)),
+            ),
+            interpret_payload=lambda payload, _c: _make_parsed(item.station, item.product, 42.0, item),
+        )
+        c2 = PlannedObservationRequest(
+            consumers=consumers,
+            request=TransportRequest(HttpMethod.GET, "https://service.example/child2"),
+            source_coordinates=SourceCoordinates(str(item.product)),
+            fetch_window=_make_fetch_window(
+                WindowEndpoint.from_datetime(datetime(2026, 1, 2)),
+                WindowEndpoint.from_datetime(datetime(2026, 1, 3)),
+            ),
+            interpret_payload=lambda payload, _c: _make_parsed(item.station, item.product, 99.0, item),
+        )
+        return SubdivisionStep(children=(c1, c2))
+
+    class _Planner:
+        def plan_lookups(self, n: tuple[ConsumerNeed, ...], c: ProviderConfig) -> tuple[PlannedLookup, ...]:
+            return ()
+
+        def plan_observations(
+            self,
+            n: tuple[ConsumerNeed, ...],
+            lookups: Mapping[tuple[Any, str, ProductId], LookupResolution],
+            c: ProviderConfig,
+        ) -> ObservationPlan:
+            return ObservationPlan(
+                requests=(
+                    PlannedObservationRequest(
+                        consumers=n,
+                        request=TransportRequest(HttpMethod.GET, "https://service.example/parent"),
+                        source_coordinates=SourceCoordinates("discharge"),
+                        fetch_window=n[0].fetch_window,
+                        subdivision=WindowSubdivisionSpec(on_response=on_subdiv),
+                    ),
+                )
+            )
+
+    acq = execute_planned_acquisition(_Planner(), (need,), cfg, _SubdivTransportWithFailure())
+    assert len(acq.calls) == 1
+    parent_acq_id = acq.calls[0].acquisition_id
+    assert parent_acq_id is not None
+    assert len(acq.value) == 1
+    assert acq.value[0].prerequisite_acquisition_ids == (parent_acq_id,)
+    assert len(acq.interpretations) == 1
+    assert acq.interpretations[0].parsed.rows["value"].to_list() == [42.0]
+    assert len(acq.failed_requests) == 1
+    assert acq.failed_requests[0].prerequisite_acquisition_ids == (parent_acq_id,)
+
+
+def test_pagination_chain_eager_byte_release_optional_lookup_and_backpressure() -> None:
+    needs = (_make_need("S_OPT"), _make_need("S_PAGE"))
+    cfg = _test_config()
+    seen_state: list[str] = []
+
+    from rivretrieve._internal.transport import TransportFailure
+
+    class _Transport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/opt-lookup"):
+                raise TransportFailure(request, TransportFailureReason.HTTP_STATUS, 1, status_code=404)
+            if request.url.endswith("/obs-opt"):
+                return TransportResponse(
+                    b"OPT_DATA", 200, datetime(2026, 11, 28, tzinfo=UTC), "text/plain", request.url, {}
+                )
+            if request.url.endswith("/page1"):
+                return TransportResponse(
+                    b"PAGE1_BYTES", 200, datetime(2026, 11, 28, tzinfo=UTC), "text/plain", request.url, {}
+                )
+            if request.url.endswith("/page2"):
+                raise TransportFailure(request, TransportFailureReason.RETRY_EXHAUSTED, 2, status_code=503)
+            raise AssertionError(f"unexpected {request.url}")
+
+    def step_page(payload: Payload, consumers: tuple[ConsumerNeed, ...], _cfg: ProviderConfig) -> BatchPageStep:
+        item = consumers[0]
+        return BatchPageStep(
+            interpretations={(item.station, item.product): _make_parsed(item.station, item.product, 7.5, item)},
+            next_request=TransportRequest(HttpMethod.GET, "https://service.example/page2"),
+            cursor_key="page2",
+        )
+
+    def init_chain(consumers: tuple[ConsumerNeed, ...], _cfg: ProviderConfig) -> dict[str, int]:
+        seen_state.append("init")
+        return {"count": 1}
+
+    def finalize_chain(
+        state: object, page_acq: PageAcquisition, consumers: tuple[ConsumerNeed, ...], _cfg: ProviderConfig
+    ) -> tuple[tuple[RetrievalOutcome, ...], tuple[Issue, ...]]:
+        seen_state.append(f"finalize:{state}:{len(page_acq.payloads)}")
+        return (), ()
+
+    class _Planner:
+        def plan_lookups(self, n: tuple[ConsumerNeed, ...], c: ProviderConfig) -> tuple[PlannedLookup, ...]:
+            return (
+                PlannedLookup(
+                    key="opt",
+                    consumers=(n[0],),
+                    request=TransportRequest(HttpMethod.GET, "https://service.example/opt-lookup"),
+                    source_coordinates=SourceCoordinates("discharge"),
+                    fetch_window=n[0].fetch_window,
+                    optional=True,
+                ),
+            )
+
+        def plan_observations(
+            self,
+            n: tuple[ConsumerNeed, ...],
+            lookups: Mapping[tuple[Any, str, ProductId], LookupResolution],
+            c: ProviderConfig,
+        ) -> ObservationPlan:
+            return ObservationPlan(
+                requests=(
+                    PlannedObservationRequest(
+                        consumers=(n[0],),
+                        request=TransportRequest(HttpMethod.GET, "https://service.example/obs-opt"),
+                        source_coordinates=SourceCoordinates("discharge"),
+                        fetch_window=n[0].fetch_window,
+                        interpret_payload=lambda payload, _c: _make_parsed("S_OPT", n[0].product, 3.0, n[0]),
+                    ),
+                    PlannedObservationRequest(
+                        consumers=(n[1],),
+                        request=TransportRequest(HttpMethod.GET, "https://service.example/page1"),
+                        source_coordinates=SourceCoordinates("discharge"),
+                        fetch_window=n[1].fetch_window,
+                        pagination=BatchPaginationSpec(
+                            step_page=step_page,
+                            init_chain=init_chain,
+                            finalize_chain=finalize_chain,
+                        ),
+                    ),
+                )
+            )
+
+    acq_released = execute_planned_acquisition(_Planner(), needs, cfg, _Transport(), retain_bytes=False)
+    assert seen_state == ["init", "finalize:{'count': 1}:1"]
+    assert all(p.content == b"" for p in acq_released.value)
+    # Optional lookup failed, yet observation S_OPT still succeeded cleanly!
+    opt_ip = next(
+        ip for ip in acq_released.interpretations if ip.context.station_products == (("S_OPT", ProductId("discharge")),)
+    )
+    assert opt_ip.parsed.rows["value"].to_list() == [3.0]
+    # Incomplete chain preserves failed page 2 and emits UNRESOLVED rather than provisional success!
+    assert any(o.status is OutcomeStatus.UNRESOLVED and o.station_id == "S_PAGE" for o in acq_released.outcomes)
+
+    acq_retained = execute_planned_acquisition(_Planner(), needs, cfg, _Transport(), retain_bytes=True)
+    assert [p.content for p in acq_retained.value] == [b"OPT_DATA", b"PAGE1_BYTES"]
+
+    # Backpressure check: max_pending_results=1 limits in-flight / unconsumed buffer.
+    pol_bp = _policy("svc.bp", max_in_flight=4, max_pending_results=1)
+    active_count = 0
+    max_active_seen = 0
+    gate = threading.Lock()
+    scheduler = RequestScheduler(
+        service_policies={"svc.bp": pol_bp},
+        default_policy=pol_bp,
+        coordinator=None,
+        wait_budget=None,
+        max_pending_results=1,
+    )
+
+    def make_bp_task(idx: int) -> ScheduledTask[int]:
+        def run() -> int:
+            nonlocal active_count, max_active_seen
+            with gate:
+                active_count += 1
+                max_active_seen = max(max_active_seen, active_count)
+            time.sleep(0.01)
+            with gate:
+                active_count -= 1
+            return idx
+
+        return ScheduledTask(task_id=f"bp-{idx}", service_id="svc.bp", order_key=(idx,), run=run)
+
+    drained: list[int] = []
+    for outcome in scheduler.iter_completed([make_bp_task(i) for i in range(4)]):
+        assert outcome.value is not None
+        drained.append(outcome.value)
+        time.sleep(0.02)
+    assert sorted(drained) == [0, 1, 2, 3]
+    assert max_active_seen <= 2  # at most 1 in-flight + 1 pending before drain
+
+
+def test_scheduler_cancellation_releases_all_grants() -> None:
+    clock = _ThreadClock(0.0)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    pol = _policy("svc.cancel", max_in_flight=2, minimum_interval_seconds=0.0, max_quota_wait_seconds=10.0)
+    budget = CumulativeWaitBudget(limit_seconds=10.0, clock=clock)
+    cancel = threading.Event()
+    scheduler = RequestScheduler(
+        service_policies={"svc.cancel": pol},
+        default_policy=pol,
+        coordinator=coord,
+        wait_budget=budget,
+        clock=clock,
+        cancel_event=cancel,
+    )
+    started = threading.Event()
+
+    def slow_or_cancel() -> str:
+        started.set()
+        cancel.wait(timeout=2.0)
+        raise KeyboardInterrupt
+
+    def trigger_cancel() -> None:
+        started.wait(timeout=2.0)
+        cancel.set()
+
+    t = threading.Thread(target=trigger_cancel, daemon=True)
+    t.start()
+    with pytest.raises(KeyboardInterrupt):
+        scheduler.run([ScheduledTask(task_id="c1", service_id="svc.cancel", order_key=(0,), run=slow_or_cancel)])
+    t.join(timeout=2.0)
+    assert coord._active_grants == {}
+    assert coord._service_state("svc.cancel").in_flight == 0
+
+
+def test_scheduler_enforces_wait_budget_when_none_and_lookup_dedup_plus_quota_refusal() -> None:
+    from rivretrieve._internal.request_policy import (
+        ConstraintBasis,
+        QuotaAccountingKind,
+        QuotaDimension,
+        QuotaRule,
+    )
+
+    clock = _ThreadClock(0.0)
+    sleeper = _ThreadSleeper(clock)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    rule = QuotaRule(
+        rule_id="one_per_20s",
+        dimension=QuotaDimension.IP,
+        max_attempts=1,
+        period_seconds=20.0,
+        accounting=QuotaAccountingKind.ROLLING_WINDOW,
+        basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        reason="1 per 20s",
+    )
+    pol = resolve_service_policy(
+        PublisherServicePolicy(
+            service_id="svc.default_budget",
+            host_origins=("https://service.example",),
+            operations=("observations",),
+            recommendations=OperatingRecommendation(
+                minimum_interval_seconds=0.0,
+                max_in_flight=1,
+                max_quota_wait_seconds=5.0,
+            ),
+            quotas=(rule,),
+        ),
+        provider_ids=("test_provider",),
+    )
+    # Wait budget intentionally omitted -> scheduler constructs shared operation budget from policy
+    sched = RequestScheduler(
+        service_policies={"svc.default_budget": pol},
+        default_policy=pol,
+        coordinator=coord,
+        wait_budget=None,
+        clock=clock,
+        sleeper=sleeper,
+    )
+    outcomes = sched.run(
+        [
+            ScheduledTask(
+                task_id="t1",
+                service_id="svc.default_budget",
+                order_key=(0,),
+                run=lambda: (
+                    coord.record_attempt_completed(
+                        coord._active_grants[next(iter(coord._active_grants))],
+                        status_code=200,
+                        policy=pol,
+                        now=clock.monotonic(),
+                    )
+                    or "ok"
+                ),
+            ),
+            ScheduledTask(
+                task_id="t2",
+                service_id="svc.default_budget",
+                order_key=(1,),
+                run=lambda: "should-not-run",
+            ),
+        ]
+    )
+    by_id = {o.task_id: o for o in outcomes}
+    assert by_id["t1"].value == "ok"
+    assert by_id["t2"].quota_refused is not None
+    assert by_id["t2"].quota_refused.wait_budget_exceeded is True
+
+    # Lookup deduplication + PlannedLookup quota refusal under execute_planned_acquisition
+    coord2 = ProcessQuotaCoordinator(clock=clock)
+    # Exhaust 1/20s rule for a different service with max_quota_wait=0
+    pol_lkp = resolve_service_policy(
+        PublisherServicePolicy(
+            service_id="svc.lookup",
+            host_origins=("https://lookup.example",),
+            operations=("observations",),
+            recommendations=OperatingRecommendation(
+                minimum_interval_seconds=0.0,
+                max_in_flight=1,
+                max_quota_wait_seconds=0.0,
+            ),
+            quotas=(rule,),
+        ),
+        provider_ids=("test_provider",),
+    )
+    needs = (_make_need("S1"), _make_need("S2"))
+    cfg = _test_config()
+    lookup_calls: list[str] = []
+
+    class _LkpTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            lookup_calls.append(request.url)
+            return TransportResponse(b"META", 200, datetime(2026, 11, 28, tzinfo=UTC), "text/plain", request.url, {})
+
+    class _SharedLkpPlanner:
+        def plan_lookups(self, n: tuple[ConsumerNeed, ...], c: ProviderConfig) -> tuple[PlannedLookup, ...]:
+            return (
+                PlannedLookup(
+                    key="shared-meta",
+                    consumers=(n[0],),
+                    request=TransportRequest(HttpMethod.GET, "https://lookup.example/meta"),
+                    source_coordinates=SourceCoordinates("discharge"),
+                    fetch_window=n[0].fetch_window,
+                    service_id="svc.lookup",
+                ),
+                PlannedLookup(
+                    key="shared-meta",
+                    consumers=(n[1],),
+                    request=TransportRequest(HttpMethod.GET, "https://lookup.example/meta"),
+                    source_coordinates=SourceCoordinates("discharge"),
+                    fetch_window=n[1].fetch_window,
+                    service_id="svc.lookup",
+                ),
+            )
+
+        def plan_observations(
+            self,
+            n: tuple[ConsumerNeed, ...],
+            lookups: Mapping[tuple[Any, str, ProductId], LookupResolution],
+            c: ProviderConfig,
+        ) -> ObservationPlan:
+            assert len(lookups) == 2
+            assert all(isinstance(v, ResolvedLookup) for v in lookups.values())
+            return ObservationPlan(
+                requests=(
+                    PlannedObservationRequest(
+                        consumers=n,
+                        request=TransportRequest(HttpMethod.GET, "https://obs.example/data"),
+                        source_coordinates=SourceCoordinates("discharge"),
+                        fetch_window=n[0].fetch_window,
+                        service_id="svc.lookup",
+                    ),
+                )
+            )
+
+    # First call succeeds for deduplicated lookup (1 request consumes 1/20s budget),
+    # then dependent observation hits QUOTA_WAIT_EXCEEDED without silent crash.
+    from rivretrieve._internal.quota import CumulativeWaitBudget
+
+    acq = execute_planned_acquisition(
+        _SharedLkpPlanner(),
+        needs,
+        cfg,
+        _LkpTransport(),
+        service_policies={"svc.lookup": pol_lkp},
+        default_service_id="svc.lookup",
+        coordinator=coord2,
+        wait_budget=CumulativeWaitBudget(limit_seconds=0.0, clock=clock),
+    )
+    assert len(lookup_calls) == 1
+    assert (
+        any(o.status is OutcomeStatus.UNRESOLVED or o.status is OutcomeStatus.FAILED for o in acq.outcomes)
+        or len(acq.failed_requests) == 2
+    )
+
+
+def test_effective_service_policy_context_chain_finalization_and_subdivision_parent_payload() -> None:
+    from rivretrieve._internal.engine import InterpretedPayload, SourceCallOrigin, UnknownOriginFact
+    from rivretrieve._internal.source_acquisition import SourceRequestTarget
+    from rivretrieve._internal.transport import TransportFailure
+
+    assert effective_service_policy("svc.ctx") is None
+
+    pol_ctx = resolve_service_policy(
+        PublisherServicePolicy(
+            service_id="svc.ctx",
+            host_origins=("https://ctx.example",),
+            operations=("observations",),
+            recommendations=OperatingRecommendation(
+                minimum_interval_seconds=0.0,
+                max_in_flight=2,
+                batch_size=7,
+                page_size=123,
+            ),
+        ),
+        provider_ids=("test_provider",),
+    )
+    need_chain = _make_need("S_CHAIN")
+    need_sub = _make_need("S_PAR")
+    cfg = _test_config()
+    observed_in_planner: dict[str, int | None] = {}
+
+    class _Transport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/page1"):
+                return TransportResponse(b"P1", 200, datetime(2026, 11, 28, tzinfo=UTC), "text/plain", request.url, {})
+            if request.url.endswith("/page2"):
+                raise TransportFailure(request, TransportFailureReason.HTTP_STATUS, 1, status_code=503)
+            if request.url.endswith("/sub-parent"):
+                return TransportResponse(b"PAR", 200, datetime(2026, 11, 28, tzinfo=UTC), "text/plain", request.url, {})
+            raise AssertionError(request.url)
+
+    def init_chain(consumers: tuple[ConsumerNeed, ...], _cfg: ProviderConfig) -> dict[str, object]:
+        return {"targets": [SourceRequestTarget(consumers[0].station, "override-target")]}
+
+    def step_chain(
+        state: object, payload: Payload, consumers: tuple[ConsumerNeed, ...], _cfg: ProviderConfig
+    ) -> BatchPageStep:
+        assert isinstance(state, dict)
+        return BatchPageStep(
+            interpretations={
+                (consumers[0].station, consumers[0].product): _make_parsed(
+                    consumers[0].station, consumers[0].product, 11.0, consumers[0]
+                )
+            },
+            cursor_key="p2",
+            stop_reason="bad next link after page 1",
+        )
+
+    def finalize_chain(
+        state: object, page_acq: PageAcquisition, consumers: tuple[ConsumerNeed, ...], _cfg: ProviderConfig
+    ) -> ChainFinalization:
+        assert isinstance(state, dict)
+        return ChainFinalization(
+            issues=(Issue(severity="warning", code="test.chain_kept", message="kept page 1"),),
+            suppress_default_unresolved=True,
+        )
+
+    def on_subdiv(
+        response: TransportResponse,
+        consumers: tuple[ConsumerNeed, ...],
+        parent_acq_id: str,
+        _cfg: ProviderConfig,
+    ) -> SubdivisionStep:
+        item = consumers[0]
+        payload = Payload(
+            source_coordinates=SourceCoordinates(str(item.product)),
+            station_products=((item.station, item.product),),
+            fetch_window=item.fetch_window,
+            content=response.content,
+            origin=SourceCallOrigin(
+                response.url,
+                response.request_parameters,
+                response.status_code,
+                response.retrieved_at,
+                response.content_type or UnknownOriginFact(),
+                UnknownOriginFact(),
+                UnknownOriginFact(),
+                acquisition_id=parent_acq_id,
+            ),
+            prerequisite_calls=response.prerequisite_calls,
+            scope=item.scope,
+            known_series=item.known_series,
+            acquisition_id=parent_acq_id,
+        )
+        parsed = _make_parsed(item.station, item.product, 22.0, item)
+        return SubdivisionStep(
+            children=(),
+            payloads=(payload,),
+            interpretations=(InterpretedPayload.from_payload(payload, parsed),),
+            stop_parent=True,
+            record_parent_call=False,
+        )
+
+    class _Planner:
+        def plan_lookups(self, n: tuple[ConsumerNeed, ...], c: ProviderConfig) -> tuple[PlannedLookup, ...]:
+            pol = effective_service_policy("svc.ctx")
+            observed_in_planner["lookup_batch"] = pol.batch_size if pol is not None else None
+            return ()
+
+        def plan_observations(
+            self,
+            n: tuple[ConsumerNeed, ...],
+            lookups: Mapping[tuple[Any, str, ProductId], LookupResolution],
+            c: ProviderConfig,
+        ) -> ObservationPlan:
+            pol = effective_service_policy("svc.ctx")
+            observed_in_planner["obs_page"] = pol.page_size if pol is not None else None
+            return ObservationPlan(
+                requests=(
+                    PlannedObservationRequest(
+                        consumers=(n[0],),
+                        request=TransportRequest(HttpMethod.GET, "https://ctx.example/page1"),
+                        source_coordinates=SourceCoordinates("discharge"),
+                        fetch_window=n[0].fetch_window,
+                        service_id="svc.ctx",
+                        pagination=BatchPaginationSpec(
+                            step_chain=step_chain,
+                            init_chain=init_chain,
+                            finalize_chain=finalize_chain,
+                            sanitize_on_stop=False,
+                            emit_unresolved_on_stop=False,
+                        ),
+                    ),
+                    PlannedObservationRequest(
+                        consumers=(n[1],),
+                        request=TransportRequest(HttpMethod.GET, "https://ctx.example/sub-parent"),
+                        source_coordinates=SourceCoordinates("discharge"),
+                        fetch_window=n[1].fetch_window,
+                        service_id="svc.ctx",
+                        subdivision=WindowSubdivisionSpec(on_response=on_subdiv),
+                    ),
+                )
+            )
+
+    acq = execute_planned_acquisition(
+        _Planner(),
+        (need_chain, need_sub),
+        cfg,
+        _Transport(),
+        service_policies={"svc.ctx": pol_ctx},
+        default_service_id="svc.ctx",
+    )
+    assert effective_service_policy("svc.ctx") is None
+    assert observed_in_planner == {"lookup_batch": 7, "obs_page": 123}
+    # sanitize_on_stop=False kept page 1 rows despite stop_reason, and suppress_default_unresolved avoided UNRESOLVED.
+    chain_ips = [
+        ip for ip in acq.interpretations if ip.context.station_products == (("S_CHAIN", ProductId("discharge")),)
+    ]
+    assert chain_ips and chain_ips[0].parsed.rows["value"].to_list() == [11.0]
+    assert not any(o.status is OutcomeStatus.UNRESOLVED for o in acq.outcomes)
+    assert any(i.code == "test.chain_kept" for i in acq.issues)
+    # record_parent_call=False kept the parent payload without duplicating calls.
+    assert acq.calls == ()
+    assert len(acq.value) == 2

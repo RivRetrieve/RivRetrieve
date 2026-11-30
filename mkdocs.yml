@@ -106,6 +106,7 @@ nav:
       - Argentina (INA): providers/ar_ina.md
       - Australia (BoM): providers/au_bom.md
       - Austria (eHYD): providers/at_ehyd.md
+      - Belgium (Wallonia): providers/be_wal.md
       - Bosnia and Herzegovina (AVP Sava): providers/ba_fhmzbih.md
       - Brazil (ANA): providers/br_ana.md
       - Canada (ECCC): providers/ca_eccc.md
@@ -113,16 +114,20 @@ nav:
       - Colombia (IDEAM): providers/co_ideam.md
       - Czechia (CHMI): providers/cz_chmi.md
       - Denmark (VandA): providers/dk_vanda.md
+      - Estonia (Keskkonnaagentuur): providers/ee_est.md
       - Finland (Syke): providers/fi_syke.md
       - France (Hub'Eau): providers/fr_hubeau.md
       - France (HydroPortail): providers/fr_hydroportail.md
+      - Ireland (OPW): providers/ie_opw.md
       - Lithuania (LHMT): providers/lt_lhmt.md
       - Netherlands (Rijkswaterstaat): providers/nl_rws.md
       - Norway (NVE): providers/no_nve.md
       - Peru (SENAMHI): providers/pe_senamhi.md
       - Poland (IMGW-PIB): providers/pl_imgw.md
+      - Slovenia (ARSO): providers/si_arso.md
       - Switzerland (FOEN): providers/ch_foen.md
       - Thailand (ThaiWater): providers/th_thaiwater.md
+      - United Kingdom (NRFA): providers/uk_nrfa.md
       - United States (USGS): providers/usgs_nwis.md
   - Worked Example: examples/camels-us.md
   - Contributing: contributing.md

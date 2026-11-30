@@ -39,6 +39,7 @@ from rivretrieve._internal.request_planning import (
     PlannedObservationRequest,
     ResolvedLookup,
     _merge_fetch_windows,
+    effective_service_policy,
     execute_planned_acquisition,
 )
 from rivretrieve._internal.source_acquisition import SourceRequestTarget
@@ -107,6 +108,7 @@ class AuBomRequestPlanner:
                     fetch_window=_merge_fetch_windows([need.fetch_window for need in consumers]),
                     window_in_identity=False,
                     emit_payload=True,
+                    service_id="au_bom.kiwis",
                     resolve_payload=resolve_timeseries_list_group,
                 )
             )
@@ -153,6 +155,10 @@ class AuBomRequestPlanner:
         if len(unique_stations) == 1:
             return ObservationPlan(requests=tuple(_singleton_values_request(item, config) for item in resolved_items))
 
+        policy = effective_service_policy("au_bom.kiwis")
+        values_batch_limit = (
+            policy.batch_size if policy is not None and policy.batch_size is not None else _VALUES_TS_ID_LIMIT
+        )
         by_window: dict[tuple[str, str], list[_ResolvedValuesItem]] = {}
         for item in resolved_items:
             by_window.setdefault((item.start, item.stop), []).append(item)
@@ -164,7 +170,7 @@ class AuBomRequestPlanner:
             current_ts_count = 0
             for item in window_items:
                 item_count = len(item.ts_ids)
-                if current and current_ts_count + item_count > _VALUES_TS_ID_LIMIT:
+                if current and current_ts_count + item_count > values_batch_limit:
                     batches.append(current)
                     current = [item]
                     current_ts_count = item_count
@@ -205,6 +211,7 @@ class AuBomRequestPlanner:
                             _request_target(item.need.station, item.need.product, item.need.known_series)
                             for item in batch
                         ),
+                        service_id="au_bom.kiwis",
                         interpret_group=parse_values_group,
                     )
                 )
@@ -229,6 +236,7 @@ def _singleton_values_request(item: _ResolvedValuesItem, config: ProviderConfig)
         fetch_window=item.need.fetch_window,
         prerequisite_acquisition_ids=(item.prereq,),
         failure_targets=(_request_target(item.need.station, item.need.product, item.need.known_series),),
+        service_id="au_bom.kiwis",
     )
 
 

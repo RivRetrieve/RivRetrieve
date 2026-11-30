@@ -1,9 +1,10 @@
 """provider declaration : PackagedCatalogue × BulkStore → DeclaredProvider."""
 
-from pathlib import Path
+from __future__ import annotations
 
-from rivretrieve._internal.providers.pl_imgw import bulk
-from rivretrieve._internal.providers.pl_imgw.config import config
+from pathlib import Path
+from typing import TYPE_CHECKING
+
 from rivretrieve._internal.providers.registration import (
     BulkCompileRequest,
     BulkDownloadRequest,
@@ -11,21 +12,36 @@ from rivretrieve._internal.providers.registration import (
     DownloadedBulkArtifact,
     ProviderDeclaration,
 )
-from rivretrieve._internal.store import ValidatedStore
+from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
+
+if TYPE_CHECKING:
+    from rivretrieve._internal.engine import ProviderConfig
+    from rivretrieve._internal.store import ValidatedStore
+
+
+def _load_config() -> ProviderConfig:
+    from rivretrieve._internal.providers.pl_imgw.config import config
+
+    return config
 
 
 def _download(request: BulkDownloadRequest) -> tuple[DownloadedBulkArtifact, ...]:
     """Adapt the shared bulk request to the publisher's multi-artifact history."""
+    from rivretrieve._internal.providers.pl_imgw import bulk
+
     downloaded = bulk.download_imgw_history(
         request.destination,
         today=request.today,
         transfer=request.transfer,
+        max_in_flight=request.max_in_flight,
     )
     return tuple(DownloadedBulkArtifact(item.path, item.url, item.source_vintage) for item in downloaded)
 
 
 def _compile(request: BulkCompileRequest) -> ValidatedStore:
     """Adapt the shared compile request to the publisher's request type."""
+    from rivretrieve._internal.providers.pl_imgw import bulk
+
     vintage = request.source_vintage
     if vintage is None:
         raise ValueError("IMGW compilation requires publisher-dated source_vintage values")
@@ -44,12 +60,26 @@ def _compile(request: BulkCompileRequest) -> ValidatedStore:
     )
 
 
+_IMGW_POLICY = PublisherServicePolicy(
+    service_id="pl_imgw.danepubliczne",
+    host_origins=("https://danepubliczne.imgw.pl",),
+    operations=("bulk_index", "bulk_download"),
+    recommendations=OperatingRecommendation(
+        minimum_interval_seconds=0.1,
+        max_in_flight=4,
+        stream_read_timeout_seconds=120.0,
+        stream_chunk_bytes=65_536,
+        reason="Bounded parallel index discovery and streamed archive download for IMGW Apache directory.",
+    ),
+)
+
 declaration = ProviderDeclaration(
     catalogue=Path(__file__).with_name("catalogue"),
     observations=BulkStore(
-        config=config,
+        config_loader=_load_config,
         download=_download,
         compile=_compile,
     ),
     required_credentials=(),
+    service_policies=(_IMGW_POLICY,),
 )

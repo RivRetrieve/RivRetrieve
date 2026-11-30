@@ -1,4 +1,4 @@
-"""source failure isolation : RequestedSeries × ProviderStages × TransportOutcomes → PartialAssembly."""
+"""source failure isolation : RequestedSeries × PlannedAcquisitionProvider × TransportOutcomes → PartialAssembly."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from rivretrieve._internal.driver import drive
 from rivretrieve._internal.engine import (
     CanonicalRowsSchema,
     Daily,
-    FetchWindow,
     Instant,
     ObservationRequest,
     Payload,
@@ -23,21 +22,25 @@ from rivretrieve._internal.engine import (
     RequestedWindow,
     Rows,
     RowsSchema,
-    SourceCallOrigin,
     SourceCoordinates,
     StopConvention,
     Unit,
-    UnknownOriginFact,
     WindowDeclaration,
     WindowEndpoint,
     WindowGranularity,
     WindowRenderingVocabulary,
-    WithIssues,
     ZoneValue,
 )
 from rivretrieve._internal.issues import Issue
 from rivretrieve._internal.observations import ObservationProvenance
 from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.request_planning import (
+    ConsumerNeed,
+    LookupResolution,
+    ObservationPlan,
+    PlannedLookup,
+    PlannedObservationRequest,
+)
 from rivretrieve._internal.source_series import (
     ClippingAxis,
     InventoryCompleteness,
@@ -54,7 +57,6 @@ from rivretrieve._internal.source_series import (
 )
 from rivretrieve._internal.transport import (
     HttpMethod,
-    Transport,
     TransportFailure,
     TransportFailureReason,
     TransportRequest,
@@ -138,48 +140,39 @@ _DECLARATIONS = ProductWindowDeclarations(
 )
 
 
+class _TransportDrivenPlanner:
+    @staticmethod
+    def plan_lookups(needs: tuple[ConsumerNeed, ...], config: ProviderConfig) -> tuple[PlannedLookup, ...]:
+        del needs, config
+        return ()
+
+    @staticmethod
+    def plan_observations(
+        needs: tuple[ConsumerNeed, ...],
+        lookups: Mapping[object, LookupResolution],
+        config: ProviderConfig,
+    ) -> ObservationPlan:
+        del lookups
+        assert config is _CONFIG
+        requests = []
+        for need in needs:
+            assert need.rendered == (RenderedWindow("2025-12-30", "2026-01-03"),)
+            requests.append(
+                PlannedObservationRequest(
+                    consumers=(need,),
+                    request=TransportRequest(HttpMethod.GET, f"https://source.test/{need.station}"),
+                    source_coordinates=_COORDINATES,
+                    fetch_window=need.fetch_window,
+                    service_id="failure_probe.source",
+                )
+            )
+        return ObservationPlan(requests=tuple(requests))
+
+
 class _TransportDrivenStages:
     config = _CONFIG
     window_declarations = _DECLARATIONS
-
-    @staticmethod
-    def fetch(
-        stations: tuple[str, ...],
-        products: tuple[ProductId, ...],
-        rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-        fetch_window: FetchWindow,
-        config: ProviderConfig,
-        transport: Transport,
-        *,
-        scope: SeriesScope,
-        known_series: tuple[SourceSeries, ...],
-    ) -> WithIssues[tuple[Payload, ...]]:
-        assert len(stations) == len(products) == 1
-        station_id = stations[0]
-        product_id = products[0]
-        assert rendered_windows == {_PRODUCT: (RenderedWindow("2025-12-30", "2026-01-03"),)}
-        assert config is _CONFIG
-        response = transport.send(TransportRequest(HttpMethod.GET, f"https://source.test/{station_id}"))
-        return WithIssues(
-            (
-                Payload(
-                    _COORDINATES,
-                    ((station_id, product_id),),
-                    fetch_window,
-                    response.content,
-                    SourceCallOrigin(
-                        response.url,
-                        response.request_parameters,
-                        response.status_code,
-                        response.retrieved_at,
-                        response.content_type or UnknownOriginFact(),
-                        UnknownOriginFact(),
-                        UnknownOriginFact(),
-                    ),
-                    response.prerequisite_calls,
-                ),
-            )
-        )
+    request_planner = _TransportDrivenPlanner()
 
     @staticmethod
     def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:

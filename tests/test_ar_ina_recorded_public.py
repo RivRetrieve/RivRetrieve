@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from pathlib import Path
+from typing import NoReturn
 from urllib.parse import parse_qs, urlsplit  # noqa: TID251 - URL parsing for retained receipt replay only
 
 import polars as pl
@@ -14,9 +15,16 @@ import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.discovery import EmptySelectionError
 from rivretrieve._internal.source_series import OutcomeStatus
-from rivretrieve._internal.transport import TransportRequest, TransportResponse
+from rivretrieve._internal.transport import (
+    TransportFailure,
+    TransportFailureCategory,
+    TransportFailureReason,
+    TransportRequest,
+    TransportResponse,
+)
 
 _SCOPE = "maintenance/observations/ar_ina/retrieval"
+_SERIES_URL = "https://alerta.ina.gob.ar/a5/obs/puntual/series"
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
@@ -88,6 +96,16 @@ def _select_product(station: str, product_id: str) -> rr.Selection:
     return rr.pick(selected, series_id=series_ids)
 
 
+def _raise_missing_annotation_probe(request: TransportRequest) -> NoReturn:
+    raise TransportFailure(
+        request,
+        TransportFailureReason.HTTP_STATUS,
+        1,
+        status_code=503,
+        category=TransportFailureCategory.HTTP_STATUS,
+    )
+
+
 class _ExactPublicReplay:
     """Replay genuine retained captures matched strictly by URL path and exact query parameters."""
 
@@ -106,6 +124,8 @@ class _ExactPublicReplay:
     def send(self, request: TransportRequest) -> TransportResponse:
         params = {str(k): str(v) for k, v in (request.params or {}).items() if v is not None}
         key = (request.url, tuple(sorted(params.items())))
+        if key not in self._by_key and request.url == _SERIES_URL:
+            _raise_missing_annotation_probe(request)
         assert key in self._by_key, f"Unmatched public request: {key!r}"
         group, cap_name = self._by_key[key]
         self.calls.append(cap_name)
@@ -137,7 +157,8 @@ def test_public_recorded_planned_windows_stop_extensions_cache_reuse_and_runtime
     sel_1701 = rr.find(provider="ar_ina", station="1701", quantity="stage", statistic="instantaneous")
     assert [item.identity.published_id for item in sel_1701.series] == ["3307"]
     dense_start, dense_end = "2024-01-03T00:00:00", "2024-01-04T00:00:00"
-    dense_res = rr.fetch(sel_1701, start=dense_start, end=dense_end, cache="reuse", receipts=True, on_issue="raise")
+    dense_res = rr.fetch(sel_1701, start=dense_start, end=dense_end, cache="reuse", receipts=True, on_issue="ignore")
+    assert [i for i in dense_res.issues if i.severity != "info" and i.code != "source.annotation_unavailable"] == []
     assert replay.calls == ["a5-obs-3307-var2-dense15m-2d-202401"]
     assert dense_res.receipts is not None and len(dense_res.receipts.entries) == 1
     raw_3307, _ = _load_capture(retained_evidence_root, "retrieval", "a5-obs-3307-var2-dense15m-2d-202401")
@@ -150,7 +171,8 @@ def test_public_recorded_planned_windows_stop_extensions_cache_reuse_and_runtime
 
     # Repeat sub-window query is served entirely from local store (0 additional HTTP calls).
     sub_start, sub_end = "2024-01-03T06:00:00", "2024-01-03T18:00:00"
-    reused_dense = rr.fetch(sel_1701, start=sub_start, end=sub_end, cache="reuse", on_issue="raise")
+    reused_dense = rr.fetch(sel_1701, start=sub_start, end=sub_end, cache="reuse", on_issue="ignore")
+    assert [i for i in reused_dense.issues if i.severity != "info" and i.code != "source.annotation_unavailable"] == []
     assert replay.calls == ["a5-obs-3307-var2-dense15m-2d-202401"]
     expected_sub = _decode_json_slice(raw_3307, datetime.fromisoformat(sub_start), datetime.fromisoformat(sub_end))
     assert reused_dense.data.sort("time")["time"].to_list() == [ts for ts, _ in expected_sub]
@@ -176,8 +198,9 @@ def test_public_recorded_planned_windows_stop_extensions_cache_reuse_and_runtime
     # 3. Monthly 31d1h stop_extension (series 24674) and weekly 7d1h stop_extension (series 36030).
     sel_8_qmm = rr.find(provider="ar_ina", station="8", quantity="discharge", frequency="P1M", statistic="mean")
     monthly_res = rr.fetch(
-        sel_8_qmm, start="2024-01-01T00:00:00", end="2024-01-02T00:00:00", cache="bypass", on_issue="raise"
+        sel_8_qmm, start="2024-01-01T00:00:00", end="2024-01-02T00:00:00", cache="bypass", on_issue="ignore"
     )
+    assert [i for i in monthly_res.issues if i.severity != "info" and i.code != "source.annotation_unavailable"] == []
     raw_24674, _ = _load_capture(retained_evidence_root, "retrieval", "a5-obs-24674-var48-planned-20240101-20240102")
     expected_24674 = _decode_json_slice(raw_24674, datetime(2024, 1, 1), datetime(2024, 1, 2))
     assert len(expected_24674) == 1
@@ -185,8 +208,9 @@ def test_public_recorded_planned_windows_stop_extensions_cache_reuse_and_runtime
 
     sel_151_hms = _select_product("151", "stage_weekly_mean")
     weekly_res = rr.fetch(
-        sel_151_hms, start="2025-10-06T00:00:00", end="2025-10-07T00:00:00", cache="bypass", on_issue="raise"
+        sel_151_hms, start="2025-10-06T00:00:00", end="2025-10-07T00:00:00", cache="bypass", on_issue="ignore"
     )
+    assert [i for i in weekly_res.issues if i.severity != "info" and i.code != "source.annotation_unavailable"] == []
     raw_36030, _ = _load_capture(retained_evidence_root, "retrieval", "a5-obs-36030-var67-planned-20251006-20251007")
     expected_36030 = _decode_json_slice(raw_36030, datetime(2025, 10, 6), datetime(2025, 10, 7))
     assert len(expected_36030) == 1
@@ -202,8 +226,9 @@ def test_public_recorded_planned_windows_stop_extensions_cache_reuse_and_runtime
         end="2024-06-05T00:00:00",
         cache="bypass",
         receipts=True,
-        on_issue="raise",
+        on_issue="ignore",
     )
+    assert [i for i in span_res.issues if i.severity != "info" and i.code != "source.annotation_unavailable"] == []
     assert replay.calls[calls_before_span:] == [
         "a5-obs-857-var4-span1-20230530-20240528",
         "a5-obs-857-var4-span2-20240529-20240607",
@@ -453,8 +478,9 @@ def test_public_recorded_all_13_products_strict_params_negative_stage_historical
             start=start_str,
             end=end_str,
             cache="bypass",
-            on_issue="raise",
+            on_issue="ignore",
         )
+        assert [i for i in out.issues if i.severity != "info" and i.code != "source.annotation_unavailable"] == []
         raw_bytes, _ = _load_capture(retained_evidence_root, group, cap_name)
         expected = _decode_json_slice(
             raw_bytes,
@@ -482,8 +508,9 @@ def test_public_recorded_all_13_products_strict_params_negative_stage_historical
             start=start_str,
             end=end_str,
             cache="bypass",
-            on_issue="raise",
+            on_issue="ignore",
         )
+        assert [i for i in dst_res.issues if i.severity != "info" and i.code != "source.annotation_unavailable"] == []
         raw_bytes, _ = _load_capture(retained_evidence_root, group, cap_name)
         expected = _decode_json_slice(
             raw_bytes,
@@ -497,7 +524,8 @@ def test_public_recorded_all_13_products_strict_params_negative_stage_historical
     # 3. Replay all 7 GRDC-Caravan benchmark gauges (6 active + 1 pre-commissioning EMPTY) with strict_params=True.
     for cap_name, station, start_str, end_str, expected_count in grdc_cases:
         sel = _select_product(station, "discharge_daily_mean")
-        grdc_res = rr.fetch(sel, start=start_str, end=end_str, cache="bypass", on_issue="raise")
+        grdc_res = rr.fetch(sel, start=start_str, end=end_str, cache="bypass", on_issue="ignore")
+        assert [i for i in grdc_res.issues if i.severity != "info" and i.code != "source.annotation_unavailable"] == []
         assert grdc_res.data.height == expected_count, cap_name
         if expected_count == 0:
             assert [item.status for item in grdc_res.outcomes] == [OutcomeStatus.EMPTY]
@@ -525,8 +553,12 @@ def test_public_recorded_all_13_products_strict_params_negative_stage_historical
                 "_Boundary",
                 (),
                 {
-                    "send": lambda self, req: _response_matching_request(
-                        retained_evidence_root, "retrieval", n, req, strict_params=False
+                    "send": lambda self, req: (
+                        _raise_missing_annotation_probe(req)
+                        if req.url == _SERIES_URL
+                        else _response_matching_request(
+                            retained_evidence_root, "retrieval", n, req, strict_params=False
+                        )
                     )
                 },
             )(),
@@ -536,8 +568,13 @@ def test_public_recorded_all_13_products_strict_params_negative_stage_historical
             start="2024-01-03T06:00:00",
             end="2024-01-03T12:00:00",
             cache="bypass",
-            on_issue="raise",
+            on_issue="ignore",
         )
+        assert [
+            i
+            for i in bound_res.issues
+            if i.severity != "info" and i.code not in ("source.annotation_unavailable", "source.synthesized_grid_null")
+        ] == []
         true_bytes, _ = _load_capture(retained_evidence_root, "retrieval", "a5-obs-31605-var85-boundary-skipnulls-true")
         expected_true = _decode_json_slice(
             true_bytes,

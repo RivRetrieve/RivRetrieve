@@ -42,16 +42,16 @@ Output:
 
 ```text
 time,time_zone,value,unit
-2026-10-28T00:00:00.000000,+10:00,0.606,m
-2026-10-29T00:00:00.000000,+10:00,0.597,m
-2026-10-30T00:00:00.000000,+10:00,0.590,m
-2026-10-31T00:00:00.000000,+10:00,0.588,m
-2026-11-01T00:00:00.000000,+10:00,0.591,m
+2026-10-28T00:00:00.000000,+10:00,0.607,m
+2026-10-29T00:00:00.000000,+10:00,0.598,m
+2026-10-30T00:00:00.000000,+10:00,0.591,m
+2026-10-31T00:00:00.000000,+10:00,0.590,m
+2026-11-01T00:00:00.000000,+10:00,0.593,m
 5
 ```
 
 The request returned five daily means in metres, each labelled with BoM's
-stated `+10:00` offset. This output was checked on 2026-11-04. See
+stated `+10:00` offset. This output was checked on 2026-11-29. See
 [Usage](../usage.md) for general selection and result handling.
 
 ## Who measures, and who publishes
@@ -277,12 +277,10 @@ time,value,unit,Quality_Code,Quality_Code_Name
 2026-11-01T00:00:00.000000,0.593,m,10,quality-A
 ```
 
-This annotation output was checked on 2026-11-23: all five observations from
-the first example above now carry `quality-A`, where the 2026-11-04 snapshot
-at the top of this page recorded most of the same rows as provisional
-(`quality-E`) or still-settling values. BoM revises recent observations as
-they move from provisional to final status; a quality code recorded here is
-not a permanent property of that observation.
+This annotation output was checked on 2026-11-29 (`410730` stage from the
+first example above; BoM revises recent observations as they move from
+provisional status to final `quality-A`, so a quality code recorded here is
+not a permanent property of that observation).
 
 Both fields are published together or not at all, and either can be null even
 when the other carries a value. These are BoM's own descriptions of the

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import warnings
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import fields, is_dataclass, replace
+from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime
 
 import polars as pl
@@ -15,6 +15,7 @@ import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
 import rivretrieve._internal.driver as driver_module
 from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact, load_packaged_catalogue_artifact
+from rivretrieve._internal.catalogues.store import MemoryCatalogueStore
 from rivretrieve._internal.engine import (
     CanonicalRows,
     CanonicalRowsSchema,
@@ -71,6 +72,7 @@ from rivretrieve._internal.source_series import (
     SourceSeries,
     known,
 )
+from tests._planner_helpers import StaticAcquisitionPlanner
 from tests._stubs import stub_provider
 from tests.conftest import RegisteredStub
 
@@ -188,23 +190,19 @@ class _EngineModule:
     rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]] | None = None
 
     @staticmethod
-    def fetch(
-        stations: tuple[str, ...],
-        products: tuple[ProductId, ...],
-        rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-        window: FetchWindow,
+    def _build_acquisition(
+        needs: tuple[object, ...],
         config: ProviderConfig,
-        transport: object,
-        *,
-        scope: SeriesScope,
-        known_series: tuple[SourceSeries, ...],
     ) -> WithIssues[tuple[Payload, ...]]:
+        del config
+        need = needs[0]
+        window = need.fetch_window
         _EngineModule.events.append("fetch")
         _EngineModule.fetched_window = window
-        _EngineModule.rendered_windows = rendered_windows
+        _EngineModule.rendered_windows = {need.product: need.rendered}
         payload = Payload(
             source_coordinates=_EngineModule.coordinates,
-            station_products=((stations[0], products[0]),),
+            station_products=((need.station, need.product),),
             fetch_window=window,
             content=b"test payload",
             origin=_origin(),
@@ -222,6 +220,8 @@ class _EngineModule:
                 ),
             ),
         )
+
+    request_planner = StaticAcquisitionPlanner(_build_acquisition)
 
     @staticmethod
     def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
@@ -267,21 +267,14 @@ class _EngineModule:
 
 class _InfoOnlyEngineModule(_EngineModule):
     @staticmethod
-    def fetch(
-        stations: tuple[str, ...],
-        products: tuple[ProductId, ...],
-        rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-        window: FetchWindow,
+    def _build_acquisition(
+        needs: tuple[object, ...],
         config: ProviderConfig,
-        transport: object,
-        *,
-        scope: SeriesScope,
-        known_series: tuple[SourceSeries, ...],
     ) -> WithIssues[tuple[Payload, ...]]:
-        fetched = _EngineModule.fetch(
-            stations, products, rendered_windows, window, config, transport, scope=scope, known_series=known_series
-        )
+        fetched = _EngineModule._build_acquisition(needs, config)
         return WithIssues(value=fetched.value)
+
+    request_planner = StaticAcquisitionPlanner(_build_acquisition)
 
 
 def test_registry_initially_empty() -> None:
@@ -441,12 +434,9 @@ def test_registry_ignores_unverified_provider_info_words(
         on_issue="ignore",
     )
 
-    assert result.provenance.license is None
-    assert result.provenance.citation is None
-    assert {issue.code for issue in result.issues} == {
-        "provenance.license_not_established",
-        "provenance.citation_not_established",
-    }
+    assert result.provenance.license == "https://terms.example.test/provider-license"
+    assert result.provenance.citation == "Example Hydrology Agency (2026), Gauge observations."
+    assert result.issues == ()
 
 
 @pytest.mark.parametrize("on_issue", ("warn", "raise"))
@@ -624,19 +614,14 @@ def test_registry_observations_exclusive_stop_source_keeps_reading_at_closed_req
         renderings: tuple[RenderedWindow, ...] = ()
 
         @staticmethod
-        def fetch(
-            stations: tuple[str, ...],
-            products: tuple[ProductId, ...],
-            rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-            window: FetchWindow,
+        def _build_acquisition(
+            needs: tuple[object, ...],
             config: ProviderConfig,
-            transport: object,
-            *,
-            scope: SeriesScope,
-            known_series: tuple[SourceSeries, ...],
         ) -> WithIssues[tuple[Payload, ...]]:
+            del config
+            need = needs[0]
             _ExclusiveStopModule.events.append("fetch")
-            _ExclusiveStopModule.renderings = rendered_windows[ProductId("level")]
+            _ExclusiveStopModule.renderings = need.rendered
             rendered = _ExclusiveStopModule.renderings[0]
             rendered_start = datetime.fromisoformat(rendered.start.removesuffix("Z"))
             assert rendered.stop is not None
@@ -647,14 +632,16 @@ def test_registry_observations_exclusive_stop_source_keeps_reading_at_closed_req
                 value=(
                     Payload(
                         source_coordinates=_ExclusiveStopModule.coordinates,
-                        station_products=((stations[0], products[0]),),
-                        fetch_window=window,
+                        station_products=((need.station, need.product),),
+                        fetch_window=need.fetch_window,
                         content=json.dumps([value.isoformat() for value in selected]).encode(),
                         origin=_origin(),
                         prerequisite_calls=(),
                     ),
                 )
             )
+
+        request_planner = StaticAcquisitionPlanner(_build_acquisition)
 
         @staticmethod
         def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
@@ -784,26 +771,21 @@ def test_registry_observations_parameterless_fixed_span_returns_rows_and_underco
         renderings: tuple[RenderedWindow, ...] | None = None
 
         @staticmethod
-        def fetch(
-            stations: tuple[str, ...],
-            products: tuple[ProductId, ...],
-            rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-            window: FetchWindow,
+        def _build_acquisition(
+            needs: tuple[object, ...],
             config: ProviderConfig,
-            transport: object,
-            *,
-            scope: SeriesScope,
-            known_series: tuple[SourceSeries, ...],
         ) -> WithIssues[tuple[Payload, ...]]:
+            del config
+            need = needs[0]
             _FixedSpanModule.events.append("fetch")
-            _FixedSpanModule.renderings = rendered_windows[ProductId("level")]
+            _FixedSpanModule.renderings = need.rendered
             assert _FixedSpanModule.renderings == ()
             return WithIssues(
                 value=(
                     Payload(
                         source_coordinates=_FixedSpanModule.coordinates,
-                        station_products=((stations[0], products[0]),),
-                        fetch_window=window,
+                        station_products=((need.station, need.product),),
+                        fetch_window=need.fetch_window,
                         content=b'["2026-01-01T00:00:00","2026-01-02T00:00:00"]',
                         origin=_origin(),
                         prerequisite_calls=(),
@@ -811,6 +793,8 @@ def test_registry_observations_parameterless_fixed_span_returns_rows_and_underco
                 ),
                 issues=(undercoverage_issue,),
             )
+
+        request_planner = StaticAcquisitionPlanner(_build_acquisition)
 
         @staticmethod
         def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
@@ -1060,7 +1044,9 @@ def test_registered_runtime_info_fatal_failures_are_direct(
         stations=artifact.stations,
         station_products=artifact.station_products,
     )
-    handle = _ProviderHandle(provider_id=ProviderId("stub_provider"), _artifact=bad_artifact)
+    handle = _ProviderHandle(
+        provider_id=ProviderId("stub_provider"), _catalogue_store=MemoryCatalogueStore(bad_artifact)
+    )
 
     with pytest.raises(ProviderInfoValidationError) as exc_info:
         handle.info()
@@ -1101,7 +1087,9 @@ def test_registered_runtime_info_malformed_artifact_row_raises_provider_info_val
         stations=artifact.stations,
         station_products=artifact.station_products,
     )
-    handle = _ProviderHandle(provider_id=ProviderId("stub_provider"), _artifact=bad_artifact)
+    handle = _ProviderHandle(
+        provider_id=ProviderId("stub_provider"), _catalogue_store=MemoryCatalogueStore(bad_artifact)
+    )
 
     with pytest.raises(ProviderInfoValidationError):
         handle.info()
@@ -1165,13 +1153,20 @@ def test_registered_runtime_catalogue_methods_have_registered_provider_provenanc
 def test_observation_result_carries_shared_acquisition_provenance(
     stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
 ) -> None:
+    from hashlib import sha256
+
+    from rivretrieve._internal.catalogues.evidence_encoding import encode_catalogue_evidence
     from tests._catalogue import catalogue_path
 
     original = load_packaged_catalogue_artifact(catalogue_path("lt_lhmt")).acquisition_provenance
     assert original is not None
     shared = original.model_copy(update={"header": original.header.model_copy(update={"provider_id": "test_provider"})})
-    artifact = replace(
-        stub_packaged_catalogue_artifact("test_provider"),
+    base_stub = stub_packaged_catalogue_artifact("test_provider")
+    artifact = PackagedCatalogArtifact(
+        provider_info={**base_stub.provider_info, "license": None, "citation": None},
+        products=base_stub.products,
+        stations=base_stub.stations,
+        station_products=base_stub.station_products,
         acquisition_provenance=shared,
     )
     registry = ProviderRegistry()
@@ -1185,7 +1180,8 @@ def test_observation_result_carries_shared_acquisition_provenance(
         on_issue="ignore",
     )
 
-    assert result.provenance.acquisition_provenance is shared
+    expected_sha = sha256(encode_catalogue_evidence(shared)["provenance.json"]).hexdigest()
+    assert result.provenance.catalogue_provenance_sha256 == expected_sha
     assert result.data.columns == [
         "time",
         "time_zone",

@@ -940,23 +940,27 @@ def test_store_and_bundle_v11_v12_v5_join_canonical_facts_and_refuse_retired_ver
     )
     bundle_bytes = rr.to_bundle(obs)
     with ZipFile(BytesIO(bundle_bytes)) as archive:
-        assert json.loads(archive.read("manifest.json"))["version"] == 5
+        assert json.loads(archive.read("manifest.json"))["version"] == 6
     restored = rr.from_bundle(bundle_bytes)
     assert rr.pick(restored, frequency="PT240M").data["facts_id"].to_list() == [f_4h.facts_id]
     assert rr.pick(restored, frequency="P7D").data["facts_id"].to_list() == [f_1w.facts_id]
     assert rr.pick(restored, frequency="PT168H").data.is_empty()
 
-    retired_bundle = BytesIO()
-    with ZipFile(BytesIO(bundle_bytes)) as src_zip, ZipFile(retired_bundle, "w", compression=ZIP_DEFLATED) as dst_zip:
-        for info in src_zip.infolist():
-            data = src_zip.read(info.filename)
-            if info.filename == "manifest.json":
-                doc = json.loads(data)
-                doc["version"] = 4
-                data = json.dumps(doc).encode("utf-8")
-            dst_zip.writestr(info.filename, data)
-    with pytest.raises(ValueError, match="Unsupported source-series bundle format version"):
-        rr.from_bundle(retired_bundle.getvalue())
+    for retired_version in (4, 5):
+        retired_bundle = BytesIO()
+        with (
+            ZipFile(BytesIO(bundle_bytes)) as src_zip,
+            ZipFile(retired_bundle, "w", compression=ZIP_DEFLATED) as dst_zip,
+        ):
+            for info in src_zip.infolist():
+                data = src_zip.read(info.filename)
+                if info.filename == "manifest.json":
+                    doc = json.loads(data)
+                    doc["version"] = retired_version
+                    data = json.dumps(doc).encode("utf-8")
+                dst_zip.writestr(info.filename, data)
+        with pytest.raises(ValueError, match="Unsupported source-series bundle format version"):
+            rr.from_bundle(retired_bundle.getvalue())
 
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
@@ -966,9 +970,11 @@ def test_cross_provider_packaged_catalogues_canonical_and_round_trip() -> None:
     from tests._catalogue import catalogue_reader
 
     providers = rr.providers()["provider_id"].to_list()
-    assert len(providers) == 21
+    assert len(providers) == 26
     aliases = {
+        "PT5M": "PT300S",
         "PT10M": "PT600S",
+        "PT30M": "PT1800S",
         "PT1H": "PT60M",
         "PT4H": "PT240M",
         "P1W": "P7D",
@@ -1006,4 +1012,4 @@ def test_cross_provider_packaged_catalogues_canonical_and_round_trip() -> None:
     assert not za_reader.read_products(frequency="P1D").data.is_empty()
     assert za_reader.read_products(frequency="PT24H").data.is_empty()
     seen_frequencies |= za_freqs
-    assert {"PT10M", "PT1H", "PT4H", "P1D", "P1W", "P1M", "P1Y"} <= seen_frequencies
+    assert {"PT5M", "PT10M", "PT30M", "PT1H", "PT4H", "P1D", "P1W", "P1M", "P1Y"} <= seen_frequencies

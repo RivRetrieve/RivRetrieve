@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import sys
+import threading
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -313,6 +314,7 @@ class RecordingTransport:
 
     def __init__(self, transport: Transport) -> None:
         self._transport = transport
+        self._lock = threading.Lock()
         self._recordings: list[RecordingEnvelope] = []
 
     def can_authenticate(self, url: str) -> bool:
@@ -321,13 +323,16 @@ class RecordingTransport:
 
     def send(self, request: TransportRequest) -> TransportResponse:
         response = self._transport.send(request)
-        self._recordings.append(RecordingEnvelope.from_transport(request, response))
+        envelope = RecordingEnvelope.from_transport(request, response)
+        with self._lock:
+            self._recordings.append(envelope)
         return response
 
     @property
     def recordings(self) -> tuple[RecordingEnvelope, ...]:
         """Envelopes in send order, including non-2xx exchanges the provider then refused."""
-        return tuple(self._recordings)
+        with self._lock:
+            return tuple(self._recordings)
 
 
 def write_recording(recording: RecordingEnvelope, path: str | Path) -> None:

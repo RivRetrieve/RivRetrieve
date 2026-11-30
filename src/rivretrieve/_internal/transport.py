@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import http.client
 import math
+import os
 import re
 import ssl
+import threading
 import time
 from collections.abc import Callable, Mapping
 from contextlib import suppress
@@ -18,16 +20,33 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
+from pathlib import Path
 from types import MappingProxyType
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 import requests
+from requests.adapters import HTTPAdapter
 from requests.auth import AuthBase
 from urllib3 import exceptions as urllib3_exceptions
 
 from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.quota import (
+    CumulativeWaitBudget,
+    ProcessQuotaCoordinator,
+    QuotaCoordinator,
+    QuotaDiagnostics,
+    QuotaExceededError,
+    opaque_account_slot,
+    process_quota_coordinator,
+    take_pregranted_lease,
+)
+from rivretrieve._internal.request_policy import DEFAULT_SERVICE_POLICY, EffectiveServicePolicy, resolve_service_policy
+
+if TYPE_CHECKING:
+    from rivretrieve._internal.authentication import ExchangeSpec
+    from rivretrieve._internal.providers.registration import CredentialHeaderBinding
 
 
 class HttpMethod(StrEnum):
@@ -159,7 +178,7 @@ del _credential_request_authority
 type _ExecutableTransportRequest = TransportRequest | _CredentialTransportRequest
 
 _HTTP_FIELD_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
-_SAFE_ORDINARY_HEADER_NAMES = frozenset({"accept", "content-type", "user-agent"})
+_SAFE_ORDINARY_HEADER_NAMES = frozenset({"accept", "accept-profile", "content-type", "user-agent"})
 
 
 class SecretResponseDisposition(StrEnum):
@@ -291,6 +310,8 @@ class TransportFailureReason(StrEnum):
     RETAINED_METADATA_UNSAFE = "retained_metadata_unsafe"
     REPLAY_UNSAFE = "replay_unsafe"
     RETRY_DELAY_EXCEEDED = "retry_delay_exceeded"
+    QUOTA_WAIT_EXCEEDED = "quota_wait_exceeded"
+    QUOTA_EXHAUSTED = "quota_exhausted"
 
 
 class TransportFailureCategory(StrEnum):
@@ -312,6 +333,7 @@ class TransportFailure(Exception):  # noqa: N818 - exact transport-neutral contr
     status_code: int | None
     response: TransportResponse | None
     attempt_traces: tuple[TransportAttempt, ...]
+    quota_diagnostics: QuotaDiagnostics | None
 
     def __init__(
         self,
@@ -323,6 +345,7 @@ class TransportFailure(Exception):  # noqa: N818 - exact transport-neutral contr
         category: TransportFailureCategory = TransportFailureCategory.UNKNOWN,
         response: TransportResponse | None = None,
         attempt_traces: tuple[TransportAttempt, ...] = (),
+        quota_diagnostics: QuotaDiagnostics | None = None,
     ) -> None:
         if response is not None and not isinstance(response, TransportResponse):
             raise TypeError("failure response must be a TransportResponse or None")
@@ -334,7 +357,9 @@ class TransportFailure(Exception):  # noqa: N818 - exact transport-neutral contr
         self.attempts = attempts
         self.status_code = status_code
         self.category = category
-        super().__init__(f"HTTP transport failed after {attempts} attempt(s): {reason}")
+        self.quota_diagnostics = quota_diagnostics
+        detail = f": {quota_diagnostics.reason}" if quota_diagnostics is not None else ""
+        super().__init__(f"HTTP transport failed after {attempts} attempt(s): {reason}{detail}")
 
 
 class Transport(Protocol):
@@ -351,6 +376,29 @@ class SenderResponse:
     status_code: int
     content_type: str | None
     retry_after: str | None = None
+    rate_limit_headers: Mapping[str, str] = field(default_factory=dict)
+    redirect_hops: int = 0
+
+
+_SAFE_RATE_LIMIT_HEADER_NAMES = frozenset(
+    {
+        "retry-after",
+        "x-ratelimit-limit",
+        "x-ratelimit-remaining",
+        "x-ratelimit-reset",
+        "ratelimit-limit",
+        "ratelimit-remaining",
+        "ratelimit-reset",
+    }
+)
+
+
+def _extract_rate_limit_headers(headers: Mapping[str, str]) -> dict[str, str]:
+    extracted: dict[str, str] = {}
+    for name, value in headers.items():
+        if name.casefold() in _SAFE_RATE_LIMIT_HEADER_NAMES and isinstance(value, str):
+            extracted[name] = value
+    return extracted
 
 
 class Sender(Protocol):
@@ -420,6 +468,9 @@ class _RequestsSession(requests.Session):
     def __init__(self) -> None:
         super().__init__()
         self.auth = _ExplicitAuthentication()
+        adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+        self.mount("https://", adapter)
+        self.mount("http://", adapter)
 
     def rebuild_auth(self, prepared_request: requests.PreparedRequest, response: requests.Response) -> None:
         # Keep Requests' cross-origin stripping, but never acquire ambient netrc auth.
@@ -429,28 +480,41 @@ class _RequestsSession(requests.Session):
                 del prepared_request.headers["Authorization"]
 
 
-def _send_with_requests(request: _ExecutableTransportRequest, timeout_seconds: float) -> SenderResponse:
-    allow_redirects = (
+def _allow_redirects(request: _ExecutableTransportRequest) -> bool:
+    return (
         request.redirect_policy is not RedirectPolicy.REFUSE
         and request.method is not HttpMethod.HEAD
         and (request.method is HttpMethod.GET or request.replay_safety is ReplaySafety.SAFE)
     )
-    with _RequestsSession() as session:
-        response = session.request(
-            request.method.value,
-            request.url,
-            params=dict(request.params) if request.params is not None else None,
-            headers=dict(request.headers),
-            data=request.body if request.method is not HttpMethod.HEAD else None,
-            timeout=timeout_seconds,
-            allow_redirects=allow_redirects,
-        )
+
+
+def _send_with_session(
+    session: _RequestsSession,
+    request: _ExecutableTransportRequest,
+    timeout_seconds: float,
+) -> SenderResponse:
+    response = session.request(
+        request.method.value,
+        request.url,
+        params=dict(request.params) if request.params is not None else None,
+        headers=dict(request.headers),
+        data=request.body if request.method is not HttpMethod.HEAD else None,
+        timeout=timeout_seconds,
+        allow_redirects=_allow_redirects(request),
+    )
     return SenderResponse(
         response.content,
         response.status_code,
         response.headers.get("Content-Type"),
         response.headers.get("Retry-After"),
+        _extract_rate_limit_headers(response.headers),
+        len(response.history),
     )
+
+
+def _send_with_requests(request: _ExecutableTransportRequest, timeout_seconds: float) -> SenderResponse:
+    with _RequestsSession() as session:
+        return _send_with_session(session, request, timeout_seconds)
 
 
 def _exception_chain(exception: BaseException) -> tuple[BaseException, ...]:
@@ -570,19 +634,216 @@ def _retry_after_seconds(value: str | None, now: datetime) -> float | None:
 
 
 class HttpClient:
+    """Thread-safe pooled HTTP client with optional policy and process-local quota coordination."""
+
     def __init__(
         self,
         *,
         sender: Sender = _send_with_requests,
         clock: Clock | None = None,
         sleeper: Sleeper = time.sleep,
+        service_policy: EffectiveServicePolicy | None = None,
+        coordinator: QuotaCoordinator | None = None,
+        wait_budget: CumulativeWaitBudget | None = None,
+        account_key: str | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> None:
         self._sender = sender
+        self._uses_default_sender = sender is _send_with_requests
         self._clock = clock if clock is not None else _SystemClock()
         self._sleeper = sleeper
+        self._service_policy = service_policy
+        self._coordinator = (
+            process_quota_coordinator() if coordinator is None and service_policy is not None else coordinator
+        )
+        if wait_budget is not None:
+            self._wait_budget: CumulativeWaitBudget | None = wait_budget
+        elif service_policy is not None:
+            self._wait_budget = CumulativeWaitBudget(
+                limit_seconds=service_policy.max_quota_wait_seconds,
+                clock=self._clock,
+            )
+        else:
+            self._wait_budget = None
+        self._account_key = None if account_key is None else f"sha256:{opaque_account_slot(account_key)}"
+        self._cancel_event = cancel_event
         self._last_attempt_started_at: float | None = None
+        self._local = threading.local()
+        self._sessions_lock = threading.Lock()
+        self._sessions: list[_RequestsSession] = []
+        self._closed = False
+
+    def __enter__(self) -> HttpClient:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Close all pooled thread-local HTTP sessions owned by this client."""
+        with self._sessions_lock:
+            if self._closed:
+                return
+            self._closed = True
+            sessions = list(self._sessions)
+            self._sessions.clear()
+        for session in sessions:
+            with suppress(Exception):
+                session.close()
+
+    def _session(self) -> _RequestsSession:
+        with self._sessions_lock:
+            if self._closed:
+                if hasattr(self._local, "session"):
+                    delattr(self._local, "session")
+                raise RuntimeError("HttpClient is closed")
+            session = getattr(self._local, "session", None)
+            if session is not None:
+                return session
+            session = _RequestsSession()
+            self._sessions.append(session)
+            self._local.session = session
+            return session
+
+    def _sleep_interruptibly(self, delay: float) -> None:
+        if delay <= 0.0:
+            return
+        if self._cancel_event is None:
+            self._sleeper(delay)
+            return
+        if self._cancel_event.is_set():
+            raise KeyboardInterrupt
+        if self._sleeper is time.sleep:
+            if self._cancel_event.wait(timeout=delay):
+                raise KeyboardInterrupt
+            return
+        self._sleeper(delay)
+        if self._cancel_event.is_set():
+            raise KeyboardInterrupt
 
     def send(self, request: _ExecutableTransportRequest) -> TransportResponse:
+        return self._execute(request, destination=None, chunk_size=None)
+
+    def stream_to_file(
+        self,
+        request: _ExecutableTransportRequest,
+        destination: Path,
+        *,
+        chunk_size: int | None = None,
+    ) -> TransportResponse:
+        """Stream a successful response body through a hidden temporary file with atomic replace."""
+        return self._execute(request, destination=destination, chunk_size=chunk_size)
+
+    def _stream_attempt_with_session(
+        self,
+        prepared_request: _ExecutableTransportRequest,
+        destination: Path,
+        *,
+        connect_timeout: float,
+        read_timeout: float,
+        chunk_bytes: int,
+    ) -> SenderResponse:
+        session = self._session()
+        temp_path = destination.parent / f".part-{uuid4().hex}-{destination.name}"
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        succeeded_2xx = False
+        try:
+            with session.request(
+                prepared_request.method.value,
+                prepared_request.url,
+                params=dict(prepared_request.params) if prepared_request.params is not None else None,
+                headers=dict(prepared_request.headers),
+                data=prepared_request.body if prepared_request.method is not HttpMethod.HEAD else None,
+                timeout=(connect_timeout, read_timeout),
+                allow_redirects=_allow_redirects(prepared_request),
+                stream=True,
+            ) as response:
+                status_code = response.status_code
+                content_type = response.headers.get("Content-Type")
+                retry_after = response.headers.get("Retry-After")
+                rl_headers = _extract_rate_limit_headers(response.headers)
+                redirect_hops = len(response.history)
+                if not 200 <= status_code < 300:
+                    return SenderResponse(
+                        b"",
+                        status_code,
+                        content_type,
+                        retry_after,
+                        rl_headers,
+                        redirect_hops,
+                    )
+                expected_length: int | None = None
+                raw_cl = response.headers.get("Content-Length")
+                if raw_cl is not None and raw_cl.strip().isdigit():
+                    expected_length = int(raw_cl.strip())
+                bytes_written = 0
+                with temp_path.open("wb") as handle:
+                    for chunk in response.iter_content(chunk_size=chunk_bytes):
+                        if self._cancel_event is not None and self._cancel_event.is_set():
+                            raise KeyboardInterrupt
+                        if chunk:
+                            handle.write(chunk)
+                            bytes_written += len(chunk)
+                content_encoding = response.headers.get("Content-Encoding", "").strip().casefold()
+                if (
+                    content_encoding in {"", "identity"}
+                    and expected_length is not None
+                    and bytes_written < expected_length
+                ):
+                    raise requests.exceptions.ChunkedEncodingError(
+                        urllib3_exceptions.ProtocolError(
+                            "Response ended prematurely",
+                            http.client.IncompleteRead(b"", expected_length - bytes_written),
+                        )
+                    )
+                os.replace(temp_path, destination)
+                succeeded_2xx = True
+                return SenderResponse(
+                    b"",
+                    status_code,
+                    content_type,
+                    retry_after,
+                    rl_headers,
+                    redirect_hops,
+                )
+        finally:
+            if not succeeded_2xx:
+                with suppress(OSError):
+                    temp_path.unlink(missing_ok=True)
+
+    def _stream_fallback_with_sender(
+        self,
+        prepared_request: _ExecutableTransportRequest,
+        destination: Path,
+        timeout_seconds: float,
+    ) -> SenderResponse:
+        sent = self._sender(prepared_request, timeout_seconds)
+        response = sent if isinstance(sent, SenderResponse) else SenderResponse(*sent)
+        if 200 <= response.status_code < 300:
+            temp_path = destination.parent / f".part-{uuid4().hex}-{destination.name}"
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                temp_path.write_bytes(response.content)
+                os.replace(temp_path, destination)
+            finally:
+                with suppress(OSError):
+                    temp_path.unlink(missing_ok=True)
+        return SenderResponse(
+            b"",
+            response.status_code,
+            response.content_type,
+            response.retry_after,
+            response.rate_limit_headers,
+            response.redirect_hops,
+        )
+
+    def _execute(
+        self,
+        request: _ExecutableTransportRequest,
+        *,
+        destination: Path | None,
+        chunk_size: int | None,
+    ) -> TransportResponse:
         if isinstance(request, _CredentialTransportRequest) and not _is_authorized_credential_request(request):
             raise TypeError("credential request lacks internal transport authority")
         prepared_request = self._with_policy_headers(request)
@@ -597,43 +858,132 @@ class HttpClient:
             credential_header_names,
         )
         replay_safe = request.method in {HttpMethod.GET, HttpMethod.HEAD} or request.replay_safety is ReplaySafety.SAFE
+
+        policy = self._service_policy
+        if policy is None and self._coordinator is not None:
+            policy = resolve_service_policy(DEFAULT_SERVICE_POLICY, provider_ids=())
+        coordinator = self._coordinator
+        wait_budget = self._wait_budget
+        if coordinator is not None and wait_budget is None and policy is not None:
+            wait_budget = CumulativeWaitBudget(limit_seconds=policy.max_quota_wait_seconds, clock=self._clock)
+
+        max_attempts = policy.max_attempts if policy is not None else TRANSPORT_POLICY.max_attempts
+        backoff_seconds = policy.backoff_seconds if policy is not None else TRANSPORT_POLICY.backoff_seconds
+        timeout_seconds = policy.timeout_seconds if policy is not None else TRANSPORT_POLICY.timeout_seconds
+        stream_read_timeout = policy.stream_read_timeout_seconds if policy is not None else timeout_seconds
+        retryable_codes = (
+            policy.retryable_status_codes if policy is not None else TRANSPORT_POLICY.retryable_status_codes
+        )
+        max_retry_delay = (
+            policy.max_retry_delay_seconds if policy is not None else TRANSPORT_POLICY.max_retry_delay_seconds
+        )
+        chunk_bytes = (
+            chunk_size if chunk_size is not None else (policy.stream_chunk_bytes if policy is not None else 65_536)
+        )
+
         retry_delay = 0.0
         attempt_traces: list[TransportAttempt] = []
-        for attempt in range(1, TRANSPORT_POLICY.max_attempts + 1):
-            if attempt > 1:
-                self._sleeper(retry_delay)
-            if attempt < TRANSPORT_POLICY.max_attempts:
-                retry_delay = TRANSPORT_POLICY.backoff_seconds[attempt - 1]
-            self._wait_for_rate_limit()
+        for attempt in range(1, max_attempts + 1):
+            if attempt > 1 and retry_delay > 0.0:
+                self._sleep_interruptibly(retry_delay)
+            retry_delay = backoff_seconds[attempt - 1] if attempt < max_attempts else 0.0
+
+            grant = None
+            if coordinator is not None and policy is not None and wait_budget is not None:
+                if attempt == 1:
+                    grant = take_pregranted_lease(policy.service_id)
+                if grant is None:
+                    try:
+                        grant = coordinator.acquire(
+                            policy,
+                            budget=wait_budget,
+                            account_key=self._account_key,
+                            sleeper=None if self._sleeper is time.sleep else self._sleeper,
+                            cancel_event=self._cancel_event,
+                        )
+                    except QuotaExceededError as error:
+                        reason = (
+                            TransportFailureReason.QUOTA_WAIT_EXCEEDED
+                            if error.wait_budget_exceeded
+                            else TransportFailureReason.QUOTA_EXHAUSTED
+                        )
+                        raise TransportFailure(
+                            request,
+                            reason,
+                            attempt - 1,
+                            category=TransportFailureCategory.HTTP_STATUS,
+                            attempt_traces=tuple(attempt_traces),
+                            quota_diagnostics=error.diagnostics,
+                        ) from None
+            else:
+                self._wait_for_rate_limit()
 
             try:
-                sent = self._sender(prepared_request, TRANSPORT_POLICY.timeout_seconds)
-                response = sent if isinstance(sent, SenderResponse) else SenderResponse(*sent)
-            except (requests.RequestException, TimeoutError, ConnectionError) as exception:
-                category = _sender_failure_category(exception)
-                attempt_traces.append(
-                    TransportAttempt(
-                        str(uuid4()),
-                        request.url,
-                        request.params or {},
-                        self._clock.utcnow(),
-                        failure_category=category,
+                try:
+                    if destination is not None:
+                        if self._uses_default_sender:
+                            response = self._stream_attempt_with_session(
+                                prepared_request,
+                                destination,
+                                connect_timeout=timeout_seconds,
+                                read_timeout=stream_read_timeout,
+                                chunk_bytes=chunk_bytes,
+                            )
+                        else:
+                            response = self._stream_fallback_with_sender(
+                                prepared_request,
+                                destination,
+                                timeout_seconds,
+                            )
+                    elif self._uses_default_sender:
+                        response = _send_with_session(self._session(), prepared_request, timeout_seconds)
+                    else:
+                        sent = self._sender(prepared_request, timeout_seconds)
+                        response = sent if isinstance(sent, SenderResponse) else SenderResponse(*sent)
+                except (requests.RequestException, TimeoutError, ConnectionError) as exception:
+                    if grant is not None and coordinator is not None:
+                        coordinator.record_attempt_completed(
+                            grant, status_code=None, policy=policy, now=self._clock.monotonic()
+                        )
+                    category = _sender_failure_category(exception)
+                    attempt_traces.append(
+                        TransportAttempt(
+                            str(uuid4()),
+                            request.url,
+                            request.params or {},
+                            self._clock.utcnow(),
+                            failure_category=category,
+                        )
                     )
-                )
-                if not _is_retryable_sender_exception(exception):
-                    reason = TransportFailureReason.TERMINAL_SENDER_FAILURE
-                elif not replay_safe:
-                    reason = TransportFailureReason.REPLAY_UNSAFE
-                elif attempt == TRANSPORT_POLICY.max_attempts:
-                    reason = TransportFailureReason.RETRY_EXHAUSTED
-                else:
-                    continue
-                raise TransportFailure(
-                    request, reason, attempt, category=category, attempt_traces=tuple(attempt_traces)
-                ) from exception
+                    if not _is_retryable_sender_exception(exception):
+                        reason = TransportFailureReason.TERMINAL_SENDER_FAILURE
+                    elif not replay_safe:
+                        reason = TransportFailureReason.REPLAY_UNSAFE
+                    elif attempt == max_attempts:
+                        reason = TransportFailureReason.RETRY_EXHAUSTED
+                    else:
+                        continue
+                    raise TransportFailure(
+                        request, reason, attempt, category=category, attempt_traces=tuple(attempt_traces)
+                    ) from exception
 
-            content, status_code, content_type = response.content, response.status_code, response.content_type
-            retrieved_at = self._clock.utcnow()
+                content, status_code, content_type = response.content, response.status_code, response.content_type
+                retrieved_at = self._clock.utcnow()
+                guidance = _retry_after_seconds(response.retry_after, retrieved_at)
+                if grant is not None and coordinator is not None:
+                    coordinator.record_attempt_completed(
+                        grant,
+                        status_code=status_code,
+                        rate_limit_headers=response.rate_limit_headers,
+                        retry_after_seconds=guidance if status_code == 429 else None,
+                        redirect_hops=response.redirect_hops,
+                        policy=policy,
+                        now=self._clock.monotonic(),
+                    )
+            finally:
+                if grant is not None and coordinator is not None:
+                    coordinator.release(grant)
+
             attempt_traces.append(
                 TransportAttempt(
                     str(uuid4()),
@@ -657,9 +1007,30 @@ class HttpClient:
                 attempts=attempt,
                 attempt_traces=tuple(attempt_traces),
             )
-            if status_code not in TRANSPORT_POLICY.retryable_status_codes:
+            if status_code not in retryable_codes:
                 return received
-            if not replay_safe or attempt == TRANSPORT_POLICY.max_attempts:
+            if not replay_safe or attempt == max_attempts:
+                if status_code == 429 and guidance is None and policy is not None:
+                    fb = policy.rate_limit_feedback
+                    if fb is not None and not fb.reset_timing_known and wait_budget is not None:
+                        diag = QuotaDiagnostics(
+                            service_id=policy.service_id,
+                            scope_label=f"service:{policy.service_id}",
+                            reason="Publisher returned HTTP 429 without Retry-After and reset timing is unknown.",
+                            required_wait_seconds=None,
+                            remaining_wait_seconds=wait_budget.remaining(self._clock.monotonic()),
+                            quota_wait_limit_seconds=wait_budget.limit_seconds,
+                            reset_timing_known=False,
+                        )
+                        raise TransportFailure(
+                            request,
+                            TransportFailureReason.QUOTA_EXHAUSTED,
+                            attempt,
+                            status_code=status_code,
+                            category=TransportFailureCategory.HTTP_STATUS,
+                            response=received,
+                            quota_diagnostics=diag,
+                        )
                 raise TransportFailure(
                     request,
                     TransportFailureReason.RETRY_EXHAUSTED if replay_safe else TransportFailureReason.REPLAY_UNSAFE,
@@ -668,9 +1039,59 @@ class HttpClient:
                     category=TransportFailureCategory.HTTP_STATUS,
                     response=received,
                 )
-            guidance = _retry_after_seconds(response.retry_after, received.retrieved_at)
-            if guidance is not None:
-                if guidance > TRANSPORT_POLICY.max_retry_delay_seconds:
+            if status_code == 429 and coordinator is not None and wait_budget is not None and policy is not None:
+                if guidance is not None:
+                    now = self._clock.monotonic()
+                    if guidance > max(max_retry_delay, wait_budget.limit_seconds) or wait_budget.would_exceed(
+                        guidance, now
+                    ):
+                        rem = wait_budget.remaining(now)
+                        diag = QuotaDiagnostics(
+                            service_id=policy.service_id,
+                            scope_label=f"service:{policy.service_id}",
+                            reason=(
+                                f"Publisher HTTP 429 Retry-After={guidance:g}s exceeds remaining quota wait "
+                                f"allowance ({rem:.2f}s)."
+                            ),
+                            required_wait_seconds=guidance,
+                            remaining_wait_seconds=rem,
+                            quota_wait_limit_seconds=wait_budget.limit_seconds,
+                            reset_timing_known=True,
+                        )
+                        raise TransportFailure(
+                            request,
+                            TransportFailureReason.QUOTA_WAIT_EXCEEDED,
+                            attempt,
+                            status_code=status_code,
+                            category=TransportFailureCategory.HTTP_STATUS,
+                            response=received,
+                            quota_diagnostics=diag,
+                        )
+                    retry_delay = 0.0
+                else:
+                    fb = policy.rate_limit_feedback
+                    if fb is not None and not fb.reset_timing_known:
+                        rem = wait_budget.remaining(self._clock.monotonic())
+                        diag = QuotaDiagnostics(
+                            service_id=policy.service_id,
+                            scope_label=f"service:{policy.service_id}",
+                            reason="Publisher returned HTTP 429 without Retry-After and reset timing is unknown.",
+                            required_wait_seconds=None,
+                            remaining_wait_seconds=rem,
+                            quota_wait_limit_seconds=wait_budget.limit_seconds,
+                            reset_timing_known=False,
+                        )
+                        raise TransportFailure(
+                            request,
+                            TransportFailureReason.QUOTA_EXHAUSTED,
+                            attempt,
+                            status_code=status_code,
+                            category=TransportFailureCategory.HTTP_STATUS,
+                            response=received,
+                            quota_diagnostics=diag,
+                        )
+            elif guidance is not None:
+                if guidance > max_retry_delay:
                     raise TransportFailure(
                         request,
                         TransportFailureReason.RETRY_DELAY_EXCEEDED,
@@ -759,6 +1180,7 @@ class _CredentialSendFailure:
     category: TransportFailureCategory = TransportFailureCategory.UNKNOWN
     response: TransportResponse | None = None
     attempt_traces: tuple[TransportAttempt, ...] = ()
+    quota_diagnostics: QuotaDiagnostics | None = None
 
 
 class _CredentialContractFailure(StrEnum):
@@ -790,6 +1212,9 @@ class AuthenticatedTransport:
         origin = _request_origin(url)
         return any(origin in credential.origins for credential in self.credentials)
 
+    def close(self) -> None:
+        close_transport(self.transport)
+
     def send(self, request: TransportRequest) -> TransportResponse:
         sanitized_request = _sanitize_if_request_contains_credentials(request, self.credentials)
         if sanitized_request is not None:
@@ -809,6 +1234,7 @@ class AuthenticatedTransport:
                     error.category,
                     error.response,
                     error.attempt_traces,
+                    error.quota_diagnostics,
                 )
                 result = error.response
             if result is not None and _response_contains_credentials(result, self.credentials):
@@ -839,6 +1265,7 @@ class AuthenticatedTransport:
                     category=failure.category,
                     response=result,
                     attempt_traces=failure.attempt_traces,
+                    quota_diagnostics=failure.quota_diagnostics,
                 ) from None
             assert result is not None
             return result
@@ -921,6 +1348,201 @@ class AuthenticatedTransport:
             category=result.category,
             response=result.response,
             attempt_traces=result.attempt_traces,
+            quota_diagnostics=result.quota_diagnostics,
+        ) from None
+
+    def stream_to_file(
+        self,
+        request: TransportRequest,
+        destination: Path,
+        *,
+        chunk_size: int | None = None,
+    ) -> TransportResponse:
+        sanitized_request = _sanitize_if_request_contains_credentials(request, self.credentials)
+        if sanitized_request is not None:
+            request = sanitized_request
+            raise TransportFailure(request, TransportFailureReason.TERMINAL_SENDER_FAILURE, 1) from None
+        origin = _transport_request_origin(request)
+        applicable = tuple(credential for credential in self.credentials if origin in credential.origins)
+        if not applicable:
+            failure: _CredentialSendFailure | None = None
+            try:
+                if isinstance(self.transport, HttpClient):
+                    result = self.transport.stream_to_file(request, destination, chunk_size=chunk_size)
+                else:
+                    sent = self.transport.send(request)
+                    if 200 <= sent.status_code < 300:
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        temp = destination.parent / f".part-{uuid4().hex}-{destination.name}"
+                        try:
+                            temp.write_bytes(sent.content)
+                            os.replace(temp, destination)
+                        finally:
+                            with suppress(OSError):
+                                temp.unlink(missing_ok=True)
+                    result = replace(sent, content=b"")
+            except TransportFailure as error:
+                failure = _CredentialSendFailure(
+                    error.reason,
+                    error.attempts,
+                    error.status_code,
+                    error.category,
+                    error.response,
+                    error.attempt_traces,
+                    error.quota_diagnostics,
+                )
+                result = error.response
+            if result is not None and _response_contains_credentials(result, self.credentials):
+                with suppress(OSError):
+                    destination.unlink(missing_ok=True)
+                request = _sanitized_request_for_credentials(request, self.credentials)
+                raise TransportFailure(
+                    request,
+                    TransportFailureReason.RETAINED_METADATA_UNSAFE,
+                    result.attempts,
+                    status_code=result.status_code,
+                ) from None
+            if failure is not None:
+                if _attempts_contain_credentials(failure.attempt_traces, self.credentials):
+                    with suppress(OSError):
+                        destination.unlink(missing_ok=True)
+                    raise TransportFailure(
+                        request,
+                        TransportFailureReason.RETAINED_METADATA_UNSAFE,
+                        failure.attempts,
+                        status_code=failure.status_code,
+                    ) from None
+                raise TransportFailure(
+                    request,
+                    failure.reason,
+                    failure.attempts,
+                    status_code=failure.status_code,
+                    category=failure.category,
+                    response=result,
+                    attempt_traces=failure.attempt_traces,
+                    quota_diagnostics=failure.quota_diagnostics,
+                ) from None
+            assert result is not None
+            return result
+
+        existing = {name.lower() for name in request.headers}
+        names_lower = tuple(value.name.lower() for value in applicable)
+        if len(names_lower) != len(set(names_lower)):
+            raise ValueError("applicable credential header names must be unique case-insensitively")
+        collisions = tuple(value.name for value in applicable if value.name.lower() in existing)
+        if collisions:
+            request = _sanitized_source_request(
+                request,
+                remove_names=tuple(value.name for value in applicable),
+                forbidden_values=_credential_redaction_values(applicable),
+            )
+            raise ValueError(f"source request already provides credential header: {collisions[0]}") from None
+        if _request_contains_values(request, _credential_redaction_values(applicable)):
+            request = _sanitized_source_request(
+                request,
+                forbidden_values=_credential_redaction_values(applicable),
+            )
+            raise ValueError("source request ordinary header contains a credential value") from None
+        headers = dict(request.headers)
+        headers.update((value.name, value._value) for value in applicable)
+        authenticated = _make_credential_transport_request(
+            request,
+            headers,
+            tuple(value.name for value in applicable),
+            redirect_policy=RedirectPolicy.REFUSE,
+        )
+        cred_failure: _CredentialSendFailure | None = None
+        try:
+            if isinstance(self.transport, HttpClient):
+                result = self.transport.stream_to_file(authenticated, destination, chunk_size=chunk_size)
+            else:
+                sent = self.transport.send(authenticated)
+                if 200 <= sent.status_code < 300:
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    temp = destination.parent / f".part-{uuid4().hex}-{destination.name}"
+                    try:
+                        temp.write_bytes(sent.content)
+                        os.replace(temp, destination)
+                    finally:
+                        with suppress(OSError):
+                            temp.unlink(missing_ok=True)
+                result = replace(sent, content=b"")
+        except TransportFailure as error:
+            cred_failure = _CredentialSendFailure(
+                error.reason,
+                error.attempts,
+                error.status_code,
+                error.category,
+                error.response,
+                error.attempt_traces,
+                error.quota_diagnostics,
+            )
+            result = error.response
+        if cred_failure is not None and _attempts_contain_credentials(cred_failure.attempt_traces, self.credentials):
+            with suppress(OSError):
+                destination.unlink(missing_ok=True)
+            raise TransportFailure(
+                request,
+                TransportFailureReason.RETAINED_METADATA_UNSAFE,
+                cred_failure.attempts,
+                status_code=cred_failure.status_code,
+            ) from None
+        if result is not None:
+            names = tuple(value.name for value in applicable)
+            evidence = result.executed_request or ExecutedRequestEvidence(request.headers, names)
+            if _response_contains_credentials(result, self.credentials):
+                with suppress(OSError):
+                    destination.unlink(missing_ok=True)
+                request = _sanitized_request_for_credentials(request, applicable)
+                raise TransportFailure(
+                    request,
+                    TransportFailureReason.RETAINED_METADATA_UNSAFE,
+                    result.attempts,
+                    status_code=result.status_code,
+                ) from None
+            if 300 <= result.status_code < 400:
+                with suppress(OSError):
+                    destination.unlink(missing_ok=True)
+                raise TransportFailure(
+                    request,
+                    TransportFailureReason.REDIRECT_REFUSED,
+                    result.attempts,
+                    status_code=result.status_code,
+                    category=TransportFailureCategory.HTTP_STATUS,
+                    attempt_traces=result.attempt_traces,
+                ) from None
+            if evidence.credential_header_names != tuple(sorted(names, key=lambda name: (name.casefold(), name))):
+                with suppress(OSError):
+                    destination.unlink(missing_ok=True)
+                request = _sanitized_request_for_credentials(request, applicable)
+                raise TransportFailure(
+                    request,
+                    TransportFailureReason.TERMINAL_SENDER_FAILURE,
+                    result.attempts,
+                ) from None
+            retained = replace(
+                result,
+                content=b"",
+                applied_credential_header_names=names,
+                executed_request=evidence,
+            )
+            if cred_failure is None:
+                return retained
+            cred_failure = replace(cred_failure, response=retained)
+        assert cred_failure is not None
+        request = _sanitized_source_request(
+            request,
+            forbidden_values=_credential_redaction_values(applicable),
+        )
+        raise TransportFailure(
+            request,
+            cred_failure.reason,
+            cred_failure.attempts,
+            status_code=cred_failure.status_code,
+            category=cred_failure.category,
+            response=cred_failure.response,
+            attempt_traces=cred_failure.attempt_traces,
+            quota_diagnostics=cred_failure.quota_diagnostics,
         ) from None
 
 
@@ -951,7 +1573,13 @@ def _send_with_credentials(
         return response
     except TransportFailure as error:
         return _CredentialSendFailure(
-            error.reason, error.attempts, error.status_code, error.category, error.response, error.attempt_traces
+            error.reason,
+            error.attempts,
+            error.status_code,
+            error.category,
+            error.response,
+            error.attempt_traces,
+            error.quota_diagnostics,
         )
     except Exception:
         return _CredentialContractFailure.FATAL
@@ -1285,3 +1913,96 @@ def _request_origin(url: str) -> str:
 def _serialize_authority(hostname: str, port: int | None) -> str:
     host = f"[{hostname}]" if ":" in hostname else hostname
     return host if port is None else f"{host}:{port}"
+
+
+def build_publisher_transport(
+    policy: EffectiveServicePolicy,
+    *,
+    credential_values: Mapping[str, str] = MappingProxyType({}),
+    credential_bindings: tuple[CredentialHeaderBinding, ...] = (),
+    exchange_spec: ExchangeSpec | None = None,
+    exchange_bindings: tuple[CredentialHeaderBinding, ...] = (),
+    coordinator: ProcessQuotaCoordinator | QuotaCoordinator | None = None,
+    wait_budget: CumulativeWaitBudget | None = None,
+    clock: Clock | None = None,
+    sleeper: Sleeper = time.sleep,
+    cancel_event: threading.Event | None = None,
+) -> Transport:
+    """Build a pooled, policy-bound, and optionally credentialed publisher transport."""
+    resolved_coordinator = process_quota_coordinator() if coordinator is None else coordinator
+    resolved_clock = _SystemClock() if clock is None else clock
+    resolved_budget = (
+        wait_budget
+        if wait_budget is not None
+        else CumulativeWaitBudget(limit_seconds=policy.max_quota_wait_seconds, clock=resolved_clock)
+    )
+    account_key: str | None = None
+    if exchange_spec is not None and exchange_bindings:
+        ex_pairs = sorted(
+            (b.variable, credential_values[b.variable]) for b in exchange_bindings if b.variable in credential_values
+        )
+        if ex_pairs:
+            account_key = f"sha256:{opaque_account_slot('\0'.join(f'{k}={v}' for k, v in ex_pairs))}"
+    elif credential_bindings:
+        hdr_pairs = sorted(
+            (b.variable, credential_values[b.variable]) for b in credential_bindings if b.variable in credential_values
+        )
+        if hdr_pairs:
+            account_key = f"sha256:{opaque_account_slot('\0'.join(f'{k}={v}' for k, v in hdr_pairs))}"
+
+    base = HttpClient(
+        clock=resolved_clock,
+        sleeper=sleeper,
+        service_policy=policy,
+        coordinator=resolved_coordinator,
+        wait_budget=resolved_budget,
+        account_key=account_key,
+        cancel_event=cancel_event,
+    )
+    if exchange_spec is not None and exchange_bindings:
+        from rivretrieve._internal.authentication import CredentialExchangeTransport, process_token_cache
+
+        headers = tuple(
+            CredentialHeader(binding.header, credential_values[binding.variable], binding.origins)
+            for binding in exchange_bindings
+            if binding.variable in credential_values
+        )
+        if not headers:
+            return base
+        return CredentialExchangeTransport(
+            base,
+            headers,
+            exchange_spec,
+            resolved_clock,
+            process_token_cache(),
+        )
+    bindings = tuple(binding for binding in credential_bindings if binding.variable in credential_values)
+    if not bindings:
+        return base
+    return AuthenticatedTransport(
+        base,
+        tuple(
+            CredentialHeader(binding.header, credential_values[binding.variable], binding.origins)
+            for binding in bindings
+        ),
+    )
+
+
+def close_transport(transport: object) -> None:
+    """Release pooled resources owned by ``transport`` and any wrapped inner transports."""
+    seen: set[int] = set()
+    current: object | None = transport
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, HttpClient):
+            current.close()
+            return
+        inner = getattr(current, "transport", None)
+        if inner is None:
+            inner = getattr(current, "_transport", None)
+        if inner is None:
+            close_fn = getattr(current, "close", None)
+            if callable(close_fn):
+                close_fn()
+            return
+        current = inner

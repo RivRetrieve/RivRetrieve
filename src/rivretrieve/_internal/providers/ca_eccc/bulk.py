@@ -137,6 +137,7 @@ def download_hydat(
     transfer: ArtifactTransfer,
     max_back_days: int = 365,
     previous_source_vintage: date | None = None,
+    max_in_flight: int = 1,
 ) -> DownloadedHydat:
     """Resolve and transfer the latest dated HYDAT release after shared consent checks.
 
@@ -149,31 +150,62 @@ def download_hydat(
     """
     if max_back_days < 0:
         raise ValueError("HYDAT probe horizon must be non-negative")
+    if type(max_in_flight) is not int or max_in_flight < 1:
+        raise ValueError("max_in_flight must be a positive integer")
     target = Path(destination)
     if target.exists() or target.is_symlink():
         raise FileExistsError(f'publisher artifact destination already exists: "{target}"')
     if not target.parent.is_dir():
         raise FileNotFoundError(f'publisher artifact parent does not exist: "{target.parent}"')
-    for days_back in range(max_back_days + 1):
-        vintage = today - timedelta(days=days_back)
-        url = HYDAT_URL_TEMPLATE.format(vintage=vintage.strftime("%Y%m%d"))
-        status = probe(url)
-        if 200 <= status < 300:
-            if previous_source_vintage is not None and vintage < previous_source_vintage:
-                raise ValueError(
-                    f"HYDAT release would regress from certified source vintage {previous_source_vintage} "
-                    f"to {vintage}; the previous store is unchanged"
-                )
-            try:
-                transfer(url, target)
-                if not target.is_file():
-                    raise OSError("HYDAT transfer returned without creating the artifact")
-            except BaseException:
-                target.unlink(missing_ok=True)
-                raise
-            return DownloadedHydat(path=target, url=url, source_vintage=vintage)
-        if status != 404:
-            raise OSError(f"HYDAT release probe returned HTTP {status}: {url}")
+
+    def _accept_and_transfer(vintage: date, url: str) -> DownloadedHydat:
+        if previous_source_vintage is not None and vintage < previous_source_vintage:
+            raise ValueError(
+                f"HYDAT release would regress from certified source vintage {previous_source_vintage} "
+                f"to {vintage}; the previous store is unchanged"
+            )
+        try:
+            transfer(url, target)
+            if not target.is_file():
+                raise OSError("HYDAT transfer returned without creating the artifact")
+        except BaseException:
+            target.unlink(missing_ok=True)
+            raise
+        return DownloadedHydat(path=target, url=url, source_vintage=vintage)
+
+    if max_in_flight == 1:
+        for days_back in range(max_back_days + 1):
+            vintage = today - timedelta(days=days_back)
+            url = HYDAT_URL_TEMPLATE.format(vintage=vintage.strftime("%Y%m%d"))
+            status = probe(url)
+            if 200 <= status < 300:
+                return _accept_and_transfer(vintage, url)
+            if status != 404:
+                raise OSError(f"HYDAT release probe returned HTTP {status}: {url}")
+        raise FileNotFoundError(f"no HYDAT release found within {max_back_days} days of {today.isoformat()}")
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    offset = 0
+    total = max_back_days + 1
+    while offset < total:
+        end = min(total, offset + max_in_flight)
+        wave = [
+            (
+                vintage := today - timedelta(days=days_back),
+                HYDAT_URL_TEMPLATE.format(vintage=vintage.strftime("%Y%m%d")),
+            )
+            for days_back in range(offset, end)
+        ]
+        with ThreadPoolExecutor(max_workers=len(wave)) as executor:
+            futures = [(vintage, url, executor.submit(probe, url)) for vintage, url in wave]
+            statuses = [(vintage, url, future.result()) for vintage, url, future in futures]
+        for vintage, url, status in statuses:
+            if 200 <= status < 300:
+                return _accept_and_transfer(vintage, url)
+            if status != 404:
+                raise OSError(f"HYDAT release probe returned HTTP {status}: {url}")
+        offset = end
     raise FileNotFoundError(f"no HYDAT release found within {max_back_days} days of {today.isoformat()}")
 
 

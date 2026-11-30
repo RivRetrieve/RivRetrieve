@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 import warnings
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -22,7 +22,6 @@ from rivretrieve._internal.engine import (
     ProductConfig,
     ProductWindowDeclarations,
     ProviderConfig,
-    RenderedWindow,
     RowsSchema,
     SourceCallOrigin,
     SourceCoordinates,
@@ -50,6 +49,7 @@ from rivretrieve._internal.source_series import (
     known,
     stable_id,
 )
+from tests._planner_helpers import StaticAcquisitionPlanner
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
@@ -147,47 +147,43 @@ class _RecordingStages:
         self.calls: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
         self.fetch_windows: list[FetchWindow] = []
         self.issues_by_series: dict[tuple[str, str], tuple[Issue, ...]] = {}
+        self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-    def fetch(
+    def _build_acquisition(
         self,
-        stations: tuple[str, ...],
-        products: tuple[ProductId, ...],
-        rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-        fetch_window: FetchWindow,
+        needs: tuple[object, ...],
         config: ProviderConfig,
-        transport: object,
-        *,
-        scope=None,
-        known_series=(),
     ) -> WithIssues[tuple[Payload, ...]]:
-        del rendered_windows
-        self.calls.append((stations, tuple(str(product) for product in products)))
-        self.fetch_windows.append(fetch_window)
-        payload = Payload(
-            source_coordinates=config.products[products[0]].coordinates,
-            station_products=((stations[0], products[0]),),
-            fetch_window=fetch_window,
-            content=f"{self.provider_id}|{stations[0]}|{products[0]}".encode(),
-            origin=SourceCallOrigin(
-                url=f"https://data.test/{self.provider_id}/{stations[0]}/{products[0]}",
-                request_parameters={
-                    "station_id": stations[0],
-                    "product_id": str(products[0]),
-                },
-                status_code=200,
-                retrieved_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
-                content_type="application/octet-stream",
-                source_path=UnknownOriginFact(),
-                query=UnknownOriginFact(),
-            ),
-            prerequisite_calls=(),
-            scope=scope,
-            known_series=known_series,
-        )
-        return WithIssues(
-            value=(payload,),
-            issues=self.issues_by_series.get((stations[0], str(products[0])), ()),
-        )
+        payloads: list[Payload] = []
+        issues: list[Issue] = []
+        for need in needs:
+            self.calls.append(((need.station,), (str(need.product),)))
+            self.fetch_windows.append(need.fetch_window)
+            payloads.append(
+                Payload(
+                    source_coordinates=config.products[need.product].coordinates,
+                    station_products=((need.station, need.product),),
+                    fetch_window=need.fetch_window,
+                    content=f"{self.provider_id}|{need.station}|{need.product}".encode(),
+                    origin=SourceCallOrigin(
+                        url=f"https://data.test/{self.provider_id}/{need.station}/{need.product}",
+                        request_parameters={
+                            "station_id": need.station,
+                            "product_id": str(need.product),
+                        },
+                        status_code=200,
+                        retrieved_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
+                        content_type="application/octet-stream",
+                        source_path=UnknownOriginFact(),
+                        query=UnknownOriginFact(),
+                    ),
+                    prerequisite_calls=(),
+                    scope=need.scope,
+                    known_series=need.known_series,
+                )
+            )
+            issues.extend(self.issues_by_series.get((need.station, str(need.product)), ()))
+        return WithIssues(value=tuple(payloads), issues=tuple(issues))
 
     @staticmethod
     def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
@@ -348,15 +344,16 @@ def test_fetch_routes_only_selected_sparse_series(recording_stages: _RegisteredR
     assert result.provenance.source == "recording://usgs_nwis"
     assert result.provenance.provider_id == ProviderId("usgs_nwis")
     assert result.provenance.catalogue_version == "2026.01"
-    acquisition = result.provenance.acquisition_provenance
-    assert acquisition is not None
-    expected_terms = {
-        statement.kind: statement.exact_text
-        for source in acquisition.header.source_records
-        for statement in source.statements
-    }
-    assert result.provenance.license == expected_terms["license"]
-    assert result.provenance.citation == expected_terms["citation"]
+    from hashlib import sha256
+
+    expected_prov = rr.provenance("usgs_nwis")
+    assert expected_prov.header.provider_id == ProviderId("usgs_nwis")
+    expected_sha = sha256(
+        (Path(rr.__file__).resolve().parent / "_internal/providers/usgs_nwis/catalogue/provenance.json").read_bytes()
+    ).hexdigest()
+    assert result.provenance.catalogue_provenance_sha256 == expected_sha
+    assert result.provenance.license == "https://licenses.test/usgs_nwis"
+    assert result.provenance.citation == "Citation usgs_nwis"
     assert result.provenance.request == {
         "scope": result.scope.model_dump(mode="json"),
         "series": [
@@ -419,15 +416,18 @@ def test_fetch_by_provider_returns_one_singular_result_per_provider(
         assert result.provenance.source == f"recording://{provider_id}"
         assert result.provenance.provider_id == ProviderId(provider_id)
         assert result.provenance.catalogue_version == "2026.01"
-        acquisition = result.provenance.acquisition_provenance
-        assert acquisition is not None
-        expected_terms = {
-            statement.kind: statement.exact_text
-            for source in acquisition.header.source_records
-            for statement in source.statements
-        }
-        assert result.provenance.license == expected_terms["license"]
-        assert result.provenance.citation == expected_terms["citation"]
+        from hashlib import sha256
+
+        expected_prov = rr.provenance(provider_id)
+        assert expected_prov.header.provider_id == ProviderId(provider_id)
+        expected_sha = sha256(
+            (
+                Path(rr.__file__).resolve().parent / f"_internal/providers/{provider_id}/catalogue/provenance.json"
+            ).read_bytes()
+        ).hexdigest()
+        assert result.provenance.catalogue_provenance_sha256 == expected_sha
+        assert result.provenance.license == f"https://licenses.test/{provider_id}"
+        assert result.provenance.citation == f"Citation {provider_id}"
         assert result.provenance.request == {
             "scope": result.scope.model_dump(mode="json"),
             "series": [
@@ -726,7 +726,16 @@ def test_fetch_functions_require_rivretrieve_selection_and_expose_request_contro
         with pytest.raises(TypeError, match="^selection must be a RivRetrieve selection$"):
             function(object(), start="2026-01-01", end="2026-01-01")
         signature = inspect.signature(function)
-        assert tuple(signature.parameters) == ("selection", "start", "end", "receipts", "cache", "on_issue")
+        assert tuple(signature.parameters) == (
+            "selection",
+            "start",
+            "end",
+            "receipts",
+            "cache",
+            "on_issue",
+            "max_quota_wait",
+            "policy",
+        )
         assert signature.parameters["selection"].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
         assert signature.parameters["selection"].default is inspect.Parameter.empty
         for name in ("start", "end"):
@@ -738,6 +747,9 @@ def test_fetch_functions_require_rivretrieve_selection_and_expose_request_contro
         assert signature.parameters["cache"].default == "bypass"
         assert signature.parameters["on_issue"].kind is inspect.Parameter.KEYWORD_ONLY
         assert signature.parameters["on_issue"].default == "warn"
+        for name in ("max_quota_wait", "policy"):
+            assert signature.parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+            assert signature.parameters[name].default is None
     assert provider_lookups == []
 
 

@@ -30,7 +30,7 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.br_ana.config import BrAnaSourceCoordinates, config, window_declarations
-from rivretrieve._internal.providers.br_ana.fetch import fetch
+from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner
 from rivretrieve._internal.providers.br_ana.parse import parse
 from rivretrieve._internal.recordings import ReplayTransport, UnmatchedRequestError, read_recording
 from rivretrieve._internal.store import StoreRoot
@@ -46,7 +46,7 @@ _PROVIDER = ProviderId("br_ana")
 class _Stages:
     config = config()
     window_declarations = window_declarations()
-    fetch = staticmethod(fetch)
+    request_planner = BrAnaRequestPlanner()
     parse = staticmethod(parse)
 
 
@@ -221,6 +221,7 @@ def _payload(retained_evidence_root, product: ProductId, anchor: str = "2024-01-
     # Capture payload from real fetch, preserving its exact source tags and origin.
     from rivretrieve._internal.coverage import RequestedInterval
     from rivretrieve._internal.driver import _padded_interval
+    from rivretrieve._internal.providers.br_ana.fetch import fetch
     from rivretrieve._internal.window_planning import plan_windows
 
     declaration = window_declarations().products[product]

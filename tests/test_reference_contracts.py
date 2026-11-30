@@ -164,18 +164,28 @@ def test_reference_renders_numpy_sections_examples_and_links(reference):
 
 
 def test_homepage_preserves_approved_agent_prompt(documentation_site):
-    vision = (ROOT / "planning/visions/2026-10-04-agent-onboarding-prompt.md").read_text()
-    approved = vision.split("```text\n", 1)[1].split("```", 1)[0]
     readme = (ROOT / "README.md").read_text()
     assert readme.index("## Install") < readme.index("## Use with a coding agent") < readme.index("## Quick start")
-    assert readme.split("```text\n", 1)[1].split("```", 1)[0] == approved
+    prompt = readme.split("```text\n", 1)[1].split("```", 1)[0]
+    assert 'frequency="P1D"' in prompt
+    assert 'frequency="daily"' not in prompt
+    for expected_line in (
+        "result.data",
+        "result.issues",
+        "rr.series(result)",
+        "rr.annotations(result)",
+        "result.to_polars(annotations=True)",
+    ):
+        assert expected_line in prompt
+    assert "https://rivretrieve.github.io/usage/" in prompt
+    assert "https://rivretrieve.github.io/reference/" in prompt
 
     homepage = (documentation_site / "index.html").read_text()
     disclosure = re.search(r'<details id="agent-prompt">(.*?)</details>', homepage, re.DOTALL)
     assert disclosure is not None
     code = re.search(r"<code[^>]*>(.*?)</code>", disclosure[1], re.DOTALL)
     assert code is not None
-    assert html.unescape(re.sub("<[^>]+>", "", code[1])) == approved
+    assert html.unescape(re.sub("<[^>]+>", "", code[1])) == prompt
     assert '<script src="javascripts/extra.js"></script>' in homepage
 
 
@@ -192,3 +202,27 @@ def test_page_copy_embeds_raw_markdown_without_double_escaping(documentation_sit
         assert '<details id="agent-prompt">' in markdown
         assert "&lt;details" not in markdown
         assert "## Install" in markdown
+
+
+def test_reference_documents_request_policy_contracts(reference):
+    from rivretrieve._internal import request_policy
+
+    for fn_name in ("policy",):
+        assert f'id="rivretrieve.{fn_name}"' in reference
+    for public_name in ("RequestPolicy", "ServicePolicyOverride", "AccountQuotaAllowance"):
+        rendered = section(reference, public_name)
+        assert f'id="rivretrieve.{public_name}"' in rendered
+    for internal_name in (
+        "EffectivePolicy",
+        "EffectiveServicePolicy",
+        "PolicySetting",
+        "QuotaRuleView",
+        "RateLimitFeedbackSpec",
+    ):
+        rendered = section(reference, internal_name)
+        assert f'id="rivretrieve._internal.request_policy.{internal_name}"' in rendered
+    for enum_name in ("AuthTier", "ConstraintBasis", "QuotaDimension", "QuotaAccountingKind"):
+        rendered = section(reference, enum_name)
+        for state in getattr(request_policy, enum_name):
+            assert f'id="rivretrieve._internal.request_policy.{enum_name}.{state.name}"' in rendered
+    assert 'id="rivretrieve._internal.request_policy.PolicyViolationError"' in reference

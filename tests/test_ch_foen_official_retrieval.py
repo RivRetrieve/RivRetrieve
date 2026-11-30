@@ -129,13 +129,12 @@ def test_official_fetch_splits_only_documented_overflow_and_keeps_sibling_succes
 
 def test_official_assembled_refresh_keeps_successful_sibling_and_held_failed_interval(tmp_path):
     from datetime import timedelta
-    from functools import partial
 
     from rivretrieve._internal.driver import drive
     from rivretrieve._internal.engine import ObservationRequest, RequestedWindow
     from rivretrieve._internal.primitives import ProviderId
     from rivretrieve._internal.providers.ch_foen.official_config import config, window_declarations
-    from rivretrieve._internal.providers.ch_foen.official_fetch import fetch
+    from rivretrieve._internal.providers.ch_foen.official_fetch import ChFoenRequestPlanner
     from rivretrieve._internal.providers.ch_foen.official_parse import parse
     from rivretrieve._internal.providers.ch_foen.official_series import source_series
     from rivretrieve._internal.source_series import RestrictionKind, SeriesScope
@@ -170,7 +169,7 @@ def test_official_assembled_refresh_keeps_successful_sibling_and_held_failed_int
 
     Provider.config = config()
     Provider.window_declarations = window_declarations()
-    Provider.fetch = staticmethod(partial(fetch, timestamp_precision=timedelta(seconds=1)))
+    Provider.request_planner = ChFoenRequestPlanner(timestamp_precision=timedelta(seconds=1))
     Provider.parse = staticmethod(parse)
 
     class Transport:
@@ -303,7 +302,7 @@ def test_official_assembled_calendar_labels_survive_cache(tmp_path):
     from rivretrieve._internal.engine import ObservationRequest, RequestedWindow
     from rivretrieve._internal.primitives import ProviderId
     from rivretrieve._internal.providers.ch_foen.official_config import config, window_declarations
-    from rivretrieve._internal.providers.ch_foen.official_fetch import fetch
+    from rivretrieve._internal.providers.ch_foen.official_fetch import ChFoenRequestPlanner
     from rivretrieve._internal.providers.ch_foen.official_parse import parse
     from rivretrieve._internal.providers.ch_foen.official_series import source_series
     from rivretrieve._internal.source_series import RestrictionKind, SeriesScope
@@ -327,7 +326,7 @@ def test_official_assembled_calendar_labels_survive_cache(tmp_path):
 
     Provider.config = config()
     Provider.window_declarations = window_declarations()
-    Provider.fetch = staticmethod(fetch)
+    Provider.request_planner = ChFoenRequestPlanner()
     Provider.parse = staticmethod(parse)
 
     class Transport:
@@ -383,10 +382,17 @@ def test_official_assembled_calendar_labels_survive_cache(tmp_path):
 def test_malformed_archive_unit_keeps_valid_sibling_payload(tmp_path):
 
     from rivretrieve._internal.driver import drive
-    from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, SourceAcquisition
+    from rivretrieve._internal.engine import ObservationRequest, RequestedWindow
     from rivretrieve._internal.primitives import ProviderId
     from rivretrieve._internal.providers.ch_foen.official_config import config, window_declarations
     from rivretrieve._internal.providers.ch_foen.official_parse import parse
+    from rivretrieve._internal.request_planning import (
+        ObservationPlan,
+        PlannedObservationRequest,
+        SubdivisionStep,
+        WindowSubdivisionSpec,
+    )
+    from rivretrieve._internal.transport import HttpMethod, TransportRequest, TransportResponse
     from tests.test_internal_driver import _provenance
 
     product = ProductId("discharge_10min_mean")
@@ -432,16 +438,290 @@ def test_malformed_archive_unit_keeps_valid_sibling_payload(tmp_path):
     valid = payload(datetime(2025, 1, 1), datetime(2025, 1, 1, 11, 59, 59, 999999), "m3/s")
     invalid = payload(datetime(2025, 1, 1, 12), datetime(2025, 1, 2), [])
 
+    class _PrebakedPlanner:
+        def plan_lookups(self, needs, cfg):
+            del needs, cfg
+            return ()
+
+        def plan_observations(self, needs, lookups, cfg):
+            del lookups, cfg
+            need = needs[0]
+            return ObservationPlan(
+                requests=(
+                    PlannedObservationRequest(
+                        consumers=(need,),
+                        request=TransportRequest(HttpMethod.GET, "https://example.test/data"),
+                        source_coordinates=coordinates,
+                        fetch_window=need.fetch_window,
+                        subdivision=WindowSubdivisionSpec(
+                            on_response=lambda resp, cons, acq_id, c: SubdivisionStep(
+                                children=(),
+                                payloads=(valid, invalid),
+                                stop_parent=True,
+                                record_parent_call=False,
+                            )
+                        ),
+                    ),
+                )
+            )
+
+    class _StubTransport:
+        def send(self, req):
+            return TransportResponse(b"{}", 200, datetime(2026, 1, 1, tzinfo=UTC), "application/json", req.url, {})
+
     class Provider:
         pass
 
     Provider.config = config()
     Provider.window_declarations = window_declarations()
-    Provider.fetch = staticmethod(lambda *args, **kwargs: SourceAcquisition((valid, invalid)))
+    Provider.request_planner = _PrebakedPlanner()
     Provider.parse = staticmethod(parse)
-    result = drive(request, Provider(), provenance=_provenance(request), cache="bypass")
+    result = drive(request, Provider(), provenance=_provenance(request), transport=_StubTransport(), cache="bypass")
     assert result.canonical_rows.select("time", "value").rows() == [(datetime(2025, 1, 1), 12.0)]
     failures = [item for item in result.outcomes if item.status.value == "failed"]
     assert len(failures) == 1
     assert failures[0].window.start == datetime(2025, 1, 1, 12)
     assert "unit" in failures[0].reason
+
+
+def test_ch_foen_planner_overflow_subdivision_parent_prereqs_and_sibling_outcomes():
+    from datetime import timedelta
+
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.engine import RenderedWindow, SourceQuery
+    from rivretrieve._internal.providers.ch_foen.official_config import config
+    from rivretrieve._internal.providers.ch_foen.official_fetch import ChFoenRequestPlanner
+    from rivretrieve._internal.request_planning import ConsumerNeed, execute_planned_acquisition
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, TimeAxis
+    from rivretrieve._internal.transport import TransportResponse
+
+    product = ProductId("discharge_10min_mean")
+    window = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2025, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2025, 1, 1, 0, 0, 3, 999999)),
+    )
+    rendered = RenderedWindow("2025-01-01T00:00:00Z", "2025-01-01T00:00:04Z", window)
+    need = ConsumerNeed(
+        station="station",
+        product=product,
+        scope=SeriesScope(provider_ids=("ch_foen",), station_ids=("station",), product_ids=(str(product),)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2025, 1, 1), datetime(2025, 1, 1, 0, 0, 3, 999999), axis=TimeAxis.NATIVE),
+        window=SeriesWindow(start=datetime(2025, 1, 1), end=datetime(2025, 1, 1, 0, 0, 3, 999999)),
+        fetch_window=window,
+        rendered=(rendered,),
+    )
+    requests = []
+
+    class Transport:
+        def send(self, request):
+            requests.append(request)
+            if len(requests) == 1:
+                document = {
+                    "data": None,
+                    "errors": [
+                        {
+                            "errorType": "ValidationError",
+                            "message": (
+                                "Query returned more than 10000 rows. Please narrow your query using filters or specify a limit."
+                            ),
+                            "path": ["water", "observations", "data_10min_mean"],
+                        }
+                    ],
+                }
+            elif len(requests) == 2:
+                document = {"data": {"water": {"observations": {"data_10min_mean": []}}}}
+            else:
+                document = {"data": None, "errors": [{"errorType": "ValidationError", "message": "unrelated"}]}
+            return TransportResponse(
+                json.dumps(document).encode(),
+                200,
+                datetime(2026, 1, 1, tzinfo=UTC),
+                "application/json",
+                request.url,
+                {},
+            )
+
+    acquired = execute_planned_acquisition(
+        ChFoenRequestPlanner(timestamp_precision=timedelta(seconds=1)),
+        (need,),
+        config(),
+        Transport(),
+    )
+    assert len(requests) == 3
+    assert len(acquired.value) == 1
+    assert len(acquired.calls) == 2
+    assert isinstance(acquired.calls[0].query, SourceQuery)
+    parent_acq_id = acquired.calls[0].acquisition_id
+    assert parent_acq_id is not None
+    assert parent_acq_id in acquired.value[0].prerequisite_acquisition_ids
+    assert parent_acq_id in acquired.calls[1].prerequisite_acquisition_ids
+    assert len(acquired.outcomes) == 1
+    assert acquired.outcomes[0].status.value == "failed"
+    assert acquired.outcomes[0].window.start == datetime(2025, 1, 1, 0, 0, 2)
+
+
+def test_ch_foen_planner_out_of_order_concurrent_children_preserve_order():
+    import threading
+    from datetime import timedelta
+
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.engine import RenderedWindow
+    from rivretrieve._internal.providers.ch_foen.official_config import config
+    from rivretrieve._internal.providers.ch_foen.official_fetch import ChFoenRequestPlanner
+    from rivretrieve._internal.request_planning import ConsumerNeed, execute_planned_acquisition
+    from rivretrieve._internal.request_policy import (
+        OperatingRecommendation,
+        PublisherServicePolicy,
+        resolve_service_policy,
+    )
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, TimeAxis
+    from rivretrieve._internal.transport import TransportResponse
+
+    product = ProductId("discharge_10min_mean")
+    window = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2025, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2025, 1, 1, 0, 0, 3, 999999)),
+    )
+    rendered = RenderedWindow("2025-01-01T00:00:00Z", "2025-01-01T00:00:04Z", window)
+    need = ConsumerNeed(
+        station="station",
+        product=product,
+        scope=SeriesScope(provider_ids=("ch_foen",), station_ids=("station",), product_ids=(str(product),)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2025, 1, 1), datetime(2025, 1, 1, 0, 0, 3, 999999), axis=TimeAxis.NATIVE),
+        window=SeriesWindow(start=datetime(2025, 1, 1), end=datetime(2025, 1, 1, 0, 0, 3, 999999)),
+        fetch_window=window,
+        rendered=(rendered,),
+    )
+    second_child_done = threading.Event()
+
+    def _row(stamp_str: str, val: float):
+        return {
+            "station": {"no": "station"},
+            "parameterName": "Q",
+            "tsName": "Variant",
+            "unitSymbol": "m3/s",
+            "timestamp": stamp_str,
+            "value": val,
+            "releaseState": "3",
+        }
+
+    class ConcurrentTransport:
+        def send(self, request):
+            query = json.loads(request.body)["query"]
+            if '"2025-01-01T00:00:00Z"' in query and '"2025-01-01T00:00:04Z"' in query:
+                doc = {
+                    "data": None,
+                    "errors": [
+                        {
+                            "errorType": "ValidationError",
+                            "message": (
+                                "Query returned more than 10000 rows. Please narrow your query using filters or specify a limit."
+                            ),
+                            "path": ["water", "observations", "data_10min_mean"],
+                        }
+                    ],
+                }
+            elif '"2025-01-01T00:00:00Z"' in query:
+                assert second_child_done.wait(timeout=5.0)
+                doc = {"data": {"water": {"observations": {"data_10min_mean": [_row("2025-01-01T00:00:00Z", 1.0)]}}}}
+            else:
+                doc = {"data": {"water": {"observations": {"data_10min_mean": [_row("2025-01-01T00:00:02Z", 2.0)]}}}}
+                second_child_done.set()
+            return TransportResponse(
+                json.dumps(doc).encode(),
+                200,
+                datetime(2026, 1, 1, tzinfo=UTC),
+                "application/json",
+                request.url,
+                {},
+            )
+
+    policy = resolve_service_policy(
+        PublisherServicePolicy(
+            service_id="ch_foen.bafu_graphql",
+            host_origins=("https://data.bafu.admin.ch",),
+            operations=("observations",),
+            recommendations=OperatingRecommendation(minimum_interval_seconds=0.0, max_in_flight=2),
+        ),
+        provider_ids=("ch_foen",),
+    )
+    acquired = execute_planned_acquisition(
+        ChFoenRequestPlanner(timestamp_precision=timedelta(seconds=1)),
+        (need,),
+        config(),
+        ConcurrentTransport(),
+        service_policies={"ch_foen.bafu_graphql": policy},
+    )
+    assert len(acquired.value) == 2
+    assert [p.fetch_window.start.isoformat() for p in acquired.value] == [
+        "2025-01-01T00:00:00",
+        "2025-01-01T00:00:02",
+    ]
+    assert [ip.parsed.rows["value"].to_list() for ip in acquired.interpretations] == [[1.0], [2.0]]
+
+
+def test_ch_foen_planner_non_subdividable_overflow_keeps_terminal_failure():
+    from datetime import timedelta
+
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.engine import RenderedWindow, SourceQuery
+    from rivretrieve._internal.providers.ch_foen.official_config import config
+    from rivretrieve._internal.providers.ch_foen.official_fetch import ChFoenRequestPlanner
+    from rivretrieve._internal.request_planning import ConsumerNeed, execute_planned_acquisition
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, TimeAxis
+    from rivretrieve._internal.transport import TransportResponse
+
+    product = ProductId("discharge_10min_mean")
+    window = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2025, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2025, 1, 1, 0, 0, 0, 999999)),
+    )
+    rendered = RenderedWindow("2025-01-01T00:00:00Z", "2025-01-01T00:00:01Z", window)
+    need = ConsumerNeed(
+        station="station",
+        product=product,
+        scope=SeriesScope(provider_ids=("ch_foen",), station_ids=("station",), product_ids=(str(product),)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2025, 1, 1), datetime(2025, 1, 1, 0, 0, 0, 999999), axis=TimeAxis.NATIVE),
+        window=SeriesWindow(start=datetime(2025, 1, 1), end=datetime(2025, 1, 1, 0, 0, 0, 999999)),
+        fetch_window=window,
+        rendered=(rendered,),
+    )
+
+    class OverflowTransport:
+        def send(self, request):
+            doc = {
+                "data": None,
+                "errors": [
+                    {
+                        "errorType": "ValidationError",
+                        "message": (
+                            "Query returned more than 10000 rows. Please narrow your query using filters or specify a limit."
+                        ),
+                        "path": ["water", "observations", "data_10min_mean"],
+                    }
+                ],
+            }
+            return TransportResponse(
+                json.dumps(doc).encode(),
+                200,
+                datetime(2026, 1, 1, tzinfo=UTC),
+                "application/json",
+                request.url,
+                {},
+            )
+
+    acquired = execute_planned_acquisition(
+        ChFoenRequestPlanner(timestamp_precision=timedelta(seconds=1)),
+        (need,),
+        config(),
+        OverflowTransport(),
+    )
+    assert acquired.value == ()
+    assert len(acquired.calls) == 1
+    assert isinstance(acquired.calls[0].query, SourceQuery)
+    assert len(acquired.outcomes) == 1
+    assert acquired.outcomes[0].status.value == "failed"
+    assert "row limit" in acquired.outcomes[0].reason
