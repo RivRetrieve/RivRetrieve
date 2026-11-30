@@ -136,6 +136,7 @@ def _adapter(
     if provider in {
         "ar_ina",
         "at_ehyd",
+        "be_wal",
         "ch_foen",
         "co_ideam",
         "dk_vanda",
@@ -282,7 +283,7 @@ def _adapter(
 
 
 @pytest.mark.parametrize(
-    "provider", ["ar_ina", "at_ehyd", "ch_foen", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"]
+    "provider", ["ar_ina", "at_ehyd", "be_wal", "ch_foen", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"]
 )
 def test_selected_source_adapter_passes_explicit_source_selection(monkeypatch, tmp_path, provider):
     from types import SimpleNamespace
@@ -397,6 +398,7 @@ DECLARATIONS = {
         "at_ehyd",
         "au_bom",
         "ba_fhmzbih",
+        "be_wal",
         "br_ana",
         "ca_eccc",
         "ch_foen",
@@ -444,6 +446,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "ar_ina",
             "at_ehyd",
             "au_bom",
+            "be_wal",
             "ch_foen",
             "cl_dga",
             "co_ideam",
@@ -491,6 +494,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "ar_ina",
             "at_ehyd",
             "au_bom",
+            "be_wal",
             "ch_foen",
             "cl_dga",
             "co_ideam",
@@ -581,6 +585,17 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("metadata_station_latitude", FloatConversion()),
             "longitude": field("metadata_station_longitude", FloatConversion()),
             "crs": unpublished("https://vodostaji.voda.ba/data/internet/stations/stations.json"),
+        },
+        (ProviderId("be_wal"), "stations"): {
+            "provider_id": authored("be_wal"),
+            "station_id": field("station_no"),
+            "latitude": field("station_latitude", FloatConversion()),
+            "longitude": field("station_longitude", FloatConversion()),
+            "crs": documented(
+                "https://hydrometrie.wallonie.be/services/KiWIS/KiWIS"
+                "?service=kisters&type=queryServices&datasource=0&format=json"
+                "&request=getStationList&returnfields=all&ca_sta=all"
+            ),
         },
         (ProviderId("ca_eccc"), "stations"): {
             "provider_id": authored("ca_eccc"),
@@ -944,6 +959,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("ar_ina"), "stations"): (829, "EPSG:4326"),
     (ProviderId("at_ehyd"), "stations"): (746, "EPSG:4326"),
     (ProviderId("ba_fhmzbih"), "stations"): (60, "unknown"),
+    (ProviderId("be_wal"), "stations"): (338, "EPSG:4326"),
     (ProviderId("ca_eccc"), "stations"): (8_057, "EPSG:4326"),
     (ProviderId("cz_chmi"), "stations"): (831, "unknown"),
     (ProviderId("dk_vanda"), "stations"): (1_565, "EPSG:4326"),
@@ -1178,6 +1194,13 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "be_wal",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/be_wal/official",
+                "maintenance/catalogue/be_wal/official/selection.json",
+            ),
+        ),
+        pytest.param(
             "dk_vanda",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/dk_vanda/official",
@@ -1385,6 +1408,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ar_ina",
         "at_ehyd",
         "au_bom",
+        "be_wal",
         "ch_foen",
         "cl_dga",
         "co_ideam",
@@ -1403,6 +1427,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     elif adapter.provider_id in {
         "ar_ina",
         "at_ehyd",
+        "be_wal",
         "ch_foen",
         "cl_dga",
         "co_ideam",
@@ -1466,6 +1491,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ar_ina",
         "at_ehyd",
         "au_bom",
+        "be_wal",
         "ch_foen",
         "cl_dga",
         "co_ideam",
@@ -1497,6 +1523,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ar_ina",
         "at_ehyd",
         "au_bom",
+        "be_wal",
         "ch_foen",
         "cl_dga",
         "co_ideam",
@@ -1511,7 +1538,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         selected_receipt = product_root / f"{adapter.provider_id}.input-receipt.json"
         selected_receipt.write_text(catalogue_input_receipt.model_dump_json())
         arguments.extend(("--input-receipt", str(selected_receipt)))
-    if adapter.provider_id in {"at_ehyd", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"}:
+    if adapter.provider_id in {"at_ehyd", "be_wal", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"}:
         arguments.extend(
             (
                 "--evidence-root",
