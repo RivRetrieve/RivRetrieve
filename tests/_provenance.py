@@ -228,7 +228,6 @@ def historical_source_provenance(provenance, metadata, *, declaration_locations=
         "maintenance/catalogue/au_bom/official/catalogue.json": "maintenance/catalogue/au_bom/official/catalogue.json",
         "declarations/usgs_nwis/retention.json": "declarations/usgs_nwis/retention.json",
         "maintenance/catalogue/ar_ina/official/selection.json": "declarations/ar_ina/catalogue.json",
-        "maintenance/catalogue/bg_nimh/official/selection.json": "declarations/bg_nimh/catalogue.json",
         "maintenance/catalogue/usgs_nwis/selected-acquisitions.json": "declarations/usgs_nwis/selected-acquisitions.json",
         "maintenance/catalogue/usgs_nwis/retained-series.json": "declarations/usgs_nwis/retained-series.json",
         "maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json": "declarations/ba_fhmzbih/baseline_workbook_access.json",
@@ -353,7 +352,7 @@ def historical_source_provenance(provenance, metadata, *, declaration_locations=
             assert transform.external_inputs == inputs_for(field, datum=is_datum)
             expected_location = (
                 (f"src/rivretrieve/_internal/providers/{provider}/station_metadata.py", "project_station_metadata")
-                if provider in {"bg_nimh", "ch_foen", "cl_dga", "fr_hubeau", "usgs_nwis"}
+                if provider in {"ch_foen", "cl_dga", "fr_hubeau", "usgs_nwis"}
                 else ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata")
             )
             if provider == "usgs_nwis" and declaration_locations == origins.CATALOGUE_BUILD_DECLARATIONS:

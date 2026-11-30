@@ -163,6 +163,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `at_ehyd` | live | none | 746 | 4837 | 3369 | 0 |
 | `au_bom` | live | none | 8120 | 94412 | 51748 | 0 |
 | `ba_fhmzbih` | live | none | 60 | 132 | 48 | 0 |
+| `be_wal` | live | none | 338 | 8198 | 0 | 12758 |
 | `br_ana` | live | `ANA_IDENTIFICADOR`, `ANA_SENHA` | 17914 | 6 | 107478 | 0 |
 | `ca_eccc` | bulk store | none | 8057 | 0 | 16114 | 0 |
 | `ch_foen` | live | none | 1341 | 7008 | 41268 | 0 |
@@ -174,7 +175,9 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `fi_syke` | live | none | 2543 | 2543 | 5086 | 0 |
 | `fr_hubeau` | live | none | 7347 | 15283 | 5014 | 0 |
 | `fr_hydroportail` | live | none | 6409 | 59 | 12759 | 0 |
+| `ie_opw` | live | none | 385 | 3788 | 0 | 832 |
 | `lt_lhmt` | live | none | 97 | 0 | 194 | 0 |
+| `nl_rws` | live | none | 1706 | 2101 | 14959 | 0 |
 | `no_nve` | live | `NVE_API_KEY` | 4902 | 14847 | 0 | 29271 |
 | `pe_senamhi` | live | none | 771 | 1170 | 10395 | 0 |
 | `pl_imgw` | bulk store | none | 1301 | 0 | 3903 | 0 |
@@ -234,6 +237,68 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `ba_fhmzbih` | `discharge_reported` | `m3/s` |
 | `ba_fhmzbih` | `stage_reported` | `m` |
 | `ba_fhmzbih` | `water_temperature_reported` | `degC` |
+| `be_wal` | `discharge_complete` | `m3/s` |
+| `be_wal` | `discharge_daily_max` | `m3/s` |
+| `be_wal` | `discharge_daily_mean` | `m3/s` |
+| `be_wal` | `discharge_daily_min` | `m3/s` |
+| `be_wal` | `discharge_hourly_max` | `m3/s` |
+| `be_wal` | `discharge_hourly_mean` | `m3/s` |
+| `be_wal` | `discharge_hourly_min` | `m3/s` |
+| `be_wal` | `discharge_monthly_max` | `m3/s` |
+| `be_wal` | `discharge_monthly_mean` | `m3/s` |
+| `be_wal` | `discharge_monthly_min` | `m3/s` |
+| `be_wal` | `discharge_ultrasonic_complete` | `m3/s` |
+| `be_wal` | `discharge_ultrasonic_daily_max` | `m3/s` |
+| `be_wal` | `discharge_ultrasonic_daily_mean` | `m3/s` |
+| `be_wal` | `discharge_ultrasonic_daily_min` | `m3/s` |
+| `be_wal` | `discharge_ultrasonic_hourly_max` | `m3/s` |
+| `be_wal` | `discharge_ultrasonic_hourly_mean` | `m3/s` |
+| `be_wal` | `discharge_ultrasonic_hourly_min` | `m3/s` |
+| `be_wal` | `discharge_ultrasonic_monthly_max` | `m3/s` |
+| `be_wal` | `discharge_ultrasonic_monthly_mean` | `m3/s` |
+| `be_wal` | `discharge_ultrasonic_monthly_min` | `m3/s` |
+| `be_wal` | `discharge_ultrasonic_yearly_max` | `m3/s` |
+| `be_wal` | `discharge_ultrasonic_yearly_mean` | `m3/s` |
+| `be_wal` | `discharge_ultrasonic_yearly_min` | `m3/s` |
+| `be_wal` | `discharge_yearly_max` | `m3/s` |
+| `be_wal` | `discharge_yearly_mean` | `m3/s` |
+| `be_wal` | `discharge_yearly_min` | `m3/s` |
+| `be_wal` | `stage_absolute_complete` | `m` |
+| `be_wal` | `stage_absolute_daily_max` | `m` |
+| `be_wal` | `stage_absolute_daily_mean` | `m` |
+| `be_wal` | `stage_absolute_daily_min` | `m` |
+| `be_wal` | `stage_absolute_hourly_max` | `m` |
+| `be_wal` | `stage_absolute_hourly_mean` | `m` |
+| `be_wal` | `stage_absolute_hourly_min` | `m` |
+| `be_wal` | `stage_absolute_monthly_max` | `m` |
+| `be_wal` | `stage_absolute_monthly_mean` | `m` |
+| `be_wal` | `stage_absolute_monthly_min` | `m` |
+| `be_wal` | `stage_absolute_yearly_max` | `m` |
+| `be_wal` | `stage_absolute_yearly_mean` | `m` |
+| `be_wal` | `stage_absolute_yearly_min` | `m` |
+| `be_wal` | `stage_complete` | `m` |
+| `be_wal` | `stage_daily_max` | `m` |
+| `be_wal` | `stage_daily_mean` | `m` |
+| `be_wal` | `stage_daily_min` | `m` |
+| `be_wal` | `stage_hourly_max` | `m` |
+| `be_wal` | `stage_hourly_mean` | `m` |
+| `be_wal` | `stage_hourly_min` | `m` |
+| `be_wal` | `stage_monthly_max` | `m` |
+| `be_wal` | `stage_monthly_mean` | `m` |
+| `be_wal` | `stage_monthly_min` | `m` |
+| `be_wal` | `stage_yearly_max` | `m` |
+| `be_wal` | `stage_yearly_mean` | `m` |
+| `be_wal` | `stage_yearly_min` | `m` |
+| `be_wal` | `water_temperature_complete` | `degC` |
+| `be_wal` | `water_temperature_daily_max` | `degC` |
+| `be_wal` | `water_temperature_daily_mean` | `degC` |
+| `be_wal` | `water_temperature_daily_min` | `degC` |
+| `be_wal` | `water_temperature_hourly_max` | `degC` |
+| `be_wal` | `water_temperature_hourly_mean` | `degC` |
+| `be_wal` | `water_temperature_hourly_min` | `degC` |
+| `be_wal` | `water_temperature_monthly_max` | `degC` |
+| `be_wal` | `water_temperature_monthly_mean` | `degC` |
+| `be_wal` | `water_temperature_monthly_min` | `degC` |
 | `br_ana` | `discharge_daily_mean_bruto` | `m3/s` |
 | `br_ana` | `discharge_daily_mean_consistido` | `m3/s` |
 | `br_ana` | `discharge_instantaneous` | `m3/s` |
@@ -335,8 +400,30 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `fr_hubeau` | `water_temperature_reported` | `degC` |
 | `fr_hydroportail` | `discharge_instantaneous` | `m3/s` |
 | `fr_hydroportail` | `stage_instantaneous` | `m` |
+| `ie_opw` | `discharge_daily_max` | `m3/s` |
+| `ie_opw` | `discharge_daily_mean` | `m3/s` |
+| `ie_opw` | `discharge_daily_min` | `m3/s` |
+| `ie_opw` | `discharge_instantaneous` | `m3/s` |
+| `ie_opw` | `stage_daily_max` | `m` |
+| `ie_opw` | `stage_daily_mean` | `m` |
+| `ie_opw` | `stage_daily_min` | `m` |
+| `ie_opw` | `stage_instantaneous` | `m` |
+| `ie_opw` | `water_temperature_daily_max` | `degC` |
+| `ie_opw` | `water_temperature_daily_mean` | `degC` |
+| `ie_opw` | `water_temperature_daily_min` | `degC` |
+| `ie_opw` | `water_temperature_instantaneous` | `degC` |
 | `lt_lhmt` | `discharge_daily_mean` | `m3/s` |
 | `lt_lhmt` | `stage_daily_mean` | `m` |
+| `nl_rws` | `discharge_m3d_nvt` | `m3/s` |
+| `nl_rws` | `discharge_m3s_gem24h` | `m3/s` |
+| `nl_rws` | `discharge_m3s_nvt` | `m3/s` |
+| `nl_rws` | `stage_msl_nvt` | `m` |
+| `nl_rws` | `stage_nap_gem24h` | `m` |
+| `nl_rws` | `stage_nap_nvt` | `m` |
+| `nl_rws` | `stage_plaatslr_nvt` | `m` |
+| `nl_rws` | `stage_taw_nvt` | `m` |
+| `nl_rws` | `water_temperature_gem24h` | `degC` |
+| `nl_rws` | `water_temperature_nvt` | `degC` |
 | `no_nve` | `discharge_daily_mean` | `m3/s` |
 | `no_nve` | `discharge_hourly_mean` | `m3/s` |
 | `no_nve` | `discharge_instantaneous` | `m3/s` |

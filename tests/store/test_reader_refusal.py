@@ -505,3 +505,73 @@ def test_empty_native_schema_uses_declared_types_or_refuses(declaration, expecte
         result = _empty_physical_rows(store, manifest)
         assert result.is_empty()
         assert result.schema["source_quality"] == expected
+
+
+@pytest.mark.parametrize("spelling", ["symlink_ancestor", "relative"])
+def test_store_reader_canonicalises_keys_across_status_query_and_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spelling: str
+) -> None:
+    from rivretrieve._internal.store import integrity
+
+    real_root = tmp_path / "real_cache"
+    real_root.mkdir()
+    canonical_store = StoreRoot(
+        (_published(real_root / "fixture_bulk").rename(real_root / "fixture_bulk" / "store")).resolve()
+    )
+    if spelling == "symlink_ancestor":
+        cache_link = tmp_path / "cache_link"
+        cache_link.symlink_to(real_root, target_is_directory=True)
+        raw_store = StoreRoot(cache_link / "fixture_bulk" / "store")
+    else:
+        monkeypatch.chdir(tmp_path)
+        raw_store = StoreRoot(Path("real_cache/fixture_bulk/store"))
+
+    inspections: list[StoreRoot] = []
+    digested_parquets: list[Path] = []
+    original_inspect = integrity.inspect_integrity
+    original_digest = integrity._digest
+
+    def counted_inspect(root, provider, **kwargs):
+        inspections.append(root)
+        return original_inspect(root, provider, **kwargs)
+
+    def counted_digest(path):
+        if path.suffix == ".parquet":
+            digested_parquets.append(path)
+        return original_digest(path)
+
+    monkeypatch.setattr(integrity, "inspect_integrity", counted_inspect)
+    monkeypatch.setattr(integrity, "_digest", counted_digest)
+
+    reader = StoreReader()
+    status = reader.status(raw_store, ProviderId("fixture_bulk"))
+    assert status.store == raw_store
+    assert status.committed_path == canonical_store
+
+    query = StoreQuery(
+        store=raw_store,
+        provider_id=ProviderId("fixture_bulk"),
+        stations=("ca-001",),
+        products=(ProductId("discharge"),),
+        start=datetime(2023, 1, 1),
+        end=datetime(2024, 12, 31, 23, 59, 59),
+    )
+    first = reader.query(query)
+    second = reader.query(
+        StoreQuery(
+            store=raw_store,
+            provider_id=ProviderId("fixture_bulk"),
+            stations=("ca-002",),
+            products=(ProductId("discharge"),),
+            start=datetime(2023, 1, 1),
+            end=datetime(2024, 12, 31, 23, 59, 59),
+        )
+    )
+    evidence = reader.evidence(raw_store, ProviderId("fixture_bulk"))
+
+    assert first.store == raw_store
+    assert first.rows.height == 2
+    assert second.rows.height == 1
+    assert evidence.outcomes == ()
+    assert inspections == [canonical_store]
+    assert len(digested_parquets) == 2
