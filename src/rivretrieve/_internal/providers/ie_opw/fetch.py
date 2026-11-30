@@ -157,6 +157,7 @@ class IeOpwRequestPlanner:
                         failure_targets=tuple(
                             _request_target(station, need.product, need.known_series) for need in consumers
                         ),
+                        service_id="ie_opw.hydro_data",
                         interpret_group=parse_group if len(consumers) > 1 else None,
                     )
                 )
@@ -172,6 +173,7 @@ class IeOpwRequestPlanner:
                         source_coordinates=config.products[need.product].coordinates,
                         fetch_window=need.fetch_window,
                         failure_targets=(_request_target(station, need.product, need.known_series),),
+                        service_id="ie_opw.hydro_data",
                     )
                 )
 

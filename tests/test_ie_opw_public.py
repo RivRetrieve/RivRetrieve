@@ -346,14 +346,14 @@ def test_public_all_12_products_annotations_to_polars_utc_bundle_and_provenance(
     utc_result = rr.to_utc(result)
     assert utc_result.data.height == 12
 
-    acq_prov = result.provenance.acquisition_provenance
-    assert acq_prov is not None
-    statements = [stmt for record in acq_prov.header.source_records for stmt in record.statements]
+    statements = [stmt for record in rr.provenance("ie_opw").header.source_records for stmt in record.statements]
     assert any(stmt.kind == "license" and stmt.exact_text == "CC BY 4.0" for stmt in statements)
     assert any(
         stmt.kind == "citation" and stmt.exact_text is not None and "Office of Public Works" in stmt.exact_text
         for stmt in statements
     )
+    assert result.provenance.license == "CC BY 4.0"
+    assert "Office of Public Works" in (result.provenance.citation or "")
 
     restored = rr.from_bundle(rr.to_bundle(result))
     assert isinstance(restored, ObservationResult)
