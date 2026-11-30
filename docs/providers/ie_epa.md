@@ -228,8 +228,9 @@ Each product is one file per station, such as
 `CAS/34031/Q/complete_daymean.zip`, where `CAS` is the station's regional folder
 in HydroNet. The files cannot be filtered by date, so every request downloads
 the whole file, whatever period you ask for, and RivRetrieve then keeps only the
-requested period. Daily files are small. A `complete_15min.zip` file can be up
-to about 10 MB compressed; the median of 70 sampled files was 2.9 MB. Both
+requested period. Daily files are small, at most about 148 KB compressed. A
+`complete_15min.zip` file can be up to about 10 MB compressed; the median of 70
+sampled files was 2.77 MB. Both
 `stage_15min` series (`relative` and `absolute`) come from one download of
 `S/complete_15min.zip`, so if that download fails, both series fail. Every other
 file succeeds or fails on its own: a failed stage file does not prevent
@@ -239,11 +240,12 @@ RivRetrieve reads only the full-history files `complete_daymean.zip` and
 `complete_15min.zip`. It does not use the rolling `1year_daymean.zip` and
 `3_months.zip` files, which hold nothing the full-history files lack.
 
-The EPA regenerates the files about once a day, roughly between 11:00 and 13:00
-UTC, each station on its own schedule. The newest daily row is usually an
-`Unchecked` mean of a partial day, and its value changes when the file is next
-regenerated. For example, discharge at `34031` for 2026-11-28 was 0.715 m³/s in
-one export and 0.671 m³/s in the next. When a later request reuses a result
+The EPA regenerates the files about once a day, roughly between 09:40 and 13:05
+UTC, with stations grouped by region. Daily discharge files end on the
+regeneration date, with either an `Unchecked` mean of the partial day so far or
+an empty row, and that row changes in later exports. Daily stage files end on the
+day before. For example, discharge at `34031` for 2026-11-28 was 0.715 m³/s in
+one export and 0.671 m³/s in a later export. When a later request reuses a result
 saved in the local store, it returns the saved values, which may differ from
 what HydroNet publishes today. Use `cache="bypass"` to download the file again.
 
