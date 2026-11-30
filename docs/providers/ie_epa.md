@@ -219,6 +219,45 @@ reading has a label one hour later in `ie_epa`, and the two agree after
 stage as above sea level, while `ie_epa` leaves the reference of its absolute
 stage unknown.
 
+## Downloads and updates
+
+Observation retrieval is not yet available. This section describes how
+requests will behave once it is.
+
+Each product is one file per station, such as
+`CAS/34031/Q/complete_daymean.zip`, where `CAS` is the station's regional folder
+in HydroNet. The files cannot be filtered by date, so every request downloads
+the whole file, whatever period you ask for, and RivRetrieve then keeps only the
+requested period. Daily files are small. A `complete_15min.zip` file can be up
+to about 10 MB compressed; the median of 70 sampled files was 2.9 MB. Both
+`stage_15min` series (`relative` and `absolute`) come from one download of
+`S/complete_15min.zip`, so if that download fails, both series fail. Every other
+file succeeds or fails on its own: a failed stage file does not prevent
+discharge from being returned.
+
+RivRetrieve reads only the full-history files `complete_daymean.zip` and
+`complete_15min.zip`. It does not use the rolling `1year_daymean.zip` and
+`3_months.zip` files, which hold nothing the full-history files lack.
+
+The EPA regenerates the files about once a day, roughly between 11:00 and 13:00
+UTC, each station on its own schedule. The newest daily row is usually an
+`Unchecked` mean of a partial day, and its value changes when the file is next
+regenerated. For example, discharge at `34031` for 2026-11-28 was 0.715 m³/s in
+one export and 0.671 m³/s in the next. When a later request reuses a result
+saved in the local store, it returns the saved values, which may differ from
+what HydroNet publishes today. Use `cache="bypass"` to download the file again.
+
+A file can end with rows that have no values. For example, discharge at `32004`
+has its last value on 1980-04-18 and daily rows without values up to 2022-11-02.
+These rows are unmeasured slots, not failures. A file can also contain no rows
+at all (`#Rows;0`); such a request returns no observations and is downloaded
+again next time.
+
+A download is rejected as a failure for its series, and none of its rows are
+returned, when the archive is damaged or truncated, holds anything other than
+the one expected `.csv` file, or has a `#Rows` header that differs from the
+number of rows in the file.
+
 ## Availability
 
 HydroNet publishes no availability field. RivRetrieve reads it from each
@@ -231,6 +270,14 @@ station's file list:
 - **unknown**: the list does not name the file. A missing file is not an EPA
   statement that the series does not exist, so RivRetrieve never marks it
   `unavailable`. Unknown pairs can still be selected.
+
+Once retrieval is available, an `unknown` station-product is requested in the
+same way as an available one. If HydroNet has since published the file, its data
+is returned. If the file does not exist, HydroNet answers with HTTP 404 and the
+request is reported as a failure saying that the station's file list does not
+list the file. It is not treated as a successful answer with no data. A 404 for
+a file that the catalogue lists as available is reported as a different
+failure: the listed file is missing from HydroNet.
 
 Rolling files (`1year_daymean.zip`, `3_months.zip`) never set availability.
 The register's free-text `DATA_AVAILABLE` field is not used either, because it
