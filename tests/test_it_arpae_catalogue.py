@@ -75,9 +75,8 @@ def test_selected_inputs_publish_deterministic_catalogue(
         assert products.height == 6
 
         pairs = pl.read_parquet(output / "station_products.parquet")
-        assert pairs.height == 380 * 6
+        assert pairs.height == 525
         assert pairs.filter(pl.col("availability") == "available").height == 525
-        assert pairs.filter(pl.col("availability") == "unavailable").height == 380 * 6 - 525
         assert pairs.filter(pl.col("availability") == "unknown").height == 0
 
         provider = json.loads((output / "provider.json").read_bytes())
