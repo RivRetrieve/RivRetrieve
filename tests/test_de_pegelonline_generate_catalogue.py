@@ -386,7 +386,7 @@ def test_build_catalogue_is_gated_on_origins():
         generate_catalogue.build_catalogue(_native_table(), broken, acquisition_provenance=_provenance())
 
 
-# --- describe_station_products (source_series.json) --------------------------
+# --- describe_station_products (source_series.parquet) ------------------------
 
 
 def test_describe_station_products_groups_stations_sharing_identical_facts():

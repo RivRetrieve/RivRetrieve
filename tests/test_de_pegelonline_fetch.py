@@ -1,9 +1,4 @@
-"""Request construction and response-outcome mapping for de_pegelonline retrieval.
-
-Exercises `fetch()`/`config()` directly, the way this codebase tests retrieval
-logic ahead of full provider wiring (`declaration.py`/`provider_manifest.py`
-registration is #1020's job, not this step's).
-"""
+"""Request construction and response-outcome mapping for de_pegelonline retrieval."""
 
 import json
 from datetime import UTC, datetime, timedelta

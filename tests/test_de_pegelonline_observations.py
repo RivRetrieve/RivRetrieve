@@ -297,7 +297,14 @@ def test_hofkirchen_scheduled_stage_trm_recording_captures_difference_in_cm_whil
     )
     result = rr.fetch(selection, start="2026-11-27", end="2026-11-29", cache="bypass")
     frame = result.to_polars(annotations="difference").sort("time")
-    raw = sorted(_raw_records(recording_path), key=lambda r: str(r["timestamp"]))
+    ann_table = rr.annotations(result)
+    assert ann_table is not None
+    assert "difference" in result.to_polars(annotations=True).columns
+    raw = sorted(
+        _raw_records(recording_path), key=lambda r: datetime.fromisoformat(str(r["timestamp"])).replace(tzinfo=None)
+    )
+    assert frame["time"].to_list() == [datetime.fromisoformat(str(r["timestamp"])).replace(tzinfo=None) for r in raw]
+    assert frame["time_zone"].to_list() == [_format_offset(datetime.fromisoformat(str(r["timestamp"]))) for r in raw]
     assert [round(v, 10) for v in frame["value"].to_list()] == [round(float(r["value"]) / 100.0, 10) for r in raw]
     assert frame["difference"].to_list() == [float(r["difference"]) for r in raw]
 
