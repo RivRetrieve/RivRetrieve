@@ -458,10 +458,12 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                     "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
                     "cl_dga": "maintenance/catalogue/cl_dga/official/native.parquet",
                     "co_ideam": "maintenance/catalogue/co_ideam/official/native.parquet",
+                    "de_pegelonline": "maintenance/catalogue/de_pegelonline/official/native.parquet",
                     "dk_vanda": "maintenance/catalogue/dk_vanda/official",
                     "ee_est": "maintenance/catalogue/ee_est/official/native.parquet",
                     "fi_syke": "maintenance/catalogue/fi_syke/official",
                     "ie_opw": "maintenance/catalogue/ie_opw/official/native.parquet",
+                    "nl_rws": "maintenance/catalogue/nl_rws/official/native.parquet",
                     "pe_senamhi": "maintenance/catalogue/pe_senamhi/official",
                     "si_arso": "maintenance/catalogue/si_arso/official/native.parquet",
                 }.get(provider, f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet")

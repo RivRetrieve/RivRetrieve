@@ -249,10 +249,13 @@ class _ProviderHandle:
                     f"Provider {self.provider_id} uses a compiled store; refresh requires "
                     f'rivretrieve.download("{self.provider_id}"). No transfer was started.'
                 )
+            from rivretrieve._internal.store.reader import _canonical_store_root
+
+            target_store = _canonical_store_root(self._store_root if store is None else store)
             result = self._drive_store(
                 request,
                 self._store_config,
-                self._store_root if store is None else store,
+                target_store,
                 receipts=receipts,
                 scope=scope,
                 known_series=known_series,

@@ -10,6 +10,7 @@ NEUSTADT collision) live in a separate, evidence-marked test module.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -168,7 +169,15 @@ SAMPLE_PAYLOAD = [
         "NEUSTADT",
         water_shortname="OSTSEE",
         water_longname="OSTSEE",
-        timeseries=[],
+        timeseries=[_w_series("cm", gauge_zero_value=0.0)],
+    ),
+    # Non-hydrological-only station (only DFH/GRU): dropped at native-table derivation.
+    _station(
+        "99999999-0000-0000-0000-000000000099",
+        "ONLY_BRIDGE_CLEARANCE",
+        water_shortname="ELBE",
+        water_longname="ELBE",
+        timeseries=[{"shortname": "DFH", "longname": "DURCHFAHRTSHOEHE", "unit": "cm", "equidistance": 15}],
     ),
 ]
 
@@ -377,13 +386,13 @@ def test_build_catalogue_is_gated_on_origins():
         generate_catalogue.build_catalogue(_native_table(), broken, acquisition_provenance=_provenance())
 
 
-# --- describe_station_products (source_series.json) --------------------------
+# --- describe_station_products (source_series.parquet) ------------------------
 
 
 def test_describe_station_products_groups_stations_sharing_identical_facts():
-    """CELLE, ACHLEITEN and NEUSTADT(LEINE) all publish `W` as `cm` with the
-    same shared `gaugeZero.unit` text, so they must collapse into one
-    description rather than being repeated per station."""
+    """CELLE, ACHLEITEN, NEUSTADT (LEINE), and NEUSTADT (OSTSEE) all publish
+    `W` as `cm` with the same shared `gaugeZero.unit` text, so they collapse into
+    one description rather than being repeated per station."""
     descriptions = generate_catalogue.describe_station_products(_native_table())
     w_cm = next(d for d in descriptions.descriptions if d.product_id == "W" and d.facts[0].source_unit.value == "cm")
 
@@ -391,6 +400,7 @@ def test_describe_station_products_groups_stations_sharing_identical_facts():
         "b475386c-30cc-453a-b3b7-1d17ace13595",  # CELLE
         "c389c9e2-a5d8-4104-a4cf-510ade44f143",  # ACHLEITEN
         "dda39817-d01d-467f-a6a3-7487011a45d1",  # NEUSTADT (LEINE)
+        "3f0b6b74-80a9-4576-a3cb-ea967dfc349f",  # NEUSTADT (OSTSEE)
     }
 
 
@@ -414,13 +424,49 @@ def test_describe_station_products_trm_inherits_w_gauge_zero_unit_text():
     assert trm.station_ids == ("b475386c-30cc-453a-b3b7-1d17ace13595",)  # CELLE
 
 
-def test_describe_station_products_covers_every_product_and_excludes_empty_stations():
+def test_station_native_table_drops_non_hydrological_only_stations():
+    table = _native_table()
+    uuids = set(table.data["uuid"].to_list())
+    assert "99999999-0000-0000-0000-000000000099" not in uuids
+    assert table.data.height == len(SAMPLE_PAYLOAD) - 1
+
+
+def test_describe_station_products_order_is_deterministic_across_fact_segments():
+    nhn_station = _station(
+        "11111111-2222-3333-4444-555555555555",
+        "WALTROP_NHN",
+        timeseries=[
+            {
+                "shortname": "W",
+                "longname": "WASSERSTAND ROHDATEN",
+                "unit": "cm",
+                "equidistance": 15,
+                "gaugeZero": {"unit": "m. ü. NHN", "value": 40.0, "validFrom": "2000-01-01"},
+            }
+        ],
+    )
+    payload = [*SAMPLE_PAYLOAD, nhn_station]
+    forward = generate_catalogue.describe_station_products(
+        generate_catalogue.station_native_table(payload, retrieved_at=RETRIEVED_AT)
+    )
+    reversed_table = generate_catalogue.station_native_table(list(reversed(payload)), retrieved_at=RETRIEVED_AT)
+    backward = generate_catalogue.describe_station_products(reversed_table)
+    assert forward == backward
+    w_cm_keys = [
+        (d.product_id, d.identity.namespace, d.identity.published_id or "", tuple(f.facts_id for f in d.facts))
+        for d in forward.descriptions
+        if d.product_id == "W" and d.facts[0].source_unit.value == "cm"
+    ]
+    assert len(w_cm_keys) == 2
+    assert w_cm_keys == sorted(w_cm_keys)
+
+
+def test_describe_station_products_covers_every_product_and_excludes_dropped_stations():
     descriptions = generate_catalogue.describe_station_products(_native_table())
 
     assert {d.product_id for d in descriptions.descriptions} == {"W", "WT", "TRM", "TRM_WT", "Q"}
     all_station_ids = {station_id for d in descriptions.descriptions for station_id in d.station_ids}
-    # NEUSTADT (OSTSEE) publishes no timeseries at all.
-    assert "3f0b6b74-80a9-4576-a3cb-ea967dfc349f" not in all_station_ids
+    assert "99999999-0000-0000-0000-000000000099" not in all_station_ids
 
 
 def test_describe_station_products_is_provider_scoped():
@@ -448,15 +494,17 @@ def test_station_metadata_projects_names_and_the_w_vertical_datum_regime():
     ).row(0, named=True)
     assert celle["source_field"] == "w_gauge_zero_value"
     assert celle["source_value"] == "31.82"
-    assert celle["source_datum"] == "cm"
-    assert celle["source_datum_field"] == "w_unit"
+    assert celle["source_unit"] == "m"
+    assert celle["source_datum"] == "m. ü. NN"
+    assert celle["source_datum_field"] == "w_gauge_zero_unit"
     assert celle["datum_support_fact"] is not None
 
     m_nn = metadata.filter(
         (pl.col("station_id") == "2813f196-3404-4ac2-92be-e288fe1607af") & (pl.col("attribute_role") == "elevation")
     ).row(0, named=True)
     assert m_nn["state"] == "source_null"
-    assert m_nn["source_datum"] == "m+NN"
+    assert m_nn["source_unit"] == "m"
+    assert m_nn["source_datum"] is None
 
     names = metadata.filter(
         (pl.col("station_id") == "b475386c-30cc-453a-b3b7-1d17ace13595") & (pl.col("attribute_role") == "station_name")
@@ -502,3 +550,231 @@ def test_build_acquisition_provenance_is_internally_closed():
 
     assert provenance.provider_id == "de_pegelonline"
     assert {statement.kind for source in provenance.source_records for statement in source.statements} == {"license"}
+
+
+def test_read_catalogue_sources_and_main_cli_compose_offline(tmp_path: Path):
+    import hashlib
+    import json
+
+    from rivretrieve._internal.acquisition_provenance import (
+        ArchiveMemberReference,
+        AuthoredDeclarationInput,
+        CatalogueBuildInputs,
+        CodeReference,
+        RetainedInputReceipt,
+        RetainedInputReference,
+        RetainedInputUse,
+    )
+    from rivretrieve._internal.catalogues.native import write_native_table
+
+    evidence_root = tmp_path / "evidence"
+    official_dir = evidence_root / "maintenance/catalogue/de_pegelonline/official"
+    official_dir.mkdir(parents=True)
+
+    stations_path = official_dir / "stations.json"
+    stations_bytes = json.dumps(SAMPLE_PAYLOAD).encode("utf-8")
+    stations_path.write_bytes(stations_bytes)
+
+    terms_path = official_dir / "terms.html"
+    terms_bytes = (
+        b"<html><body><p>Informationen, Produkte oder Dienste, die Sie von dieser Website erhalten, "
+        b"d&uuml;rfen &uuml;bernommen werden. Dies geschieht auf der Grundlage der Lizenz "
+        b'<a href="https://www.govdata.de/dl-de/zero-2-0">DL-DE-&gt;Zero-2.0</a></p></body></html>'
+    )
+    terms_path.write_bytes(terms_bytes)
+
+    native_path = official_dir / "native.parquet"
+    native = generate_catalogue.station_native_table(
+        SAMPLE_PAYLOAD,
+        retrieved_at=RetrievedAt(generate_catalogue.ATTESTED_STATIONS_RETRIEVED_AT),
+    )
+    write_native_table(native, native_path)
+    native_bytes = native_path.read_bytes()
+
+    rev = "a" * 40
+    manifest_sha = "b" * 64
+
+    def _ref(rel: str, data: bytes, role: str, art_id: str) -> RetainedInputReference:
+        return RetainedInputReference(
+            consumer_path=rel,
+            archive_repository="https://github.com/RivRetrieve/verification-evidence",
+            archive_revision=rev,
+            collection_id="de_pegelonline-catalogue-2026-11-30-v1",
+            manifest_sha256=manifest_sha,
+            artifact_id=art_id,
+            sha256=hashlib.sha256(data).hexdigest(),
+            byte_size=len(data),
+            role=role,
+        )
+
+    native_ref = _ref(
+        "maintenance/catalogue/de_pegelonline/official/native.parquet", native_bytes, "derived_input", "native"
+    )
+    stations_ref = _ref(
+        "maintenance/catalogue/de_pegelonline/official/stations.json", stations_bytes, "publisher_original", "stations"
+    )
+    terms_ref = _ref(
+        "maintenance/catalogue/de_pegelonline/official/terms.html", terms_bytes, "publisher_original", "terms"
+    )
+
+    review_path = evidence_root / "maintenance/catalogue/station_metadata/review.json"
+    review_path.parent.mkdir(parents=True)
+    review_bytes = b'{"providers":{}}'
+    review_path.write_bytes(review_bytes)
+    review_decl = CodeReference(
+        repository="https://github.com/RivRetrieve/verification-evidence",
+        revision=rev,
+        repository_path="declarations/station_metadata/review.json",
+        symbol=None,
+    )
+
+    receipt = RetainedInputReceipt(
+        schema_version=3,
+        archive_code_revision=rev,
+        code_revision=rev,
+        declaration_revision=rev,
+        inputs=(native_ref, stations_ref, terms_ref),
+        declaration_inputs=(
+            AuthoredDeclarationInput(
+                consumer_path="maintenance/catalogue/station_metadata/review.json",
+                declaration=review_decl,
+                sha256=hashlib.sha256(review_bytes).hexdigest(),
+                byte_size=len(review_bytes),
+            ),
+        ),
+    )
+    receipt_file = tmp_path / "receipt.json"
+    receipt_file.write_text(receipt.model_dump_json(), encoding="utf-8")
+
+    sources = generate_catalogue.read_catalogue_sources(evidence_root, input_receipt=receipt)
+    assert sources.checked_on.isoformat() == "2026-11-24"
+    assert sources.provenance.native_table is not None
+    assert sources.provenance.native_table.location_kind == "retained"
+
+    def _archive_member(r: RetainedInputReference) -> ArchiveMemberReference:
+        return ArchiveMemberReference(
+            archive_repository=r.archive_repository,
+            archive_revision=r.archive_revision,
+            collection_id=r.collection_id,
+            manifest_sha256=r.manifest_sha256,
+            artifact_id=r.artifact_id,
+            sha256=r.sha256,
+            byte_size=r.byte_size,
+            role=r.role,
+        )
+
+    from rivretrieve._internal.providers.de_pegelonline.origins import CATALOGUE_BUILD_DECLARATIONS
+
+    build_inputs = CatalogueBuildInputs(
+        build=CodeReference(
+            repository="https://github.com/RivRetrieve/RivRetrieve",
+            revision=rev,
+            repository_path="src/rivretrieve/_internal/providers/de_pegelonline/generate_catalogue.py",
+            symbol="write_catalogue",
+        ),
+        declarations=tuple(
+            review_decl
+            if symbol is None
+            else CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision=rev,
+                repository_path=path,
+                symbol=symbol,
+            )
+            for path, symbol in CATALOGUE_BUILD_DECLARATIONS
+        ),
+        inputs=(
+            RetainedInputUse(
+                reference=_archive_member(native_ref),
+                usage="native_table",
+                facts=(
+                    "source.station.native_identity",
+                    "source.station.native_geometry",
+                    "source.station.documented_crs",
+                    "source.product.native_timeseries_shortnames",
+                    "source.product.temporal_meaning",
+                    "source.station_product.native_timeseries_listing",
+                    "source.station.timeseries_entry",
+                    "source.station.gauge_zero",
+                    "source.station.timeseries_equidistance",
+                ),
+            ),
+            RetainedInputUse(
+                reference=_archive_member(stations_ref),
+                usage="recording",
+                facts=(
+                    "source.station.native_identity",
+                    "source.station.native_geometry",
+                    "source.station.documented_crs",
+                    "source.product.native_timeseries_shortnames",
+                    "source.product.temporal_meaning",
+                    "source.station_product.native_timeseries_listing",
+                    "source.station.timeseries_entry",
+                    "source.station.gauge_zero",
+                    "source.station.timeseries_equidistance",
+                ),
+            ),
+            RetainedInputUse(
+                reference=_archive_member(terms_ref),
+                usage="recording",
+                facts=("source.de_pegelonline.license_statement",),
+            ),
+        ),
+    )
+    build_inputs_file = tmp_path / "build-inputs.json"
+    build_inputs_file.write_text(build_inputs.model_dump_json(), encoding="utf-8")
+
+    # Refuse writing inside a .git checkout
+    git_checkout = tmp_path / "repo"
+    (git_checkout / ".git").mkdir(parents=True)
+    with pytest.raises(FatalContractError, match="outside source checkouts"):
+        generate_catalogue.main(
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_file),
+                "--build-inputs",
+                str(build_inputs_file),
+                "--out",
+                str(git_checkout / "out"),
+            ]
+        )
+
+    out_dir = tmp_path / "candidate"
+    assert (
+        generate_catalogue.main(
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_file),
+                "--build-inputs",
+                str(build_inputs_file),
+                "--out",
+                str(out_dir),
+            ]
+        )
+        == 0
+    )
+    assert (out_dir / "provider.json").is_file()
+    assert (out_dir / "croissant.json").is_file()
+    assert not (out_dir / "native.parquet").exists()
+
+    # Refuse recomputed native mismatch (drop a kept hydrological station)
+    altered = [*SAMPLE_PAYLOAD[:-2]]
+    stations_path.write_bytes(json.dumps(altered).encode("utf-8"))
+    altered_bytes = stations_path.read_bytes()
+    receipt2 = receipt.model_copy(
+        update={
+            "inputs": (
+                native_ref,
+                stations_ref.model_copy(
+                    update={"sha256": hashlib.sha256(altered_bytes).hexdigest(), "byte_size": len(altered_bytes)}
+                ),
+                terms_ref,
+            )
+        }
+    )
+    with pytest.raises(FatalContractError, match="recomputed native table differs"):
+        generate_catalogue.read_catalogue_sources(evidence_root, input_receipt=receipt2)

@@ -61,71 +61,71 @@
       "@type": "cr:FileObject",
       "contentUrl": "stations.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "8dfc78364f849d6e49b10a96f57caf50c4b872b8bdb72bfffa80fff73b4fad07",
-      "contentSize": "28962 B"
+      "sha256": "7e8d49da4c015ff9c371934e82ada701b56a76c355f9057b9eeb7379c5843e11",
+      "contentSize": "28226 B"
     },
     {
       "@id": "station_products.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "station_products.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "74412d356dfea29e588e0e406d4de9818b48fb098180301f46e4a0dc82e22d6f",
-      "contentSize": "23894 B"
+      "sha256": "434117813d3730a45edc6a61cd46b65ca18d98fc2975cd5313e80a722341d277",
+      "contentSize": "23297 B"
     },
     {
       "@id": "provenance.json",
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "286475c08e986f0bf1cc4521f2ab6d4af218124e87eeadc4e786f9f34b079ae0",
-      "contentSize": "9502 B"
+      "sha256": "e4898fa2731f8af645ffa00fe6db4dd4af63f339407f095a10110bcc25a8e6a5",
+      "contentSize": "11235 B"
     },
     {
       "@id": "provenance_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "95e6260e5e029a7a9238590ea7a8a056560f498b296a0a66a1e23c299606a06a",
-      "contentSize": "2766 B"
+      "sha256": "19eee0b25d7edd5551281013ea3a6265a3c160a0294f8e398e5ba780a0cfca83",
+      "contentSize": "2747 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_acquisitions.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "857af92db9f4c0a981fb1ea47f4f91df9a19d9ee4624b41181af6c9eafba55fe",
-      "contentSize": "6265 B"
+      "sha256": "d806e1b179daa0b6761327aaf833f74a52687f4d613ba84c460aa36743b5c451",
+      "contentSize": "6293 B"
     },
     {
       "@id": "provenance_bindings.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "9e9ced77315f6876fabf9f0bc6d98599c272c5c9e4e31efe633e3fc2ca8e1586",
-      "contentSize": "2468 B"
+      "sha256": "883245d7971cbe01f1d897a9b6f2a4f903a6cb3c29cc19cb174c192e85ac7256",
+      "contentSize": "2448 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "ec439daf6bc032f165295fb9bc2b2a5b2843e63b9118e98721319e13cf26022b",
-      "contentSize": "1394 B"
+      "sha256": "6cf708e51586cb12da2666a67b7137a97b4be4e75bef357943d86d0610c7242f",
+      "contentSize": "1389 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "fe1b2ac21df4f8360c88fa8a0199ac431767a362b93a9683dd4c14ad478919e7",
-      "contentSize": "1653 B"
+      "sha256": "bc12fed0b032f85422031f584f32f559e6db22421cb101bcfc6546011a834c3d",
+      "contentSize": "1655 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "dbaab7365f8454d07b12862730dbcac4830609c733497cb05277277af440e3e5",
+      "sha256": "3414a64bb2b1ac85a42ca5ca32c2677315bfc3c69b46a720baf66ab83dfc4b84",
       "contentSize": "118 B"
     },
     {
@@ -133,16 +133,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "physical_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "258c141724e934d27faf8f33bdebcf67082075bfc772895adce597012f43130e",
-      "contentSize": "19125 B"
+      "sha256": "ab491a24ef92a151f90e3cde1f4cbc63ed52323e4c4ba5d43d99a982563f2879",
+      "contentSize": "19135 B"
     },
     {
       "@id": "source_series.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "source_series.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "8f109af0763ae4088f46ffa122f67621e0498817a16fc33041432b8afe229be4",
-      "contentSize": "23979 B"
+      "sha256": "c969080710463496653bb93ab2644162ea08bde6e44f99674eff01b024310fd6",
+      "contentSize": "23999 B"
     },
     {
       "@id": "series_claims.parquet",
@@ -157,8 +157,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "c1216788a65504a4fb81e2a4ae22b84ee0cbdda578f6084c2032f1ad1f0eefe4",
-      "contentSize": "42877 B"
+      "sha256": "8e9dbe1566b2713a57f32f5ad4be981b0ed75cbce10be10221f953a2d1db2561",
+      "contentSize": "42070 B"
     }
   ],
   "recordSet": [
@@ -1042,7 +1042,7 @@
           }
         }
       ],
-      "description": "Station metadata from WSV/GDWS's PEGELONLINE service (https://www.pegelonline.wsv.de/webservices/rest-api/v2). This RivRetrieve projection selected the fields below from the published station catalogue; source names and absence remain unchanged. The `elevation` field's `w_unit` datum association records the W timeseries' own native unit (`cm`, `m+NN` or `m+PNP`) alongside its `gaugeZero` value, not a geodetic elevation datum code, so a later conversion step can find the vertical-datum regime without re-fetching the source. PEGELONLINE's terms page states the licence `DL-DE->Zero-2.0` over information, products and services from the site with no origin-based exception."
+      "description": "Station metadata from WSV/GDWS's PEGELONLINE service (https://www.pegelonline.wsv.de/webservices/rest-api/v2). This RivRetrieve projection selected the fields below from the published station catalogue; source names and absence remain unchanged. The `elevation` field exposes `w_gauge_zero_value` in metres (`m`) as the `W` timeseries gauge-zero altitude (Pegelnullpunkt) above the station's published geodetic vertical datum (`w_gauge_zero_unit`, such as `m. ü. NHN`, `m. ü. NN`, `m ü. A.`, or `mü.M.`), not ground elevation. PEGELONLINE's terms page states the licence `DL-DE->Zero-2.0` over information, products and services from the site with no origin-based exception."
     },
     {
       "@id": "provenance_facts",
@@ -1578,14 +1578,41 @@
   "isBasedOn": {
     "@id": "native-table",
     "@type": "sc:MediaObject",
-    "name": "Historical committed native catalogue build input",
-    "contentUrl": "https://github.com/RivRetrieve/RivRetrieve/blob/0012c9c2af5e0b0dff784cbce87989e68aba6693/src/rivretrieve/_internal/providers/de_pegelonline/catalogue/native.parquet",
-    "sha256": "9795cc49e5c5c06c3adca2f16c00002ce7e5313d162b2032b829ba51246a49a4",
-    "contentSize": "61650 B",
-    "creator": {
-      "@type": "sc:Organization",
-      "name": "RivRetrieve"
-    },
-    "description": "RivRetrieve materialization of the separately attributed source inputs."
+    "identifier": "de_pegelonline-native-parquet",
+    "name": "Adopted retained input",
+    "sha256": "b09b2d0e115b383b1d19b221cab93bbfbe0922c7710c8c128584ff9daea947cc",
+    "contentSize": "60088 B",
+    "additionalProperty": [
+      {
+        "@type": "sc:PropertyValue",
+        "name": "archive_repository",
+        "value": "https://github.com/RivRetrieve/verification-evidence"
+      },
+      {
+        "@type": "sc:PropertyValue",
+        "name": "collection_id",
+        "value": "de_pegelonline-catalogue-2026-11-30-v1"
+      },
+      {
+        "@type": "sc:PropertyValue",
+        "name": "manifest_sha256",
+        "value": "795d3b6ddbb5e10397a557356e3390c6c8b45a9212b7ec8f85f986681ca84049"
+      },
+      {
+        "@type": "sc:PropertyValue",
+        "name": "artifact_id",
+        "value": "de_pegelonline-native-parquet"
+      },
+      {
+        "@type": "sc:PropertyValue",
+        "name": "role",
+        "value": "derived_input"
+      },
+      {
+        "@type": "sc:PropertyValue",
+        "name": "usage",
+        "value": "native_table"
+      }
+    ]
   }
 }

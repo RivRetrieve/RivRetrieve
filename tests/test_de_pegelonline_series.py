@@ -1,15 +1,10 @@
 """Synthetic controls for Germany PEGELONLINE series identity and physical facts.
 
-Unit, `equidistance` and `gaugeZero` values used below are copied from genuine
-station entries in the committed fixture `tests/test_data/de_pegelonline_stations.json`
-(step 1/2's settled source), not invented, per
-`planning/visions/2026-11-25-de-pegelonline-series-identity-and-physical-meaning.md`.
+Unit, `equidistance` and `gaugeZero` values inlined below are transcribed from
+genuine PEGELONLINE station entries.
 """
 
 from __future__ import annotations
-
-import json
-from pathlib import Path
 
 import pytest
 
@@ -18,39 +13,41 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.de_pegelonline.series import QUANTITIES, source_series
 from rivretrieve._internal.source_series import EvidenceState, admission
 
-FIXTURE_PATH = Path(__file__).parent / "test_data" / "de_pegelonline_stations.json"
-
-
-def _load_stations_by_longname() -> dict[str, dict[str, object]]:
-    data = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
-    return {station["longname"]: station for station in data}
-
-
-_STATIONS = _load_stations_by_longname()
-
-
-def _timeseries(longname: str, shortname: str) -> dict[str, object]:
-    station = _STATIONS[longname]
-    for entry in station["timeseries"]:
-        if entry["shortname"] == shortname:
-            return entry
-    raise AssertionError(f"{longname} has no {shortname} timeseries in the fixture")
+_UUIDS = {
+    "HOFKIRCHEN": "616dd98e-816d-4e17-b8cd-57b163dbc8a2",
+    "SCHWABELWEIS": "7644f1d7-3198-4313-9340-abefd459a4f3",
+}
 
 
 def _uuid(longname: str) -> str:
-    return str(_STATIONS[longname]["uuid"])
+    return _UUIDS[longname]
 
 
-# Real per-unit-regime examples confirmed present in the committed fixture.
-CELLE_W = _timeseries("CELLE", "W")  # cm, gaugeZero present ("m. ü. NN")
-WALTROP_W = _timeseries("WALTROP", "W")  # m+NN, gaugeZero absent
-DIEMELTALSPERRE_W = _timeseries("DIEMELTALSPERRE", "W")  # m+PNP, gaugeZero present
-AHLDEN_W = _timeseries("AHLDEN", "W")  # cm, gaugeZero absent
-HOFKIRCHEN_Q = _timeseries("HOFKIRCHEN", "Q")  # m³/s, equidistance=15
-HOFKIRCHEN_W = _timeseries("HOFKIRCHEN", "W")  # cm, equidistance=15, same station as WT below
-HOFKIRCHEN_WT = _timeseries("HOFKIRCHEN", "WT")  # °C, equidistance=60, carries an 'Ausfall' comment
-HOFKIRCHEN_TRM = _timeseries("HOFKIRCHEN", "TRM")  # cm, no equidistance at all
-SCHWABELWEIS_TRM_WT = _timeseries("SCHWABELWEIS", "TRM_WT")  # °C, no equidistance at all
+# Attested per-unit-regime examples from PEGELONLINE stations.json.
+CELLE_W: dict[str, object] = {
+    "shortname": "W",
+    "unit": "cm",
+    "equidistance": 15,
+    "gaugeZero": {"unit": "m. ü. NN"},
+}
+WALTROP_W: dict[str, object] = {"shortname": "W", "unit": "m+NN", "equidistance": 1, "gaugeZero": None}
+DIEMELTALSPERRE_W: dict[str, object] = {
+    "shortname": "W",
+    "unit": "m+PNP",
+    "equidistance": 15,
+    "gaugeZero": {"unit": "m. ü. NN"},
+}
+AHLDEN_W: dict[str, object] = {"shortname": "W", "unit": "cm", "equidistance": 15, "gaugeZero": None}
+HOFKIRCHEN_Q: dict[str, object] = {"shortname": "Q", "unit": "m³/s", "equidistance": 15}
+HOFKIRCHEN_W: dict[str, object] = {
+    "shortname": "W",
+    "unit": "cm",
+    "equidistance": 15,
+    "gaugeZero": {"unit": "m. ü. NHN"},
+}
+HOFKIRCHEN_WT: dict[str, object] = {"shortname": "WT", "unit": "°C", "equidistance": 60}
+HOFKIRCHEN_TRM: dict[str, object] = {"shortname": "TRM", "unit": "cm"}
+SCHWABELWEIS_TRM_WT: dict[str, object] = {"shortname": "TRM_WT", "unit": "°C"}
 
 
 def test_quantity_mapping_uses_the_dimensional_admission_vocabulary():
@@ -249,3 +246,10 @@ def test_no_fact_or_identity_anywhere_concerns_the_excluded_live_status_codes():
         dumped = series.model_dump_json().casefold()
         assert "mnwmhw" not in dumped
         assert "nswhsw" not in dumped
+
+
+@pytest.mark.parametrize("datum_spelling", ["m. ü. NHN", "m. ü. NN", "m ü. A.", "mü.M."])
+def test_all_attested_gauge_zero_unit_spellings_are_preserved_verbatim(datum_spelling: str) -> None:
+    facts = source_series("station", "W", unit="cm", equidistance=15, gauge_zero_unit=datum_spelling).facts[0]
+    assert facts.vertical_datum.state is EvidenceState.KNOWN
+    assert facts.vertical_datum.value == datum_spelling

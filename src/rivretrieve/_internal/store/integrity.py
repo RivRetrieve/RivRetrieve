@@ -39,11 +39,10 @@ from rivretrieve._internal.store.validation import (
     StoreRoot,
     ValidatedStore,
     _check_revision,
-    _read_raw_manifest,
+    _parse_raw_manifest_bytes,
+    _read_manifest_bytes,
     _refuse,
-    _supporting_outcomes,
-    _validate_store_contents,
-    validate_store,
+    _validate_store_contents_with_metadata,
 )
 from rivretrieve._internal.time_axis import TimeAxis
 
@@ -182,7 +181,7 @@ def _verify_all_contents(
     files: Mapping[str, FileIdentity],
     *,
     allow_pending: bool = False,
-) -> tuple[ValidatedStore, dict[str, tuple[int, int, int, int, int]]]:
+) -> tuple[ValidatedStore, dict[str, tuple[int, int, int, int, int]], tuple[RetrievalOutcome, ...]]:
     pending = {".integrity.pending"} if allow_pending and (Path(root) / ".integrity.pending").exists() else set()
     _closed_files(root, provider_id, {*files, SEAL_NAME, *pending})
     observed: dict[str, tuple[int, int, int, int, int]] = {}
@@ -191,11 +190,27 @@ def _verify_all_contents(
             observed[name] = _witness(Path(root) / name)
         except (OSError, ValueError):
             _fail(root, provider_id, f"file_identity:{name}")
+    manifest_bytes: bytes | None = None
     for name, identity in files.items():
         path = Path(root) / name
-        if observed[name][2] != identity.size or _digest(path) != identity.sha256 or _witness(path) != observed[name]:
+        if observed[name][2] != identity.size:
             _fail(root, provider_id, f"digest:{name}")
-    checked = validate_store(root, provider_id)
+        if name == "manifest.json":
+            manifest_bytes = _read_manifest_bytes(root, provider_id)
+            digest = hashlib.sha256(manifest_bytes).hexdigest()
+        else:
+            digest = _digest(path)
+        if digest != identity.sha256 or _witness(path) != observed[name]:
+            _fail(root, provider_id, f"digest:{name}")
+    if manifest_bytes is None:
+        manifest_bytes = _read_manifest_bytes(root, provider_id)
+    raw_manifest = _parse_raw_manifest_bytes(manifest_bytes, root, provider_id)
+    checked, validated_metadata = _validate_store_contents_with_metadata(
+        root,
+        provider_id,
+        None,
+        raw_manifest=raw_manifest,
+    )
     expected = {"manifest.json", *(path.relative_to(root).as_posix() for path in checked.all_partition_files.values())}
     if set(files) != expected:
         _fail(root, provider_id, "manifest_inventory")
@@ -207,7 +222,7 @@ def _verify_all_contents(
             _fail(root, provider_id, "generation_changed")
         if current != witness:
             _fail(root, provider_id, "generation_changed")
-    return checked, observed
+    return checked, observed, validated_metadata.supporting_outcomes
 
 
 def inspect_integrity(
@@ -245,15 +260,18 @@ def _inspect_integrity(
     lease: StoreLease | None = None,
 ) -> SealedStore:
     seal_path = Path(root) / SEAL_NAME
+    manifest_path = Path(root) / "manifest.json"
     try:
         if not stat.S_ISDIR(Path(root).lstat().st_mode):
             _fail(root, provider_id, "root")
-        _witness(Path(root) / "manifest.json")
+        manifest_before = _witness(manifest_path)
     except (OSError, ValueError) as error:
         _fail(root, provider_id, f"manifest:{error}")
     # Explain an obsolete layout before the seal check. Other semantic rules
     # remain behind digest verification, and valid unsealed stores still refuse.
-    _check_revision(_read_raw_manifest(root, provider_id), root, provider_id)
+    manifest_bytes = _read_manifest_bytes(root, provider_id)
+    raw_manifest = _parse_raw_manifest_bytes(manifest_bytes, root, provider_id)
+    _check_revision(raw_manifest, root, provider_id)
     try:
         _witness(seal_path)
 
@@ -311,19 +329,28 @@ def _inspect_integrity(
         if Path(root).name.startswith(".") or (lease is None and bool(_residue(_root(Path(root))))):
             _fail(root, provider_id, f"file_identity:{mismatched}")
         if allow_pending:
-            checked, _ = _verify_all_contents(root, provider_id, files, allow_pending=True)
-            return SealedStore(checked, generation, files, _supporting_outcomes(_read_raw_manifest(root, provider_id)))
+            checked, _, supporting = _verify_all_contents(root, provider_id, files, allow_pending=True)
+            return SealedStore(checked, generation, files, supporting)
         with store_lease(Path(root), lease=lease):
-            checked, observed = _verify_all_contents(root, provider_id, files)
+            checked, observed, supporting = _verify_all_contents(root, provider_id, files)
             restored = {name: FileIdentity(identity.sha256, *observed[name]) for name, identity in files.items()}
-            return _write_seal(checked, restored, _supporting_outcomes(_read_raw_manifest(root, provider_id)))
-    if _digest(Path(root) / "manifest.json") != files["manifest.json"].sha256:
+            return _write_seal(checked, restored, supporting)
+    try:
+        manifest_after = _witness(manifest_path)
+    except (OSError, ValueError):
         _fail(root, provider_id, "digest:manifest.json")
-    store = _validate_store_contents(root, provider_id, frozenset())
+    if hashlib.sha256(manifest_bytes).hexdigest() != files["manifest.json"].sha256 or manifest_after != manifest_before:
+        _fail(root, provider_id, "digest:manifest.json")
+    store, validated_metadata = _validate_store_contents_with_metadata(
+        root,
+        provider_id,
+        frozenset(),
+        raw_manifest=raw_manifest,
+    )
     expected = {"manifest.json", *(path.relative_to(root).as_posix() for path in store.all_partition_files.values())}
     if set(files) != expected:
         _fail(root, provider_id, "manifest_inventory")
-    return SealedStore(store, generation, files, _supporting_outcomes(_read_raw_manifest(root, provider_id)))
+    return SealedStore(store, generation, files, validated_metadata.supporting_outcomes)
 
 
 def verify_files(sealed: SealedStore, identifiers: Iterable[PartitionIdentifier]) -> None:
@@ -504,7 +531,13 @@ def seal_store(
                 _fail(root, provider_id, f"unsafe:{path.relative_to(root)}")
     except OSError as error:
         _fail(root, provider_id, f"inventory_io:{error}")
-    candidate = _validate_store_contents(root, provider_id, frozenset())
+    raw_manifest = _parse_raw_manifest_bytes(_read_manifest_bytes(root, provider_id), root, provider_id)
+    candidate, validated_metadata = _validate_store_contents_with_metadata(
+        root,
+        provider_id,
+        frozenset(),
+        raw_manifest=raw_manifest,
+    )
     candidate_files = candidate.all_partition_files
     expected = {"manifest.json", *(path.relative_to(root).as_posix() for path in candidate_files.values())}
     _closed_files(root, provider_id, expected | ({SEAL_NAME} if (Path(root) / SEAL_NAME).exists() else set()))
@@ -527,7 +560,15 @@ def seal_store(
             ) or cand_counts[identifier] != prev_counts[identifier]:
                 _fail(root, provider_id, "reuse_record")
         _preserves_support(previous.store, candidate, set(reused))
-    candidate = _validate_store_contents(root, provider_id, frozenset(set(candidate_files) - set(reused)))
+    unchecked = frozenset(set(candidate_files) - set(reused))
+    if unchecked:
+        candidate, validated_metadata = _validate_store_contents_with_metadata(
+            root,
+            provider_id,
+            unchecked,
+            raw_manifest=raw_manifest,
+            validated_metadata=validated_metadata,
+        )
     inherited = {
         candidate.all_partition_files[key].relative_to(root).as_posix(): value.identity for key, value in reused.items()
     }
@@ -544,7 +585,7 @@ def seal_store(
                 _fail(root, provider_id, f"changed_during_seal:{name}")
             identity = FileIdentity(digest, *before)
         files[name] = identity
-    return _write_seal(candidate, files, _supporting_outcomes(_read_raw_manifest(root, provider_id)))
+    return _write_seal(candidate, files, validated_metadata.supporting_outcomes)
 
 
 def _generation_id(provider: str, files: Mapping[str, Mapping[str, object]]) -> str:
@@ -616,7 +657,7 @@ def audit_store(root: StoreRoot, provider_id: ProviderId, *, allow_pending: bool
     if isinstance(root, RemoteStoreRoot):
         return audit_remote_store(root, provider_id, allow_pending=allow_pending)
     sealed = _inspect_integrity(root, provider_id, allow_ctime_drift=True, allow_pending=allow_pending)
-    checked, observed = _verify_all_contents(root, provider_id, sealed.files, allow_pending=allow_pending)
+    checked, observed, _ = _verify_all_contents(root, provider_id, sealed.files, allow_pending=allow_pending)
     after = _inspect_integrity(root, provider_id, allow_ctime_drift=True, allow_pending=allow_pending)
     if after.generation_id != sealed.generation_id or any(
         _witness(Path(root) / name) != witness for name, witness in observed.items()

@@ -9,6 +9,7 @@ timeseries `shortname`); the station varies per call and is never baked into
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 
 from rivretrieve._internal.engine import (
     ProductConfig,
@@ -91,5 +92,6 @@ def window_declarations() -> ProductWindowDeclarations:
         WindowGranularity("iso-instant"),
         WindowRenderingVocabulary.ISO_INSTANT,
         StopConvention.INCLUSIVE,
+        fetch_padding=timedelta(0),
     )
     return ProductWindowDeclarations(dict.fromkeys(config().products, declaration))

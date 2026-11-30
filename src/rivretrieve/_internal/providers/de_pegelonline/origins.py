@@ -1,13 +1,12 @@
 """Germany PEGELONLINE catalogue origins and acquisition provenance.
 
-PEGELONLINE's `stations.json?includeTimeseries=true&includeCharacteristicValues=true`
-response (step 1's settled source,
-`planning/visions/2026-11-24-de-pegelonline-source-scope-and-access.md`) is the
-single input this catalogue builder consumes. Unlike `ch_foen`/`dk_vanda`, no
-retained-input-receipt/selection.json evidence trail is used here: the committed
-native table (`catalogue/native.parquet`) and this module's authored provenance
-follow the lighter `lt_lhmt` pattern, since PEGELONLINE's one public, unauthenticated
-endpoint needs no archive-member selection step.
+PEGELONLINE's
+`stations.json?includeTimeseries=true&includeCharacteristicValues=true&includeTrmTimeseries=true`
+response and terms-of-use page recording are retained in the private
+`RivRetrieve/verification-evidence` archive under
+`maintenance/catalogue/de_pegelonline/official/` alongside the derived 764-station
+native table (`native.parquet`), matching the retained-input-receipt provenance
+pattern.
 """
 
 from collections.abc import Mapping
@@ -47,7 +46,7 @@ TERMS_URL = "https://pegelonline.wsv.de/gast/nutzungsbedingungen"
 class CrsFromCoordinatePresenceConversion(FieldConversion):
     """Resolve `crs` from whether a station published coordinates at all.
 
-    57 of 787 stations publish no `latitude`/`longitude` (step 2 vision). Those
+    53 of 764 hydrological stations publish no `latitude`/`longitude`. Those
     stations keep `latitude`/`longitude = null` and `crs = "unknown"`; every other
     station is WGS84, the API's native and only coordinate system. `crs` cannot be
     a single `Documented` constant because its value genuinely depends on another
@@ -90,8 +89,10 @@ STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
     MetadataField(
         "elevation",
         "w_gauge_zero_value",
-        datum_field="w_unit",
-        datum_support=("source.station.pegelonline_vertical_datum_regime",),
+        source_unit="m",
+        support_facts=("source.station.gauge_zero",),
+        datum_field="w_gauge_zero_unit",
+        datum_support=("source.station.gauge_zero",),
     ),
 )
 
@@ -99,11 +100,11 @@ STATION_METADATA_NOTICE = (
     "Station metadata from WSV/GDWS's PEGELONLINE service "
     "(https://www.pegelonline.wsv.de/webservices/rest-api/v2). This RivRetrieve "
     "projection selected the fields below from the published station catalogue; "
-    "source names and absence remain unchanged. The `elevation` field's `w_unit` "
-    "datum association records the W timeseries' own native unit (`cm`, `m+NN` or "
-    "`m+PNP`) alongside its `gaugeZero` value, not a geodetic elevation datum code, "
-    "so a later conversion step can find the vertical-datum regime without "
-    "re-fetching the source. PEGELONLINE's terms page states the licence "
+    "source names and absence remain unchanged. The `elevation` field exposes "
+    "`w_gauge_zero_value` in metres (`m`) as the `W` timeseries gauge-zero altitude "
+    "(Pegelnullpunkt) above the station's published geodetic vertical datum "
+    "(`w_gauge_zero_unit`, such as `m. ü. NHN`, `m. ü. NN`, `m ü. A.`, or "
+    "`mü.M.`), not ground elevation. PEGELONLINE's terms page states the licence "
     "`DL-DE->Zero-2.0` over information, products and services from the site "
     "with no origin-based exception."
 )
@@ -118,20 +119,19 @@ _CATALOGUE_SOURCE_FACTS = {
     "station_product": ("source.station.native_identity", "source.station_product.native_timeseries_listing"),
 }
 
-# Supports the `elevation` metadata field's `w_unit` datum association
-# (STATION_METADATA_FIELDS below), not a canonical catalogue carrier.
-_VERTICAL_DATUM_REGIME_FACT = "source.station.pegelonline_vertical_datum_regime"
-
 # Supports series.py's per-series SourceIdentity/PhysicalFacts evidence
-# references (TIMESERIES_EVIDENCE/GAUGE_ZERO_EVIDENCE/EQUIDISTANCE_EVIDENCE),
-# which source_series.json (step 5's describe_station_products) cites
-# directly. Not canonical catalogue-table carriers, so these are declared and
-# bound here without a complete_transformed_fact_universe transformation.
+# references (TIMESERIES_EVIDENCE/GAUGE_ZERO_EVIDENCE/EQUIDISTANCE_EVIDENCE)
+# and the `elevation` metadata field's unit/datum facts
+# (`STATION_METADATA_FIELDS`). Not canonical catalogue-table carriers, so these
+# are declared and bound here without a complete_transformed_fact_universe
+# transformation.
 _SERIES_EVIDENCE_FACTS = (
     "source.station.timeseries_entry",
     "source.station.gauge_zero",
     "source.station.timeseries_equidistance",
 )
+
+NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("de_pegelonline-stations-catalogue",)
 
 
 def build_acquisition_provenance(
@@ -140,19 +140,22 @@ def build_acquisition_provenance(
     native_identity: NativeTableIdentity,
     terms_recording: RecordingReference,
     license_exact_text: str,
+    stations_recording: RecordingReference | None = None,
 ) -> AcquisitionProvenance:
     """Build closed de_pegelonline acquisition provenance for the station catalogue.
 
     Parameters
     ----------
     stations_retrieved_at
-        When the committed native table's one `stations.json` response was fetched.
+        When the retained native table's one `stations.json` response was fetched.
     native_identity
-        Byte identity of the committed native table (`catalogue/native.parquet`).
+        Byte identity of the retained native table (`native.parquet`).
     terms_recording
         Retained recording of PEGELONLINE's terms-of-use page.
     license_exact_text
         The exact licence sentence quoted from `terms_recording`'s retained bytes.
+    stations_recording
+        Optional retained recording reference for the `stations.json` snapshot.
 
     Returns
     -------
@@ -167,17 +170,11 @@ def build_acquisition_provenance(
     # `station_product`); bind each exactly once here, and let each carrier's
     # transformation below reference it again as an external input.
     source_facts = tuple(dict.fromkeys(fact for group in _CATALOGUE_SOURCE_FACTS.values() for fact in group))
-    fact_universe = (*source_facts, _VERTICAL_DATUM_REGIME_FACT, *_SERIES_EVIDENCE_FACTS, license_fact)
+    fact_universe = (*source_facts, *_SERIES_EVIDENCE_FACTS, license_fact)
     source_bindings = (
         FactBinding(
             fact_group=stations_acquisition_id,
             facts=source_facts,
-            source_id="de_pegelonline",
-            acquisition_id=stations_acquisition_id,
-        ),
-        FactBinding(
-            fact_group=f"{stations_acquisition_id}-vertical-datum-regime",
-            facts=(_VERTICAL_DATUM_REGIME_FACT,),
             source_id="de_pegelonline",
             acquisition_id=stations_acquisition_id,
         ),
@@ -194,6 +191,32 @@ def build_acquisition_provenance(
             acquisition_id=terms_acquisition_id,
         ),
     )
+    stations_record = AcquisitionRecord(
+        acquisition_id=stations_acquisition_id,
+        method="http_request",
+        instant_type="retrieval",
+        description="Complete PEGELONLINE station catalogue, including timeseries, characteristic values, and TRM timeseries",
+        requested_from=(STATIONS_URL,),
+        retrieved_at_start=stations_retrieved_at,
+        recording_ids=(stations_recording.recording_id,) if stations_recording is not None else (),
+    )
+    evidence_refs: list[EvidenceReference] = []
+    if stations_recording is not None:
+        evidence_refs.append(
+            EvidenceReference(
+                evidence_id=stations_recording.recording_id,
+                description="Complete PEGELONLINE station catalogue JSON snapshot",
+                recording=stations_recording,
+            )
+        )
+    evidence_refs.append(
+        EvidenceReference(
+            evidence_id=terms_recording.recording_id,
+            description="PEGELONLINE terms-of-use page: licence DL-DE->Zero-2.0 over site information, "
+            "products and services, with no origin-based exception",
+            recording=terms_recording,
+        )
+    )
     provenance = AcquisitionProvenance(
         schema_version=2,
         provider_id="de_pegelonline",
@@ -205,14 +228,7 @@ def build_acquisition_provenance(
                 "Generaldirektion Wasserstraßen und Schifffahrt (GDWS)",
                 operator="PEGELONLINE (ITZBund)",
                 acquisitions=(
-                    AcquisitionRecord(
-                        acquisition_id=stations_acquisition_id,
-                        method="http_request",
-                        instant_type="retrieval",
-                        description="Complete PEGELONLINE station catalogue, including timeseries and characteristic values",
-                        requested_from=(STATIONS_URL,),
-                        retrieved_at_start=stations_retrieved_at,
-                    ),
+                    stations_record,
                     AcquisitionRecord(
                         acquisition_id=terms_acquisition_id,
                         method="http_request",
@@ -223,14 +239,7 @@ def build_acquisition_provenance(
                         recording_ids=(terms_recording.recording_id,),
                     ),
                 ),
-                evidence=(
-                    EvidenceReference(
-                        evidence_id=terms_recording.recording_id,
-                        description="PEGELONLINE terms-of-use page: licence DL-DE->Zero-2.0 over site information, "
-                        "products and services, with no origin-based exception",
-                        recording=terms_recording,
-                    ),
-                ),
+                evidence=tuple(evidence_refs),
                 statements=(
                     SourceStatement(
                         kind="license",
@@ -281,6 +290,7 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/de_pegelonline/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/de_pegelonline/origins.py", "STATION_METADATA_NOTICE"),
     ("src/rivretrieve/_internal/providers/de_pegelonline/generate_catalogue.py", "build_catalogue"),
+    ("src/rivretrieve/_internal/providers/de_pegelonline/generate_catalogue.py", "describe_station_products"),
 )
 
 # Additional retained declarations used by these source facts; not original-body claims.

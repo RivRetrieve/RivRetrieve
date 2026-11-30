@@ -711,7 +711,19 @@ def _assert_metadata_source_extensions_and_restore_original(provenance):
         p
         for p in BUILTIN_PROVIDER_IDS
         if p
-        not in {"at_ehyd", "be_wal", "ch_foen", "co_ideam", "dk_vanda", "ee_est", "ie_opw", "pe_senamhi", "si_arso"}
+        not in {
+            "at_ehyd",
+            "be_wal",
+            "ch_foen",
+            "co_ideam",
+            "de_pegelonline",
+            "dk_vanda",
+            "ee_est",
+            "ie_opw",
+            "nl_rws",
+            "pe_senamhi",
+            "si_arso",
+        }
     ),
 )
 def test_historical_projection_preserves_sources_and_validates_metadata(provider):
@@ -731,7 +743,19 @@ def test_historical_projection_preserves_sources_and_validates_metadata(provider
         p
         for p in BUILTIN_PROVIDER_IDS
         if p
-        not in {"at_ehyd", "be_wal", "ch_foen", "co_ideam", "dk_vanda", "ee_est", "ie_opw", "pe_senamhi", "si_arso"}
+        not in {
+            "at_ehyd",
+            "be_wal",
+            "ch_foen",
+            "co_ideam",
+            "de_pegelonline",
+            "dk_vanda",
+            "ee_est",
+            "ie_opw",
+            "nl_rws",
+            "pe_senamhi",
+            "si_arso",
+        }
     ),
 )
 def test_historical_projection_rejects_changed_current_producer(provider):

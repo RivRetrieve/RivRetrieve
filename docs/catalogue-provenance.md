@@ -72,7 +72,7 @@ pinned by `tests/test_provider_row_withholding.py`.
 
 `ORIGIN_GATE_ENROLLED_PROVIDERS` in `catalogue_origins.py` is the executable certification boundary.
 Every provider in `ORIGIN_GATE_ENROLLED_PROVIDERS` has complete audited catalogue origin declarations.
-All twenty-seven providers across twenty-six countries are enrolled: twenty-three live providers, Canada, Chile, and Poland with bulk
+All twenty-eight providers across twenty-seven countries are enrolled: twenty-four live providers, Canada, Chile, and Poland with bulk
 stores, and the deferred South African catalogue. Certification concerns catalogue
 origins; it does not activate observation retrieval.
 
@@ -111,7 +111,7 @@ exact parity. Explicit withholding and absence markers remain in force; the runt
 does not select an unrelated contributor's words to fill a scalar. Full per-source
 statements remain available in `rr.provenance(provider)` and in the descriptor.
 
-Run the reference `mlcroissant` validator through the test suite for all twenty-six outputs,
+Run the reference `mlcroissant` validator through the test suite for all twenty-eight outputs,
 including Brazil's inventory and separately identified source series. The validator is a development
 dependency; reading a descriptor from an installed wheel must not import it. Catalogue
 version and publication date come from the recorded catalogue date, and acquisition dates

@@ -15,12 +15,14 @@ PEGELONLINE's REST API v2 requires an explicit `start`/`end` ISO-8601 instant
 with a `Europe/Berlin` UTC offset (never a fixed offset: MEZ `+01:00`/MESZ
 `+02:00` alternate across the DST boundary) and never omits `start` (omitting
 it silently truncates the response to the last 10 days). This module reads
-`RenderedWindow.bounds` (the engine's own UTC wall-clock bounds) directly and
-converts each endpoint to a DST-aware `Europe/Berlin` offset string.
+`RenderedWindow.bounds` (the engine's naive wall-clock bounds in the station's
+native `Europe/Berlin` calendar) directly and attaches the DST-aware
+`Europe/Berlin` offset (`fold=0` for `start`, `fold=1` for `end`, advancing
+nonexistent spring-forward local times to the first valid post-gap instant).
 
-A request outside the rolling ~31-day retention buffer returns `HTTP 200` with
-an empty JSON array `[]`; `parse.py` maps this to an ordinary
-`OutcomeStatus.EMPTY` without pre-clipping retention bounds. Any unexpected
+A request returning `HTTP 200 []` (outside the rolling ~31-day retention buffer
+or in the future) is mapped by `parse.py` to `OutcomeStatus.UNRESOLVED` so
+empty rolling responses never poison the observation cache. Any unexpected
 non-2xx response is turned into a `TransportFailure` by the shared engine
 transport wrapper and mapped to `OutcomeStatus.FAILED`.
 """
@@ -28,7 +30,8 @@ transport wrapper and mapped to `OutcomeStatus.FAILED`.
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from rivretrieve._internal.coverage import RequestedInterval
@@ -91,8 +94,8 @@ class PegelOnlineRequestPlanner:
                     HttpMethod.GET,
                     f"{_BASE_URL}/stations/{need.station}/{coordinates.shortname}/measurements.json",
                     params={
-                        "start": _local_offset_isoformat(window.bounds.start),
-                        "end": _local_offset_isoformat(window.bounds.end),
+                        "start": _local_offset_isoformat(window.bounds.start, fold=0),
+                        "end": _local_offset_isoformat(window.bounds.end, fold=1),
                     },
                     headers={"Accept": "application/json"},
                     replay_safety=ReplaySafety.SAFE,
@@ -154,12 +157,33 @@ def fetch(
     return execute_planned_acquisition(PegelOnlineRequestPlanner(), needs, config, transport)
 
 
-def _local_offset_isoformat(endpoint: WindowEndpoint) -> str:
-    """Render an engine UTC wall-clock endpoint as a DST-aware Europe/Berlin ISO-8601 instant.
+def _local_offset_isoformat(endpoint: WindowEndpoint, *, fold: Literal[0, 1]) -> str:
+    """Render a native `Europe/Berlin` wall-clock endpoint as an offset ISO-8601 instant.
+
+    Uses ``fold=0`` for interval starts and ``fold=1`` for interval ends across
+    autumn fall-back transitions, and advances nonexistent spring-forward gap
+    local times to the first valid post-gap local instant so ``start <= end``
+    always holds.
 
     `requests` (the sender behind `Transport`) percent-encodes the literal `+`
     in the rendered offset as `%2B` automatically when building the query
     string from `TransportRequest.params`; no manual encoding is needed here.
     """
-    utc_instant = datetime.fromisoformat(endpoint.isoformat()).replace(tzinfo=UTC)
-    return utc_instant.astimezone(_ZONE).isoformat()
+    naive = datetime.fromisoformat(endpoint.isoformat())
+    local = naive.replace(tzinfo=_ZONE, fold=fold)
+    roundtripped = local.astimezone(UTC).astimezone(_ZONE)
+    if roundtripped.replace(tzinfo=None) != naive:
+        low_utc = naive.replace(tzinfo=_ZONE, fold=1).astimezone(UTC)
+        high_utc = naive.replace(tzinfo=_ZONE, fold=0).astimezone(UTC)
+        post_offset = high_utc.astimezone(_ZONE).utcoffset()
+        span_us = (high_utc - low_utc) // timedelta(microseconds=1)
+        lo, hi = 0, span_us
+        while lo < hi:
+            mid = (lo + hi) // 2
+            candidate = low_utc + timedelta(microseconds=mid)
+            if candidate.astimezone(_ZONE).utcoffset() == post_offset:
+                hi = mid
+            else:
+                lo = mid + 1
+        return (low_utc + timedelta(microseconds=lo)).astimezone(_ZONE).isoformat()
+    return local.isoformat()

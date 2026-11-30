@@ -577,3 +577,354 @@ def test_invalid_non_null_source_vintage_is_refused(tmp_path: Path, raw_vintage:
     manifest["source_vintage"] = raw_vintage
     _write_manifest(store, manifest)
     _assert_refusal(store, expected_defect)
+
+
+@pytest.mark.parametrize(
+    ("raw_text", "expected_defect"),
+    [
+        (
+            '{"format_version": 12, "provider_id": "fixture_bulk", "source_schema": {"fingerprint": "a", "fingerprint": "b"}}',
+            "manifest.json:duplicate:source_schema.fingerprint",
+        ),
+        (
+            '{"format_version": 12, "series": [{"series_id": "s1", "series_id": "s2"}]}',
+            "manifest.json:duplicate:series.0.series_id",
+        ),
+        (
+            '{"format_version": 12, "format_version": 12, "bad": NaN}',
+            "manifest.json:syntax",
+        ),
+        ('{"format_version": 12, "bad": NaN}', "manifest.json:syntax"),
+        ('{"format_version": 12, "bad": Infinity}', "manifest.json:syntax"),
+        ('{"format_version": 12, "bad": -Infinity}', "manifest.json:syntax"),
+        ('"plain string"', "manifest.root:type"),
+        ("123", "manifest.root:type"),
+    ],
+)
+def test_strict_manifest_parser_refusal_equivalence(tmp_path: Path, raw_text: str, expected_defect: str) -> None:
+    store = _copy_fixture(tmp_path)
+    (store / "manifest.json").write_text(raw_text, encoding="utf-8")
+    _assert_refusal(store, expected_defect)
+
+
+def test_cached_schema_validators_preserve_compiled_and_accumulated_refusals(tmp_path: Path) -> None:
+    compiled = _copy_fixture(tmp_path / "compiled")
+    bad_compiled = _manifest(compiled)
+    bad_compiled["source_vintage"] = "2024-02-30"
+    _write_manifest(compiled, bad_compiled)
+    _assert_refusal(compiled, "manifest.format:source_vintage")
+    _assert_refusal(compiled, "manifest.format:source_vintage")
+
+    accumulated = tmp_path / "accumulated"
+    shutil.copytree(FIXTURES / "accumulated" / "valid_native_rows", accumulated)
+    bad_acc = _manifest(accumulated)
+    del bad_acc["coverage"]
+    _write_manifest(accumulated, bad_acc)
+    with pytest.raises(ObservationStoreRefusedError) as raised:
+        validate_store(StoreRoot(accumulated), ProviderId("fixture_live"))
+    assert raised.value.refusal.kind is StoreRefusalKind.MALFORMED
+    assert raised.value.refusal.defect == "manifest.required:coverage"
+
+    # Second call exercises cached v11 validator on another defect.
+    bad_acc2 = _manifest(FIXTURES / "accumulated" / "valid_native_rows")
+    bad_acc2["built_at"] = 123
+    _write_manifest(accumulated, bad_acc2)
+    with pytest.raises(ObservationStoreRefusedError) as raised2:
+        validate_store(StoreRoot(accumulated), ProviderId("fixture_live"))
+    assert raised2.value.refusal.defect == "manifest.type:built_at"
+
+    # MLIT revision 11 requires prerequisite_acquisition_ids on source calls.
+    mlit = tmp_path / "mlit"
+    shutil.copytree(FIXTURES / "accumulated" / "valid_native_rows", mlit)
+    mlit_manifest = _manifest(mlit)
+    mlit_manifest["provider_id"] = "jp_mlit"
+    for item in mlit_manifest["series"]:
+        item["provider_id"] = "jp_mlit"
+    mlit_manifest["source_calls"] = [{"call_id": "c1"}]
+    _write_manifest(mlit, mlit_manifest)
+    with pytest.raises(ObservationStoreRefusedError) as mlit_err:
+        validate_store(StoreRoot(mlit), ProviderId("jp_mlit"))
+    assert mlit_err.value.refusal.kind is StoreRefusalKind.INCOMPATIBLE
+    assert "clear_cache before refreshing" in mlit_err.value.refusal.defect
+
+
+def test_metadata_relation_defects_preserve_exact_refusal_strings(tmp_path: Path) -> None:
+    def prepare_valid(name: str) -> tuple[Path, dict[str, object]]:
+        store = _copy_fixture(tmp_path / name)
+        manifest = _manifest(store)
+        manifest["source_calls"] = [{"call_id": "call-1"}]
+        manifest["outcomes"] = [
+            {
+                "outcome_id": "out-1",
+                "series_id": manifest["series"][0]["series_id"],
+                "station_id": manifest["series"][0]["station_id"],
+                "product_id": manifest["series"][0]["product_id"],
+                "window": {"start": "2024-01-01T00:00:00", "end": "2024-01-02T00:00:00"},
+                "status": "success",
+                "facts_ids": [manifest["series"][0]["facts"][0]["facts_id"]],
+                "calls": ["call-1"],
+            }
+        ]
+        manifest["inventories"] = [
+            {
+                "snapshot_id": "inv-1",
+                "scope": {"provider_ids": ["fixture_bulk"]},
+                "members": [manifest["series"][0]["series_id"]],
+                "member_facts": [[manifest["series"][0]["series_id"], [manifest["series"][0]["facts"][0]["facts_id"]]]],
+                "completeness": "complete",
+                "access": "compiled",
+                "origin": "compiled",
+                "evidence": ["source-call:call-1"],
+            }
+        ]
+        return store, manifest
+
+    # 1. series.identity (provider mismatch / duplicate series_id)
+    store, m = prepare_valid("series_identity")
+    m["series"].append(dict(m["series"][0]))
+    _write_manifest(store, m)
+    _assert_refusal(store, "series.identity")
+
+    # 2. series.facts_conflict
+    store, m = prepare_valid("facts_conflict")
+    s2 = json.loads(json.dumps(m["series"][0]))
+    s2["series_id"] = "other-series"
+    s2["facts"][0]["normalized_unit"] = "l/s"
+    s2["facts"][0]["source_unit"]["value"] = "l/s"
+    m["series"].append(s2)
+    _write_manifest(store, m)
+    _assert_refusal(store, "series.facts_conflict")
+
+    # 3. inventory.member
+    store, m = prepare_valid("inv_member")
+    m["inventories"][0]["members"] = ["nonexistent"]
+    m["inventories"][0]["member_facts"] = []
+    _write_manifest(store, m)
+    _assert_refusal(store, "inventory.member")
+
+    # 4. outcome.calls
+    store, m = prepare_valid("outcome_calls")
+    m["outcomes"][0]["calls"] = ["missing-call"]
+    _write_manifest(store, m)
+    _assert_refusal(store, "outcome.calls:out-1")
+
+    # 5. source_call.prerequisites (self-reference)
+    store, m = prepare_valid("prereq")
+    m["source_calls"] = [
+        {
+            "call_id": "call-1",
+            "prerequisite_acquisition_ids": {"__rivretrieve_value_type__": "tuple", "value": ["call-1"]},
+        }
+    ]
+    _write_manifest(store, m)
+    with pytest.raises(ObservationStoreRefusedError) as raised:
+        validate_store(StoreRoot(store), PROVIDER_ID)
+    assert raised.value.refusal.defect.startswith("source_call.prerequisites:")
+
+    # 6. supporting_outcome.unreferenced (accumulated v11)
+    support_store = tmp_path / "support_unref"
+    shutil.copytree(FIXTURES / "accumulated" / "valid_native_rows", support_store)
+    support_m = _manifest(support_store)
+    support_m["supporting_outcomes"] = [
+        {
+            "outcome_id": "sup-1",
+            "series_id": None,
+            "station_id": "a",
+            "product_id": "level",
+            "window": {"start": "2020-01-01T00:00:00", "end": "2020-01-02T00:00:00"},
+            "status": "failed",
+            "reason": "old failure",
+        }
+    ]
+    _write_manifest(support_store, support_m)
+    with pytest.raises(ObservationStoreRefusedError) as support_err:
+        validate_store(StoreRoot(support_store), ProviderId("fixture_live"))
+    assert support_err.value.refusal.defect == "supporting_outcome.unreferenced"
+
+
+def test_inventory_snapshot_member_facts_validation_and_scale() -> None:
+    from rivretrieve._internal.source_series import InventoryCompleteness, InventorySnapshot, SeriesScope
+
+    with pytest.raises(ValueError, match="Inventory members must be unique"):
+        InventorySnapshot(
+            snapshot_id="s",
+            scope=SeriesScope(),
+            members=("a", "a"),
+            completeness=InventoryCompleteness.COMPLETE,
+            access="compiled",
+            origin="compiled",
+            evidence=("ev",),
+        )
+    with pytest.raises(ValueError, match="unique inventory members"):
+        InventorySnapshot(
+            snapshot_id="s",
+            scope=SeriesScope(),
+            members=("a",),
+            member_facts=(("missing", ("f1",)),),
+            completeness=InventoryCompleteness.COMPLETE,
+            access="compiled",
+            origin="compiled",
+            evidence=("ev",),
+        )
+    with pytest.raises(ValueError, match="unique inventory members"):
+        InventorySnapshot(
+            snapshot_id="s",
+            scope=SeriesScope(),
+            members=("a",),
+            member_facts=(("a", ("f1",)), ("a", ("f2",))),
+            completeness=InventoryCompleteness.COMPLETE,
+            access="compiled",
+            origin="compiled",
+            evidence=("ev",),
+        )
+    with pytest.raises(ValueError, match="nonempty physical fact identities"):
+        InventorySnapshot(
+            snapshot_id="s",
+            scope=SeriesScope(),
+            members=("a",),
+            member_facts=(("a", ()),),
+            completeness=InventoryCompleteness.COMPLETE,
+            access="compiled",
+            origin="compiled",
+            evidence=("ev",),
+        )
+
+    members = tuple(f"s-{i}" for i in range(5_000))
+    member_facts = tuple((sid, ("f1",)) for sid in members)
+    large = InventorySnapshot(
+        snapshot_id="large",
+        scope=SeriesScope(),
+        members=members,
+        member_facts=member_facts,
+        completeness=InventoryCompleteness.COMPLETE,
+        access="compiled",
+        origin="compiled",
+        evidence=("ev",),
+    )
+    assert len(large.member_facts) == 5_000
+
+
+def test_validate_series_list_matches_model_validate_on_valid_and_malformed_inputs() -> None:
+    from pydantic import ValidationError
+
+    from rivretrieve._internal.source_series import SourceSeries
+
+    valid_base = {
+        "series_id": "s1",
+        "provider_id": "fixture_bulk",
+        "station_id": "st-1",
+        "product_id": "discharge",
+        "identity": {
+            "namespace": "ns",
+            "published_id": "pub-1",
+            "description": None,
+            "origin": "mapping",
+            "evidence": ["ev"],
+        },
+        "variant": None,
+        "facts": [
+            {
+                "facts_id": "f1",
+                "quantity": {"value": "discharge", "state": "known", "evidence": ["ev"]},
+                "source_unit": {"value": "C1", "state": "known", "evidence": ["ev"]},
+                "normalized_unit": "m3/s",
+                "source_unit_definition": {
+                    "provider_id": "fixture_bulk",
+                    "namespace": "ns",
+                    "code": "C1",
+                    "unit": "m3/s",
+                    "evidence": ["ev"],
+                },
+                "frequency": {"value": "PT60M", "state": "known", "evidence": ["ev"]},
+            }
+        ],
+    }
+
+    # Valid repeated + canonicalized frequency + source_unit_definition.
+    second_valid = json.loads(json.dumps(valid_base))
+    second_valid["series_id"] = "s2"
+    expected_valid = tuple(SourceSeries.model_validate(item) for item in (valid_base, second_valid))
+    actual_valid = validation_module._validate_series_list([valid_base, second_valid])
+    assert actual_valid == expected_valid
+    assert actual_valid[0].facts[0].frequency.value == "PT1H"
+
+    malformed_cases: list[object] = [
+        "not-a-dict",
+        {**valid_base, "extra_field": 1},
+        {**valid_base, "identity": "not-a-dict"},
+        {**valid_base, "identity": {**valid_base["identity"], "extra": 1}},
+        {**valid_base, "identity": {**valid_base["identity"], "origin": "invalid"}},
+        {**valid_base, "facts": "not-a-list"},
+        {**valid_base, "facts": []},
+        {**valid_base, "facts": ["not-a-dict"]},
+        {**valid_base, "facts": [{**valid_base["facts"][0], "extra": 1}]},
+        {
+            **valid_base,
+            "facts": [
+                {
+                    **valid_base["facts"][0],
+                    "quantity": {"value": "discharge", "state": "known", "evidence": ["ev"], "extra": 1},
+                }
+            ],
+        },
+        {
+            **valid_base,
+            "facts": [
+                {**valid_base["facts"][0], "frequency": {"value": "not-iso", "state": "known", "evidence": ["ev"]}}
+            ],
+        },
+        {**valid_base, "facts": [valid_base["facts"][0], valid_base["facts"][0]]},
+        {
+            **valid_base,
+            "facts": [
+                {
+                    **valid_base["facts"][0],
+                    "source_unit_definition": {
+                        "provider_id": "other_provider",
+                        "namespace": "ns",
+                        "code": "C1",
+                        "unit": "m3/s",
+                        "evidence": ["ev"],
+                    },
+                }
+            ],
+        },
+        {
+            **valid_base,
+            "facts": [
+                {
+                    **valid_base["facts"][0],
+                    "source_unit_definition": {
+                        "provider_id": "fixture_bulk",
+                        "namespace": "other_ns",
+                        "code": "C1",
+                        "unit": "m3/s",
+                        "evidence": ["ev"],
+                    },
+                }
+            ],
+        },
+        {
+            **valid_base,
+            "facts": [
+                {
+                    **valid_base["facts"][0],
+                    "source_unit_definition": {
+                        "provider_id": "fixture_bulk",
+                        "namespace": "ns",
+                        "code": "OTHER",
+                        "unit": "m3/s",
+                        "evidence": ["ev"],
+                    },
+                }
+            ],
+        },
+        {**valid_base, "station_id": True},
+        {**valid_base, "facts": [{**valid_base["facts"][0], "label_time": float("nan")}]},
+    ]
+    for bad in malformed_cases:
+        with pytest.raises((ValidationError, ValueError, TypeError)) as expected_exc:
+            SourceSeries.model_validate(bad)
+        with pytest.raises(type(expected_exc.value)) as actual_exc:
+            validation_module._validate_series_list([bad])
+        assert str(actual_exc.value) == str(expected_exc.value)

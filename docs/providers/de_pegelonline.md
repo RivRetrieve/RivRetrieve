@@ -9,8 +9,8 @@
 | Published by | Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV) / Generaldirektion Wasserstraßen und Schifffahrt (GDWS), via PEGELONLINE |
 | Read from | PEGELONLINE REST API v2 (`pegelonline.wsv.de`) |
 | Quantities | Discharge, stage, water temperature |
-| Stations in the catalogue | 787. Availability depends on station and quantity |
-| Station metadata | Station name and water-body name. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Stations in the catalogue | 764. Availability depends on station and quantity |
+| Station metadata | Station name, water-body name, and gauge-zero elevation (`m`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Licence stated by PEGELONLINE | [Datenlizenz Deutschland – Zero – Version 2.0](https://www.govdata.de/dl-de/zero-2-0) (`DL-DE->Zero-2.0`) |
 | Agency documentation | [PEGELONLINE overview](https://www.pegelonline.wsv.de/webservice/ueberblick), [REST API v2 guide](https://www.pegelonline.wsv.de/webservice/guideRestapi) |
@@ -27,7 +27,7 @@ selection = rr.find(
     quantity="discharge",
 )
 
-result = rr.fetch(selection, start="2026-11-24", end="2026-11-26", cache="bypass")
+result = rr.fetch(selection, start="2026-11-27", end="2026-11-29", cache="bypass")
 
 preview = result.data.select("time", "time_zone", "value", "unit").head(3)
 print(preview.write_csv(), end="")
@@ -40,19 +40,19 @@ Output:
 
 ```text
 time,time_zone,value,unit
-2026-11-24T00:00:00.000000,+01:00,504.0,m3/s
-2026-11-24T00:15:00.000000,+01:00,504.0,m3/s
-2026-11-24T00:30:00.000000,+01:00,504.0,m3/s
-221
+2026-11-27T00:00:00.000000,+01:00,370.0,m3/s
+2026-11-27T00:15:00.000000,+01:00,381.0,m3/s
+2026-11-27T00:30:00.000000,+01:00,384.0,m3/s
+288
 [('info', 'provenance.citation_not_established')]
 ```
 
-The request returned 221 fifteen-minute readings in m³/s over the three days;
+The request returned 288 fifteen-minute readings in m³/s over the three days;
 the preview shows the first three. The informational issue
 `provenance.citation_not_established` means the packaged provider catalogue has
 no configured citation. It does not mean retrieval failed. `cache="bypass"`
 requests the PEGELONLINE API rather than a local cache. This output was checked
-on 2026-11-26. A window that includes the current day can show more rows on a
+on 2026-11-30. A window that includes the current day can show more rows on a
 later run, as new readings keep publishing; a later retrieval need not
 reproduce this output exactly.
 See [Usage](../usage.md) for general selection and result handling.
@@ -65,14 +65,27 @@ Mosel and others), supervised by GDWS in Bonn. PEGELONLINE, hosted by ITZBund
 and developed by EES GmbH, is WSV/GDWS's near-real-time publication platform for
 this network.
 
+No API key or account is required. Station identifiers (`station_id`) in
+RivRetrieve use PEGELONLINE's `uuid`, rather than the agency's numeric
+*Pegelnummer* (`number`), because `uuid` identifies every station uniquely across
+coastal and inland waterways.
+
+The 764 hydrological stations in the packaged catalogue exclude 23 stations from
+PEGELONLINE's 787 raw catalogue entries that publish only non-hydrological
+series (such as air temperature, precipitation, or bridge clearance). Of those
+764 stations, 711 publish coordinates (`EPSG:4326`), while 53 omit coordinates
+(`crs="unknown"` in RivRetrieve). The 764 stations include 62 open-sea and lagoon
+tide gauges across four coastal water-body groups (`OSTSEE`: 30, `NORDSEE`: 20,
+`JADE`: 8, `OSPH`: 4), all mapped under `stage`.
+
 PEGELONLINE also mirrors a modest number of gauges it does not itself operate: a
-handful of German institutions outside WSV, and a few gauges from neighboring
-countries' own agencies along cross-border stretches of the Rhine and Danube.
-Licensing does not vary by origin: PEGELONLINE's terms state one licence,
-`DL-DE->Zero-2.0`, over everything the site redistributes, with no exception
-for this mirrored data. The field that would identify which agency actually
-operates a given station is not currently exposed through RivRetrieve, so you
-cannot distinguish a WSV gauge from a mirrored one through the API itself. The
+handful of German institutions outside WSV, and gauges operated by agencies in
+neighbouring countries along cross-border basins (Rhine and Danube border gauges,
+plus 6 Czech Povodí Labe gauges such as Týniště). Licensing does not vary by
+origin: PEGELONLINE's terms state one licence, `DL-DE->Zero-2.0`, over everything
+the site redistributes, with no exception for mirrored data. RivRetrieve does
+not currently expose the station operator field, so mirrored gauges appear
+identical to WSV gauges in selection results. The
 [provider research record](https://github.com/RivRetrieve/RivRetrieve/issues/874)
 has the full station-level breakdown.
 
@@ -80,18 +93,31 @@ has the full station-level breakdown.
 
 | Quantity filter | Source field / `variant` | Frequency | Statistic | Source unit | Returned unit |
 |---|---|---|---|---|---|
-| `discharge` | `Q` | Unknown | Unknown | m³/s | m³/s |
-| `stage` | `W` | Unknown | Unknown | cm, m+NN, or m+PNP | m |
-| `temperature` | `WT` | Unknown | Unknown | °C | °C |
-| `stage` | `TRM` | Unknown | Unknown | cm | m |
-| `temperature` | `TRM_WT` | Unknown | Unknown | °C | °C |
+| `discharge` | `Q` | `PT10M`, `PT15M` | `Unknown` | m³/s | m³/s |
+| `stage` | `W` | `PT1M`, `PT5M`, `PT10M`, `PT15M` | `Unknown` | cm, m+NN, or m+PNP | m |
+| `temperature` | `WT` | `PT1M`, `PT5M`, `PT15M`, `PT1H` | `Unknown` | °C | °C |
+| `stage` | `TRM` | `Unknown` | `Unknown` | cm | m |
+| `temperature` | `TRM_WT` | `Unknown` | `Unknown` | °C | °C |
 
-These source fields identify the published timeseries; there is no separate
-`variant` to choose for de_pegelonline's products. `TRM` and `TRM_WT` are their
-own products, not a `variant` of `W`/`WT`: PEGELONLINE never publishes a regular
-reporting interval for them. `Frequency` and `Statistic` are `Unknown` for
-every row because actual reporting intervals vary by station and PEGELONLINE
-does not state a statistic for any of these series.
+`W`, `Q`, and `WT` are regular telemetry products whose published reporting
+interval varies by station (`W`: 1, 5, 10, or 15 min; `Q`: 10 or 15 min; `WT`:
+1, 5, 15, or 60 min). Pass `frequency=` to `rr.find(...)` (for example,
+`rr.find(provider="de_pegelonline", quantity="discharge", frequency="PT15M")`) to
+select a specific regular interval, or inspect exact per-station frequencies and
+units offline with `rr.series(selection)`. `TRM` and `TRM_WT` are separate
+products, not `variant`s of `W` and `WT`, and keep `Frequency` as `Unknown`
+because PEGELONLINE publishes no fixed uniform interval for them. There is no
+separate `variant` parameter to choose for `de_pegelonline` products, though you
+can pass a source product code as `variant=` in `rr.find(...)` (such as
+`variant="TRM"`).
+
+Continuous telemetry streams (`W`, `Q`, and `WT`) publish unchecked raw
+readings (*ungeprüfte Rohdaten*; a minority of stations carry edited labels such
+as `ABFLUSS` alongside `ABFLUSS_ROHDATEN`). Scheduled reading series (`TRM` and
+`TRM_WT`, *Terminwerte*) are plausibilized staff readings reported at one to
+three fixed local times per day; `TRM_WT` currently returns only empty responses
+(`[]`) in live checks. PEGELONLINE does not declare a statistic for any of the
+five products, so `Statistic` remains `Unknown`.
 
 `W` and `TRM` publish stage in one of three native units, and RivRetrieve keeps
 each distinct:
@@ -103,19 +129,59 @@ each distinct:
 - `m+PNP`: already in metres, but still relative to the station's own gauge
   zero, not sea level. RivRetrieve does not rescale it.
 
-`source_unit` keeps the published native unit, so you can tell these apart even
-after conversion. A label such as "metres" does not by itself say which of
-these a value is relative to; check `source_unit` rather than assuming. The
-gauge's own vertical-datum text, when PEGELONLINE publishes one, is retained as
-source evidence rather than repeated here for every station.
+`source_unit` keeps the published native unit in `rr.series(...)` and `result.data`,
+so you can tell these apart after conversion. A label such as "metres" does
+not by itself say which of these a value is relative to; check `source_unit`
+rather than assuming.
 
-## How far back, and how recent
+For `TRM` (and `TRM_WT` when published), PEGELONLINE may include a per-reading
+`difference` field (`Float64`), giving the change from the previous day's
+scheduled reading. RivRetrieve preserves this field on observation-level
+annotations under schema `de_pegelonline.trm`. Retrieve annotations directly
+with `rr.annotations(result)` or merge them into a single table with
+`result.to_polars(annotations=True)` (or `annotations="difference"`). Be aware
+that `difference` stays in PEGELONLINE's native unit (`cm` for `TRM`), whereas
+`result.data["value"]` is converted to metres (`m`).
+
+For station elevation, `rr.metadata(selection)` exposes `w_gauge_zero_value` in
+metres (`m`) together with the published vertical datum (`w_gauge_zero_unit`, such
+as `m. ü. NHN`, `m. ü. NN`, `m ü. A.`, or `mü.M.`). This value is the stage
+(`W`) gauge-zero altitude (*Pegelnullpunkt*), not ground elevation. Stations
+using sea-level stage (`m+NN`) or lacking a `W` timeseries publish no gauge
+zero, so elevation appears as missing (`null`) in canonical metadata and is
+marked explicitly as missing in the source when inspected with
+`rr.metadata(selection, view="source")`.
+
+RivRetrieve keeps missing and zero readings distinct for `de_pegelonline`:
+missing timestamps in regular `W`, `Q`, and `WT` feeds are absent rows rather
+than null placeholders, scheduled `TRM` readings can carry explicit `null`
+values, valid `0.0` and negative stage values (below gauge zero or coastal low
+water) are preserved unchanged, and failed HTTP or malformed payloads are
+reported as error issues rather than empty data.
+
+## Time, time zones and rolling retention
+
+PEGELONLINE uses `Europe/Berlin` local legal time with explicit UTC offsets
+(`+01:00` CET/MEZ in winter, `+02:00` CEST/MESZ in summer). Naive `start` and
+`end` bounds passed to `rr.fetch(...)` are interpreted directly as
+`Europe/Berlin` wall-clock time. Spring-forward nonexistent gap instants advance
+cleanly to the first valid local instant, and during the autumn daylight-saving
+fallback (`02:00`–`02:59` occurring twice), the repeated hours stay distinct via
+their `+02:00` and `+01:00` `time_zone` offsets (`start` begins at the earlier
+`+02:00` occurrence and `end` runs through the later `+01:00` occurrence).
+Retrieved rows preserve the native local `time` and `time_zone` columns; call
+`rr.to_utc(result)` (see [Usage](../usage.md)) to convert observations onto a
+uniform UTC axis.
 
 PEGELONLINE's REST API v2 serves a rolling window of roughly the last 31 days;
-there is no longer historical archive behind this route. A request for dates
-older than that window returns `HTTP 200` with an empty result, not a failure —
-this reflects the rolling retention, not a dry riverbed or an inactive station.
-Check [issues](../usage.md#issues) before interpreting an empty result as
+there is no historical archive behind this route. A request for dates older than
+that buffer (or in the future, or for an inactive timeseries) returns `HTTP 200`
+with `[]`, not a dry riverbed or an inactive gauge. RivRetrieve records empty or
+unretained rolling responses as incomplete/unresolved in `rr.series(result)` so
+they are never stored as complete observations in your local cache. Covered
+windows within the ~31-day rolling buffer can still accumulate locally with
+`cache="reuse"` for offline reuse. Check [issues](../usage.md#issues) and
+`rr.series(result)` before interpreting an empty result or partial outcome as
 anything else.
 
 ## Terms and citation
@@ -143,7 +209,7 @@ requests conservatively at `0.25 s` (`max_in_flight=2`).
 
 ## Sources
 
-Publisher pages checked on 2026-11-26:
+Publisher pages checked on 2026-11-30:
 
 - [PEGELONLINE overview](https://www.pegelonline.wsv.de/webservice/ueberblick): publisher, network and service description.
 - [REST API v2 guide](https://www.pegelonline.wsv.de/webservice/guideRestapi): request shape, fields and the rolling retention window.
@@ -151,6 +217,6 @@ Publisher pages checked on 2026-11-26:
 - [Datenlizenz Deutschland – Zero – Version 2.0](https://www.govdata.de/dl-de/zero-2-0): the licence's own terms.
 
 The station count describes the packaged catalogue. The example was retrieved
-live on 2026-11-26. The [private verification archive](https://github.com/RivRetrieve/verification-evidence#readme)
+live on 2026-11-30. The [private verification archive](https://github.com/RivRetrieve/verification-evidence#readme)
 and the [provider research record](https://github.com/RivRetrieve/RivRetrieve/issues/874)
 retain commands, source checks, exact output and the limits of these checks.
