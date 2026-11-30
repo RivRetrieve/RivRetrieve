@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
+import shutil
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +29,7 @@ from rivretrieve._internal.providers.ie_epa.config import (
     config,
     window_declarations,
 )
+from rivretrieve._internal.providers.ie_epa.declaration import bound_fetch, load_station_files
 from rivretrieve._internal.providers.ie_epa.fetch import (
     IeEpaFailureReason,
     StationFiles,
@@ -416,3 +420,85 @@ def test_invalid_download_fails_its_series_without_a_payload() -> None:
     assert issue.code == f"source.{IeEpaFailureReason.ROW_COUNT_MISMATCH.value}"
     assert issue.severity == "error"
     assert all(item.reason == issue.message for item in acquired.outcomes)
+
+
+# --- packaged regional folders -----------------------------------------------------------------
+
+
+def _catalogue_with_sites(tmp_path: Path, sites: dict[str, str] | None = None, *, record_digest: bool = True) -> Path:
+    """Copy the packaged catalogue and add an authored ``station_sites.json`` with its descriptor digest."""
+    catalogue = tmp_path / "catalogue"
+    shutil.copytree(CATALOGUE, catalogue)
+    (catalogue / "station_sites.json").unlink(missing_ok=True)
+    stations = pl.read_parquet(catalogue / "stations.parquet")["station_id"].to_list()
+    if sites is None:
+        sites = dict.fromkeys(stations, "ATH") | {"34031": "CAS"}
+    content = (json.dumps(sites, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    (catalogue / "station_sites.json").write_bytes(content)
+    descriptor = json.loads((catalogue / "croissant.json").read_bytes())
+    descriptor["distribution"] = [
+        item for item in descriptor["distribution"] if item.get("contentUrl") != "station_sites.json"
+    ]
+    if record_digest:
+        descriptor["distribution"].append(
+            {"contentUrl": "station_sites.json", "sha256": hashlib.sha256(content).hexdigest()}
+        )
+    (catalogue / "croissant.json").write_text(json.dumps(descriptor))
+    return catalogue
+
+
+def test_packaged_sites_and_listing_load_together(tmp_path: Path) -> None:
+    files = load_station_files(_catalogue_with_sites(tmp_path))
+
+    assert set(files) == set(pl.read_parquet(CATALOGUE / "stations.parquet")["station_id"])
+    assert files["34031"].site_no == "CAS"
+    assert files["25046"] == StationFiles("ATH", frozenset({ProductId("stage_15min"), ProductId("stage_daily")}))
+
+
+def test_tampered_station_sites_are_refused(tmp_path: Path) -> None:
+    catalogue = _catalogue_with_sites(tmp_path)
+    path = catalogue / "station_sites.json"
+    path.write_bytes(path.read_bytes().replace(b'"CAS"', b'"DUB"'))
+    with pytest.raises(FatalContractError, match="checksum"):
+        load_station_files(catalogue)
+
+
+def test_station_sites_need_a_descriptor_digest(tmp_path: Path) -> None:
+    with pytest.raises(FatalContractError, match="digest"):
+        load_station_files(_catalogue_with_sites(tmp_path, record_digest=False))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda sites: sites.pop("34031"),
+        lambda sites: sites.update({"99999": "ATH"}),
+        lambda sites: sites.update({"34031": "CA/S"}),
+        lambda sites: sites.update({"34031": 7}),
+    ],
+)
+def test_station_sites_must_cover_exactly_the_catalogue_with_safe_folders(tmp_path: Path, change) -> None:
+    stations = pl.read_parquet(CATALOGUE / "stations.parquet")["station_id"].to_list()
+    sites: dict = dict.fromkeys(stations, "ATH")
+    change(sites)
+    with pytest.raises(FatalContractError):
+        load_station_files(_catalogue_with_sites(tmp_path, sites))
+
+
+def test_bound_fetch_uses_the_packaged_regional_folder(tmp_path: Path) -> None:
+    url = f"{BASE}/CAS/34031/Q/complete_daymean.zip"
+    transport = FileTransport({url: _hosted("complete_daymean")})
+    bound = bound_fetch(_catalogue_with_sites(tmp_path))
+
+    acquired = bound(
+        ("34031",),
+        (ProductId("discharge_daily"),),
+        {ProductId("discharge_daily"): ()},
+        FETCH_WINDOW,
+        config(),
+        transport,
+    )
+
+    assert transport.urls == [url]
+    (payload,) = acquired.value
+    assert payload.origin.url == url

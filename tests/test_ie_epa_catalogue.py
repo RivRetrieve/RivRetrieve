@@ -22,6 +22,7 @@ from rivretrieve._internal.providers.ie_epa.generate_catalogue import (
     check_series_meaning,
     station_native_table,
     station_product_associations,
+    station_sites_json,
 )
 from rivretrieve._internal.providers.ie_epa.origins import STATION_CATALOGUE_ORIGINS
 from rivretrieve._internal.providers.ie_epa.series import describe_associations
@@ -118,6 +119,14 @@ def test_universe_keeps_epa_river_gauges_with_listed_series_and_native_identity(
     # lettered and short identities are kept exactly as published.
     assert native.data["station_no"].to_list() == ["03100", "10047", "123", "25046", "34109A", "37016"]
     assert native.data.filter(pl.col("station_no") == "34109A")["site_no"].to_list() == ["CAS"]
+
+
+def test_station_sites_record_each_catalogue_station_regional_folder() -> None:
+    encoded = station_sites_json(_native())
+
+    # Every catalogue station, sorted, mapped to its register site_no; compact and newline-terminated.
+    assert encoded == (b'{"03100":"COR","10047":"DUB","123":"LIM","25046":"ATH","34109A":"CAS","37016":"MON"}\n')
+    assert json.loads(encoded) == dict(_native().data.select("station_no", "site_no").iter_rows())
 
 
 def test_native_table_keeps_curated_fields_and_listed_file_facts() -> None:

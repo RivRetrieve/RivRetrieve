@@ -259,6 +259,12 @@ def station_product_associations(native: NativeTable) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=ASSOCIATION_SCHEMA).sort("station_id", "product_id")
 
 
+def station_sites_json(native: NativeTable) -> bytes:
+    """Encode each catalogue station's regional folder (``site_no``), which file URLs need."""
+    sites = dict(native.data.select("station_no", "site_no").sort("station_no").iter_rows())
+    return (json.dumps(sites, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
 def _hosted_csv_header(raw: bytes, *, station_no: str, parameter: str, file: str) -> tuple[dict[str, str], str]:
     """Return a hosted file's ``#key;value`` headers and its ``#``-prefixed column header."""
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
@@ -572,6 +578,29 @@ def write_catalogue(
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
     )
+    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+    from rivretrieve._internal.catalogues.evidence import EvidenceHeader
+    from rivretrieve._internal.catalogues.evidence_encoding import EVIDENCE_FILENAMES, parse_catalogue_evidence
+
+    evidence = parse_catalogue_evidence(
+        EvidenceHeader.model_validate_json(metadata["provenance.json"]),
+        {filename: metadata[filename] for filename in EVIDENCE_FILENAMES.values()},
+    )
+    metadata["station_sites.json"] = station_sites_json(native_table)
+    metadata.pop("croissant.json")
+    metadata["croissant.json"] = (
+        json.dumps(
+            build_catalogue_descriptor(
+                evidence,
+                (STATION_CATALOGUE_ORIGINS,),
+                {**files, **metadata},
+                station_metadata_notice=STATION_METADATA_NOTICE,
+            ),
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n"
+    ).encode("utf-8")
     output = Path(out_dir)
     output.mkdir(parents=True, exist_ok=True)
     for name, content in {**files, **metadata}.items():
