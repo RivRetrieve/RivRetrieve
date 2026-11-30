@@ -338,6 +338,8 @@ def test_manifest_declarations_define_every_observation_product_obligation() -> 
         (ProviderId("be_wal"), ProductId("water_temperature_monthly_max")),
         (ProviderId("be_wal"), ProductId("water_temperature_monthly_mean")),
         (ProviderId("be_wal"), ProductId("water_temperature_monthly_min")),
+        (ProviderId("bg_nimh"), ProductId("discharge_daily_instantaneous")),
+        (ProviderId("bg_nimh"), ProductId("stage_daily_instantaneous")),
         (ProviderId("br_ana"), ProductId("discharge_daily_mean_bruto")),
         (ProviderId("br_ana"), ProductId("discharge_daily_mean_consistido")),
         (ProviderId("br_ana"), ProductId("discharge_instantaneous")),

@@ -164,6 +164,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `au_bom` | live | none | 8120 | 94412 | 51748 | 0 |
 | `ba_fhmzbih` | live | none | 60 | 132 | 48 | 0 |
 | `be_wal` | live | none | 338 | 8198 | 0 | 12758 |
+| `bg_nimh` | live | none | 68 | 136 | 0 | 0 |
 | `br_ana` | live | `ANA_IDENTIFICADOR`, `ANA_SENHA` | 17914 | 6 | 107478 | 0 |
 | `ca_eccc` | bulk store | none | 8057 | 0 | 16114 | 0 |
 | `ch_foen` | live | none | 1341 | 7008 | 41268 | 0 |
@@ -299,6 +300,8 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `be_wal` | `water_temperature_monthly_max` | `degC` |
 | `be_wal` | `water_temperature_monthly_mean` | `degC` |
 | `be_wal` | `water_temperature_monthly_min` | `degC` |
+| `bg_nimh` | `discharge_daily_instantaneous` | `m3/s` |
+| `bg_nimh` | `stage_daily_instantaneous` | `m` |
 | `br_ana` | `discharge_daily_mean_bruto` | `m3/s` |
 | `br_ana` | `discharge_daily_mean_consistido` | `m3/s` |
 | `br_ana` | `discharge_instantaneous` | `m3/s` |

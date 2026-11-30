@@ -696,6 +696,6 @@ def test_runtime_series_and_facts_id_match_packaged_catalogue() -> None:
     for (station_id, product_id), packaged in descriptions.items():
         runtime = source_series(station_id, specs[product_id])
         assert packaged.series_id == runtime.series_id
-        assert packaged.facts_ids == (runtime.facts[0].facts_id,)
+        assert tuple(f.facts_id for f in packaged.facts) == (runtime.facts[0].facts_id,)
         facts = runtime.facts[0]
         assert facts.facts_id == stable_id(facts.model_dump_json(exclude={"facts_id"}))
