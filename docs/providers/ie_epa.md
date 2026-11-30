@@ -241,13 +241,14 @@ RivRetrieve reads only the full-history files `complete_daymean.zip` and
 `3_months.zip` files, which hold nothing the full-history files lack.
 
 The EPA regenerates the files about once a day, roughly between 09:40 and 13:05
-UTC, with stations grouped by region. At active stations, daily discharge files
-usually end on the regeneration date, with either an `Unchecked` mean of the
-partial day so far or an empty row, and that row changes in later exports. Daily
-stage files usually end on the day before. For example, discharge at `34031` for 2026-11-28 was 0.715 m³/s in
-one export and 0.671 m³/s in a later export. When a later request reuses a result
-saved in the local store, it returns the saved values, which may differ from
-what HydroNet publishes today. Use `cache="bypass"` to download the file again.
+UTC, with stations grouped by region. Daily discharge files usually end on the
+regeneration date, with either an `Unchecked` mean of the partial day so far or
+an empty row, and that row changes in later exports. Daily stage files usually
+end on the day before. At a few stations whose files have stopped updating, both
+end days or weeks earlier. For example, discharge at `34031` for 2026-11-28 was
+0.715 m³/s in one export and 0.671 m³/s in a later export. When a later request
+reuses a result saved in the local store, it returns the saved values, which may
+differ from what HydroNet publishes today. Use `cache="bypass"` to download the file again.
 
 A file can end with rows that have no values. For example, discharge at `32004`
 has its last value on 1980-04-18 and daily rows without values up to 2022-11-02.
