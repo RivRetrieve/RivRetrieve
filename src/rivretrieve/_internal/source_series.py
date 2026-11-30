@@ -500,11 +500,16 @@ class InventorySnapshot(BaseModel):
         if not (self.snapshot_id and self.access and self.evidence):
             raise ValueError("Inventory requires identity, supported access and evidence")
         members = self.members
-        if len(members) > 1 and len(set(members)) != len(members):
-            raise ValueError("Inventory members must be unique")
+        member_set: set[str] | None = None
+        if len(members) > 1:
+            member_set = set(members)
+            if len(member_set) != len(members):
+                raise ValueError("Inventory members must be unique")
         if self.member_facts:
+            if member_set is None:
+                member_set = set(members)
             keys = [key for key, _ in self.member_facts]
-            if len(set(keys)) != len(keys) or any(key not in members for key in keys):
+            if len(set(keys)) != len(keys) or any(key not in member_set for key in keys):
                 raise ValueError("Inventory fact membership must reference unique inventory members")
             if any(
                 not facts or len(set(facts)) != len(facts) or any(not fact for fact in facts)
