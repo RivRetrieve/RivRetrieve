@@ -33,13 +33,14 @@ Update and verify all repo-wide registrations, counts, tests, and generated asse
 
 - Resolve conflicts in `README.md`, `docs/scripts/coverage_map.py` (`BGR` in `PROVIDER_COUNTRY`, removed from `RESEARCHED_COUNTRY`), `docs/station-metadata.md`, `src/rivretrieve/_internal/catalogue_origins.py`, `src/rivretrieve/_internal/catalogues/artifact.py`, `src/rivretrieve/_internal/provider_manifest.py`, `tests/test_catalogue_lazy_pushdown.py` (including `test_all_<n>_packaged_catalogues_v3_and_terms_parity` and directory count), `tests/test_discovery.py`, `tests/test_internal_catalogue_origins.py`, `tests/test_package.py`, `tests/test_packaging_carries_catalogues.py`, and `tests/test_station_metadata_packaging.py`.
 - Enroll `bg_nimh` in the missing shared contract and recorded suites:
-  - `tests/test_catalogue_origin_certification.py`
+  - `tests/test_catalogue_origin_certification.py` (note `bg_nimh`'s `CatalogueSources` / `build_catalogue` uses `station_metadata=sources.station_metadata` with no `associations`, like `cl_dga`, plus `selection_path="maintenance/catalogue/bg_nimh/official/selection.json"`)
   - `tests/test_catalogue_descriptor.py`
-  - `tests/test_catalogue_evidence.py`
+  - `tests/test_catalogue_evidence.py` (enroll `bg_nimh` as a selected-original provider in `test_catalogue_evidence.py` rather than relying on `tests/_provenance.py` historical projection shims)
   - `tests/test_catalogue_source_series.py`
-  - `tests/test_station_metadata.py`
+  - `tests/test_provider_service_policies.py` (update covered-provider count assertion)
+  - `tests/test_station_metadata.py` (map `"bg_nimh"` to `"maintenance/catalogue/bg_nimh/official/selection.json"`)
   - `tests/test_public_representative_source_series.py`
-- Update provider/country counts in `README.md` and `docs/catalogue-provenance.md`.
+- Update provider/country counts in `README.md` and both spelled-out count locations in `docs/catalogue-provenance.md` (which include deferred `za_dws`).
 - Regenerate `docs/_generated/reference-tables.md` (`uv run python scripts/generate_reference.py`, verified with `--check`) and `docs/assets/coverage-map.png`.
 
 ## Outcome 2: Fresh `verification-evidence` archive intake, verbatim terms, and certified v3 catalogue rebuild
@@ -55,12 +56,13 @@ Land the complete `bg_nimh` archive intake on `RivRetrieve/verification-evidence
      - Genuine multi-day `WEB_stations_HYDRO{YYYYMMDD}.csv` recordings exercising normal readings, negative stage (`51880`), diversion canal blank `condition1` (`51371`/`71801`), and unmeasured `n.a.` rows, plus a retention-boundary `404` vs `200` pair for recorded replay tests
      - Fresh ICPDR `DanubeHIS` (`https://www.danubehis.org/results/BG{ID}_HYDRO`) verification witnesses for overlapping gauges (`16850`, `18850`, `21800`, `22800`, `23850`, `31830`, checking `H` and `Q` where published)
      - Materialized `native.parquet` verified identical to `station_native_table(...)` from the retained PDF and `rekiDataConstB.txt`.
-   - Publish the archive collection(s), add `declarations/bg_nimh/catalogue.json` (and align `origins.py` `CATALOGUE_BUILD_DECLARATIONS`, `generate_catalogue.py` selection path, and `tests/_provenance.py` consistently), add `verification/bg_nimh/` verifiers and source/catalogue evidence tests matching `be_wal`/`ie_opw`/`nl_rws`, and update `research/bg-nimh-source-access.md` with the fresh receipts and verification record.
+   - Publish the archive collection(s), add `declarations/bg_nimh/catalogue.json` (and align `origins.py` `CATALOGUE_BUILD_DECLARATIONS` and `generate_catalogue.py` selection path consistently), add `verification/bg_nimh/` verifiers and source/catalogue evidence tests matching `be_wal`/`ie_opw`/`nl_rws`, and update `research/bg-nimh-source-access.md` with the fresh receipts and verification record.
 2. **Verbatim Bulgarian terms in provenance and `provider.json`:**
    - Read the freshly retained `consent.js` and record **only** exact verbatim Bulgarian source text in `SourceStatement.exact_text` (`verification_status="verified_public_recording"`). Never store translated, summarized, or RivRetrieve-authored text in `exact_text`.
-   - Set `provider.json` `license` and `citation` strictly to match `verified_catalogue_terms` verbatim: leave `license` as `None` (since NIMH states custom Bulgarian PSI Open Data Terms rather than a short SPDX licence name), record verbatim Bulgarian clause(s) as `kind="terms"`, and populate `citation` only if `consent.js` contains a clean standalone verbatim Bulgarian attribution statement (otherwise leave `provider.json` `citation` as `None`). Update `tests/test_package.py` expected terms to match.
+   - Derive `provider.json` `license` and `citation` from `provenance` / `verified_source_terms` rather than hardcoding English constants in `generate_catalogue.py` or unconditionally requiring `"source.provider.license"` / `"source.provider.citation"` in `origins.py` (compare `be_wal/origins.py`): leave `license` as `None` (since NIMH states custom Bulgarian PSI Open Data Terms rather than a short SPDX licence name), record verbatim Bulgarian clause(s) as `kind="terms"`, and populate `citation` only if `consent.js` contains a clean standalone verbatim Bulgarian attribution statement (otherwise leave `provider.json` `citation` as `None`). Update `tests/test_package.py` expected terms to match.
    - Keep the practical English explanation of NIMH Open Data Terms, mandatory attribution, `cm -> m` transformation notice, and suggested citation in `docs/providers/bg_nimh.md`.
-3. **Offline catalogue rebuild CLI and certified rebuild:**
+3. **Content-identified `facts_id`, offline rebuild CLI, and certified rebuild:**
+   - Align `bg_nimh/series.py::physical_facts()` (and `generate_catalogue.py`) with the shared content-identified `facts_id` contract (`stable_id(facts.model_dump_json(exclude={"facts_id"}))`, checked by `tests/test_catalogue_source_series.py`) so runtime `physical_facts(...)` and packaged `physical_facts.parquet` / `source_series.parquet` share identical IDs.
    - Add the standard `main()` / `__main__` offline rebuild CLI to `src/rivretrieve/_internal/providers/bg_nimh/generate_catalogue.py` (`--evidence-root`, `--selection`, `--input-receipt`, `--native-only`, `--build-inputs`, `--out`, rejecting existing paths or outputs inside source checkouts or retained inputs, following `be_wal`/`ie_opw`).
    - Rebuild `src/rivretrieve/_internal/providers/bg_nimh/catalogue/` offline via `verify.py --catalogue-inputs` against explicitly reviewed `RivRetrieve` and `verification-evidence` `main` SHAs, and commit the certified v3 artifacts (`format.json`, `provider.json`, Parquets, `provenance.json`, `provenance_*.parquet`, `croissant.json`, `station_metadata.parquet`).
 
