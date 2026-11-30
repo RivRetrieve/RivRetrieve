@@ -699,3 +699,64 @@ def test_runtime_series_and_facts_id_match_packaged_catalogue() -> None:
         assert tuple(f.facts_id for f in packaged.facts) == (runtime.facts[0].facts_id,)
         facts = runtime.facts[0]
         assert facts.facts_id == stable_id(facts.model_dump_json(exclude={"facts_id"}))
+
+
+@pytest.mark.usefixtures("reuse_packaged_catalogues")
+def test_bg_nimh_multiday_cache_reuse_and_bundle_roundtrip(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import polars.testing as pl_testing
+
+    from rivretrieve._internal.observations import ReceiptAuthorship
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache-ok"))
+
+    url_24 = f"{BASE_CSV_URL}/WEB_stations_HYDRO20261124.csv"
+    url_25 = f"{BASE_CSV_URL}/WEB_stations_HYDRO20261125.csv"
+    csv_24 = b"N,H,Q,dH,condition1,condition2\n16850,58,10.297,1,2,7\n"
+    csv_25 = b"N,H,Q,dH,condition1,condition2\n16850,61,11.738,3,2,7\n"
+
+    monkeypatch.setattr(discovery, "HttpClient", lambda: _StubTransport({url_24: csv_24, url_25: csv_25}))
+    selection = rr.find(
+        provider="bg_nimh",
+        station="16850",
+        quantity="discharge",
+        frequency="P1D",
+        statistic="instantaneous",
+    )
+    imported = rr.from_bundle(rr.to_bundle(selection))
+    live = rr.fetch(imported, start="2026-11-24", end="2026-11-25", cache="refresh", receipts=True, on_issue="raise")
+
+    reuse_transport = _StubTransport({})
+    monkeypatch.setattr(discovery, "HttpClient", lambda: reuse_transport)
+    cached = rr.fetch(imported, start="2026-11-24", end="2026-11-25", cache="reuse", receipts=True, on_issue="raise")
+    assert reuse_transport.requested_urls == []
+    pl_testing.assert_frame_equal(cached.data, live.data)
+    assert cached.receipts.entries
+    assert all(item.authorship is ReceiptAuthorship.STORE_EXCERPT for item in cached.receipts.entries)
+
+    # Partial malformed CSV on day 24 must NOT be concealed by multi-day cache reuse while valid day 25 stays cached.
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache-partial"))
+    malformed_24 = b"N,H,Q,dH,condition1,condition2\n16850,58,bad,1,2,7\n"
+    monkeypatch.setattr(discovery, "HttpClient", lambda: _StubTransport({url_24: malformed_24, url_25: csv_25}))
+    rr.fetch(imported, start="2026-11-24", end="2026-11-25", cache="refresh", on_issue="ignore")
+
+    day25_only_transport = _StubTransport({})
+    monkeypatch.setattr(discovery, "HttpClient", lambda: day25_only_transport)
+    day25_cached = rr.fetch(imported, start="2026-11-25", end="2026-11-25", cache="reuse", on_issue="raise")
+    assert day25_only_transport.requested_urls == []
+    assert day25_cached.data["value"].to_list() == pytest.approx([11.738])
+
+    retry_transport = _StubTransport({url_24: csv_24, url_25: csv_25})
+    monkeypatch.setattr(discovery, "HttpClient", lambda: retry_transport)
+    recovered = rr.fetch(imported, start="2026-11-24", end="2026-11-25", cache="reuse", on_issue="raise")
+    assert url_24 in retry_transport.requested_urls
+    assert recovered.data.sort("time")["value"].to_list() == pytest.approx([10.297, 11.738])
+
+    post_recovery_transport = _StubTransport({})
+    monkeypatch.setattr(discovery, "HttpClient", lambda: post_recovery_transport)
+    post_recovery = rr.fetch(imported, start="2026-11-24", end="2026-11-25", cache="reuse", on_issue="raise")
+    assert post_recovery_transport.requested_urls == []
+    pl_testing.assert_frame_equal(post_recovery.data, recovered.data)
