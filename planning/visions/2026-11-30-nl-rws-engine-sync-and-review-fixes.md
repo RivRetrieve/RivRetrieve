@@ -38,7 +38,7 @@ Provider and country counts must match `main` *at the time of the sync*. Other p
 - `tests/test_frequency.py`;
 - `tests/test_provider_service_policies.py`;
 - `tests/test_catalogue_lazy_pushdown.py`, including the `test_all_<n>_packaged_catalogues_v3_and_terms_parity` name and its directory count;
-- the provider and country sentence in `README.md`, checked through `docs/scripts/coverage_map.py` (`PROVIDER_COUNTRY`, where NLD moves out of `PLANNED_COUNTRY`);
+- the provider and country sentence in `README.md`, checked by `tests/test_coverage_map.py::test_catalogue_counts_match_readme_and_observation_capabilities` through `docs/scripts/coverage_map.py` (`PROVIDER_COUNTRY`, where NLD moves out of `PLANNED_COUNTRY`);
 - the prose counts in `docs/catalogue-provenance.md`.
 
 After the merge, regenerate `docs/_generated/reference-tables.md` and `docs/assets/coverage-map.png`.
@@ -53,7 +53,7 @@ Follow the contract in `docs/maintenance/provider-ports.md` (Step 5) on `main`. 
   - do not set a `request_window_days` that conflicts with the existing 90-day `NVT` and 3,650-day `GEM24H` request spans.
 
   Whether the planner names the policy's `service_id` explicitly is the implementer's choice; most migrated providers do.
-- **Tests.** Update the tests that import `_Stages` directly (`tests/test_nl_rws_retrieval.py`). Add `nl_rws` to the shared provider-policy coverage, following the ie_opw and be_wal precedent.
+- **Tests.** Update the tests that import `_Stages` directly (`tests/test_nl_rws_retrieval.py`). The generic policy-registration test covers `nl_rws` through `BUILTIN_PROVIDER_IDS` once the count is updated. A dedicated policy test, like the one for ie_opw in `tests/test_provider_service_policies.py`, is optional.
 
 The module-level `fetch()` helper in `nl_rws/fetch.py` may stay as a helper, as in `ie_opw`.
 
@@ -89,8 +89,8 @@ The rebuilt station list must keep the same content unless a difference is expla
 `generate_catalogue.py` (around lines 413–454 at `db9a8973`) can write provenance it never verified:
 
 - With no input receipt, it falls back to hardcoded native revisions and hashes.
-- It writes a hardcoded sha256 for `01b_catalogus_extended.json` without hashing the bytes it reads.
-- It falls back to a made-up `retrieved_at`, which is actually the time of a different file.
+- It writes hardcoded sha256 values for `01b_catalogus_extended.json` and for the terms receipt (`acquisition-receipts.json`, around line 462), without hashing the bytes.
+- It falls back to a fixed `retrieved_at`, and reuses the native table's `retrieved_at` for the other recordings (around lines 452 and 460) instead of each file's own recorded time.
 
 Recorded hashes, sizes and retrieval times must come from the actual inputs and receipts. If a required receipt is missing or does not match, the build fails instead of filling in values. `dk_vanda`'s reader is the in-repository precedent.
 
@@ -98,14 +98,31 @@ Recorded hashes, sizes and retrieval times must come from the actual inputs and 
 
 RivRetrieve promises that a failed request, a successful answer with no data, and a published row without a value mean different things (`docs/usage.md`, `docs/architecture.md`). Supported source failures are kept as outcomes at the series isolation boundary, so independent series still return. Only internal contract violations raise.
 
+Isolate each failure as narrowly as the available identity allows, so that healthy sibling series still return. For example, a failure in `other:F230` at Lobith must not discard `other:F216`.
+
 1. **A failed request must fail every series it covers.** `_failure_series` in `nl_rws/fetch.py` (around lines 104–122) attributes a failure to the *first* known series matching the station and product, ignoring the requested scope. At Lobith, discharge is published under two measurement methods (`other:F216` and `other:F230`). If their request fails, only one is marked failed, and the other looks like a successful empty series. When no series is known, the code invents a series identity (`nl_rws_failed_series…`) that the source never published.
 
-   Failures must target every known series in scope, or the request target itself when no concrete series is known. The shared default in `request_planning.py` and `at_ehyd`'s `_request_target` are the precedents.
-2. **A server error must not look like "no data".** `parse.py` (around lines 62–64) treats a response without `WaarnemingenLijst` as an empty answer, which then becomes a complete, cache-reusable "no match". It never reads the response's `Succesvol` flag. A response that reports failure, or a non-empty body without the observation list, must become a failed outcome. Genuine empty answers (HTTP 204 for a window with no data) remain "no match". We do not know whether DDAPI 2.0 ever sends such a 200 error; the fix is a guard, and its test may use a synthetic response.
-3. **One malformed series must not abort the whole fetch.** `series.py` (around lines 355–359) raises `FatalContractError` when an admitted response series lacks `WaardeBepalingsMethode.Code`. A source defect at one station then aborts a multi-station `rr.fetch`. It must instead become an isolated failure for that series, as a missing timestamp offset already does (`parse.py` around lines 168–171). This supersedes the Step 3 vision's "fail loudly" wording for this case.
-4. **Guard against two values at one time in one series.** `parse.py` groups response entries into series by measurement method only. It ignores sampling height (`Bemonsteringshoogte`), reference plane (`Referentievlak`, whose catalogue values include `WATSGL` and `BODM`) and commissioning agency. It is unknown whether any station publishes, say, two temperature depths under one method. If one does, two different values would end up at the same timestamp in one series.
+   Follow the shared default (`_failure_targets_for_consumers` in `request_planning.py` on `main`): target every known series matching the need's scope, otherwise a `SourceRequestTarget`. Using the shared default directly, instead of a provider override, is acceptable.
+2. **A server error must not look like "no data".** `parse.py` (around lines 62–64) treats a response without `WaarnemingenLijst` as an empty answer, which then becomes a complete, cache-reusable "no match". It never reads the response's `Succesvol` flag.
+   - A response that reports failure (`Succesvol` not true), or a non-empty body without the observation list, must become a failed outcome.
+   - Genuine empty answers stay "no match": HTTP 204 for a window with no data, and a successful response with an empty `WaarnemingenLijst: []`.
+   - Before settling the exact rule, check the retained HTTP 200 captures for successful responses that legitimately lack the list.
+   - We do not know whether DDAPI 2.0 ever sends a 200 error; the fix is a guard, and its test may use a synthetic response.
+3. **One malformed series must not abort the whole fetch.** `series.py` (around lines 355–359) raises `FatalContractError` when an admitted response series lacks `WaardeBepalingsMethode.Code`. A source defect at one station then aborts a multi-station `rr.fetch`. It must instead become an isolated source failure.
 
-   Add a guard: duplicate `(series, time)` rows within a series make that series fail as an unsupported source structure, instead of returning conflicting values. If the retained evidence answers the question, record the finding. Changing series identity to include these fields is **not** part of this vision.
+   Without the code, the entry has no series identity, because `series_id` includes the method. So:
+   - the unidentifiable entry yields a failed outcome for that station and product, with no series id and a reason naming the missing code;
+   - valid sibling series in the same response still return.
+
+   This supersedes the Step 3 vision's "fail loudly" wording for this case.
+4. **Guard against two values at one time in one series.** `parse.py` groups response entries into series by measurement method only. It ignores sampling height (`Bemonsteringshoogte`), reference plane (`Referentievlak`, whose catalogue values include `WATSGL` and `BODM`) and commissioning agency. Entries with the same method that are split across these secondary fields are merged into one series on purpose (`parse.py` around lines 124–126). It is unknown whether any station publishes, say, two temperature depths under one method. If one does, two different values would end up at the same timestamp in one series.
+
+   Add a guard:
+   - **Conflicting values fail the series.** If one series has rows at the same timestamp with different values or annotations, that series alone becomes a failed outcome, with a reason naming the conflict. Sibling series still return.
+   - **Exact duplicates are not a conflict.** Rows identical in time, value and annotation may be kept as one row.
+   - **Check against retained evidence.** Run the guard against the retained responses, including Lobith, so that no series that works today fails. Record what the evidence shows about parallel depths.
+
+   Changing series identity to include these fields is **not** part of this vision.
 
 ### Missing values: only the numeric sentinel blanks a value
 
@@ -116,7 +133,14 @@ Rijkswaterstaat marks missing readings in two ways:
 
 Today `series.py` (around lines 259–265) nulls the value when **either** marker is present. In the retained Lobith evidence the two always coincide (211,262 rows).
 
-**Decision:** only the numeric sentinel turns a value into null. A row with code `"99"` and a real numeric value keeps that value, and its `nl_rws.observation` annotation still shows `"99"`, so users can apply the agency's judgement themselves. RivRetrieve shows source quality flags but does not act on them. In both cases the row and its annotation are preserved.
+**Decision:** only the sentinel turns a value into null. A row with code `"99"` and a real numeric value keeps that value, and its `nl_rws.observation` annotation still shows `"99"`, so users can apply the agency's judgement themselves. RivRetrieve shows source quality flags but does not act on them. In both cases the row and its annotation are preserved.
+
+The existing sentinel detection stays as it is (`series.py` around lines 263–272):
+
+- numeric values at or above the `1e37` threshold, and non-finite or non-numeric values;
+- the alphanumeric `.999999E+38` form.
+
+Only the rule that nulls a value because of the quality code alone is removed. This supersedes the part of the Step 3 vision (§4) that classifies any code-`"99"` row as a published null. Existing expectations change accordingly; for example, `tests/test_nl_rws_series.py` around line 190 expects `(12.3, "12.3", "99")` to be missing.
 
 A missing `Waarde_Numeriek` also produces a null value. Document this.
 
@@ -136,7 +160,8 @@ Update `docs/providers/nl_rws.md` and the related code text. Keep the prose rule
   - **Evidence:** cite official definitions of the datums where they can be retained. Say clearly what remains unconfirmed; the research record still lists official datum definitions as an open unknown. Document unknowns rather than resolving them by assumption.
 - **Missing values.** Describe the decision above: only the sentinel blanks a value, code `"99"` is shown as an annotation, and a missing `Waarde_Numeriek` becomes null.
 - **Quality code descriptions.** The annotation descriptions and docs gloss `"25"` as "qualified" without a cited source, and the `reference_url`s point to portal home pages (`annotations.py` around lines 23–33). Either cite the Aquo domain table for these codes or drop meanings that cannot be sourced.
-- **Excluded groupings.** The docs list only `GETETBRKD2` and `GETETM2`. Any non-empty `Groepering` is excluded, including `GETETMSL2` and `EXTMWTHTE2`. Say so accurately.
+- **Excluded groupings.** The docs list only `GETETBRKD2` and `GETETM2`. The code excludes every non-empty `Groepering`, including others in the catalogue such as `EXTMWTHTE2`. Say so accurately.
+- **Request pacing.** As other provider pages on `main` do (for example `be_wal.md` and `ie_opw.md`), state the operating recommendation and point to `rr.policy(...)`.
 - **Caribbean and offshore stations.** The catalogue includes Bonaire and North Sea platform locations, reported by the source as `ETRS89` and packaged as `EPSG:4258`. Keep the source-reported CRS and add a short note.
 - Re-check the Lobith example live after the changes, and update its date and output if they differ.
 
