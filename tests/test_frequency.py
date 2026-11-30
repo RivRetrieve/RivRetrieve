@@ -970,7 +970,7 @@ def test_cross_provider_packaged_catalogues_canonical_and_round_trip() -> None:
     from tests._catalogue import catalogue_reader
 
     providers = rr.providers()["provider_id"].to_list()
-    assert len(providers) == 24
+    assert len(providers) == 27
     aliases = {
         "PT5M": "PT300S",
         "PT10M": "PT600S",

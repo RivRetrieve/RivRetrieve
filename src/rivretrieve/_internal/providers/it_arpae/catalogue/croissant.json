@@ -39,23 +39,23 @@
     }
   ],
   "license": "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
-  "citation": "Arpae Emilia-Romagna — Struttura Idro-Meteo-Clima (https://www.arpae.it/), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/deed.it)",
+  "citation": "Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (https://www.arpae.it/), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/deed.it)",
   "distribution": [
     {
       "@id": "provider.json",
       "@type": "cr:FileObject",
       "contentUrl": "provider.json",
       "encodingFormat": "application/json",
-      "sha256": "43f0ff2e4a7a58a186b407cf92af2b13222e9d0f18f2394175877dea8b27b546",
-      "contentSize": "462 B"
+      "sha256": "e7482a24b94708d7c3145ab7862ac8d5da03614ca1a219a1078c0f8ef526219f",
+      "contentSize": "450 B"
     },
     {
       "@id": "products.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "products.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "45471743b4e3b906c6c15c0388112725cd5bd4997b95c17699c59c52af4cc922",
-      "contentSize": "3970 B"
+      "sha256": "e88ace340c2421778839066a91c3d9ed5c8e38984d50900501dcbad86632f409",
+      "contentSize": "4040 B"
     },
     {
       "@id": "stations.parquet",
@@ -70,47 +70,47 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_products.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "64582bf147034c6c0210fbe98cc29989e92a3a524dabb106f5a6afde1dea927a",
-      "contentSize": "6869 B"
+      "sha256": "98af22c805d628cdd6e9a3cdd40229e3845bd4345843e8b51946a764d3339db2",
+      "contentSize": "6865 B"
     },
     {
       "@id": "provenance.json",
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "d241688f5396c06fbeb99ee0a2d81bc484bc5eb83289722b741585de799d73b3",
-      "contentSize": "12728 B"
+      "sha256": "5d234e31d34a768478995d2e397698bcda921eb8eda74b55107f94ad71779a83",
+      "contentSize": "18107 B"
     },
     {
       "@id": "provenance_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "9470edb4339be05a0943ed1dbf76ac544cfa66a1956153149ea3f6e4d51b7927",
-      "contentSize": "2729 B"
+      "sha256": "51147efd86b6c454a141112c110faebc0df3d93e859d491486f2f638a5098541",
+      "contentSize": "2728 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_acquisitions.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "79812ba041a64594703c7467c2e846b4a1ab730061a4e1c37ebaff38b98acf24",
-      "contentSize": "7771 B"
+      "sha256": "7fac858756d2cafdc36e48ba30017093d6940010d485f6983add49bad9b9ea95",
+      "contentSize": "6516 B"
     },
     {
       "@id": "provenance_bindings.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "23a95c320c5e8d46065dd1c7cbe0ddbe71a1898ed7fdf84e0f4f38bf80628521",
-      "contentSize": "2412 B"
+      "sha256": "e1c44c55ddcb2e28359df8de2443ecd4749364b7ce225b6d8e53fc54588e00e6",
+      "contentSize": "2314 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "c8da943087cfd0b89c5df76790af9a039a354f7decc163790903ade367ce7a4b",
+      "sha256": "b5b3454c5eb92bb25248d89ed821006384e7f15c8ff34bceded94cc24c119255",
       "contentSize": "1385 B"
     },
     {
@@ -118,7 +118,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "282de2b43fbffcfdfa7d820ef2ae3569de0e93816277bff6e8f6ee381b2bd549",
+      "sha256": "8a243aac8503fd1639eb38fddb94560d61e3d4fd947ae5bfe9a01241d9273b81",
       "contentSize": "1577 B"
     },
     {
@@ -126,7 +126,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "08602c867cdfc280da3b89f2e70896fd0386c69b66198ab3eedbee0c9602ee77",
+      "sha256": "a8af47555e3753efefe507425dd6dc974216657faa7de2c4bf7a0b6d98282123",
       "contentSize": "118 B"
     },
     {
@@ -134,16 +134,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "physical_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "0ba9c98117e2d18f1f4988fcab97f18496584b476f04a3da5fa7db6be16bb9e9",
-      "contentSize": "20337 B"
+      "sha256": "9d354e34421998ffcf9c9ff6288bc1af6d2d0fa1f7a92d4fcd9c1e48ca190b6b",
+      "contentSize": "20675 B"
     },
     {
       "@id": "source_series.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "source_series.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "248666f3e05c90054050926932c28b27d3d3f68bf68202613517c2fd899de0a2",
-      "contentSize": "9313 B"
+      "sha256": "0ceff4669b52a5e31898c4d4d13170d0cbd130e6614917c0e49b71d739780b4e",
+      "contentSize": "9609 B"
     },
     {
       "@id": "series_claims.parquet",
@@ -158,16 +158,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "e139fcc8e290353a1a3340c2e303b8645fd1008c29237f5fbf9fc5a5cbc22d3c",
-      "contentSize": "12969 B"
+      "sha256": "340b698e7670cfa221d8a220358ef4f776d0dfcc1bbc26b7d9fc1445e4976f81",
+      "contentSize": "12958 B"
     },
     {
       "@id": "station_codes.json",
       "@type": "cr:FileObject",
       "contentUrl": "station_codes.json",
       "encodingFormat": "application/json",
-      "sha256": "cbc3ff02aa6b2c89894343b01e2fba24f4aa7700c9f260e66625e6bfd133285a",
-      "contentSize": "46160 B"
+      "sha256": "6ad0655ff5e057831c5ce8f2f6f108ccc188e22290e79da57df7dc560a93e82a",
+      "contentSize": "45735 B"
     }
   ],
   "recordSet": [
@@ -1051,7 +1051,7 @@
           }
         }
       ],
-      "description": "Station metadata from Arpae Emilia-Romagna — Struttura Idro-Meteo-Clima (https://www.arpae.it/), published via apps.arpae.it/REST/meteo_opendata_stazioni and enriched with basin/subbasin names from simc.arpae.it/meteozen/rt_data/stations under Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/deed.it). RivRetrieve preserves published station names, subbasin water-body names, and station elevations (m a.s.l.) verbatim; drainage area is not published in ARPAE JSON APIs and remains absent."
+      "description": "Station metadata from Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (https://www.arpae.it/), published via apps.arpae.it/REST/meteo_opendata_stazioni and enriched with basin/subbasin names from simc.arpae.it/meteozen/rt_data/stations under Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/deed.it). RivRetrieve preserves published station names, subbasin water-body names, and station elevations (m a.s.l.) verbatim; drainage area is not published in ARPAE JSON APIs and remains absent."
     },
     {
       "@id": "provenance_facts",
@@ -1587,10 +1587,10 @@
   "isBasedOn": {
     "@id": "native-table",
     "@type": "sc:MediaObject",
-    "identifier": "it-arpae-catalogue-native-parquet",
+    "identifier": "it-arpae-native-parquet",
     "name": "Adopted retained input",
-    "sha256": "1f78a23c2717c944a12f23f918f5c27615ba17f4ea9893b3c3f4453ac0cb91f8",
-    "contentSize": "26859 B",
+    "sha256": "8842d74f126583cc51dca2e362994157c4b1d0f078a13897dad61e46fbea5071",
+    "contentSize": "25971 B",
     "additionalProperty": [
       {
         "@type": "sc:PropertyValue",
@@ -1605,12 +1605,12 @@
       {
         "@type": "sc:PropertyValue",
         "name": "manifest_sha256",
-        "value": "1f78a23c2717c944a12f23f918f5c27615ba17f4ea9893b3c3f4453ac0cb91f8"
+        "value": "74356d1095d4cc397be304df1603ad6eba73761ac77a2ede5176ed609c862e35"
       },
       {
         "@type": "sc:PropertyValue",
         "name": "artifact_id",
-        "value": "it-arpae-catalogue-native-parquet"
+        "value": "it-arpae-native-parquet"
       },
       {
         "@type": "sc:PropertyValue",

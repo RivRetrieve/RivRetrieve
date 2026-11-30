@@ -97,7 +97,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
 
     covered_providers = {pid for service in effective.services for pid in service.provider_ids}
     assert covered_providers == set(BUILTIN_PROVIDER_IDS)
-    assert len(covered_providers) == 24
+    assert len(covered_providers) == 27
 
     df = effective.to_polars()
     assert not df.is_empty()
@@ -930,3 +930,67 @@ def test_default_service_policy_recommendations_do_not_undercut_declared_product
                             tier_rec.request_window_years,
                             wd.size,
                         )
+
+
+def test_ie_opw_service_policy_uses_overridable_sequential_recommendation() -> None:
+    effective = rr.policy("ie_opw")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "ie_opw.hydro_data"
+    assert svc.host_origins == ("https://waterlevel.ie",)
+    assert svc.operations == ("observations",)
+    assert svc.minimum_interval_seconds == 1.0
+    assert svc.max_in_flight == 1
+    assert "waterlevel@opw.ie" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "ie_opw",
+        policy=RequestPolicy(
+            services={"ie_opw.hydro_data": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 2
+
+
+def test_nl_rws_service_policy_uses_overridable_sequential_recommendation() -> None:
+    effective = rr.policy("nl_rws")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "nl_rws.ddapi20"
+    assert svc.host_origins == ("https://ddapi20-waterwebservices.rijkswaterstaat.nl",)
+    assert svc.operations == ("observations",)
+    assert svc.minimum_interval_seconds == 1.0
+    assert svc.max_in_flight == 1
+    assert svc.request_window_days is None
+    assert "no numeric rate limit" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "nl_rws",
+        policy=RequestPolicy(
+            services={"nl_rws.ddapi20": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 2
+
+
+def test_it_arpae_service_policy_declares_three_overridable_services() -> None:
+    effective = rr.policy("it_arpae")
+    by_id = {svc.service_id: svc for svc in effective.services}
+    assert set(by_id) == {"it_arpae.eve_rest", "it_arpae.dati_simc", "it_arpae.rt_data"}
+    assert by_id["it_arpae.eve_rest"].host_origins == ("https://apps.arpae.it",)
+    assert by_id["it_arpae.dati_simc"].host_origins == ("https://dati-simc.arpae.it",)
+    assert by_id["it_arpae.rt_data"].host_origins == ("https://simc.arpae.it",)
+    assert by_id["it_arpae.eve_rest"].minimum_interval_seconds == 0.25
+    assert by_id["it_arpae.eve_rest"].max_in_flight == 2
+
+    relaxed = rr.policy(
+        "it_arpae",
+        policy=RequestPolicy(
+            services={"it_arpae.eve_rest": ServicePolicyOverride(minimum_interval_seconds=0.1, max_in_flight=4)}
+        ),
+    )
+    relaxed_by_id = {svc.service_id: svc for svc in relaxed.services}
+    assert relaxed_by_id["it_arpae.eve_rest"].minimum_interval_seconds == 0.1
+    assert relaxed_by_id["it_arpae.eve_rest"].max_in_flight == 4

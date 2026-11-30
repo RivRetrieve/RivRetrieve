@@ -106,6 +106,7 @@ nav:
       - Argentina (INA): providers/ar_ina.md
       - Australia (BoM): providers/au_bom.md
       - Austria (eHYD): providers/at_ehyd.md
+      - Belgium (Wallonia): providers/be_wal.md
       - Bosnia and Herzegovina (AVP Sava): providers/ba_fhmzbih.md
       - Brazil (ANA): providers/br_ana.md
       - Canada (ECCC): providers/ca_eccc.md
@@ -117,8 +118,10 @@ nav:
       - Finland (Syke): providers/fi_syke.md
       - France (Hub'Eau): providers/fr_hubeau.md
       - France (HydroPortail): providers/fr_hydroportail.md
+      - Ireland (OPW): providers/ie_opw.md
       - Italy (Emilia-Romagna, ARPAE): providers/it_arpae.md
       - Lithuania (LHMT): providers/lt_lhmt.md
+      - Netherlands (Rijkswaterstaat): providers/nl_rws.md
       - Norway (NVE): providers/no_nve.md
       - Peru (SENAMHI): providers/pe_senamhi.md
       - Poland (IMGW-PIB): providers/pl_imgw.md

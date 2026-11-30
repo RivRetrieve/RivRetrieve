@@ -128,7 +128,7 @@ PRODUCT_SPECS: tuple[ItArpaeProductSpec, ...] = (
         timerange=(254, 0, 0),
         vertical_reference="gauge_zero",
         eve_collection="meteo_opendata_stazioni_livello_idrometrico",
-        description="Operational RIRER sub-daily instantaneous river stage telemetry (mixed 5–60 min cadence)",
+        description="Operational RIRER sub-daily instantaneous river stage telemetry (mixed 5-60 min cadence)",
     ),
     ItArpaeProductSpec(
         product_id="water_temperature_subdaily_realtime",
@@ -207,39 +207,27 @@ def _known_fact(value: str, ev: tuple[str, ...]) -> EvidenceFact:
     return EvidenceFact(value=value, state=EvidenceState.KNOWN, evidence=ev)
 
 
-def product_physical_facts(
-    spec: ItArpaeProductSpec,
-    *,
-    frequency_override: str | None = None,
-) -> PhysicalFacts:
-    """Build immutable ``PhysicalFacts`` for ``spec`` (optionally with a station-verified frequency)."""
+def product_physical_facts(spec: ItArpaeProductSpec) -> PhysicalFacts:
+    """Build immutable ``PhysicalFacts`` for ``spec``."""
     ev = _primary_evidence(spec)
-    freq_value = frequency_override if frequency_override is not None else spec.frequency
-    freq_fact: EvidenceFact = _known_fact(freq_value, ev) if freq_value is not None else EvidenceFact()
-    facts_suffix = f":{freq_value}" if frequency_override is not None else ""
+    freq_fact: EvidenceFact = _known_fact(spec.frequency, ev) if spec.frequency is not None else EvidenceFact()
 
     if spec.product_id in ("discharge_daily_mean", "discharge_daily_mean_realtime"):
-        temporal_support = _known_fact("P1D", ev)
+        temporal_support = _known_fact("interval", ev)
         day_definition = EvidenceFact()
         timestamp_anchor = _known_fact("end", ev)
         clipping_axis = ClippingAxis.CALENDAR_DATE
         label_time = "00:00"
-    elif spec.product_id == "stage_daily_noon":
-        temporal_support = _known_fact("instant", ev)
-        day_definition = EvidenceFact()
-        timestamp_anchor = _known_fact("instant", ev)
-        clipping_axis = ClippingAxis.SOURCE_TIMESTAMP
-        label_time = None
     else:
-        temporal_support = _known_fact("instant", ev)
+        temporal_support = _known_fact("instantaneous", ev)
         day_definition = EvidenceFact()
-        timestamp_anchor = _known_fact("instant", ev)
+        timestamp_anchor = _known_fact("measurement_time", ev)
         clipping_axis = ClippingAxis.SOURCE_TIMESTAMP
         label_time = None
 
     vertical_ref = _known_fact(spec.vertical_reference, ev) if spec.vertical_reference is not None else EvidenceFact()
-    return PhysicalFacts(
-        facts_id=f"{PROVIDER_ID}:{spec.product_id}{facts_suffix}",
+    facts = PhysicalFacts(
+        facts_id="unidentified",
         quantity=_known_fact(spec.quantity, ev),
         source_unit=_known_fact(spec.source_unit, ev),
         normalized_unit=spec.normalized_unit,
@@ -254,13 +242,13 @@ def product_physical_facts(
         clipping_axis=clipping_axis,
         label_time=label_time,
     )
+    return facts.model_copy(update={"facts_id": stable_id(facts.model_dump_json(exclude={"facts_id"}))})
 
 
 def source_series(
     station_id: str,
     product_id: str,
     *,
-    frequency_override: str | None = None,
     origin: Literal["catalogue", "response", "mapping"] = "catalogue",
 ) -> SourceSeries:
     """Build the canonical ``SourceSeries`` for ``(station_id, product_id)``."""
@@ -270,7 +258,7 @@ def source_series(
     except KeyError as error:
         raise FatalContractError(f"Unknown it_arpae product_id: {product_id!r}") from error
     ev = _primary_evidence(spec)
-    facts = product_physical_facts(spec, frequency_override=frequency_override)
+    facts = product_physical_facts(spec)
     native_coord = product_native_coordinate(spec)
     identity = SourceIdentity(
         namespace=SOURCE_NAMESPACE,
@@ -291,17 +279,17 @@ def source_series(
 
 
 def build_source_descriptions(
-    station_products: tuple[tuple[str, str, str | None], ...],
+    station_products: tuple[tuple[str, str], ...],
 ) -> SourceDescriptions:
     """Build compact station-grouped ``SourceDescriptions`` for packaged v3 catalogue publication."""
     from rivretrieve._internal.catalogues.source_series import SourceDescription
 
-    grouped: dict[tuple[str, str | None], list[str]] = {}
-    for station_id, product_id, freq_override in station_products:
-        grouped.setdefault((product_id, freq_override), []).append(validate_station_id(station_id))
+    grouped: dict[str, list[str]] = {}
+    for station_id, product_id in station_products:
+        grouped.setdefault(product_id, []).append(validate_station_id(station_id))
 
     descriptions: list[SourceDescription] = []
-    for (product_id, freq_override), station_ids in sorted(grouped.items(), key=lambda x: (x[0][0], x[0][1] or "")):
+    for product_id, station_ids in sorted(grouped.items()):
         spec = SPECS_BY_PRODUCT_ID[product_id]
         ev = _primary_evidence(spec)
         native_coord = product_native_coordinate(spec)
@@ -312,7 +300,7 @@ def build_source_descriptions(
             origin="catalogue",
             evidence=ev,
         )
-        facts = product_physical_facts(spec, frequency_override=freq_override)
+        facts = product_physical_facts(spec)
         descriptions.append(
             SourceDescription(
                 product_id=spec.product_id,

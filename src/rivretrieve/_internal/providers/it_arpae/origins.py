@@ -13,6 +13,7 @@ from rivretrieve._internal.acquisition_provenance import (
     SourceRecord,
     SourceStatement,
     Transformation,
+    complete_transformed_fact_universe,
 )
 from rivretrieve._internal.catalogue_origins import (
     Authored,
@@ -27,7 +28,7 @@ from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 
 PROVIDER_ID = "it_arpae"
-PROVIDER_NAME = "Arpae Emilia-Romagna — Struttura Idro-Meteo-Clima (SIMC)"
+PROVIDER_NAME = "Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC)"
 
 CRS_SUPPORT = "https://apps.arpae.it/REST/meteo_opendata_stazioni"
 LICENSE_URL = "https://www.arpae.it/it/note-legali-e-copyright"
@@ -35,7 +36,7 @@ TRANGES_URL = "https://arpa-simc.github.io/dballe/general_ref/tranges.html"
 
 VERIFIED_LICENSE = "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)"
 VERIFIED_CITATION = (
-    "Arpae Emilia-Romagna — Struttura Idro-Meteo-Clima (https://www.arpae.it/), "
+    "Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (https://www.arpae.it/), "
     "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/deed.it)"
 )
 
@@ -48,7 +49,7 @@ STATION_CATALOGUE_ORIGINS = {
 }
 
 STATION_METADATA_NOTICE = (
-    "Station metadata from Arpae Emilia-Romagna — Struttura Idro-Meteo-Clima (https://www.arpae.it/), "
+    "Station metadata from Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (https://www.arpae.it/), "
     "published via apps.arpae.it/REST/meteo_opendata_stazioni and enriched with basin/subbasin names "
     "from simc.arpae.it/meteozen/rt_data/stations under Creative Commons Attribuzione 4.0 Internazionale "
     "(CC BY 4.0, https://creativecommons.org/licenses/by/4.0/deed.it). RivRetrieve preserves published "
@@ -122,7 +123,7 @@ def build_acquisition_provenance(
     provenance = AcquisitionProvenance(
         schema_version=2,
         provider_id=PROVIDER_ID,
-        fact_universe=(*CATALOGUE_FACT_UNIVERSE, *facts),
+        fact_universe=facts,
         native_table=native_identity,
         source_records=(
             SourceRecord(
@@ -141,75 +142,75 @@ def build_acquisition_provenance(
                 statements=statements,
             ),
         ),
-        fact_bindings=(
-            *source_bindings,
-            *(
-                FactBinding(
-                    facts=tuple(f for f in CATALOGUE_FACT_UNIVERSE if f.startswith(f"{carrier}.")),
-                    source_id=None,
-                    acquisition_id=None,
-                    transformation=Transformation(
-                        kind="derived_value",
-                        name=f"RivRetrieve it_arpae {carrier} catalogue table derivation",
-                        external_inputs=tuple(
-                            ExternalFactReference(source_id=PROVIDER_ID, fact=fact) for fact in source_facts
-                        ),
-                    ),
-                    fact_group=f"canonical_it_arpae_{carrier}",
-                )
-                for carrier, source_facts in _CATALOGUE_SOURCE_FACTS.items()
+        fact_bindings=source_bindings,
+    )
+    for carrier, source_facts in _CATALOGUE_SOURCE_FACTS.items():
+        provenance = complete_transformed_fact_universe(
+            provenance,
+            tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith(f"{carrier}.")),
+            transformation=Transformation(
+                kind="derived_value",
+                name=f"RivRetrieve it_arpae {carrier} catalogue table derivation",
+                external_inputs=tuple(ExternalFactReference(source_id=PROVIDER_ID, fact=fact) for fact in source_facts),
             ),
-            FactBinding(
-                facts=("provider.license", "provider.citation"),
-                source_id=None,
-                acquisition_id=None,
-                transformation=Transformation(
-                    kind="derived_value",
-                    name="RivRetrieve it_arpae verbatim terms binding",
-                    external_inputs=(
-                        ExternalFactReference(source_id=PROVIDER_ID, fact="source.provider.license"),
-                        ExternalFactReference(source_id=PROVIDER_ID, fact="source.provider.citation"),
-                    ),
-                ),
-                fact_group="canonical_it_arpae_terms",
-            ),
-            FactBinding(
-                facts=(
-                    "provider.provider_id",
-                    "provider.name",
-                    "provider.live_stations",
-                    "provider.live_products",
-                    "provider.live_station_products",
-                    "provider.bulk_observations",
-                    "provider.catalogue_version",
-                ),
-                source_id=None,
-                acquisition_id=None,
-                transformation=Transformation(
-                    kind="authored_constant",
-                    name="RivRetrieve it_arpae identity and live observation capabilities",
-                    external_inputs=(),
-                ),
-                fact_group="canonical_it_arpae_provider",
+            fact_group=f"canonical_it_arpae_{carrier}",
+        )
+    provenance = complete_transformed_fact_universe(
+        provenance,
+        ("provider.license", "provider.citation"),
+        transformation=Transformation(
+            kind="derived_value",
+            name="RivRetrieve it_arpae verbatim terms binding",
+            external_inputs=(
+                ExternalFactReference(source_id=PROVIDER_ID, fact="source.provider.license"),
+                ExternalFactReference(source_id=PROVIDER_ID, fact="source.provider.citation"),
             ),
         ),
+        fact_group="canonical_it_arpae_terms",
     )
-    return provenance
+    return complete_transformed_fact_universe(
+        provenance,
+        tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith("provider.")),
+        transformation=Transformation(
+            kind="authored_constant",
+            name="RivRetrieve it_arpae identity and live observation capabilities",
+            external_inputs=(),
+        ),
+        fact_group="canonical_it_arpae_provider",
+    )
 
 
-CATALOGUE_DECLARATIONS: tuple[tuple[str, str | None], ...] = (
+NATIVE_TABLE_ACQUISITION_IDS = (
+    "it-arpae-eve-stations",
+    "it-arpae-portata-istantanea",
+    "it-arpae-rt-archivesummary",
+    "it-arpae-rt-stations",
+)
+
+CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
+
+CATALOGUE_BUILD_DECLARATIONS: tuple[tuple[str, str | None], ...] = (
+    ("maintenance/catalogue/it_arpae/official/selection.json", None),
     ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "build_acquisition_provenance"),
+    ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
+    ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
     ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "STATION_METADATA_NOTICE"),
+    ("src/rivretrieve/_internal/providers/it_arpae/annotations.py", "IT_ARPAE_SERIES_SCHEMA"),
+    ("src/rivretrieve/_internal/providers/it_arpae/series.py", "PRODUCT_SPECS"),
+    ("src/rivretrieve/_internal/providers/it_arpae/series.py", "product_physical_facts"),
+    ("src/rivretrieve/_internal/providers/it_arpae/series.py", "build_source_descriptions"),
     ("src/rivretrieve/_internal/providers/it_arpae/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/it_arpae/series.py", "source_series"),
+    ("src/rivretrieve/_internal/providers/it_arpae/generate_catalogue.py", "read_catalogue_sources"),
     ("src/rivretrieve/_internal/providers/it_arpae/station_metadata.py", "project_station_metadata"),
 )
 
 __all__ = [
-    "CATALOGUE_DECLARATIONS",
+    "CATALOGUE_BUILD_DECLARATIONS",
+    "CATALOGUE_SUPPORTING_INPUTS",
     "CRS_SUPPORT",
     "LICENSE_URL",
+    "NATIVE_TABLE_ACQUISITION_IDS",
     "PROVIDER_ID",
     "PROVIDER_NAME",
     "STATION_CATALOGUE_ORIGINS",

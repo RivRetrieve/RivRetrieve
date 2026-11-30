@@ -164,8 +164,11 @@ def test_public_nve_failed_explicit_version_survives_physical_predicate(
         pytest.param("br_ana", marks=pytest.mark.recorded("tests/recordings/br_ana")),
         pytest.param("at_ehyd", marks=pytest.mark.recorded("maintenance/observations/at_ehyd/retrieval")),
         pytest.param("ar_ina", marks=pytest.mark.recorded("maintenance/observations/ar_ina/retrieval")),
+        pytest.param("be_wal", marks=pytest.mark.recorded("maintenance/observations/be_wal/retrieval")),
         pytest.param("co_ideam", marks=pytest.mark.recorded("maintenance/observations/co_ideam/retrieval")),
         pytest.param("ee_est", marks=pytest.mark.recorded("maintenance/observations/ee_est/retrieval")),
+        pytest.param("ie_opw", marks=pytest.mark.recorded("maintenance/observations/ie_opw/retrieval")),
+        pytest.param("it_arpae", marks=pytest.mark.recorded("maintenance/observations/it_arpae/retrieval")),
         pytest.param("uk_nrfa", marks=pytest.mark.recorded("maintenance/observations/uk_nrfa/retrieval")),
     ],
 )
@@ -228,6 +231,22 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
             statistic="mean",
         )
         start, end = "2024-01-01T00:00:00", "2024-01-05T00:00:00"
+    elif provider == "be_wal":
+        from tests.test_be_wal_recorded_public import _response_matching_request
+
+        class _BeWalReplay:
+            def send(self, req):
+                return _response_matching_request(retained_evidence_root, "edge-9434-q20-1929", req)
+
+        monkeypatch.setattr(discovery, "HttpClient", _BeWalReplay)
+        selection = rr.find(
+            provider=provider,
+            station="9434",
+            quantity="discharge",
+            frequency="P1D",
+            statistic="mean",
+        )
+        start, end = "1929-01-01", "1929-01-10"
     elif provider == "co_ideam":
         from tests.test_co_ideam_recorded_public import _response_matching_request
 
@@ -260,6 +279,38 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
             statistic="mean",
         )
         start, end = "2026-01-01", "2026-01-10"
+    elif provider == "ie_opw":
+        from tests.test_ie_opw_retrieval_recorded import _envelope_from_capture
+
+        replay = ReplayTransport((_envelope_from_capture(retained_evidence_root, "opw-01041-q-year-json"),))
+        monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
+        selection = rr.find(
+            provider=provider,
+            station="01041",
+            quantity="discharge",
+            frequency="P1D",
+            statistic="mean",
+        )
+        start, end = "2025-07-01", "2025-07-10"
+    elif provider == "it_arpae":
+        from tests.test_it_arpae_recorded_public import _response_matching_request
+
+        class _ItArpaeReplay:
+            def send(self, req):
+                return _response_matching_request(retained_evidence_root, "eve-11255-q-daily-2024", req)
+
+        monkeypatch.setattr(discovery, "HttpClient", _ItArpaeReplay)
+        selection = rr.pick(
+            rr.find(
+                provider=provider,
+                station="11255",
+                quantity="discharge",
+                frequency="P1D",
+                statistic="mean",
+            ),
+            variant="discharge_daily_mean",
+        )
+        start, end = "2024-01-01", "2024-12-31"
     elif provider == "ch_foen":
         from tests.test_partial_explicit_scope import _official_replay
 

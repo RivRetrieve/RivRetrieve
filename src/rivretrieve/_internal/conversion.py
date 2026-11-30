@@ -196,7 +196,7 @@ def convert_with_annotations(
     for fid in kept_fids:
         decision = prep.admissions[fid]
         qty_val = prep.facts_by_id[fid].quantity.value
-        if decision.factor is None or decision.target_unit is None or qty_val is None:
+        if decision.factor is None or decision.offset is None or decision.target_unit is None or qty_val is None:
             raise FatalContractError("Conversion received an unadmitted physical segment")
         factor_map[fid] = decision.factor
         offset_map[fid] = decision.offset
