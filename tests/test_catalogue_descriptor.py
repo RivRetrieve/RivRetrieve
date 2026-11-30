@@ -453,6 +453,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                     "ar_ina": "maintenance/catalogue/ar_ina/official",
                     "at_ehyd": "maintenance/catalogue/at_ehyd/official",
                     "au_bom": "maintenance/catalogue/au_bom/official",
+                    "be_wal": "maintenance/catalogue/be_wal/official/native.parquet",
                     "usgs_nwis": "maintenance/catalogue/usgs_nwis",
                     "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
                     "cl_dga": "maintenance/catalogue/cl_dga/official/native.parquet",
@@ -460,6 +461,8 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                     "dk_vanda": "maintenance/catalogue/dk_vanda/official",
                     "ee_est": "maintenance/catalogue/ee_est/official/native.parquet",
                     "fi_syke": "maintenance/catalogue/fi_syke/official",
+                    "ie_opw": "maintenance/catalogue/ie_opw/official/native.parquet",
+                    "nl_rws": "maintenance/catalogue/nl_rws/official/native.parquet",
                     "pe_senamhi": "maintenance/catalogue/pe_senamhi/official",
                     "si_arso": "maintenance/catalogue/si_arso/official/native.parquet",
                 }.get(provider, f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet")

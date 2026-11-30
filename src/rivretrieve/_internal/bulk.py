@@ -138,9 +138,10 @@ def clear_cache(provider: str) -> CacheClearResult:
     if isinstance(root, RemoteStoreRoot):
         removed_paths, bytes_freed = clear_remote_store(root)
         return CacheClearResult(provider_id, root, bool(removed_paths), bytes_freed, removed_paths)
-    path = Path(root)
+    path = Path(root).absolute()
     if path.parent.is_symlink():
         raise BulkArtifactCleanupRefusedError(f'Cannot clear symlinked pending-download namespace: "{path.parent}"')
+    path = path.parent.resolve() / path.name
     with store_lease(path, recovery=True) as lease:
         pending = _pending_download_paths(path.parent)
         candidates = (*managed_paths(path), *pending)

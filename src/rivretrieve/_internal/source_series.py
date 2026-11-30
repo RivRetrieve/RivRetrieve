@@ -158,6 +158,7 @@ class PhysicalFacts(BaseModel):
 # Conversion factors and affine offsets are dimensional mappings, not source-series classifications.
 _UNIT_DIMENSIONS: dict[str, tuple[str, float, float]] = {
     "m3/s": ("discharge", 1.0, 0.0),
+    "m3/d": ("discharge", 1.0 / 86400.0, 0.0),
     "ft3/s": ("discharge", 0.028316846592, 0.0),
     "l/s": ("discharge", 0.001, 0.0),
     "m": ("stage", 1.0, 0.0),
@@ -181,8 +182,8 @@ _UNIT_SPELLINGS = {unit: unit for unit in _UNIT_DIMENSIONS} | {
     "M3_S": "m3/s",
     "CM": "cm",
     "0C": "degC",
+    "oC": "degC",
     "°C": "degC",
-    "K": "K",
     # Litres are a volume here, never an unqualified rate alias.
     "l": "l",
     "L": "l",
@@ -228,7 +229,7 @@ class Admission(BaseModel):
     reason: str | None = None
     target_unit: str | None = None
     factor: float | None = None
-    offset: float = 0.0
+    offset: float | None = None
 
 
 @lru_cache(maxsize=4096)
@@ -502,11 +503,16 @@ class InventorySnapshot(BaseModel):
         if not (self.snapshot_id and self.access and self.evidence):
             raise ValueError("Inventory requires identity, supported access and evidence")
         members = self.members
-        if len(members) > 1 and len(set(members)) != len(members):
-            raise ValueError("Inventory members must be unique")
+        member_set: set[str] | None = None
+        if len(members) > 1:
+            member_set = set(members)
+            if len(member_set) != len(members):
+                raise ValueError("Inventory members must be unique")
         if self.member_facts:
+            if member_set is None:
+                member_set = set(members)
             keys = [key for key, _ in self.member_facts]
-            if len(set(keys)) != len(keys) or any(key not in members for key in keys):
+            if len(set(keys)) != len(keys) or any(key not in member_set for key in keys):
                 raise ValueError("Inventory fact membership must reference unique inventory members")
             if any(
                 not facts or len(set(facts)) != len(facts) or any(not fact for fact in facts)

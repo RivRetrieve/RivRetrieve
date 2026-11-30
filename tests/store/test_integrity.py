@@ -657,3 +657,75 @@ def test_copied_store_refuses_defect_or_unsafe_lifecycle_without_updating_witnes
         with pytest.raises(error_type, match=match):
             integrity.inspect_integrity(relocated, provider)
     assert (relocated / "integrity.json").read_text() == before_seal
+
+
+@pytest.mark.parametrize("store_kind", ["compiled_v12", "accumulated_v11"])
+def test_inspect_integrity_reads_parses_and_validates_manifest_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, store_kind: str
+) -> None:
+    import rivretrieve._internal.store.validation as validation
+
+    if store_kind == "compiled_v12":
+        root, provider = _compiled(tmp_path)
+    else:
+        fixture = Path("tests/test_data/source_series_store_conformance/accumulated/valid_native_rows")
+        root = StoreRoot(tmp_path / "live")
+        shutil.copytree(fixture, root)
+        provider = ProviderId("fixture_live")
+        integrity.seal_store(root, provider)
+
+    manifest_reads = 0
+    manifest_parses = 0
+    metadata_calls = 0
+    supporting_calls = 0
+
+    original_read_bytes = Path.read_bytes
+    original_json_loads = json.loads
+    original_metadata = validation._metadata
+    original_supporting = validation._supporting_outcomes
+    original_digest = integrity._digest
+
+    def counted_read_bytes(self: Path) -> bytes:
+        nonlocal manifest_reads
+        if self.name == "manifest.json":
+            manifest_reads += 1
+        return original_read_bytes(self)
+
+    def counted_json_loads(s: str | bytes, *args: object, **kwargs: object) -> object:
+        nonlocal manifest_parses
+        text = s.decode("utf-8", errors="ignore") if isinstance(s, bytes) else s
+        if '"format_version"' in text:
+            manifest_parses += 1
+        return original_json_loads(s, *args, **kwargs)  # type: ignore[arg-type]
+
+    def counted_metadata(raw: dict[str, object]) -> object:
+        nonlocal metadata_calls
+        metadata_calls += 1
+        return original_metadata(raw)
+
+    def counted_supporting(raw: dict[str, object]) -> object:
+        nonlocal supporting_calls
+        supporting_calls += 1
+        return original_supporting(raw)
+
+    def no_manifest_digest(path: Path) -> str:
+        assert path.name != "manifest.json", "manifest.json must be hashed from single-pass bytes"
+        return original_digest(path)
+
+    monkeypatch.setattr(Path, "read_bytes", counted_read_bytes)
+    monkeypatch.setattr(json, "loads", counted_json_loads)
+    monkeypatch.setattr(validation, "_metadata", counted_metadata)
+    monkeypatch.setattr(validation, "_supporting_outcomes", counted_supporting)
+    monkeypatch.setattr(integrity, "_digest", no_manifest_digest)
+    monkeypatch.setattr(
+        validation,
+        "_open_parquet",
+        lambda path: pytest.fail(f"inspection unexpectedly opened parquet: {path}"),
+    )
+
+    sealed = integrity.inspect_integrity(root, provider)
+    assert sealed.generation_id
+    assert manifest_reads == 1
+    assert manifest_parses == 1
+    assert metadata_calls == 1
+    assert supporting_calls == 1
