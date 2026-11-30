@@ -108,10 +108,11 @@ at `08:00` local civil time (`Europe/Sofia`):
   `H` from centimetres (`cm`) to canonical metres (`m`, `× 0.01`). Negative
   stage values below local gauge zero (for example `-0.84 m` on 2026-11-30 at
   station `51880`) are physically valid and preserved without filtering.
-- **Polite service policy:** Service `bg_nimh.opendata` recommends
-  `minimum_interval_seconds=0.25` and `max_in_flight=2` with zero hard
-  publisher numeric rate limits. Callers can adjust pacing via `RequestPolicy`,
-  `ServicePolicyOverride`, or `RIVRETRIEVE_MAX_IN_FLIGHT`.
+- **Polite service policy:** Service `bg_nimh.opendata` (inspectable via
+  `rr.policy("bg_nimh")`) recommends `minimum_interval_seconds=0.25` and
+  `max_in_flight=2` with zero hard publisher numeric rate limits. Callers can
+  adjust pacing via `RequestPolicy`, `ServicePolicyOverride`, or
+  `RIVRETRIEVE_MAX_IN_FLIGHT`.
 
 ## Source annotations
 
@@ -159,9 +160,13 @@ as declared source annotations while leaving `result.data` unmodified:
   calendar-month rollover, retaining the current calendar month plus the three
   prior calendar months (checked live on 2026-11-30: `2026-07-31` returned HTTP
   404 while `2026-08-01` returned HTTP 200). Requests for expired dates or for
-  today's CSV before morning publication receive HTTP 404, which RivRetrieve
-  records as no observations (`source.http_not_found`) while returning valid
-  days in the same request.
+  today's CSV before morning publication receive HTTP 404; RivRetrieve emits a
+  `warning` issue (`source.http_not_found`) and marks the missing day's outcome
+  as `failed` (`OutcomeStatus.FAILED`) while returning valid days in the same
+  request. Because HTTP 404 is recorded as a failed day rather than a confirmed
+  empty day, `cache="reuse"` does not cache missing `404` days as empty and
+  re-requests them on later calls so a morning fetch before publication can
+  recover once NIMH publishes today's file.
 - **Horizontal CRS:** Station coordinates are `EPSG:4326` (WGS84 / statutory
   Bulgarian BGS2005 decimal degrees, verified within `0.0005°` against six of
   NIMH's own ICPDR `DanubeHIS` entries).
@@ -172,7 +177,9 @@ Observations are retrieved from `https://info.meteo.bg/openData/`, governed by
 NIMH's 6-clause Open Data Terms (`info.meteo.bg/openData/js/consent.js`) under
 Directive (EU) 2019/1024, Directive 2003/4/EC, and INSPIRE Directive 2007/2/EC.
 Packaged metadata leaves `license` unset (`None`) and carries NIMH's verbatim
-Bulgarian Clause 1 attribution text as `citation`. Reuse (including processing,
+Bulgarian Clause 1 attribution text as `citation`; the verbatim Bulgarian terms
+and attribution statements (and their archive bindings) are recorded in
+`rr.provenance("bg_nimh")`. Reuse (including processing,
 aggregation, and commercial or open-source integration) requires:
 
 1. **Mandatory attribution** to НИМХ / NIMH as the primary data source.
@@ -189,3 +196,33 @@ Suggested citation:
 > reused under NIMH Open Data Terms (`consent.js`: Directive (EU) 2019/1024,
 > Directive 2003/4/EC, INSPIRE Directive 2007/2/EC). Stage values converted by
 > RivRetrieve from native centimetres (cm) to metres (m).
+
+## Sources
+
+Publisher portals, Open Data files, and legal terms checked on 2026-11-30:
+
+- [NIMH Open Data portal (`info.meteo.bg/openData`)](https://info.meteo.bg/openData/):
+  daily operational river-runoff CSVs (`WEB_stations_HYDRO{YYYYMMDD}.csv`),
+  [station coordinate table (`rekiDataConstB.txt`)](https://info.meteo.bg/openData/static/rekiDataConstB.txt),
+  and [Bulgarian Open Data Terms (`consent.js`, Clauses 1 through 6)](https://info.meteo.bg/openData/js/consent.js).
+- [NIMH Hydrological Portal river table (`hydro.bg`)](https://hydro.bg/bg/t1.php?ime=&gr=data/&gn=tablRekiB2017):
+  table schema defining `08:00` local observation time, `H` (cm above gauge
+  zero), `Q` (m³/s from provisional rating curves), `dH` (24-hour stage change
+  in cm), `condition1`/`condition2` codes, and the station `51880`
+  sediment-deposition (`**`) footnote.
+- [NIMH Register of Hydrometeorological Stations (`Registar_XMC_NIMH_2025.pdf`)](https://hydro.bg/bg/data/Registar_XMC_NIMH_2025.pdf):
+  official 5-digit station numbers (`№ ХМС`), Bulgarian station names, and
+  river names.
+- [ICPDR DanubeHIS](https://www.danubehis.org/):
+  six NIMH hydrometric station pages (`BG16850_HYDRO`, `BG18850_HYDRO`,
+  `BG21800_HYDRO`, `BG22800_HYDRO`, `BG23850_HYDRO`, `BG31830_HYDRO`)
+  cross-checking NIMH coordinates as `EPSG:4326` decimal degrees within
+  `0.0005°`.
+
+The station count (`68`) and product count (`2`) describe the packaged
+catalogue snapshot (`2026-11-30`). Live example outputs were checked on
+`2026-11-30` against the `2026-11-29` and `2026-11-30` daily CSVs. A
+successful example retrieval does not establish continuous coverage across
+other dates, stations, or series. The
+[private verification archive](https://github.com/RivRetrieve/verification-evidence#readme)
+retains the captured inputs and verification commands.
