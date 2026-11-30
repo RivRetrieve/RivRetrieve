@@ -141,6 +141,7 @@ def _adapter(
         "co_ideam",
         "dk_vanda",
         "ee_est",
+        "ie_opw",
         "pe_senamhi",
         "si_arso",
     }:
@@ -282,7 +283,7 @@ def _adapter(
 
 
 @pytest.mark.parametrize(
-    "provider", ["ar_ina", "at_ehyd", "be_wal", "ch_foen", "co_ideam", "ee_est", "pe_senamhi", "si_arso"]
+    "provider", ["ar_ina", "at_ehyd", "be_wal", "ch_foen", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"]
 )
 def test_selected_source_adapter_passes_explicit_source_selection(monkeypatch, tmp_path, provider):
     from types import SimpleNamespace
@@ -408,6 +409,7 @@ DECLARATIONS = {
         "ee_est",
         "fi_syke",
         "fr_hydroportail",
+        "ie_opw",
         "lt_lhmt",
         "no_nve",
         "pe_senamhi",
@@ -451,6 +453,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "dk_vanda",
             "ee_est",
             "fi_syke",
+            "ie_opw",
             "pe_senamhi",
             "si_arso",
         }
@@ -498,6 +501,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "dk_vanda",
             "ee_est",
             "fi_syke",
+            "ie_opw",
             "pe_senamhi",
             "si_arso",
             "usgs_nwis",
@@ -657,6 +661,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("y"),
             "longitude": field("x"),
             "crs": documented("https://hydro.eaufrance.fr/build/8529.fdb00780.js"),
+        },
+        (ProviderId("ie_opw"), "stations"): {
+            "provider_id": authored("ie_opw"),
+            "station_id": field("station_no"),
+            "latitude": field("station_latitude", FloatConversion()),
+            "longitude": field("station_longitude", FloatConversion()),
+            "crs": documented("https://waterlevel.ie/geojson/"),
         },
         (ProviderId("fr_hubeau"), "temperature/station"): {
             "provider_id": authored("fr_hubeau"),
@@ -957,6 +968,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("fr_hubeau"), "hydrometrie/referentiel/stations"): (6_475, "EPSG:4326"),
     (ProviderId("fr_hubeau"), "temperature/station"): (872, "EPSG:4326"),
     (ProviderId("fr_hydroportail"), "stations"): (6_409, "EPSG:4326"),
+    (ProviderId("ie_opw"), "stations"): (385, "EPSG:4326"),
     (ProviderId("lt_lhmt"), "stations"): (97, "EPSG:4326"),
     (ProviderId("uk_nrfa"), "stations"): (1_604, "EPSG:4326"),
     (ProviderId("no_nve"), "stations"): (4_902, "unknown"),
@@ -1203,6 +1215,13 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "ie_opw",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/ie_opw/official",
+                "maintenance/catalogue/ie_opw/official/selection.json",
+            ),
+        ),
+        pytest.param(
             "ch_foen",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ch_foen/official",
@@ -1396,6 +1415,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "dk_vanda",
         "ee_est",
         "fi_syke",
+        "ie_opw",
         "pe_senamhi",
         "si_arso",
     }:
@@ -1413,6 +1433,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "co_ideam",
         "dk_vanda",
         "ee_est",
+        "ie_opw",
         "pe_senamhi",
         "si_arso",
     }:
@@ -1477,6 +1498,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "dk_vanda",
         "ee_est",
         "fi_syke",
+        "ie_opw",
         "pe_senamhi",
         "si_arso",
     }:
@@ -1509,13 +1531,14 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "fi_syke",
         "fr_hubeau",
+        "ie_opw",
         "pe_senamhi",
         "si_arso",
     }:
         selected_receipt = product_root / f"{adapter.provider_id}.input-receipt.json"
         selected_receipt.write_text(catalogue_input_receipt.model_dump_json())
         arguments.extend(("--input-receipt", str(selected_receipt)))
-    if adapter.provider_id in {"at_ehyd", "be_wal", "co_ideam", "ee_est", "pe_senamhi", "si_arso"}:
+    if adapter.provider_id in {"at_ehyd", "be_wal", "co_ideam", "ee_est", "ie_opw", "pe_senamhi", "si_arso"}:
         arguments.extend(
             (
                 "--evidence-root",
