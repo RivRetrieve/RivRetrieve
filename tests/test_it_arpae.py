@@ -369,3 +369,14 @@ def test_parse_rejects_malformed_eve_json():
             ),
             config(),
         )
+
+
+def test_runtime_series_id_matches_packaged_catalogue_for_all_series():
+    from rivretrieve._internal.providers.it_arpae.series import source_series
+
+    all_series = rr.series(rr.find(provider="it_arpae"))
+    assert all_series.height == 525
+    for row in all_series.iter_rows(named=True):
+        runtime = source_series(row["station_id"], row["product_id"], origin="response")
+        assert runtime.series_id == row["series_id"]
+        assert runtime.identity.published_id == row["published_id"]

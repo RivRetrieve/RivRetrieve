@@ -17,6 +17,7 @@ from rivretrieve._internal.source_series import (
     SourceIdentity,
     SourceSeries,
     SourceUnitCodeDefinition,
+    stable_id,
 )
 
 PROVIDER_ID = "it_arpae"
@@ -271,18 +272,19 @@ def source_series(
     ev = _primary_evidence(spec)
     facts = product_physical_facts(spec, frequency_override=frequency_override)
     native_coord = product_native_coordinate(spec)
+    identity = SourceIdentity(
+        namespace=SOURCE_NAMESPACE,
+        published_id=native_coord,
+        description=spec.description,
+        origin=origin,
+        evidence=ev,
+    )
     return SourceSeries(
-        series_id=f"{PROVIDER_ID}:{clean_station}:{product_id}",
+        series_id=stable_id(PROVIDER_ID, clean_station, identity.namespace, identity.published_id),
         provider_id=PROVIDER_ID,
         station_id=clean_station,
         product_id=product_id,
-        identity=SourceIdentity(
-            namespace=SOURCE_NAMESPACE,
-            published_id=f"{clean_station}:{native_coord}",
-            description=spec.description,
-            origin=origin,
-            evidence=ev,
-        ),
+        identity=identity,
         variant=product_id,
         facts=(facts,),
     )
