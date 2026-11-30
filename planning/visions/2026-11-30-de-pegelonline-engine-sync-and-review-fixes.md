@@ -19,7 +19,7 @@ The port still cannot merge into `main`, for three reasons:
 
 ## Repository facts established at authoring time
 
-- **Station catalogue snapshot (`stations.json` on `port/de-pegelonline`):** 787 stations total. Exactly 23 stations publish only non-hydrological parameters (`DFH`, `GRU`, `HL`, `LT`, `WG`, `TR`, `WR`, `TRM_DFH`, `SW`, `MAXH`, `SIGH`, `TP`) and zero in-scope products (`W`, `Q`, `WT`, `TRM`, `TRM_WT`); 764 stations publish at least one in-scope product. Zero stations publish duplicate in-scope `shortname`s.
+- **Station catalogue snapshot (`stations.json` on `port/de-pegelonline`):** 787 stations total. Exactly 23 stations publish only non-hydrological parameters (`DFH`, `GRU`, `HL`, `LT`, `WG`, `TR`, `WR`, `TRM_DFH`, `SW`, `MAXH`, `SIGH`, `TP`) and zero in-scope products (`W`, `Q`, `WT`, `TRM`, `TRM_WT`); **764 stations** publish at least one in-scope product (**711** with `EPSG:4326` coordinates and **53** without coordinates, `crs="unknown"`; 4 of the 23 dropped stations also lack coordinates). Zero stations publish duplicate in-scope `shortname`s.
 - **Gauge-zero elevation metadata:** Across `W` timeseries in the snapshot, 644 stations publish `gaugeZero.value` paired with a non-empty `gaugeZero.unit` (`m. ü. NHN` [597], `m. ü. NN` [38], `m ü. A.` [8], `mü.M.` [1]); zero non-null values lack `gaugeZero.unit`, and 94 `W` series lack `gaugeZero`.
 - **Series `longname` and `comment` metadata:** `stations.json` `timeseries[].longname` distinguishes raw vs edited streams (`ABFLUSS` [22] vs `ABFLUSS_ROHDATEN` [74]; `WASSERSTAND` [2] vs `WASSERSTAND ROHDATEN` [736]; `WASSERTEMPERATUR` [21] vs `WASSERTEMPERATUR ROHDATEN` [121]), and 12 in-scope timeseries carry operational `comment` notes. However, `measurements.json` returns neither `longname` nor `comment`, and `DE_PEGELONLINE_SERIES_SCHEMA` in `annotations.py` is completely unused outside its own unit test.
 - **Private archive state (`RivRetrieve/verification-evidence`):**
@@ -33,12 +33,13 @@ The port still cannot merge into `main`, for three reasons:
 
 ### Sync `port/de-pegelonline` with `origin/main`
 
-Merge fresh `origin/main` into `port/de-pegelonline` and resolve all conflicts cleanly, preserving both `de_pegelonline` and all providers already on `main`. Check whether any other port (for example `it_arpae`) merged into `main` first, and align all hardcoded built-in provider and country counts to `main` at the time of sync (27 built-in providers and 26 countries relative to `1dcb088f`):
+Merge fresh `origin/main` into `port/de-pegelonline` and resolve all conflicts cleanly, preserving both `de_pegelonline` and all providers already on `main`. Check whether any other port (for example `it_arpae`) merged into `main` first, and align all hardcoded provider and country counts and enrolled provider sets to `main` at the time of sync (relative to `1dcb088f`: **27 built-in providers / 26 countries** in `README.md` and built-in checks, and **28 enrolled providers / 27 countries** including `za_dws` in `docs/catalogue-provenance.md` and `ORIGIN_GATE_ENROLLED_PROVIDERS`):
 
 - `tests/test_frequency.py`
 - `tests/test_provider_service_policies.py`
 - `tests/test_catalogue_lazy_pushdown.py` (`test_all_<n>_packaged_catalogues_v3_and_terms_parity`, directory count, and `builtin_count`)
 - `tests/test_discovery.py`
+- `tests/test_package.py`, `tests/test_packaging_carries_catalogues.py`, `tests/test_catalogue_source_series.py`, `tests/test_catalogue_evidence.py`, `tests/test_boundary_probe_harness.py`, `tests/test_internal_catalogue_origins.py`
 - `README.md`, `docs/README.md`, `docs/catalogue-provenance.md`, `docs/scripts/coverage_map.py`, and `mkdocs.yml`
 
 Regenerate `docs/_generated/reference-tables.md`, `docs/station-metadata.md` (reference tables), and `docs/assets/coverage-map.png`.
@@ -72,17 +73,17 @@ In `src/rivretrieve/_internal/providers/de_pegelonline/parse.py`:
 
 ### B3. Unshifted `Europe/Berlin` wall-clock request windows
 
-In `src/rivretrieve/_internal/providers/de_pegelonline/fetch.py::_local_offset_isoformat`:
+In `src/rivretrieve/_internal/providers/de_pegelonline/fetch.py::_local_offset_isoformat` and `PegelOnlineRequestPlanner.plan_observations`:
 
 - Interpret each naive `WindowEndpoint` as `Europe/Berlin` wall-clock time (per `src/rivretrieve/_internal/engine.py`), not UTC.
-- Use `fold=0` for `start` and `fold=1` for `end`, and step safely across nonexistent spring-forward local times (for example clamping or advancing to the first valid post-gap local instant without producing a nonexistent `+01:00` time). Verify exact behavior across CET (`+01:00`), CEST (`+02:00`), the autumn DST fallback transition (`2026-10-25` `02:00`–`03:00`), and a spring-forward transition (`2026-03-29`).
-- Update `tests/test_de_pegelonline_fetch.py` to replace the UTC-shifted assertions with exact unshifted `Europe/Berlin` assertions for CET, CEST, autumn fallback, and spring forward.
+- Pass `fold=0` for `start` and `fold=1` for `end`, and advance nonexistent spring-forward local times consistently to the first valid post-gap local instant (so `start <= end` always holds without producing a nonexistent `+01:00` time). Verify exact behavior across CET (`+01:00`), CEST (`+02:00`), the autumn DST fallback transition (`2026-10-25` `02:00`–`03:00`), and a spring-forward transition (`2026-03-29`).
+- Update `tests/test_de_pegelonline_fetch.py` to replace the UTC-shifted assertions with exact unshifted `Europe/Berlin` assertions for CET, CEST, autumn fallback, and spring forward, and also verify `fetch_padding == timedelta(0)` and `OutcomeStatus.UNRESOLVED` on empty rolling-window responses (under B2).
 
 ### B4. Correct and retain station elevation metadata
 
-- **Origins (`src/rivretrieve/_internal/providers/de_pegelonline/origins.py`):** Update `STATION_METADATA_FIELDS` so `elevation` maps `w_gauge_zero_value` with established unit `"m"` and `datum_field="w_gauge_zero_unit"` (backed by explicit provenance support facts), removing the obsolete Step 2 `datum_field="w_unit"` shortcut.
+- **Origins (`src/rivretrieve/_internal/providers/de_pegelonline/origins.py`):** Update `STATION_METADATA_FIELDS` so `elevation` maps `w_gauge_zero_value` with `source_unit="m"` and `datum_field="w_gauge_zero_unit"` (with `support_facts` and `datum_support` resolving to adopted direct facts in `build_inputs.inputs`, such as `source.station.gauge_zero`), removing the obsolete Step 2 `datum_field="w_unit"` shortcut.
 - **Notice (`STATION_METADATA_NOTICE`):** State clearly that `elevation` exposes each station's gauge-zero altitude (*Pegelnullpunkt*) in metres above the published geodetic vertical datum (`w_gauge_zero_unit`: `m. ü. NHN`, `m. ü. NN`, `m ü. A.`, or `mü.M.`), not ground elevation.
-- **Archive declaration and tests:** Register `de_pegelonline` in `verification-evidence/declarations/station_metadata/review.json`, add `"de_pegelonline"` to the `STATION_METADATA_NOTICE` parity check list in `tests/test_station_metadata_packaging.py`, and regenerate `docs/station-metadata.md` via `scripts/generate_reference.py` so the `de_pegelonline` row reports `w_gauge_zero_value (m)`.
+- **Archive declaration and tests:** Register `de_pegelonline` in `verification-evidence/declarations/station_metadata/review.json`, add `"de_pegelonline"` to the `STATION_METADATA_NOTICE` parity check list in `tests/test_station_metadata_packaging.py`, update `tests/test_de_pegelonline_generate_catalogue.py`'s elevation datum/unit assertions, and regenerate `docs/station-metadata.md` via `scripts/generate_reference.py` so the `de_pegelonline` row reports `w_gauge_zero_value (m)`.
 
 ### H1. Annotation schema cleanup and defensive `TRM` handling
 
@@ -94,7 +95,7 @@ In `src/rivretrieve/_internal/providers/de_pegelonline/fetch.py::_local_offset_i
 
 ### H3a. Enforce 764 hydrological stations consistently
 
-Drop the 23 non-hydrological-only stations (which publish zero `W`, `Q`, `WT`, `TRM`, or `TRM_WT` timeseries) when deriving `native.parquet` from the archived raw 787-station `stations.json` snapshot. Keeping the raw 787-station JSON intact in `verification-evidence` while filtering at native-table derivation preserves `enforce_catalogue_origins`'s row-parity check between `native.parquet` and `stations.parquet`. Update all counts and tests (`README.md`, `docs/providers/de_pegelonline.md`, `#870`, `tests/test_de_pegelonline_*.py`) consistently to **764 stations**.
+Drop the 23 non-hydrological-only stations (which publish zero `W`, `Q`, `WT`, `TRM`, or `TRM_WT` timeseries) when deriving `native.parquet` from the archived raw 787-station `stations.json` snapshot. Keeping the raw 787-station JSON intact in `verification-evidence` while filtering at native-table derivation preserves `enforce_catalogue_origins`'s row-parity check between `native.parquet` and `stations.parquet`. Update all counts, coordinate expectations (`711` `EPSG:4326` and `53` `crs="unknown"`), and tests (`README.md`, `docs/providers/de_pegelonline.md`, `#870`, `origins.py`'s `CrsFromCoordinatePresenceConversion` docstring, `tests/test_de_pegelonline_documentation.py`, and `tests/test_de_pegelonline_live_catalogue_figures.py`, retaining `787` only for raw `stations.json` checks if kept) consistently to **764 stations**.
 
 ### H3b. Reconcile private terms research with PR #1030
 
@@ -103,9 +104,13 @@ Retain site-wide `DL-DE->Zero-2.0` as PEGELONLINE's published statement. Update 
 ### B5. Public repo hygiene and offline catalogue rebuild certification
 
 - **Remove committed evidence artifacts from `RivRetrieve`:** Delete `tests/test_data/de_pegelonline_stations.json`, `tests/test_data/de_pegelonline_terms.html`, and `src/rivretrieve/_internal/providers/de_pegelonline/catalogue/native.parquet` from the public repository.
+- **Keep `--logic-only` tests self-contained without deleted fixtures:**
+  - Update `tests/test_de_pegelonline_series.py` (which currently reads `tests/test_data/de_pegelonline_stations.json` at import time) to use inline synthetic station/timeseries dicts copied from the attested examples.
+  - Update `tests/test_de_pegelonline_catalogue_publication.py` (which currently reads `tests/test_data/de_pegelonline_stations.json` and `de_pegelonline_terms.html` directly without `retained_evidence_root` or archive markers) to either use synthetic payloads (testing the 764-station behavior) or read through `retained_evidence_root` with `@pytest.mark.recorded`/`@pytest.mark.derived` bindings in `verification-evidence/archive/test_bindings.py`.
 - **Archive raw inputs in `verification-evidence`:** Intake and publish the genuine raw 787-station `stations.json` corpus (alongside `terms.html` and the 764-station derived `native.parquet`) in `RivRetrieve/verification-evidence` through its archive workflow.
 - **Enroll in offline certification and fix provenance parity:**
-  - Enroll `de_pegelonline` in `test_native_composition_root_rebuilds_committed_artifacts_without_network` in `tests/test_catalogue_origin_certification.py` (using the `verification-evidence` retained-input pattern on `main`) and remove the obsolete exclusion/stub in `generate_catalogue.py` if `main()` `--out` still diverges unnecessarily.
+  - Add `NATIVE_TABLE_ACQUISITION_IDS`, `CATALOGUE_BUILD_DECLARATIONS`, and `CATALOGUE_SUPPORTING_INPUTS` to `src/rivretrieve/_internal/providers/de_pegelonline/origins.py` (matching `nl_rws/origins.py` so `tests/conftest.py::catalogue_build_inputs` works), and update `generate_catalogue.py::main()` to accept `--evidence-root`, `--input-receipt`, `--build-inputs`, and `--out` and emit the full packaged v3 catalogue (all 15 files, matching `nl_rws/generate_catalogue.py`).
+  - Add `de_pegelonline` to `test_native_composition_root_rebuilds_committed_artifacts_without_network`, `_adapter()`, and `EXPECTED_CRS_COUNTS` (`53` unknown / `711` `EPSG:4326`) in `tests/test_catalogue_origin_certification.py`, and add `de_pegelonline`'s archive `native.parquet` path to `tests/test_catalogue_descriptor.py::test_native_material_identity_matches_committed_provenance_and_bytes`.
   - Fix `generate_catalogue.py::describe_station_products` sort key to include `facts_id` (alongside `(product_id, namespace, published_id)`) so segment ordering is deterministic.
   - Ensure `origins.py::build_acquisition_provenance` includes `_SERIES_EVIDENCE_FACTS` (`source.station.timeseries_entry`, `source.station.gauge_zero`, `source.station.timeseries_equidistance`) in `build_inputs.inputs[0].facts` alongside the other native-table facts.
   - Bind every `de_pegelonline` `@pytest.mark.recorded`, `@pytest.mark.derived`, and `@pytest.mark.governing` path (including `tests/test_de_pegelonline_live_catalogue_figures.py` and the new recordings) in `verification-evidence/archive/test_bindings.py` so `verify.py --tests` passes with zero unbound paths.
@@ -115,16 +120,16 @@ Retain site-wide `DL-DE->Zero-2.0` as PEGELONLINE's published statement. Update 
 
 - Capture a fresh recording collection in `verification-evidence` using the fixed B3 `Europe/Berlin` request bounds and `fetch_padding=timedelta(0)`, including:
   - Genuine **`m+NN`** stage observations (for example `WALTROP W` or `WASSERBILLIG W`) and **`m+PNP`** stage observations (for example `DIEMELTALSPERRE W` or `EDERTALSPERRE W`), alongside `cm`, `Q`, `WT`, `TRM`, `TRM_WT` (empty if still empty live), and future/expired empty rolling responses.
-- Update `tests/test_de_pegelonline_observations.py` so that:
-  - Every recorded observation test asserts **timestamps (`time` and `time_zone`) and values together** (following `docs/maintenance/testing.md`).
+- Update `tests/test_de_pegelonline_observations.py` and `tests/test_de_pegelonline_documentation.py` so that:
+  - Every recorded observation test asserts **timestamps (`time` and `time_zone`) and values together** (following `docs/maintenance/testing.md`), and `test_pegelonline_page_example_matches_recorded_response` stays aligned with the fresh `Q` recording and updated doc example.
   - End-to-end `rr.fetch()` tests verify conversion, clipping, caching, and `de_pegelonline.trm` annotations (`rr.annotations()` / `to_polars(annotations=True)`) across `W` (`cm` scaled `÷ 100`, `m+NN` unscaled, `m+PNP` unscaled), `Q`, `WT`, and `TRM` (`difference` retained in native `cm`).
-- Clean up stale docstrings in `tests/test_de_pegelonline_declaration.py` ("not yet built-in"), `generate_catalogue.py` (`source_series.json`), and `origins.py` (missing `includeTrmTimeseries=true` in module docstring).
+- Clean up stale docstrings in `tests/test_de_pegelonline_declaration.py` ("not yet built-in"), `generate_catalogue.py` (`source_series.json`), `origins.py` (missing `includeTrmTimeseries=true` in module docstring), and `parse.py` (stale claim that `fetch.py` calls `parse_records` directly).
 
 ## Outcome 4: Accurate user documentation and live verification
 
 Update `docs/providers/de_pegelonline.md` following `docs/AGENTS.md` and `docs/maintenance/provider-ports.md` §7:
 
-1. **Retrieval table and frequencies:** Populate the exact `Frequency` column (`PT1M`, `PT5M`, `PT10M`, `PT15M`, `PT1H`, or per-station regular interval per catalogue) for `W`, `Q`, and `WT` rather than `Unknown`; explain that `rr.find(..., frequency=...)` filters these regular series while `TRM` and `TRM_WT` remain `Unknown` because they are scheduled readings.
+1. **Retrieval table and frequencies:** Populate the exact `Frequency` column per product from the catalogue's published regular intervals (`W`: `PT1M`, `PT5M`, `PT10M`, `PT15M`; `Q`: `PT10M`, `PT15M`; `WT`: `PT1M`, `PT5M`, `PT15M`, `PT1H`) rather than `Unknown`; explain that `rr.find(..., frequency=...)` filters these regular series while `TRM` and `TRM_WT` remain `Unknown` because they are scheduled readings.
 2. **Raw telemetry vs scheduled readings:** Explain that `W`, `Q`, and `WT` publish unchecked raw telemetry (*ungeprüfte Rohdaten*; noting a minority of stations carry edited `longname` labels such as `ABFLUSS` alongside `ABFLUSS_ROHDATEN`), whereas `TRM` and `TRM_WT` are scheduled plausibilized readings (*Terminwerte*, 1–3 fixed local times/day) and `TRM_WT` currently returns empty responses in live checks.
 3. **Declared observation annotations (`de_pegelonline.trm`):** Document `de_pegelonline.trm` (`difference`, `Float64`), show how to retrieve it (`rr.annotations(result)` / `result.to_polars(annotations=True)`), and state explicitly that `difference` is in native `cm` while `value` is in `m`.
 4. **Time, time zone, and DST:** Add a section explaining `Europe/Berlin` legal time, per-row `+01:00` and `+02:00` offsets, distinct autumn DST fallback hours, and `rr.to_utc()`.
