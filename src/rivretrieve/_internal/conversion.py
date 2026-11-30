@@ -190,6 +190,7 @@ def convert_with_annotations(
     kept_fids = clipped_rows["facts_id"].unique().to_list()
     prep.prepare_admissions(kept_fids)
     factor_map: dict[str, float] = {}
+    offset_map: dict[str, float] = {}
     qty_map: dict[str, str] = {}
     unit_map: dict[str, str] = {}
     for fid in kept_fids:
@@ -198,23 +199,28 @@ def convert_with_annotations(
         if decision.factor is None or decision.target_unit is None or qty_val is None:
             raise FatalContractError("Conversion received an unadmitted physical segment")
         factor_map[fid] = decision.factor
+        offset_map[fid] = decision.offset
         qty_map[fid] = qty_val
         unit_map[fid] = decision.target_unit
 
     if len(kept_fids) == 1:
         fid = kept_fids[0]
         factor = factor_map[fid]
-        value_expr = (pl.col("value") if factor == 1.0 else pl.col("value") * factor).cast(pl.Float64).alias("value")
+        offset = offset_map[fid]
+        scaled = pl.col("value") if factor == 1.0 else pl.col("value") * factor
+        shifted = scaled if offset == 0.0 else scaled + offset
+        value_expr = shifted.cast(pl.Float64).alias("value")
         converted = clipped_rows.with_columns(
             value_expr,
             pl.lit(qty_map[fid], dtype=pl.String).alias("quantity"),
             pl.lit(unit_map[fid], dtype=pl.String).alias("unit"),
         )
     else:
+        scaled = pl.col("value") * pl.col("facts_id").replace_strict(factor_map, return_dtype=pl.Float64)
+        if any(offset != 0.0 for offset in offset_map.values()):
+            scaled = scaled + pl.col("facts_id").replace_strict(offset_map, return_dtype=pl.Float64)
         converted = clipped_rows.with_columns(
-            (pl.col("value") * pl.col("facts_id").replace_strict(factor_map, return_dtype=pl.Float64))
-            .cast(pl.Float64)
-            .alias("value"),
+            scaled.cast(pl.Float64).alias("value"),
             pl.col("facts_id").replace_strict(qty_map, return_dtype=pl.String).alias("quantity"),
             pl.col("facts_id").replace_strict(unit_map, return_dtype=pl.String).alias("unit"),
         )

@@ -16,6 +16,7 @@ BUILTIN_PROVIDER_IDS = (
     "fi_syke",
     "fr_hubeau",
     "fr_hydroportail",
+    "it_arpae",
     "lt_lhmt",
     "no_nve",
     "pe_senamhi",
