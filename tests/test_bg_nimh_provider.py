@@ -680,3 +680,22 @@ def test_rr_fetch_end_to_end_conversion_clipping_annotations_404_and_cache(
     assert isolated.data.filter(isolated.data["station_id"] == "51880").sort("time")[
         "value"
     ].to_list() == pytest.approx([31.0, 33.678])
+
+
+@pytest.mark.usefixtures("reuse_packaged_catalogues")
+def test_runtime_series_and_facts_id_match_packaged_catalogue() -> None:
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+
+    catalogue_dir = Path(__file__).resolve().parents[1] / "src/rivretrieve/_internal/providers/bg_nimh/catalogue"
+    artifact = load_packaged_catalogue_artifact(catalogue_dir)
+    assert artifact.source_descriptions is not None
+    descriptions = {(d.station_id, d.product_id): d for d in artifact.source_descriptions.descriptions}
+    assert len(descriptions) == 68 * 2
+
+    specs = {spec.product_id: spec for spec in PRODUCT_SPECS}
+    for (station_id, product_id), packaged in descriptions.items():
+        runtime = source_series(station_id, specs[product_id])
+        assert packaged.series_id == runtime.series_id
+        assert packaged.facts_ids == (runtime.facts[0].facts_id,)
+        facts = runtime.facts[0]
+        assert facts.facts_id == stable_id(facts.model_dump_json(exclude={"facts_id"}))
