@@ -235,6 +235,13 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_hourly_mean",
         "water_temperature_daily_mean",
     ],
+    "de_pegelonline": [
+        "Q",
+        "TRM",
+        "TRM_WT",
+        "W",
+        "WT",
+    ],
     "dk_vanda": [
         "discharge",
         "stage",
@@ -388,6 +395,7 @@ EXPECTED_PRODUCT_IDS = sorted(
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["at_ehyd"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["be_wal"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["bg_nimh"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_pegelonline"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ch_foen"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["co_ideam"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["pe_senamhi"])
@@ -439,6 +447,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_pegelonline",
         "dk_vanda",
         "ee_est",
         "fi_syke",

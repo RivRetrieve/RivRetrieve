@@ -64,6 +64,7 @@ ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_pegelonline",
         "ee_est",
         "fi_syke",
         "fr_hubeau",

@@ -301,7 +301,7 @@ print(json.dumps({
     assert data["provider_submodules_after_ops"] == []
     assert data["audit_err"] == "ObservationStoreRefusedError"
     assert data["download_err"] == "BulkOperationsUnavailableError"
-    assert data["builtin_count"] == 27
+    assert data["builtin_count"] == 28
 
 
 def test_products_opens_only_products_parquet(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
