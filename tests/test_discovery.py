@@ -168,6 +168,10 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "water_temperature_monthly_mean",
         "water_temperature_monthly_min",
     ],
+    "bg_nimh": [
+        "discharge_daily_instantaneous",
+        "stage_daily_instantaneous",
+    ],
     "br_ana": [
         "discharge_daily_mean_bruto",
         "discharge_daily_mean_consistido",
@@ -230,6 +234,13 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_daily_mean",
         "stage_hourly_mean",
         "water_temperature_daily_mean",
+    ],
+    "de_pegelonline": [
+        "Q",
+        "TRM",
+        "TRM_WT",
+        "W",
+        "WT",
     ],
     "dk_vanda": [
         "discharge",
@@ -391,6 +402,8 @@ EXPECTED_PRODUCT_IDS = sorted(
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ar_ina"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["at_ehyd"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["be_wal"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["bg_nimh"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_pegelonline"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ch_foen"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["co_ideam"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["pe_senamhi"])
@@ -436,12 +449,14 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "au_bom",
         "ba_fhmzbih",
         "be_wal",
+        "bg_nimh",
         "br_ana",
         "ca_eccc",
         "ch_foen",
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_pegelonline",
         "dk_vanda",
         "ee_est",
         "fi_syke",

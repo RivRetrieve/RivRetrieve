@@ -89,6 +89,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "ar_ina",
         "at_ehyd",
         "be_wal",
+        "bg_nimh",
         "no_nve",
         "br_ana",
         "ch_foen",
@@ -97,6 +98,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "uk_nrfa",
         "usgs_nwis",
         "co_ideam",
+        "de_pegelonline",
         "ee_est",
         "ie_opw",
         "it_arpae",
@@ -436,3 +438,31 @@ def test_it_arpae_packaged_series_meaning_preserves_eve_rt_fidupo_and_temperatur
     assert wt.source_unit.value == "K"
     assert wt.normalized_unit == "K"
     assert wt.clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+
+
+def test_bg_nimh_packaged_series_meaning_preserves_sofia_instantaneous_and_gauge_zero():
+    from rivretrieve._internal.source_series import ClippingAxis
+
+    artifact = load_packaged_catalogue_artifact(BASE / "bg_nimh/catalogue")
+    series, _ = catalogue_series(artifact, scope=SeriesScope(station_ids=("16850",)))
+    by_product = {item.product_id: item.facts[0] for item in series}
+    assert set(by_product) == {"discharge_daily_instantaneous", "stage_daily_instantaneous"}
+
+    for product_id, facts in by_product.items():
+        assert facts.frequency.value == "P1D"
+        assert facts.statistic.value == "instantaneous"
+        assert facts.temporal_support.value == "instantaneous"
+        assert facts.day_definition.value is None
+        assert facts.timestamp_anchor.value == "measurement_time"
+        assert facts.time_zone.value == "Europe/Sofia"
+        assert facts.clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+        assert facts.label_time == "08:00"
+        assert facts.vertical_datum.value is None
+        if product_id == "stage_daily_instantaneous":
+            assert facts.source_unit.value == "cm"
+            assert facts.normalized_unit == "cm"
+            assert facts.vertical_reference.value == "gauge_zero"
+        else:
+            assert facts.source_unit.value == "m3/s"
+            assert facts.normalized_unit == "m3/s"
+            assert facts.vertical_reference.value is None

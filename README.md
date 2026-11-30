@@ -19,7 +19,7 @@ From floods to droughts: understanding and modelling rivers is a central environ
 RivRetrieve helps close this gap. It lets you find gauges, choose the physical observations you need, and retrieve them
 without learning a different Python interface for each agency. The map below shows countries where
 providers are already implemented and countries where data are coming soon. Currently, RivRetrieve retrieves observations
-from twenty-seven different providers in twenty-six countries.
+from twenty-nine different providers in twenty-eight countries.
 
 ![Countries with implemented providers in solid green and countries coming soon in orange stripes; implemented providers are listed in the table below.](https://rivretrieve.github.io/assets/coverage-map.png)
 
@@ -43,6 +43,7 @@ for how to supply them.
 | Belgium (Wallonia) | Service public de Wallonie (SPW), Hydrométrie | `be_wal` | 338 | Open |
 | Bosnia and Herzegovina | Agencija za vodno područje rijeke Save (AVP Sava) | `ba_fhmzbih` | 60 | Open |
 | Brazil | Agência Nacional de Águas e Saneamento Básico (ANA) | `br_ana` | 17,914 | Credentials required |
+| Bulgaria | National Institute of Meteorology and Hydrology (NIMH) | `bg_nimh` | 68 | Open |
 | Canada | Environment and Climate Change Canada (ECCC) | `ca_eccc` | 8,057 | Bulk download |
 | Chile | Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP) | `cl_dga` | 784 | Bulk download |
 | Colombia | Instituto de Hidrología, Meteorología y Estudios Ambientales (IDEAM) | `co_ideam` | 1,372 | Open |
@@ -52,6 +53,7 @@ for how to supply them.
 | Finland | Finnish Environment Institute (Syke), Hydrologiarajapinta | `fi_syke` | 2,543 | Open |
 | France | Hub'Eau | `fr_hubeau` | 7,347 | Open |
 | France | HydroPortail | `fr_hydroportail` | 6,409 | Open |
+| Germany | Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV) / Generaldirektion Wasserstraßen und Schifffahrt (GDWS), PEGELONLINE | `de_pegelonline` | 764 | Open |
 | Ireland | Office of Public Works (OPW) | `ie_opw` | 385 | Open |
 | Italy (Emilia-Romagna) | Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC) | `it_arpae` | 380 | Open |
 | Lithuania | Lithuanian Hydrometeorological Service (LHMT) | `lt_lhmt` | 97 | Open |
@@ -79,7 +81,7 @@ A station can appear under both French services; their series remain separate.
 <details>
 <summary>Countries coming soon</summary>
 
-Afghanistan, Armenia, Benin, Bulgaria, Burkina Faso, Cameroon, Chad, Germany,
+Afghanistan, Armenia, Benin, Burkina Faso, Cameroon, Chad,
 Greece, Guinea, Indonesia, Israel, Ivory Coast, Malaysia,
 Mali, Mexico, New Zealand, Niger, Nigeria, Portugal, Rwanda, South Africa,
 South Korea, Spain, Sri Lanka, Sweden and Taiwan.

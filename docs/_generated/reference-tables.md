@@ -164,12 +164,14 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `au_bom` | live | none | 8120 | 94412 | 51748 | 0 |
 | `ba_fhmzbih` | live | none | 60 | 132 | 48 | 0 |
 | `be_wal` | live | none | 338 | 8198 | 0 | 12758 |
+| `bg_nimh` | live | none | 68 | 136 | 0 | 0 |
 | `br_ana` | live | `ANA_IDENTIFICADOR`, `ANA_SENHA` | 17914 | 6 | 107478 | 0 |
 | `ca_eccc` | bulk store | none | 8057 | 0 | 16114 | 0 |
 | `ch_foen` | live | none | 1341 | 7008 | 41268 | 0 |
 | `cl_dga` | bulk store | none | 784 | 1568 | 0 | 0 |
 | `co_ideam` | live | none | 1372 | 19690 | 0 | 7750 |
 | `cz_chmi` | live | none | 831 | 0 | 4155 | 0 |
+| `de_pegelonline` | live | none | 764 | 1098 | 2722 | 0 |
 | `dk_vanda` | live | none | 1565 | 1733 | 2962 | 0 |
 | `ee_est` | live | none | 60 | 1032 | 0 | 48 |
 | `fi_syke` | live | none | 2543 | 2543 | 5086 | 0 |
@@ -300,6 +302,8 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `be_wal` | `water_temperature_monthly_max` | `degC` |
 | `be_wal` | `water_temperature_monthly_mean` | `degC` |
 | `be_wal` | `water_temperature_monthly_min` | `degC` |
+| `bg_nimh` | `discharge_daily_instantaneous` | `m3/s` |
+| `bg_nimh` | `stage_daily_instantaneous` | `m` |
 | `br_ana` | `discharge_daily_mean_bruto` | `m3/s` |
 | `br_ana` | `discharge_daily_mean_consistido` | `m3/s` |
 | `br_ana` | `discharge_instantaneous` | `m3/s` |
@@ -371,6 +375,11 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `cz_chmi` | `stage_daily_mean` | `m` |
 | `cz_chmi` | `stage_hourly_mean` | `m` |
 | `cz_chmi` | `water_temperature_daily_mean` | `degC` |
+| `de_pegelonline` | `Q` | `m3/s` |
+| `de_pegelonline` | `TRM` | `cm` |
+| `de_pegelonline` | `TRM_WT` | `degC` |
+| `de_pegelonline` | `W` | `unknown` |
+| `de_pegelonline` | `WT` | `degC` |
 | `dk_vanda` | `discharge` | `l/s` |
 | `dk_vanda` | `stage` | `cm` |
 | `dk_vanda` | `temperature` | `degC` |

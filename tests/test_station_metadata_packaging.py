@@ -82,11 +82,13 @@ for provider_id in provider_ids:
         "ar_ina",
         "at_ehyd",
         "be_wal",
+        "bg_nimh",
         "br_ana",
         "ca_eccc",
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_pegelonline",
         "ee_est",
         "fr_hubeau",
         "ie_opw",
@@ -232,6 +234,21 @@ assert dict(be_wal_liege_source.select("attribute_role", "state").iter_rows()) =
     "station_name": "value",
     "water_body_name": "value",
     "drainage_area": "source_null",
+    "elevation": "no_metadata",
+}
+
+bg_nimh_gauge = rr.find(provider="bg_nimh", station="16850")
+bg_nimh_summary = rr.metadata(bg_nimh_gauge).row(0, named=True)
+assert bg_nimh_summary["station_name"] == "с.Бутан"
+assert bg_nimh_summary["water_body_name_field"] == ["river_name"]
+assert bg_nimh_summary["water_body_name_value"] == ["Огоста"]
+assert bg_nimh_summary["drainage_area_value"] is None
+assert bg_nimh_summary["elevation_value"] is None
+bg_nimh_source = rr.metadata(bg_nimh_gauge, view="source")
+assert dict(bg_nimh_source.select("attribute_role", "state").iter_rows()) == {
+    "station_name": "value",
+    "water_body_name": "value",
+    "drainage_area": "no_metadata",
     "elevation": "no_metadata",
 }
 

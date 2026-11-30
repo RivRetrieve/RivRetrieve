@@ -165,6 +165,7 @@ def test_public_nve_failed_explicit_version_survives_physical_predicate(
         pytest.param("at_ehyd", marks=pytest.mark.recorded("maintenance/observations/at_ehyd/retrieval")),
         pytest.param("ar_ina", marks=pytest.mark.recorded("maintenance/observations/ar_ina/retrieval")),
         pytest.param("be_wal", marks=pytest.mark.recorded("maintenance/observations/be_wal/retrieval")),
+        pytest.param("bg_nimh", marks=pytest.mark.recorded("maintenance/observations/bg_nimh/retrieval")),
         pytest.param("co_ideam", marks=pytest.mark.recorded("maintenance/observations/co_ideam/retrieval")),
         pytest.param("ee_est", marks=pytest.mark.recorded("maintenance/observations/ee_est/retrieval")),
         pytest.param("ie_opw", marks=pytest.mark.recorded("maintenance/observations/ie_opw/retrieval")),
@@ -247,6 +248,24 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
             statistic="mean",
         )
         start, end = "1929-01-01", "1929-01-10"
+    elif provider == "bg_nimh":
+        from tests.test_bg_nimh_recorded import _envelope_from_capture
+
+        replay = ReplayTransport(
+            (
+                _envelope_from_capture(retained_evidence_root, "web-stations-hydro-20261129.csv"),
+                _envelope_from_capture(retained_evidence_root, "web-stations-hydro-20261130.csv"),
+            )
+        )
+        monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
+        selection = rr.find(
+            provider=provider,
+            station="16850",
+            quantity="discharge",
+            frequency="P1D",
+            statistic="instantaneous",
+        )
+        start, end = "2026-11-29", "2026-11-30"
     elif provider == "co_ideam":
         from tests.test_co_ideam_recorded_public import _response_matching_request
 
