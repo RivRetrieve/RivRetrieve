@@ -69,6 +69,7 @@ ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(
         "fr_hydroportail",
         "ie_opw",
         "lt_lhmt",
+        "nl_rws",
         "no_nve",
         "pl_imgw",
         "si_arso",

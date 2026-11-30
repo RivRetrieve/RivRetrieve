@@ -19,6 +19,7 @@ BUILTIN_PROVIDER_IDS = (
     "fr_hydroportail",
     "ie_opw",
     "lt_lhmt",
+    "nl_rws",
     "no_nve",
     "pe_senamhi",
     "pl_imgw",

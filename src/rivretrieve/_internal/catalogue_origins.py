@@ -242,6 +242,7 @@ ORIGIN_GATE_ENROLLED_PROVIDERS = frozenset(
         ProviderId("fr_hydroportail"),
         ProviderId("ie_opw"),
         ProviderId("lt_lhmt"),
+        ProviderId("nl_rws"),
         ProviderId("no_nve"),
         ProviderId("pe_senamhi"),
         ProviderId("pl_imgw"),
