@@ -186,6 +186,7 @@ def _payload_window(payload: Payload) -> SeriesWindow:
         end=datetime(
             end_ep.year, end_ep.month, end_ep.day, end_ep.hour, end_ep.minute, end_ep.second, end_ep.microsecond
         ),
+        axis=payload.acquisition_axis,
     )
 
 
@@ -628,38 +629,41 @@ def parse_group(
             )
             for pair, pair_payload in pair_payloads.items()
         }
+    validated_pairs: list[tuple[str, ProductId, Payload, str, ItArpaeStationCodeEntry | None]] = []
+    for (station_id, product_id), pair_payload in pair_payloads.items():
+        clean_station = validate_station_id(station_id)
+        entry = station_codes.get(clean_station)
+        if entry is None and "/" not in clean_station:
+            raise FatalContractError(
+                f"it_arpae portata_istantanea route lacks packaged station code for {clean_station!r}"
+            )
+        validated_pairs.append((station_id, product_id, pair_payload, clean_station, entry))
     try:
         buckets = _decode_portata_istantanea_ndjson(payload.content)
     except UnsupportedSourceStructureError as exc:
         return {
             (station_id, product_id): _unresolved_parse_result(
                 pair_payload,
-                validate_station_id(station_id),
+                clean_station,
                 product_id,
                 spec=SPECS_BY_PRODUCT_ID[str(product_id)],
                 known_series=known_series,
                 reason=str(exc),
             )
-            for (station_id, product_id), pair_payload in pair_payloads.items()
+            for station_id, product_id, pair_payload, clean_station, _ in validated_pairs
         }
 
     results: dict[tuple[str, ProductId], ParsedSeries] = {}
     try:
-        for (station_id, product_id), pair_payload in pair_payloads.items():
-            clean_station = validate_station_id(station_id)
+        for station_id, product_id, pair_payload, clean_station, entry in validated_pairs:
             spec = SPECS_BY_PRODUCT_ID[str(product_id)]
-            entry = station_codes.get(clean_station)
             if entry is not None:
                 net = entry.portata_istantanea_network or entry.dballe_network
                 times, values = buckets.pop((net, entry.lon_e5, entry.lat_e5), ([], []))
-            elif "/" in clean_station:
+            else:
                 _, coord_part, net = clean_station.split("/")
                 lon_s, lat_s = coord_part.split(",")
                 times, values = buckets.pop((net, int(lon_s), int(lat_s)), ([], []))
-            else:
-                raise FatalContractError(
-                    f"it_arpae portata_istantanea route lacks packaged station code for {clean_station!r}"
-                )
             try:
                 results[(station_id, product_id)] = _finalize_parsed_series(
                     station_id=clean_station,

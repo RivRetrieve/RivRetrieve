@@ -179,6 +179,10 @@ class ItArpaeRequestPlanner:
                         )
                     )
             elif isinstance(coords, ItArpaePortataIstantaneaCoordinates):
+                if clean_station not in self._station_codes and "/" not in clean_station:
+                    raise FatalContractError(
+                        f"it_arpae portata_istantanea route lacks packaged station code for {clean_station!r}"
+                    )
                 portata_by_window.setdefault(need.fetch_window, []).append(need)
             elif isinstance(coords, ItArpaeRtDataCoordinates):
                 requests.append(
@@ -291,7 +295,16 @@ class ItArpaeRequestPlanner:
 
             params = payload.origin.request_parameters
             raw_page = "1" if isinstance(params, UnknownOriginFact) else params.get("page", "1")
-            current_page = int(raw_page) if isinstance(raw_page, (int, str)) and not isinstance(raw_page, bool) else 1
+            if isinstance(raw_page, bool) or not isinstance(raw_page, (int, str)):
+                raise FatalContractError(f"it_arpae Eve request page parameter must be an integer: {raw_page!r}")
+            try:
+                current_page = int(raw_page)
+            except ValueError as error:
+                raise FatalContractError(
+                    f"it_arpae Eve request page parameter is not a valid integer: {raw_page!r}"
+                ) from error
+            if current_page < 1:
+                raise FatalContractError(f"it_arpae Eve request page parameter must be >= 1: {current_page!r}")
             effective_max = meta_max_results if meta_max_results is not None else EVE_MAX_RESULTS
             next_request: TransportRequest | None = None
             cursor_key: Hashable | None = None

@@ -643,6 +643,10 @@ def test_parse_group_isolates_malformed_ndjson_duplicates_and_unmapped_station()
     with pytest.raises(FatalContractError, match="999999"):
         parse_group(base_unmapped, pairs_unmapped, config(), station_codes=codes)
 
+    base_unmapped_bad, pairs_unmapped_bad = _group_payload(b"{broken-json", ("999999",))
+    with pytest.raises(FatalContractError, match="999999"):
+        parse_group(base_unmapped_bad, pairs_unmapped_bad, config(), station_codes=codes)
+
 
 def test_eve_pagination_respects_meta_max_results_and_isolates_mid_chain_failure(monkeypatch, tmp_path):
 
@@ -1062,7 +1066,7 @@ def test_generate_catalogue_relative_cutoff_deterministic_ties_and_offline_cli(t
         ),
         "maintenance/catalogue/it_arpae/inputs/eve_datasets.json": (
             b"{}",
-            origins.TRANGES_URL,
+            "https://apps.arpae.it/REST/meteo_opendata_stazioni_dataset?max_results=100",
             "application/json",
             "eve_datasets",
         ),
@@ -1170,7 +1174,7 @@ def test_generate_catalogue_relative_cutoff_deterministic_ties_and_offline_cli(t
                 "method": "http_request",
                 "instant_type": "retrieval",
                 "description": "Eve datasets",
-                "requested_from": [origins.TRANGES_URL],
+                "requested_from": ["https://apps.arpae.it/REST/meteo_opendata_stazioni_dataset?max_results=100"],
                 "retrieved_at_start": retrieved_at.isoformat(),
                 "recording_ids": ["rec-1"],
             },
@@ -1387,3 +1391,27 @@ def test_generate_catalogue_relative_cutoff_deterministic_ties_and_offline_cli(t
         checked_on=sources.checked_on,
         provenance=sources.provenance,
     )
+
+    bad_sel_doc = dict(selection_doc)
+    bad_sel_doc.pop("checked_on")
+    bad_sel_bytes = json.dumps(bad_sel_doc).encode("utf-8")
+    (ev_root / selection_rel).write_bytes(bad_sel_bytes)
+    bad_receipt = receipt.model_copy(
+        update={
+            "declaration_inputs": (
+                AuthoredDeclarationInput(
+                    consumer_path=selection_rel,
+                    declaration=CodeReference(
+                        repository="https://github.com/RivRetrieve/verification-evidence",
+                        revision="a" * 40,
+                        repository_path=selection_rel,
+                        symbol=None,
+                    ),
+                    sha256=sha256(bad_sel_bytes).hexdigest(),
+                    byte_size=len(bad_sel_bytes),
+                ),
+            )
+        }
+    )
+    with pytest.raises(FatalContractError, match="checked_on"):
+        read_catalogue_sources(ev_root, selection_path=selection_rel, input_receipt=bad_receipt)

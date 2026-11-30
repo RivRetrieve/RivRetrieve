@@ -168,8 +168,14 @@ def _build_station_rows_and_associations(
     portata_bytes: bytes,
     *,
     retrieved_at: datetime | RetrievedAt,
+    portata_retrieved_at: datetime | RetrievedAt | None = None,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     retrieved_dt = retrieved_at.value if isinstance(retrieved_at, RetrievedAt) else retrieved_at
+    portata_dt = (
+        portata_retrieved_at.value
+        if isinstance(portata_retrieved_at, RetrievedAt)
+        else (portata_retrieved_at if portata_retrieved_at is not None else retrieved_dt)
+    )
     rt_by_id: dict[str, Mapping[str, object]] = {str(item["id"]): item for item in rt_stations_list}
     rt_coords: list[tuple[float, float, Mapping[str, object]]] = []
     for item in rt_stations_list:
@@ -192,7 +198,7 @@ def _build_station_rows_and_associations(
     )
     portata_by_coord = _extract_portata_istantanea_sites(portata_bytes)
     hydro_hrefs = set(SPECS_BY_EVE_COLLECTION)
-    checked_on = retrieved_dt.date()
+    portata_checked_on = portata_dt.date()
 
     eve_stations: list[Mapping[str, object]] = [st for page in eve_stations_pages for st in page]
     native_rows: list[dict[str, object]] = []
@@ -336,7 +342,7 @@ def _build_station_rows_and_associations(
                     "availability": "available",
                     "availability_reason": "Rolling ~10-day portata_istantanea.json window",
                     "published_record_start_date": None,
-                    "published_record_end_date": checked_on,
+                    "published_record_end_date": portata_checked_on,
                 }
             )
 
@@ -421,7 +427,7 @@ def _build_station_rows_and_associations(
                     "availability": "available",
                     "availability_reason": "Rolling ~10-day portata_istantanea.json window",
                     "published_record_start_date": None,
-                    "published_record_end_date": checked_on,
+                    "published_record_end_date": portata_checked_on,
                 }
             )
     return native_rows, assoc_rows
@@ -479,6 +485,12 @@ def _read_selection(evidence_root: Path, selection_path: str, input_receipt: Ret
     return selection
 
 
+def _selection_field(selection: Mapping[str, object], key: str) -> object:
+    if key not in selection:
+        raise FatalContractError(f"it_arpae selection lacks required key {key!r}")
+    return selection[key]
+
+
 def _extract_native_captures(
     evidence_root: Path,
     captures: list[dict],
@@ -490,12 +502,14 @@ def _extract_native_captures(
     list[Mapping[str, object]],
     bytes,
     RetrievedAt,
+    RetrievedAt,
     list[RecordingReference],
 ]:
     eve_pages: list[tuple[int, list[Mapping[str, object]]]] = []
     rt_stations: list[Mapping[str, object]] | None = None
     archivesummary: list[Mapping[str, object]] | None = None
     portata_bytes: bytes | None = None
+    portata_retrieved_at: datetime | None = None
     timestamps: list[datetime] = []
     recordings: list[RecordingReference] = []
 
@@ -524,12 +538,27 @@ def _extract_native_captures(
             if portata_bytes is not None:
                 raise FatalContractError("it_arpae selection requires exactly one portata_istantanea capture")
             portata_bytes = raw
+            portata_retrieved_at = reference.retrieved_at
 
-    if not eve_pages or rt_stations is None or archivesummary is None or portata_bytes is None:
+    if (
+        not eve_pages
+        or rt_stations is None
+        or archivesummary is None
+        or portata_bytes is None
+        or portata_retrieved_at is None
+    ):
         raise FatalContractError("it_arpae selection lacks required native captures")
     ordered_pages = [items for _, items in sorted(eve_pages, key=lambda x: x[0])]
     latest_ts = max(timestamps)
-    return ordered_pages, rt_stations, archivesummary, portata_bytes, RetrievedAt(latest_ts), recordings
+    return (
+        ordered_pages,
+        rt_stations,
+        archivesummary,
+        portata_bytes,
+        RetrievedAt(latest_ts),
+        RetrievedAt(portata_retrieved_at),
+        recordings,
+    )
 
 
 def read_native_sources(
@@ -540,7 +569,7 @@ def read_native_sources(
 ) -> NativeTable:
     """Reconstruct ``it_arpae`` native table offline from verified retained captures."""
     selection = _read_selection(evidence_root, selection_path, input_receipt)
-    eve_pages, rt_stations, archivesummary, portata_bytes, retrieved_at, _ = _extract_native_captures(
+    eve_pages, rt_stations, archivesummary, portata_bytes, retrieved_at, _, _ = _extract_native_captures(
         evidence_root, selection["captures"], input_receipt=input_receipt
     )
     return station_native_table(
@@ -566,7 +595,26 @@ def read_catalogue_sources(
     selection = _read_selection(evidence_root, selection_path, input_receipt)
     captures = selection["captures"]
     selected = {item.consumer_path: item for item in input_receipt.inputs}
-    native_path = selection["native_table"]
+    native_path = _selection_field(selection, "native_table")
+    native_revision = _selection_field(selection, "native_revision")
+    raw_acquisitions = _selection_field(selection, "publication_acquisitions")
+    raw_bindings = _selection_field(selection, "source_bindings")
+    raw_statements = _selection_field(selection, "statements")
+    raw_checked_on = _selection_field(selection, "checked_on")
+    if (
+        not isinstance(native_path, str)
+        or not isinstance(native_revision, str)
+        or not isinstance(raw_acquisitions, list)
+        or not isinstance(raw_bindings, list)
+        or not isinstance(raw_statements, list)
+        or not isinstance(raw_checked_on, str)
+    ):
+        raise FatalContractError("it_arpae selection contains invalid metadata types")
+    try:
+        checked_on = date.fromisoformat(raw_checked_on)
+    except ValueError as exc:
+        raise FatalContractError(f"it_arpae selection checked_on is not valid ISO date: {raw_checked_on!r}") from exc
+
     if native_path not in selected:
         raise FatalContractError("it_arpae native table is absent from selected inputs")
     member = selected[native_path]
@@ -574,8 +622,8 @@ def read_catalogue_sources(
         evidence_root / native_path, expected_sha256=member.sha256, expected_byte_size=member.byte_size
     )
 
-    eve_pages, rt_stations, archivesummary, portata_bytes, retrieved_at, recordings = _extract_native_captures(
-        evidence_root, captures, input_receipt=input_receipt
+    eve_pages, rt_stations, archivesummary, portata_bytes, retrieved_at, portata_retrieved_at, recordings = (
+        _extract_native_captures(evidence_root, captures, input_receipt=input_receipt)
     )
     native_rows, assoc_rows = _build_station_rows_and_associations(
         eve_pages,
@@ -583,6 +631,7 @@ def read_catalogue_sources(
         archivesummary,
         portata_bytes,
         retrieved_at=retrieved_at,
+        portata_retrieved_at=portata_retrieved_at,
     )
     reconstructed = stamp_native_table(
         pl.DataFrame(native_rows, schema=NATIVE_STATION_SCHEMA).sort("station_id"),
@@ -608,16 +657,15 @@ def read_catalogue_sources(
         NativeTableIdentity(
             location_kind="retained",
             repository_path=native_path,
-            revision=selection["native_revision"],
+            revision=native_revision,
             sha256=member.sha256,
             byte_size=member.byte_size,
         ),
         tuple(recordings),
-        acquisitions=tuple(AcquisitionRecord.model_validate(item) for item in selection["publication_acquisitions"]),
-        source_bindings=tuple(FactBinding.model_validate(item) for item in selection["source_bindings"]),
-        statements=tuple(SourceStatement.model_validate(item) for item in selection["statements"]),
+        acquisitions=tuple(AcquisitionRecord.model_validate(item) for item in raw_acquisitions),
+        source_bindings=tuple(FactBinding.model_validate(item) for item in raw_bindings),
+        statements=tuple(SourceStatement.model_validate(item) for item in raw_statements),
     )
-    checked_on = date.fromisoformat(selection["checked_on"])
     stations = pl.DataFrame(
         {
             "provider_id": [PROVIDER_ID] * native.data.height,
