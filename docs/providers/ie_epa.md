@@ -260,7 +260,7 @@ has not yet been uploaded.
 
 HydroNet revises older values and quality codes, sometimes over decades of
 record, and has removed some older values. For example, daily discharge at
-`31002` before June 2000 was published earlier but is now held as rows without
+`31002` before 31 May 2000 was published earlier but is now held as rows without
 values.
 
 When a later request reuses a result saved in the local store, it returns the
