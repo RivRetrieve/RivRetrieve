@@ -65,10 +65,15 @@ def test_ie_epa_page_selection_table_and_catalogue_claims_are_offline(
     page = PAGE.read_text()
     assert "—" not in page
     assert "—" not in VISION.read_text()
-    assert "still in development" in page  # removed by the alignment with main (#1189)
+    assert "still in development" not in page
     assert "## Shared gauges with ie_opw" in page
     assert page.count("(#shared-gauges-with-ie_opw)") >= 1
-    assert "providers/ie_opw.md" not in page
+    # The two Irish provider pages link each other's shared-gauge sections.
+    assert "(ie_opw.md#shared-gauges-with-ie_epa)" in page
+    opw_page = (ROOT / "docs/providers/ie_opw.md").read_text()
+    assert "## Shared gauges with ie_epa" in opw_page
+    assert "(ie_epa.md#shared-gauges-with-ie_opw)" in opw_page
+    assert "still in development" not in opw_page
 
     examples = _examples(page)
     assert len(examples) == 2

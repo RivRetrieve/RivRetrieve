@@ -233,7 +233,8 @@ see [Usage](../usage.md#source-annotations).
 ## Shared gauges with ie_epa
 
 `10047`–`10050` are also published by the EPA's HydroNet service, through the
-`ie_epa` provider, which is still in development. `ie_opw` labels readings in
+`ie_epa` provider (see [Shared gauges with ie_opw](ie_epa.md#shared-gauges-with-ie_opw)
+on its page). `ie_opw` labels readings in
 UTC. `ie_epa` labels them in Irish clock time with each row's fixed offset, so
 in summer the same reading has a label one hour later there. The two agree
 after `rr.to_utc`. Compare `ie_opw` stage with the `ie_epa` `absolute` stage
