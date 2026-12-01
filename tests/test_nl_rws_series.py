@@ -46,8 +46,11 @@ def _aquo_meta(
     }
 
 
-def test_all_ten_admitted_products_pass_admission_with_exact_conversions() -> None:
-    assert len(PRODUCT_DEFINITIONS) == 10
+def test_all_eight_admitted_products_pass_admission_with_exact_conversions() -> None:
+    assert len(PRODUCT_DEFINITIONS) == 8
+    product_ids = {d.product_id for d in PRODUCT_DEFINITIONS}
+    assert "discharge_m3d_nvt" not in product_ids
+    assert "stage_msl_nvt" not in product_ids
     for definition in PRODUCT_DEFINITIONS:
         series = resolve_response_series(
             station_id="lobith.bovenrijn.tolkamer",
@@ -66,9 +69,7 @@ def test_all_ten_admitted_products_pass_admission_with_exact_conversions() -> No
         adm = admission(facts)
         assert adm.status == "supported", f"{definition.product_id} failed admission: {adm}"
         assert adm.target_unit == definition.canonical_unit
-        if definition.eenheid == "m3/d":
-            assert adm.factor == pytest.approx(1.0 / 86400.0)
-        elif definition.eenheid == "cm":
+        if definition.eenheid == "cm":
             assert adm.factor == pytest.approx(0.01)
         else:
             assert adm.factor == pytest.approx(1.0)
@@ -82,7 +83,7 @@ def test_all_ten_admitted_products_pass_admission_with_exact_conversions() -> No
         else:
             assert facts.frequency.state is EvidenceState.NOT_ESTABLISHED
             assert facts.statistic.state is EvidenceState.NOT_ESTABLISHED
-        if definition.hoedanigheid in {"NAP", "MSL", "TAW"}:
+        if definition.hoedanigheid in {"NAP", "TAW"}:
             assert facts.vertical_reference.value == "above_sea_level"
             assert facts.vertical_datum.value == definition.hoedanigheid
         elif definition.hoedanigheid == "PLAATSLR":
@@ -155,6 +156,22 @@ def test_unadmitted_metadata_returns_none_and_missing_method_raises() -> None:
         resolve_response_series(
             station_id="lobith.bovenrijn.tolkamer",
             aquo_metadata=_aquo_meta(comp="LT", g="T", e="oC"),
+            offsets=("+01:00",),
+        )
+        is None
+    )
+    assert (
+        resolve_response_series(
+            station_id="a12",
+            aquo_metadata=_aquo_meta(g="WATHTE", e="cm", h="MSL", wbw="NVT"),
+            offsets=("+01:00",),
+        )
+        is None
+    )
+    assert (
+        resolve_response_series(
+            station_id="denoever.waddenzee.voorhaven",
+            aquo_metadata=_aquo_meta(g="Q", e="m3/d", h="NVT", wbw="NVT"),
             offsets=("+01:00",),
         )
         is None
