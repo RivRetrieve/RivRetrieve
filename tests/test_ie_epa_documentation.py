@@ -104,6 +104,9 @@ def test_ie_epa_page_selection_table_and_catalogue_claims_are_offline(
     assert dict(pairs.group_by("availability").len().iter_rows()) == {"available": 1352, "unknown": 188}
     assert "1,352 station-products were available and 188 unknown" in page
     assert "385 river and stream gauges" in page
+    assert "| Stations in the catalogue | 385 EPA river and stream gauges." in page
+    # Codes without a published meaning, including one seen only in the rolling files so far.
+    assert "`Uncertain`, `Pumping` or plain `Extrapolated`, so those codes have no" in page
     assert "2026-11-27" in json.loads((CATALOGUE / "provider.json").read_text())["catalogue_version"]
 
     # The retrieval table against the packaged series.
@@ -144,6 +147,10 @@ def test_ie_epa_page_selection_table_and_catalogue_claims_are_offline(
     others = stage.filter(pl.col("variant").is_null() | (pl.col("variant") == "absolute"))
     assert set(relative["vertical_reference"]) == {"gauge_zero"}
     assert set(stage["vertical_datum"].to_list()) == {None}
+    # HydroNet is silent on what the gauge zero refers to; the other stage datums are not established.
+    assert set(relative["vertical_datum_state"]) == {"source_silent"}
+    assert set(others["vertical_datum_state"]) == {"not_established"}
+    assert "so `vertical_datum` is `source_silent`" in page
     assert set(others["vertical_reference"].to_list()) == {None}
     assert rr.series(rr.find(provider="ie_epa", vertical_reference="above_sea_level", on_issue="ignore")).height == 0
 

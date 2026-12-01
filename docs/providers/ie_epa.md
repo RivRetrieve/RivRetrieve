@@ -16,7 +16,7 @@
 | Agency documentation | [HydroNet](https://epawebapp.epa.ie/Hydronet/), [FAQ](https://epawebapp.epa.ie/Hydronet/output/html/FAQ.html), [Disclaimer](https://epawebapp.epa.ie/Hydronet/output/html/disclaimer.html), [data.gov.ie record](https://data.gov.ie/dataset/water-levels-and-flow) |
 
 Retrieve one week of daily mean discharge at station `26029`, Dowra on the
-Shannon, during Storm Desmond in December 2015:
+Shannon, in early December 2015, when a flood peak passed:
 
 ```python
 import rivretrieve as rr
@@ -62,8 +62,8 @@ options, the local store and result handling.
 
 Ireland's Environmental Protection Agency (EPA) runs the National Hydrometric
 Programme with the local authorities. Most of its gauges are owned by county
-and city councils. EPA regional hydrometric teams operate them and process and
-publish the data on HydroNet. HydroNet is also the register of hydrometric
+and city councils. The EPA operates them with the local authorities, processes
+the data and publishes it on HydroNet. HydroNet is also the register of hydrometric
 stations for the whole island of Ireland. It lists stations of other bodies,
 such as the Office of Public Works (OPW), but RivRetrieve reads only the files
 the EPA publishes for its own gauges.
@@ -115,7 +115,9 @@ their published units.
 Without `variant`, a stage selection covers both 15-minute series. Select one
 with `variant="relative"` or `variant="absolute"`, in `rr.find` or `rr.pick`.
 Within `stage_15min`, the published column names `"Value"` and
-`"Absolute Value"` also work. The two series are never merged.
+`"Absolute Value"` also work. Every other product also publishes a `Value`
+column, so narrow the selection by quantity or statistic before using
+`variant="Value"`. The two series are never merged.
 
 ## Two stage references
 
@@ -124,7 +126,7 @@ references:
 
 - `relative` is `Value`, the water level above the gauge zero. Its
   `vertical_reference` is `gauge_zero`. HydroNet does not say what the gauge
-  zero is referenced to, so `vertical_datum` is unknown.
+  zero is referenced to, so `vertical_datum` is `source_silent`.
 - `absolute` is `Absolute Value`, the level above the gauge zero plus the
   station's gauge datum.
 
@@ -134,7 +136,9 @@ Steps range from millimetres to metres. At `19019`, for example, the datum steps
 from 6.295 m to 0 on 2010-04-14. HydroNet names only the current datum: labels
 such as `m OD Malin (OSGM15)`, `m OD (Poolbeg)`, `m (TBM)` (a local temporary
 benchmark, not sea level), `---` (datum 0) or blank. Older periods are on
-datums HydroNet does not name. Where the datum is blank, `Absolute Value` is
+datums HydroNet does not name, and the latest period can differ slightly from
+the datum in the HydroNet register: at `17001` the rolling three-month file
+implies a datum 6 mm away from it. Where the datum is blank, `Absolute Value` is
 empty and daily stage holds no values.
 
 For these reasons, `vertical_reference` and `vertical_datum` are unknown for the
@@ -157,8 +161,8 @@ exported and may not apply to earlier records.
 provider, which is still in development. The `absolute` stage variant matches
 the `ie_opw` stage values; `relative` differs from them by the datum. `ie_opw`
 labels its readings in UTC, while `ie_epa` uses clock time. Before 31 March 2024
-the two agree at the same label. From then on, during summer time, the same
-reading has a label one hour later in `ie_epa`, and the two agree after
+the two agree at the same label. After the change to summer time on that date,
+the same reading has a label one hour later in `ie_epa`, and the two agree after
 `rr.to_utc`.
 
 Matching values do not make the two providers' stage equivalent. `ie_opw`
@@ -188,9 +192,11 @@ When the clocks go back, an hour repeats and appears twice in a 15-minute file.
 The first copy takes the earlier offset (`+01:00`, or `+02:00` under double
 summer time) and the second takes the later one. The hour skipped when the
 clocks go forward has no rows. Use `rr.to_utc(result)` to turn the labels into
-UTC, where the two copies become distinct hours.
+UTC, where the two copies become distinct hours. Request windows for 15-minute
+products use the published clock labels, so a window that covers a repeated
+label includes both copies.
 
-The example below retrieves 15-minute stage at `16121`, Ballycullin on the
+The example below retrieves 15-minute stage at `16121`, Ballycullin D_S on the
 Anner, around the clock change of 27 October 2019. It downloads the station's
 whole `S/complete_15min.zip`, a file of more than 2 MB:
 
@@ -298,9 +304,10 @@ codes have been seen; other codes may appear:
 
 The FAQ defines `Estimated` only for water level, so it has no published
 meaning for discharge. The FAQ does not list `Fair`, `Excellent`, `Poor`,
-`Uncertain` or plain `Extrapolated`, so those codes have no published meaning.
-The rolling three-month files, which RivRetrieve does not read, also contain
-`Pumping`. The FAQ's `Missing` code does not appear.
+`Uncertain`, `Pumping` or plain `Extrapolated`, so those codes have no
+published meaning. `Pumping` has been seen in the rolling three-month files and
+may also appear in the full-history 15-minute files. The FAQ's `Missing` code
+does not appear.
 
 A missing value is an empty `Value` with an empty code. There is no sentinel
 value and no `Missing` text. Empty rows, such as gap markers one minute before
