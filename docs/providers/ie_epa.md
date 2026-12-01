@@ -288,8 +288,9 @@ station's file list:
   `unavailable`. Unknown pairs can still be selected.
 
 An `unknown` station-product is requested in the same way as an available one.
-If HydroNet has since published the file, its data is returned. If the file does not exist, HydroNet answers with HTTP 404 and the
-request is reported as a failed request for that series. It is not treated as a
+If HydroNet has since published the file, its data is returned. If the file
+does not exist, HydroNet answers with HTTP 404 and the request is reported as a
+failed request for that series. It is not treated as a
 successful answer with no data, so a later request tries again.
 
 Rolling files (`1year_daymean.zip`, `3_months.zip`) never set availability.
