@@ -531,6 +531,8 @@ def test_invalid_download_fails_its_series_without_a_payload() -> None:
     assert not acquired.failed_requests
     assert {item.series_id for item in acquired.outcomes} == {item.series_id for item in known}
     assert all(item.status is OutcomeStatus.FAILED for item in acquired.outcomes)
+    # The failed series are defined alongside their outcomes, so the store can record them.
+    assert set(acquired.series) == set(known)
     (call,) = acquired.calls
     assert call.url == url
     assert all(item.calls == (call.acquisition_id,) for item in acquired.outcomes)

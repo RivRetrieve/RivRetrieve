@@ -194,6 +194,7 @@ class _InvalidFileRefusal:
         )
         return SubdivisionStep(
             children=(),
+            series=tuple(target for target in self._targets if isinstance(target, SourceSeries)),
             outcomes=outcomes,
             issues=(issue,),
             stop_parent=True,
