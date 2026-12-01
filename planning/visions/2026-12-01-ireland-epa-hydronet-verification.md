@@ -54,12 +54,19 @@ into `main`.
     Step 6 acceptance folder.
 - **Template.** The closest precedent is the Ireland OPW port (`ie_opw`, #985). See
   `research/ie-opw-estreams-comparison.md` and
-  `acceptance/2026-11-23-ie-opw-verification/` in the archive, and its replay tests
-  in this repository.
+  `acceptance/2026-11-23-ie-opw-verification/` in the archive.
+  - Its replay tests are `test_ie_opw_recorded_public.py`,
+    `test_ie_opw_retrieval_recorded.py` and `test_ie_opw_verification.py`.
+  - They exist only on `origin/main`, because `port/ie-epa` forked before
+    `ie_opw` merged. Read them with `git show origin/main:tests/<file>`.
+  - Replay tests on this branch for other providers follow the same
+    `*_recorded_public.py`/`*_retrieval_recorded.py` convention with
+    `tests/_recorded_payload.py`.
 
 Items earlier steps passed to Step 6:
 
-- the longer revision study (Step 4 vision);
+- the longer revision study (Step 4 vision). It is declined here in favour of the
+  checks under [Revisions](#revisions);
 - repeating the carriage-return check across the Step 3 files (research record);
 - verification against genuine retained responses and historical reach (Step 3
   and Step 5 visions).
@@ -75,9 +82,12 @@ neither covers alone.
   (`IEEP*`) with zero-padded official codes, so stations match exactly. It does
   not redistribute daily values, only weekly, monthly, seasonal and yearly indices
   in mm/day.
-- **Version and provenance.** EPA data in EStreams was last accessed 2023-06-27.
-  `ie_opw` used v1.0 (CC BY 4.0); v1.4 is CC BY-NC 4.0. Record the version used
-  and its licence.
+- **Version and provenance.** The EStreams streamflow catalogue (v1.4) records
+  `IE_EPA` data as last accessed 2023-06-27.
+  - `ie_opw` used v1.0, which is CC BY 4.0; v1.4 is CC BY-NC 4.0.
+  - Prefer v1.0. If another version is used, respect its licence in any figure
+    published publicly.
+  - Record the version used and its licence.
 - **Method.** Follow the `ie_opw` method:
   1. Match every `IE_EPA` gauge to the `ie_epa` catalogue.
   2. From the matched gauges with streamflow, draw 10 with `random.Random(42)`,
@@ -106,6 +116,8 @@ neither covers alone.
 
 - **Counting.** Count a gauge only when it has more than zero overlapping non-null
   pairs. Report matched gauges with no observations or no overlap separately.
+- **Unavailable benchmark.** If a benchmark cannot be obtained, record why. Its
+  absence alone does not block the port.
 - **Fetching.** Fetch through `rr.find` and `rr.fetch` on genuine downloads and
   retain those downloads.
 - **Integrity.** Never filter, shift or fit values to force agreement.
@@ -142,15 +154,21 @@ does. Further work on revisions is a later maintainer decision.
 Neither benchmark covers stage or the 15-minute products. As an internal check,
 for a few stations per region:
 
-1. Fetch `stage_15min` and `stage_daily` through `rr.fetch`.
-2. Average the 15-minute values over each UTC day.
-3. Compare those means with the published daily stage.
+1. Fetch the `absolute` variant of `stage_15min`, and `stage_daily`, through
+   `rr.fetch`. `stage_daily` is the published daily mean of `Absolute Value`, so
+   the `relative` variant is not comparable.
+2. Compute the time-weighted (linear) mean over 00:00–24:00 UTC on fully
+   covered days. This is the Step 3 method, recorded in the "Daily means"
+   section of the research record. A simple mean of the day's rows matches far
+   less often (about 59% for stage) and is not the comparison.
+3. Compare those means with the published daily stage, within half a step of the
+   published precision.
 
 Include both summer-time changes. Step 3 found that published daily stage matches
-the UTC-day mean on about 98% of days. That is the reference, and the main defect
+by this method on about 98% of days. That is the reference, and the main defect
 this would expose is wrong clock-offset handling.
 
-Daily discharge matches the UTC-day mean on only about 86% of days, a known
+Daily discharge matches by the same method on only about 86% of days, a known
 source effect (#1100). Report the discharge comparison where it is run, but do not
 count it as a failure. This is a verification check only. RivRetrieve does not
 compute daily means as a product.
