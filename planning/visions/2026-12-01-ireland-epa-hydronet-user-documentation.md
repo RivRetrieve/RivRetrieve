@@ -36,22 +36,27 @@ documenting the claim.
 - `ie_opw` is on `main` ([#1148](https://github.com/RivRetrieve/RivRetrieve/pull/1148)),
   but `port/ie-epa` is about 205 commits behind `main` and lacks it. Both
   `ie_epa.md` and `main`'s `ie_opw.md` describe the other provider as "still in
-  development".
+  development". Alignment with `main` is out of scope here (see below).
 - The packaged descriptor has `license = "CC BY 4.0"` and `citation = null`.
 
 ## Decisions
 
-### Sync `main` first
+### Document the current branch; align with `main` later
 
-Merge `main` into `port/ie-epa` with a merge commit, as part of this Effort and
-before checking example output. Documentation must be checked against the code
-it will ship with, and the sync may change shared behaviour the examples depend
-on. Never squash a pull request whose catalogue provenance pins branch commits.
+Write and verify the page against `port/ie-epa` as it stands. Do not merge
+`main` into it under this Effort. That merge is a provider migration, not a
+documentation task: `main` requires catalogue format 3 (`ie_epa` packages
+format 2), lazy provider declarations and service policies.
+[#1189](https://github.com/RivRetrieve/RivRetrieve/issues/1189) owns the
+alignment after this Effort and before Step 8 review. It reruns the
+documentation test from this Effort, links the shared gauges between
+`ie_epa.md` and `ie_opw.md`, removes the "still in development" wording from
+both pages and updates provider counts.
 
-After the sync, link the shared-gauge section (`10047`–`10050`) to
-`ie_opw.md`, and remove the "still in development" wording from both pages.
-If the sync exposes failures that are not documentation work, report them
-rather than fixing provider behaviour under this Effort.
+Until then, keep describing `ie_opw` as a separate provider without linking a
+page the branch does not have. Keep the heading "Shared gauges with ie_opw"
+(anchor `#shared-gauges-with-ie_opw`), because `main`'s `ie_opw.md` already
+links to it.
 
 ### Reorganise and condense
 
@@ -142,8 +147,8 @@ fact users need when reading the data.
 - Add `ie_epa` to the fields-by-provider table in `docs/station-metadata.md`
   with `docs/scripts/metadata_fields.py --write`, and add its terms to the data
   rights notes there.
-- Check that `docs/README.md`, `mkdocs.yml`, the README provider table and the
-  coverage map are still correct after the sync.
+- Check that `docs/README.md`, `mkdocs.yml` and the README provider table still
+  describe `ie_epa` correctly on this branch.
 
 ## Evidence of completion
 
@@ -152,14 +157,15 @@ fact users need when reading the data.
   - offline discovery claims and catalogue counts;
   - the retrieval table against the packaged products;
   - no em dashes in the page or this vision;
-  - the exact example output, replayed from retained genuine HydroNet captures.
+  - the exact example output, replayed from the genuine HydroNet files captured
+    in the live example runs.
 - Both examples run through the public API against live HydroNet with isolated
-  cache and store directories. Retain the evidence through the existing private
-  archive process and show only output actually checked. Missing evidence blocks
-  completion; do not fabricate example output.
+  cache and store directories. Retain those captures and the evidence through
+  the existing private archive process, and show only output actually checked.
+  Missing evidence blocks completion; do not fabricate example output.
 - The strict MkDocs build and link checks pass, as do the repository checks for
   the changed surface.
-- The page agrees with the delivered behaviour after the `main` sync.
+- The page agrees with the delivered behaviour on `port/ie-epa`.
 
 The prepared EPA questions stay unsent. Contacting the EPA needs maintainer
 authorisation.
