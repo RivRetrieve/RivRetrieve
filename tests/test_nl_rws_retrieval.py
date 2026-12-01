@@ -194,15 +194,17 @@ def _sample_waarnemingen_json(*, include_nvt: bool = True, include_gem24h: bool 
 def test_config_and_window_declarations_match_empirically_validated_spans() -> None:
     cfg = config()
     assert cfg.zone == ZoneValue("+01:00")
-    assert len(cfg.products) == 10
-    assert cfg.products[ProductId("discharge_m3d_nvt")].unit is Unit.M3_S
+    assert len(cfg.products) == 8
+    assert ProductId("discharge_m3d_nvt") not in cfg.products
+    assert ProductId("stage_msl_nvt") not in cfg.products
+    assert cfg.products[ProductId("discharge_m3s_nvt")].unit is Unit.M3_S
     assert cfg.products[ProductId("stage_nap_nvt")].unit is Unit.M
     assert cfg.products[ProductId("water_temperature_nvt")].unit is Unit.DEG_C
     for prod_cfg in cfg.products.values():
         assert isinstance(prod_cfg.semantics, UnknownTemporalSupport)
 
     decls = window_declarations().products
-    assert len(decls) == 10
+    assert len(decls) == 8
     for pid, decl in decls.items():
         assert decl.granularity == WindowGranularity("capped-span")
         assert decl.rendering is WindowRenderingVocabulary.ISO_INSTANT

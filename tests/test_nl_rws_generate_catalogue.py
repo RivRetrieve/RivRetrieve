@@ -103,6 +103,87 @@ def _synthetic_catalogus() -> dict[str, object]:
                 "Naam": "Excluded Station",
                 "Omschrijving": "Forecast and tidal extreme only",
             },
+            {
+                "Locatie_MessageID": 1005,
+                "Code": "stevensweert",
+                "Coordinatenstelsel": "ETRS89",
+                "Lat": 51.132,
+                "Lon": 5.839,
+                "Naam": "Stevensweert",
+                "Omschrijving": "Maas Stevensweert",
+            },
+            {
+                "Locatie_MessageID": 1006,
+                "Code": "nieuwegein.doorslag",
+                "Coordinatenstelsel": "ETRS89",
+                "Lat": 52.024,
+                "Lon": 5.083,
+                "Naam": "Nieuwegein Doorslag",
+                "Omschrijving": "Merwedekanaal Doorslag",
+            },
+            {
+                "Locatie_MessageID": 1007,
+                "Code": "synthetic.wave.hm0",
+                "Coordinatenstelsel": "ETRS89",
+                "Lat": 52.5,
+                "Lon": 4.2,
+                "Naam": "Offshore Wave Buoy",
+                "Omschrijving": "North Sea wave buoy",
+            },
+            {
+                "Locatie_MessageID": 1008,
+                "Code": "synthetic.wave.h13",
+                "Coordinatenstelsel": "ETRS89",
+                "Lat": 53.0,
+                "Lon": 4.3,
+                "Naam": "Offshore H13 Buoy",
+                "Omschrijving": "North Sea H1/3 buoy",
+            },
+            {
+                "Locatie_MessageID": 1009,
+                "Code": "katwijk.10km.uit.de.kust",
+                "Coordinatenstelsel": "ETRS89",
+                "Lat": 52.25,
+                "Lon": 4.25,
+                "Naam": "Katwijk 10 km uit de kust",
+                "Omschrijving": "Noordzee 10 km uit de kust",
+            },
+            {
+                "Locatie_MessageID": 1010,
+                "Code": "haarlem.recreatieplas.test",
+                "Coordinatenstelsel": "ETRS89",
+                "Lat": 52.38,
+                "Lon": 4.66,
+                "Naam": "Recreatieplas Mooie Nel",
+                "Omschrijving": "Zwemwater",
+            },
+            {
+                "Locatie_MessageID": 1011,
+                "Code": "denoever.waddenzee.voorhaven",
+                "Coordinatenstelsel": "ETRS89",
+                "Lat": 52.936,
+                "Lon": 5.041,
+                "Naam": "Den Oever Waddenzee voorhaven",
+                "Omschrijving": "Afsluitdijk spuisluis",
+            },
+            {
+                "Locatie_MessageID": 1012,
+                "Code": "vlissingen",
+                "Coordinatenstelsel": "ETRS89",
+                "Lat": 51.442,
+                "Lon": 3.596,
+                "Naam": "Vlissingen",
+                "Omschrijving": "Westerschelde",
+            },
+            {
+                "Locatie_MessageID": 1013,
+                "Code": "synthetic.m3d.only",
+                "Coordinatenstelsel": "ETRS89",
+                "Lat": 52.1,
+                "Lon": 5.1,
+                "Naam": "Daily Volume Only",
+                "Omschrijving": "Only unadmitted m3/d product",
+            },
         ],
         "AquoMetadataLijst": [
             # Parallel WaardeBepalingsMethode (F216 + F230) for the same physical product Q m3/s NVT
@@ -117,6 +198,10 @@ def _synthetic_catalogus() -> dict[str, object]:
             _meta(9, g="WATHTE", e="cm", h="TAW", pt="meting", wbw="NVT"),
             _meta(10, g="T", e="oC", h="NVT", pt="meting", wbw="NVT"),
             _meta(11, g="T", e="oC", h="NVT", pt="meting", wbw="GEM24H"),
+            # Wave-height metadata: Hm0 and H1/3 exclude a location; GOLFHTE alone does not
+            _meta(12, g="Hm0", e="cm", h="NVT", pt="meting", wbw="NVT"),
+            _meta(13, g="H1/3", e="cm", h="NVT", pt="meting", wbw="NVT"),
+            _meta(14, g="GOLFHTE", e="cm", h="NVT", pt="meting", wbw="NVT"),
             # Out-of-scope entries that must be excluded
             _meta(20, g="Q", e="m3/s", h="NVT", pt="verwachting", wbw="NVT"),
             _meta(21, g="WATHTE", e="cm", h="NAP", pt="astronomisch", wbw="NVT"),
@@ -143,7 +228,7 @@ def _synthetic_catalogus() -> dict[str, object]:
             # Eijsden has TAW and PLAATSLR
             {"AquoMetaData_MessageID": 7, "Locatie_MessageID": 1002},
             {"AquoMetaData_MessageID": 9, "Locatie_MessageID": 1002},
-            # Bonaire has MSL and T
+            # Bonaire has MSL and T -> excluded by Lat < 50.0 (and MSL is unadmitted)
             {"AquoMetaData_MessageID": 8, "Locatie_MessageID": 1003},
             {"AquoMetaData_MessageID": 10, "Locatie_MessageID": 1003},
             # Excluded station only has out-of-scope metadata
@@ -158,6 +243,24 @@ def _synthetic_catalogus() -> dict[str, object]:
             {"AquoMetaData_MessageID": 28, "Locatie_MessageID": 1004},
             {"AquoMetaData_MessageID": 29, "Locatie_MessageID": 1004},
             {"AquoMetaData_MessageID": 30, "Locatie_MessageID": 1004},
+            # Stevensweert has NAP stage and GOLFHTE -> kept (GOLFHTE must not exclude river gauges)
+            {"AquoMetaData_MessageID": 5, "Locatie_MessageID": 1005},
+            {"AquoMetaData_MessageID": 14, "Locatie_MessageID": 1005},
+            # Nieuwegein Doorslag has PLAATSLR stage -> kept
+            {"AquoMetaData_MessageID": 7, "Locatie_MessageID": 1006},
+            # Wave-height stations -> excluded by Hm0 / H1/3
+            {"AquoMetaData_MessageID": 5, "Locatie_MessageID": 1007},
+            {"AquoMetaData_MessageID": 12, "Locatie_MessageID": 1007},
+            {"AquoMetaData_MessageID": 10, "Locatie_MessageID": 1008},
+            {"AquoMetaData_MessageID": 13, "Locatie_MessageID": 1008},
+            # Text-pattern exclusions -> excluded despite admitted T/WATHTE products
+            {"AquoMetaData_MessageID": 10, "Locatie_MessageID": 1009},
+            {"AquoMetaData_MessageID": 10, "Locatie_MessageID": 1010},
+            # Explicit exclusion list stations -> excluded despite admitted Q/WATHTE products
+            {"AquoMetaData_MessageID": 1, "Locatie_MessageID": 1011},
+            {"AquoMetaData_MessageID": 5, "Locatie_MessageID": 1012},
+            # Unadmitted m3/d-only station -> excluded by product admission
+            {"AquoMetaData_MessageID": 4, "Locatie_MessageID": 1013},
         ],
     }
 
@@ -249,11 +352,13 @@ def _synthetic_provenance(native_bytes: bytes):
 
 def test_station_native_table_filters_scope_deduplicates_methods_and_preserves_native_fields() -> None:
     native, associations = generate_catalogue.station_native_table(_synthetic_catalogus(), retrieved_at=RETRIEVED_AT)
-    # 3 in-scope stations (including Bonaire), 1 excluded station dropped
+    # 4 river-related stations kept; Caribbean, wave (Hm0/H1/3), text-pattern, explicit-excluded,
+    # unadmitted-product-only, and forecast-only stations dropped (while GOLFHTE river gauge is kept).
     assert native.data["Code"].to_list() == [
         "eijsden.grens",
-        "kralendijk.plazabeachterminal",
         "lobith.bovenrijn.tolkamer",
+        "nieuwegein.doorslag",
+        "stevensweert",
     ]
     # Omschrijving and Locatie_MessageID preserved in NativeTable
     lobith = native.data.filter(pl.col("Code") == "lobith.bovenrijn.tolkamer").to_dicts()[0]
@@ -262,10 +367,9 @@ def test_station_native_table_filters_scope_deduplicates_methods_and_preserves_n
     assert lobith["Omschrijving"] == "Bovenrijn Tolkamer"
     assert lobith["Coordinatenstelsel"] == "ETRS89"
 
-    # Parallel F216 + F230 collapsed into one (Code, product_id) association
+    # Parallel F216 + F230 collapsed into one (Code, product_id) association; m3/d dropped
     lobith_products = sorted(associations.filter(pl.col("Code") == "lobith.bovenrijn.tolkamer")["product_id"].to_list())
     assert lobith_products == [
-        "discharge_m3d_nvt",
         "discharge_m3s_gem24h",
         "discharge_m3s_nvt",
         "stage_nap_gem24h",
@@ -273,15 +377,30 @@ def test_station_native_table_filters_scope_deduplicates_methods_and_preserves_n
         "water_temperature_gem24h",
         "water_temperature_nvt",
     ]
-    assert len(associations.filter(pl.col("Code") == "lobith.bovenrijn.tolkamer")) == 7
+    assert len(associations.filter(pl.col("Code") == "lobith.bovenrijn.tolkamer")) == 6
+    assert set(associations["Code"].to_list()) == set(native.data["Code"].to_list())
 
 
-def test_build_products_has_exact_ten_admitted_products_and_canonical_units() -> None:
+def test_explicit_exclusion_sets_are_disjoint_and_match_union() -> None:
+    groups = (
+        generate_catalogue.EXCLUDED_OFFSHORE_AND_COASTAL_STATIONS,
+        generate_catalogue.EXCLUDED_WADDEN_AND_EMS_DOLLARD_STATIONS,
+        generate_catalogue.EXCLUDED_ZEELAND_AND_DELTA_BASIN_STATIONS,
+        generate_catalogue.EXCLUDED_IJSSELMEER_AND_RANDMEREN_STATIONS,
+        generate_catalogue.EXCLUDED_INLAND_LAKE_AND_RECREATION_STATIONS,
+    )
+    assert sum(len(group) for group in groups) == len(generate_catalogue.EXCLUDED_STATIONS)
+    assert set().union(*groups) == generate_catalogue.EXCLUDED_STATIONS
+
+
+def test_build_products_has_exact_eight_admitted_products_and_canonical_units() -> None:
     products = generate_catalogue.build_products()
-    assert len(products) == 10
-    assert len(PRODUCT_DEFINITIONS) == 10
+    assert len(products) == 8
+    assert len(PRODUCT_DEFINITIONS) == 8
     by_id = {row["product_id"]: row for row in products.iter_rows(named=True)}
 
+    assert "discharge_m3d_nvt" not in by_id
+    assert "stage_msl_nvt" not in by_id
     assert by_id["discharge_m3s_nvt"]["unit"] == "m3/s"
     assert by_id["discharge_m3s_nvt"]["frequency"] == "unknown"
     assert by_id["discharge_m3s_nvt"]["statistic"] == "unknown"
@@ -291,11 +410,10 @@ def test_build_products_has_exact_ten_admitted_products_and_canonical_units() ->
     assert by_id["discharge_m3s_gem24h"]["statistic"] == "mean"
     assert by_id["discharge_m3s_gem24h"]["period_anchor"] == "unknown"
 
-    assert by_id["discharge_m3d_nvt"]["unit"] == "m3/s"
     assert by_id["stage_nap_nvt"]["unit"] == "m"
     assert by_id["stage_nap_gem24h"]["frequency"] == "P1D"
     assert by_id["stage_nap_gem24h"]["statistic"] == "mean"
-    assert {"stage_nap_nvt", "stage_plaatslr_nvt", "stage_msl_nvt", "stage_taw_nvt"} <= set(by_id)
+    assert {"stage_nap_nvt", "stage_plaatslr_nvt", "stage_taw_nvt"} <= set(by_id)
 
     assert by_id["water_temperature_nvt"]["observed_property"] == "water_temperature"
     assert by_id["water_temperature_nvt"]["unit"] == "degC"
@@ -317,7 +435,7 @@ def test_write_and_load_packaged_catalogue_round_trip(tmp_path: Path) -> None:
         checked_on=CHECKED_ON,
         provenance=provenance,
     )
-    assert catalogue.stations["crs"].to_list() == ["EPSG:4258", "EPSG:4258", "EPSG:4258"]
+    assert catalogue.stations["crs"].to_list() == ["EPSG:4258"] * 4
     assert catalogue.station_products["published_record_start_date"].null_count() == len(catalogue.station_products)
     assert catalogue.station_products["published_record_end_date"].null_count() == len(catalogue.station_products)
 
@@ -389,14 +507,14 @@ def test_write_and_load_packaged_catalogue_round_trip(tmp_path: Path) -> None:
 
     artifact = load_packaged_catalogue_artifact(out_dir, on_issue="raise")
     assert artifact.provider_info["provider_id"] == "nl_rws"
-    assert len(artifact.stations) == 3
-    assert len(artifact.products) == 10
+    assert len(artifact.stations) == 4
+    assert len(artifact.products) == 8
     metadata_df = pl.read_parquet(out_dir / "station_metadata.parquet")
     present_roles = metadata_df.filter(pl.col("source_value").is_not_null())["attribute_role"].unique().to_list()
     assert present_roles == ["station_name"]
     assert '"Lobith"' in metadata_df.filter(pl.col("attribute_role") == "station_name")["source_value"].to_list()
     series, _ = materialize_series(artifact)
-    assert len({s.product_id for s in series}) == 10
+    assert len({s.product_id for s in series}) == 8
 
 
 def test_station_native_table_rejects_duplicate_code_and_unknown_crs() -> None:
@@ -443,11 +561,33 @@ def test_packaged_nl_rws_catalogue_loads_cleanly() -> None:
     artifact = load_packaged_catalogue_artifact(catalogue_dir, on_issue="raise")
     assert artifact.provider_info["provider_id"] == "nl_rws"
     assert artifact.provider_info["license"] == "CC0-1.0"
-    assert len(artifact.stations) == 1706
-    assert len(artifact.products) == 10
+    assert len(artifact.stations) == 689
+    assert len(artifact.products) == 8
     assert artifact.stations["crs"].unique().to_list() == ["EPSG:4258"]
-    assert "lobith.bovenrijn.tolkamer" in artifact.stations["station_id"].to_list()
-    assert "kralendijk.plazabeachterminal" in artifact.stations["station_id"].to_list()
+    station_ids = set(artifact.stations["station_id"].to_list())
+    assert {
+        "lobith.bovenrijn.tolkamer",
+        "eijsden.grens",
+        "nieuwegein.doorslag",
+        "stevensweert",
+        "gorinchem",
+    } <= station_ids
+    assert station_ids.isdisjoint(
+        {
+            "kralendijk.plazabeachterminal",
+            "a12",
+            "vlissingen",
+            "denoever.waddenzee.voorhaven",
+            "markermeer.midden",
+            "hoekvanholland",
+            "loenderveenseplas",
+        }
+    )
+    available_counts = (
+        artifact.station_products.filter(pl.col("availability") == "available").group_by("product_id").len()
+    )
+    assert len(available_counts) == len(artifact.products)
+    assert available_counts["len"].min() >= 1
 
 
 def _write_retained_fixture(

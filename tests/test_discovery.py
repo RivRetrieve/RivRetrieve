@@ -306,10 +306,8 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_daily_mean",
     ],
     "nl_rws": [
-        "discharge_m3d_nvt",
         "discharge_m3s_gem24h",
         "discharge_m3s_nvt",
-        "stage_msl_nvt",
         "stage_nap_gem24h",
         "stage_nap_nvt",
         "stage_plaatslr_nvt",

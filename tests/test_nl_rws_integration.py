@@ -117,12 +117,10 @@ def test_public_discovery_exposes_nl_rws_catalogue_and_descriptor() -> None:
     assert row["access"].to_list() == ["open"]
 
     products = rr.products(provider="nl_rws")
-    assert len(products) == 10
+    assert len(products) == 8
     assert set(products) == {
-        "discharge_m3d_nvt",
         "discharge_m3s_gem24h",
         "discharge_m3s_nvt",
-        "stage_msl_nvt",
         "stage_nap_gem24h",
         "stage_nap_nvt",
         "stage_plaatslr_nvt",
@@ -132,9 +130,9 @@ def test_public_discovery_exposes_nl_rws_catalogue_and_descriptor() -> None:
     }
 
     found_all = rr.as_frame(rr.find(provider="nl_rws"))
-    assert found_all["station_id"].n_unique() == 1706
+    assert found_all["station_id"].n_unique() == 689
     lobith_sel = rr.find(provider="nl_rws", station="lobith.bovenrijn.tolkamer")
-    assert rr.as_frame(lobith_sel).height == 10
+    assert rr.as_frame(lobith_sel).height == 8
 
     meta = rr.metadata(lobith_sel)
     assert meta.height >= 1
@@ -145,8 +143,8 @@ def test_public_discovery_exposes_nl_rws_catalogue_and_descriptor() -> None:
     assert "CC0-1.0" in json.dumps(descriptor)
 
 
-def test_fetch_converts_stage_cm_discharge_m3d_and_temperature_oc(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Stage in cm -> canonical m (including negative coastal/polder value and 0.0)
+def test_fetch_converts_stage_cm_and_temperature_oc(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Stage in cm -> canonical m (including negative polder/tidal-river value and 0.0)
     stage_payload = _waarnemingen(
         [
             _series_entry(
@@ -175,37 +173,6 @@ def test_fetch_converts_stage_cm_discharge_m3d_and_temperature_oc(monkeypatch: p
     assert res_stage.data.height == 2
     assert res_stage.data["unit"].to_list() == ["m", "m"]
     assert res_stage.data["value"].to_list() == pytest.approx([-1.25, 0.0])
-
-    # Discharge in m3/d -> canonical m3/s (divided by 86400) alongside co-acquired m3/s pair
-    t_q = _RecordingTransport(
-        {
-            ("lobith.bovenrijn.tolkamer", "m3/d"): _waarnemingen(
-                [
-                    _series_entry(
-                        grootheid="Q",
-                        eenheid="m3/d",
-                        hoedanigheid="NVT",
-                        wbw="NVT",
-                        wbm="other:F216",
-                        metingen=[_obs("2020-03-01T12:00:00.000+01:00", 86400.0)],
-                    )
-                ]
-            ),
-            ("lobith.bovenrijn.tolkamer", "m3/s"): b"",
-        }
-    )
-    monkeypatch.setattr(discovery, "HttpClient", lambda: t_q)
-    res_q = rr.fetch(
-        rr.find(provider="nl_rws", station="lobith.bovenrijn.tolkamer", quantity="discharge"),
-        start="2020-03-01T00:00:00",
-        end="2020-03-02T00:00:00",
-        cache="bypass",
-        on_issue="ignore",
-    )
-    m3d_rows = res_q.data.filter(res_q.data["product_id"] == "discharge_m3d_nvt")
-    assert m3d_rows.height == 1
-    assert m3d_rows["unit"].to_list() == ["m3/s"]
-    assert m3d_rows["value"].to_list() == pytest.approx([1.0])
 
     # Temperature in oC -> canonical degC
     temp_payload = _waarnemingen(
@@ -280,12 +247,7 @@ def test_fetch_coacquires_nvt_gem24h_preserves_parallel_methods_and_missing_anno
             ),
         ]
     )
-    transport = _RecordingTransport(
-        {
-            ("lobith.bovenrijn.tolkamer", "m3/s"): joint_payload,
-            ("lobith.bovenrijn.tolkamer", "m3/d"): b"",
-        }
-    )
+    transport = _RecordingTransport({("lobith.bovenrijn.tolkamer", "m3/s"): joint_payload})
     monkeypatch.setattr(discovery, "HttpClient", lambda: transport)
 
     selection = rr.find(provider="nl_rws", station="lobith.bovenrijn.tolkamer", quantity="discharge")
@@ -443,7 +405,6 @@ def test_fetch_reuses_cache_for_single_product_and_coacquired_pair(
                     ),
                 ]
             ),
-            ("lobith.bovenrijn.tolkamer", "m3/d"): b"",
         }
     )
     monkeypatch.setattr(discovery, "HttpClient", lambda: joint_transport)
@@ -539,12 +500,7 @@ def test_fetch_isolates_duplicate_timestamp_conflict_to_conflicting_series(
     monkeypatch.setattr(
         discovery,
         "HttpClient",
-        lambda: _RecordingTransport(
-            {
-                ("lobith.bovenrijn.tolkamer", "m3/s"): payload,
-                ("lobith.bovenrijn.tolkamer", "m3/d"): b"",
-            }
-        ),
+        lambda: _RecordingTransport({("lobith.bovenrijn.tolkamer", "m3/s"): payload}),
     )
     sel = rr.find(
         provider="nl_rws",
@@ -599,12 +555,7 @@ def test_fetch_isolates_missing_waarde_bepalings_methode_within_coacquired_group
     monkeypatch.setattr(
         discovery,
         "HttpClient",
-        lambda: _RecordingTransport(
-            {
-                ("lobith.bovenrijn.tolkamer", "m3/s"): payload,
-                ("lobith.bovenrijn.tolkamer", "m3/d"): b"",
-            }
-        ),
+        lambda: _RecordingTransport({("lobith.bovenrijn.tolkamer", "m3/s"): payload}),
     )
     res = rr.fetch(
         rr.find(provider="nl_rws", station="lobith.bovenrijn.tolkamer", quantity="discharge"),
@@ -658,12 +609,7 @@ def test_fetch_preserves_valid_sibling_series_in_same_product_when_wbm_missing_a
     )
 
     def _transport(m3s_body: bytes) -> _RecordingTransport:
-        return _RecordingTransport(
-            {
-                ("lobith.bovenrijn.tolkamer", "m3/s"): m3s_body,
-                ("lobith.bovenrijn.tolkamer", "m3/d"): b"",
-            }
-        )
+        return _RecordingTransport({("lobith.bovenrijn.tolkamer", "m3/s"): m3s_body})
 
     monkeypatch.setattr(discovery, "HttpClient", lambda: _transport(payload))
     res = rr.fetch(

@@ -161,6 +161,7 @@ def test_recorded_qcode_99_missing_sentinel_emits_null_with_annotation(
 
 @pytest.mark.parametrize(
     (
+        "evidence_dir",
         "filename",
         "station",
         "quantity",
@@ -173,17 +174,7 @@ def test_recorded_qcode_99_missing_sentinel_emits_null_with_annotation(
     ),
     [
         (
-            "18_obs_q_m3d_nonempty_meting.json",
-            "denoever.waddenzee.voorhaven",
-            "discharge",
-            None,
-            "2011-12-01T00:00:00",
-            "2011-12-31T23:59:59",
-            "discharge_m3d_nvt",
-            "m3/s",
-            31,
-        ),
-        (
+            _ACCESS,
             "07_obs_wathte_nap_lobith_2020_03_meting.json",
             "lobith.bovenrijn.tolkamer",
             "stage",
@@ -195,17 +186,7 @@ def test_recorded_qcode_99_missing_sentinel_emits_null_with_annotation(
             432,
         ),
         (
-            "08_obs_wathte_msl_a12_2026_11_meting.json",
-            "a12",
-            "stage",
-            "MSL",
-            "2026-11-20T00:00:00",
-            "2026-11-22T23:59:59",
-            "stage_msl_nvt",
-            "m",
-            432,
-        ),
-        (
+            _ACCESS,
             "09_obs_wathte_taw_eijsden_2026_11_meting.json",
             "eijsden.grens",
             "stage",
@@ -217,17 +198,19 @@ def test_recorded_qcode_99_missing_sentinel_emits_null_with_annotation(
             432,
         ),
         (
-            "19_obs_wathte_plaatslr_nonempty_meting.json",
-            "markermeer.midden",
+            _VERIFICATION,
+            "obs_wathte_plaatslr_nieuwegein_doorslag_meting.json",
+            "nieuwegein.doorslag",
             "stage",
             "PLAATSLR",
             "2024-02-28T00:00:00",
             "2024-02-28T23:59:59",
             "stage_plaatslr_nvt",
             "m",
-            54,
+            144,
         ),
         (
+            _ACCESS,
             "11_obs_t_oc_maarssen_2026_11_meting.json",
             "maarssen.kanaal",
             "temperature",
@@ -243,6 +226,7 @@ def test_recorded_qcode_99_missing_sentinel_emits_null_with_annotation(
 def test_recorded_all_admitted_units_and_vertical_references(
     monkeypatch: pytest.MonkeyPatch,
     retained_evidence_root: Path,
+    evidence_dir: str,
     filename: str,
     station: str,
     quantity: str,
@@ -253,7 +237,7 @@ def test_recorded_all_admitted_units_and_vertical_references(
     expected_unit: str,
     min_rows: int,
 ) -> None:
-    raw = (retained_evidence_root / _ACCESS / filename).read_bytes()
+    raw = (retained_evidence_root / evidence_dir / filename).read_bytes()
     doc = json.loads(raw)
     am = doc["WaarnemingenLijst"][0]["AquoMetadata"]
     key = (am["Grootheid"]["Code"], am["Eenheid"]["Code"], am["Hoedanigheid"]["Code"])
