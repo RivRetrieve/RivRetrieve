@@ -186,3 +186,26 @@ def test_daily_rows_past_a_stopped_files_last_row_are_requested_again(files: typ
     assert len(files.urls) == 1
     rr.fetch(selection, start="2026-11-05", end="2026-11-11", cache="reuse", on_issue="ignore")
     assert len(files.urls) == 2
+
+
+def test_invalid_file_fails_without_values_and_is_never_stored(files: type[Files]) -> None:
+    url = f"{BASE}/CAS/34031/Q/complete_daymean.zip"
+    # A blank line after the declared row is an extra row, so ``#Rows`` no longer matches.
+    files.files[url] = hosted("34031", "Q", "complete_daymean", [daily_row(date(2020, 1, 1), "1.25"), ""])
+    selection = _select("34031", "discharge_daily")
+
+    for attempt in (1, 2):
+        result = rr.fetch(selection, start="2020-01-01", end="2020-01-01", cache="reuse", on_issue="ignore")
+        assert result.data.is_empty()
+        assert {issue.code for issue in result.issues if issue.severity == "error"} == {"source.row_count_mismatch"}
+        assert {outcome.status.value for outcome in result.outcomes} == {"failed"}
+        # Nothing was stored, so the next request downloads the file again.
+        assert len(files.urls) == attempt
+        status = rr.cache_status("ie_epa")
+        assert not status.coverage
+        assert sum(status.partition_row_counts.values()) == 0
+
+    files.files[url] = hosted("34031", "Q", "complete_daymean", [daily_row(date(2020, 1, 1), "1.25")])
+    repaired = rr.fetch(selection, start="2020-01-01", end="2020-01-01", cache="reuse")
+    assert repaired.data["value"].to_list() == [1.25]
+    assert len(files.urls) == 3

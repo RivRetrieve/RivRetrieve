@@ -97,7 +97,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
 
     covered_providers = {pid for service in effective.services for pid in service.provider_ids}
     assert covered_providers == set(BUILTIN_PROVIDER_IDS)
-    assert len(covered_providers) == 29
+    assert len(covered_providers) == 30
 
     df = effective.to_polars()
     assert not df.is_empty()
@@ -947,6 +947,26 @@ def test_ie_opw_service_policy_uses_overridable_sequential_recommendation() -> N
         "ie_opw",
         policy=RequestPolicy(
             services={"ie_opw.hydro_data": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 2
+
+
+def test_ie_epa_service_policy_uses_overridable_sequential_recommendation() -> None:
+    effective = rr.policy("ie_epa")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "ie_epa.hydronet"
+    assert svc.host_origins == ("https://epawebapp.epa.ie",)
+    assert svc.operations == ("observations",)
+    assert svc.minimum_interval_seconds == 1.0
+    assert svc.max_in_flight == 1
+
+    relaxed = rr.policy(
+        "ie_epa",
+        policy=RequestPolicy(
+            services={"ie_epa.hydronet": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
         ),
     )
     assert relaxed.services[0].minimum_interval_seconds == 0.5

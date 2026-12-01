@@ -419,8 +419,8 @@ def test_selected_inputs_publish_deterministic_catalogue(
     from pathlib import Path
 
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
-    from rivretrieve._internal.providers.ie_epa.declaration import load_station_sites
     from rivretrieve._internal.providers.ie_epa.generate_catalogue import main, read_catalogue_sources
+    from rivretrieve._internal.providers.ie_epa.station_sites import load_station_sites
 
     configured = os.environ.get("RIVRETRIEVE_CATALOGUE_PRODUCT_OUTPUT")
     if not configured:
