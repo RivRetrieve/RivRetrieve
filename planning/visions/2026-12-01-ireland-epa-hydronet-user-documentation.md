@@ -55,8 +55,8 @@ both pages and updates provider counts.
 
 Until then, keep describing `ie_opw` as a separate provider without linking a
 page the branch does not have. Keep the heading "Shared gauges with ie_opw"
-(anchor `#shared-gauges-with-ie_opw`), because `main`'s `ie_opw.md` already
-links to it.
+(anchor `#shared-gauges-with-ie_opw`), because this page links to that anchor
+and #1189 will link to it from `ie_opw.md`.
 
 ### Reorganise and condense
 
