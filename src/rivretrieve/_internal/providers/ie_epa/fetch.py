@@ -25,7 +25,7 @@ from collections.abc import Hashable, Mapping
 from datetime import datetime
 from types import MappingProxyType
 
-from rivretrieve._internal.engine import FetchWindow, ProviderConfig, SourceCallOrigin
+from rivretrieve._internal.engine import FetchWindow, ProviderConfig
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.ie_epa.config import IeEpaFileCoordinates
@@ -198,7 +198,6 @@ class _InvalidFileRefusal:
             issues=(issue,),
             stop_parent=True,
             record_parent_call=True,
-            parent_origin=SourceCallOrigin.from_response(response),
         )
 
 

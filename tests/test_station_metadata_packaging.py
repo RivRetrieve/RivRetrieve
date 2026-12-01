@@ -91,6 +91,7 @@ for provider_id in provider_ids:
         "de_pegelonline",
         "ee_est",
         "fr_hubeau",
+        "ie_epa",
         "ie_opw",
         "it_arpae",
         "lt_lhmt",
@@ -292,6 +293,23 @@ assert ee_est_summary["drainage_area_unit"] == ["km2"]
 assert ee_est_summary["elevation_value"] is None
 ee_est_source = rr.metadata(ee_est_gauge, view="source")
 assert dict(ee_est_source.select("attribute_role", "state").iter_rows()) == {
+    "station_name": "value",
+    "water_body_name": "value",
+    "drainage_area": "value",
+    "elevation": "no_metadata",
+}
+
+ie_epa_gauge = rr.find(provider="ie_epa", station="26029")
+ie_epa_summary = rr.metadata(ie_epa_gauge).row(0, named=True)
+assert ie_epa_summary["station_name"] == "DOWRA"
+assert ie_epa_summary["water_body_name_field"] == ["WTO_OBJECT"]
+assert ie_epa_summary["water_body_name_value"] == ["SHANNON"]
+assert ie_epa_summary["drainage_area_field"] == ["CATCHMENT_SIZE"]
+assert ie_epa_summary["drainage_area_value"] == ['"116.70"']
+assert ie_epa_summary["drainage_area_unit"] == ["km²"]
+assert ie_epa_summary["elevation_value"] is None
+ie_epa_source = rr.metadata(ie_epa_gauge, view="source")
+assert dict(ie_epa_source.select("attribute_role", "state").iter_rows()) == {
     "station_name": "value",
     "water_body_name": "value",
     "drainage_area": "value",

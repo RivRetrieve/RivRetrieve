@@ -100,6 +100,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "co_ideam",
         "de_pegelonline",
         "ee_est",
+        "ie_epa",
         "ie_opw",
         "it_arpae",
         "nl_rws",
