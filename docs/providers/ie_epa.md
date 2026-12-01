@@ -362,8 +362,8 @@ is downloaded again next time.
 
 A damaged download, or one that does not match the expected HydroNet file
 layout, is reported as a failure for its series, and none of its rows are
-returned. Nothing from that download is saved to the local store, so the next
-request downloads the file again.
+returned. None of its rows are saved to the local store, so the next request
+downloads the file again.
 
 HydroNet publishes no request rate limit. By default RivRetrieve downloads one
 file at a time and starts at most one download per second. `rr.policy("ie_epa")`
