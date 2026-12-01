@@ -561,11 +561,33 @@ def test_packaged_nl_rws_catalogue_loads_cleanly() -> None:
     artifact = load_packaged_catalogue_artifact(catalogue_dir, on_issue="raise")
     assert artifact.provider_info["provider_id"] == "nl_rws"
     assert artifact.provider_info["license"] == "CC0-1.0"
-    assert len(artifact.stations) == 1706
-    assert len(artifact.products) == 10
+    assert len(artifact.stations) == 689
+    assert len(artifact.products) == 8
     assert artifact.stations["crs"].unique().to_list() == ["EPSG:4258"]
-    assert "lobith.bovenrijn.tolkamer" in artifact.stations["station_id"].to_list()
-    assert "kralendijk.plazabeachterminal" in artifact.stations["station_id"].to_list()
+    station_ids = set(artifact.stations["station_id"].to_list())
+    assert {
+        "lobith.bovenrijn.tolkamer",
+        "eijsden.grens",
+        "nieuwegein.doorslag",
+        "stevensweert",
+        "gorinchem",
+    } <= station_ids
+    assert station_ids.isdisjoint(
+        {
+            "kralendijk.plazabeachterminal",
+            "a12",
+            "vlissingen",
+            "denoever.waddenzee.voorhaven",
+            "markermeer.midden",
+            "hoekvanholland",
+            "loenderveenseplas",
+        }
+    )
+    available_counts = (
+        artifact.station_products.filter(pl.col("availability") == "available").group_by("product_id").len()
+    )
+    assert len(available_counts) == len(artifact.products)
+    assert available_counts["len"].min() >= 1
 
 
 def _write_retained_fixture(

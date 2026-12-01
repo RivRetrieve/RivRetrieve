@@ -57,7 +57,7 @@ for how to supply them.
 | Ireland | Office of Public Works (OPW) | `ie_opw` | 385 | Open |
 | Italy (Emilia-Romagna) | Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC) | `it_arpae` | 380 | Open |
 | Lithuania | Lithuanian Hydrometeorological Service (LHMT) | `lt_lhmt` | 97 | Open |
-| Netherlands | Rijkswaterstaat (Waterwebservices DDAPI 2.0) | `nl_rws` | 1,706 | Open |
+| Netherlands | Rijkswaterstaat (Waterwebservices DDAPI 2.0) | `nl_rws` | 689 | Open |
 | Norway | Norwegian Water Resources and Energy Directorate (NVE) | `no_nve` | 3,804 | Credentials required |
 | Peru | Servicio Nacional de Meteorología e Hidrología del Perú (SENAMHI) | `pe_senamhi` | 270 | Open |
 | Poland | Institute of Meteorology and Water Management (IMGW) | `pl_imgw` | 1,301 | Bulk download |

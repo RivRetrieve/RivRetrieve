@@ -94,7 +94,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "ie_opw": (4_620, 0, 0),
         "it_arpae": (525, 496, 525),
         "lt_lhmt": (194, 0, 0),
-        "nl_rws": (17_060, 0, 0),
+        "nl_rws": (5_512, 0, 0),
         "no_nve": (44_118, 0, 0),
         "pl_imgw": (3_903, 0, 0),
         "si_arso": (11_142, 4_038, 4_038),

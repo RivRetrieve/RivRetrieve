@@ -9,7 +9,7 @@
 | Published by | Rijkswaterstaat (executive agency of the Dutch Ministry of Infrastructure and Water Management) |
 | Read from | Rijkswaterstaat Waterwebservices DDAPI 2.0 (`ddapi20-waterwebservices.rijkswaterstaat.nl`) |
 | Quantities | Discharge, stage and surface water temperature |
-| Stations in the catalogue | 1,706. Availability depends on quantity and product |
+| Stations in the catalogue | 689. Availability depends on quantity and product |
 | Station metadata | Station name (`Naam`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Licence stated by Rijkswaterstaat | Public Domain Mark 1.0 / CC0 1.0 |
@@ -75,14 +75,18 @@ RivRetrieve admits only measured surface-water observations
 `Groepering` series (such as `EXTMWTHTE2`, `GETETBRKD2`, `GETETM2`, and
 `GETETMSL2`) are excluded.
 
-The packaged catalogue contains 1,706 stations reported by Rijkswaterstaat in
+The packaged catalogue contains 689 stations reported by Rijkswaterstaat in
 `ETRS89` and packaged as `EPSG:4258`, with station names from Rijkswaterstaat's
-`Naam` field. Alongside mainland Dutch gauges, the catalogue includes Caribbean
-locations on Bonaire and North Sea offshore platforms, kept with their
-source-reported `ETRS89` coordinates. No credentials or API keys are required.
-A station being listed does not guarantee data for every product or requested
-period, and Rijkswaterstaat's catalogue endpoint does not publish start or end
-dates per station.
+`Naam` field. It applies a provider-specific pre-release filter to retain
+European Netherlands river, tidal lower-river, and flowing inland canal gauges.
+Offshore and North Sea coastal gauges, Wadden Sea and Ems-Dollard stations,
+Zeeland sea arms and Delta Works impounded basins (including Haringvliet and
+open Hollandsch Diep), IJsselmeer, Markermeer, and Randmeren stations,
+coastal and lake barrier sluices, isolated recreational and swimming lakes, and
+Caribbean Netherlands (Bonaire) locations are excluded. No credentials or API
+keys are required. A station being listed does not guarantee data for every
+product or requested period, and Rijkswaterstaat's catalogue endpoint does not
+publish start or end dates per station.
 
 ## What you can retrieve
 
@@ -90,25 +94,22 @@ dates per station.
 |---|---|---|---|---|---|
 | `discharge` | `Q` (`NVT`, `discharge_m3s_nvt`) / `WaardeBepalingsMethode` | Unknown | Unknown | m³/s | m³/s |
 | `discharge` | `Q` (`GEM24H`, `discharge_m3s_gem24h`) / `WaardeBepalingsMethode` | Daily (`P1D`) | Mean | m³/s | m³/s |
-| `discharge` | `Q` (`NVT`, `discharge_m3d_nvt`) / `WaardeBepalingsMethode` | Unknown | Unknown | m³/d | m³/s |
 | `stage` | `WATHTE` (`NAP`, `NVT`, `stage_nap_nvt`) / `WaardeBepalingsMethode` | Unknown | Unknown | cm | m |
 | `stage` | `WATHTE` (`NAP`, `GEM24H`, `stage_nap_gem24h`) / `WaardeBepalingsMethode` | Daily (`P1D`) | Mean | cm | m |
 | `stage` | `WATHTE` (`PLAATSLR`, `NVT`, `stage_plaatslr_nvt`) / `WaardeBepalingsMethode` | Unknown | Unknown | cm | m |
-| `stage` | `WATHTE` (`MSL`, `NVT`, `stage_msl_nvt`) / `WaardeBepalingsMethode` | Unknown | Unknown | cm | m |
 | `stage` | `WATHTE` (`TAW`, `NVT`, `stage_taw_nvt`) / `WaardeBepalingsMethode` | Unknown | Unknown | cm | m |
 | `temperature` | `T` (`NVT`, `water_temperature_nvt`) / `WaardeBepalingsMethode` | Unknown | Unknown | °C | °C |
 | `temperature` | `T` (`GEM24H`, `water_temperature_gem24h`) / `WaardeBepalingsMethode` | Daily (`P1D`) | Mean | °C | °C |
 
-RivRetrieve converts discharge published in cubic metres per day (`m3/d`) to
-cubic metres per second (`m3/s`), and stage published in centimetres (`cm`) to
-metres (`m`). Discharge in `m3/s` and water temperature in degrees Celsius
-(`oC` in the API, returned as `degC`) require no numeric rescaling.
+RivRetrieve converts stage published in centimetres (`cm`) to metres (`m`).
+Discharge in `m3/s` and water temperature in degrees Celsius (`oC` in the API,
+returned as `degC`) require no numeric rescaling.
 
 ### Vertical datums
 
 Each stage series is relative to its named source datum in `vertical_datum`
-(`NAP`, `MSL`, `TAW`, or `PLAATSLR`). Series on different datums use distinct
-zero levels and must not be mixed without datum conversion:
+(`NAP`, `TAW`, or `PLAATSLR`). Series on different datums use distinct zero
+levels and must not be mixed without datum conversion:
 
 - **`NAP`** ([Normaal Amsterdams Peil](https://www.aquo.nl/index.php/Id-89c7de6c-bc0b-4687-9468-67180ee00922)):
   Dutch national vertical reference plane (historically mean summer high water
@@ -120,18 +121,15 @@ zero levels and must not be mixed without datum conversion:
   spring tide at Oostende (*Oostends Peil*). Aquo notes that TAW zero lies
   2.33 m below NAP zero. Packaged with `vertical_reference="above_sea_level"`
   and `vertical_datum="TAW"`.
-- **`MSL`** ([Mean Sea Level / gemiddelde zeestand](https://www.aquo.nl/index.php/Id-19d3fbd5-be71-47ab-968a-2df639226d12)):
-  arithmetic mean water level in a tidal area over a period. Packaged with
-  `vertical_reference="above_sea_level"` and `vertical_datum="MSL"`.
 - **`PLAATSLR`** ([t.o.v. plaatselijk referentievlak](https://www.aquo.nl/index.php/Id-23adb8b9-d3b7-4b1e-ac74-4f8cd49699f8)):
   local reference plane whose vertical-reference category and relationship to
   national datums are not established in the service metadata. Packaged with
   `vertical_reference` unknown and `vertical_datum="PLAATSLR"`.
 
 What remains unconfirmed in the retained evidence: DDAPI 2.0 `OphalenCatalogus`
-names these `Hoedanigheid` codes without publishing local zero offsets or
-tidal epochs for `PLAATSLR` or `MSL` stations. Cross-check local datum metadata
-before converting between datums at transboundary or offshore gauges.
+names these `Hoedanigheid` codes without publishing local zero offsets for
+`PLAATSLR` stations. Cross-check local datum metadata before converting between
+datums at transboundary or local-reference gauges.
 
 ## Parallel measurement methods (`variant`)
 
@@ -214,7 +212,7 @@ Publisher pages, Aquo standards, and endpoints checked on 2026-11-25 through 202
 - Rijkswaterstaat Waterwebservices DDAPI 2.0 (`https://ddapi20-waterwebservices.rijkswaterstaat.nl`): `OphalenCatalogus` and `OphalenWaarnemingen` endpoints.
 - [Aquo Kwaliteitsoordeel domain table](https://www.aquo.nl/index.php/Id-1e17d9e6-4e0e-4f88-8fe5-c71f6a7931db): quality codes `"00"`, `"25"`, and `"99"`.
 - [Aquo GEM24H (Etmaalgemiddelde)](https://www.aquo.nl/index.php/Id-4b3daf74-8b50-4a9f-a959-7ddfd48a7da8): daily mean aggregation method.
-- Aquo Hoedanigheid vertical datum definitions: [`NAP`](https://www.aquo.nl/index.php/Id-89c7de6c-bc0b-4687-9468-67180ee00922), [`TAW`](https://www.aquo.nl/index.php/Id-2eaec7ee-b3b3-455c-a854-a3aa99484b1f), [`MSL`](https://www.aquo.nl/index.php/Id-19d3fbd5-be71-47ab-968a-2df639226d12), and [`PLAATSLR`](https://www.aquo.nl/index.php/Id-23adb8b9-d3b7-4b1e-ac74-4f8cd49699f8).
+- Aquo Hoedanigheid vertical datum definitions: [`NAP`](https://www.aquo.nl/index.php/Id-89c7de6c-bc0b-4687-9468-67180ee00922), [`TAW`](https://www.aquo.nl/index.php/Id-2eaec7ee-b3b3-455c-a854-a3aa99484b1f), and [`PLAATSLR`](https://www.aquo.nl/index.php/Id-23adb8b9-d3b7-4b1e-ac74-4f8cd49699f8).
 - E-STREAMS (do Nascimento et al., 2024, *Scientific Data*): independent hydrological cross-check against 6 matched Rijkswaterstaat stations with overlapping daily discharge records (10,787 daily pairs, 4 exact matches and `r >= 0.9999` across all 6).
 
 The station count describes the packaged catalogue. The example was retrieved
