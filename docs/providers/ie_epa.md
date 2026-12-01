@@ -4,13 +4,12 @@
 | --- | --- |
 | Provider | `ie_epa` |
 | Publisher | Environmental Protection Agency (EPA), HydroNet |
-| Access | Catalogue only; observation retrieval is not yet available |
+| Access | Open; each request downloads the station's whole file |
 | Licence | CC BY 4.0 |
 
-This page describes the packaged station catalogue and what each published value
-means. Retrieval and the full user guide come in later steps of the port. Where
-the page describes results, conversion and requests, it states how they will
-behave once retrieval is available.
+This page describes the packaged station catalogue, what each published value
+means and how retrieval behaves. The full user guide comes in a later step of
+the port.
 
 ## Terms
 
@@ -221,9 +220,6 @@ stage unknown.
 
 ## Downloads and updates
 
-Observation retrieval is not yet available. This section describes how
-requests will behave once it is.
-
 Each product is one file per station, such as
 `CAS/34031/Q/complete_daymean.zip`, where `CAS` is the station's regional folder
 in HydroNet. The files cannot be filtered by date, so every request downloads
@@ -246,10 +242,23 @@ regeneration date, with either an `Unchecked` mean of the partial day so far or
 an empty row, and that row changes in later exports. For example, discharge at
 `34031` for 2026-11-28 was 0.715 m³/s in one export and 0.671 m³/s in a later
 export. Daily stage files usually end on the day before. At a few stations whose
-files have stopped updating, both end weeks earlier. When a later request reuses
-a result saved in the local store, it returns the saved values, which may differ
-from what HydroNet publishes today. Use `cache="bypass"` to download the file
-again.
+files have stopped updating, both end weeks earlier.
+
+Because the newest daily values change until the next exports, RivRetrieve
+never returns or stores daily stage or discharge for the date of the download
+(in UTC) or the day before. For example, a download on 2026-12-01 returns daily
+values up to 2026-11-29. A later request that reaches those dates downloads the
+file again. Use `stage_15min` and `discharge_15min` for the latest readings.
+
+The 15-minute files and the older daily values are returned up to the file's
+last row. A request for a period after the last row downloads the file again,
+because the file cannot show whether the station has stopped or its newest data
+has not yet been uploaded.
+
+When a later request reuses a result saved in the local store, it returns the
+saved values. Older values that HydroNet revises later are not updated in the
+store, so saved values may differ from what HydroNet publishes today. Use
+`cache="bypass"` to download the file again.
 
 A file can end with rows that have no values. For example, discharge at `32004`
 has its last value on 1980-04-18 and daily rows without values up to 2022-11-02.
@@ -275,8 +284,7 @@ station's file list:
   statement that the series does not exist, so RivRetrieve never marks it
   `unavailable`. Unknown pairs can still be selected.
 
-Once retrieval is available, an `unknown` station-product is requested in the
-same way as an available one. If HydroNet has since published the file, its data
+An `unknown` station-product is requested in the same way as an available one. If HydroNet has since published the file, its data
 is returned. If the file does not exist, HydroNet answers with HTTP 404 and the
 request is reported as a failed request for that series. It is not treated as a
 successful answer with no data, so a later request tries again.
