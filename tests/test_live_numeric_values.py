@@ -11,6 +11,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import openpyxl
+import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
@@ -598,3 +599,72 @@ def test_ee_est_numeric_guards_reject_unrepresentable_cells(
         assert changed.rows.height == baseline.rows.height
         assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25, "null": None}[mutation]
         assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize(
+    ("capture", "station", "prod_id", "column"),
+    [
+        ("revision/round2/epa-KIK-16121-Q-complete_daymean", "16121", "discharge_daily", 1),
+        ("revision/round2/epa-KIK-16121-S-complete_15min", "16121", "stage_15min", 2),
+    ],
+    ids=["daily_value", "fifteen_minute_absolute_value"],
+)
+@pytest.mark.parametrize("mutation", [*BAD, "boolean", "zero", "finite", "null"])
+@pytest.mark.recorded("maintenance/observations/ie_epa/retrieval")
+def test_ie_epa_numeric_guards_reject_unrepresentable_cells(
+    retained_evidence_root: Path, capture: str, station: str, prod_id: str, column: int, mutation: str
+) -> None:
+    from rivretrieve._internal.providers.ie_epa.config import config as ie_config
+    from rivretrieve._internal.providers.ie_epa.parse import parse as ie_parse
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    base = retained_evidence_root / "maintenance/observations/ie_epa/retrieval/web" / capture
+    body = base.with_suffix(".body").read_bytes()
+    receipt = json.loads(base.with_suffix(".receipt.json").read_text())
+    cfg = ie_config()
+    prod = ProductId(prod_id)
+    # A recent window keeps the 15-minute file's half-million rows out of the comparison.
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2026, 11, 1)),
+        WindowEndpoint.from_datetime(datetime(2026, 11, 28)),
+    )
+    origin = SourceCallOrigin(
+        str(receipt["url"]),
+        {},
+        int(receipt["http_status"]),
+        datetime.fromisoformat(str(receipt["retrieved_at"])),
+        "application/zip",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    source = Payload(cfg.products[prod].coordinates, ((station, prod),), win, body, origin, ())
+    baseline = ie_parse(source, cfg)
+    assert baseline.rows.height > 0
+
+    with ZipFile(BytesIO(body)) as archive:
+        (name,) = archive.namelist()
+        lines = archive.read(name).decode("utf-8").split("\n")
+    target = next(i for i, line in enumerate(lines) if line.startswith("2026-11-01 00:00:00;"))
+    parts = lines[target].split(";")
+    assert parts[column] != ""
+    parts[column] = "true" if mutation == "boolean" else "" if mutation == "null" else TOKENS[mutation]
+    lines[target] = ";".join(parts)
+    buffer = BytesIO()
+    with ZipFile(buffer, mode="w") as archive:
+        archive.writestr(name, "\n".join(lines).encode("utf-8"))
+    changed = ie_parse(replace(source, content=buffer.getvalue()), cfg)
+
+    if mutation in (*BAD, "boolean"):
+        assert {item.status for item in changed.outcomes} == {OutcomeStatus.FAILED}, mutation
+        assert all(item.reason for item in changed.outcomes)
+        assert changed.rows.is_empty()
+    else:
+        assert [item.status for item in changed.outcomes] == [item.status for item in baseline.outcomes]
+        expected = {"zero": 0.0, "finite": 1.25}.get(mutation)
+        # The daily file has one series; the 15-minute column 2 is the `absolute` variant.
+        (mutated_series,) = [item.series_id for item in baseline.series if item.variant in (None, "absolute")]
+        others = pl.col("series_id") != mutated_series
+        assert_frame_equal(changed.rows.filter(others), baseline.rows.filter(others))
+        changed_cell = changed.rows.filter(~others & (pl.col("time") == datetime(2026, 11, 1)))["value"].to_list()
+        assert changed_cell == ([] if expected is None else [expected])
+        assert changed.rows.filter(~others).height == baseline.rows.filter(~others).height - (expected is None)

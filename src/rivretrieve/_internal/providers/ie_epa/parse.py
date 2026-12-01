@@ -16,6 +16,7 @@ UTC dates. A ``#Rows;0`` file covers nothing.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -437,7 +438,10 @@ def _series_rows(
 def _value(text: str, label: datetime) -> float:
     if _DECIMAL.fullmatch(text) is None:
         raise UnsupportedSourceStructureError(f"EPA HydroNet value {text!r} at {label} is not a decimal number")
-    return float(text)
+    value = float(text)
+    if not math.isfinite(value):
+        raise UnsupportedSourceStructureError(f"EPA HydroNet value at {label} does not fit a finite float")
+    return value
 
 
 def _annotations(rows: pl.DataFrame, slots: pl.DataFrame, series_rows: list[dict[str, str]]) -> AnnotationBundle:

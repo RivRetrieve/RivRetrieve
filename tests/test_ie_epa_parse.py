@@ -527,6 +527,7 @@ def test_series_ids_match_the_catalogue_definitions() -> None:
         pytest.param(["2020-01-01 00:00:00;1e3;Good"], {}, id="exponent"),
         pytest.param(["2020-01-01 00:00:00;abc;Good"], {}, id="non-numeric"),
         pytest.param(["2020-01-01 00:00:00;nan;Good"], {}, id="non-finite"),
+        pytest.param(["2020-01-01 00:00:00;" + "9" * 401 + ";Good"], {}, id="overflows-float"),
         pytest.param(["2020-01-01 00:15:00;1.0;Good", "2020-01-01 00:00:00;1.0;Good"], {}, id="out-of-order"),
         pytest.param(["2020-01-01 00:00:00;1.0;Good"], {"unit": "l/s"}, id="unit"),
         pytest.param(["2020-01-01 00:00:00;1.0;Good"], {"timeseries": "Cmd.RC"}, id="layout"),

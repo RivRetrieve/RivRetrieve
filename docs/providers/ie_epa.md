@@ -258,10 +258,15 @@ last row. A request for a period after the last row downloads the file again,
 because the file cannot show whether the station has stopped or its newest data
 has not yet been uploaded.
 
+HydroNet revises older values and quality codes, sometimes over decades of
+record, and has removed some older values. For example, daily discharge at
+`31002` before 31 May 2000 was published earlier but is now held as rows without
+values.
+
 When a later request reuses a result saved in the local store, it returns the
-saved values. Older values that HydroNet revises later are not updated in the
-store, so saved values may differ from what HydroNet publishes today. Use
-`cache="bypass"` to download the file again.
+saved values and quality codes. Revisions that HydroNet makes later are not
+applied to the store, so saved values may differ from what HydroNet publishes
+today. Use `cache="bypass"` to download the file again.
 
 A file can end with rows that have no values. For example, discharge at `32004`
 has its last value on 1980-04-18 and daily rows without values up to 2022-11-02.
