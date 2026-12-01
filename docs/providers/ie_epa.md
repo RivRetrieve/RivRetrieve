@@ -258,13 +258,10 @@ last row. A request for a period after the last row downloads the file again,
 because the file cannot show whether the station has stopped or its newest data
 has not yet been uploaded.
 
-HydroNet does revise older values. Daily discharge published today differs from
-the values in two earlier published copies of HydroNet data (EStreams, retrieved
-in 2023, and the Irish hydrometric reference network, to 2022) over whole
-periods at several stations, in some cases for decades of record. Quality codes
-of recent months also change: at `24030`, 93 daily discharge codes from
-2026-08-26 onwards changed from `Unchecked` to `Good` or `Extrapolated` between
-two exports two days apart, with the values unchanged.
+HydroNet revises older values and quality codes, sometimes over decades of
+record, and has removed some older values. For example, daily discharge at
+`31002` before June 2000 was published earlier but is now held as rows without
+values.
 
 When a later request reuses a result saved in the local store, it returns the
 saved values and quality codes. Revisions that HydroNet makes later are not

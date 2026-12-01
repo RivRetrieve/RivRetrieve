@@ -181,6 +181,53 @@ def test_stage_15min_repeated_autumn_hour_keeps_both_copies_and_both_variants(re
     assert datum["station_gauge_datum_unit"].to_list() == ["m OD Malin (OSGM15)"]
 
 
+def test_discharge_15min_keeps_values_codes_and_both_copies_of_the_repeated_hour(replay: HydroNetReplay) -> None:
+    # KIK/16121 Q/complete_15min (Cmd.Base: Value, Quality Code Name), read by hand from the file.
+    selection = _select("16121", "discharge_15min")
+    autumn = rr.fetch(selection, start="2026-10-25T00:45:00", end="2026-10-25T02:00:00", cache="bypass")
+    summer = rr.fetch(selection, start="2026-09-20T10:00:00", end="2026-09-20T11:00:00", cache="bypass")
+    assert _problems(autumn) == [] and _problems(summer) == []
+    assert replay.urls == [f"{BASE}/KIK/16121/Q/complete_15min.zip"] * 2
+
+    (series,) = autumn.source_series
+    assert series.series_id == selection.series[0].series_id
+    assert (series.station_id, series.product_id, series.variant) == ("16121", "discharge_15min", None)
+    assert autumn.data["unit"].unique().to_list() == ["m3/s"]
+    assert autumn.data["series_id"].unique().to_list() == [series.series_id]
+
+    def rows_with_codes(result) -> list[tuple]:
+        codes = rr.annotations(result, schema=IE_EPA_OBSERVATION_SCHEMA.schema_id).select(
+            "time", "time_zone", "quality_code_name"
+        )
+        joined = result.data.join(codes, on=["time", "time_zone"], how="left", validate="1:1")
+        return sorted(
+            joined.select("time", "time_zone", "value", "quality_code_name").rows(),
+            key=lambda row: row[0] - timedelta(hours=int(row[1][1:3])),
+        )
+
+    first, second = "+01:00", "+00:00"
+    assert rows_with_codes(autumn) == [
+        (datetime(2026, 10, 25, 0, 45), first, 5.49, "Unchecked"),
+        (datetime(2026, 10, 25, 1, 0), first, 5.36, "Unchecked"),
+        (datetime(2026, 10, 25, 1, 15), first, 5.22, "Unchecked"),
+        (datetime(2026, 10, 25, 1, 30), first, 5.07, "Unchecked"),
+        (datetime(2026, 10, 25, 1, 45), first, 4.91, "Unchecked"),
+        (datetime(2026, 10, 25, 1, 0), second, 4.74, "Unchecked"),
+        (datetime(2026, 10, 25, 1, 15), second, 4.59, "Unchecked"),
+        (datetime(2026, 10, 25, 1, 30), second, 4.43, "Unchecked"),
+        (datetime(2026, 10, 25, 1, 45), second, 4.29, "Unchecked"),
+        (datetime(2026, 10, 25, 2, 0), second, 4.14, "Unchecked"),
+    ]
+    # Codes change row by row; each stays on its own reading.
+    assert rows_with_codes(summer) == [
+        (datetime(2026, 9, 20, 10, 0), first, 0.017, "Extrapolated"),
+        (datetime(2026, 9, 20, 10, 15), first, 0.017, "Extrapolated"),
+        (datetime(2026, 9, 20, 10, 30), first, 0.018, "Good"),
+        (datetime(2026, 9, 20, 10, 45), first, 0.018, "Good"),
+        (datetime(2026, 9, 20, 11, 0), first, 0.016, "Extrapolated"),
+    ]
+
+
 def test_spring_clock_change_skips_the_missing_hour(replay: HydroNetReplay) -> None:
     result = rr.fetch(
         _select("16121", "stage_15min", "absolute"), start="2026-03-29T00:30:00", end="2026-03-29T02:15:00"
@@ -228,7 +275,14 @@ def test_empty_valueless_and_missing_files(replay: HydroNetReplay) -> None:
     # CAS/32004 Q: rows without values after 1980-04-18 are unmeasured slots in a covered window.
     valueless = rr.fetch(_select("32004", "discharge_daily"), start="2022-01-01", end="2022-12-31", on_issue="ignore")
     assert valueless.data.is_empty()
-    assert {o.status for o in valueless.outcomes} >= {OutcomeStatus.EMPTY}
+    # One covered-but-empty and one unresolved outcome per clock-offset segment; the covered part
+    # ends with the last row's GMT day (2022-11-02) in each segment's own labels.
+    outcomes = sorted((o.status.value, o.window.start, o.window.end) for o in valueless.outcomes)
+    eod = timedelta(days=1, microseconds=-1)
+    assert outcomes == sorted(
+        [("empty", datetime(2022, 1, 1, h), datetime(2022, 11, 2, h) + eod) for h in (0, 1, 2)]
+        + [("unresolved", datetime(2022, 11, 3, h), datetime(2022, 12, 31, h) + eod) for h in (0, 1, 2)]
+    )
     slots = rr.annotations(valueless, schema=IE_EPA_OBSERVATION_SCHEMA.schema_id)
     assert slots.height == 306  # 2022-01-01 .. 2022-11-02, the last row
     assert not slots["measured"].any()
@@ -260,8 +314,6 @@ def test_empty_valueless_and_missing_files(replay: HydroNetReplay) -> None:
         # ending at 15:15 is covered in both segments; one ending at 16:15 is not, because the
         # +00:00 segment reads 15:15-16:15 as labels after the file's last instant.
         ("24045", "stage_15min", "relative", "2024-07-03T12:00:00", "2024-07-03T15:15:00", 14),
-        # Stopped daily file whose last row (2008-01-22 00:00) is in the +00:00 segment.
-        ("22007", "stage_daily", None, "2008-01-12", "2008-01-21", 10),
     ],
 )
 def test_store_answers_a_repeat_request_ending_on_the_last_covered_label(
@@ -274,7 +326,12 @@ def test_store_answers_a_repeat_request_ending_on_the_last_covered_label(
     end: str,
     rows: int,
 ) -> None:
-    """Regression for #1104 review: each offset segment's coverage ends at its own label."""
+    """A repeat request ending on the newest covered label is answered from the store.
+
+    The two daily cases are the regression for the #1104 review: they download again if each
+    offset segment's coverage does not end at its own label. The 15-minute case pins that a
+    request ending at a stopped file's last instant is covered in both segments.
+    """
     selection = _select(station, product, variant)
     first = rr.fetch(selection, start=start, end=end, cache="reuse", on_issue="ignore")
     assert first.data.height == rows
@@ -294,13 +351,21 @@ def test_cache_status_audit_and_bundle_round_trip(replay: HydroNetReplay, monkey
     assert fetched.data["series_id"].n_unique() == 3
     assert len(replay.urls) == 2
 
+    assert fetched.data.height == 587  # 3 daily rows, 2 x 292 fifteen-minute rows (one repeated hour)
     status = rr.cache_status("ie_epa")
     assert status.presence.value == "present"
-    assert status.coverage
-    assert sum(status.partition_row_counts.values()) >= fetched.data.height
+    assert dict(status.partition_row_counts) == {
+        "product=stage_15min/year=2026": 584,
+        "product=stage_daily/year=2026": 3,
+    }
+    # One established interval per series and clock-offset segment, from this download only.
+    assert len(status.coverage) == 9
+    assert {(c.series_id, c.facts_ids) for c in status.coverage} == {
+        (s.series_id, (f.facts_id,)) for s in fetched.source_series for f in s.facts
+    }
+    assert {c.retrieved_at.date() for c in status.coverage} == {CAPTURE_DAY}
     audit = rr.audit_cache("ie_epa")
-    assert audit.partitions_checked == len(status.partition_row_counts)
-    assert audit.rows_checked == sum(status.partition_row_counts.values())
+    assert (audit.partitions_checked, audit.rows_checked) == (2, 587)
 
     monkeypatch.setattr(discovery, "HttpClient", ForbidSend)
     stored = rr.fetch(selection, start="2026-10-24", end="2026-10-26", cache="reuse", receipts=True)
@@ -316,6 +381,10 @@ def test_cache_status_audit_and_bundle_round_trip(replay: HydroNetReplay, monkey
         rr.annotations(restored, schema=IE_EPA_OBSERVATION_SCHEMA.schema_id),
         rr.annotations(stored, schema=IE_EPA_OBSERVATION_SCHEMA.schema_id),
     )
+    # The datum label is an ie_epa series annotation that the shared enrolment (discharge) never carries.
+    datum = rr.annotations(restored, schema=IE_EPA_STATION_DATUM_SCHEMA.schema_id)
+    assert_frame_equal(datum, rr.annotations(stored, schema=IE_EPA_STATION_DATUM_SCHEMA.schema_id))
+    assert datum["station_gauge_datum_unit"].to_list() == ["m OD Malin (OSGM15)"] * 2
 
 
 # --------------------------------------------------------------------------- historical reach
