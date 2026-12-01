@@ -28,8 +28,10 @@ These facts were established on 2026-12-01 against `main` at `0de91ed0`
 
 - `ie_epa` packages a format 2 catalogue, declares eager live stages
   (`LiveStages(stages=_Stages)`) with a plain `fetch` stage, and has no service
-  policy. Its declaration verifies the packaged `station_sites.json` (each
-  station's HydroNet regional folder) against its `croissant.json` digest.
+  policy. Its declaration imports `config`, `fetch`, `parse` and polars at
+  module level. It already defers loading and digest-checking the packaged
+  `station_sites.json` (each station's HydroNet regional folder) until the
+  first fetch.
 - `main` now requires, and its tests enforce:
   - catalogue format 3 (`format.json` with `provenance_sha256`, columnar
     parquets, `provider.json` licence and citation equal to
@@ -49,12 +51,22 @@ These facts were established on 2026-12-01 against `main` at `0de91ed0`
     which is the model for `station_sites.json`.
 - Annotation schemas, `ParsedSeries`, the `parse(payload, config)` call and
   `SharedParseProvider` are unchanged on `main`; nothing to adapt there.
-- A trial merge (`git merge-tree`) conflicts in 21 files. All are enrollment
-  lists, counts, generated tables or docs, not provider logic. Some
-  hard-coded counts break without conflicting, for example `builtin_count` and
-  `covered_providers` in the lazy-pushdown and service-policy tests, the
-  all-packaged-catalogues v3 test, and the provider and country counts in
-  `docs/catalogue-provenance.md`.
+- A trial merge (`git merge-tree`) conflicts in about 22 files. On the port
+  side these are mostly enrollment lines, counts, generated tables and docs,
+  but several sit in shared engine modules (`catalogues/artifact.py`,
+  `catalogue_origins.py`, `provider_manifest.py`, `station_metadata.py`) that
+  `main` reworked. Check that each enrollment mechanism the port relies on,
+  such as `ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS`, still exists on `main`,
+  and enrol `ie_epa` the way `main` now does rather than reinstating removed
+  lists.
+- Some hard-coded counts break without conflicting, for example
+  `builtin_count` and `covered_providers` in the lazy-pushdown and
+  service-policy tests, `tests/test_frequency.py`, and the
+  all-packaged-catalogues v3 test.
+- The port already carries the `ie_epa` README row (385 stations), its
+  `docs/README.md` and `mkdocs.yml` entries, and `"ie_epa": "IRL"` in
+  `docs/scripts/coverage_map.py`. Keep them through conflict resolution; do
+  not add them twice. Its README totals are stale.
 
 ## Decisions
 
@@ -75,8 +87,10 @@ squash would orphan them.
    provenance pins. Keep `station_sites.json` as a packaged, digest-verified
    file. `provider.json`'s licence and citation must match
    `verified_catalogue_terms` (currently `CC BY 4.0`, no citation).
-2. **Lazy declaration.** Use `LiveStages(stages_loader=...)`. Load and verify
-   `station_sites.json` inside the loader, not at import.
+2. **Lazy declaration.** Use `LiveStages(stages_loader=...)`, so importing the
+   declaration loads no `fetch`, `parse` or `config` module. Keep the
+   `station_sites.json` load and digest check out of import, inside the
+   loader or later.
 3. **Service policy.** Declare one `PublisherServicePolicy` for HydroNet at
    `https://epawebapp.epa.ie`, covering observations. HydroNet publishes no
    rate limit; use a conservative operating recommendation like `ie_opw`'s
@@ -128,12 +142,15 @@ investigate before proceeding.
 - Link the shared gauges `10047`–`10050` between `docs/providers/ie_epa.md`
   ("Shared gauges with ie_opw") and `docs/providers/ie_opw.md` ("Shared gauges
   with ie_epa"), and remove "still in development" from both pages.
-- `README.md`: add the Ireland / EPA / `ie_epa` row with its station count and
-  change the totals to thirty providers in twenty-eight countries (Ireland is
-  already counted through `ie_opw`). Keep `docs/README.md`, `mkdocs.yml`,
-  `docs/catalogue-provenance.md` and the generated reference tables consistent.
-- Add `"ie_epa": "IRL"` to `docs/scripts/coverage_map.py` and regenerate
-  `docs/assets/coverage-map.png`.
+- `README.md`: keep the Ireland / EPA / `ie_epa` row and set the totals to
+  thirty providers in twenty-eight countries (`main` says twenty-nine in
+  twenty-eight; Ireland is already counted through `ie_opw`).
+- `docs/catalogue-provenance.md` counts differently: it includes the deferred
+  `za_dws`, so `main`'s "thirty providers across twenty-nine countries" becomes
+  thirty-one across twenty-nine. Do not copy one file's totals into the other.
+- Keep `docs/README.md`, `mkdocs.yml` and the generated reference tables
+  consistent, keep `"ie_epa": "IRL"` in `docs/scripts/coverage_map.py`, and
+  regenerate `docs/assets/coverage-map.png`.
 - Update the `ie_epa` entry in the provider ports tracker
   ([#870](https://github.com/RivRetrieve/RivRetrieve/issues/870)) following the
   guide's tracker rules.
