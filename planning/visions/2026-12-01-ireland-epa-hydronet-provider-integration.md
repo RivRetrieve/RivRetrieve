@@ -38,8 +38,9 @@ delivered behavior departs from the Step 4 vision.
   - Each row's `time_zone` and `facts_id` come from one `clock.label_offsets`
     result.
   - `Quality Code Name` becomes the `quality_code_name` observation annotation.
-  - Absolute stage series carry the `#station_gauge_datum_unit` series
-    annotation.
+  - Every `gauge_datum` series, including `stage_daily`, carries the
+    `ie_epa.station_datum` series annotation (`station_gauge_datum_unit`, from
+    the `#station_gauge_datum_unit` file header).
   - Rows without values are unmeasured slots, never dropped and never failures.
   - Partial-day daily means are kept as published.
 - The parser emits coverage outcomes by the rule below.
@@ -47,15 +48,37 @@ delivered behavior departs from the Step 4 vision.
   failures isolated per file as Step 4 established.
 
 Request intervals come from each series' fact segments (Step 3 clock rule). The
-`Daily`/`Instant` semantics in `ie_epa/config.py` are fallbacks only. The parser
-must agree with `hosted_file.py` on what a row is: rows split at `\n` on the raw
-bytes, as download validation counts them. Adopting `InterpretedPayload` to avoid
-decoding the CSV twice is left to the implementing agent.
+`Daily`/`Instant` semantics in `ie_epa/config.py` are fallbacks only. The three
+segments of a series differ only by clock offset (`+00:00`, `+01:00`, `+02:00`);
+they interleave through the year and are not periods of time.
+
+The parser must agree with `hosted_file.py` on what a row is: rows split at `\n`
+on the raw bytes, as download validation counts them. An empty data line has no
+supported meaning: refuse the file as an unsupported structure rather than drop
+the line. Adopting `InterpretedPayload` to avoid decoding the CSV twice is left
+to the implementing agent.
+
+`declaration.py` currently promises that importing it does not need
+`station_sites.json`. Whether the live-stage declaration binds the map at import
+(as `ee_est` loads catalogue facts) or lazily is left to the implementing agent;
+keep the module docstring accurate.
 
 ## Coverage rule
 
 This rule replaces the rule posted on #1104 and the Step 4 vision's coverage
-section. Ranges are half-open. Daily dates are the export-label dates.
+section.
+
+- **Notation.** Ranges in this vision are half-open. Engine outcome windows
+  (`SeriesWindow`) are closed, so an unresolved window starts 1 µs after the
+  covered window ends, as `_append_disjoint_unresolved_bounds` does.
+- **Dates.** Daily dates are export-label dates. Each daily row is the mean of a
+  UTC day, labelled at its start (local 00:00, 01:00 or 02:00 by segment), so the
+  label date is the UTC date.
+- **Download date.** `retrieved_at` is the download's retrieval time from the
+  transport response, read in UTC.
+- **Files, not columns.** Coverage is decided per downloaded file. The file's
+  last row bounds coverage for every series read from it, whether or not that
+  series has a value in that row.
 
 **Daily files (`complete_daymean`, both `S` and `Q`)**
 
@@ -89,19 +112,22 @@ section. Ranges are half-open. Daily dates are the export-label dates.
   reaching it downloads again. The file cannot distinguish a stopped station from
   data not yet uploaded.
 - Requested time before the first row is covered, with no observations.
-- A `#Rows;0` file is a successful empty answer that covers nothing, so it is
-  never served from the store.
+- A `#Rows;0` file is a successful download that covers nothing. Its parsed
+  outcome is `unresolved` for the whole window, never `empty`, so it is never
+  served from the store.
 
 **Engine behavior this relies on.** No shared-engine change is expected. The
 driver removes rows inside a series' `unresolved` window from the result
 (`_exclude_failed_rows_with_annotations` in `driver.py`). The store keeps only
 rows inside `success`/`empty` outcome windows. `_validate_parsed_series` requires
 an `unresolved` window not to overlap a covered window for the same series and
-facts. Split the covered and unresolved spans per fact segment as needed. If the
+`facts_id`. Because segments are offset-keyed, an outcome normally lists every
+segment's `facts_id`; how to split it is left to the implementing agent. If the
 rule cannot be expressed without an engine change, raise it with the maintainer
 as its own pull request with the all-provider checks; do not hide it in provider
-code. `at_ehyd/parse.py` (`covered_bounds`, `_append_disjoint_unresolved_bounds`)
-shows interval coverage with an unresolved remainder.
+code. The `covered_bounds` block and `_append_disjoint_unresolved_bounds` in
+`at_ehyd/parse.py` show interval coverage with an unresolved remainder;
+`co_ideam/parse.py` has a similar helper.
 
 ### Test cases
 
@@ -112,15 +138,16 @@ daily case.
 |---|---|---|---|---|
 | Last row with a value | `14114` `Q` daily, last row 2023-12-21 | 2023-12-01 – 2024-02-01 | 2023-12-01 – 2023-12-22 | from 2023-12-22 |
 | Last row without a value | `32004` `Q` daily, last row 2022-11-02 (last value 1980-04-18) | 2022-01-01 – 2023-01-01 | 2022-01-01 – 2022-11-03, all unmeasured | from 2022-11-03 |
-| Recent-days cut, newest row | `34031` `Q` daily, last row 2026-11-28, retrieved 2026-11-29 | 2026-11-28 – 2026-11-29 | none | whole window, no rows returned |
+| Recent-days cut, newest row (a genuine instance of the next case) | `34031` `Q` daily, last row 2026-11-28, retrieved 2026-11-29 | 2026-11-28 – 2026-11-29 | none | whole window, no rows returned |
 | Download before regeneration | daily file whose last row is dated `retrieved_at` − 1 | spans the last row | dates before `retrieved_at` − 1 | from `retrieved_at` − 1; that row not returned |
 | Download after regeneration | daily file whose last row is dated `retrieved_at` | spans the last two dates | dates before `retrieved_at` − 1 | from `retrieved_at` − 1; neither row returned |
 | Window after the last row | `32004` `Q` daily | 2024-01-01 – 2025-01-01 | none | whole window |
 | Window before the first row | `32004` `Q` daily, first row 1950-06-14 | 1940-01-01 – 1950-01-01 | whole window, no observations | none |
 | `#Rows;0` | `37016` `Q` daily | 2000-01-01 – 2001-01-01 | none | whole window |
-| 15-minute last row included | `10048` `S` 15-minute, last row 2026-11-28 12:00 | 2026-11-28 – 2026-12-31 | to just after 12:00 | after that |
+| Window ends before the cut | daily `S` file whose last row is dated `retrieved_at` − 1 | ends at `retrieved_at` − 1 (exclusive) | whole window | none |
+| 15-minute last row included | `10048` `S` 15-minute, last row labelled 2026-11-28 12:00 (`+00:00`) | 2026-11-28 – 2026-12-31 | through 12:00 inclusive, both variants | from 12:00 + 1 µs |
 
-Also test that a later request reaching an unresolved date downloads again, and
+Cover both `S` and `Q` daily files in the recent-days cases. Also test that a later request reaching an unresolved date downloads again, and
 that the store never holds a row on a date inside the recent-days cut.
 
 ## Settled and carried forward
