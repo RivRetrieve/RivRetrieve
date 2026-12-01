@@ -16,7 +16,7 @@
 | Agency documentation | [HydroNet](https://epawebapp.epa.ie/Hydronet/), [FAQ](https://epawebapp.epa.ie/Hydronet/output/html/FAQ.html), [Disclaimer](https://epawebapp.epa.ie/Hydronet/output/html/disclaimer.html), [data.gov.ie record](https://data.gov.ie/dataset/water-levels-and-flow) |
 
 Retrieve one week of daily mean discharge at station `26029`, Dowra on the
-Shannon, in early December 2015, when a flood peak passed:
+Shannon, in early December 2015:
 
 ```python
 import rivretrieve as rr
@@ -62,9 +62,9 @@ options, the local store and result handling.
 
 Ireland's Environmental Protection Agency (EPA) runs the National Hydrometric
 Programme with the local authorities. Most of its gauges are owned by county
-and city councils. The EPA operates them with the local authorities, processes
-the data and publishes it on HydroNet. HydroNet is also the register of hydrometric
-stations for the whole island of Ireland. It lists stations of other bodies,
+and city councils. The EPA operates them with the local authorities,
+processes the data and publishes it on HydroNet. HydroNet is also the register
+of hydrometric stations for the whole island of Ireland. It lists stations of other bodies,
 such as the Office of Public Works (OPW), but RivRetrieve reads only the files
 the EPA publishes for its own gauges.
 
@@ -116,8 +116,8 @@ Without `variant`, a stage selection covers both 15-minute series. Select one
 with `variant="relative"` or `variant="absolute"`, in `rr.find` or `rr.pick`.
 Within `stage_15min`, the published column names `"Value"` and
 `"Absolute Value"` also work. Every other product also publishes a `Value`
-column, so narrow the selection by quantity or statistic before using
-`variant="Value"`. The two series are never merged.
+column, so narrow the selection by quantity and statistic (for example
+`quantity="stage", statistic="instantaneous"`) before using `variant="Value"`. The two series are never merged.
 
 ## Two stage references
 
