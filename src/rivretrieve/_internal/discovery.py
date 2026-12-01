@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, date, datetime, time
-from importlib.resources import files
+from importlib.resources import as_file, files
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -15,11 +17,27 @@ from dotenv import dotenv_values
 from platformdirs import user_cache_dir
 
 from rivretrieve._internal.authentication import CredentialExchangeTransport, process_token_cache
-from rivretrieve._internal.catalogue_reader import CatalogueReader
 from rivretrieve._internal.issues import FatalContractError, Issue, MissingCredentialError, apply_on_issue
 from rivretrieve._internal.observations import ObservationRequest, ObservationResult, ReceiptMode, Receipts
 from rivretrieve._internal.primitives import CacheMode
-from rivretrieve._internal.registry import UnknownProviderError, _registry
+from rivretrieve._internal.quota import (
+    CumulativeWaitBudget,
+    QuotaCoordinator,
+    opaque_account_slot,
+    process_quota_coordinator,
+)
+from rivretrieve._internal.registry import UnknownProviderError, _ProviderHandle, _registry
+from rivretrieve._internal.request_policy import (
+    AuthTier,
+    EffectivePolicy,
+    EffectiveServicePolicy,
+    PublisherServicePolicy,
+    RequestPolicy,
+    default_service_policy_for_provider,
+    resolve_dotenv,
+    resolve_policy_env,
+    resolve_service_policy,
+)
 from rivretrieve._internal.selection import _as_frame as _selection_as_frame
 from rivretrieve._internal.selection import _EmptyReason, _require_selection, _Selection
 from rivretrieve._internal.selection import _find as _selection_find
@@ -42,11 +60,16 @@ from rivretrieve._internal.transport import (
     HttpClient,
     Transport,
     _SystemClock,
+    close_transport,
+)
+from rivretrieve._internal.transport import (
+    HttpClient as _RealHttpClient,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from rivretrieve._internal.catalogues.artifact import CatalogueEvidence
     from rivretrieve._internal.engine import FetchWindow
     from rivretrieve._internal.primitives import OnIssue
     from rivretrieve._internal.providers.registration import PublicArchiveAccess
@@ -104,7 +127,7 @@ def providers() -> pl.DataFrame:
     Raises
     ------
     FatalContractError
-        If a shipped declaration or catalogue cannot be loaded.
+        If a shipped declaration cannot be loaded.
 
     Notes
     -----
@@ -128,6 +151,93 @@ def providers() -> pl.DataFrame:
     )
 
 
+def policy(
+    provider: str | None = None,
+    *,
+    policy: RequestPolicy | None = None,
+    max_quota_wait: float | None = None,
+    auth_tier: AuthTier | str | None = None,
+) -> EffectivePolicy:
+    """Inspect effective publisher request policies without issuing network requests.
+
+    Parameters
+    ----------
+    provider : str or None, default None
+        Built-in provider identifier. None inspects all registered providers.
+    policy : RequestPolicy or None, optional
+        Caller operational preferences and explicit account quota allowances to apply.
+    max_quota_wait : float or None, optional
+        Override cumulative quota wait allowance in seconds for this inspection.
+    auth_tier : AuthTier or str or None, optional
+        Explicit access tier (for example ``"anonymous"`` or ``"keyed"``). When omitted,
+        tiers are inferred from credential declarations and presence without exposing values.
+
+    Returns
+    -------
+    EffectivePolicy
+        Effective settings, active quota rules, authorities, units, scopes, and
+        the process-local coordination guarantee statement.
+    """
+    _ensure_default_providers_registered()
+    if provider is not None:
+        handle = _registry.get(provider)
+        handles = (handle,)
+    else:
+        handles = tuple(record.handle for record in _registry.iter_records())
+
+    explicit_tier = AuthTier(auth_tier) if isinstance(auth_tier, str) else auth_tier
+    provider_ids = [str(handle.provider_id) for handle in handles]
+    resolved_creds = _resolve_credentials(provider_ids, require_all=False)
+    present_cred_names = {pid: frozenset(values) for pid, values in resolved_creds.items()}
+    del resolved_creds
+    dotenv = resolve_dotenv()
+    policy_env = resolve_policy_env(os.environ)
+
+    grouped: dict[str, tuple[list[str], object, AuthTier]] = {}
+    for handle in handles:
+        pid = str(handle.provider_id)
+        if explicit_tier is not None:
+            tier = explicit_tier
+        elif handle.required_credentials:
+            tier = (
+                AuthTier.KEYED
+                if all(name in present_cred_names[pid] for name in handle.required_credentials)
+                else AuthTier.ALL
+            )
+        elif handle.optional_credentials:
+            tier = (
+                AuthTier.KEYED
+                if any(name in present_cred_names[pid] for name in handle.optional_credentials)
+                else AuthTier.ANONYMOUS
+            )
+        else:
+            tier = AuthTier.PUBLIC
+        declarations = handle.service_policies or (default_service_policy_for_provider(pid),)
+        for decl in declarations:
+            entry = grouped.get(decl.service_id)
+            if entry is None:
+                grouped[decl.service_id] = ([pid], decl, tier)
+            else:
+                entry[0].append(pid)
+                if explicit_tier is None and entry[2] is not tier:
+                    grouped[decl.service_id] = (entry[0], entry[1], AuthTier.ALL)
+
+    services: list[EffectiveServicePolicy] = []
+    for _sid, (pids, decl, tier) in grouped.items():
+        services.append(
+            resolve_service_policy(
+                cast(PublisherServicePolicy, decl),
+                provider_ids=tuple(pids),
+                auth_tier=tier,
+                caller_policy=policy,
+                max_quota_wait=max_quota_wait,
+                env=policy_env,
+                dotenv=dotenv,
+            )
+        )
+    return EffectivePolicy(services=tuple(services))
+
+
 def find(
     *,
     provider: str | None = None,
@@ -147,11 +257,13 @@ def find(
 ) -> _Selection:
     """Search the packaged catalogues for source series that match the given filters.
 
-    ``find`` reads the packaged catalogues only. It does not contact observation
-    services, read credentials or use the observation cache. The returned
-    selection records the filters as request intent together with the catalogue
-    evidence known today. ``fetch`` uses that intent, so an unrestricted
-    selection also includes matching series that a source response reveals later.
+    ``find`` scans the packaged columnar catalogues offline without contacting
+    observation services, reading credentials, using the observation cache, or
+    parsing archival ``provenance.json`` tables. Physical filters are pushed
+    down during Parquet scanning so only matching series are retained, while
+    unrestricted selections keep all known series for the selected scope and
+    can still include matching series that a source response reveals later.
+    Call ``provenance(provider)`` when full Profile 3 provenance is needed.
 
     Parameters
     ----------
@@ -660,7 +772,7 @@ def from_frame(frame: pl.DataFrame) -> _Selection:
     return _selection_from_frame((), frame)
 
 
-def to_bundle(value: _Selection | ObservationResult) -> bytes:
+def to_bundle(value: _Selection | ObservationResult, *, include_provenance: bool = False) -> bytes:
     """Save a selection or result as bytes that ``from_bundle`` can restore.
 
     Parameters
@@ -668,26 +780,35 @@ def to_bundle(value: _Selection | ObservationResult) -> bytes:
     value : selection or ObservationResult
         Selection from ``find``, ``pick`` or ``from_bundle``, or a result to
         export, including a result view from ``pick``.
+    include_provenance : bool, default False
+        When ``True``, embed each referenced provider's packaged Profile 3
+        ``provenance.json`` and five ``provenance_*.parquet`` relation tables in
+        the bundle so ``bundle_provenance`` can inspect them offline. Fails
+        explicitly if packaged provenance is unavailable.
 
     Returns
     -------
     bytes
-        ZIP archive in bundle format version 5. Write the bytes to a file to
-        keep them. A selection bundle holds its request intent, source-series
-        definitions, inventories, issues, station locations, catalogue evidence
-        and empty-selection reason. A result bundle also holds the observation
-        rows as Parquet, any source annotations, the outcomes, the view scope,
-        provenance and any retained receipt bytes. Nothing is read from or
-        written to disk.
+        ZIP archive in bundle format version 6. Write the bytes to a file to
+        keep them. A selection bundle stores its request intent, issues,
+        catalogue provenance fingerprint and empty-selection reason in
+        ``manifest.json``, plus Parquet tables for source series, physical
+        facts, inventories and station locations. A result bundle also holds
+        the observation rows as Parquet, any source annotations, the outcomes,
+        the view scope, provenance and any retained receipt bytes.
 
     Raises
     ------
     TypeError
-        If ``value`` is neither a selection nor an observation result.
+        If ``value`` is neither a selection nor an observation result, or
+        ``include_provenance`` is not a bool.
+    FatalContractError
+        If ``include_provenance=True`` is requested when packaged provenance
+        cannot be loaded for a referenced provider.
     """
     from rivretrieve._internal.export_bundle import encode_bundle
 
-    return encode_bundle(value)
+    return encode_bundle(value, include_provenance=include_provenance)
 
 
 def from_bundle(content: bytes) -> _Selection | ObservationResult:
@@ -704,15 +825,15 @@ def from_bundle(content: bytes) -> _Selection | ObservationResult:
         The kind of value that was exported. Identities, physical facts,
         inventories, issues and, for results, observations, annotations,
         outcomes, provenance and receipts come from the bundle. The current
-        packaged catalogue is not consulted, so a restored selection keeps the
-        evidence it had when exported.
+        packaged catalogue is not consulted, and embedded archival provenance
+        tables are not decoded eagerly (use ``bundle_provenance`` when needed).
 
     Raises
     ------
     TypeError
         If ``content`` is not ``bytes``.
     ValueError
-        If the bytes are not a bundle, the bundle version is not 5, or its
+        If the bytes are not a bundle, the bundle version is not 6, or its
         contents fail validation. Bundles from other format versions must be
         exported again or re-fetched.
     ObservationDataSchemaError
@@ -724,6 +845,81 @@ def from_bundle(content: bytes) -> _Selection | ObservationResult:
     from rivretrieve._internal.export_bundle import decode_bundle
 
     return decode_bundle(content)
+
+
+def provenance(provider: str) -> CatalogueEvidence:
+    """Load and validate one built-in provider's packaged Profile 3 provenance offline.
+
+    Parameters
+    ----------
+    provider : str
+        Built-in provider identifier.
+
+    Returns
+    -------
+    CatalogueEvidence
+        Validated Profile 3 catalogue evidence header, normalized relation
+        tables and recorded withholding/absence markers.
+
+    Raises
+    ------
+    UnknownProviderError
+        If ``provider`` is not in the built-in manifest.
+    FatalContractError
+        If packaged provenance files, SHA-256 digests, DAG closure,
+        row-locator checks or ``provider.json`` term parity fail validation.
+    """
+    from hashlib import sha256
+
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
+
+    if provider not in BUILTIN_PROVIDER_IDS:
+        raise UnknownProviderError(provider)
+    with as_file(files("rivretrieve._internal.providers").joinpath(provider, "catalogue")) as catalogue_dir:
+        artifact = load_packaged_catalogue_artifact(catalogue_dir, on_issue="raise")
+        if artifact.acquisition_provenance is None:
+            raise FatalContractError(f"Provider {provider} catalogue does not carry packaged provenance")
+        prov_path = catalogue_dir / "provenance.json"
+        if not prov_path.is_file():
+            raise FatalContractError(f"Provider {provider} catalogue does not carry packaged provenance")
+        format_doc = json.loads((catalogue_dir / "format.json").read_bytes())
+        expected_sha = format_doc.get("provenance_sha256")
+        actual_sha = sha256(prov_path.read_bytes()).hexdigest()
+        if expected_sha != actual_sha:
+            raise FatalContractError(
+                f"Provider {provider} format.json provenance_sha256 does not match provenance.json"
+            )
+        return artifact.acquisition_provenance
+
+
+def bundle_provenance(content: bytes) -> dict[str, CatalogueEvidence]:
+    """Extract and validate archived Profile 3 catalogue provenance from bundle bytes.
+
+    Parameters
+    ----------
+    content : bytes
+        Bundle bytes produced by ``to_bundle``.
+
+    Returns
+    -------
+    dict[str, CatalogueEvidence]
+        Mapping from provider identifier to validated ``CatalogueEvidence`` for
+        each provider whose archival provenance was embedded with
+        ``include_provenance=True``, or ``{}`` when exported without
+        provenance.
+
+    Raises
+    ------
+    TypeError
+        If ``content`` is not ``bytes``.
+    ValueError
+        If the bundle format is invalid, its version is unsupported or embedded
+        provenance fails digest, schema or DAG closure validation.
+    """
+    from rivretrieve._internal.export_bundle import extract_bundle_provenance
+
+    return extract_bundle_provenance(content)
 
 
 def _validate_issue_policy(on_issue: OnIssue) -> None:
@@ -826,17 +1022,42 @@ def metadata(selection: _Selection, *, view: str = "summary") -> pl.DataFrame:
     stations = _selection_station_keys(selection)
     if stations.is_empty():
         return pl.DataFrame(schema=SOURCE_METADATA_SCHEMA if view == "source" else STATION_METADATA_SCHEMA)
+
+    def _scan_station_rows(catalogue: object, filename: str, station_ids: list[str]) -> pl.DataFrame:
+        if isinstance(catalogue, Path):
+            return cast(
+                "pl.DataFrame",
+                pl.scan_parquet(catalogue / filename, low_memory=True)
+                .filter(pl.col("station_id").is_in(station_ids))
+                .collect(engine="streaming"),
+            )
+        target = cast("Path", catalogue).joinpath(filename)
+        if isinstance(target, Path):
+            return cast(
+                "pl.DataFrame",
+                pl.scan_parquet(target, low_memory=True)
+                .filter(pl.col("station_id").is_in(station_ids))
+                .collect(engine="streaming"),
+            )
+        with target.open("rb") as stream:
+            return pl.read_parquet(stream, low_memory=True).filter(pl.col("station_id").is_in(station_ids))
+
+    registered_ids = set(_registry.list_provider_ids())
     frames = []
     locations = []
     for provider in stations["provider_id"].unique().sort():
-        catalogue = files("rivretrieve._internal.providers").joinpath(provider, "catalogue")
-        with catalogue.joinpath("station_metadata.parquet").open("rb") as stream:
-            packaged = pl.read_parquet(stream)
+        resource_cat = files("rivretrieve._internal.providers").joinpath(provider, "catalogue")
+        if isinstance(resource_cat, Path) and resource_cat.is_dir():
+            catalogue = resource_cat
+        else:
+            store_dir = _registry.get(provider)._catalogue_store.catalogue_path if provider in registered_ids else None
+            catalogue = store_dir if store_dir is not None else resource_cat
         selected = stations.filter(pl.col("provider_id") == provider)
+        station_ids = selected["station_id"].unique().to_list()
+        packaged = _scan_station_rows(catalogue, "station_metadata.parquet", station_ids)
         frames.append(source_metadata_frame(selected, packaged))
         if view == "summary":
-            with catalogue.joinpath("stations.parquet").open("rb") as stream:
-                canonical = pl.read_parquet(stream)
+            canonical = _scan_station_rows(catalogue, "stations.parquet", station_ids)
             locations.append(canonical.join(selected, on=["provider_id", "station_id"], how="semi"))
     source = pl.concat(frames)
     if view == "source":
@@ -918,6 +1139,8 @@ def fetch(
     receipts: bool = False,
     cache: CacheMode = "bypass",
     on_issue: OnIssue = "warn",
+    max_quota_wait: float | None = None,
+    policy: RequestPolicy | None = None,
 ) -> ObservationResult:
     """Download observations for a selection whose series come from one provider.
 
@@ -971,6 +1194,10 @@ def fetch(
         returns the result without notification. ``info`` issues never trigger
         the policy. Every issue stays in ``result.issues`` when a result is
         returned.
+    max_quota_wait : float or None, default None
+        Cumulative quota wait allowance in seconds across this operation.
+    policy : RequestPolicy or None, default None
+        Caller operational preferences and explicit account quota allowances.
 
     Returns
     -------
@@ -1093,21 +1320,69 @@ def fetch(
     _require_cache_mode_available(provider_ids, cache)
     credentials = _resolve_credentials(provider_ids, require_all=True)
     provider_id = provider_ids[0]
-    transport = _credentialed_transport(provider_id, credentials[provider_id])
+    cred_values = credentials[provider_id]
     del credentials
-    result = _fetch_provider_series(
+    service_policies = _resolve_provider_service_policies(
         provider_id,
-        partitions[provider_id],
-        selection=selection,
-        start=normalized_start,
-        end=normalized_end,
-        future_local_date=future_local_date,
-        transport=transport,
-        receipts=ReceiptMode.INCLUDE if receipts else ReceiptMode.OMIT,
-        cache=cache,
-        store=_resolve_store_root(provider_id, _registry.get(provider_id)._store_root),
-        on_issue="ignore",
+        cred_values,
+        caller_policy=policy,
+        max_quota_wait=max_quota_wait,
     )
+    account_key = _provider_account_key(_registry.get(provider_id), cred_values)
+    account_keys = dict.fromkeys(service_policies, account_key) if account_key is not None else None
+    default_service_id = next(iter(service_policies))
+    if HttpClient is _RealHttpClient:
+        coordinator: QuotaCoordinator | None = process_quota_coordinator()
+        budget_limit = (
+            max_quota_wait
+            if max_quota_wait is not None
+            else max((pol.max_quota_wait_seconds for pol in service_policies.values()), default=30.0)
+        )
+        wait_budget: CumulativeWaitBudget | None = CumulativeWaitBudget(limit_seconds=budget_limit)
+        service_transports: dict[str, Transport] | None = {
+            sid: _credentialed_transport(
+                provider_id,
+                cred_values,
+                service_policy=svc_pol,
+                coordinator=coordinator,
+                wait_budget=wait_budget,
+                account_key=account_key,
+            )
+            for sid, svc_pol in service_policies.items()
+        }
+        transport = service_transports[default_service_id]
+    else:
+        coordinator = None
+        wait_budget = None
+        service_transports = None
+        transport = _credentialed_transport(provider_id, cred_values)
+    del cred_values
+    try:
+        result = _fetch_provider_series(
+            provider_id,
+            partitions[provider_id],
+            selection=selection,
+            start=normalized_start,
+            end=normalized_end,
+            future_local_date=future_local_date,
+            transport=transport,
+            receipts=ReceiptMode.INCLUDE if receipts else ReceiptMode.OMIT,
+            cache=cache,
+            store=_resolve_store_root(provider_id, _registry.get(provider_id)._store_root),
+            on_issue="ignore",
+            service_policies=service_policies,
+            service_transports=service_transports,
+            default_service_id=default_service_id,
+            coordinator=coordinator,
+            wait_budget=wait_budget,
+            account_keys=account_keys,
+        )
+    finally:
+        if service_transports is not None:
+            for item in service_transports.values():
+                close_transport(item)
+        else:
+            close_transport(transport)
     result = result.model_copy(update={"issues": (*_selection_issues_for_result(selection, result), *result.issues)})
     apply_on_issue(result.issues, on_issue)
     return result
@@ -1121,6 +1396,8 @@ def fetch_by_provider(
     receipts: bool = False,
     cache: CacheMode = "bypass",
     on_issue: OnIssue = "warn",
+    max_quota_wait: float | None = None,
+    policy: RequestPolicy | None = None,
 ) -> dict[str, ObservationResult]:
     """Download observations for a multi-provider selection, one result per provider.
 
@@ -1169,28 +1446,89 @@ def fetch_by_provider(
     _ensure_default_providers_registered()
     _require_cache_mode_available(provider_ids, cache)
     credentials = _resolve_credentials(provider_ids, require_all=True)
-    transports = {
-        provider_id: _credentialed_transport(provider_id, credentials[provider_id]) for provider_id in provider_ids
+    resolved_policies = {
+        pid: _resolve_provider_service_policies(
+            pid,
+            credentials[pid],
+            caller_policy=policy,
+            max_quota_wait=max_quota_wait,
+        )
+        for pid in provider_ids
     }
+    uses_real_client = HttpClient is _RealHttpClient
+    shared_coordinator: QuotaCoordinator | None = process_quota_coordinator() if uses_real_client else None
+    if uses_real_client:
+        budget_limit = (
+            max_quota_wait
+            if max_quota_wait is not None
+            else max(
+                (pol.max_quota_wait_seconds for sp in resolved_policies.values() for pol in sp.values()),
+                default=30.0,
+            )
+        )
+        shared_wait_budget: CumulativeWaitBudget | None = CumulativeWaitBudget(limit_seconds=budget_limit)
+        service_transports_by_provider: dict[str, dict[str, Transport]] = {}
+        account_keys_by_provider: dict[str, dict[str, str] | None] = {}
+        transports: dict[str, Transport] = {}
+        for pid in provider_ids:
+            cred_values = credentials[pid]
+            acct_key = _provider_account_key(_registry.get(pid), cred_values)
+            account_keys_by_provider[pid] = dict.fromkeys(resolved_policies[pid], acct_key) if acct_key else None
+            pid_transports = {
+                sid: _credentialed_transport(
+                    pid,
+                    cred_values,
+                    service_policy=svc_pol,
+                    coordinator=shared_coordinator,
+                    wait_budget=shared_wait_budget,
+                    account_key=acct_key,
+                )
+                for sid, svc_pol in resolved_policies[pid].items()
+            }
+            service_transports_by_provider[pid] = pid_transports
+            first_sid = next(iter(resolved_policies[pid]))
+            transports[pid] = pid_transports[first_sid]
+            del cred_values
+    else:
+        shared_wait_budget = None
+        service_transports_by_provider = {}
+        account_keys_by_provider = {}
+        transports = {pid: _credentialed_transport(pid, credentials[pid]) for pid in provider_ids}
     del credentials
     results = {}
-    for provider_id, members in partitions.items():
-        result = _fetch_provider_series(
-            provider_id,
-            members,
-            selection=selection,
-            start=normalized_start,
-            end=normalized_end,
-            future_local_date=future_local_date,
-            transport=transports[provider_id],
-            receipts=ReceiptMode.INCLUDE if receipts else ReceiptMode.OMIT,
-            cache=cache,
-            store=_resolve_store_root(provider_id, _registry.get(provider_id)._store_root),
-            on_issue="ignore",
-        )
-        results[provider_id] = result.model_copy(
-            update={"issues": (*_selection_issues_for_result(selection, result), *result.issues)}
-        )
+    try:
+        for provider_id, members in partitions.items():
+            pid_policies = resolved_policies[provider_id]
+            result = _fetch_provider_series(
+                provider_id,
+                members,
+                selection=selection,
+                start=normalized_start,
+                end=normalized_end,
+                future_local_date=future_local_date,
+                transport=transports[provider_id],
+                receipts=ReceiptMode.INCLUDE if receipts else ReceiptMode.OMIT,
+                cache=cache,
+                store=_resolve_store_root(provider_id, _registry.get(provider_id)._store_root),
+                on_issue="ignore",
+                service_policies=pid_policies,
+                service_transports=service_transports_by_provider.get(provider_id),
+                default_service_id=next(iter(pid_policies)),
+                coordinator=shared_coordinator,
+                wait_budget=shared_wait_budget,
+                account_keys=account_keys_by_provider.get(provider_id),
+            )
+            results[provider_id] = result.model_copy(
+                update={"issues": (*_selection_issues_for_result(selection, result), *result.issues)}
+            )
+    finally:
+        if service_transports_by_provider:
+            for pid_transports in service_transports_by_provider.values():
+                for item in pid_transports.values():
+                    close_transport(item)
+        else:
+            for item in transports.values():
+                close_transport(item)
     definitions = tuple(item for result in results.values() for item in result.source_series)
     results = {
         provider_id: _reconcile_selector_searches(result, definitions) for provider_id, result in results.items()
@@ -1295,6 +1633,12 @@ def _selection_issues_for_result(selection: _Selection, result: ObservationResul
 
 
 def _selection_routes(selection: _Selection) -> dict[str, tuple[SourceSeries, ...]]:
+    from rivretrieve._internal.selection import (
+        _is_lazy_field,
+        _matching_fact_ids_from_map,
+        _series_df_to_tuple,
+        _series_match_expr,
+    )
     from rivretrieve._internal.source_series import RestrictionKind, ScopeState
 
     if selection.scope.state is ScopeState.EMPTY:
@@ -1304,6 +1648,27 @@ def _selection_routes(selection: _Selection) -> dict[str, tuple[SourceSeries, ..
     route_scope = selection.scope.model_copy(
         update={"restriction": RestrictionKind.ALL, "variants": (), "series_ids": ()}
     )
+    frames = selection._frames
+    if frames is not None and _is_lazy_field(selection, "known_series"):
+        m_fids = _matching_fact_ids_from_map(frames.facts_by_id, route_scope)
+        candidates_df = frames.series_df.filter(_series_match_expr(route_scope, m_fids))
+        if selection.scope.restriction is RestrictionKind.EXPLICIT and not candidates_df.is_empty():
+            sids_ok = True
+            if selection.scope.series_ids:
+                present_sids = set(candidates_df["series_id"].to_list())
+                sids_ok = all(sid in present_sids for sid in selection.scope.series_ids)
+            vars_ok = True
+            if selection.scope.variants:
+                present_vars = set(candidates_df["variant"].drop_nulls().to_list()) | set(
+                    candidates_df["identity_published_id"].drop_nulls().to_list()
+                )
+                vars_ok = all(variant in present_vars for variant in selection.scope.variants)
+            if sids_ok and vars_ok:
+                ex_fids = _matching_fact_ids_from_map(frames.facts_by_id, selection.scope)
+                candidates_df = candidates_df.filter(_series_match_expr(selection.scope, ex_fids))
+        candidates = _series_df_to_tuple(candidates_df, frames.facts_by_id)
+        return _partition_by_provider(candidates)
+
     candidates = tuple(item for item in selection.known_series if route_scope.matches(item))
     if selection.scope.restriction is RestrictionKind.EXPLICIT:
         identities_resolved = all(
@@ -1352,7 +1717,7 @@ def _parse_cache_mode(value: object) -> CacheMode:
 def _require_cache_mode_available(provider_ids: tuple[str, ...], cache: CacheMode) -> None:
     if cache == "refresh":
         for provider_id in provider_ids:
-            if _registry.get(provider_id)._store_config is not None:
+            if _registry.get(provider_id)._is_bulk_provider:
                 raise FatalContractError(
                     f"Provider {provider_id} uses a compiled store; refresh requires "
                     f'rivretrieve.download("{provider_id}"). No transfer was started.'
@@ -1377,12 +1742,12 @@ def _resolve_store_root(provider_id: str, registered: StoreRoot | None) -> Store
     elif registered is not None:
         if isinstance(registered, RemoteStoreRoot):
             return registered
-        store = Path(registered)
+        store = Path(registered).absolute()
     else:
         store = Path(user_cache_dir("rivretrieve")).resolve() / provider_id / "store"
     if store.parent.is_symlink():
         raise FatalContractError(f'Managed provider directory must not be a symlink: "{store.parent}"')
-    return StoreRoot(store)
+    return StoreRoot(store.parent.resolve() / store.name)
 
 
 def _resolve_credentials(
@@ -1418,9 +1783,76 @@ def _resolve_credentials(
     return resolved
 
 
-def _credentialed_transport(provider_id: str, values: dict[str, str]) -> Transport:
+def _provider_auth_tier(
+    handle: _ProviderHandle, values: Mapping[str, str], *, explicit_tier: AuthTier | None = None
+) -> AuthTier:
+    if explicit_tier is not None:
+        return explicit_tier
+    if handle.required_credentials:
+        return AuthTier.KEYED if all(name in values for name in handle.required_credentials) else AuthTier.ALL
+    if handle.optional_credentials:
+        return AuthTier.KEYED if any(name in values for name in handle.optional_credentials) else AuthTier.ANONYMOUS
+    return AuthTier.PUBLIC
+
+
+def _provider_account_key(handle: _ProviderHandle, values: Mapping[str, str]) -> str | None:
+    exchange = handle.credential_exchange
+    bindings = exchange.credential_headers if exchange is not None else handle.credential_headers
+    pairs = sorted((binding.variable, values[binding.variable]) for binding in bindings if binding.variable in values)
+    if not pairs:
+        return None
+    raw = "\0".join(f"{name}={val}" for name, val in pairs)
+    return f"sha256:{opaque_account_slot(raw)}"
+
+
+def _resolve_provider_service_policies(
+    provider_id: str,
+    values: Mapping[str, str],
+    *,
+    caller_policy: RequestPolicy | None = None,
+    max_quota_wait: float | None = None,
+    explicit_tier: AuthTier | None = None,
+) -> dict[str, EffectiveServicePolicy]:
+    handle = _registry.get(provider_id)
+    tier = _provider_auth_tier(handle, values, explicit_tier=explicit_tier)
+    dotenv = resolve_dotenv()
+    policy_env = resolve_policy_env(os.environ)
+    decls = handle.service_policies or (default_service_policy_for_provider(str(handle.provider_id)),)
+    return {
+        decl.service_id: resolve_service_policy(
+            decl,
+            provider_ids=(str(handle.provider_id),),
+            auth_tier=tier,
+            caller_policy=caller_policy,
+            max_quota_wait=max_quota_wait,
+            env=policy_env,
+            dotenv=dotenv,
+        )
+        for decl in decls
+    }
+
+
+def _credentialed_transport(
+    provider_id: str,
+    values: dict[str, str],
+    *,
+    service_policy: EffectiveServicePolicy | None = None,
+    coordinator: QuotaCoordinator | None = None,
+    wait_budget: CumulativeWaitBudget | None = None,
+    account_key: str | None = None,
+    cancel_event: threading.Event | None = None,
+) -> Transport:
     """credential transport : ProviderCredentialValues × (HeaderBindings | CredentialExchangeBinding) → Transport."""
-    base = HttpClient()
+    if HttpClient is _RealHttpClient and service_policy is not None:
+        base: Transport = HttpClient(
+            service_policy=service_policy,
+            coordinator=coordinator,
+            wait_budget=wait_budget,
+            account_key=account_key,
+            cancel_event=cancel_event,
+        )
+    else:
+        base = HttpClient()
     handle = _registry.get(provider_id)
     exchange = handle.credential_exchange
     if exchange is not None:
@@ -1479,6 +1911,13 @@ def _fetch_provider_series(
     cache: CacheMode,
     store: StoreRoot,
     on_issue: OnIssue,
+    service_policies: Mapping[str, EffectiveServicePolicy] | None = None,
+    service_transports: Mapping[str, Transport] | None = None,
+    default_service_id: str | None = None,
+    coordinator: QuotaCoordinator | None = None,
+    wait_budget: CumulativeWaitBudget | None = None,
+    account_keys: Mapping[str, str] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> ObservationResult:
     from rivretrieve._internal.store import StoreReader
 
@@ -1495,12 +1934,51 @@ def _fetch_provider_series(
         from rivretrieve._internal.coverage import RequestedInterval
         from rivretrieve._internal.driver import _padded_interval
 
+        archive_window = _padded_interval(RequestedInterval(start, end))
+        archive_now = _SystemClock().utcnow()
         transport = _public_archive_transport(
             transport,
             handle.public_archive_access,
-            _padded_interval(RequestedInterval(start, end)),
-            _SystemClock().utcnow(),
+            archive_window,
+            archive_now,
         )
+        if service_transports is not None:
+            service_transports = {
+                sid: _public_archive_transport(
+                    tr,
+                    handle.public_archive_access,
+                    archive_window,
+                    archive_now,
+                )
+                for sid, tr in service_transports.items()
+            }
+    from rivretrieve._internal.selection import _is_lazy_field
+
+    frames = selection._frames
+    if frames is not None and _is_lazy_field(selection, "known_series"):
+        from rivretrieve._internal.selection import _series_df_to_tuple
+
+        known_for_provider = _series_df_to_tuple(
+            frames.series_df.filter(pl.col("provider_id") == provider_id),
+            frames.facts_by_id,
+        )
+    else:
+        known_for_provider = tuple(item for item in selection.known_series if item.provider_id == provider_id)
+    if frames is not None and _is_lazy_field(selection, "inventories"):
+        from rivretrieve._internal.selection import _inventories_df_to_tuple
+
+        inventories_for_provider = _inventories_df_to_tuple(
+            frames.inventories_df.filter(
+                (pl.col("scope_provider_ids").list.len() == 0) | pl.col("scope_provider_ids").list.contains(provider_id)
+            )
+        )
+    else:
+        inventories_for_provider = tuple(
+            item
+            for item in selection.inventories
+            if not item.scope.provider_ids or provider_id in item.scope.provider_ids
+        )
+
     raw_result = handle.observations(
         stations=stations,
         products=products,
@@ -1513,12 +1991,15 @@ def _fetch_provider_series(
         cache=cache,
         store=store,
         scope=selection.scope.model_copy(update={"provider_ids": (provider_id,)}),
-        known_series=tuple(item for item in selection.known_series if item.provider_id == provider_id),
-        inventories=tuple(
-            item
-            for item in selection.inventories
-            if not item.scope.provider_ids or provider_id in item.scope.provider_ids
-        ),
+        known_series=known_for_provider,
+        inventories=inventories_for_provider,
+        service_policies=service_policies,
+        service_transports=service_transports,
+        default_service_id=default_service_id,
+        coordinator=coordinator,
+        wait_budget=wait_budget,
+        account_keys=account_keys,
+        cancel_event=cancel_event,
     )
     result = _finalize_provider_result(raw_result, series)
     result = _reconcile_selector_searches(result, result.source_series)
@@ -1715,21 +2196,18 @@ def products(provider: str | None = None) -> list[str]:
     provider_ids = _registry.list_provider_ids()
     if provider is not None and provider not in provider_ids:
         raise UnknownProviderError(provider)
-    selected_provider_ids = set(provider_ids if provider is None else [provider])
+    selected_provider_ids = [provider] if provider is not None else provider_ids
     return sorted(
         {
             product_id
-            for record in _registry.iter_records()
-            if record.provider_id in selected_provider_ids
-            for product_id in CatalogueReader(record.artifact, record.provider_id)
-            .read_products()
-            .data["product_id"]
-            .to_list()
+            for provider_id in selected_provider_ids
+            for product_id in _registry.get(provider_id)._catalogue_store.read_product_ids()
         }
     )
 
 
 _DEFAULT_REGISTRATION_GENERATION: int | None = None
+_DEFAULT_REGISTRATION_LOCK = threading.RLock()
 
 
 def _ensure_default_providers_registered() -> None:
@@ -1741,14 +2219,25 @@ def _ensure_default_providers_registered() -> None:
     if _registry.clear_generation == _DEFAULT_REGISTRATION_GENERATION:
         return
 
-    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-    from rivretrieve._internal.providers.registration import register_manifest
+    with _DEFAULT_REGISTRATION_LOCK:
+        if not _DEFAULT_PROVIDER_REGISTRATION_ENABLED:
+            return
+        if _registry.clear_generation == _DEFAULT_REGISTRATION_GENERATION:
+            return
 
-    register_manifest(_registry, BUILTIN_PROVIDER_IDS)
-    _DEFAULT_REGISTRATION_GENERATION = _registry.clear_generation
+        from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
+        from rivretrieve._internal.providers.registration import register_lazy_manifest
+
+        register_lazy_manifest(_registry, BUILTIN_PROVIDER_IDS)
+        _DEFAULT_REGISTRATION_GENERATION = _registry.clear_generation
 
 
-def download(provider: str):
+def download(
+    provider: str,
+    *,
+    max_quota_wait: float | None = None,
+    policy: RequestPolicy | None = None,
+):
     """Download a bulk provider's national dataset and compile it into the local cache.
 
     Parameters
@@ -1757,6 +2246,10 @@ def download(provider: str):
         Registered bulk provider identifier, currently ``"ca_eccc"``,
         ``"cl_dga"``, or ``"pl_imgw"``. Calling this function is consent to
         transfer the publisher artifacts and compile them locally.
+    max_quota_wait : float or None, default None
+        Cumulative quota wait allowance in seconds across this operation.
+    policy : RequestPolicy or None, default None
+        Caller operational preferences for bulk probes and artifact transfers.
 
     Returns
     -------
@@ -1827,7 +2320,7 @@ def download(provider: str):
     """
     from rivretrieve._internal.bulk import download as bulk_download
 
-    return bulk_download(provider)
+    return bulk_download(provider, max_quota_wait=max_quota_wait, policy=policy)
 
 
 def cache_status(provider: str):

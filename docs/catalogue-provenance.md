@@ -72,7 +72,7 @@ pinned by `tests/test_provider_row_withholding.py`.
 
 `ORIGIN_GATE_ENROLLED_PROVIDERS` in `catalogue_origins.py` is the executable certification boundary.
 Every provider in `ORIGIN_GATE_ENROLLED_PROVIDERS` has complete audited catalogue origin declarations.
-All nineteen providers are enrolled: sixteen live providers, Canada and Poland with bulk
+All thirty providers across twenty-nine countries are enrolled: twenty-six live providers, Canada, Chile, and Poland with bulk
 stores, and the deferred South African catalogue. Certification concerns catalogue
 origins; it does not activate observation retrieval.
 
@@ -85,8 +85,11 @@ windows never become published record bounds. Build from the attested native tab
 see [Brazil offline rebuild](#brazil-offline-rebuild) for build instructions and the
 private archive for source acquisition evidence.
 
-Commit `provider.json`, `products.parquet`, `stations.parquet`, `station_products.parquet`,
-`provenance.json`, all five `provenance_*.parquet` relations, and the generated Croissant descriptor. Test fixtures must not republish
+Commit `format.json`, `provider.json`, `products.parquet`, `stations.parquet`,
+`station_products.parquet`, `source_series.parquet`, `physical_facts.parquet`,
+`series_claims.parquet`, `provenance.json`, all five `provenance_*.parquet`
+relations, and the generated Croissant descriptor (plus `station_metadata.parquet`
+and `monitoring_locations.json` when produced by `build_inputs`). Test fixtures must not republish
 legacy uncertified catalogue values.
 
 ## Provider maintenance
@@ -102,12 +105,13 @@ is identified by digest and is never copied into a distribution. Each issuing bo
 stay on that body's material. A dataset with several issuing bodies does not acquire a
 single combined licence or citation.
 
-Runtime `license` and `citation` scalars follow their canonical provider-field bindings
-to verified source statements. Explicit withholding and absence markers remain in force;
-the runtime does not select an unrelated contributor's words to fill a scalar. Full
-per-source statements remain available in acquisition provenance and in the descriptor.
+Runtime `license` and `citation` scalars in `provider.json` match
+`verified_catalogue_terms` verbatim; CI and `rr.provenance(provider)` verify this
+exact parity. Explicit withholding and absence markers remain in force; the runtime
+does not select an unrelated contributor's words to fill a scalar. Full per-source
+statements remain available in `rr.provenance(provider)` and in the descriptor.
 
-Run the reference `mlcroissant` validator through the test suite for all twenty outputs,
+Run the reference `mlcroissant` validator through the test suite for all thirty outputs,
 including Brazil's inventory and separately identified source series. The validator is a development
 dependency; reading a descriptor from an installed wheel must not import it. Catalogue
 version and publication date come from the recorded catalogue date, and acquisition dates
@@ -157,10 +161,12 @@ The [versioned evidence profile](catalogue-evidence.md#profile-3) describes the 
 relational files and offline traversal of individual facts. The descriptor does not
 repeat the national acquisition graph as JSON-LD nodes.
 
-The Python `acquisition_provenance` value carries `CatalogueEvidence`:
+Selections and observation results carry a `catalogue_provenance_sha256`
+fingerprint pointing to each referenced provider's packaged `provenance.json`
+header metadata. Full Profile 3 catalogue evidence is loaded on demand with
+`rr.provenance(provider)` or extracted from archival bundles exported with
+`include_provenance=True` via `rr.bundle_provenance(bundle_bytes)`:
 
-- A selection carries a tuple in selected-provider order.
-- Observation/catalogue provenance carries one value, or genuine `None`.
 - `evidence.header` holds provider/native identity, source statements and withholding.
 - `evidence.facts`, `.acquisitions`, `.bindings`, `.binding_facts`, and
   `.external_inputs` are typed Polars tables.

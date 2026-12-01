@@ -26,6 +26,7 @@ from rivretrieve._internal.providers.cz_chmi.parse import parse
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.store import StoreReader, StoreRoot
 from rivretrieve._internal.time_axis import TimeAxis
+from tests._planner_helpers import StaticAcquisitionPlanner
 from tests.test_chmi_source_boundary_isolation import _payload
 from tests.test_source_series_store import _success
 
@@ -44,7 +45,9 @@ def run(store, payloads):
     provider = SimpleNamespace(
         config=stages.config,
         window_declarations=stages.window_declarations,
-        fetch=lambda *args, **kwargs: payloads if isinstance(payloads, SourceAcquisition) else WithIssues(payloads),
+        request_planner=StaticAcquisitionPlanner(
+            lambda _needs, _config: payloads if isinstance(payloads, SourceAcquisition) else WithIssues(payloads)
+        ),
         parse=parse,
     )
     return drive(
@@ -733,7 +736,9 @@ def test_bypass_skips_persistence_copies_and_preserves_outcome_and_axis_composit
         prov = SimpleNamespace(
             config=config,
             window_declarations=decls,
-            fetch=lambda *a, **k: WithIssues(tuple(_mk_payload(pid) for pid in payload_ids)),
+            request_planner=StaticAcquisitionPlanner(
+                lambda _needs, _config: WithIssues(tuple(_mk_payload(pid) for pid in payload_ids))
+            ),
             parse=parse_fn,
         )
         return drive(
@@ -916,7 +921,7 @@ def test_late_page_refresh_failure_retains_held_data_and_independent_fact_outcom
         prov = SimpleNamespace(
             config=config,
             window_declarations=decls,
-            fetch=lambda *a, **k: WithIssues(payloads),
+            request_planner=StaticAcquisitionPlanner(lambda _needs, _config: WithIssues(payloads)),
             parse=parse_fn,
         )
         return drive(

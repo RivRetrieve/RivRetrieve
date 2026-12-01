@@ -96,6 +96,7 @@ class CzChmiRequestPlanner:
                         SERIES_MAPPINGS[need.product].source_series("cz_chmi", station_id, need.product)
                         for need in consumers
                     ),
+                    service_id="cz_chmi.opendata",
                     interpret_group=parse_group,
                 )
             )

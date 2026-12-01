@@ -339,6 +339,50 @@ def test_secret_echo_is_rejected_at_the_real_transport_boundary_without_files(tm
     assert list(tmp_path.iterdir()) == []
 
 
+def test_capture_cli_builds_and_closes_declared_publisher_transport(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    evidence_root = tmp_path / "evidence"
+    responses_dir = evidence_root / "responses"
+    responses_dir.mkdir(parents=True)
+    built: list[tuple[str, dict[str, str], tuple[str, ...]]] = []
+    closed: list[object] = []
+    stub_transport = object()
+
+    def fake_build(policy, *, credential_values=(), credential_bindings=()):
+        built.append((policy.service_id, dict(credential_values), tuple(b.variable for b in credential_bindings)))
+        return stub_transport
+
+    def fake_capture(transport, out_dir, rel_dir):
+        assert transport is stub_transport
+        raise RuntimeError("stop after transport check")
+
+    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", fake_build)
+    monkeypatch.setattr(generate_catalogue, "close_transport", closed.append)
+    monkeypatch.setattr(generate_catalogue, "capture_station_catalogue", fake_capture)
+    env_file = tmp_path / ".env"
+    env_file.write_text("NVE_API_KEY=test-key-value\n", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="stop after transport check"):
+        generate_catalogue.main(
+            [
+                "--capture-responses",
+                str(responses_dir),
+                "--evidence-root",
+                str(evidence_root),
+                "--env-file",
+                str(env_file),
+                "--capture-record-out",
+                str(tmp_path / "capture.json"),
+                "--native-out",
+                str(evidence_root / "native.parquet"),
+            ]
+        )
+
+    assert built == [("no_nve.hydapi", {"NVE_API_KEY": "test-key-value"}, ("NVE_API_KEY",))]
+    assert closed == [stub_transport]
+
+
 @pytest.mark.parametrize("mode", ["--materialize-record", "--capture-responses"])
 def test_capture_and_materialization_require_an_explicit_evidence_root(mode, capsys):
     with pytest.raises(SystemExit) as caught:

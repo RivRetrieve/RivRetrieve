@@ -23,6 +23,7 @@ from rivretrieve._internal.source_series import (
     SeriesWindow,
     known,
 )
+from tests._planner_helpers import WrappingPlanner
 from tests.test_fetch import _RecordingStages, _test_definition
 
 PROVIDER = "independent_facts"
@@ -62,9 +63,9 @@ class _FactStages(_RecordingStages):
         self.unknown_failure_facts = False
         self.inventory_facts = None
 
-    def fetch(self, *args, **kwargs):
+    def _build_acquisition(self, needs, config):
         assert not self.forbid_fetch, "covered facts must reuse without a source call"
-        fetched = super().fetch(*args, **kwargs)
+        fetched = super()._build_acquisition(needs, config)
         base = fetched.value[0]
         payloads = tuple(
             replace(
@@ -433,15 +434,17 @@ def test_identity_unknown_route_failure_vetoes_but_inventory_uncertainty_does_no
     stages.value = 2.0
     stages.stamps = {"mean": NEW, "max": NEW}
     stages.route_status = status
-    fetch = stages.fetch
-
-    def route_with_facts(*args, **kwargs):
-        acquired = fetch(*args, **kwargs)
-        return replace(
-            acquired, outcomes=tuple(item.model_copy(update={"facts_ids": route_facts}) for item in acquired.outcomes)
-        )
-
-    monkeypatch.setattr(stages, "fetch", route_with_facts)
+    monkeypatch.setattr(
+        stages,
+        "request_planner",
+        WrappingPlanner(
+            stages.request_planner,
+            lambda acquired: replace(
+                acquired,
+                outcomes=tuple(item.model_copy(update={"facts_ids": route_facts}) for item in acquired.outcomes),
+            ),
+        ),
+    )
     result = _fetch(selection)
     veto = status is not OutcomeStatus.UNRESOLVED
     expected = {"mean": 1.0, "max": 1.0} if veto else {"mean": 2.0, "max": 2.0}

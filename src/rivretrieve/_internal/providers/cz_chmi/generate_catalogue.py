@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -44,10 +43,19 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.cz_chmi.config import SERIES_MAPPINGS, CzChmiSourceCoordinates
 from rivretrieve._internal.providers.cz_chmi.config import config as source_config
+from rivretrieve._internal.providers.cz_chmi.declaration import _CHMI_POLICY
 from rivretrieve._internal.providers.cz_chmi.origins import (
     NATIVE_TABLE_BYTE_SIZE,
     NATIVE_TABLE_SHA256,
     build_acquisition_provenance,
+)
+from rivretrieve._internal.request_policy import resolve_service_policy
+from rivretrieve._internal.transport import (
+    HttpMethod,
+    TransportFailure,
+    TransportRequest,
+    build_publisher_transport,
+    close_transport,
 )
 
 PROVIDER_ID = ProviderId("cz_chmi")
@@ -220,6 +228,10 @@ def build_station_products(station_dates: pl.DataFrame) -> StationProductCatalog
 def build_provider_info(
     catalogue_date: date,
 ) -> dict[str, object]:
+    from rivretrieve._internal.acquisition_provenance import verified_provider_terms
+
+    provenance = build_acquisition_provenance()
+    terms = verified_provider_terms(provenance.source_records, provenance.fact_bindings, provenance.withheld_facts)
     return {
         "provider_id": PROVIDER_ID,
         "name": PROVIDER_NAME,
@@ -231,8 +243,8 @@ def build_provider_info(
             "non-success HTTP responses fail the source contract"
         ),
         "catalogue_version": catalogue_date.isoformat(),
-        "license": None,
-        "citation": None,
+        "license": terms.get("license"),
+        "citation": terms.get("citation"),
     }
 
 
@@ -381,15 +393,20 @@ def _read_fixture_json(path: Path) -> dict[str, object]:
 
 
 def _read_live_json(url: str) -> dict[str, object]:
+    transport = build_publisher_transport(resolve_service_policy(_CHMI_POLICY, provider_ids=(str(PROVIDER_ID),)))
     try:
-        with urllib.request.urlopen(url, timeout=30) as response:
-            if response.status < 200 or response.status >= 300:
-                raise FatalContractError(f"cz_chmi metadata live request failed with HTTP {response.status}")
-            value = json.load(response)
-    except OSError as exc:
+        response = transport.send(TransportRequest(method=HttpMethod.GET, url=url))
+        if response.status_code < 200 or response.status_code >= 300:
+            raise FatalContractError(f"cz_chmi metadata live request failed with HTTP {response.status_code}")
+        value = json.loads(response.content.decode("utf-8"))
+    except TransportFailure as exc:
+        if exc.status_code is not None:
+            raise FatalContractError(f"cz_chmi metadata live request failed with HTTP {exc.status_code}") from exc
         raise FatalContractError("cz_chmi metadata live request failed") from exc
-    except json.JSONDecodeError as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise FatalContractError("cz_chmi metadata live response is not valid JSON") from exc
+    finally:
+        close_transport(transport)
     if not isinstance(value, dict):
         raise FatalContractError("cz_chmi metadata live response must contain a JSON object")
     return cast("dict[str, object]", value)

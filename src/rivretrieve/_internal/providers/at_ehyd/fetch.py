@@ -106,6 +106,7 @@ class AtEhydRequestPlanner:
                 fetch_window=_merge_fetch_windows([item.fetch_window for item in station_needs]),
                 window_in_identity=False,
                 emit_payload=True,
+                service_id="at_ehyd.ehyd",
                 resolve_payload=resolve_info_group,
             )
             for station, station_needs in owf_by_station.items()
@@ -139,6 +140,7 @@ class AtEhydRequestPlanner:
                         fetch_window=need.fetch_window,
                         prerequisite_acquisition_ids=(resolution.acquisition_id,),
                         failure_targets=(_request_target(station, need.product, need.known_series),),
+                        service_id="at_ehyd.ehyd",
                     )
                 )
 
@@ -163,6 +165,7 @@ class AtEhydRequestPlanner:
                         failure_targets=tuple(
                             _request_target(station, item.product, item.known_series) for item in consumers
                         ),
+                        service_id="at_ehyd.ehyd",
                         interpret_group=parse_group if len(consumers) > 1 else None,
                     )
                 )

@@ -85,7 +85,25 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
 
 @pytest.mark.parametrize(
     "provider",
-    ["ar_ina", "at_ehyd", "no_nve", "br_ana", "ch_foen", "ca_eccc", "pl_imgw", "usgs_nwis", "co_ideam", "ee_est"],
+    [
+        "ar_ina",
+        "at_ehyd",
+        "be_wal",
+        "bg_nimh",
+        "no_nve",
+        "br_ana",
+        "ch_foen",
+        "ca_eccc",
+        "pl_imgw",
+        "uk_nrfa",
+        "usgs_nwis",
+        "co_ideam",
+        "de_pegelonline",
+        "ee_est",
+        "ie_opw",
+        "it_arpae",
+        "nl_rws",
+    ],
 )
 def test_catalogue_fact_identity_includes_exact_facts_and_evidence(provider):
     from rivretrieve._internal.source_series import stable_id
@@ -285,3 +303,166 @@ def test_ee_est_packaged_series_meaning_preserves_utc_vs_daily_silence_and_gauge
     assert by_product["stage_hourly_mean"].vertical_datum.value is None
     assert by_product["stage_hourly_mean"].clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
     assert by_product["stage_hourly_mean"].label_time is None
+
+
+def test_be_wal_packaged_series_meaning_preserves_cet_interval_start_vertical_ref_and_complete_silence():
+    from rivretrieve._internal.source_series import ClippingAxis
+
+    artifact = load_packaged_catalogue_artifact(BASE / "be_wal/catalogue")
+
+    # Station 3643 HYON publishes standard discharge and gauge-zero stage;
+    # 7102 LIEGE publishes absolute stage and water temperature.
+    series_3643, _ = catalogue_series(artifact, scope=SeriesScope(station_ids=("3643",)))
+    by_3643 = {item.product_id: item.facts[0] for item in series_3643}
+    series_7102, _ = catalogue_series(artifact, scope=SeriesScope(station_ids=("7102",)))
+    by_7102 = {item.product_id: item.facts[0] for item in series_7102}
+
+    assert by_3643["discharge_daily_mean"].frequency.value == "P1D"
+    assert by_3643["discharge_daily_mean"].statistic.value == "mean"
+    assert by_3643["discharge_daily_mean"].temporal_support.value == "interval"
+    assert by_3643["discharge_daily_mean"].timestamp_anchor.value == "start"
+    assert by_3643["discharge_daily_mean"].time_zone.value == "+01:00"
+    assert by_3643["discharge_daily_mean"].day_definition.value == "+01:00"
+    assert by_3643["discharge_daily_mean"].clipping_axis is ClippingAxis.CALENDAR_DATE
+    assert by_3643["discharge_daily_mean"].label_time == "00:00"
+
+    assert by_3643["stage_hourly_mean"].vertical_reference.value == "gauge_zero"
+    assert by_3643["stage_hourly_mean"].vertical_datum.value is None
+    assert by_3643["stage_hourly_mean"].clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+    assert by_3643["stage_hourly_mean"].label_time is None
+
+    assert by_7102["stage_absolute_monthly_mean"].vertical_reference.value == "above_sea_level"
+    assert by_7102["stage_absolute_monthly_mean"].vertical_datum.value is None
+    assert by_7102["stage_absolute_monthly_mean"].frequency.value == "P1M"
+    assert by_7102["stage_absolute_monthly_mean"].clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+    assert by_7102["stage_absolute_monthly_mean"].label_time == "00:00"
+
+    assert by_7102["stage_absolute_complete"].frequency.value is None
+    assert by_7102["stage_absolute_complete"].statistic.value is None
+    assert by_7102["stage_absolute_complete"].temporal_support.value is None
+    assert by_7102["stage_absolute_complete"].timestamp_anchor.value is None
+    assert by_7102["stage_absolute_complete"].time_zone.value == "+01:00"
+    assert by_7102["stage_absolute_complete"].vertical_reference.value == "above_sea_level"
+    assert by_7102["stage_absolute_complete"].label_time is None
+
+
+def test_ie_opw_packaged_series_meaning_preserves_utc_daily_instantaneous_and_mixed_od_stage():
+    from rivretrieve._internal.source_series import ClippingAxis
+
+    artifact = load_packaged_catalogue_artifact(BASE / "ie_opw/catalogue")
+    series, _ = catalogue_series(artifact, scope=SeriesScope(station_ids=("01041",)))
+    by_product = {item.product_id: item.facts[0] for item in series}
+    assert len(by_product) == 12
+
+    assert by_product["discharge_daily_mean"].frequency.value == "P1D"
+    assert by_product["discharge_daily_mean"].statistic.value == "mean"
+    assert by_product["discharge_daily_mean"].temporal_support.value == "calendar_day"
+    assert by_product["discharge_daily_mean"].day_definition.value == "+00:00"
+    assert by_product["discharge_daily_mean"].timestamp_anchor.value == "start"
+    assert by_product["discharge_daily_mean"].time_zone.value == "+00:00"
+    assert by_product["discharge_daily_mean"].clipping_axis is ClippingAxis.CALENDAR_DATE
+    assert by_product["discharge_daily_mean"].label_time == "00:00"
+    assert by_product["discharge_daily_mean"].vertical_reference.value is None
+
+    assert by_product["stage_daily_mean"].vertical_reference.value == "above_sea_level"
+    assert by_product["stage_daily_mean"].vertical_datum.value is None
+
+    assert by_product["stage_instantaneous"].frequency.value is None
+    assert by_product["stage_instantaneous"].statistic.value == "instantaneous"
+    assert by_product["stage_instantaneous"].temporal_support.value == "instantaneous"
+    assert by_product["stage_instantaneous"].day_definition.value is None
+    assert by_product["stage_instantaneous"].timestamp_anchor.value == "measurement_time"
+    assert by_product["stage_instantaneous"].time_zone.value == "+00:00"
+    assert by_product["stage_instantaneous"].vertical_reference.value == "above_sea_level"
+    assert by_product["stage_instantaneous"].vertical_datum.value is None
+    assert by_product["stage_instantaneous"].clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+    assert by_product["stage_instantaneous"].label_time is None
+
+
+def test_it_arpae_packaged_series_meaning_preserves_eve_rt_fidupo_and_temperature():
+    from rivretrieve._internal.source_series import ClippingAxis
+
+    artifact = load_packaged_catalogue_artifact(BASE / "it_arpae/catalogue")
+    s_11255, _ = catalogue_series(artifact, scope=SeriesScope(station_ids=("11255",)))
+    by_11255 = {item.product_id: item.facts[0] for item in s_11255}
+    assert set(by_11255) == {"discharge_daily_mean", "discharge_daily_mean_realtime", "stage_daily_noon"}
+
+    for pid in ("discharge_daily_mean", "discharge_daily_mean_realtime"):
+        assert by_11255[pid].frequency.value == "P1D"
+        assert by_11255[pid].statistic.value == "mean"
+        assert by_11255[pid].temporal_support.value == "interval"
+        assert by_11255[pid].timestamp_anchor.value == "end"
+        assert by_11255[pid].time_zone.value == "+00:00"
+        assert by_11255[pid].day_definition.value is None
+        assert by_11255[pid].source_unit.value == "M**3/S"
+        assert by_11255[pid].clipping_axis is ClippingAxis.CALENDAR_DATE
+        assert by_11255[pid].label_time == "00:00"
+
+    assert by_11255["stage_daily_noon"].frequency.value == "P1D"
+    assert by_11255["stage_daily_noon"].statistic.value == "instantaneous"
+    assert by_11255["stage_daily_noon"].temporal_support.value == "instantaneous"
+    assert by_11255["stage_daily_noon"].timestamp_anchor.value == "measurement_time"
+    assert by_11255["stage_daily_noon"].time_zone.value == "+00:00"
+    assert by_11255["stage_daily_noon"].source_unit.value == "M"
+    assert by_11255["stage_daily_noon"].vertical_reference.value == "gauge_zero"
+    assert by_11255["stage_daily_noon"].vertical_datum.value is None
+    assert by_11255["stage_daily_noon"].clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+    assert by_11255["stage_daily_noon"].label_time is None
+
+    s_3028, _ = catalogue_series(artifact, scope=SeriesScope(station_ids=("3028",)))
+    by_3028 = {item.product_id: item.facts[0] for item in s_3028}
+    assert set(by_3028) == {
+        "discharge_subdaily_realtime",
+        "stage_subdaily_telemetry",
+        "water_temperature_subdaily_realtime",
+    }
+
+    assert by_3028["stage_subdaily_telemetry"].frequency.value is None
+    assert by_3028["stage_subdaily_telemetry"].statistic.value == "instantaneous"
+    assert by_3028["stage_subdaily_telemetry"].temporal_support.value == "instantaneous"
+    assert by_3028["stage_subdaily_telemetry"].timestamp_anchor.value == "measurement_time"
+    assert by_3028["stage_subdaily_telemetry"].vertical_reference.value == "gauge_zero"
+    assert by_3028["stage_subdaily_telemetry"].source_unit.value == "M"
+
+    assert by_3028["discharge_subdaily_realtime"].frequency.value is None
+    assert by_3028["discharge_subdaily_realtime"].statistic.value == "instantaneous"
+    assert by_3028["discharge_subdaily_realtime"].temporal_support.value == "instantaneous"
+    assert by_3028["discharge_subdaily_realtime"].timestamp_anchor.value == "measurement_time"
+    assert by_3028["discharge_subdaily_realtime"].source_unit.value == "M**3/S"
+
+    wt = by_3028["water_temperature_subdaily_realtime"]
+    assert wt.frequency.value is None
+    assert wt.statistic.value == "instantaneous"
+    assert wt.temporal_support.value == "instantaneous"
+    assert wt.timestamp_anchor.value == "measurement_time"
+    assert wt.source_unit.value == "K"
+    assert wt.normalized_unit == "K"
+    assert wt.clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+
+
+def test_bg_nimh_packaged_series_meaning_preserves_sofia_instantaneous_and_gauge_zero():
+    from rivretrieve._internal.source_series import ClippingAxis
+
+    artifact = load_packaged_catalogue_artifact(BASE / "bg_nimh/catalogue")
+    series, _ = catalogue_series(artifact, scope=SeriesScope(station_ids=("16850",)))
+    by_product = {item.product_id: item.facts[0] for item in series}
+    assert set(by_product) == {"discharge_daily_instantaneous", "stage_daily_instantaneous"}
+
+    for product_id, facts in by_product.items():
+        assert facts.frequency.value == "P1D"
+        assert facts.statistic.value == "instantaneous"
+        assert facts.temporal_support.value == "instantaneous"
+        assert facts.day_definition.value is None
+        assert facts.timestamp_anchor.value == "measurement_time"
+        assert facts.time_zone.value == "Europe/Sofia"
+        assert facts.clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+        assert facts.label_time == "08:00"
+        assert facts.vertical_datum.value is None
+        if product_id == "stage_daily_instantaneous":
+            assert facts.source_unit.value == "cm"
+            assert facts.normalized_unit == "cm"
+            assert facts.vertical_reference.value == "gauge_zero"
+        else:
+            assert facts.source_unit.value == "m3/s"
+            assert facts.normalized_unit == "m3/s"
+            assert facts.vertical_reference.value is None

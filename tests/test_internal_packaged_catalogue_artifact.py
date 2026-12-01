@@ -122,18 +122,15 @@ def write_artifact(
     stations: pl.DataFrame | None = None,
     station_products: pl.DataFrame | None = None,
 ) -> Path:
+    from rivretrieve._internal.catalogues.source_series import SourceDescriptions, encode_source_descriptions_parquet
+
     path.mkdir()
+    pid = str((provider_info or provider_info_dict())["provider_id"])
     pl.DataFrame(schema=CATALOGUE_SERIES_CLAIMS_SCHEMA.polars_schema).write_parquet(path / "series_claims.parquet")
-    (path / "format.json").write_text('{"catalogue_format_version":2}')
-    (path / "source_series.json").write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "provider_id": (provider_info or provider_info_dict())["provider_id"],
-                "descriptions": [],
-            }
-        )
-    )
+    (path / "format.json").write_text('{"catalogue_format_version":3}')
+    facts_bytes, series_bytes = encode_source_descriptions_parquet(SourceDescriptions(provider_id=pid, descriptions=()))
+    (path / "physical_facts.parquet").write_bytes(facts_bytes)
+    (path / "source_series.parquet").write_bytes(series_bytes)
     (path / "provider.json").write_text(
         json.dumps(provider_info or provider_info_dict(), sort_keys=True),
         encoding="utf-8",

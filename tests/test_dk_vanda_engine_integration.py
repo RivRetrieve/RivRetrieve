@@ -10,8 +10,8 @@ resolved (see `declaration.py` and research/dk-vanda-source-access.md's
 "Terms and attribution: resolved (2026-11-14)" section in the evidence
 repository) and `dk_vanda` is now a real `LiveStages` provider in
 `BUILTIN_PROVIDER_IDS`. This module is kept as-is: `driver.drive` never looks
-up the provider manifest -- it only requires a `ProviderStages`-shaped object
-(`config`, `window_declarations`, `fetch`, `parse`), exactly like
+up the provider manifest -- it only requires a `PlannedAcquisitionProvider`-shaped object
+(`config`, `window_declarations`, `request_planner`, `parse`), exactly like
 `test_internal_driver.py`'s own `provider_id="throwaway"` stub providers --
 so it remains a useful direct check of the shared window-planning, unit-
 conversion and clipping/assembly machinery against dk_vanda's real
@@ -31,18 +31,18 @@ from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, Wi
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.dk_vanda.config import config, window_declarations
-from rivretrieve._internal.providers.dk_vanda.fetch import fetch
+from rivretrieve._internal.providers.dk_vanda.fetch import DkVandaRequestPlanner
 from rivretrieve._internal.providers.dk_vanda.parse import parse
 from rivretrieve._internal.transport import TransportResponse
 
 
 class _Stages:
-    """The exact `ProviderStages` shape a future `LiveStages(stages=_Stages)` would wire,
+    """The exact `PlannedAcquisitionProvider` shape a `LiveStages(stages=_Stages)` wires,
     built directly from step 4's real dk_vanda modules."""
 
     config = config()
     window_declarations = window_declarations()
-    fetch = staticmethod(fetch)
+    request_planner = DkVandaRequestPlanner()
     parse = staticmethod(parse)
 
 

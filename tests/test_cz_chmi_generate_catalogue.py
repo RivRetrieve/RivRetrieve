@@ -389,18 +389,38 @@ def test_refresh_fixture_is_network_free_and_source_faithful(
     assert outcome.value.data["SPA1H"].null_count() == 2
 
 
-def test_refresh_live_transport_seam_uses_url_and_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[tuple[str, int]] = []
-    fixture_bytes = json.dumps(_valid_payload(), ensure_ascii=False).encode()
+def test_refresh_live_transport_seam_uses_shared_publisher_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.transport import HttpMethod, TransportRequest, TransportResponse
 
-    def fake_urlopen(url: str, *, timeout: int) -> _FixtureResponse:
-        calls.append((url, timeout))
-        return _FixtureResponse(fixture_bytes)
+    built: list[str] = []
+    closed: list[object] = []
+    sent: list[TransportRequest] = []
+    fixture_bytes = json.dumps(_valid_payload(), ensure_ascii=False).encode("utf-8")
 
-    monkeypatch.setattr(generate_catalogue.urllib.request, "urlopen", fake_urlopen)
+    class _StubTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            sent.append(request)
+            return TransportResponse(
+                content=fixture_bytes,
+                status_code=200,
+                retrieved_at=ATTESTED_DATETIME,
+                content_type="application/json",
+                url=request.url,
+                request_parameters=request.params or {},
+            )
+
+    stub = _StubTransport()
+    monkeypatch.setattr(
+        generate_catalogue,
+        "build_publisher_transport",
+        lambda policy: (built.append(policy.service_id), stub)[1],
+    )
+    monkeypatch.setattr(generate_catalogue, "close_transport", closed.append)
     outcome = generate_catalogue.refresh_native_table_from_live(retrieved_at=ATTESTED_RETRIEVED_AT)
 
-    assert calls == [(generate_catalogue.METADATA_URL, 30)]
+    assert built == ["cz_chmi.opendata"]
+    assert closed == [stub]
+    assert [(req.method, req.url) for req in sent] == [(HttpMethod.GET, generate_catalogue.METADATA_URL)]
     assert outcome.value.data.height == 3
     assert outcome.issues == ()
 
@@ -714,3 +734,17 @@ def test_native_build_requires_explicit_evidence_root(tmp_path: Path) -> None:
         generate_catalogue.main(["--native", str(tmp_path / "native.parquet"), "--out", str(tmp_path / "catalogue")])
 
     assert exc_info.value.code == 2
+
+
+def test_read_live_json_rejects_non_2xx_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.transport import TransportResponse
+
+    class _StubTransport:
+        def send(self, _request: object) -> TransportResponse:
+            return TransportResponse(b'{"error": "missing"}', 404, ATTESTED_DATETIME, "application/json", "", {})
+
+    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", lambda _policy: _StubTransport())
+    monkeypatch.setattr(generate_catalogue, "close_transport", lambda _transport: None)
+
+    with pytest.raises(FatalContractError, match="HTTP 404"):
+        generate_catalogue._read_live_json("https://opendata.chmi.cz/missing.json")

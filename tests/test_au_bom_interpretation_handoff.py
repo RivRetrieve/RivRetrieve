@@ -141,17 +141,19 @@ def test_au_bom_reuses_list_interpretation_and_matches_parse_baseline(
 
     _Stages.config = config()
     _Stages.window_declarations = window_declarations()
+    _Stages.request_planner = AuBomRequestPlanner()
+    _Stages.parse = staticmethod(spied_parse)
 
-    def _recording_fetch(*args: Any, **kwargs: Any) -> SourceAcquisition:
-        acquisition = au_bom_fetch_mod.fetch(*args, **kwargs)
+    orig_exec = driver_module.execute_planned_acquisition
+
+    def _recording_exec(*args: Any, **kwargs: Any) -> SourceAcquisition:
+        acquisition = orig_exec(*args, **kwargs)
         assert isinstance(acquisition, SourceAcquisition)
         assert len(acquisition.interpretations) == 1
         captured.append(acquisition)
         return acquisition
 
-    _Stages.fetch = staticmethod(_recording_fetch)
-    _Stages.parse = staticmethod(spied_parse)
-
+    monkeypatch.setattr(driver_module, "execute_planned_acquisition", _recording_exec)
     result = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=_Transport(), receipts=receipts)
 
     assert decode_calls == 1, f"getTimeseriesList was decoded {decode_calls} times, expected exactly 1"
@@ -164,9 +166,14 @@ def test_au_bom_reuses_list_interpretation_and_matches_parse_baseline(
 
     _BaselineStages.config = config()
     _BaselineStages.window_declarations = window_declarations()
-    _BaselineStages.fetch = staticmethod(lambda *args, **kwargs: replace(captured[0], interpretations=()))
+    _BaselineStages.request_planner = AuBomRequestPlanner()
     _BaselineStages.parse = staticmethod(real_parse)
 
+    monkeypatch.setattr(
+        driver_module,
+        "execute_planned_acquisition",
+        lambda *args, **kwargs: replace(captured[0], interpretations=()),
+    )
     baseline = driver_module.drive(req, _BaselineStages(), provenance=_provenance(req), receipts=receipts)
     _assert_driver_results_identical(result, baseline)
 
@@ -208,16 +215,18 @@ def test_au_bom_reuses_malformed_list_interpretation_and_matches_parse_baseline(
 
     _Stages.config = config()
     _Stages.window_declarations = window_declarations()
+    _Stages.request_planner = AuBomRequestPlanner()
+    _Stages.parse = staticmethod(spied_parse)
 
-    def _recording_fetch(*args: Any, **kwargs: Any) -> SourceAcquisition:
-        acquisition = au_bom_fetch_mod.fetch(*args, **kwargs)
+    orig_exec = driver_module.execute_planned_acquisition
+
+    def _recording_exec(*args: Any, **kwargs: Any) -> SourceAcquisition:
+        acquisition = orig_exec(*args, **kwargs)
         assert len(acquisition.interpretations) == 1
         captured.append(acquisition)
         return acquisition
 
-    _Stages.fetch = staticmethod(_recording_fetch)
-    _Stages.parse = staticmethod(spied_parse)
-
+    monkeypatch.setattr(driver_module, "execute_planned_acquisition", _recording_exec)
     result = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=_Transport())
 
     assert au_bom_fetch_mod.AuBomTimeseriesListCoordinates not in parse_coords
@@ -229,9 +238,14 @@ def test_au_bom_reuses_malformed_list_interpretation_and_matches_parse_baseline(
 
     _BaselineStages.config = config()
     _BaselineStages.window_declarations = window_declarations()
-    _BaselineStages.fetch = staticmethod(lambda *args, **kwargs: replace(captured[0], interpretations=()))
+    _BaselineStages.request_planner = AuBomRequestPlanner()
     _BaselineStages.parse = staticmethod(real_parse)
 
+    monkeypatch.setattr(
+        driver_module,
+        "execute_planned_acquisition",
+        lambda *args, **kwargs: replace(captured[0], interpretations=()),
+    )
     baseline = driver_module.drive(req, _BaselineStages(), provenance=_provenance(req))
     _assert_driver_results_identical(result, baseline)
 

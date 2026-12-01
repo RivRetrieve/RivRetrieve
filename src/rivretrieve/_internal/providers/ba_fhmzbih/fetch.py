@@ -74,6 +74,7 @@ class BaFhmzbihRequestPlanner:
                 fetch_window=_merge_fetch_windows([need.fetch_window for need in needs]),
                 window_in_identity=False,
                 emit_payload=True,
+                service_id="ba_fhmzbih.vodostaji",
                 resolve_payload=interpret_metadata_group,
             ),
         )
@@ -109,6 +110,7 @@ class BaFhmzbihRequestPlanner:
                     source_coordinates=product_config.coordinates,
                     fetch_window=need.fetch_window,
                     prerequisite_acquisition_ids=(res.acquisition_id,),
+                    service_id="ba_fhmzbih.vodostaji",
                 )
             )
         return ObservationPlan(requests=tuple(requests))

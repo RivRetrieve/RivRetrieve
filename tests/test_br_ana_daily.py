@@ -31,7 +31,7 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.br_ana.config import config, window_declarations
-from rivretrieve._internal.providers.br_ana.fetch import fetch
+from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner, fetch
 from rivretrieve._internal.providers.br_ana.parse import parse
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.window_planning import plan_windows
@@ -58,7 +58,7 @@ _PROVIDER = ProviderId("br_ana")
 class _Stages:
     config = config()
     window_declarations = window_declarations()
-    fetch = staticmethod(fetch)
+    request_planner = BrAnaRequestPlanner()
     parse = staticmethod(parse)
 
 

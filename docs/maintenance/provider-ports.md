@@ -43,6 +43,24 @@ Use `port/<provider>` as the base branch for all pull requests in Steps 1–7,
 including vision publication and user documentation. Verify the base branch
 when opening each pull request.
 
+While a port is in progress on `port/<provider>`, refactors on `main` can
+change how providers retrieve data, load their code or package their
+catalogues. A shared-engine migration that updates every applicable provider
+on `main` can miss a provider still on a port branch, and a clean merge with
+passing provider tests can leave that provider using outdated contracts. The
+implementing agent is responsible for keeping the port aligned with `main`:
+
+- Before requesting Step 8 review, bring `port/<provider>` up to date with
+  `main`. Review changes to the shared engine and this guide since the
+  previous alignment review, or since the port branched from `main` for its
+  first review. Identify which changes apply and adapt the provider to the
+  current contracts.
+- Rerun the affected Step 6 verification on the updated branch before handing
+  the port to the designated reviewer.
+- If changes land on `main` during review that affect the port or its
+  verification, repeat the alignment check and affected verification before
+  merge.
+
 Track the final manual review in a separate Step 8 issue. Once Steps 1–7 are
 complete, the designated reviewer checks the provider, verification results
 and user documentation. Keep any review fixes on the port branch. Merge the
@@ -155,7 +173,13 @@ availability from a station listing or turn unknown coverage into a promise.
 Use the [catalogue schemas](../../src/rivretrieve/_internal/catalogues/schemas.py)
 and [publication path](../../src/rivretrieve/_internal/catalogues/publication.py).
 The [Lithuania builder](../../src/rivretrieve/_internal/providers/lt_lhmt/generate_catalogue.py)
-illustrates provider, product, station and station-product tables. Descriptive station
+illustrates provider, product, station, series and physical-fact tables. The
+publication path writes format version 3 (`format.json` with `provenance_sha256`),
+columnar discovery and series Parquets (`products.parquet`, `stations.parquet`,
+`station_products.parquet`, `source_series.parquet`, `physical_facts.parquet`,
+`series_claims.parquet`), `provider.json` (whose `license` and `citation` must
+match `verified_catalogue_terms` verbatim), `provenance.json`, the five
+`provenance_*.parquet` relation tables, and `croissant.json`. Descriptive station
 metadata and its supporting evidence are also published through the shared path.
 
 **Outcome:** supported field mappings, catalogue coverage limits and original inputs
@@ -244,15 +268,23 @@ limits. Identify necessary shared-engine changes rather than hiding them in sour
 
 **Build toward:** the agreed scope working through the public discovery and retrieval APIs.
 
-Connect catalogue artifacts, configuration, request declarations, fetch/parse stages
-or bulk download/compile operations, and the provider declaration. Start with a
-representative end-to-end path and extend to the agreed products and real source
-differences. Develop focused tests alongside implementation. Return to research when
-code would otherwise encode an unsupported assumption.
+Connect catalogue artifacts, configuration, request declarations, `service_policies`
+(`PublisherServicePolicy`), `SourceRequestPlanner` / `parse` stages or bulk
+download/compile operations, and the provider declaration. Maintained capture and
+catalogue CLIs must obtain pooled, policy-bound transport through
+`build_publisher_transport(resolve_service_policy(...))` and release it with
+`close_transport`; direct HTTP client imports inside provider modules are rejected
+by the repository `TID251` lint boundary. Start with a representative end-to-end path
+and extend to the agreed products and real source differences. Develop focused tests
+alongside implementation. Return to research when code would otherwise encode an
+unsupported assumption.
 
 The [declaration example](../../src/rivretrieve/_internal/providers/lt_lhmt/declaration.py)
 and [manifest](../../src/rivretrieve/_internal/provider_manifest.py) show
-registration. The [Lithuania parser](../../src/rivretrieve/_internal/providers/lt_lhmt/parse.py),
+registration. Keep `declaration.py` free of eager `fetch`, `parse`, `bulk`,
+`config`, or `stage` imports by passing lazy callables through
+`LiveStages(stages_loader=...)` or `BulkStore(config_loader=...)` so discovery
+commands load only catalogues and headers. The [Lithuania parser](../../src/rivretrieve/_internal/providers/lt_lhmt/parse.py),
 [Peru SENAMHI parser](../../src/rivretrieve/_internal/providers/pe_senamhi/parse.py),
 [Austria eHYD parser](../../src/rivretrieve/_internal/providers/at_ehyd/parse.py),
 [Hub'Eau parser](../../src/rivretrieve/_internal/providers/fr_hubeau/parse.py),
@@ -280,9 +312,12 @@ independent successful results. Registration alone is not a completed provider.
 are correct within the stated scope.
 
 Extend shared contracts and the [all-provider catalogue rebuild](../../tests/test_catalogue_origin_certification.py).
-Use genuine retained responses for distinct supported routes and independently
+Verify genuine retained responses for distinct supported routes and independently
 established expected results. Check identities, timestamps and values together.
-Verify relevant cache/store behavior, catalogue lineage and distribution contents.
+Verify relevant cache/store behavior, catalogue lineage, lazy declaration imports,
+columnar pushdown contracts in `tests/test_catalogue_lazy_pushdown.py`, and
+distribution contents. When discovery or catalogue layout changes, also check
+cold-process latency and memory in `tests/benchmarks/catalogue_discovery.py`.
 
 For national or federated providers spanning multiple time zones, DST regimes,
 or regional/sub-agency prefixes, stratify live probes and retained HTTP

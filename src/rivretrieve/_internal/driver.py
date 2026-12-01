@@ -1,12 +1,13 @@
-"""drive : ObservationRequest × ProviderStages × ObservationProvenance × ReceiptMode × Transport × CredentialVariableNames × CacheMode × StoreRoot → _AssemblyResult × StoreEffects; route_window_declarations : ProviderStages × Transport → ProductWindowDeclarations."""
+"""drive : ObservationRequest × PlannedAcquisitionProvider × ObservationProvenance × ReceiptMode × Transport × CredentialVariableNames × CacheMode × StoreRoot → _AssemblyResult × StoreEffects; route_window_declarations : PlannedAcquisitionProvider × Transport → ProductWindowDeclarations."""
 
 from __future__ import annotations
 
 import calendar
 import json
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from types import MappingProxyType
 from typing import Protocol, cast, runtime_checkable
 
@@ -52,7 +53,9 @@ from rivretrieve._internal.engine import (
     SourceQuery,
     UnknownOriginFact,
     UnknownTemporalSupport,
+    WindowDeclaration,
     WindowEndpoint,
+    WindowGranularity,
     WithIssues,
     _clamp_fetch_window,
     _make_fetch_window,
@@ -67,11 +70,13 @@ from rivretrieve._internal.observations import (
 )
 from rivretrieve._internal.physical_window import native_window_envelope
 from rivretrieve._internal.primitives import CacheMode, ProductId, ProviderId
+from rivretrieve._internal.quota import CumulativeWaitBudget, QuotaCoordinator
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     SourceRequestPlanner,
     execute_planned_acquisition,
 )
+from rivretrieve._internal.request_policy import EffectiveServicePolicy
 from rivretrieve._internal.source_acquisition import FailedSourceRequest, SourceResponseMeaning
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
@@ -100,7 +105,13 @@ from rivretrieve._internal.source_series import (
     validate_series_rows,
 )
 from rivretrieve._internal.store import StoreQuery, StoreReader, StoreRoot
-from rivretrieve._internal.store.accumulation import StoreUpdate, SuccessfulReplacement, accumulate
+from rivretrieve._internal.store.accumulation import (
+    StoreUpdate,
+    SuccessfulReplacement,
+    accumulate,
+    evict_expired_retention,
+    manifest_has_expired_retention,
+)
 from rivretrieve._internal.store.authority import CurrentEvidence, project_evidence
 from rivretrieve._internal.store.provenance import encode_source_call
 from rivretrieve._internal.store.receipts import encode_store_excerpt
@@ -126,6 +137,7 @@ from rivretrieve._internal.transport import (
 )
 from rivretrieve._internal.window_planning import plan_windows
 
+_REAL_EXECUTE_PLANNED_ACQUISITION = execute_planned_acquisition
 _FETCH_WINDOW_PADDING = timedelta(days=2)
 _DEFAULT_CONVERT = convert
 
@@ -396,6 +408,14 @@ def _source_failure_issue(
     details["request_url"] = failure.request.url
     if isinstance(failure, CredentialExchangeError) and failure.transport_reason is not None:
         details["transport_failure_reason"] = failure.transport_reason.value
+    if failure.quota_diagnostics is not None:
+        diag = failure.quota_diagnostics
+        details["service_id"] = diag.service_id
+        details["scope_label"] = diag.scope_label
+        details["required_wait_seconds"] = diag.required_wait_seconds
+        details["remaining_wait_seconds"] = diag.remaining_wait_seconds
+        details["quota_wait_limit_seconds"] = diag.quota_wait_limit_seconds
+        details["reset_timing_known"] = diag.reset_timing_known
     if failure.status_code == 404 and not isinstance(failure, CredentialExchangeError):
         return Issue(
             severity="warning",
@@ -414,9 +434,10 @@ def _source_failure_issue(
             f"HTTP {failure.status_code}; check {names}."
         )
     elif isinstance(failure, CredentialExchangeError):
+        extra = f" {failure.quota_diagnostics.reason}" if failure.quota_diagnostics is not None else ""
         message = (
             f"Provider {provider_id} authentication failed for station {station_id}, product {product_id}: "
-            f"{failure.reason.value}."
+            f"{failure.reason.value}.{extra}"
         )
     elif failure.reason is TransportFailureReason.HTTP_STATUS:
         message = (
@@ -434,10 +455,16 @@ def _source_failure_issue(
             TransportFailureReason.RETAINED_METADATA_UNSAFE: (
                 "the response could not be retained without exposing a credential"
             ),
+            TransportFailureReason.QUOTA_WAIT_EXCEEDED: "the required quota wait exceeded the configured allowance",
+            TransportFailureReason.QUOTA_EXHAUSTED: "the publisher quota was exhausted",
             TransportFailureReason.HTTP_STATUS: "the source returned a non-success HTTP status",
         }[failure.reason]
         status = f" with HTTP status {failure.status_code}" if failure.status_code is not None else ""
-        message = f"Provider {provider_id} failed for station {station_id}, product {product_id}: {reason_text}{status} ({failure.category.value})."
+        extra = f" {failure.quota_diagnostics.reason}" if failure.quota_diagnostics is not None else ""
+        message = (
+            f"Provider {provider_id} failed for station {station_id}, product {product_id}: "
+            f"{reason_text}{status} ({failure.category.value}).{extra}"
+        )
     return Issue(
         severity="error",
         code="source.request_failed",
@@ -445,32 +472,6 @@ def _source_failure_issue(
         details=details,
         provider_id=provider_id,
     )
-
-
-class ProviderStages(Protocol):
-    """Fetch returns ordered source calls; parse receives each exact Payload without transformation."""
-
-    config: ProviderConfig
-    window_declarations: ProductWindowDeclarations
-
-    @staticmethod
-    def fetch(
-        stations: tuple[str, ...],
-        products: tuple[ProductId, ...],
-        rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-        fetch_window: FetchWindow,
-        config: ProviderConfig,
-        transport: Transport,
-        *,
-        scope: SeriesScope | None = None,
-        known_series: tuple[SourceSeries, ...] = (),
-    ) -> WithIssues[tuple[Payload, ...]]: ...
-
-    @staticmethod
-    def parse(
-        payload: Payload,
-        config: ProviderConfig,
-    ) -> ParsedSeries: ...
 
 
 @runtime_checkable
@@ -491,16 +492,15 @@ class PlannedAcquisitionProvider(Protocol):
 
     config: ProviderConfig
     window_declarations: ProductWindowDeclarations
-    request_planner: SourceRequestPlanner
+
+    @property
+    def request_planner(self) -> SourceRequestPlanner: ...
 
     @staticmethod
     def parse(
         payload: Payload,
         config: ProviderConfig,
     ) -> ParsedSeries: ...
-
-
-type DriverStages = ProviderStages | PlannedAcquisitionProvider
 
 
 @runtime_checkable
@@ -2540,9 +2540,36 @@ def _unique_calls(calls: tuple[dict[str, object], ...]) -> tuple[dict[str, objec
     return tuple(result)
 
 
+def _effective_window_declaration(
+    declaration: WindowDeclaration,
+    service_policies: Mapping[str, EffectiveServicePolicy] | None,
+    default_service_id: str | None,
+) -> WindowDeclaration:
+    if not service_policies or declaration.size is None:
+        return declaration
+    selected = (
+        (service_policies[default_service_id],)
+        if default_service_id is not None and default_service_id in service_policies
+        else tuple(service_policies.values())
+    )
+    if declaration.granularity == WindowGranularity("capped-span"):
+        day_caps = [policy.request_window_days for policy in selected if policy.request_window_days is not None]
+        if day_caps:
+            effective_days = min(day_caps)
+            if effective_days < declaration.size:
+                return replace(declaration, size=effective_days)
+    elif declaration.granularity == WindowGranularity("n-year-chunk"):
+        year_caps = [policy.request_window_years for policy in selected if policy.request_window_years is not None]
+        if year_caps:
+            effective_years = min(year_caps)
+            if effective_years < declaration.size:
+                return replace(declaration, size=effective_years)
+    return declaration
+
+
 def drive(
     request: ObservationRequest,
-    provider: DriverStages,
+    provider: PlannedAcquisitionProvider,
     *,
     provenance: ObservationProvenance,
     receipts: ReceiptMode = ReceiptMode.OMIT,
@@ -2551,6 +2578,13 @@ def drive(
     cache: CacheMode = "bypass",
     store: StoreRoot | None = None,
     reader: StoreReader | None = None,
+    service_policies: Mapping[str, EffectiveServicePolicy] | None = None,
+    service_transports: Mapping[str, Transport] | None = None,
+    default_service_id: str | None = None,
+    coordinator: QuotaCoordinator | None = None,
+    wait_budget: CumulativeWaitBudget | None = None,
+    account_keys: Mapping[str, str] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> _AssemblyResult:
     if not isinstance(receipts, ReceiptMode):
         raise TypeError("receipts must be ReceiptMode")
@@ -2664,6 +2698,16 @@ def drive(
     manifest: AccumulatedStoreManifest | None = None
     held_evidence: CurrentEvidence | None = None
     resolved_reader = reader or StoreReader()
+    retention_cutoff: datetime | None = None
+    if cache != "bypass" and config.cache is not None and config.cache.max_retention is not None:
+        reference_now = provenance.requested_at
+        if reference_now is None:
+            from rivretrieve._internal.transport import _SystemClock
+
+            reference_now = _SystemClock().utcnow()
+        if reference_now.tzinfo is None:
+            raise FatalContractError("Retention evaluation requires a timezone-aware requested_at instant")
+        retention_cutoff = reference_now.astimezone(UTC) - config.cache.max_retention
     if cache != "bypass":
         assert store is not None
         from rivretrieve._internal.store.reader import require_readable_store
@@ -2673,6 +2717,11 @@ def drive(
         if held is not None:
             if not isinstance(held, AccumulatedStoreManifest):
                 raise FatalContractError("Live retrieval requires an accumulated store")
+            if retention_cutoff is not None and manifest_has_expired_retention(held, retention_cutoff):
+                evict_expired_retention(store, request.provider_id, cutoff=retention_cutoff)
+                resolved_reader.invalidate()
+                held = resolved_reader.status(store, request.provider_id).manifest
+                assert isinstance(held, AccumulatedStoreManifest)
             manifest = held
             held_evidence = resolved_reader.evidence(store, request.provider_id)
     resolved_transport = HttpClient() if transport is None else transport
@@ -2743,18 +2792,19 @@ def drive(
         if reuse is None:
             if product not in declarations.products:
                 raise FatalContractError(f"Missing window declaration for {product}")
-            declaration = declarations.products[product]
+            declaration = _effective_window_declaration(
+                declarations.products[product],
+                service_policies,
+                default_service_id,
+            )
             fetch_window = _padded_interval(interval, padding=declaration.fetch_padding)
             _require_fetch_window_contains_requested(fetch_window, request.window)
             rendered = plan_windows(fetch_window, declaration)
         plans.append(
             _PairRetrieval(station, product, pair_scope, pair_series, interval, window, reuse, fetch_window, rendered)
         )
-    if isinstance(provider, PlannedAcquisitionProvider):
-        uncached_plans = tuple(plan for plan in plans if plan.reuse is None)
-        groups = (uncached_plans,) if uncached_plans else ()
-    else:
-        groups = tuple((plan,) for plan in plans if plan.reuse is None)
+    uncached_plans = tuple(plan for plan in plans if plan.reuse is None)
+    groups = (uncached_plans,) if uncached_plans else ()
     group_for_pair = {(plan.station, plan.product): index for index, group in enumerate(groups) for plan in group}
     acquired: dict[int, _AcquiredGroup | TransportFailure | CredentialExchangeError] = {}
     payload_indices: dict[tuple[int, int], int] = {}
@@ -2946,49 +2996,70 @@ def drive(
                 }
             )
             try:
-                if isinstance(provider, PlannedAcquisitionProvider):
-                    needs = tuple(
-                        ConsumerNeed(
-                            station=item.station,
-                            product=item.product,
-                            scope=item.scope,
-                            known_series=item.series,
-                            interval=item.interval,
-                            window=item.window,
-                            fetch_window=cast("FetchWindow", item.fetch_window),
-                            rendered=item.rendered,
-                        )
-                        for item in group
+                needs = tuple(
+                    ConsumerNeed(
+                        station=item.station,
+                        product=item.product,
+                        scope=item.scope,
+                        known_series=item.series,
+                        interval=item.interval,
+                        window=item.window,
+                        fetch_window=cast("FetchWindow", item.fetch_window),
+                        rendered=item.rendered,
                     )
-                    acquired[group_index] = _acquire_group(
-                        execute_planned_acquisition(
-                            provider.request_planner,
-                            needs,
-                            config,
-                            _SourceResponseTransport(resolved_transport),
-                        ),
-                        group,
-                        retain_bytes=receipts is ReceiptMode.INCLUDE,
-                        group_scope=group_scope,
+                    for item in group
+                )
+                wrapped_service_transports = (
+                    {sid: _SourceResponseTransport(tr) for sid, tr in service_transports.items()}
+                    if service_transports is not None
+                    else None
+                )
+                source_transport = _SourceResponseTransport(resolved_transport)
+                if execute_planned_acquisition is _REAL_EXECUTE_PLANNED_ACQUISITION:
+                    acquisition_result = execute_planned_acquisition(
+                        provider.request_planner,
+                        needs,
+                        config,
+                        source_transport,
+                        retain_bytes=True,
+                        service_policies=service_policies,
+                        service_transports=wrapped_service_transports,
+                        default_service_id=default_service_id,
+                        coordinator=coordinator,
+                        wait_budget=wait_budget,
+                        account_keys=account_keys,
+                        cancel_event=cancel_event,
                     )
                 else:
-                    fetch_window = group[0].fetch_window
-                    assert fetch_window is not None
-                    acquired[group_index] = _acquire_group(
-                        provider.fetch(
-                            (station,),
-                            tuple(item.product for item in group),
-                            MappingProxyType({item.product: item.rendered for item in group}),
-                            fetch_window,
-                            config,
-                            _SourceResponseTransport(resolved_transport),
-                            scope=group_scope,
-                            known_series=tuple(series for item in group for series in item.series),
-                        ),
-                        group,
-                        retain_bytes=receipts is ReceiptMode.INCLUDE,
-                        group_scope=group_scope,
+                    extra_kwargs: dict[str, object] = {}
+                    if service_policies is not None:
+                        extra_kwargs["service_policies"] = service_policies
+                    if wrapped_service_transports is not None:
+                        extra_kwargs["service_transports"] = wrapped_service_transports
+                    if default_service_id is not None:
+                        extra_kwargs["default_service_id"] = default_service_id
+                    if coordinator is not None:
+                        extra_kwargs["coordinator"] = coordinator
+                    if wait_budget is not None:
+                        extra_kwargs["wait_budget"] = wait_budget
+                    if account_keys is not None:
+                        extra_kwargs["account_keys"] = account_keys
+                    if cancel_event is not None:
+                        extra_kwargs["cancel_event"] = cancel_event
+                    acquisition_result = execute_planned_acquisition(
+                        provider.request_planner,
+                        needs,
+                        config,
+                        source_transport,
+                        **extra_kwargs,
                     )
+                acquired[group_index] = _acquire_group(
+                    acquisition_result,
+                    group,
+                    retain_bytes=receipts is ReceiptMode.INCLUDE,
+                    group_scope=group_scope,
+                )
+                del acquisition_result
             except (TransportFailure, CredentialExchangeError) as failure:
                 acquired[group_index] = failure
         result = acquired[group_index]
@@ -4007,6 +4078,11 @@ def drive(
             ),
         )
         resolved_reader.invalidate()
+        if retention_cutoff is not None and manifest_has_expired_retention(published, retention_cutoff):
+            evicted = evict_expired_retention(store, request.provider_id, cutoff=retention_cutoff)
+            if evicted is not None:
+                published = evicted
+            resolved_reader.invalidate()
         prior_diagnostics = (
             {
                 item.outcome_id

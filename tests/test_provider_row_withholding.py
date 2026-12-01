@@ -80,9 +80,9 @@ def test_public_find_admits_previously_withheld_baseline_stations() -> None:
     for provider_id, station_id in (("ba_fhmzbih", "1010"), ("fr_hubeau", "01010000")):
         selection = rr.find(provider=provider_id, station=station_id)
         assert selection.series
-        assert not selection.acquisition_provenance[0].header.withheld_facts
+        assert not rr.provenance(provider_id).header.withheld_facts
 
     selection = rr.find(provider="th_thaiwater", station="1", quantity="stage")
     assert rr.as_frame(selection).height == 1
-    provenance = selection.acquisition_provenance[0]
+    provenance = rr.provenance("th_thaiwater")
     assert provenance.header.withheld_facts == ()

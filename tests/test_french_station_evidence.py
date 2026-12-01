@@ -17,7 +17,9 @@ pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 )
 @pytest.mark.parametrize("field", ["station_id", "latitude", "longitude", "crs"])
 def test_canonical_station_fact_resolves_to_native_inventory(provider, required_acquisitions, field):
-    evidence = rr.find(provider=provider, station="1232000101").acquisition_provenance[0]
+    selected = rr.find(provider=provider, station="1232000101")
+    assert provider in selected.catalogue_provenance_sha256
+    evidence = rr.provenance(provider)
     graph = resolve_evidence(evidence, FactSelection(names=(f"station.{field}",)))
     actual = {node["identifier"] for node in graph["@graph"] if str(node["@id"]).startswith("acquisition/")}
     assert required_acquisitions <= actual
