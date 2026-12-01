@@ -137,11 +137,9 @@ def test_recent_daily_dates_are_never_returned_or_stored(files: type[Files]) -> 
     assert first.data["time"].dt.date().to_list() == _days(date(2026, 11, 25), date(2026, 11, 29))
     assert len(files.urls) == 1
 
-    # Dates before the cut come from the store. The engine widens a request ending on a date to
-    # the next date's 01:59 label (the +02:00 segment), so only requests ending before the newest
-    # covered date are answered from the store.
-    stored = rr.fetch(selection, start="2026-11-25", end="2026-11-28", cache="reuse")
-    assert stored.data["time"].dt.date().to_list() == _days(date(2026, 11, 25), date(2026, 11, 28))
+    # Dates before the cut, including the newest covered date, come from the store.
+    stored = rr.fetch(selection, start="2026-11-25", end="2026-11-29", cache="reuse")
+    assert stored.data["time"].dt.date().to_list() == _days(date(2026, 11, 25), date(2026, 11, 29))
     assert len(files.urls) == 1
 
     # A request reaching the cut downloads again; with the source unavailable the store holds no
@@ -184,7 +182,7 @@ def test_daily_rows_past_a_stopped_files_last_row_are_requested_again(files: typ
     selection = _select("34031", "discharge_daily")
     first = rr.fetch(selection, start="2026-11-05", end="2026-11-20", cache="reuse", on_issue="ignore")
     assert first.data["time"].dt.date().max() == date(2026, 11, 10)
-    rr.fetch(selection, start="2026-11-05", end="2026-11-09", cache="reuse")
+    rr.fetch(selection, start="2026-11-05", end="2026-11-10", cache="reuse")
     assert len(files.urls) == 1
     rr.fetch(selection, start="2026-11-05", end="2026-11-11", cache="reuse", on_issue="ignore")
     assert len(files.urls) == 2

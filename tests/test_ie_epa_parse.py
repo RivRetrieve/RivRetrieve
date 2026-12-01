@@ -124,21 +124,32 @@ def payload(
     )
 
 
-def windows(parsed: ParsedSeries, status: OutcomeStatus) -> list[tuple[datetime, datetime]]:
-    """Distinct windows of one status across the file's series."""
-    return sorted({(o.window.start, o.window.end) for o in parsed.outcomes if o.status is status})
+def zones(parsed: ParsedSeries) -> dict[str, str]:
+    return {fact.facts_id: fact.time_zone.value or "" for series in parsed.series for fact in series.facts}
+
+
+def windows(parsed: ParsedSeries, status: OutcomeStatus, zone: str = "+00:00") -> list[tuple[datetime, datetime]]:
+    """Distinct windows of one status in one clock-offset segment (labels equal UTC at ``+00:00``)."""
+    by_fact = zones(parsed)
+    return sorted(
+        {
+            (o.window.start, o.window.end)
+            for o in parsed.outcomes
+            if o.status is status and (not o.facts_ids or by_fact[o.facts_ids[0]] == zone)
+        }
+    )
 
 
 def eod(day: date) -> datetime:
     return datetime.combine(day, END_OF_DAY)
 
 
-def covered(parsed: ParsedSeries) -> list[tuple[datetime, datetime]]:
-    return windows(parsed, OutcomeStatus.SUCCESS) + windows(parsed, OutcomeStatus.EMPTY)
+def covered(parsed: ParsedSeries, zone: str = "+00:00") -> list[tuple[datetime, datetime]]:
+    return windows(parsed, OutcomeStatus.SUCCESS, zone) + windows(parsed, OutcomeStatus.EMPTY, zone)
 
 
-def unresolved(parsed: ParsedSeries) -> list[tuple[datetime, datetime]]:
-    return windows(parsed, OutcomeStatus.UNRESOLVED)
+def unresolved(parsed: ParsedSeries, zone: str = "+00:00") -> list[tuple[datetime, datetime]]:
+    return windows(parsed, OutcomeStatus.UNRESOLVED, zone)
 
 
 def _days(first: date, last: date) -> list[date]:
@@ -206,8 +217,10 @@ def test_recent_days_cut_leaves_the_newest_row_unresolved() -> None:
     )
     assert covered(parsed) == []
     assert unresolved(parsed) == [(datetime(2026, 11, 28), eod(date(2026, 11, 28)))]
-    (outcome,) = parsed.outcomes
-    assert "incomplete until the next exports" in (outcome.reason or "")
+    # Other segments cover only labels before their 2026-11-28 GMT-day start, with no rows there.
+    assert OutcomeStatus.SUCCESS not in {o.status for o in parsed.outcomes}
+    unresolved_outcomes = [o for o in parsed.outcomes if o.status is OutcomeStatus.UNRESOLVED]
+    assert all("incomplete until the next exports" in (o.reason or "") for o in unresolved_outcomes)
 
 
 @pytest.mark.parametrize("parameter", ["Q", "S"])
@@ -280,7 +293,7 @@ def test_file_without_rows_covers_nothing() -> None:
         ),
         config(),
     )
-    assert [o.status for o in parsed.outcomes] == [OutcomeStatus.UNRESOLVED]
+    assert {o.status for o in parsed.outcomes} == {OutcomeStatus.UNRESOLVED}
     assert unresolved(parsed) == [(datetime(2000, 1, 1), eod(date(2000, 12, 31)))]
     assert parsed.rows.is_empty() and parsed.issues == ()
 
@@ -324,8 +337,9 @@ def test_15min_last_row_is_covered_for_both_variants() -> None:
     last = datetime(2026, 11, 28, 12, 0)
     by_variant = {s.series_id: s.variant for s in parsed.series}
     assert sorted(by_variant.values()) == ["absolute", "relative"]
+    by_fact = zones(parsed)
     for series_id in by_variant:
-        own = [o for o in parsed.outcomes if o.series_id == series_id]
+        own = [o for o in parsed.outcomes if o.series_id == series_id and by_fact[o.facts_ids[0]] == "+00:00"]
         assert [(o.status, o.window.start, o.window.end) for o in own] == [
             (OutcomeStatus.SUCCESS, datetime(2026, 11, 28), last),
             (OutcomeStatus.UNRESOLVED, last + US, eod(date(2026, 12, 30))),
@@ -394,8 +408,8 @@ def test_rows_take_time_zone_and_facts_from_one_offset_result() -> None:
         (datetime(2020, 7, 15, 1), "+01:00"),
     ]
     assert all(facts[f] == z for _, z, f in got)
-    (outcome,) = [o for o in parsed.outcomes if o.status is OutcomeStatus.SUCCESS]
-    assert set(outcome.facts_ids) == set(facts)
+    covered_facts = {o.facts_ids for o in parsed.outcomes if o.status is OutcomeStatus.SUCCESS}
+    assert covered_facts == {(fact,) for fact in facts}
 
 
 def test_repeated_autumn_hour_is_resolved_by_file_order() -> None:
@@ -505,7 +519,7 @@ def test_series_ids_match_the_catalogue_definitions() -> None:
 @pytest.mark.parametrize(
     ("rows", "kwargs"),
     [
-        pytest.param(["2020-01-01 00:00:00;1.0;Good", ""], {}, id="empty-data-line"),
+        pytest.param(["", "2020-01-01 00:00:00;1.0;Good"], {}, id="empty-data-line"),
         pytest.param(["2020-01-01 00:00:00;1.0"], {}, id="missing-field"),
         pytest.param(["2020-01-01T00:00:00;1.0;Good"], {}, id="timestamp-format"),
         pytest.param(["2020-1-01 00:00:00;1.0;Good"], {}, id="timestamp-digits"),
@@ -595,6 +609,50 @@ def test_outcome_windows_never_overlap_within_a_series() -> None:
         ),
         config(),
     )
-    spans = sorted((o.window.start, o.window.end) for o in parsed.outcomes)
-    assert all(a[1] < b[0] for a, b in zip(spans, spans[1:], strict=False))
-    assert SeriesWindow(start=spans[0][0], end=spans[-1][1]).end == eod(date(2026, 12, 5))
+    for fact in zones(parsed):
+        spans = sorted((o.window.start, o.window.end) for o in parsed.outcomes if o.facts_ids == (fact,))
+        assert len(spans) == 2
+        assert spans[0][1] + US == spans[1][0]
+        assert SeriesWindow(start=spans[0][0], end=spans[-1][1]).end == eod(date(2026, 12, 5))
+
+
+def test_daily_segments_are_covered_through_the_same_gmt_day() -> None:
+    """The +01:00 and +02:00 segments label the same GMT day one and two hours later."""
+    rows = [daily_row(day, "1.0") for day in _days(date(2026, 11, 1), date(2026, 11, 10))]
+    parsed = parse(
+        payload(
+            "34031",
+            "Q",
+            "complete_daymean",
+            hosted("34031", "Q", "complete_daymean", rows),
+            datetime(2026, 11, 3),
+            datetime(2026, 11, 13, 1, 59, 59, 999999),
+        ),
+        config(),
+    )
+    for zone, hours in (("+00:00", 0), ("+01:00", 1), ("+02:00", 2)):
+        end = eod(date(2026, 11, 10)) + timedelta(hours=hours)
+        assert covered(parsed, zone) == [(datetime(2026, 11, 3), end)]
+        assert unresolved(parsed, zone) == [(end + US, datetime(2026, 11, 13, 1, 59, 59, 999999))]
+
+
+def test_15min_file_ending_in_the_repeated_hour_covers_its_earlier_rows() -> None:
+    rows = [
+        "2016-10-30 01:00:00;0.246;Good",
+        "2016-10-30 01:45:00;0.247;Good",
+        "2016-10-30 01:00:00;0.247;Good",
+    ]
+    parsed = parse(
+        payload(
+            "10048",
+            "Q",
+            "complete_15min",
+            hosted("10048", "Q", "complete_15min", rows),
+            datetime(2016, 10, 30),
+            datetime(2016, 10, 30, 3),
+        ),
+        config(),
+    )
+    # The last row is 01:00 UTC: 01:00 at +00:00 and 02:00 at +01:00, so 01:45 +01:00 is covered.
+    assert covered(parsed, "+00:00") == [(datetime(2016, 10, 30), datetime(2016, 10, 30, 1))]
+    assert covered(parsed, "+01:00") == [(datetime(2016, 10, 30), datetime(2016, 10, 30, 2))]

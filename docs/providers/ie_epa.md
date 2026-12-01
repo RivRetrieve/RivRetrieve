@@ -4,7 +4,7 @@
 | --- | --- |
 | Provider | `ie_epa` |
 | Publisher | Environmental Protection Agency (EPA), HydroNet |
-| Access | Open; each request downloads the station's whole file |
+| Access | Open |
 | Licence | CC BY 4.0 |
 
 This page describes the packaged station catalogue, what each published value
@@ -181,7 +181,10 @@ return them; select them by product or by `statistic="instantaneous"`.
 
 Each row's `Quality Code Name` is kept exactly as written in the observation
 annotation `quality_code_name` (schema `ie_epa.observation`). RivRetrieve does
-not rank the codes or report them as issues.
+not rank the codes or report them as issues. A 15-minute stage row has one code
+for both `Value` and `Absolute Value`. Where `Absolute Value` is empty but
+`Value` is not, the `absolute` series has an unmeasured slot that keeps the code
+of `Value`.
 
 The codes in the files differ from those in the
 [HydroNet FAQ](https://epawebapp.epa.ie/Hydronet/output/html/FAQ.html). The
@@ -284,8 +287,8 @@ station's file list:
   statement that the series does not exist, so RivRetrieve never marks it
   `unavailable`. Unknown pairs can still be selected.
 
-An `unknown` station-product is requested in the same way as an available one. If HydroNet has since published the file, its data
-is returned. If the file does not exist, HydroNet answers with HTTP 404 and the
+An `unknown` station-product is requested in the same way as an available one.
+If HydroNet has since published the file, its data is returned. If the file does not exist, HydroNet answers with HTTP 404 and the
 request is reported as a failed request for that series. It is not treated as a
 successful answer with no data, so a later request tries again.
 

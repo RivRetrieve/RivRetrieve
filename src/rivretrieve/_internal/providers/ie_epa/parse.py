@@ -269,12 +269,7 @@ def _interpret(
     scope: SeriesScope,
 ) -> ParsedSeries:
     daily = coordinates.file == "complete_daymean"
-    covered_end, unresolved_reason = _covered_end(source.labels, daily=daily, retrieved=retrieved)
-    covered = (
-        SeriesWindow(start=window.start, end=min(window.end, covered_end), axis=window.axis)
-        if covered_end is not None and window.start <= covered_end
-        else None
-    )
+    covered_until, unresolved_reason = _covered_until(source, daily=daily, retrieved=retrieved)
     frames: list[pl.DataFrame] = []
     slot_frames: list[pl.DataFrame] = []
     outcomes: list[RetrievalOutcome] = []
@@ -283,58 +278,72 @@ def _interpret(
         rows, slots = _series_rows(station, product, definition, series, source)
         frames.append(rows)
         slot_frames.append(slots)
-        facts_ids = tuple(fact.facts_id for fact in series.facts)
-        if covered is not None:
-            measured = _within(rows, covered, daily=daily)
-            status = OutcomeStatus.SUCCESS if measured else OutcomeStatus.EMPTY
-            outcomes.append(
-                RetrievalOutcome(
-                    outcome_id=stable_id(payload.acquisition_id, series.series_id, "covered"),
-                    series_id=series.series_id,
-                    station_id=station,
-                    product_id=str(product),
-                    window=covered,
-                    status=status,
-                    facts_ids=facts_ids,
-                    retrieved_at=retrieved,
+        any_covered = False
+        for fact in series.facts:
+            # Each segment's native labels sit its offset ahead of UTC, and the engine reads
+            # each segment's window on its own labels.
+            covered_end = None if covered_until is None else covered_until + _offset(fact.time_zone.value)
+            if covered_end is not None and window.start <= covered_end:
+                any_covered = True
+                covered = SeriesWindow(start=window.start, end=min(window.end, covered_end), axis=window.axis)
+                measured = rows.filter(
+                    (pl.col("facts_id") == fact.facts_id) & pl.col("time").is_between(covered.start, covered.end)
                 )
-            )
-            if definition.reference == "gauge_datum":
-                series_rows.append(
-                    {
-                        "series_id": series.series_id,
-                        "station_gauge_datum_unit": source.headers["station_gauge_datum_unit"],
-                    }
+                outcomes.append(
+                    RetrievalOutcome(
+                        outcome_id=stable_id(payload.acquisition_id, series.series_id, fact.facts_id, "covered"),
+                        series_id=series.series_id,
+                        station_id=station,
+                        product_id=str(product),
+                        window=covered,
+                        status=OutcomeStatus.SUCCESS if measured.height else OutcomeStatus.EMPTY,
+                        facts_ids=(fact.facts_id,),
+                        retrieved_at=retrieved,
+                    )
                 )
-        unresolved_start = window.start if covered is None else covered.end + _ONE_MICROSECOND
-        if unresolved_start <= window.end:
-            outcomes.append(
-                RetrievalOutcome(
-                    outcome_id=stable_id(payload.acquisition_id, series.series_id, "unresolved"),
-                    series_id=series.series_id,
-                    station_id=station,
-                    product_id=str(product),
-                    window=SeriesWindow(start=unresolved_start, end=window.end, axis=window.axis),
-                    status=OutcomeStatus.UNRESOLVED,
-                    facts_ids=facts_ids,
-                    reason=unresolved_reason,
-                    retrieved_at=retrieved,
+                unresolved_start = covered.end + _ONE_MICROSECOND
+            else:
+                unresolved_start = window.start
+            if unresolved_start <= window.end:
+                outcomes.append(
+                    RetrievalOutcome(
+                        outcome_id=stable_id(payload.acquisition_id, series.series_id, fact.facts_id, "unresolved"),
+                        series_id=series.series_id,
+                        station_id=station,
+                        product_id=str(product),
+                        window=SeriesWindow(start=unresolved_start, end=window.end, axis=window.axis),
+                        status=OutcomeStatus.UNRESOLVED,
+                        facts_ids=(fact.facts_id,),
+                        reason=unresolved_reason,
+                        retrieved_at=retrieved,
+                    )
                 )
+        if any_covered and definition.reference == "gauge_datum":
+            series_rows.append(
+                {
+                    "series_id": series.series_id,
+                    "station_gauge_datum_unit": source.headers["station_gauge_datum_unit"],
+                }
             )
     members = tuple(series.series_id for _, series in definitions)
-    evidence = (f"source-call:{payload.acquisition_id}",)
+    # The +00:00 segment's window is the narrowest: labels there equal UTC.
+    inventory_window = (
+        SeriesWindow(start=window.start, end=min(window.end, covered_until), axis=window.axis)
+        if covered_until is not None and window.start <= covered_until
+        else None
+    )
     inventory = InventorySnapshot(
         snapshot_id=stable_id(payload.acquisition_id, *members, "inventory"),
         scope=scope,
         members=members,
         member_facts=tuple((series.series_id, tuple(f.facts_id for f in series.facts)) for _, series in definitions),
-        completeness=InventoryCompleteness.COMPLETE if covered is not None else InventoryCompleteness.INCOMPLETE,
+        completeness=InventoryCompleteness.COMPLETE if inventory_window else InventoryCompleteness.INCOMPLETE,
         access=coordinates.path,
         origin="response",
         acquired_at=retrieved,
-        window=covered or window,
-        evidence=evidence,
-        reason=None if covered is not None else unresolved_reason,
+        window=inventory_window or window,
+        evidence=(f"source-call:{payload.acquisition_id}",),
+        reason=None if inventory_window else unresolved_reason,
     )
     rows = pl.concat(frames)
     return ParsedSeries(
@@ -347,29 +356,29 @@ def _interpret(
     )
 
 
-def _covered_end(labels: Sequence[datetime], *, daily: bool, retrieved: datetime | None) -> tuple[datetime | None, str]:
-    """Return the last covered native instant, or ``None``, and why later time stays unresolved."""
-    if not labels:
+def _offset(time_zone: str | None) -> timedelta:
+    if time_zone is None:
+        raise FatalContractError("ie_epa fact segment lacks a fixed clock offset")
+    return timedelta(hours=int(time_zone[1:3]))
+
+
+def _covered_until(source: _File, *, daily: bool, retrieved: datetime | None) -> tuple[datetime | None, str]:
+    """Return the last covered instant in UTC, or ``None``, and why later time stays unresolved.
+
+    A daily file is covered through the end of a GMT day; a 15-minute file through the
+    instant of its last row.
+    """
+    if not source.labels:
         return None, _NO_ROWS_REASON
-    last = labels[-1]
+    last = source.labels[-1]
     if not daily:
-        return last, _AFTER_LAST_ROW_REASON
+        return last - _offset(source.offsets[-1]), _AFTER_LAST_ROW_REASON
     if retrieved is None:
         return None, _UNKNOWN_DOWNLOAD_DATE_REASON
     last_complete: date = retrieved.astimezone(UTC).date() - timedelta(days=2)
     if last.date() <= last_complete:
         return datetime.combine(last.date(), time.max), _AFTER_LAST_ROW_REASON
     return datetime.combine(last_complete, time.max), _RECENT_DAYS_REASON
-
-
-def _within(rows: pl.DataFrame, window: SeriesWindow, *, daily: bool) -> bool:
-    if rows.is_empty():
-        return False
-    if daily:
-        inside = pl.col("time").dt.date().is_between(window.start.date(), window.end.date(), closed="both")
-    else:
-        inside = pl.col("time").is_between(window.start, window.end, closed="both")
-    return bool(rows.select(inside.any()).item())
 
 
 def _series_rows(
