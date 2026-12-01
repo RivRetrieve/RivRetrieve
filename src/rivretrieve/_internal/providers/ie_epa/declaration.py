@@ -1,9 +1,8 @@
 """Provider declaration for Ireland Environmental Protection Agency HydroNet (`ie_epa`).
 
-The provider stays catalogue-only until its parser and live stages exist.
-``bound_fetch`` composes the fetcher with the packaged regional folders; it
-reads them when called, so importing this module does not
-require ``station_sites.json``.
+Observations come from live engine stages. The fetcher needs each station's
+regional folder from the packaged ``station_sites.json``; the live stages load
+and verify it on their first fetch, so importing this module does not read it.
 """
 
 from __future__ import annotations
@@ -11,15 +10,21 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from types import MappingProxyType
 
 import polars as pl
 
+from rivretrieve._internal.engine import FetchWindow, ProviderConfig, RenderedWindow, SourceAcquisition
 from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.primitives import ProductId
+from rivretrieve._internal.providers.ie_epa.config import config, window_declarations
 from rivretrieve._internal.providers.ie_epa.fetch import fetch, path_segment
-from rivretrieve._internal.providers.registration import CatalogueOnly, ProviderDeclaration
+from rivretrieve._internal.providers.ie_epa.parse import parse
+from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.source_series import SeriesScope, SourceSeries
+from rivretrieve._internal.transport import Transport
 
 _CATALOGUE_DIR = Path(__file__).with_name("catalogue")
 _SITES_FILE = "station_sites.json"
@@ -89,8 +94,37 @@ def bound_fetch(catalogue: Path = _CATALOGUE_DIR) -> partial:
     return partial(fetch, station_sites=load_station_sites(catalogue))
 
 
+@cache
+def _packaged_fetch() -> partial:
+    return bound_fetch(_CATALOGUE_DIR)
+
+
+def _fetch(
+    stations: tuple[str, ...],
+    products: tuple[ProductId, ...],
+    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
+    fetch_window: FetchWindow,
+    config: ProviderConfig,
+    transport: Transport,
+    *,
+    scope: SeriesScope | None = None,
+    known_series: tuple[SourceSeries, ...] = (),
+) -> SourceAcquisition:
+    return _packaged_fetch()(
+        stations, products, rendered_windows, fetch_window, config, transport, scope=scope, known_series=known_series
+    )
+
+
+class _Stages:
+    observation_source = "live"
+    config = config()
+    window_declarations = window_declarations()
+    fetch = staticmethod(_fetch)
+    parse = staticmethod(parse)
+
+
 declaration = ProviderDeclaration(
     catalogue=_CATALOGUE_DIR,
-    observations=CatalogueOnly(),
+    observations=LiveStages(stages=_Stages),
     required_credentials=(),
 )
