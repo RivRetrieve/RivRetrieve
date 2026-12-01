@@ -43,7 +43,7 @@ def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
                 native_coordinate=row["native_id"],
                 identity=SourceIdentity(
                     namespace=f"nl_rws/{product_id}",
-                    origin="catalogue",
+                    origin="response",
                     description=(
                         "Rijkswaterstaat DDAPI 2.0 AquoMetadata physical/aggregation product "
                         "(Compartiment=OW, ProcesType=meting, Groepering=''); distinct "

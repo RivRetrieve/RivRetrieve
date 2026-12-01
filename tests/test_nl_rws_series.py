@@ -234,3 +234,27 @@ def test_nl_rws_observation_annotation_schema_and_linked_null_row() -> None:
     assert len(table.rows) == 1
     assert table.rows["kwaliteitswaardecode"].to_list() == ["99"]
     assert table.rows["measured"].to_list() == [True]
+
+
+def test_describe_catalogue_declares_response_origin_and_matches_packaged_artifact() -> None:
+    from rivretrieve._internal.catalogues.source_descriptions import content_identified_descriptions
+    from rivretrieve._internal.providers.nl_rws.catalogue_series import describe_catalogue
+    from tests._catalogue import catalogue_reader
+
+    artifact = catalogue_reader("nl_rws").artifact
+    described = describe_catalogue(artifact)
+    assert len(described.descriptions) == len(PRODUCT_DEFINITIONS)
+    for item in described.descriptions:
+        assert item.identity.origin == "response"
+        assert item.identity.published_id is None
+    assert content_identified_descriptions(described) == artifact.source_descriptions
+
+
+def test_find_nl_rws_exposes_response_origin_placeholders() -> None:
+    import rivretrieve as rr
+
+    selection = rr.find(provider="nl_rws", station="lobith.bovenrijn.tolkamer", quantity="discharge")
+    assert len(selection.series) >= 1
+    for series in selection.series:
+        assert series.identity.origin == "response"
+        assert series.identity.published_id is None
