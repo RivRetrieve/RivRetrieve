@@ -142,6 +142,8 @@ class CumulativeWaitBudget:
                 self._union_start = None
 
     def would_exceed(self, delay_seconds: float, now: float | None = None) -> bool:
+        if not math.isfinite(delay_seconds) or delay_seconds < 0.0:
+            return True
         if self.limit_seconds is None:
             return False
         current = self._clock.monotonic() if now is None else now
@@ -158,7 +160,7 @@ class CumulativeWaitBudget:
         now: float | None = None,
     ) -> bool:
         """Emit at most one secret-free WARNING log per substantial pause episode per service."""
-        if delay_seconds < QUOTA_WAIT_NOTICE_THRESHOLD_SECONDS:
+        if not math.isfinite(delay_seconds) or delay_seconds < QUOTA_WAIT_NOTICE_THRESHOLD_SECONDS:
             return False
         current = self._clock.monotonic() if now is None else now
         wake_at = current + delay_seconds
@@ -645,7 +647,11 @@ class ProcessQuotaCoordinator:
                 if status_code == 429:
                     cb_key = self._cooldown_bucket_key(resolved_policy, grant.account_slot)
                     cb = self._bucket(cb_key)
-                    if retry_after_seconds is not None and retry_after_seconds >= 0:
+                    if (
+                        retry_after_seconds is not None
+                        and math.isfinite(retry_after_seconds)
+                        and retry_after_seconds >= 0
+                    ):
                         cb.cooldown_until = current + retry_after_seconds
                         cb.cooldown_reason = f"Publisher HTTP 429 Retry-After={retry_after_seconds:g}s."
                         cb.cooldown_reset_known = True

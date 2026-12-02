@@ -976,7 +976,11 @@ class HttpClient:
                         grant,
                         status_code=status_code,
                         rate_limit_headers=response.rate_limit_headers,
-                        retry_after_seconds=guidance if status_code == 429 else None,
+                        retry_after_seconds=(
+                            guidance
+                            if (status_code == 429 and guidance is not None and math.isfinite(guidance))
+                            else None
+                        ),
                         redirect_hops=response.redirect_hops,
                         policy=policy,
                         now=self._clock.monotonic(),
@@ -1042,6 +1046,15 @@ class HttpClient:
                 )
             if status_code == 429 and coordinator is not None and wait_budget is not None and policy is not None:
                 if guidance is not None:
+                    if not math.isfinite(guidance):
+                        raise TransportFailure(
+                            request,
+                            TransportFailureReason.RETRY_DELAY_EXCEEDED,
+                            attempt,
+                            status_code=status_code,
+                            category=TransportFailureCategory.HTTP_STATUS,
+                            response=received,
+                        )
                     now = self._clock.monotonic()
                     if wait_budget.would_exceed(guidance, now):
                         rem = wait_budget.remaining(now)

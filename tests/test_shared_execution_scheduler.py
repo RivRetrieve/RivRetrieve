@@ -1068,7 +1068,7 @@ def test_scheduler_debounces_burst_quota_wait_notices_and_cancels_cleanly(
         coord.record_attempt_completed(grant, status_code=200, policy=pol, now=clock.monotonic())
         return val
 
-    # 12 tasks on svc.burst_a (2/12s) -> 6 cycles -> 5 pause episodes (not 10+ per deferred task!)
+    # 6 tasks on svc.burst_a (2/12s) -> 3 cycles -> 2 pause episodes (not 1 per deferred task!)
     # plus 2 tasks on svc.burst_b (1/10s) -> 1 pause episode on svc.burst_b.
     tasks = [
         ScheduledTask(

@@ -650,3 +650,28 @@ def test_http_client_and_build_publisher_transport_default_unbounded_429_vs_503_
     assert exc_fin.value.reason is TransportFailureReason.QUOTA_WAIT_EXCEEDED
     assert exc_fin.value.quota_diagnostics is not None
     assert "max_quota_wait" in exc_fin.value.quota_diagnostics.reason
+
+    # 5) Overflowing HTTP 429 Retry-After (>308 digits -> math.inf) fails fast with RETRY_DELAY_EXCEEDED
+    #    under both unbounded default and finite caps without poisoning coordinator cooldowns.
+    overflow_coord = ProcessQuotaCoordinator(clock=clock)
+    for pol in (unbounded_pol, finite_pol):
+        overflow_client = HttpClient(
+            sender=lambda req, timeout: SenderResponse(b"busy", 429, "text/plain", retry_after="9" * 10000),
+            clock=clock,
+            sleeper=clock.sleep,
+            service_policy=pol,
+            coordinator=overflow_coord,
+        )
+        with pytest.raises(TransportFailure) as exc_inf:
+            overflow_client.send(TransportRequest(HttpMethod.GET, "https://example.test/inf429"))
+        assert exc_inf.value.reason is TransportFailureReason.RETRY_DELAY_EXCEEDED
+
+    # Subsequent request on the same coordinated service is NOT poisoned by an infinite cooldown.
+    ok_after_overflow = HttpClient(
+        sender=lambda req, timeout: SenderResponse(b"ok", 200, "text/plain"),
+        clock=clock,
+        sleeper=clock.sleep,
+        service_policy=unbounded_pol,
+        coordinator=overflow_coord,
+    )
+    assert ok_after_overflow.send(TransportRequest(HttpMethod.GET, "https://example.test/ok")).status_code == 200
