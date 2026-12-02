@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import threading
 from collections.abc import Callable
 from datetime import date
@@ -147,6 +148,42 @@ def test_bulk_download_streams_atomically_enforces_policy_before_disk_and_leaves
         assert compiled_payloads == [payload]
         assert seen_max_in_flight == [2, 2]
         assert "bulk.test" in process_quota_coordinator()._services
+
+        # 4) Default unbounded download (no max_quota_wait) and max_quota_wait=math.inf over finite env
+        captured_limits: list[float | None] = []
+        RealBudget = bulk.CumulativeWaitBudget
+
+        def _capture_budget(*, limit_seconds: float | None = None, **kw: object):
+            budget = RealBudget(limit_seconds=limit_seconds, **kw)  # type: ignore[arg-type]
+            captured_limits.append(budget.limit_seconds)
+            return budget
+
+        monkeypatch.setattr(bulk, "CumulativeWaitBudget", _capture_budget)
+        monkeypatch.setenv("RIVRETRIEVE_MAX_QUOTA_WAIT", "5")
+        rr.download(provider_id, max_quota_wait=math.inf)
+        assert captured_limits == [None]
+
+        # With default unbounded policy and no env override, budget is also None
+        monkeypatch.delenv("RIVRETRIEVE_MAX_QUOTA_WAIT", raising=False)
+        registry_unbounded = ProviderRegistry()
+        unbounded_pol = PublisherServicePolicy(
+            service_id="bulk.test",
+            host_origins=(origin,),
+            operations=("bulk_listing", "bulk_transfer"),
+            recommendations=OperatingRecommendation(minimum_interval_seconds=0.0, max_in_flight=2),
+        )
+        registry_unbounded.register(
+            provider_id,
+            stub_packaged_catalogue_artifact(provider_id),
+            bulk_config=ca_config,
+            observation_store=StoreRoot(store_dir),
+            bulk_operations=ops,
+            service_policies=(unbounded_pol,),
+        )
+        monkeypatch.setattr(bulk, "_registry", registry_unbounded)
+        captured_limits.clear()
+        rr.download(provider_id)
+        assert captured_limits == [None]
     finally:
         server.shutdown()
         server.server_close()
