@@ -31,6 +31,7 @@ from rivretrieve._internal.registry import _registry
 from rivretrieve._internal.selection import _Selection
 from rivretrieve._internal.source_series import SeriesScope
 from rivretrieve._internal.store import StoreReader, StoreRoot, integrity
+from tests._planner_helpers import StaticAcquisitionPlanner
 from tests.store.test_reader_refusal import _published
 from tests.test_internal_registry import _EngineModule, _origin, _parsed
 
@@ -143,21 +144,24 @@ def live_routes(tmp_path, monkeypatch, stub_packaged_catalogue_artifact):
         def __init__(self):
             self.calls = []
             self.value = 1.0
+            self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-        def fetch(self, stations, products, rendered_windows, fetch_window, config, transport, *, scope, known_series):
-            self.calls.append((stations, products, fetch_window))
-            return WithIssues(
-                (
+        def _build_acquisition(self, needs, config):
+            del config
+            payloads = []
+            for need in needs:
+                self.calls.append(((need.station,), (need.product,), need.fetch_window))
+                payloads.append(
                     Payload(
                         source_coordinates=SourceCoordinates({}),
-                        station_products=((stations[0], products[0]),),
-                        fetch_window=fetch_window,
+                        station_products=((need.station, need.product),),
+                        fetch_window=need.fetch_window,
                         content=b"authored",
                         origin=_origin(),
                         prerequisite_calls=(),
-                    ),
+                    )
                 )
-            )
+            return WithIssues(tuple(payloads))
 
         def parse(self, payload, config):
             station, product = payload.station_products[0]
@@ -535,3 +539,176 @@ def test_public_compiled_acquisitions_support_rows_notes_and_failures_without_in
         with pytest.raises(IssuePolicyError) as error:
             rr.fetch(requested, start="2024-01-01", end="2024-01-01", cache="reuse", on_issue="raise")
         assert failure_issue in error.value.issues
+
+
+def _publish_provider_store(store_dir, provider_id: str, product_map: dict[str, str] | None = None) -> None:
+    import json
+    import shutil
+
+    from tests.store.test_reader_refusal import FIXTURES
+
+    shutil.copytree(FIXTURES / "valid_hydat_national", store_dir)
+    if product_map:
+        for old, new in product_map.items():
+            old_dir = store_dir / f"product={old}"
+            if old_dir.exists():
+                old_dir.rename(store_dir / f"product={new}")
+    manifest_path = store_dir / "manifest.json"
+    raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    raw["provider_id"] = provider_id
+    if product_map:
+        raw["partition_row_counts"] = {
+            next(
+                (
+                    f"product={new}/{key.split('/', 1)[1]}"
+                    for old, new in product_map.items()
+                    if key.startswith(f"product={old}/")
+                ),
+                key,
+            ): count
+            for key, count in raw["partition_row_counts"].items()
+        }
+    for item in raw["series"]:
+        item["provider_id"] = provider_id
+        if product_map and item["product_id"] in product_map:
+            item["product_id"] = product_map[item["product_id"]]
+    manifest_path.write_text(json.dumps(raw), encoding="utf-8")
+    integrity.seal_store(StoreRoot(store_dir), ProviderId(provider_id))
+
+
+def test_symlinked_default_cache_inspects_bulk_store_once_per_fetch(tmp_path, monkeypatch):
+    import rivretrieve._internal.providers.registration as registration
+
+    real_cache = tmp_path / "real_cache"
+    real_cache.mkdir()
+    cache_link = tmp_path / "cache_link"
+    cache_link.symlink_to(real_cache, target_is_directory=True)
+    provider = "ca_eccc"
+    real_store = StoreRoot(real_cache / provider / "store")
+    _publish_provider_store(
+        real_store,
+        provider,
+        product_map={"discharge": "discharge_daily_mean", "level": "stage_daily_mean"},
+    )
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("RIVRETRIEVE_CACHE_DIR", raising=False)
+    monkeypatch.setattr(registration, "user_cache_dir", lambda *args, **kwargs: str(cache_link))
+    monkeypatch.setattr(discovery, "user_cache_dir", lambda *args, **kwargs: str(cache_link))
+
+    manifest = StoreReader().status(real_store, ProviderId(provider)).manifest
+    selected = _selection(provider, manifest.series)
+
+    inspected: list[StoreRoot] = []
+    original_inspect = integrity.inspect_integrity
+
+    def counted_inspect(root, provider_id, **kwargs):
+        inspected.append(root)
+        return original_inspect(root, provider_id, **kwargs)
+
+    monkeypatch.setattr(integrity, "inspect_integrity", counted_inspect)
+
+    symlink_fetch = rr.fetch(selected, start="2024-01-01", end="2024-01-01", cache="reuse", on_issue="raise")
+    assert inspected == [real_store]
+
+    inspected.clear()
+    symlink_by_provider = rr.fetch_by_provider(
+        selected, start="2024-01-01", end="2024-01-01", cache="reuse", on_issue="raise"
+    )
+    assert inspected == [real_store]
+
+    inspected.clear()
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(real_cache))
+    direct_fetch = rr.fetch(selected, start="2024-01-01", end="2024-01-01", cache="reuse", on_issue="raise")
+    assert inspected == [real_store]
+
+    pt.assert_frame_equal(symlink_fetch.data, direct_fetch.data)
+    pt.assert_frame_equal(symlink_by_provider[provider].data, direct_fetch.data)
+    assert symlink_fetch.outcomes == direct_fetch.outcomes
+    assert symlink_by_provider[provider].outcomes == direct_fetch.outcomes
+
+
+def test_symlinked_custom_registered_store_and_handle_observations_inspect_once(
+    tmp_path, monkeypatch, stub_packaged_catalogue_artifact
+):
+    monkeypatch.setattr(discovery, "_DEFAULT_PROVIDER_REGISTRATION_ENABLED", False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("RIVRETRIEVE_CACHE_DIR", raising=False)
+
+    real_cache = tmp_path / "real_cache"
+    real_cache.mkdir()
+    cache_link = tmp_path / "cache_link"
+    cache_link.symlink_to(real_cache, target_is_directory=True)
+    provider = "fixture_bulk"
+    real_store = StoreRoot(real_cache / provider / "store")
+    linked_store = StoreRoot(cache_link / provider / "store")
+    _publish_provider_store(real_store, provider)
+
+    config = ProviderConfig(
+        zone=ZoneValue("unknown"),
+        products={
+            ProductId("discharge"): ProductConfig(SourceCoordinates({}), Unit.M3_S, Instant()),
+            ProductId("level"): ProductConfig(SourceCoordinates({}), Unit.M, Instant()),
+        },
+        cache=CacheConfig(ObservationStoreConfig(format_version=12)),
+    )
+    handle = _registry.register(
+        provider,
+        stub_packaged_catalogue_artifact(provider),
+        bulk_config=config,
+        observation_store=linked_store,
+    )
+    manifest = StoreReader().status(real_store, ProviderId(provider)).manifest
+    selected = _selection(provider, manifest.series)
+
+    inspected: list[StoreRoot] = []
+    original_inspect = integrity.inspect_integrity
+
+    def counted_inspect(root, provider_id, **kwargs):
+        inspected.append(root)
+        return original_inspect(root, provider_id, **kwargs)
+
+    monkeypatch.setattr(integrity, "inspect_integrity", counted_inspect)
+
+    res_fetch = rr.fetch(selected, start="2024-01-01", end="2024-01-01", cache="reuse", on_issue="raise")
+    assert inspected == [real_store]
+
+    inspected.clear()
+    handle_with_reader = replace(handle, _reader=StoreReader())
+    res_direct_default = handle_with_reader.observations(
+        stations=("ca-001",),
+        products=("discharge",),
+        start="2024-01-01",
+        end="2024-01-01",
+        on_issue="raise",
+    )
+    assert inspected == [real_store]
+    assert not res_fetch.data.is_empty()
+    assert not res_direct_default.data.is_empty()
+
+    inspected.clear()
+    handle_with_reader = replace(handle, _reader=StoreReader())
+    res_direct_explicit = handle_with_reader.observations(
+        stations=("ca-001",),
+        products=("discharge",),
+        start="2024-01-01",
+        end="2024-01-01",
+        store=linked_store,
+        on_issue="raise",
+    )
+    assert inspected == [real_store]
+    pt.assert_frame_equal(res_direct_explicit.data, res_direct_default.data)
+
+    missing_link = StoreRoot(cache_link / "missing_provider" / "store")
+    missing_canonical = StoreRoot(real_cache / "missing_provider" / "store")
+    missing_result = handle.observations(
+        stations=("ca-001",),
+        products=("discharge",),
+        start="2024-01-01",
+        end="2024-01-01",
+        store=missing_link,
+        on_issue="ignore",
+    )
+    missing_issue = next(issue for issue in missing_result.issues if issue.code == "bulk.store_missing")
+    assert missing_issue.details is not None
+    assert missing_issue.details["store"] == str(missing_canonical)

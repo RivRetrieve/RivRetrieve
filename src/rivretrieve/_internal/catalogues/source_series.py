@@ -4,14 +4,26 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import TYPE_CHECKING, Literal, cast
+from collections.abc import Iterable
+from io import BytesIO
+from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+import polars as pl
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
+from rivretrieve._internal.catalogues.schemas import (
+    CATALOGUE_PHYSICAL_FACTS_SCHEMA,
+    CATALOGUE_SOURCE_SERIES_SCHEMA,
+    PHYSICAL_EVIDENCE_FIELDS,
+    validate_catalogue,
+)
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.source_series import (
     _PLAIN_JSON_ASCII_FULLMATCH,
     CatalogueSeriesClaim,
+    ClippingAxis,
+    EvidenceFact,
+    EvidenceState,
     InventoryCompleteness,
     InventorySnapshot,
     PhysicalFacts,
@@ -20,6 +32,7 @@ from rivretrieve._internal.source_series import (
     SeriesScope,
     SourceIdentity,
     SourceSeries,
+    SourceUnitCodeDefinition,
     stable_id,
 )
 
@@ -28,6 +41,8 @@ if TYPE_CHECKING:
 
     from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
     from rivretrieve._internal.source_series import PhysicalPredicate, SeriesWindow
+
+PARQUET_ROW_GROUP_SIZE = 4096
 
 
 class SourceDescription(BaseModel):
@@ -63,121 +78,188 @@ class SourceDescriptions(BaseModel):
     descriptions: tuple[SourceDescription, ...]
 
 
-class _ReferencedSourceDescriptions(BaseModel):
-    """Disk representation that stores each identified physical-fact segment once."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    schema_version: Literal[2]
-    claims_file: Literal["series_claims.parquet"] = "series_claims.parquet"
-    provider_id: str
-    physical_facts: tuple[PhysicalFacts, ...]
-    descriptions: tuple[dict[str, object], ...]
-
-
-def encode_source_descriptions(value: SourceDescriptions, *, schema_version: Literal[1, 2] = 1) -> bytes:
-    """Encode without changing identity, facts, evidence, or the in-memory schema."""
-    if schema_version == 1:
-        return (value.model_dump_json() + "\n").encode()
-    if schema_version != 2:
-        raise FatalContractError("Unsupported source-description encoding revision")
+def physical_facts_to_frame(facts_items: Iterable[PhysicalFacts]) -> pl.DataFrame:
+    """Convert unique PhysicalFacts instances to the canonical columnar frame."""
     facts_by_id: dict[str, PhysicalFacts] = {}
-    descriptions = []
+    for facts in facts_items:
+        previous = facts_by_id.setdefault(facts.facts_id, facts)
+        if previous != facts:
+            raise FatalContractError(f"Conflicting physical facts for {facts.facts_id!r}")
+    if not facts_by_id:
+        return pl.DataFrame(schema=CATALOGUE_PHYSICAL_FACTS_SCHEMA.polars_schema)
+    rows: list[dict[str, object]] = []
+    for facts in facts_by_id.values():
+        row: dict[str, object] = {"facts_id": facts.facts_id}
+        for field_name in PHYSICAL_EVIDENCE_FIELDS:
+            ef: EvidenceFact = getattr(facts, field_name)
+            row[field_name] = ef.value
+            row[f"{field_name}_state"] = ef.state.value
+            row[f"{field_name}_evidence"] = list(ef.evidence)
+        row["normalized_unit"] = facts.normalized_unit
+        unit_def = facts.source_unit_definition
+        if unit_def is None:
+            row["source_unit_def_provider_id"] = None
+            row["source_unit_def_namespace"] = None
+            row["source_unit_def_code"] = None
+            row["source_unit_def_unit"] = None
+            row["source_unit_def_evidence"] = None
+        else:
+            row["source_unit_def_provider_id"] = unit_def.provider_id
+            row["source_unit_def_namespace"] = unit_def.namespace
+            row["source_unit_def_code"] = unit_def.code
+            row["source_unit_def_unit"] = unit_def.unit
+            row["source_unit_def_evidence"] = list(unit_def.evidence)
+        row["clipping_axis"] = facts.clipping_axis.value
+        row["label_time"] = facts.label_time
+        rows.append(row)
+    return pl.DataFrame(rows, schema=CATALOGUE_PHYSICAL_FACTS_SCHEMA.polars_schema)
+
+
+def physical_facts_from_frame(frame: pl.DataFrame) -> dict[str, PhysicalFacts]:
+    """Reconstruct and validate PhysicalFacts keyed by facts_id from a Parquet frame."""
+    if frame.schema != CATALOGUE_PHYSICAL_FACTS_SCHEMA.polars_schema:
+        raise FatalContractError("physical_facts.parquet has unexpected columns or schema")
+    validate_catalogue(frame, CATALOGUE_PHYSICAL_FACTS_SCHEMA, on_issue="raise")
+    facts_by_id: dict[str, PhysicalFacts] = {}
+    for row in frame.iter_rows(named=True):
+        kwargs: dict[str, object] = {"facts_id": row["facts_id"]}
+        for field_name in PHYSICAL_EVIDENCE_FIELDS:
+            kwargs[field_name] = EvidenceFact(
+                value=row[field_name],
+                state=EvidenceState(row[f"{field_name}_state"]),
+                evidence=tuple(row[f"{field_name}_evidence"]),
+            )
+        kwargs["normalized_unit"] = row["normalized_unit"]
+        def_pid = row["source_unit_def_provider_id"]
+        def_ns = row["source_unit_def_namespace"]
+        def_code = row["source_unit_def_code"]
+        def_unit = row["source_unit_def_unit"]
+        def_ev = row["source_unit_def_evidence"]
+        if any(val is not None for val in (def_pid, def_ns, def_code, def_unit, def_ev)):
+            if any(val is None for val in (def_pid, def_ns, def_code, def_unit, def_ev)):
+                raise FatalContractError(f"Partial source_unit_definition columns for facts_id {row['facts_id']!r}")
+            kwargs["source_unit_definition"] = SourceUnitCodeDefinition(
+                provider_id=def_pid,
+                namespace=def_ns,
+                code=def_code,
+                unit=def_unit,
+                evidence=tuple(def_ev),
+            )
+        kwargs["clipping_axis"] = ClippingAxis(row["clipping_axis"])
+        kwargs["label_time"] = row["label_time"]
+        try:
+            facts = PhysicalFacts.model_validate(kwargs)
+        except ValidationError as exc:
+            raise FatalContractError(f"Invalid physical facts row {row['facts_id']!r}: {exc}") from exc
+        facts_by_id[facts.facts_id] = facts
+    return facts_by_id
+
+
+def source_descriptions_to_frames(value: SourceDescriptions) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Encode SourceDescriptions into normalized (physical_facts, source_series) Parquet DataFrames."""
+    all_facts: list[PhysicalFacts] = []
+    columns: dict[str, list[object]] = {col.name: [] for col in CATALOGUE_SOURCE_SERIES_SCHEMA.columns}
+    pid = value.provider_id
     for item in value.descriptions:
         for facts in item.facts:
-            previous = facts_by_id.setdefault(facts.facts_id, facts)
-            if previous != facts:
-                raise FatalContractError(f"Conflicting physical facts for {facts.facts_id!r}")
-        fields = item.model_dump(mode="json", exclude={"facts"}, exclude_defaults=True)
-        fields["facts_ids"] = [facts.facts_id for facts in item.facts]
-        descriptions.append(fields)
-    encoded = _ReferencedSourceDescriptions(
-        schema_version=2,
-        provider_id=value.provider_id,
-        claims_file=value.claims_file,
-        physical_facts=tuple(facts_by_id.values()),
-        descriptions=tuple(descriptions),
-    )
-    return (encoded.model_dump_json(exclude_defaults=True) + "\n").encode()
+            all_facts.append(facts)
+        columns["provider_id"].append(pid)
+        columns["product_id"].append(item.product_id)
+        columns["station_id"].append(item.station_id)
+        columns["station_ids"].append(list(item.station_ids))
+        columns["series_id"].append(item.series_id)
+        columns["identity_key"].append(None if item.identity_key is None else list(item.identity_key))
+        columns["native_coordinate"].append(item.native_coordinate)
+        columns["identity_namespace"].append(item.identity.namespace)
+        columns["identity_published_id"].append(item.identity.published_id)
+        columns["identity_description"].append(item.identity.description)
+        columns["identity_origin"].append(item.identity.origin)
+        columns["identity_evidence"].append(list(item.identity.evidence))
+        columns["variant"].append(item.variant)
+        columns["facts_ids"].append([facts.facts_id for facts in item.facts])
+    facts_frame = physical_facts_to_frame(all_facts)
+    series_frame = pl.DataFrame(columns, schema=CATALOGUE_SOURCE_SERIES_SCHEMA.polars_schema)
+    return facts_frame, series_frame
 
 
-def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result = dict(pairs)
-    if len(result) == len(pairs):
-        return result
-    seen: set[str] = set()
-    for key, _ in pairs:
-        if key in seen:
-            raise ValueError(f"Duplicate JSON object key: {key}")
-        seen.add(key)
-    return result
+def encode_source_descriptions_parquet(value: SourceDescriptions) -> tuple[bytes, bytes]:
+    """Encode SourceDescriptions into (physical_facts.parquet, source_series.parquet) bytes."""
+    facts_frame, series_frame = source_descriptions_to_frames(value)
+    facts_buf = BytesIO()
+    facts_frame.write_parquet(facts_buf, compression="zstd", statistics=True, row_group_size=PARQUET_ROW_GROUP_SIZE)
+    series_buf = BytesIO()
+    series_frame.write_parquet(series_buf, compression="zstd", statistics=True, row_group_size=PARQUET_ROW_GROUP_SIZE)
+    return facts_buf.getvalue(), series_buf.getvalue()
 
 
-def decode_source_descriptions(content: bytes) -> SourceDescriptions:
-    """Read both disk revisions; resolve strict references to shared fact instances."""
+def decode_source_descriptions_parquet(
+    physical_facts: bytes | pl.DataFrame,
+    source_series: bytes | pl.DataFrame,
+    *,
+    provider_id: str,
+) -> SourceDescriptions:
+    """Decode and validate v3 columnar Parquet tables back into SourceDescriptions."""
     try:
-        raw = json.loads(content, object_pairs_hook=_unique_json_object)
-        if not isinstance(raw, dict):
-            raise ValueError("Source descriptions must be a JSON object")
-        revision = raw.get("schema_version", 1)
-        if type(revision) is not int:
-            raise ValueError("Source-description schema revision must be an integer")
-        if revision == 1:
-            raw_descriptions = raw.get("descriptions")
-            if isinstance(raw_descriptions, list) and len(raw_descriptions) > 1:
-                facts_cache: dict[str, tuple[dict[str, object], PhysicalFacts]] = {}
-                for desc in raw_descriptions:
-                    if not isinstance(desc, dict):
-                        break
-                    raw_facts = desc.get("facts")
-                    if not isinstance(raw_facts, list) or not raw_facts:
-                        break
-                    resolved_facts: list[object] = []
-                    for fact_item in raw_facts:
-                        if isinstance(fact_item, dict) and isinstance(fid := fact_item.get("facts_id"), str):
-                            cached = facts_cache.get(fid)
-                            if cached is not None and cached[0] == fact_item:
-                                resolved_facts.append(cached[1])
-                            else:
-                                validated_fact = PhysicalFacts.model_validate(fact_item)
-                                facts_cache[fid] = (fact_item, validated_fact)
-                                resolved_facts.append(validated_fact)
-                        else:
-                            resolved_facts.append(fact_item)
-                    desc["facts"] = resolved_facts
-            return SourceDescriptions.model_validate(raw)
-        if revision != 2:
-            raise ValueError("Unsupported source-description encoding revision")
-        stored = _ReferencedSourceDescriptions.model_validate(raw)
-        facts_by_id = {facts.facts_id: facts for facts in stored.physical_facts}
-        if len(facts_by_id) != len(stored.physical_facts):
-            raise ValueError("Duplicate physical-fact identifiers")
-        used = set()
-        descriptions = []
-        for item in stored.descriptions:
-            fields = dict(item)
-            references = fields.pop("facts_ids", None)
-            if (
-                not isinstance(references, list)
-                or not references
-                or any(not isinstance(ref, str) or not ref for ref in references)
-            ):
-                raise ValueError("Source description requires nonempty physical-fact references")
-            references = cast("list[str]", references)
+        facts_df = pl.read_parquet(BytesIO(physical_facts)) if isinstance(physical_facts, bytes) else physical_facts
+        series_df = pl.read_parquet(BytesIO(source_series)) if isinstance(source_series, bytes) else source_series
+        facts_by_id = physical_facts_from_frame(facts_df)
+        if series_df.schema != CATALOGUE_SOURCE_SERIES_SCHEMA.polars_schema:
+            raise FatalContractError("source_series.parquet has unexpected columns or schema")
+        validate_catalogue(series_df, CATALOGUE_SOURCE_SERIES_SCHEMA, on_issue="raise")
+        if series_df.height:
+            found_providers = set(series_df["provider_id"].unique().to_list())
+            if found_providers != {provider_id}:
+                raise FatalContractError(
+                    f"source_series.parquet provider_id {sorted(found_providers)!r} does not match {provider_id!r}"
+                )
+        used: set[str] = set()
+        descriptions: list[SourceDescription] = []
+        identity_cache: dict[tuple[object, ...], SourceIdentity] = {}
+        for row in series_df.iter_rows(named=True):
+            references = row["facts_ids"]
+            if not references or any(not ref for ref in references):
+                raise FatalContractError("Source description requires nonempty physical-fact references")
             if len(references) != len(set(references)):
-                raise ValueError("Duplicate physical-fact references")
-            if "facts" in fields:
-                raise ValueError("Revision 2 descriptions must reference physical facts")
+                raise FatalContractError("Duplicate physical-fact references")
             if any(ref not in facts_by_id for ref in references):
-                raise ValueError("Missing referenced physical facts")
-            fields["facts"] = tuple(facts_by_id[ref] for ref in references)
-            descriptions.append(SourceDescription.model_validate(fields))
+                raise FatalContractError("Missing referenced physical facts")
             used.update(references)
+            ident_key = (
+                row["identity_namespace"],
+                row["identity_published_id"],
+                row["identity_description"],
+                row["identity_origin"],
+                tuple(row["identity_evidence"]),
+            )
+            identity = identity_cache.get(ident_key)
+            if identity is None:
+                identity = SourceIdentity(
+                    namespace=row["identity_namespace"],
+                    published_id=row["identity_published_id"],
+                    description=row["identity_description"],
+                    origin=row["identity_origin"],
+                    evidence=tuple(row["identity_evidence"]),
+                )
+                identity_cache[ident_key] = identity
+            descriptions.append(
+                SourceDescription(
+                    product_id=row["product_id"],
+                    station_id=row["station_id"],
+                    station_ids=tuple(row["station_ids"]),
+                    series_id=row["series_id"],
+                    identity_key=None if row["identity_key"] is None else tuple(row["identity_key"]),
+                    native_coordinate=row["native_coordinate"],
+                    identity=identity,
+                    variant=row["variant"],
+                    facts=tuple(facts_by_id[ref] for ref in references),
+                )
+            )
         if used != facts_by_id.keys():
-            raise ValueError("Unreferenced physical facts")
-        return SourceDescriptions(
-            provider_id=stored.provider_id, claims_file=stored.claims_file, descriptions=tuple(descriptions)
-        )
-    except (ValueError, TypeError) as exc:
+            raise FatalContractError("Unreferenced physical facts")
+        return SourceDescriptions(provider_id=provider_id, descriptions=tuple(descriptions))
+    except FatalContractError:
+        raise
+    except (ValueError, TypeError, pl.exceptions.PolarsError) as exc:
         raise FatalContractError(f"Invalid source-series descriptions: {exc}") from exc
 
 

@@ -87,6 +87,7 @@ from rivretrieve._internal.transport import (
     TransportFailureReason,
     TransportRequest,
 )
+from tests._planner_helpers import StaticAcquisitionPlanner
 from tests.store.certification_support import (
     COLUMNS,
     artifact_and_request,
@@ -246,12 +247,17 @@ class _AnnotatedLiveStages:
         self.entries_by_year: dict[int, list[tuple[datetime, float, str, list[str] | None]]] = {}
         self.fail_series = False
         self.stamp = datetime(2026, 9, 1, tzinfo=UTC)
+        self.request_planner = StaticAcquisitionPlanner(self._build_acquisition)
 
-    def fetch(self, stations, products, rendered, fetch_window, config, transport, *, scope=None, known_series=()):
+    def _build_acquisition(self, needs, config):
+        del config
         assert not self.forbid_fetch, "cache='reuse' should serve covered request without fetching"
         if self.fail_fetch:
             req = TransportRequest(HttpMethod.GET, "https://example.org/synth/items")
             raise TransportFailure(req, TransportFailureReason.HTTP_STATUS, 1, status_code=503)
+        fetch_window = needs[0].fetch_window
+        stations = tuple(dict.fromkeys(need.station for need in needs))
+        products = tuple(dict.fromkeys(need.product for need in needs))
         self.calls.append(fetch_window)
         start = datetime.fromisoformat(fetch_window.start.isoformat())
         end = datetime.fromisoformat(fetch_window.end.isoformat())

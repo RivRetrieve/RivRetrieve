@@ -151,7 +151,11 @@ def _imgw_directory_entries(content: bytes, url: str) -> tuple[str, ...]:
 
 
 def discover_imgw_artifacts(
-    *, today: date, read_index: Callable[[str], bytes], first_year: int
+    *,
+    today: date,
+    read_index: Callable[[str], bytes],
+    first_year: int,
+    max_in_flight: int = 1,
 ) -> tuple[ImgwArtifactPlan, ...]:
     """Discover continuous daily publication, not calendar-implied availability.
 
@@ -159,6 +163,8 @@ def discover_imgw_artifacts(
     coexisting editions. An exclusive annual or monthly listing is supported;
     overlapping editions are refused rather than selected or deduplicated.
     """
+    if type(max_in_flight) is not int or max_in_flight < 1:
+        raise ValueError("max_in_flight must be a positive integer")
     if not 1 < first_year <= today.year + (today.month >= 11):
         raise ValueError("IMGW publication starting year is invalid")
     root_url = BASE_URL + "/"
@@ -174,11 +180,30 @@ def discover_imgw_artifacts(
             raise ValueError(f"IMGW publication index contains an implausible year: {entry}")
         if year >= first_year:
             years.append(year)
+    sorted_years = sorted(years)
+    if max_in_flight == 1 or len(sorted_years) <= 1:
+        year_entries = [
+            (
+                year,
+                f"{BASE_URL}/{year}/",
+                _imgw_directory_entries(read_index(f"{BASE_URL}/{year}/"), f"{BASE_URL}/{year}/"),
+            )
+            for year in sorted_years
+        ]
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+
+        def _read_year(y: int) -> tuple[int, str, tuple[str, ...]]:
+            url = f"{BASE_URL}/{y}/"
+            return y, url, _imgw_directory_entries(read_index(url), url)
+
+        with ThreadPoolExecutor(max_workers=min(max_in_flight, len(sorted_years))) as executor:
+            futures = [executor.submit(_read_year, year) for year in sorted_years]
+            year_entries = [future.result() for future in futures]
+
     planned: list[ImgwArtifactPlan] = []
     previous = first_year * 12
-    for year in sorted(years):
-        url = f"{BASE_URL}/{year}/"
-        names = _imgw_directory_entries(read_index(url), url)
+    for year, url, names in year_entries:
         periods: list[tuple[tuple[int, ...], str]] = []
         for name in names:
             # ZJAW describes a separate phenomena product, not daily CODZ values.
@@ -266,6 +291,7 @@ def download_imgw_history(
     today: date,
     transfer: ArtifactTransfer,
     first_year: int | None = None,
+    max_in_flight: int = 1,
 ) -> tuple[DownloadedImgw, ...]:
     """Download the complete currently listed history into unique artifact paths.
 
@@ -274,6 +300,8 @@ def download_imgw_history(
     """
     import tempfile
 
+    if type(max_in_flight) is not int or max_in_flight < 1:
+        raise ValueError("max_in_flight must be a positive integer")
     base = Path(destination)
 
     def read_index(url: str) -> bytes:
@@ -287,26 +315,47 @@ def download_imgw_history(
         today=today,
         read_index=read_index,
         first_year=FIRST_PUBLISHED_YEAR if first_year is None else first_year,
+        max_in_flight=max_in_flight,
     )
-    downloaded: list[DownloadedImgw] = []
+    targets = tuple((base.with_name(f"{base.name}-{item.filename}"), item.url) for item in planned)
+    for target, _url in targets:
+        if target.exists() or target.is_symlink():
+            raise FileExistsError(f'publisher artifact destination already exists: "{target}"')
+
+    def _transfer_one(target: Path, url: str) -> DownloadedImgw:
+        try:
+            transfer(url, target)
+            if not target.is_file():
+                raise OSError(f"IMGW transfer returned without creating {target.name}")
+        except BaseException:
+            target.unlink(missing_ok=True)
+            raise
+        return DownloadedImgw(target, url)
+
+    if max_in_flight == 1 or len(targets) <= 1:
+        downloaded: list[DownloadedImgw] = []
+        try:
+            for target, url in targets:
+                downloaded.append(_transfer_one(target, url))
+        except BaseException:
+            for item in downloaded:
+                item.path.unlink(missing_ok=True)
+            raise
+        return tuple(downloaded)
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    results: list[DownloadedImgw | None] = [None] * len(targets)
     try:
-        for item in planned:
-            target = base.with_name(f"{base.name}-{item.filename}")
-            if target.exists() or target.is_symlink():
-                raise FileExistsError(f'publisher artifact destination already exists: "{target}"')
-            try:
-                transfer(item.url, target)
-                if not target.is_file():
-                    raise OSError(f"IMGW transfer returned without creating {target.name}")
-            except BaseException:
-                target.unlink(missing_ok=True)
-                raise
-            downloaded.append(DownloadedImgw(target, item.url))
+        with ThreadPoolExecutor(max_workers=min(max_in_flight, len(targets))) as executor:
+            futures = [(idx, executor.submit(_transfer_one, target, url)) for idx, (target, url) in enumerate(targets)]
+            for idx, future in futures:
+                results[idx] = future.result()
     except BaseException:
-        for item in downloaded:
-            item.path.unlink(missing_ok=True)
+        for target, _url in targets:
+            target.unlink(missing_ok=True)
         raise
-    return tuple(downloaded)
+    return tuple(item for item in results if item is not None)
 
 
 @dataclass(frozen=True, slots=True)

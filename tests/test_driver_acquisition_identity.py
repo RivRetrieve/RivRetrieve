@@ -12,6 +12,7 @@ from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.store import StoreRoot, validate_store
 from rivretrieve._internal.store.accumulation import _merge_records
+from tests._planner_helpers import StaticAcquisitionPlanner
 from tests.test_internal_driver import (
     _LEVEL_WINDOW_DECLARATIONS,
     _config,
@@ -36,10 +37,13 @@ def test_reacquired_identical_parser_outcomes_keep_distinct_call_identity(tmp_pa
     class Provider:
         window_declarations = _LEVEL_WINDOW_DECLARATIONS
 
-        def fetch(self, *args, **kwargs):
+        @staticmethod
+        def _build_acquisition(_needs, _config):
             payload = _payload("station-1", coordinates, fetched)
             calls.append(payload.acquisition_id)
             return WithIssues((payload,))
+
+        request_planner = StaticAcquisitionPlanner(_build_acquisition)
 
         def parse(self, payload, config):
             parsed = _parsed(rows.clear() if failed else rows, payload, config)
@@ -199,9 +203,9 @@ def test_auxiliary_overflow_call_retains_attempts_through_assembled_driver(tmp_p
 
     class Provider:
         window_declarations = _LEVEL_WINDOW_DECLARATIONS
-
-        def fetch(self, *args, **kwargs):
-            return SourceAcquisition((payload,), calls=(parent, sibling))
+        request_planner = StaticAcquisitionPlanner(
+            lambda _needs, _config: SourceAcquisition((payload,), calls=(parent, sibling))
+        )
 
         def parse(self, payload, config):
             return _parsed(_rows("station-1", 12, 10.0), payload, config)

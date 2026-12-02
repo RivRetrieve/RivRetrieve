@@ -64,6 +64,7 @@ _INLINE_QUANTITY_FIELDS: dict[tuple[str, str, str | None, str | None], tuple[str
     ("ch_foen", "drainage_area", "station_page", "Catchment size"): ("km2", "km2"),
     ("ch_foen", "elevation", "station_page", "Station altitude"): ("m", "m a.s.l."),
     ("ie_epa", "drainage_area", "hydronet_stations", "CATCHMENT_SIZE"): ("km²", "km²"),
+    ("ie_opw", "drainage_area", "hydro_stations", "CATCHMENT_SIZE"): ("km²", "km²"),
 }
 _PADDED_QUANTITY_FIELDS = {("usgs_nwis", "elevation", None, "alt_va")}
 _NUMBER_TEXT = r"[ \t\u00a0]*[+-]?(?:(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?|\.[0-9]+)"
@@ -431,12 +432,8 @@ def station_metadata_frame(stations: pl.DataFrame, source: pl.DataFrame, locatio
             out_el_unit.append(None)
             out_el_datum.append(None)
 
-    import pyarrow as pa
-
-    pa_str_list = pa.list_(pa.string())
-
     def _list_series(name: str, values: list[list[str] | None] | list[list[str | None] | None]) -> pl.Series:
-        return cast("pl.Series", pl.from_arrow(pa.array(values, type=pa_str_list))).rename(name)
+        return pl.Series(name, values, dtype=pl.List(pl.String))
 
     return pl.DataFrame(
         [

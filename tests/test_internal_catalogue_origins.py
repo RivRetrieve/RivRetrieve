@@ -277,23 +277,31 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
             ProviderId("at_ehyd"),
             ProviderId("au_bom"),
             ProviderId("ba_fhmzbih"),
+            ProviderId("be_wal"),
+            ProviderId("bg_nimh"),
             ProviderId("br_ana"),
             ProviderId("ca_eccc"),
             ProviderId("ch_foen"),
             ProviderId("cl_dga"),
             ProviderId("co_ideam"),
             ProviderId("cz_chmi"),
+            ProviderId("de_pegelonline"),
             ProviderId("dk_vanda"),
             ProviderId("ee_est"),
             ProviderId("fi_syke"),
             ProviderId("fr_hubeau"),
             ProviderId("fr_hydroportail"),
             ProviderId("ie_epa"),
+            ProviderId("ie_opw"),
+            ProviderId("it_arpae"),
             ProviderId("lt_lhmt"),
+            ProviderId("nl_rws"),
             ProviderId("no_nve"),
             ProviderId("pe_senamhi"),
             ProviderId("pl_imgw"),
+            ProviderId("si_arso"),
             ProviderId("th_thaiwater"),
+            ProviderId("uk_nrfa"),
             ProviderId("usgs_nwis"),
             ProviderId("za_dws"),
         }
@@ -301,6 +309,9 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
     registered = frozenset(map(ProviderId, rr.providers().get_column("provider_id").to_list()))
 
     assert expected == ORIGIN_GATE_ENROLLED_PROVIDERS
+    # za_dws is origin-gate-enrolled but not yet registered as a provider,
+    # the same temporary state de_pegelonline was in until #1020; see
+    # test_catalogue_origin_certification.py's matching comment.
     assert registered == ORIGIN_GATE_ENROLLED_PROVIDERS - {ProviderId("za_dws")}
 
 

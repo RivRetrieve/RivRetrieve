@@ -85,10 +85,10 @@ for it other than spot gaugings. The catalogue therefore excludes:
 - stations for which HydroNet publishes no files, including `09045`.
 
 `station_id` is the HydroNet station number exactly as published, including
-leading zeros and letter suffixes such as `34109A`. `10047`–`10050` will also
-be published by `ie_opw`, the Office of Public Works provider, which is still in
-development (see [Shared gauges with ie_opw](#shared-gauges-with-ie_opw)).
-`09045` will be available only there.
+leading zeros and letter suffixes such as `34109A`. `10047`–`10050` are also
+published by [`ie_opw`](ie_opw.md), the Office of Public Works provider (see
+[Shared gauges with ie_opw](#shared-gauges-with-ie_opw)). `09045` is available
+only there.
 
 Coordinates are HydroNet's station latitude and longitude. No EPA or data.gov.ie
 statement gives their coordinate reference system, so `crs` is `unknown`.
@@ -158,7 +158,8 @@ exported and may not apply to earlier records.
 ## Shared gauges with ie_opw
 
 `10047`–`10050` are also published by `ie_opw`, the Office of Public Works
-provider, which is still in development. The `absolute` stage variant matches
+provider (see [Shared gauges with ie_epa](ie_opw.md#shared-gauges-with-ie_epa)
+on its page). The `absolute` stage variant matches
 the `ie_opw` stage values; `relative` differs from them by the datum. `ie_opw`
 labels its readings in UTC, while `ie_epa` uses clock time. Before 31 March 2024
 the two agree at the same label. After the change to summer time on that date,
@@ -361,7 +362,14 @@ is downloaded again next time.
 
 A damaged download, or one that does not match the expected HydroNet file
 layout, is reported as a failure for its series, and none of its rows are
-returned.
+returned. None of its rows are saved to the local store, so the next request
+downloads the file again.
+
+HydroNet publishes no request rate limit. By default RivRetrieve downloads one
+file at a time and starts at most one download per second. `rr.policy("ie_epa")`
+shows this setting (service `ie_epa.hydronet`); see
+[Request policies and rate limits](../usage.md#request-policies-and-rate-limits)
+for how to change it.
 
 ## Availability
 

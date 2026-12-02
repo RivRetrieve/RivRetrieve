@@ -14,7 +14,8 @@ from tests.test_discovery import EXPECTED_PRODUCTS_BY_PROVIDER
 
 _CANONICAL_CATALOGUE_FILES = {
     "format.json",
-    "source_series.json",
+    "physical_facts.parquet",
+    "source_series.parquet",
     "series_claims.parquet",
     "croissant.json",
     "provenance_facts.parquet",
@@ -34,22 +35,29 @@ _PROVENANCE_PROVIDER_IDS = {
     "at_ehyd",
     "au_bom",
     "ba_fhmzbih",
+    "be_wal",
+    "bg_nimh",
     "br_ana",
     "ca_eccc",
     "ch_foen",
     "cl_dga",
     "co_ideam",
     "cz_chmi",
+    "de_pegelonline",
     "dk_vanda",
     "ee_est",
     "ie_epa",
     "fr_hubeau",
     "fr_hydroportail",
+    "ie_opw",
+    "it_arpae",
     "lt_lhmt",
+    "nl_rws",
     "no_nve",
     "pe_senamhi",
     "pl_imgw",
     "th_thaiwater",
+    "uk_nrfa",
     "usgs_nwis",
     "za_dws",
 }
@@ -115,6 +123,7 @@ for provider_id in provider_ids:
     assert {_CANONICAL_CATALOGUE_FILES!r} <= packaged_names, (provider_id, packaged_names)
     if provider_id in {_PROVENANCE_PROVIDER_IDS!r}:
         assert "provenance.json" in packaged_names
+    assert "source_series.json" not in packaged_names
     assert "native.parquet" not in packaged_names
     assert rivretrieve.describe(provider_id) == json.loads(catalogue.joinpath("croissant.json").read_text())
     assert not any(name.endswith((".eml", ".xlsx")) for name in packaged_names)
@@ -123,7 +132,7 @@ france = rivretrieve.find(provider="fr_hubeau")
 # Native inventory snapshots acquired 2026-09-21, not enduring national totals.
 assert len(france.series) == 20_297
 assert {{series.product_id for series in france.series}} == {{"discharge_daily_mean", "discharge_daily_max", "stage_daily_max", "water_temperature_reported"}}
-assert not france.acquisition_provenance[0].header.withheld_facts
+assert not rivretrieve.provenance("fr_hubeau").header.withheld_facts
 hydroportail = rivretrieve.find(provider="fr_hydroportail")
 assert len(hydroportail.series) == 12_818 * 4
 assert {{series.variant for series in hydroportail.series}} == {{"raw", "validated", "pre_validated_and_validated", "most_valid"}}
@@ -135,7 +144,7 @@ assert len({{series.station_id for series in bosnia.series}}) == 60
 bosnia_pairs = artifact("ba_fhmzbih").station_products
 assert bosnia_pairs["availability"].eq("available").sum() == 132
 assert bosnia_pairs["availability"].eq("unknown").sum() == 48
-assert bosnia.acquisition_provenance[0].header.withheld_facts == ()
+assert rivretrieve.provenance("ba_fhmzbih").header.withheld_facts == ()
 unknown_bosnia = rivretrieve.find(provider="ba_fhmzbih", station="2101-B", quantity="temperature")
 assert len(unknown_bosnia.series) == 1
 assert bosnia_pairs.filter((pl.col("station_id") == "2101-B") & (pl.col("product_id") == "water_temperature_reported"))["availability"].to_list() == ["unknown"]
@@ -146,12 +155,12 @@ norway = rivretrieve.find(
 assert len(norway.series) == 1
 assert artifact("no_nve").station_products.filter((pl.col("station_id") == "1.200.0") & (pl.col("product_id") == "stage_daily_mean"))["availability"].to_list() == ["available"]
 assert rivretrieve.series(norway)["admission"].to_list() == ["supported"]
-assert norway.acquisition_provenance[0].header.native_table is not None
+assert rivretrieve.provenance("no_nve").header.native_table is not None
 thailand = rivretrieve.find(
     provider="th_thaiwater", station="1", quantity="stage"
 )
 assert rivretrieve.as_frame(thailand).height == 1
-groups = thailand.acquisition_provenance[0].header.withheld_facts
+groups = rivretrieve.provenance("th_thaiwater").header.withheld_facts
 assert groups == ()
 """
     direct_distribution.verify(verification)

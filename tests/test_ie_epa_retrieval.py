@@ -1,4 +1,4 @@
-"""Synthetic checks of Ireland EPA HydroNet (`ie_epa`) file acquisition and download validation."""
+"""Synthetic checks of Ireland EPA HydroNet (`ie_epa`) request planning, acquisition and download validation."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ from pathlib import Path
 import polars as pl
 import pytest
 
+from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    RenderedWindow,
     SourceAcquisition,
     StopConvention,
     WindowEndpoint,
@@ -30,12 +30,14 @@ from rivretrieve._internal.providers.ie_epa.config import (
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.ie_epa.declaration import bound_fetch, load_station_sites
-from rivretrieve._internal.providers.ie_epa.fetch import fetch, file_url
+from rivretrieve._internal.providers.ie_epa.declaration import declaration as ie_epa_declaration
+from rivretrieve._internal.providers.ie_epa.fetch import HYDRONET_SERVICE_ID, IeEpaRequestPlanner, file_url
 from rivretrieve._internal.providers.ie_epa.hosted_file import IeEpaFailureReason, InvalidHostedFile, hosted_csv
 from rivretrieve._internal.providers.ie_epa.series import SERIES_DEFINITIONS
+from rivretrieve._internal.providers.ie_epa.station_sites import load_station_sites
+from rivretrieve._internal.request_planning import ConsumerNeed, execute_planned_acquisition
 from rivretrieve._internal.source_acquisition import SourceRequestTarget, SourceResponseMeaning
-from rivretrieve._internal.source_series import OutcomeStatus, SeriesScope, SourceSeries
+from rivretrieve._internal.source_series import OutcomeStatus, SeriesScope, SeriesWindow, SourceSeries, TimeAxis
 from rivretrieve._internal.transport import (
     TransportFailure,
     TransportFailureReason,
@@ -132,6 +134,32 @@ def _series(station: str, product: str) -> tuple[SourceSeries, ...]:
     )
 
 
+def _needs(
+    stations: tuple[str, ...],
+    products: tuple[ProductId, ...],
+    *,
+    known_series: tuple[SourceSeries, ...] = (),
+) -> tuple[ConsumerNeed, ...]:
+    start = datetime.fromisoformat(FETCH_WINDOW.start.isoformat())
+    end = datetime.fromisoformat(FETCH_WINDOW.end.isoformat())
+    return tuple(
+        ConsumerNeed(
+            station=station,
+            product=product,
+            scope=SeriesScope(provider_ids=("ie_epa",), station_ids=(station,), product_ids=(str(product),)),
+            known_series=tuple(
+                item for item in known_series if item.station_id == station and item.product_id == str(product)
+            ),
+            interval=RequestedInterval(start, end, axis=TimeAxis.NATIVE),
+            window=SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE),
+            fetch_window=FETCH_WINDOW,
+            rendered=(),
+        )
+        for station in stations
+        for product in products
+    )
+
+
 def _fetch(
     transport: FileTransport,
     sites: dict[str, str],
@@ -139,19 +167,10 @@ def _fetch(
     products: tuple[ProductId, ...],
     *,
     known_series: tuple[SourceSeries, ...] = (),
-    scope: SeriesScope | None = None,
 ) -> SourceAcquisition:
-    rendered: dict[ProductId, tuple[RenderedWindow, ...]] = dict.fromkeys(products, ())
-    return fetch(
-        stations,
-        products,
-        rendered,
-        FETCH_WINDOW,
-        config(),
-        transport,
-        scope=scope,
-        known_series=known_series,
-        station_sites=sites,
+    """Acquire through the provider's request planner and the shared planned-acquisition executor."""
+    return execute_planned_acquisition(
+        IeEpaRequestPlanner(sites), _needs(stations, products, known_series=known_series), config(), transport
     )
 
 
@@ -252,6 +271,18 @@ def test_each_product_downloads_its_full_history_file_once() -> None:
     assert not acquired.failed_requests
     assert not acquired.issues
     assert not acquired.outcomes
+
+
+def test_every_request_is_bound_to_the_hydronet_service() -> None:
+    plan = IeEpaRequestPlanner({"34031": "CAS"}).plan_observations(_needs(("34031",), ALL_PRODUCTS), {}, config())
+
+    assert len(plan.requests) == len(ALL_PRODUCTS)
+    assert {request.service_id for request in plan.requests} == {HYDRONET_SERVICE_ID}
+    assert {request.request.url for request in plan.requests} == {
+        f"{BASE}/CAS/34031/{parameter}/{name}.zip"
+        for parameter in ("S", "Q")
+        for name in ("complete_daymean", "complete_15min")
+    }
 
 
 def test_stage_15min_variants_share_one_download() -> None:
@@ -500,6 +531,8 @@ def test_invalid_download_fails_its_series_without_a_payload() -> None:
     assert not acquired.failed_requests
     assert {item.series_id for item in acquired.outcomes} == {item.series_id for item in known}
     assert all(item.status is OutcomeStatus.FAILED for item in acquired.outcomes)
+    # The failed series are defined alongside their outcomes, so the store can record them.
+    assert set(acquired.series) == set(known)
     (call,) = acquired.calls
     assert call.url == url
     assert all(item.calls == (call.acquisition_id,) for item in acquired.outcomes)
@@ -591,20 +624,26 @@ def test_station_sites_must_cover_exactly_the_catalogue_with_safe_folders(tmp_pa
         load_station_sites(_catalogue_with_sites(tmp_path, sites))
 
 
-def test_bound_fetch_uses_the_packaged_regional_folder(tmp_path: Path) -> None:
+def test_planner_uses_the_packaged_regional_folder(tmp_path: Path) -> None:
     url = f"{BASE}/CAS/34031/Q/complete_daymean.zip"
     transport = FileTransport({url: _hosted("complete_daymean")})
-    bound = bound_fetch(_catalogue_with_sites(tmp_path))
+    planner = IeEpaRequestPlanner(load_station_sites(_catalogue_with_sites(tmp_path)))
 
-    acquired = bound(
-        ("34031",),
-        (ProductId("discharge_daily"),),
-        {ProductId("discharge_daily"): ()},
-        FETCH_WINDOW,
-        config(),
-        transport,
+    acquired = execute_planned_acquisition(
+        planner, _needs(("34031",), (ProductId("discharge_daily"),)), config(), transport
     )
 
     assert transport.urls == [url]
     (payload,) = acquired.value
     assert payload.origin.url == url
+
+
+def test_declared_stages_plan_from_the_packaged_regional_folders() -> None:
+    stages = ie_epa_declaration.observations.stages
+    packaged = json.loads((CATALOGUE / "station_sites.json").read_bytes())
+
+    plan = stages.request_planner.plan_observations(_needs(("34031",), (ProductId("discharge_daily"),)), {}, config())
+
+    (request,) = plan.requests
+    assert request.request.url == f"{BASE}/{packaged['34031']}/34031/Q/complete_daymean.zip"
+    assert not hasattr(stages, "fetch")

@@ -118,11 +118,11 @@ def test_public_all_20_products_units_provenance_and_predicate_selection(
     assert set(series_frame.filter(pl.col("quantity") == "stage")["vertical_reference"].to_list()) == {"gauge_zero"}
 
     # Provenance carries verified CC BY-SA 4.0 license and IDEAM citation.
-    statements = [
-        stmt for record in result.provenance.acquisition_provenance.header.source_records for stmt in record.statements
-    ]
+    statements = [stmt for record in rr.provenance("co_ideam").header.source_records for stmt in record.statements]
     assert any(stmt.kind == "license" and "Share Alike 4.0" in stmt.exact_text for stmt in statements)
     assert any(stmt.kind == "citation" and "IDEAM" in stmt.exact_text for stmt in statements)
+    assert "Share Alike 4.0" in (result.provenance.license or "")
+    assert "IDEAM" in (result.provenance.citation or "")
 
     # Bundle roundtrip preserves selection and observation result.
     restored = rr.from_bundle(rr.to_bundle(result))

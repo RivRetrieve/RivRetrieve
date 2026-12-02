@@ -13,8 +13,9 @@ graph. Individual fact lineage can be resolved offline when needed.
 
 The descriptor declares exact identities for `provider.json`, `products.parquet`,
 `stations.parquet`, `station_products.parquet`, `provenance.json`, and the five
-evidence Parquets below. Catalogue publication also includes `format.json`,
-`source_series.json`, and `series_claims.parquet`. A catalogue with explicit
+evidence Parquets below. Catalogue publication also includes `format.json` (version 3,
+recording `provenance_sha256` alongside the format version), `source_series.parquet`,
+`physical_facts.parquet`, and `series_claims.parquet`. A catalogue with explicit
 `build_inputs` includes `station_metadata.parquet`; USGS also includes
 `monitoring_locations.json`. Each distribution records its relative `contentUrl`,
 SHA-256, byte count (`contentSize`) and media type.
@@ -194,16 +195,19 @@ They are not duplicated in the evidence tables or inferred from acquisition text
 
 ### Offline Python and Polars inspection
 
-Selections carry catalogue evidence in `acquisition_provenance`, in selected-provider
-order. Each value is a `CatalogueEvidence`. Access source words through
-`evidence.header.source_records`; inspect acquisition records through Polars relations.
+Load validated Profile 3 catalogue evidence on demand with `rr.provenance(provider)`.
+The loader checks `format.json` `provenance_sha256` against `provenance.json`, verifies
+all five relation SHA-256 digests, checks DAG closure and row locators, and verifies
+that `provider.json` terms match `verified_catalogue_terms`. Each call returns a
+`CatalogueEvidence`. Access source words through `evidence.header.source_records`;
+inspect acquisition records through Polars relations.
 
 ```python
 import polars as pl
 import rivretrieve as rr
 
 selection = rr.find(provider="ba_fhmzbih", station="2101-B", quantity="temperature")
-evidence = selection.acquisition_provenance[0]
+evidence = rr.provenance("ba_fhmzbih")
 row = rr.series(selection).row(0, named=True)
 fact = evidence.facts.filter(
     (pl.col("station_id") == row["station_id"])
@@ -222,6 +226,16 @@ input_producers = input_facts.join(evidence.binding_facts, on="fact_id").join(
 direct = input_producers.join(evidence.acquisitions, on="acquisition_key")
 # For other transformed facts, follow their exact dependencies in the same way.
 # source_ordinal identifies the issuing source, not an inferred measurement producer.
+```
+
+To archive validated catalogue provenance inside an exported bundle and inspect it later
+offline without reading current packaged catalogues, export with `include_provenance=True`
+and call `rr.bundle_provenance(bundle_bytes)`:
+
+```python
+archival_bundle = rr.to_bundle(selection, include_provenance=True)
+archived = rr.bundle_provenance(archival_bundle)
+archived_header = archived["ba_fhmzbih"].header
 ```
 
 For catalogue-maintenance work, the internal pure resolver supplies standard

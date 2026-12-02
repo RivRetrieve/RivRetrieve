@@ -343,8 +343,10 @@ _Avoid_: reference level, zero point
 ### Provenance
 
 **Catalogue descriptor**:
-The Croissant 1.0 JSON-LD description shipped beside each [[provider]]'s four canonical
-catalogue tables and five normalized evidence relations, read offline by
+The Croissant 1.0 JSON-LD description shipped beside each [[provider]]'s columnar
+catalogue tables (`products.parquet`, `stations.parquet`, `station_products.parquet`,
+`source_series.parquet`, `physical_facts.parquet`, `series_claims.parquet`, and
+optional `station_metadata.parquet`) and five normalized evidence relations, read offline by
 `describe(provider)`. The same reproducible build derives it from the tables,
 [[origin]] declarations, and acquisition evidence. It identifies files by digest,
 declares typed extraction and exact evidence joins, carries established [[license]]

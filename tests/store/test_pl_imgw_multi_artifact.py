@@ -188,6 +188,80 @@ def test_imgw_history_download_removes_partial_current_target_and_refuses_preexi
     assert not first_target.exists()
 
 
+def test_imgw_concurrent_discovery_and_download_preserves_order_and_cleans_partials(tmp_path) -> None:
+    import threading
+
+    from rivretrieve._internal.providers.pl_imgw.bulk import discover_imgw_artifacts
+
+    names = ("codz_2022.zip", "codz_2023.zip", "codz_2024.zip")
+    listings = {BASE_URL + "/": _index(BASE_URL + "/", ("2022/", "2023/", "2024/"))}
+    for year, name in ((2022, "codz_2022.zip"), (2023, "codz_2023.zip"), (2024, "codz_2024.zip")):
+        listings[f"{BASE_URL}/{year}/"] = _index(f"{BASE_URL}/{year}/", (name,))
+
+    index_barrier = threading.Barrier(3, timeout=5.0)
+    later_done = threading.Event()
+
+    def read_index(url: str) -> bytes:
+        if url == BASE_URL + "/":
+            return listings[url]
+        index_barrier.wait()
+        if url.endswith("/2022/"):
+            assert later_done.wait(timeout=5.0)
+        elif url.endswith("/2024/"):
+            later_done.set()
+        return listings[url]
+
+    planned = discover_imgw_artifacts(today=date(2025, 1, 1), read_index=read_index, first_year=2022, max_in_flight=3)
+    assert [item.filename for item in planned] == list(names)
+
+    dl_barrier = threading.Barrier(3, timeout=5.0)
+    dl_done = threading.Event()
+
+    def concurrent_dl(url: str, path: Path) -> None:
+        if url in listings:
+            path.write_bytes(listings[url])
+            return
+        dl_barrier.wait()
+        if url.endswith("codz_2022.zip"):
+            assert dl_done.wait(timeout=5.0)
+        elif url.endswith("codz_2024.zip"):
+            dl_done.set()
+        path.write_bytes(url.encode())
+
+    base = tmp_path / "publisher-artifact.download"
+    downloaded = download_imgw_history(
+        base,
+        today=date(2025, 1, 1),
+        transfer=concurrent_dl,
+        first_year=2022,
+        max_in_flight=3,
+    )
+    assert [Path(item.path).name for item in downloaded] == [f"{base.name}-{name}" for name in names]
+
+    fail_base = tmp_path / "fail.download"
+    fail_barrier = threading.Barrier(2, timeout=5.0)
+
+    def failing_dl(url: str, path: Path) -> None:
+        if url in listings:
+            path.write_bytes(listings[url])
+            return
+        fail_barrier.wait()
+        if url.endswith("codz_2023.zip"):
+            path.write_bytes(b"partial")
+            raise OSError("concurrent zip failure")
+        path.write_bytes(b"complete")
+
+    with pytest.raises(OSError, match="concurrent zip failure"):
+        download_imgw_history(
+            fail_base,
+            today=date(2025, 1, 1),
+            transfer=failing_dl,
+            first_year=2022,
+            max_in_flight=2,
+        )
+    assert not any(p.name.startswith("fail.download-") for p in tmp_path.iterdir())
+
+
 def test_second_artifact_unlink_failure_keeps_new_snapshot_and_reports_remaining_artifact(
     tmp_path, monkeypatch
 ) -> None:

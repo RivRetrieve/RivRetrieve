@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+import threading
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from importlib import import_module
 from pathlib import Path
+from typing import Any, cast
 
 from platformdirs import user_cache_dir
 
@@ -17,10 +19,13 @@ from rivretrieve._internal.engine import ProviderConfig
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.registry import EngineProviderModule, ProviderRegistry
 from rivretrieve._internal.request_planning import SourceRequestPlanner
+from rivretrieve._internal.request_policy import EffectiveServicePolicy, PublisherServicePolicy
 from rivretrieve._internal.store import StoreRoot, ValidatedStore
 from rivretrieve._internal.store.lifecycle import StoreTransaction
 from rivretrieve._internal.store.resources import FreeSpaceProbe, available_bytes
 from rivretrieve._internal.transport import CredentialHeader, _request_origin
+
+_UNSET: Any = object()
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +37,35 @@ class CatalogueOnly:
 class LiveStages:
     """Declare a provider whose observations are fetched through engine stages."""
 
-    stages: EngineProviderModule
+    _stages: EngineProviderModule | None = field(init=False, repr=False)
+    _stages_loader: Callable[[], object] | None = field(init=False, repr=False)
+    _resolved: list[object] = field(default_factory=list, init=False, repr=False, compare=False)
+    _lock: threading.RLock = field(init=False, repr=False, compare=False)
+
+    def __init__(
+        self,
+        stages: Any = _UNSET,
+        *,
+        stages_loader: Callable[[], object] | None = None,
+    ) -> None:
+        has_stages = stages is not _UNSET
+        if has_stages == (stages_loader is not None):
+            raise TypeError("LiveStages requires exactly one of stages or stages_loader")
+        object.__setattr__(self, "_stages", stages if has_stages else None)
+        object.__setattr__(self, "_stages_loader", stages_loader)
+        object.__setattr__(self, "_resolved", [])
+        object.__setattr__(self, "_lock", threading.RLock())
+
+    @property
+    def stages(self) -> EngineProviderModule:
+        if self._stages_loader is None:
+            assert self._stages is not None
+            return self._stages
+        if not self._resolved:
+            with self._lock:
+                if not self._resolved:
+                    self._resolved.append(self._stages_loader())
+        return cast("EngineProviderModule", self._resolved[0])
 
 
 BulkProbe = Callable[[str], int]
@@ -48,6 +81,8 @@ class BulkDownloadRequest:
     probe: BulkProbe
     transfer: BulkTransfer
     previous_source_vintage: date | None = None
+    max_in_flight: int = 1
+    service_policies: Mapping[str, EffectiveServicePolicy] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,9 +142,41 @@ BulkCompile = Callable[[BulkCompileRequest], ValidatedStore]
 class BulkStore:
     """Declare a provider whose observations are read from a compiled local store."""
 
-    config: ProviderConfig
+    _config: ProviderConfig | None = field(init=False, repr=False)
+    _config_loader: Callable[[], ProviderConfig] | None = field(init=False, repr=False)
+    _resolved: list[ProviderConfig] = field(default_factory=list, init=False, repr=False, compare=False)
+    _lock: threading.RLock = field(init=False, repr=False, compare=False)
     download: BulkDownload
     compile: BulkCompile
+
+    def __init__(
+        self,
+        config: Any = _UNSET,
+        download: BulkDownload | None = None,
+        compile: BulkCompile | None = None,
+        *,
+        config_loader: Callable[[], ProviderConfig] | None = None,
+    ) -> None:
+        has_config = config is not _UNSET
+        if has_config == (config_loader is not None):
+            raise TypeError("BulkStore requires exactly one of config or config_loader")
+        object.__setattr__(self, "_config", config if has_config else None)
+        object.__setattr__(self, "_config_loader", config_loader)
+        object.__setattr__(self, "_resolved", [])
+        object.__setattr__(self, "_lock", threading.RLock())
+        object.__setattr__(self, "download", download)
+        object.__setattr__(self, "compile", compile)
+
+    @property
+    def config(self) -> ProviderConfig:
+        if self._config_loader is None:
+            assert self._config is not None
+            return self._config
+        if not self._resolved:
+            with self._lock:
+                if not self._resolved:
+                    self._resolved.append(self._config_loader())
+        return self._resolved[0]
 
 
 type ProviderKind = CatalogueOnly | LiveStages | BulkStore
@@ -164,6 +231,7 @@ class ProviderDeclaration:
     credential_headers: tuple[CredentialHeaderBinding, ...] = ()
     credential_exchange: CredentialExchangeBinding | None = None
     public_archive_access: PublicArchiveAccess | None = None
+    service_policies: tuple[PublisherServicePolicy, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,32 +246,126 @@ type DeclarationLoader = Callable[[str], object]
 type ArtifactLoader = Callable[[Path], PackagedCatalogArtifact]
 
 
-def load_manifest(
+def _validate_declaration_metadata(provider_id: str, value: object) -> ProviderDeclaration:
+    if not isinstance(value, ProviderDeclaration):
+        raise FatalContractError(f"Provider {provider_id} has a malformed declaration: {value!r}")
+    if not isinstance(value.observations, CatalogueOnly | LiveStages | BulkStore):
+        raise FatalContractError(f"Provider {provider_id} has unrecognised observation kind: {value.observations!r}")
+    for kind, credentials in (("required", value.required_credentials), ("optional", value.optional_credentials)):
+        if (
+            not isinstance(credentials, tuple)
+            or any(not isinstance(name, str) or re.fullmatch(r"[A-Z][A-Z0-9_]*", name) is None for name in credentials)
+            or len(credentials) != len(set(credentials))
+        ):
+            raise FatalContractError(f"Provider {provider_id} has malformed {kind} credentials: {credentials!r}")
+    if set(value.required_credentials) & set(value.optional_credentials):
+        raise FatalContractError(f"Provider {provider_id} required and optional credentials overlap")
+    credentials = (*value.required_credentials, *value.optional_credentials)
+    archive = value.public_archive_access
+    if archive is not None:
+        if not isinstance(archive, PublicArchiveAccess) or not isinstance(value.observations, LiveStages):
+            raise FatalContractError(f"Provider {provider_id} public archive access requires LiveStages")
+        if credentials or value.credential_headers or value.credential_exchange is not None:
+            raise FatalContractError(f"Provider {provider_id} cannot mix public archive and caller credentials")
+    exchange = value.credential_exchange
+    if exchange is not None:
+        if not isinstance(exchange, CredentialExchangeBinding) or not isinstance(exchange.spec, ExchangeSpec):
+            raise FatalContractError(f"Provider {provider_id} has malformed credential exchange")
+        if not isinstance(value.observations, LiveStages):
+            raise FatalContractError(f"Provider {provider_id} credential exchange requires LiveStages")
+        if value.credential_headers != ():
+            raise FatalContractError(f"Provider {provider_id} cannot mix direct and exchange credential bindings")
+    bindings = value.credential_headers if exchange is None else exchange.credential_headers
+    if not isinstance(bindings, tuple) or any(not isinstance(item, CredentialHeaderBinding) for item in bindings):
+        raise FatalContractError(f"Provider {provider_id} has malformed credential header bindings: {bindings!r}")
+    for binding in bindings:
+        if binding.variable not in credentials:
+            raise FatalContractError(
+                f"Provider {provider_id} credential header references undeclared variable {binding.variable!r}"
+            )
+        try:
+            header = CredentialHeader(binding.header, "declaration-validation", binding.origins)
+            if exchange is not None and header.origins != (_request_origin(exchange.spec.exchange_url),):
+                raise ValueError("exchange credential scope must contain only the exact exchange origin")
+        except (TypeError, ValueError) as exc:
+            raise FatalContractError(
+                f"Provider {provider_id} has malformed credential header binding for {binding.variable}: {exc}"
+            ) from exc
+    if exchange is not None:
+        names = tuple(binding.header.casefold() for binding in bindings)
+        if not names or len(names) != len(set(names)):
+            raise FatalContractError(f"Provider {provider_id} exchange credential headers must be nonempty and unique")
+    if isinstance(value.observations, LiveStages):
+        bound_variables = tuple(binding.variable for binding in bindings)
+        if set(bound_variables) != set(credentials) or len(bound_variables) != len(set(bound_variables)):
+            raise FatalContractError(
+                f"Provider {provider_id} live credential bindings do not match declared credentials"
+            )
+        if value.observations._stages_loader is None:
+            _validate_live_stages_contract(provider_id, value, value.observations.stages)
+    if isinstance(value.observations, BulkStore):
+        non_callable_operations = tuple(
+            operation for operation in ("download", "compile") if not callable(getattr(value.observations, operation))
+        )
+        if non_callable_operations:
+            operations = ", ".join(non_callable_operations)
+            raise FatalContractError(
+                f"Provider {provider_id} has malformed BulkStore declaration: operations must be callable: {operations}"
+            )
+    if not isinstance(value.service_policies, tuple) or any(
+        not isinstance(sp, PublisherServicePolicy) for sp in value.service_policies
+    ):
+        raise FatalContractError(f"Provider {provider_id} has malformed service_policies declaration")
+    if isinstance(value.observations, LiveStages | BulkStore) and not value.service_policies:
+        raise FatalContractError(f"Provider {provider_id} must declare at least one service policy")
+    policy_ids = [sp.service_id for sp in value.service_policies]
+    if len(policy_ids) != len(set(policy_ids)):
+        raise FatalContractError(f"Provider {provider_id} declares duplicate service_id values")
+    return value
+
+
+def _validate_live_stages_contract(
+    provider_id: str,
+    value: ProviderDeclaration,
+    stages_obj: Any,
+) -> None:
+    required_stage_members = ("config", "window_declarations", "observation_source", "request_planner", "parse")
+    missing_stage_members = tuple(member for member in required_stage_members if not hasattr(stages_obj, member))
+    if missing_stage_members:
+        missing = ", ".join(missing_stage_members)
+        raise FatalContractError(
+            f"Provider {provider_id} has malformed LiveStages declaration: stages missing required members: {missing}"
+        )
+    if hasattr(stages_obj, "fetch"):
+        raise FatalContractError(
+            f"Provider {provider_id} has malformed LiveStages declaration: legacy stages.fetch is not allowed"
+        )
+    if not isinstance(stages_obj.request_planner, SourceRequestPlanner):
+        raise FatalContractError(
+            f"Provider {provider_id} has malformed LiveStages declaration: "
+            "stages.request_planner must implement SourceRequestPlanner"
+        )
+    if value.public_archive_access is not None and stages_obj.config.zone.value != "+00:00":
+        raise FatalContractError(f"Provider {provider_id} public archive horizon requires UTC source labels")
+    stages_cache = getattr(getattr(stages_obj, "config", None), "cache", None)
+    if stages_cache is not None and stages_cache.store is not None:
+        raise FatalContractError(
+            f"Provider {provider_id} has malformed LiveStages declaration: LiveStages cannot declare a compiled store"
+        )
+
+
+def _validate_bulk_store_contract(config: Any) -> None:
+    cache = getattr(config, "cache", None)
+    if not isinstance(config, ProviderConfig) or cache is None or cache.store is None:
+        raise FatalContractError("Bulk provider config must declare an observation store")
+
+
+def _load_declared_providers(
     provider_ids: Sequence[str],
+    declaration_loader: DeclarationLoader,
     *,
-    declaration_loader: DeclarationLoader = lambda provider_id: (
-        import_module(f"rivretrieve._internal.providers.{provider_id}.declaration").declaration
-    ),
+    eager_stages: bool,
 ) -> tuple[DeclaredProvider, ...]:
-    """Load and validate all provider declarations named by a manifest.
-
-    Parameters
-    ----------
-    provider_ids
-        Provider directory ids in manifest order.
-    declaration_loader
-        Resolver from a provider directory id to its declaration value.
-
-    Returns
-    -------
-    tuple[DeclaredProvider, ...]
-        Validated declarations in manifest order.
-
-    Raises
-    ------
-    FatalContractError
-        If an id is duplicated or a declaration has an invalid shape or kind.
-    """
     duplicates = sorted(provider_id for provider_id in set(provider_ids) if provider_ids.count(provider_id) > 1)
     if duplicates:
         raise FatalContractError(f"Built-in provider manifest contains duplicate provider id: {duplicates[0]}")
@@ -211,105 +373,91 @@ def load_manifest(
     declared: list[DeclaredProvider] = []
     for provider_id in provider_ids:
         try:
-            value = declaration_loader(provider_id)
+            raw_value = declaration_loader(provider_id)
         except (ImportError, AttributeError) as exc:
             raise FatalContractError(f"Cannot load declaration for provider {provider_id}") from exc
-        if not isinstance(value, ProviderDeclaration):
-            raise FatalContractError(f"Provider {provider_id} has a malformed declaration: {value!r}")
-        if not isinstance(value.observations, CatalogueOnly | LiveStages | BulkStore):
-            raise FatalContractError(
-                f"Provider {provider_id} has unrecognised observation kind: {value.observations!r}"
-            )
-        for kind, credentials in (("required", value.required_credentials), ("optional", value.optional_credentials)):
-            if (
-                not isinstance(credentials, tuple)
-                or any(
-                    not isinstance(name, str) or re.fullmatch(r"[A-Z][A-Z0-9_]*", name) is None for name in credentials
-                )
-                or len(credentials) != len(set(credentials))
-            ):
-                raise FatalContractError(f"Provider {provider_id} has malformed {kind} credentials: {credentials!r}")
-        if set(value.required_credentials) & set(value.optional_credentials):
-            raise FatalContractError(f"Provider {provider_id} required and optional credentials overlap")
-        credentials = (*value.required_credentials, *value.optional_credentials)
-        archive = value.public_archive_access
-        if archive is not None:
-            if not isinstance(archive, PublicArchiveAccess) or not isinstance(value.observations, LiveStages):
-                raise FatalContractError(f"Provider {provider_id} public archive access requires LiveStages")
-            if credentials or value.credential_headers or value.credential_exchange is not None:
-                raise FatalContractError(f"Provider {provider_id} cannot mix public archive and caller credentials")
-            if value.observations.stages.config.zone.value != "+00:00":
-                raise FatalContractError(f"Provider {provider_id} public archive horizon requires UTC source labels")
-        exchange = value.credential_exchange
-        if exchange is not None:
-            if not isinstance(exchange, CredentialExchangeBinding) or not isinstance(exchange.spec, ExchangeSpec):
-                raise FatalContractError(f"Provider {provider_id} has malformed credential exchange")
-            if not isinstance(value.observations, LiveStages):
-                raise FatalContractError(f"Provider {provider_id} credential exchange requires LiveStages")
-            if value.credential_headers != ():
-                raise FatalContractError(f"Provider {provider_id} cannot mix direct and exchange credential bindings")
-        bindings = value.credential_headers if exchange is None else exchange.credential_headers
-        if not isinstance(bindings, tuple) or any(not isinstance(item, CredentialHeaderBinding) for item in bindings):
-            raise FatalContractError(f"Provider {provider_id} has malformed credential header bindings: {bindings!r}")
-        for binding in bindings:
-            if binding.variable not in credentials:
-                raise FatalContractError(
-                    f"Provider {provider_id} credential header references undeclared variable {binding.variable!r}"
-                )
-            try:
-                header = CredentialHeader(binding.header, "declaration-validation", binding.origins)
-                if exchange is not None and header.origins != (_request_origin(exchange.spec.exchange_url),):
-                    raise ValueError("exchange credential scope must contain only the exact exchange origin")
-            except (TypeError, ValueError) as exc:
-                raise FatalContractError(
-                    f"Provider {provider_id} has malformed credential header binding for {binding.variable}: {exc}"
-                ) from exc
-        if exchange is not None:
-            names = tuple(binding.header.casefold() for binding in bindings)
-            if not names or len(names) != len(set(names)):
-                raise FatalContractError(
-                    f"Provider {provider_id} exchange credential headers must be nonempty and unique"
-                )
-        if isinstance(value.observations, LiveStages):
-            bound_variables = tuple(binding.variable for binding in bindings)
-            if set(bound_variables) != set(credentials) or len(bound_variables) != len(set(bound_variables)):
-                raise FatalContractError(
-                    f"Provider {provider_id} live credential bindings do not match declared credentials"
-                )
-            required_stage_members = ("config", "window_declarations", "observation_source", "parse")
-            stages_obj = value.observations.stages
-            missing_stage_members = tuple(
-                member for member in required_stage_members if not hasattr(stages_obj, member)
-            )
-            has_planner = hasattr(stages_obj, "request_planner")
-            has_fetch = hasattr(stages_obj, "fetch")
-            if not has_planner and not has_fetch:
-                missing_stage_members = (*missing_stage_members, "request_planner/fetch")
-            if missing_stage_members:
-                missing = ", ".join(missing_stage_members)
-                raise FatalContractError(
-                    f"Provider {provider_id} has malformed LiveStages declaration: "
-                    f"stages missing required members: {missing}"
-                )
-            if has_planner and not isinstance(stages_obj.request_planner, SourceRequestPlanner):
-                raise FatalContractError(
-                    f"Provider {provider_id} has malformed LiveStages declaration: "
-                    "stages.request_planner must implement SourceRequestPlanner"
-                )
-        if isinstance(value.observations, BulkStore):
-            non_callable_operations = tuple(
-                operation
-                for operation in ("download", "compile")
-                if not callable(getattr(value.observations, operation))
-            )
-            if non_callable_operations:
-                operations = ", ".join(non_callable_operations)
-                raise FatalContractError(
-                    f"Provider {provider_id} has malformed BulkStore declaration: "
-                    f"operations must be callable: {operations}"
-                )
+        value = _validate_declaration_metadata(provider_id, raw_value)
+        if isinstance(value.observations, BulkStore) and value.observations._config_loader is None:
+            _validate_bulk_store_contract(value.observations.config)
+        if eager_stages:
+            if isinstance(value.observations, LiveStages) and value.observations._stages_loader is not None:
+                _validate_live_stages_contract(provider_id, value, value.observations.stages)
+            elif isinstance(value.observations, BulkStore) and value.observations._config_loader is not None:
+                _validate_bulk_store_contract(value.observations.config)
         declared.append(DeclaredProvider(provider_id, value))
     return tuple(declared)
+
+
+def load_manifest(
+    provider_ids: Sequence[str],
+    *,
+    declaration_loader: DeclarationLoader = lambda provider_id: (
+        import_module(f"rivretrieve._internal.providers.{provider_id}.declaration").declaration
+    ),
+) -> tuple[DeclaredProvider, ...]:
+    """Load and validate all provider declarations named by a manifest."""
+    return _load_declared_providers(provider_ids, declaration_loader, eager_stages=True)
+
+
+def register_lazy_manifest(
+    registry: ProviderRegistry,
+    provider_ids: Sequence[str],
+    *,
+    declaration_loader: DeclarationLoader = lambda provider_id: (
+        import_module(f"rivretrieve._internal.providers.{provider_id}.declaration").declaration
+    ),
+    cache_root: Path | None = None,
+) -> None:
+    """Register manifest providers lazily without reading catalogues or heavy execution modules."""
+    from rivretrieve._internal.catalogues.store import DiskCatalogueStore
+
+    declared = _load_declared_providers(provider_ids, declaration_loader, eager_stages=False)
+    registered = set(registry.list_provider_ids())
+    root = (cache_root if cache_root is not None else Path(user_cache_dir("rivretrieve"))).resolve()
+    for item in declared:
+        if item.provider_id in registered:
+            continue
+        declaration = item.declaration
+        kind = declaration.observations
+        store = DiskCatalogueStore(item.provider_id, declaration.catalogue)
+        if isinstance(kind, CatalogueOnly):
+            registry.register_lazy(
+                item.provider_id,
+                store,
+                required_credentials=declaration.required_credentials,
+                optional_credentials=declaration.optional_credentials,
+                credential_headers=declaration.credential_headers,
+                credential_exchange=declaration.credential_exchange,
+                public_archive_access=declaration.public_archive_access,
+                service_policies=declaration.service_policies,
+            )
+        elif isinstance(kind, LiveStages):
+            registry.register_lazy(
+                item.provider_id,
+                store,
+                live_spec=kind,
+                required_credentials=declaration.required_credentials,
+                optional_credentials=declaration.optional_credentials,
+                credential_headers=declaration.credential_headers,
+                credential_exchange=declaration.credential_exchange,
+                public_archive_access=declaration.public_archive_access,
+                service_policies=declaration.service_policies,
+            )
+        elif isinstance(kind, BulkStore):
+            registry.register_lazy(
+                item.provider_id,
+                store,
+                observation_store=StoreRoot(root / item.provider_id / "store"),
+                bulk_operations=kind,
+                required_credentials=declaration.required_credentials,
+                optional_credentials=declaration.optional_credentials,
+                credential_headers=declaration.credential_headers,
+                credential_exchange=declaration.credential_exchange,
+                public_archive_access=declaration.public_archive_access,
+                service_policies=declaration.service_policies,
+            )
+        else:
+            raise AssertionError(f"unreachable provider kind for {item.provider_id}")
 
 
 def register_manifest(
@@ -365,7 +513,7 @@ def register_manifest(
             )
 
     registered = set(registry.list_provider_ids())
-    root = cache_root if cache_root is not None else Path(user_cache_dir("rivretrieve"))
+    root = (cache_root if cache_root is not None else Path(user_cache_dir("rivretrieve"))).resolve()
     for item, artifact in zip(declared, artifacts, strict=True):
         if item.provider_id in registered:
             continue
@@ -380,6 +528,7 @@ def register_manifest(
                 credential_headers=declaration.credential_headers,
                 credential_exchange=declaration.credential_exchange,
                 public_archive_access=declaration.public_archive_access,
+                service_policies=declaration.service_policies,
             )
         elif isinstance(kind, LiveStages):
             registry.register(
@@ -391,6 +540,7 @@ def register_manifest(
                 credential_headers=declaration.credential_headers,
                 credential_exchange=declaration.credential_exchange,
                 public_archive_access=declaration.public_archive_access,
+                service_policies=declaration.service_policies,
             )
         elif isinstance(kind, BulkStore):
             registry.register(
@@ -404,6 +554,7 @@ def register_manifest(
                 credential_headers=declaration.credential_headers,
                 credential_exchange=declaration.credential_exchange,
                 public_archive_access=declaration.public_archive_access,
+                service_policies=declaration.service_policies,
             )
         else:  # load_manifest closes this union before any catalogue is loaded.
             raise AssertionError(f"unreachable provider kind for {item.provider_id}")

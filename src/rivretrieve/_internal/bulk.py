@@ -6,11 +6,14 @@ sequence. Provider modules retain only publisher-specific transfer and decoding.
 
 from __future__ import annotations
 
+import os
 import shutil
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
+from uuid import uuid4
 
 from rivretrieve._internal.discovery import _ensure_default_providers_registered, _resolve_store_root
 from rivretrieve._internal.engine import ObservationStoreConfig, ProviderConfig
@@ -21,13 +24,33 @@ from rivretrieve._internal.providers.registration import (
     BulkDownloadRequest,
     BulkStore,
 )
-from rivretrieve._internal.registry import _ProviderHandle, _registry
+from rivretrieve._internal.quota import CumulativeWaitBudget, process_quota_coordinator
+from rivretrieve._internal.registry import UnknownProviderError, _ProviderHandle, _registry
+from rivretrieve._internal.request_policy import (
+    AuthTier,
+    PublisherServicePolicy,
+    RequestPolicy,
+    default_service_policy_for_provider,
+    resolve_dotenv,
+    resolve_policy_env,
+    resolve_service_policy,
+)
 from rivretrieve._internal.store import StoreRoot, StoreStatus, ValidatedStore, store_status
 from rivretrieve._internal.store.integrity import inspect_integrity, verify_files
 from rivretrieve._internal.store.lifecycle import clear_store, managed_paths, store_lease, store_transaction
 from rivretrieve._internal.store.resources import FreeSpaceProbe as FreeSpaceProbe
 from rivretrieve._internal.store.validation import ObservationStoreRefusedError, StoreManifest, validate_store
-from rivretrieve._internal.transport import HttpClient, HttpMethod, Transport, TransportRequest
+from rivretrieve._internal.transport import (
+    AuthenticatedTransport,
+    HttpClient,
+    HttpMethod,
+    Transport,
+    TransportRequest,
+    close_transport,
+)
+from rivretrieve._internal.transport import (
+    HttpClient as _RealHttpClient,
+)
 
 
 class BulkOperationsUnavailableError(FatalContractError):
@@ -79,13 +102,20 @@ class CacheClearResult:
 ClientFactory = Callable[[], Transport]
 
 
-def download(provider: str) -> ValidatedStore:
+def download(
+    provider: str,
+    *,
+    max_quota_wait: float | None = None,
+    policy: RequestPolicy | None = None,
+) -> ValidatedStore:
     """Explicitly download and compile one bulk provider's publisher artifact."""
     return _download(
         provider,
         free_space_probe=_available_bytes,
         client_factory=HttpClient,
         today=date.today(),
+        max_quota_wait=max_quota_wait,
+        policy=policy,
     )
 
 
@@ -108,9 +138,10 @@ def clear_cache(provider: str) -> CacheClearResult:
     if isinstance(root, RemoteStoreRoot):
         removed_paths, bytes_freed = clear_remote_store(root)
         return CacheClearResult(provider_id, root, bool(removed_paths), bytes_freed, removed_paths)
-    path = Path(root)
+    path = Path(root).absolute()
     if path.parent.is_symlink():
         raise BulkArtifactCleanupRefusedError(f'Cannot clear symlinked pending-download namespace: "{path.parent}"')
+    path = path.parent.resolve() / path.name
     with store_lease(path, recovery=True) as lease:
         pending = _pending_download_paths(path.parent)
         candidates = (*managed_paths(path), *pending)
@@ -146,6 +177,8 @@ def _download(
     free_space_probe: FreeSpaceProbe,
     client_factory: ClientFactory,
     today: date,
+    max_quota_wait: float | None = None,
+    policy: RequestPolicy | None = None,
 ) -> ValidatedStore:
     import tempfile
     from typing import cast
@@ -160,6 +193,44 @@ def _download(
     )
 
     provider_id, store_config, root, operations = _bulk_registration(provider)
+    service_policies: tuple[PublisherServicePolicy, ...] = ()
+    with suppress(UnknownProviderError, KeyError):
+        service_policies = _registry.get(provider).service_policies
+    dotenv = resolve_dotenv()
+    policy_env = resolve_policy_env(os.environ)
+    raw_decls = service_policies or (default_service_policy_for_provider(str(provider_id)),)
+    resolved_policies = {
+        decl.service_id: resolve_service_policy(
+            decl,
+            provider_ids=(str(provider_id),),
+            auth_tier=AuthTier.PUBLIC,
+            caller_policy=policy,
+            max_quota_wait=max_quota_wait,
+            env=policy_env,
+            dotenv=dotenv,
+        )
+        for decl in raw_decls
+    }
+    primary_policy = resolved_policies[raw_decls[0].service_id]
+    budget_limit = (
+        max_quota_wait
+        if max_quota_wait is not None
+        else max(
+            (pol.max_quota_wait_seconds for pol in resolved_policies.values()),
+            default=primary_policy.max_quota_wait_seconds,
+        )
+    )
+    wait_budget = CumulativeWaitBudget(limit_seconds=budget_limit)
+
+    def _build_client() -> Transport:
+        if client_factory is _RealHttpClient:
+            return _RealHttpClient(
+                service_policy=primary_policy,
+                coordinator=process_quota_coordinator(),
+                wait_budget=wait_budget,
+            )
+        return client_factory()
+
     if isinstance(root, RemoteStoreRoot):
         probe_path = _nearest_existing_parent(Path(tempfile.gettempdir()))
         available = free_space_probe(probe_path)
@@ -179,16 +250,21 @@ def _download(
                         previous_source_vintage = sealed.store.manifest.source_vintage
             remote_tx.workspace.mkdir(exist_ok=True)
             artifact = remote_tx.workspace / "publisher-artifact.download"
-            client = client_factory()
-            downloaded_value = operations.download(
-                BulkDownloadRequest(
-                    destination=artifact,
-                    today=today,
-                    probe=lambda url: client.send(TransportRequest(HttpMethod.HEAD, url)).status_code,
-                    transfer=lambda url, destination: _transfer(client, url, destination),
-                    previous_source_vintage=previous_source_vintage,
+            client = _build_client()
+            try:
+                downloaded_value = operations.download(
+                    BulkDownloadRequest(
+                        destination=artifact,
+                        today=today,
+                        probe=lambda url: client.send(TransportRequest(HttpMethod.HEAD, url)).status_code,
+                        transfer=lambda url, destination: _transfer(client, url, destination),
+                        previous_source_vintage=previous_source_vintage,
+                        max_in_flight=primary_policy.max_in_flight,
+                        service_policies=resolved_policies,
+                    )
                 )
-            )
+            finally:
+                close_transport(client)
             downloaded = downloaded_value if isinstance(downloaded_value, tuple) else (downloaded_value,)
             from rivretrieve import __version__
 
@@ -231,16 +307,21 @@ def _download(
 
         transaction.workspace.mkdir(exist_ok=True)
         artifact = transaction.workspace / "publisher-artifact.download"
-        client = client_factory()
-        downloaded_value = operations.download(
-            BulkDownloadRequest(
-                destination=artifact,
-                today=today,
-                probe=lambda url: client.send(TransportRequest(HttpMethod.HEAD, url)).status_code,
-                transfer=lambda url, destination: _transfer(client, url, destination),
-                previous_source_vintage=previous_source_vintage,
+        client = _build_client()
+        try:
+            downloaded_value = operations.download(
+                BulkDownloadRequest(
+                    destination=artifact,
+                    today=today,
+                    probe=lambda url: client.send(TransportRequest(HttpMethod.HEAD, url)).status_code,
+                    transfer=lambda url, destination: _transfer(client, url, destination),
+                    previous_source_vintage=previous_source_vintage,
+                    max_in_flight=primary_policy.max_in_flight,
+                    service_policies=resolved_policies,
+                )
             )
-        )
+        finally:
+            close_transport(client)
         downloaded = downloaded_value if isinstance(downloaded_value, tuple) else (downloaded_value,)
         from rivretrieve import __version__
 
@@ -257,10 +338,25 @@ def _download(
 
 
 def _transfer(client: Transport, url: str, destination: Path) -> None:
-    response = client.send(TransportRequest(HttpMethod.GET, url))
+    request = TransportRequest(HttpMethod.GET, url)
+    if isinstance(client, (_RealHttpClient, AuthenticatedTransport)):
+        response = client.stream_to_file(request, destination)
+        if not 200 <= response.status_code < 300:
+            with suppress(OSError):
+                destination.unlink(missing_ok=True)
+            raise FatalContractError(f"Publisher download returned HTTP {response.status_code}: {url}")
+        return
+    response = client.send(request)
     if not 200 <= response.status_code < 300:
         raise FatalContractError(f"Publisher download returned HTTP {response.status_code}: {url}")
-    destination.write_bytes(response.content)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = destination.parent / f".part-{uuid4().hex}-{destination.name}"
+    try:
+        temp_path.write_bytes(response.content)
+        os.replace(temp_path, destination)
+    finally:
+        with suppress(OSError):
+            temp_path.unlink(missing_ok=True)
 
 
 def _cache_registration(provider: str) -> tuple[ProviderId, StoreRoot]:
@@ -276,10 +372,14 @@ def _bulk_registration(provider: str) -> tuple[ProviderId, ObservationStoreConfi
         raise TypeError("provider must be a non-empty provider id")
     _ensure_default_providers_registered()
     handle: _ProviderHandle = _registry.get(provider)
-    config: ProviderConfig | None = handle._store_config
-    root = _resolve_store_root(provider, handle._store_root)
     operations = handle._bulk_operations
-    if config is None or config.cache is None or config.cache.store is None or operations is None:
+    root = _resolve_store_root(provider, handle._store_root)
+    if operations is None:
+        raise BulkOperationsUnavailableError(
+            f"Provider {provider} does not publish bulk observations; download() is available only for bulk providers."
+        )
+    config: ProviderConfig | None = handle._store_config
+    if config is None or config.cache is None or config.cache.store is None:
         raise BulkOperationsUnavailableError(
             f"Provider {provider} does not publish bulk observations; download() is available only for bulk providers."
         )

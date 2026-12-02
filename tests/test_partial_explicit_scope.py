@@ -221,7 +221,7 @@ def test_public_mixed_missing_member_survives_inspection_bundle_and_narrowing(
     assert narrowed.issues[: len(result.issues)] == result.issues
 
 
-@pytest.mark.recorded("tests/test_data/usgs_modern")
+@pytest.mark.recorded("tests/test_data/usgs_modern_skip_geometry")
 def test_mixed_modern_inventory_retains_unknown_selector_without_fake_identity(
     monkeypatch, tmp_path, retained_evidence_root: Path
 ):
@@ -297,7 +297,7 @@ def test_global_series_ids_do_not_become_missing_in_other_access_coordinates(mon
     assert not any(item.status.value in ("no_match", "unresolved") for item in result.outcomes)
 
 
-@pytest.mark.recorded("tests/test_data/usgs_modern")
+@pytest.mark.recorded("tests/test_data/usgs_modern_skip_geometry")
 def test_response_discovered_global_ids_are_settled_across_station_results(
     monkeypatch, tmp_path, retained_evidence_root: Path
 ):
@@ -447,27 +447,20 @@ def test_finite_view_does_not_report_original_all_inventory_uncertainty(
 def test_global_id_view_excludes_other_inventory_search_coordinates(monkeypatch, tmp_path):
     """Use official acquisition/parsing with synthetic rows with authored ALL-inventory diagnostics."""
     import warnings
+    from dataclasses import replace
 
-    from rivretrieve._internal.engine import WithIssues
     from rivretrieve._internal.issues import Issue
     from rivretrieve._internal.providers.ch_foen.declaration import declaration
     from rivretrieve._internal.source_series import SeriesScope
+    from tests._planner_helpers import WrappingPlanner
 
     monkeypatch.chdir(tmp_path)
     calls = _official_replay(monkeypatch)
-    original = declaration.observations.stages.fetch
+    original_planner = declaration.observations.stages.request_planner
 
-    def acquire(stations, products, rendered_windows, fetch_window, config, transport, *, scope=None, known_series=()):
-        acquired = original(
-            stations,
-            products,
-            rendered_windows,
-            fetch_window,
-            config,
-            transport,
-            scope=scope,
-            known_series=known_series,
-        )
+    def _add_diagnostic(acquired):
+        stations = tuple(dict.fromkeys(p.station_products[0][0] for p in acquired.value))
+        products = tuple(dict.fromkeys(str(p.station_products[0][1]) for p in acquired.value))
         diagnostics = tuple(
             Issue(
                 severity="warning",
@@ -484,10 +477,14 @@ def test_global_id_view_excludes_other_inventory_search_coordinates(monkeypatch,
             for station in stations
             for product in products
         )
-        return WithIssues(acquired.value, (*acquired.issues, *diagnostics))
+        return replace(acquired, issues=(*acquired.issues, *diagnostics))
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(declaration.observations.stages, "fetch", staticmethod(acquire))
+    monkeypatch.setattr(
+        declaration.observations.stages,
+        "request_planner",
+        WrappingPlanner(original_planner, _add_diagnostic),
+    )
     result = rr.fetch(
         rr.find(provider="ch_foen", station="2018", frequency="PT10M"),
         start="2025-01-01T00:00:00",

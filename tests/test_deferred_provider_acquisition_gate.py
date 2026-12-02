@@ -19,7 +19,12 @@ from rivretrieve._internal.catalogues.artifact import (
     load_packaged_catalogue_artifact,
 )
 from tests._catalogue import catalogue_path, catalogue_reader
-from tests._provenance import canonical_legacy_provenance, legacy_document, legacy_provenance
+from tests._provenance import (
+    canonical_legacy_provenance,
+    legacy_document,
+    legacy_provenance,
+    sync_format_provenance_sha256,
+)
 
 
 @pytest.mark.derived("tests/test_data/br_ana_inventory/capture.json")
@@ -78,7 +83,7 @@ def test_brazil_unacquired_station_support_is_not_source_silence() -> None:
     assert evidence is not None
     assert {group.reason for group in evidence.header.withheld_facts} == {"no_acquisition_record_established"}
     czech = load_packaged_catalogue_artifact(catalogue_path("cz_chmi"), on_issue="raise")
-    assert czech.provider_info["license"] is None
+    assert czech.provider_info["license"] is not None
     origins_text = (catalogue_path("cz_chmi").parent / "origins.py").read_text(encoding="utf-8")
     assert "NotPublished" in origins_text
 
@@ -101,8 +106,8 @@ def test_brazil_selection_retains_unknown_candidate_reason_and_source_evidence(p
         provider="br_ana", station=candidate["station_id"], quantity="stage", timestamp_anchor="measurement_time"
     )
     assert selection.empty_reason is None
-    assert len(selection.acquisition_provenance) == 1
-    assert selection.acquisition_provenance[0].header.withheld_facts
+    assert list(selection.catalogue_provenance_sha256) == ["br_ana"]
+    assert rr.provenance("br_ana").header.withheld_facts
     unknown = selection.series[0]
     selected = rr.pick(selection, series_id=unknown.series_id)
     assert selected.series == (unknown,)
@@ -252,6 +257,7 @@ def test_packaged_reader_normalizes_genuine_v2_to_the_same_evidence(tmp_path: Pa
     expected = load_packaged_catalogue_artifact(copied, on_issue="raise").acquisition_provenance
     assert expected is not None
     (copied / "provenance.json").write_text(legacy_provenance(expected).model_dump_json())
+    sync_format_provenance_sha256(copied)
     actual = load_packaged_catalogue_artifact(copied, on_issue="raise").acquisition_provenance
     assert actual is not None
     assert actual.header.schema_version == 3
