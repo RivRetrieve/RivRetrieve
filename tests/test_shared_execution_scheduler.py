@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import Mapping
@@ -947,3 +948,180 @@ def test_effective_service_policy_context_chain_finalization_and_subdivision_par
     # record_parent_call=False kept the parent payload without duplicating calls.
     assert acq.calls == ()
     assert len(acq.value) == 2
+
+
+def test_scheduler_default_unbounded_budget_and_multiservice_unbounded_union() -> None:
+    clock = _ThreadClock(0.0)
+    sleeper = _ThreadSleeper(clock)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    rule = QuotaRule(
+        rule_id="burst",
+        dimension=QuotaDimension.IP,
+        max_attempts=1,
+        period_seconds=20.0,
+        accounting=QuotaAccountingKind.ROLLING_WINDOW,
+        basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        reason="1 per 20s.",
+    )
+    pol_unbounded = resolve_service_policy(
+        PublisherServicePolicy(
+            service_id="svc.unbounded",
+            host_origins=("https://u.example",),
+            operations=("observations",),
+            recommendations=OperatingRecommendation(minimum_interval_seconds=0.0, max_in_flight=1),
+            quotas=(rule,),
+        ),
+        provider_ids=("test_provider",),
+    )
+    pol_finite = _policy("svc.finite", max_in_flight=1, max_quota_wait_seconds=5.0)
+    assert pol_unbounded.max_quota_wait_seconds is None
+
+    sched = RequestScheduler(
+        service_policies={"svc.unbounded": pol_unbounded, "svc.finite": pol_finite},
+        default_policy=pol_finite,
+        coordinator=coord,
+        wait_budget=None,
+        clock=clock,
+        sleeper=sleeper,
+    )
+    assert sched._wait_budget is not None
+    assert sched._wait_budget.limit_seconds is None
+
+    def _complete(idx: int) -> str:
+        with coord._cond:
+            grant = next(iter(coord._active_grants.values()))
+        coord.record_attempt_completed(grant, status_code=200, policy=pol_unbounded, now=clock.monotonic())
+        return f"ok-{idx}"
+
+    # 3 tasks on 1/20s -> 40s total waits (>30s), completes cleanly under unbounded budget
+    outcomes = sched.run(
+        [
+            ScheduledTask(
+                task_id=f"u-{i}",
+                service_id="svc.unbounded",
+                order_key=(i,),
+                run=lambda i=i: _complete(i),
+            )
+            for i in range(3)
+        ]
+    )
+    assert [o.value for o in outcomes] == ["ok-0", "ok-1", "ok-2"]
+    assert all(o.quota_refused is None and o.error is None for o in outcomes)
+
+
+def test_scheduler_debounces_burst_quota_wait_notices_and_cancels_cleanly(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    clock = _ThreadClock(0.0)
+    sleeper = _ThreadSleeper(clock)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    rule_a = QuotaRule(
+        rule_id="ip_a",
+        dimension=QuotaDimension.IP,
+        max_attempts=2,
+        period_seconds=12.0,
+        accounting=QuotaAccountingKind.ROLLING_WINDOW,
+        basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        reason="2 per 12s.",
+    )
+    rule_b = QuotaRule(
+        rule_id="ip_b",
+        dimension=QuotaDimension.IP,
+        max_attempts=1,
+        period_seconds=10.0,
+        accounting=QuotaAccountingKind.ROLLING_WINDOW,
+        basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        reason="1 per 10s.",
+    )
+    pol_a = resolve_service_policy(
+        PublisherServicePolicy(
+            service_id="svc.burst_a",
+            host_origins=("https://a.example",),
+            operations=("observations",),
+            recommendations=OperatingRecommendation(minimum_interval_seconds=0.0, max_in_flight=4),
+            quotas=(rule_a,),
+        ),
+        provider_ids=("pa",),
+    )
+    pol_b = resolve_service_policy(
+        PublisherServicePolicy(
+            service_id="svc.burst_b",
+            host_origins=("https://b.example",),
+            operations=("observations",),
+            recommendations=OperatingRecommendation(minimum_interval_seconds=0.0, max_in_flight=2),
+            quotas=(rule_b,),
+        ),
+        provider_ids=("pb",),
+    )
+    sched = RequestScheduler(
+        service_policies={"svc.burst_a": pol_a, "svc.burst_b": pol_b},
+        default_policy=pol_a,
+        coordinator=coord,
+        wait_budget=None,
+        clock=clock,
+        sleeper=sleeper,
+    )
+
+    def _run_for(sid: str, pol: EffectiveServicePolicy, val: str) -> str:
+        with coord._cond:
+            grant = next(g for g in coord._active_grants.values() if g.service_id == sid)
+        coord.record_attempt_completed(grant, status_code=200, policy=pol, now=clock.monotonic())
+        return val
+
+    # 6 tasks on svc.burst_a (2/12s) -> 3 cycles -> 2 pause episodes (not 1 per deferred task!)
+    # plus 2 tasks on svc.burst_b (1/10s) -> 1 pause episode on svc.burst_b.
+    tasks = [
+        ScheduledTask(
+            task_id=f"a-{i}",
+            service_id="svc.burst_a",
+            order_key=(0, i),
+            run=lambda i=i: _run_for("svc.burst_a", pol_a, f"a-{i}"),
+        )
+        for i in range(6)
+    ] + [
+        ScheduledTask(
+            task_id=f"b-{i}",
+            service_id="svc.burst_b",
+            order_key=(1, i),
+            run=lambda i=i: _run_for("svc.burst_b", pol_b, f"b-{i}"),
+        )
+        for i in range(2)
+    ]
+
+    with caplog.at_level(logging.WARNING, logger="rivretrieve"):
+        outcomes = sched.run(tasks)
+    assert len(outcomes) == 8
+    notices_a = [r for r in caplog.records if r.name == "rivretrieve.quota" and "svc.burst_a" in r.getMessage()]
+    notices_b = [r for r in caplog.records if r.name == "rivretrieve.quota" and "svc.burst_b" in r.getMessage()]
+    # 6 tasks at 2/12s = 2 pause episodes (tasks 2..5 hit first 12s pause; tasks 4..5 hit second 12s pause)
+    assert len(notices_a) == 2
+    assert len(notices_b) == 1
+
+    # Cancellation during an unbounded deferred wait raises KeyboardInterrupt cleanly.
+    cancel = threading.Event()
+    sched2 = RequestScheduler(
+        service_policies={"svc.burst_b": pol_b},
+        default_policy=pol_b,
+        coordinator=coord,
+        wait_budget=None,
+        clock=clock,
+        sleeper=lambda secs: cancel.set(),
+        cancel_event=cancel,
+    )
+    with pytest.raises(KeyboardInterrupt):
+        sched2.run(
+            [
+                ScheduledTask(
+                    task_id="c-0",
+                    service_id="svc.burst_b",
+                    order_key=(0,),
+                    run=lambda: _run_for("svc.burst_b", pol_b, "ok"),
+                ),
+                ScheduledTask(
+                    task_id="c-1",
+                    service_id="svc.burst_b",
+                    order_key=(1,),
+                    run=lambda: _run_for("svc.burst_b", pol_b, "never"),
+                ),
+            ]
+        )

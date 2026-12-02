@@ -35,6 +35,7 @@ from rivretrieve._internal.request_policy import (
     RequestPolicy,
     default_service_policy_for_provider,
     resolve_dotenv,
+    resolve_operation_quota_wait_limit,
     resolve_policy_env,
     resolve_service_policy,
 )
@@ -167,7 +168,10 @@ def policy(
     policy : RequestPolicy or None, optional
         Caller operational preferences and explicit account quota allowances to apply.
     max_quota_wait : float or None, optional
-        Override cumulative quota wait allowance in seconds for this inspection.
+        Cumulative quota wait allowance in seconds for this inspection.
+        ``None`` inherits from ``policy``, environment variables, or the
+        provider recommendation (which defaults to unbounded). Pass ``math.inf``
+        to force unbounded waiting over a lower finite cap.
     auth_tier : AuthTier or str or None, optional
         Explicit access tier (for example ``"anonymous"`` or ``"keyed"``). When omitted,
         tiers are inferred from credential declarations and presence without exposing values.
@@ -1195,7 +1199,13 @@ def fetch(
         the policy. Every issue stays in ``result.issues`` when a result is
         returned.
     max_quota_wait : float or None, default None
-        Cumulative quota wait allowance in seconds across this operation.
+        Cumulative quota wait allowance in seconds across this operation for
+        known-reset quotas and HTTP 429 ``Retry-After`` cooldowns. ``None``
+        inherits from ``policy``, ``RIVRETRIEVE_MAX_QUOTA_WAIT``, or the
+        service default (unbounded). Pass a non-negative finite cap to fail
+        early when cumulative waits would exceed it, or ``math.inf`` to
+        override a lower-precedence finite cap back to unbounded. Unknown-reset
+        quota exhaustion still fails immediately regardless of ``max_quota_wait``.
     policy : RequestPolicy or None, default None
         Caller operational preferences and explicit account quota allowances.
 
@@ -1277,6 +1287,13 @@ def fetch(
     safe to repeat are retried for transient failures. The usage guide
     describes the retry limits.
 
+    By default, RivRetrieve waits automatically across known-reset rolling
+    quota windows and HTTP 429 ``Retry-After`` cooldowns. When a pause lasts
+    5 seconds or longer, it emits one ``WARNING`` notice per pause episode per
+    service on the ``rivretrieve.quota`` logger; waiting remains interruptible
+    with ``KeyboardInterrupt``. Set a finite ``max_quota_wait`` cap when early
+    failure is preferred over waiting.
+
     Credentials are read from the process environment, then from a ``.env``
     file in the working directory. They are required even when the answer
     comes from the cache. The cache location is ``RIVRETRIEVE_CACHE_DIR``
@@ -1333,10 +1350,9 @@ def fetch(
     default_service_id = next(iter(service_policies))
     if HttpClient is _RealHttpClient:
         coordinator: QuotaCoordinator | None = process_quota_coordinator()
-        budget_limit = (
-            max_quota_wait
-            if max_quota_wait is not None
-            else max((pol.max_quota_wait_seconds for pol in service_policies.values()), default=30.0)
+        budget_limit = resolve_operation_quota_wait_limit(
+            service_policies.values(),
+            max_quota_wait=max_quota_wait,
         )
         wait_budget: CumulativeWaitBudget | None = CumulativeWaitBudget(limit_seconds=budget_limit)
         service_transports: dict[str, Transport] | None = {
@@ -1402,7 +1418,10 @@ def fetch_by_provider(
     """Download observations for a multi-provider selection, one result per provider.
 
     Parameters are the same as for ``fetch``. The selection can route to any
-    number of providers.
+    number of providers. Active services share one cumulative quota wait
+    budget; if any active service resolves to unbounded (``None``), the shared
+    budget is unbounded unless overridden by a finite ``max_quota_wait``
+    argument.
 
     Returns
     -------
@@ -1458,13 +1477,9 @@ def fetch_by_provider(
     uses_real_client = HttpClient is _RealHttpClient
     shared_coordinator: QuotaCoordinator | None = process_quota_coordinator() if uses_real_client else None
     if uses_real_client:
-        budget_limit = (
-            max_quota_wait
-            if max_quota_wait is not None
-            else max(
-                (pol.max_quota_wait_seconds for sp in resolved_policies.values() for pol in sp.values()),
-                default=30.0,
-            )
+        budget_limit = resolve_operation_quota_wait_limit(
+            (pol for sp in resolved_policies.values() for pol in sp.values()),
+            max_quota_wait=max_quota_wait,
         )
         shared_wait_budget: CumulativeWaitBudget | None = CumulativeWaitBudget(limit_seconds=budget_limit)
         service_transports_by_provider: dict[str, dict[str, Transport]] = {}
@@ -2247,7 +2262,12 @@ def download(
         ``"cl_dga"``, or ``"pl_imgw"``. Calling this function is consent to
         transfer the publisher artifacts and compile them locally.
     max_quota_wait : float or None, default None
-        Cumulative quota wait allowance in seconds across this operation.
+        Cumulative quota wait allowance in seconds across this operation for
+        known-reset quotas and HTTP 429 ``Retry-After`` cooldowns. ``None``
+        inherits from ``policy``, ``RIVRETRIEVE_MAX_QUOTA_WAIT``, or the
+        service default (unbounded); ``math.inf`` overrides a lower finite cap
+        back to unbounded. Substantial quota pauses emit a ``WARNING`` notice on
+        ``rivretrieve.quota`` and remain interruptible with ``KeyboardInterrupt``.
     policy : RequestPolicy or None, default None
         Caller operational preferences for bulk probes and artifact transfers.
 

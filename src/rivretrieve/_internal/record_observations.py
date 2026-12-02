@@ -32,6 +32,7 @@ One captured exchange is written as ``<name>.recording.json``; several are writt
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import sys
 from collections.abc import Mapping, Sequence
@@ -57,6 +58,7 @@ from rivretrieve._internal.request_policy import (
     RequestPolicy,
     default_service_policy_for_provider,
     resolve_dotenv,
+    resolve_operation_quota_wait_limit,
     resolve_policy_env,
     resolve_service_policy,
 )
@@ -124,15 +126,10 @@ def record_observations(
         for decl in decls
     }
     default_service_id = decls[0].service_id
-    primary_policy = service_policies[default_service_id]
     coordinator = process_quota_coordinator()
-    budget_limit = (
-        max_quota_wait
-        if max_quota_wait is not None
-        else max(
-            (pol.max_quota_wait_seconds for pol in service_policies.values()),
-            default=primary_policy.max_quota_wait_seconds,
-        )
+    budget_limit = resolve_operation_quota_wait_limit(
+        service_policies.values(),
+        max_quota_wait=max_quota_wait,
     )
     resolved_wait_budget = CumulativeWaitBudget(limit_seconds=budget_limit) if wait_budget is None else wait_budget
     public_request = PublicObservationRequest.from_inputs(
@@ -254,6 +251,23 @@ def credential_value(variable: str, environment: Mapping[str, str], env_file: Pa
     raise FatalContractError(f"credential variable {variable} is not set in {location}")
 
 
+def _parse_cli_quota_wait(raw: str) -> float:
+    text = raw.strip()
+    if text.casefold() in {"inf", "unbounded"}:
+        return math.inf
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"--max-quota-wait must be a non-negative number, 'inf', or 'unbounded', got {raw!r}"
+        ) from exc
+    if math.isnan(value) or value < 0.0:
+        raise argparse.ArgumentTypeError(
+            f"--max-quota-wait must be a non-negative number, 'inf', or 'unbounded', got {raw!r}"
+        )
+    return 0.0 if value == 0.0 else value
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="record-observations",
@@ -280,9 +294,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--env-file", type=Path, help="Dotenv-style file consulted when the variable is not set.")
     parser.add_argument(
         "--max-quota-wait",
-        type=float,
+        type=_parse_cli_quota_wait,
         default=None,
-        help="Cumulative quota wait allowance in seconds across this recording run.",
+        help="Cumulative quota wait allowance in seconds ('inf' or 'unbounded' for no limit).",
     )
     arguments = parser.parse_args(argv)
     credential_options = (arguments.credential_header, arguments.credential_env, arguments.credential_origin)
@@ -314,13 +328,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         for decl in decls
     }
     primary_policy = resolved_policies[decls[0].service_id]
-    budget_limit = (
-        arguments.max_quota_wait
-        if arguments.max_quota_wait is not None
-        else max(
-            (pol.max_quota_wait_seconds for pol in resolved_policies.values()),
-            default=primary_policy.max_quota_wait_seconds,
-        )
+    budget_limit = resolve_operation_quota_wait_limit(
+        resolved_policies.values(),
+        max_quota_wait=arguments.max_quota_wait,
     )
     wait_budget = CumulativeWaitBudget(limit_seconds=budget_limit)
     coordinator = process_quota_coordinator()
