@@ -543,6 +543,29 @@ def test_invalid_download_fails_its_series_without_a_payload() -> None:
     assert all(item.reason == issue.message for item in acquired.outcomes)
 
 
+def test_invalid_download_without_an_established_series_fails_its_request_target() -> None:
+    sites = {"15021": "DUB"}
+    url = f"{BASE}/DUB/15021/S/complete_15min.zip"
+    transport = FileTransport({url: _hosted("complete_15min", declared=5)})
+
+    acquired = _fetch(transport, sites, ("15021",), (ProductId("stage_15min"),))
+
+    assert not acquired.value
+    assert not acquired.failed_requests
+    # No series is established, so the failure names the station-product and defines no series.
+    assert not acquired.series
+    (outcome,) = acquired.outcomes
+    assert outcome.series_id is None
+    assert (outcome.station_id, outcome.product_id) == ("15021", "stage_15min")
+    assert outcome.status is OutcomeStatus.FAILED
+    (call,) = acquired.calls
+    assert call.url == url
+    assert outcome.calls == (call.acquisition_id,)
+    (issue,) = acquired.issues
+    assert issue.code == f"source.{IeEpaFailureReason.ROW_COUNT_MISMATCH.value}"
+    assert outcome.reason == issue.message
+
+
 def test_damaged_file_fails_only_its_series() -> None:
     sites = {"34031": "CAS"}
     daily = f"{BASE}/CAS/34031/Q/complete_daymean.zip"
