@@ -32,6 +32,7 @@ from rivretrieve._internal.request_policy import (
     RequestPolicy,
     default_service_policy_for_provider,
     resolve_dotenv,
+    resolve_operation_quota_wait_limit,
     resolve_policy_env,
     resolve_service_policy,
 )
@@ -212,13 +213,9 @@ def _download(
         for decl in raw_decls
     }
     primary_policy = resolved_policies[raw_decls[0].service_id]
-    budget_limit = (
-        max_quota_wait
-        if max_quota_wait is not None
-        else max(
-            (pol.max_quota_wait_seconds for pol in resolved_policies.values()),
-            default=primary_policy.max_quota_wait_seconds,
-        )
+    budget_limit = resolve_operation_quota_wait_limit(
+        resolved_policies.values(),
+        max_quota_wait=max_quota_wait,
     )
     wait_budget = CumulativeWaitBudget(limit_seconds=budget_limit)
 

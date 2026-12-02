@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import fields
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import pytest
 
 import rivretrieve as rr
 from rivretrieve._internal.request_policy import (
+    DEFAULT_SERVICE_POLICY,
     AccountQuotaAllowance,
     AuthTier,
     ConstraintBasis,
@@ -24,6 +26,7 @@ from rivretrieve._internal.request_policy import (
     RateLimitFeedbackSpec,
     RequestPolicy,
     ServicePolicyOverride,
+    resolve_operation_quota_wait_limit,
     resolve_service_policy,
 )
 
@@ -411,3 +414,137 @@ def test_resolve_dotenv_and_policy_env_filter_unrelated_secrets(tmp_path: Path) 
     filtered_env = resolve_policy_env({"SECRET_TOKEN": "hidden-env-secret", "RIVRETRIEVE_MAX_QUOTA_WAIT": "15"})
     assert filtered_env == {"RIVRETRIEVE_MAX_QUOTA_WAIT": "15"}
     assert "SECRET_TOKEN" not in filtered_env
+
+
+def test_default_quota_wait_is_unbounded_and_displays_unbounded_in_polars() -> None:
+    rec = OperatingRecommendation(minimum_interval_seconds=0.1, max_in_flight=4)
+    assert rec.max_quota_wait_seconds is None
+    assert DEFAULT_SERVICE_POLICY.recommendations.max_quota_wait_seconds is None
+
+    foen = rr.policy("ch_foen").service("ch_foen.bafu_graphql")
+    assert foen.max_quota_wait_seconds is None
+    assert foen.settings["max_quota_wait_seconds"].value is None
+    assert foen.settings["max_quota_wait_seconds"].recommended_value is None
+    assert foen.settings["max_quota_wait_seconds"].basis is ConstraintBasis.OPERATING_RECOMMENDATION
+
+    table = rr.policy("ch_foen").to_polars()
+    wait_row = table.filter((pl.col("kind") == "setting") & (pl.col("name") == "max_quota_wait_seconds"))
+    assert wait_row["value"].to_list() == ["unbounded"]
+    assert wait_row["recommended_value"].to_list() == ["unbounded"]
+
+
+def test_unbounded_quota_wait_overrides_and_inheritance_precedence() -> None:
+    declaration = _sample_service_policy()  # finite recommendation: 30.0s
+
+    # Blank / whitespace env inherits from lower layer (here 30.0s recommendation).
+    blank_env = resolve_service_policy(
+        declaration,
+        provider_ids=("sample_provider",),
+        auth_tier=AuthTier.KEYED,
+        env={"RIVRETRIEVE_MAX_QUOTA_WAIT": "   "},
+    )
+    assert blank_env.max_quota_wait_seconds == 30.0
+
+    # Env "inf" / "unbounded" overrides finite recommendation to None with CALLER_PREFERENCE.
+    for token in ("inf", "INF", "unbounded", " Unbounded "):
+        env_unbounded = resolve_service_policy(
+            declaration,
+            provider_ids=("sample_provider",),
+            auth_tier=AuthTier.KEYED,
+            env={"RIVRETRIEVE_MAX_QUOTA_WAIT": token},
+        )
+        assert env_unbounded.max_quota_wait_seconds is None
+        assert env_unbounded.settings["max_quota_wait_seconds"].value is None
+        assert env_unbounded.settings["max_quota_wait_seconds"].basis is ConstraintBasis.CALLER_PREFERENCE
+
+    # RequestPolicy(max_quota_wait=math.inf) overrides finite env back to None.
+    policy_unbounded = resolve_service_policy(
+        declaration,
+        provider_ids=("sample_provider",),
+        auth_tier=AuthTier.KEYED,
+        caller_policy=RequestPolicy(max_quota_wait=math.inf),
+        env={"RIVRETRIEVE_MAX_QUOTA_WAIT": "10"},
+    )
+    assert policy_unbounded.max_quota_wait_seconds is None
+    assert policy_unbounded.settings["max_quota_wait_seconds"].basis is ConstraintBasis.CALLER_PREFERENCE
+
+    # ServicePolicyOverride(max_quota_wait=math.inf) overrides finite RequestPolicy back to None.
+    svc_unbounded = resolve_service_policy(
+        declaration,
+        provider_ids=("sample_provider",),
+        auth_tier=AuthTier.KEYED,
+        caller_policy=RequestPolicy(
+            max_quota_wait=10.0,
+            services={"sample.api": ServicePolicyOverride(max_quota_wait=math.inf)},
+        ),
+    )
+    assert svc_unbounded.max_quota_wait_seconds is None
+
+    # Direct max_quota_wait=math.inf overrides finite ServicePolicyOverride back to None.
+    arg_unbounded = resolve_service_policy(
+        declaration,
+        provider_ids=("sample_provider",),
+        auth_tier=AuthTier.KEYED,
+        caller_policy=RequestPolicy(
+            services={"sample.api": ServicePolicyOverride(max_quota_wait=10.0)},
+        ),
+        max_quota_wait=math.inf,
+    )
+    assert arg_unbounded.max_quota_wait_seconds is None
+
+    # None on higher layers means inherit, preserving finite lower-layer caps.
+    inherited = resolve_service_policy(
+        declaration,
+        provider_ids=("sample_provider",),
+        auth_tier=AuthTier.KEYED,
+        caller_policy=RequestPolicy(
+            max_quota_wait=None,
+            services={"sample.api": ServicePolicyOverride(max_quota_wait=None)},
+        ),
+        max_quota_wait=None,
+        env={"RIVRETRIEVE_MAX_QUOTA_WAIT": "12.5"},
+    )
+    assert inherited.max_quota_wait_seconds == 12.5
+
+
+def test_quota_wait_validation_rejects_invalid_values() -> None:
+    declaration = _sample_service_policy()
+
+    for bad_num in (-1, -0.01, -math.inf, math.nan, True, False):
+        with pytest.raises(ValueError, match="max_quota_wait"):
+            RequestPolicy(max_quota_wait=bad_num)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="max_quota_wait"):
+            ServicePolicyOverride(max_quota_wait=bad_num)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="max_quota_wait"):
+            resolve_service_policy(
+                declaration,
+                provider_ids=("sample_provider",),
+                max_quota_wait=bad_num,  # type: ignore[arg-type]
+            )
+
+    for bad_env in ("-5", "-inf", "nan", "true", "abc"):
+        with pytest.raises(ValueError, match="RIVRETRIEVE_MAX_QUOTA_WAIT"):
+            resolve_service_policy(
+                declaration,
+                provider_ids=("sample_provider",),
+                env={"RIVRETRIEVE_MAX_QUOTA_WAIT": bad_env},
+            )
+
+
+def test_resolve_operation_quota_wait_limit() -> None:
+    finite_decl = _sample_service_policy()
+    unbounded_decl = PublisherServicePolicy(
+        service_id="unbounded.api",
+        host_origins=("https://unbounded.example",),
+        operations=("observations",),
+        recommendations=OperatingRecommendation(minimum_interval_seconds=0.1, max_in_flight=2),
+    )
+    p_finite_a = resolve_service_policy(finite_decl, provider_ids=("a",), max_quota_wait=15.0)
+    p_finite_b = resolve_service_policy(finite_decl, provider_ids=("b",), max_quota_wait=45.0)
+    p_unbounded = resolve_service_policy(unbounded_decl, provider_ids=("u",))
+
+    assert resolve_operation_quota_wait_limit(()) is None
+    assert resolve_operation_quota_wait_limit((p_finite_a, p_finite_b)) == 45.0
+    assert resolve_operation_quota_wait_limit((p_finite_a, p_unbounded)) is None
+    assert resolve_operation_quota_wait_limit((p_finite_a, p_finite_b), max_quota_wait=math.inf) is None
+    assert resolve_operation_quota_wait_limit((p_unbounded,), max_quota_wait=12.0) == 12.0

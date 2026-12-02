@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import threading
 import time
@@ -38,6 +39,24 @@ class _SystemClock:
 
 Sleeper = Callable[[float], None]
 
+QUOTA_WAIT_NOTICE_THRESHOLD_SECONDS = 5.0
+_QUOTA_LOGGER = logging.getLogger("rivretrieve.quota")
+
+
+def _format_wait_allowance(value: float | None) -> str:
+    return "unbounded" if value is None else f"{value:.2f}s"
+
+
+def _format_wait_duration(seconds: float) -> str:
+    if seconds >= 60.0:
+        total = round(seconds)
+        hrs, rem = divmod(total, 3600)
+        mins, secs = divmod(rem, 60)
+        if hrs > 0:
+            return f"{total}s ({hrs}h {mins}m {secs}s)"
+        return f"{total}s ({mins}m {secs}s)"
+    return f"{seconds:.1f}s"
+
 
 @dataclass(frozen=True, slots=True)
 class QuotaDiagnostics:
@@ -47,9 +66,10 @@ class QuotaDiagnostics:
     scope_label: str
     reason: str
     required_wait_seconds: float | None
-    remaining_wait_seconds: float
-    quota_wait_limit_seconds: float
+    remaining_wait_seconds: float | None
+    quota_wait_limit_seconds: float | None
     reset_timing_known: bool
+    wait_cause: str | None = None
 
 
 class QuotaExceededError(Exception):
@@ -68,15 +88,22 @@ class CumulativeWaitBudget:
     this allowance. Only quota-induced wait intervals enter the active-wait union.
     """
 
-    def __init__(self, *, limit_seconds: float, clock: _QuotaClock | None = None) -> None:
-        if math.isnan(limit_seconds) or limit_seconds < 0:
-            raise ValueError("max_quota_wait limit_seconds must be non-negative")
-        self.limit_seconds = float(limit_seconds)
+    def __init__(self, *, limit_seconds: float | None = None, clock: _QuotaClock | None = None) -> None:
+        if limit_seconds is None:
+            self.limit_seconds: float | None = None
+        else:
+            if isinstance(limit_seconds, bool) or not isinstance(limit_seconds, (int, float)):
+                raise ValueError("max_quota_wait limit_seconds must be non-negative")
+            numeric = float(limit_seconds)
+            if math.isnan(numeric) or numeric < 0.0:
+                raise ValueError("max_quota_wait limit_seconds must be non-negative")
+            self.limit_seconds = None if math.isinf(numeric) else (0.0 if numeric == 0.0 else numeric)
         self._clock: _QuotaClock = _SystemClock() if clock is None else clock
         self._lock = threading.Lock()
         self._active_waiters = 0
         self._union_start: float | None = None
         self._accumulated_seconds = 0.0
+        self._announced_episodes: dict[str, float] = {}
 
     def _elapsed_locked(self, now: float) -> float:
         extra = 0.0
@@ -89,7 +116,9 @@ class CumulativeWaitBudget:
         with self._lock:
             return self._elapsed_locked(current)
 
-    def remaining(self, now: float | None = None) -> float:
+    def remaining(self, now: float | None = None) -> float | None:
+        if self.limit_seconds is None:
+            return None
         current = self._clock.monotonic() if now is None else now
         with self._lock:
             return max(0.0, self.limit_seconds - self._elapsed_locked(current))
@@ -113,11 +142,43 @@ class CumulativeWaitBudget:
                 self._union_start = None
 
     def would_exceed(self, delay_seconds: float, now: float | None = None) -> bool:
+        if not math.isfinite(delay_seconds) or delay_seconds < 0.0:
+            return True
+        if self.limit_seconds is None:
+            return False
         current = self._clock.monotonic() if now is None else now
         with self._lock:
             # An already-active concurrent wait overlaps from `now`; at most remaining budget
             # can absorb the new wait from `now` forward.
             return delay_seconds > max(0.0, self.limit_seconds - self._elapsed_locked(current)) + 1e-12
+
+    def notify_quota_wait(
+        self,
+        diagnostics: QuotaDiagnostics,
+        *,
+        delay_seconds: float,
+        now: float | None = None,
+    ) -> bool:
+        """Emit at most one secret-free WARNING log per substantial pause episode per service."""
+        if not math.isfinite(delay_seconds) or delay_seconds < QUOTA_WAIT_NOTICE_THRESHOLD_SECONDS:
+            return False
+        current = self._clock.monotonic() if now is None else now
+        wake_at = current + delay_seconds
+        with self._lock:
+            prev_until = self._announced_episodes.get(diagnostics.service_id)
+            if prev_until is not None and current < prev_until - 1e-6 and wake_at <= prev_until + 1.0:
+                return False
+            self._announced_episodes[diagnostics.service_id] = wake_at
+            limit = self.limit_seconds
+            remaining = None if limit is None else max(0.0, limit - self._elapsed_locked(current))
+        cause = diagnostics.wait_cause or diagnostics.reason.rstrip(".")
+        duration = _format_wait_duration(delay_seconds)
+        if remaining is not None:
+            message = f"Waiting {duration} for {diagnostics.service_id}: {cause} (remaining max_quota_wait: {remaining:.1f}s)."
+        else:
+            message = f"Waiting {duration} for {diagnostics.service_id}: {cause}."
+        _QUOTA_LOGGER.warning("%s", message)
+        return True
 
 
 class WaitDecisionKind(str):
@@ -310,15 +371,16 @@ class ProcessQuotaCoordinator:
         # 1. Check cooldown / server exhaustion first (quota wait or refusal).
         cooldown_bucket = self._bucket(self._cooldown_bucket_key(policy, account_slot))
         if cooldown_bucket.server_exhausted:
+            rem = budget.remaining(now)
             diag = QuotaDiagnostics(
                 service_id=policy.service_id,
                 scope_label=f"service:{policy.service_id}",
                 reason=(
                     f"{cooldown_bucket.server_exhausted_reason} Publisher reset timing is unknown; "
-                    f"remaining quota wait allowance is {budget.remaining(now):.2f}s."
+                    f"remaining max_quota_wait allowance is {_format_wait_allowance(rem)}."
                 ),
                 required_wait_seconds=None,
-                remaining_wait_seconds=budget.remaining(now),
+                remaining_wait_seconds=rem,
                 quota_wait_limit_seconds=budget.limit_seconds,
                 reset_timing_known=False,
             )
@@ -331,12 +393,13 @@ class ProcessQuotaCoordinator:
                 scope_label=f"service:{policy.service_id}",
                 reason=(
                     f"{cooldown_bucket.cooldown_reason} Required quota wait {delay:.2f}s "
-                    f"(remaining quota wait allowance: {remaining:.2f}s)."
+                    f"(remaining max_quota_wait allowance: {_format_wait_allowance(remaining)})."
                 ),
                 required_wait_seconds=delay,
                 remaining_wait_seconds=remaining,
                 quota_wait_limit_seconds=budget.limit_seconds,
                 reset_timing_known=cooldown_bucket.cooldown_reset_known,
+                wait_cause=cooldown_bucket.cooldown_reason.rstrip("."),
             )
             if budget.would_exceed(delay, now):
                 return QuotaRefused(diagnostics=diag, wait_budget_exceeded=True)
@@ -365,15 +428,16 @@ class ProcessQuotaCoordinator:
             bkey = self._bucket_key(policy.service_id, rule, account_slot)
             bucket = self._bucket(bkey)
             if bucket.server_exhausted:
+                rem = budget.remaining(now)
                 diag = QuotaDiagnostics(
                     service_id=policy.service_id,
                     scope_label=rule.scope,
                     reason=(
                         f"{bucket.server_exhausted_reason} Publisher reset timing is unknown; "
-                        f"remaining quota wait allowance is {budget.remaining(now):.2f}s."
+                        f"remaining max_quota_wait allowance is {_format_wait_allowance(rem)}."
                     ),
                     required_wait_seconds=None,
-                    remaining_wait_seconds=budget.remaining(now),
+                    remaining_wait_seconds=rem,
                     quota_wait_limit_seconds=budget.limit_seconds,
                     reset_timing_known=False,
                 )
@@ -413,12 +477,13 @@ class ProcessQuotaCoordinator:
                             reason=(
                                 f"Quota rule '{rule.rule_id}' ({rule.max_attempts}/{rule.period_seconds:g}s) "
                                 f"reached on {rule.scope}. Required wait {delay:.2f}s; "
-                                f"remaining quota wait allowance {remaining:.2f}s."
+                                f"remaining max_quota_wait allowance {_format_wait_allowance(remaining)}."
                             ),
                             required_wait_seconds=delay,
                             remaining_wait_seconds=remaining,
                             quota_wait_limit_seconds=budget.limit_seconds,
                             reset_timing_known=True,
+                            wait_cause=f"quota rule '{rule.rule_id}' ({rule.max_attempts}/{rule.period_seconds:g}s)",
                         )
 
         if quota_wait_delay > 0.0:
@@ -507,6 +572,8 @@ class ProcessQuotaCoordinator:
 
             # Perform wait outside the coordinator lock.
             if decision.kind is WaitDecisionKind.QUOTA:
+                if decision.diagnostics is not None:
+                    budget.notify_quota_wait(decision.diagnostics, delay_seconds=decision.delay_seconds, now=now)
                 budget.begin_wait(now)
             try:
                 self._wait_slice(decision.delay_seconds, sleeper=sleeper, cancel_event=cancel_event)
@@ -535,8 +602,9 @@ class ProcessQuotaCoordinator:
             if cancel_event.is_set():
                 raise KeyboardInterrupt
             return
+        step = min(max(0.0, delay_seconds), 0.25)
         with self._cond:
-            self._cond.wait(timeout=max(0.0, delay_seconds))
+            self._cond.wait(timeout=step)
 
     def record_attempt_completed(
         self,
@@ -579,7 +647,11 @@ class ProcessQuotaCoordinator:
                 if status_code == 429:
                     cb_key = self._cooldown_bucket_key(resolved_policy, grant.account_slot)
                     cb = self._bucket(cb_key)
-                    if retry_after_seconds is not None and retry_after_seconds >= 0:
+                    if (
+                        retry_after_seconds is not None
+                        and math.isfinite(retry_after_seconds)
+                        and retry_after_seconds >= 0
+                    ):
                         cb.cooldown_until = current + retry_after_seconds
                         cb.cooldown_reason = f"Publisher HTTP 429 Retry-After={retry_after_seconds:g}s."
                         cb.cooldown_reset_known = True

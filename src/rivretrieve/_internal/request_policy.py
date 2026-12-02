@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -78,6 +78,15 @@ def _require_non_negative_finite(value: object, label: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
         raise ValueError(f"{label} must be a non-negative finite number")
     return float(value)
+
+
+def _require_non_negative_wait(value: object, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{label} must be a non-negative number or math.inf")
+    numeric = float(value)
+    if math.isnan(numeric) or numeric < 0.0:
+        raise ValueError(f"{label} must be a non-negative number or math.inf")
+    return 0.0 if numeric == 0.0 else numeric
 
 
 def _require_positive_int(value: object, label: str) -> int:
@@ -175,7 +184,7 @@ class OperatingRecommendation:
 
     minimum_interval_seconds: float
     max_in_flight: int
-    max_quota_wait_seconds: float = 30.0
+    max_quota_wait_seconds: float | None = None
     timeout_seconds: float = 60.0
     stream_read_timeout_seconds: float = 60.0
     backoff_seconds: tuple[float, ...] = (1.0, 2.0)
@@ -196,11 +205,13 @@ class OperatingRecommendation:
             _require_non_negative_finite(self.minimum_interval_seconds, "minimum_interval_seconds"),
         )
         _require_positive_int(self.max_in_flight, "max_in_flight")
-        object.__setattr__(
-            self,
-            "max_quota_wait_seconds",
-            _require_non_negative_finite(self.max_quota_wait_seconds, "max_quota_wait_seconds"),
-        )
+        if self.max_quota_wait_seconds is not None:
+            wait_seconds = _require_non_negative_wait(self.max_quota_wait_seconds, "max_quota_wait_seconds")
+            object.__setattr__(
+                self,
+                "max_quota_wait_seconds",
+                None if math.isinf(wait_seconds) else wait_seconds,
+            )
         object.__setattr__(self, "timeout_seconds", _require_positive_finite(self.timeout_seconds, "timeout_seconds"))
         object.__setattr__(
             self,
@@ -348,7 +359,38 @@ class AccountQuotaAllowance:
 
 @dataclass(frozen=True, slots=True)
 class ServicePolicyOverride:
-    """Caller preferences targeting one declared publisher service."""
+    """Caller preferences targeting one declared publisher service.
+
+    Parameters
+    ----------
+    max_quota_wait : float or None, optional
+        Per-service cumulative quota wait allowance in seconds. ``None``
+        inherits from ``RequestPolicy.max_quota_wait``, environment settings,
+        or the service recommendation (unbounded by default). Pass a finite
+        non-negative number to cap waiting, or ``math.inf`` to force unbounded
+        waiting over a finite lower-precedence cap.
+    max_in_flight : int or None, optional
+        Preferred upper bound on concurrent requests for this service.
+    minimum_interval_seconds : float or None, optional
+        Preferred minimum delay between request starts in seconds.
+    batch_size : int or None, optional
+        Preferred maximum items per batch request.
+    page_size : int or None, optional
+        Preferred page row limit where configurable.
+    timeout_seconds : float or None, optional
+        Per-attempt HTTP connect/read timeout in seconds.
+    max_attempts : int or None, optional
+        Maximum total attempts per replay-safe request including retries.
+    backoff_seconds : tuple[float, ...] or None, optional
+        Explicit retry backoff delays in seconds between retry attempts.
+    max_retry_delay_seconds : float or None, optional
+        Maximum non-429 retry delay in seconds applied to ``Retry-After``
+        headers and recommended retry backoffs.
+    max_pending_results : int or None, optional
+        Maximum completed-but-unconsumed worker responses buffered in memory.
+    request_window_days : int or None, optional
+        Preferred maximum duration per split window in days.
+    """
 
     max_quota_wait: float | None = None
     max_in_flight: int | None = None
@@ -365,7 +407,7 @@ class ServicePolicyOverride:
     def __post_init__(self) -> None:
         if self.max_quota_wait is not None:
             object.__setattr__(
-                self, "max_quota_wait", _require_non_negative_finite(self.max_quota_wait, "max_quota_wait")
+                self, "max_quota_wait", _require_non_negative_wait(self.max_quota_wait, "max_quota_wait")
             )
         if self.max_in_flight is not None:
             _require_positive_int(self.max_in_flight, "max_in_flight")
@@ -412,7 +454,11 @@ class RequestPolicy:
     Parameters
     ----------
     max_quota_wait : float or None, optional
-        Cumulative quota wait allowance in seconds across an operation.
+        Cumulative quota wait allowance in seconds across an operation for
+        known-reset quotas and HTTP 429 ``Retry-After`` cooldowns. ``None``
+        inherits from environment settings or the service default (unbounded).
+        Pass a non-negative finite cap to stop early on long waits, or
+        ``math.inf`` to override a finite environment cap back to unbounded.
     max_in_flight : int or None, optional
         Preferred upper bound on concurrent requests per service.
     minimum_interval_seconds : float or None, optional
@@ -428,8 +474,9 @@ class RequestPolicy:
     backoff_seconds : tuple[float, ...] or None, optional
         Explicit retry backoff delays in seconds between retry attempts.
     max_retry_delay_seconds : float or None, optional
-        Maximum retry delay in seconds applied to server Retry-After headers and
-        recommended retry backoffs.
+        Maximum non-429 retry delay in seconds applied to server ``Retry-After``
+        headers and recommended retry backoffs. HTTP 429 ``Retry-After``
+        cooldowns follow ``max_quota_wait``.
     max_pending_results : int or None, optional
         Maximum completed-but-unconsumed worker responses buffered in memory.
     request_window_days : int or None, optional
@@ -457,7 +504,7 @@ class RequestPolicy:
     def __post_init__(self) -> None:
         if self.max_quota_wait is not None:
             object.__setattr__(
-                self, "max_quota_wait", _require_non_negative_finite(self.max_quota_wait, "max_quota_wait")
+                self, "max_quota_wait", _require_non_negative_wait(self.max_quota_wait, "max_quota_wait")
             )
         if self.max_in_flight is not None:
             _require_positive_int(self.max_in_flight, "max_in_flight")
@@ -545,7 +592,11 @@ class QuotaRuleView:
 
 @dataclass(frozen=True, slots=True)
 class EffectiveServicePolicy:
-    """Resolved effective operational policy for one publisher service."""
+    """Resolved effective operational policy for one publisher service.
+
+    ``max_quota_wait_seconds`` is ``None`` when cumulative waiting on known-reset
+    quotas is unbounded, or a finite non-negative float in seconds when capped.
+    """
 
     service_id: str
     provider_ids: tuple[str, ...]
@@ -569,8 +620,9 @@ class EffectiveServicePolicy:
         return cast("int", self.settings["max_in_flight"].value)
 
     @property
-    def max_quota_wait_seconds(self) -> float:
-        return cast("float", self.settings["max_quota_wait_seconds"].value)
+    def max_quota_wait_seconds(self) -> float | None:
+        """Resolved cumulative quota wait limit in seconds, or ``None`` when unbounded."""
+        return cast("float | None", self.settings["max_quota_wait_seconds"].value)
 
     @property
     def timeout_seconds(self) -> float:
@@ -648,14 +700,24 @@ class EffectivePolicy:
                         "auth_tier": svc.auth_tier.value,
                         "kind": "setting",
                         "name": setting.name,
-                        "value": None if setting.value is None else str(setting.value),
+                        "value": (
+                            "unbounded"
+                            if setting.name == "max_quota_wait_seconds" and setting.value is None
+                            else None
+                            if setting.value is None
+                            else str(setting.value)
+                        ),
                         "unit": setting.unit,
                         "scope": setting.scope,
                         "basis": setting.basis.value,
                         "publisher_bound": None if setting.publisher_bound is None else str(setting.publisher_bound),
-                        "recommended_value": None
-                        if setting.recommended_value is None
-                        else str(setting.recommended_value),
+                        "recommended_value": (
+                            "unbounded"
+                            if setting.name == "max_quota_wait_seconds" and setting.recommended_value is None
+                            else None
+                            if setting.recommended_value is None
+                            else str(setting.recommended_value)
+                        ),
                         "reason": setting.reason,
                     }
                 )
@@ -705,7 +767,7 @@ DEFAULT_SERVICE_POLICY = PublisherServicePolicy(
     recommendations=OperatingRecommendation(
         minimum_interval_seconds=1.0,
         max_in_flight=1,
-        max_quota_wait_seconds=30.0,
+        max_quota_wait_seconds=None,
         timeout_seconds=60.0,
         stream_read_timeout_seconds=60.0,
         backoff_seconds=(1.0, 2.0),
@@ -738,15 +800,17 @@ def _read_env_value(name: str, env: Mapping[str, str] | None, dotenv: Mapping[st
     return None
 
 
-def _parse_env_float(name: str, env: Mapping[str, str] | None, dotenv: Mapping[str, str] | None) -> float | None:
+def _parse_env_quota_wait(name: str, env: Mapping[str, str] | None, dotenv: Mapping[str, str] | None) -> float | None:
     raw = _read_env_value(name, env, dotenv)
     if raw is None:
         return None
+    if raw.casefold() in {"inf", "unbounded"}:
+        return math.inf
     try:
         value = float(raw)
     except ValueError as exc:
-        raise ValueError(f"{name} must be a non-negative finite number, got {raw!r}") from exc
-    return _require_non_negative_finite(value, name)
+        raise ValueError(f"{name} must be a non-negative number, 'inf', or 'unbounded', got {raw!r}") from exc
+    return _require_non_negative_wait(value, name)
 
 
 def _parse_env_int(name: str, env: Mapping[str, str] | None, dotenv: Mapping[str, str] | None) -> int | None:
@@ -819,9 +883,9 @@ def resolve_service_policy(
     )
     svc_override = caller_policy.services.get(declaration.service_id) if caller_policy is not None else None
     if max_quota_wait is not None:
-        max_quota_wait = _require_non_negative_finite(max_quota_wait, "max_quota_wait")
+        max_quota_wait = _require_non_negative_wait(max_quota_wait, "max_quota_wait")
 
-    env_wait = _parse_env_float(_ENV_MAX_QUOTA_WAIT, env, dotenv)
+    env_wait = _parse_env_quota_wait(_ENV_MAX_QUOTA_WAIT, env, dotenv)
     env_in_flight = _parse_env_int(_ENV_MAX_IN_FLIGHT, env, dotenv)
 
     # Resolve minimum_interval_seconds
@@ -865,14 +929,16 @@ def resolve_service_policy(
         )
 
     # Resolve max_quota_wait_seconds
-    chosen_wait, wait_src = _pick_precedence(
+    chosen_wait_raw, wait_src = _pick_precedence(
         (rec.max_quota_wait_seconds, "recommendation"),
         (env_wait, "env"),
         (caller_policy.max_quota_wait if caller_policy else None, "request_policy"),
         (svc_override.max_quota_wait if svc_override else None, "service_override"),
         (max_quota_wait, "call_argument"),
     )
-    assert chosen_wait is not None
+    if wait_src is None:
+        wait_src = "recommendation"
+    chosen_wait: float | None = None if chosen_wait_raw is None or math.isinf(chosen_wait_raw) else chosen_wait_raw
 
     # Resolve timeout_seconds
     chosen_timeout, timeout_src = _pick_precedence(
@@ -1246,3 +1312,18 @@ def resolve_service_policy(
         retryable_status_codes=rec.retryable_status_codes,
         notes=declaration.notes,
     )
+
+
+def resolve_operation_quota_wait_limit(
+    policies: Iterable[EffectiveServicePolicy],
+    *,
+    max_quota_wait: float | None = None,
+) -> float | None:
+    """Resolve the shared operation quota-wait ceiling in seconds, or ``None`` when unbounded."""
+    if max_quota_wait is not None:
+        validated = _require_non_negative_wait(max_quota_wait, "max_quota_wait")
+        return None if math.isinf(validated) else validated
+    limits = [policy.max_quota_wait_seconds for policy in policies]
+    if not limits or any(limit is None for limit in limits):
+        return None
+    return max(cast("list[float]", limits))
