@@ -38,6 +38,7 @@ from rivretrieve._internal.quota import (
     QuotaCoordinator,
     QuotaDiagnostics,
     QuotaExceededError,
+    _format_wait_allowance,
     opaque_account_slot,
     process_quota_coordinator,
     take_pregranted_lease,
@@ -1042,21 +1043,20 @@ class HttpClient:
             if status_code == 429 and coordinator is not None and wait_budget is not None and policy is not None:
                 if guidance is not None:
                     now = self._clock.monotonic()
-                    if guidance > max(max_retry_delay, wait_budget.limit_seconds) or wait_budget.would_exceed(
-                        guidance, now
-                    ):
+                    if wait_budget.would_exceed(guidance, now):
                         rem = wait_budget.remaining(now)
                         diag = QuotaDiagnostics(
                             service_id=policy.service_id,
                             scope_label=f"service:{policy.service_id}",
                             reason=(
-                                f"Publisher HTTP 429 Retry-After={guidance:g}s exceeds remaining quota wait "
-                                f"allowance ({rem:.2f}s)."
+                                f"Publisher HTTP 429 Retry-After={guidance:g}s exceeds remaining max_quota_wait "
+                                f"allowance ({_format_wait_allowance(rem)})."
                             ),
                             required_wait_seconds=guidance,
                             remaining_wait_seconds=rem,
                             quota_wait_limit_seconds=wait_budget.limit_seconds,
                             reset_timing_known=True,
+                            wait_cause=f"Publisher HTTP 429 Retry-After={guidance:g}s",
                         )
                         raise TransportFailure(
                             request,

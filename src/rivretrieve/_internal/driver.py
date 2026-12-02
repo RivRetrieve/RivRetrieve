@@ -455,7 +455,7 @@ def _source_failure_issue(
             TransportFailureReason.RETAINED_METADATA_UNSAFE: (
                 "the response could not be retained without exposing a credential"
             ),
-            TransportFailureReason.QUOTA_WAIT_EXCEEDED: "the required quota wait exceeded the configured allowance",
+            TransportFailureReason.QUOTA_WAIT_EXCEEDED: "the required quota wait exceeded the configured max_quota_wait allowance",
             TransportFailureReason.QUOTA_EXHAUSTED: "the publisher quota was exhausted",
             TransportFailureReason.HTTP_STATUS: "the source returned a non-success HTTP status",
         }[failure.reason]

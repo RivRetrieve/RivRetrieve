@@ -20,7 +20,7 @@ from rivretrieve._internal.quota import (
     WaitDirective,
     use_pregranted_lease,
 )
-from rivretrieve._internal.request_policy import EffectiveServicePolicy
+from rivretrieve._internal.request_policy import EffectiveServicePolicy, resolve_operation_quota_wait_limit
 from rivretrieve._internal.transport import Clock, Sleeper, _SystemClock
 
 
@@ -76,10 +76,7 @@ class RequestScheduler:
         self._cancel_event = cancel_event if cancel_event is not None else threading.Event()
         active_policies = (*self._service_policies.values(), self._default_policy)
         if wait_budget is None and coordinator is not None:
-            default_wait_limit = max(
-                (policy.max_quota_wait_seconds for policy in active_policies),
-                default=self._default_policy.max_quota_wait_seconds,
-            )
+            default_wait_limit = resolve_operation_quota_wait_limit(active_policies)
             self._wait_budget: CumulativeWaitBudget | None = CumulativeWaitBudget(
                 limit_seconds=default_wait_limit,
                 clock=self._clock,
@@ -231,6 +228,12 @@ class RequestScheduler:
                                     task,
                                     delay_seconds=decision.delay_seconds,
                                     wait_kind=decision.kind,
+                                    now=now,
+                                )
+                            if decision.kind == WaitDecisionKind.QUOTA and decision.diagnostics is not None:
+                                budget.notify_quota_wait(
+                                    decision.diagnostics,
+                                    delay_seconds=decision.delay_seconds,
                                     now=now,
                                 )
                             continue

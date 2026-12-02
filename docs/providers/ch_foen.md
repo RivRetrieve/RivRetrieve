@@ -287,11 +287,19 @@ This is a suggested composition of the required fields, not an official template
 or quotation. An access date is useful but is not one of those three required fields.
 
 The API allows [data requests without an API key or account](https://data.bafu.admin.ch/api-aufbau),
-but it limits how often a client can request data. Its [rate limit](https://data.bafu.admin.ch/rate-limits)
-is 500 requests per client IP within any rolling five-minute window. Requests
-above that limit are rejected with HTTP 403, so a large retrieval can fail even
-though access is open. RivRetrieve does not promise to wait and retry that
-response automatically.
+and it enforces a [rate limit](https://data.bafu.admin.ch/rate-limits) of 500
+requests per client IP within any rolling five-minute window (returning HTTP 403
+if that limit is exceeded). RivRetrieve tracks this 500-request rolling window
+within the current Python process and waits automatically between windows by
+default (`max_quota_wait=None`), so archive-scale retrievals complete without
+manual paging or hitting the rate limit. During pauses of 5 seconds or longer,
+RivRetrieve logs one `WARNING` notice per pause episode on `rivretrieve.quota`,
+and waiting remains interruptible with `KeyboardInterrupt`. Pass a finite
+`max_quota_wait` cap in seconds if you prefer long waits to stop early. Because
+coordination is process-local, RivRetrieve cannot observe requests sent by other
+processes or machines sharing the same IP address. See
+[Request policies and rate limits](../usage.md#request-policies-and-rate-limits)
+for policy options and logging controls.
 The API also documents [pagination and result limits](https://data.bafu.admin.ch/pagination).
 
 ## Sources

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import math
 import threading
 from datetime import UTC, datetime, timedelta
 
@@ -487,3 +489,282 @@ def test_server_header_guided_failure_without_header_and_429_with_retry_after() 
     g4 = coord.try_acquire(policy, budget=budget, account_key="acct-h")
     assert not isinstance(g4, (WaitDirective, QuotaRefused))
     coord.release(g4)
+
+
+def test_unbounded_wait_budget_and_multiple_rolling_cycles() -> None:
+    clock = FakeClock(0.0)
+    sleeper = FakeSleeper(clock)
+    coord = ProcessQuotaCoordinator(clock=clock)
+
+    for bad_limit in (-1.0, -math.inf, math.nan, True, False):
+        with pytest.raises(ValueError, match="max_quota_wait"):
+            CumulativeWaitBudget(limit_seconds=bad_limit, clock=clock)  # type: ignore[arg-type]
+
+    b_none = CumulativeWaitBudget(limit_seconds=None, clock=clock)
+    b_inf = CumulativeWaitBudget(limit_seconds=math.inf, clock=clock)
+    for b in (b_none, b_inf):
+        assert b.limit_seconds is None
+        assert b.remaining() is None
+        assert b.would_exceed(10_000.0) is False
+
+    rule = QuotaRule(
+        rule_id="ip_cycle",
+        dimension=QuotaDimension.IP,
+        max_attempts=2,
+        period_seconds=20.0,
+        accounting=QuotaAccountingKind.ROLLING_WINDOW,
+        basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        reason="2 attempts per 20s.",
+    )
+    decl = PublisherServicePolicy(
+        service_id="cycle.svc",
+        host_origins=("https://cycle.example",),
+        operations=("observations",),
+        recommendations=OperatingRecommendation(minimum_interval_seconds=0.0, max_in_flight=4),
+        quotas=(rule,),
+    )
+    policy = resolve_service_policy(decl, provider_ids=("cycle_provider",))
+    assert policy.max_quota_wait_seconds is None
+
+    # Execute 5 requests across 3 rolling cycles (2 + 2 + 1) -> two 20s waits, total 40s > old 30s default.
+    for _ in range(5):
+        grant = coord.acquire(policy, budget=b_none, sleeper=sleeper)
+        coord.record_attempt_completed(grant, status_code=200)
+        coord.release(grant)
+
+    assert sleeper.sleeps == [pytest.approx(20.0), pytest.approx(20.0)]
+    assert b_none.used_seconds() == pytest.approx(40.0)
+    assert b_none.remaining() is None
+
+
+def test_unbounded_unknown_reset_exhaustion_fails_fast_with_none_fields() -> None:
+    clock = FakeClock(0.0)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    feedback = RateLimitFeedbackSpec(
+        limit_header="X-RateLimit-Limit",
+        remaining_header="X-RateLimit-Remaining",
+        auth_tiers=(AuthTier.KEYED,),
+        reset_timing_known=False,
+        edge_tolerance=1,
+    )
+    decl = PublisherServicePolicy(
+        service_id="unknown.reset",
+        host_origins=("https://unknown.example",),
+        operations=("observations",),
+        recommendations=OperatingRecommendation(minimum_interval_seconds=0.0, max_in_flight=2),
+        quotas=(
+            QuotaRule(
+                rule_id="hourly",
+                dimension=QuotaDimension.ACCOUNT,
+                max_attempts=1000,
+                period_seconds=3600.0,
+                accounting=QuotaAccountingKind.SERVER_HEADER_GUIDED,
+                basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+                reason="1,000 req/hr.",
+                auth_tier=AuthTier.KEYED,
+            ),
+        ),
+        rate_limit_feedback=feedback,
+    )
+    policy = resolve_service_policy(decl, provider_ids=("usgs_test",), auth_tier=AuthTier.KEYED)
+    budget = CumulativeWaitBudget(limit_seconds=None, clock=clock)
+    sleeper = FakeSleeper(clock)
+
+    g1 = coord.acquire(policy, budget=budget, account_key="acct-u", sleeper=sleeper)
+    coord.record_attempt_completed(
+        g1,
+        status_code=200,
+        rate_limit_headers={"X-RateLimit-Remaining": "1"},
+    )
+    coord.release(g1)
+
+    refused = coord.try_acquire(policy, budget=budget, account_key="acct-u")
+    assert isinstance(refused, QuotaRefused)
+    assert refused.wait_budget_exceeded is False
+    assert refused.diagnostics.remaining_wait_seconds is None
+    assert refused.diagnostics.quota_wait_limit_seconds is None
+
+    # HTTP 429 without Retry-After on unknown-reset service also fails fast with None limit/remaining
+    g2 = coord.acquire(policy, budget=budget, account_key="acct-other", sleeper=sleeper)
+    coord.record_attempt_completed(g2, status_code=429, retry_after_seconds=None, policy=policy)
+    coord.release(g2)
+
+    refused_429 = coord.try_acquire(policy, budget=budget, account_key="acct-other")
+    assert isinstance(refused_429, QuotaRefused)
+    assert refused_429.wait_budget_exceeded is False
+    assert refused_429.diagnostics.remaining_wait_seconds is None
+    assert refused_429.diagnostics.quota_wait_limit_seconds is None
+    assert "unbounded" in refused_429.diagnostics.reason
+
+
+def test_finite_max_quota_wait_refusal_mentions_setting_name() -> None:
+    clock = FakeClock(0.0)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    rule = QuotaRule(
+        rule_id="burst",
+        dimension=QuotaDimension.IP,
+        max_attempts=1,
+        period_seconds=20.0,
+        accounting=QuotaAccountingKind.ROLLING_WINDOW,
+        basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        reason="1 attempt per 20s.",
+    )
+    policy = _rolling_policy(quotas=(rule,), max_quota_wait_seconds=5.0)
+    budget = CumulativeWaitBudget(limit_seconds=5.0, clock=clock)
+    sleeper = FakeSleeper(clock)
+
+    g1 = coord.acquire(policy, budget=budget, sleeper=sleeper)
+    coord.record_attempt_completed(g1, status_code=200)
+    coord.release(g1)
+
+    with pytest.raises(QuotaExceededError) as exc_info:
+        coord.acquire(policy, budget=budget, sleeper=sleeper)
+    assert exc_info.value.wait_budget_exceeded is True
+    assert "max_quota_wait" in exc_info.value.diagnostics.reason
+
+
+def test_quota_wait_notices_threshold_debounce_muting_and_cancellation(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    root_pkg_logger = logging.getLogger("rivretrieve")
+    quota_logger = logging.getLogger("rivretrieve.quota")
+    assert not any(isinstance(h, logging.NullHandler) for h in root_pkg_logger.handlers)
+    assert not any(isinstance(h, logging.NullHandler) for h in quota_logger.handlers)
+
+    clock = FakeClock(0.0)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    secret_key = "SUPER-SECRET-TOKEN-NOTICE"
+
+    # 1) Brief sub-threshold quota waits (< 5.0s, e.g. 0.1s and 4.9s) stay silent.
+    short_rule = QuotaRule(
+        rule_id="short_burst",
+        dimension=QuotaDimension.IP,
+        max_attempts=1,
+        period_seconds=4.9,
+        accounting=QuotaAccountingKind.ROLLING_WINDOW,
+        basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        reason="1 per 4.9s.",
+    )
+    short_policy = _rolling_policy(service_id="short.svc", quotas=(short_rule,), max_quota_wait_seconds=30.0)
+    short_budget = CumulativeWaitBudget(limit_seconds=None, clock=clock)
+    sleeper = FakeSleeper(clock)
+
+    with caplog.at_level(logging.WARNING, logger="rivretrieve"):
+        g = coord.acquire(short_policy, budget=short_budget, account_key=secret_key, sleeper=sleeper)
+        coord.record_attempt_completed(g, status_code=200)
+        coord.release(g)
+        g2 = coord.acquire(short_policy, budget=short_budget, account_key=secret_key, sleeper=sleeper)
+        coord.record_attempt_completed(g2, status_code=200)
+        coord.release(g2)
+    assert [r for r in caplog.records if r.name == "rivretrieve.quota"] == []
+
+    # 2) Substantial wait (>= 5.0s) emits ONE WARNING notice per pause episode per service,
+    #    even across repeated 0.25s cancel-event wait slices, and a SECOND notice on the next cycle.
+    caplog.clear()
+    long_rule = QuotaRule(
+        rule_id="ip_5min",
+        dimension=QuotaDimension.ACCOUNT,
+        max_attempts=1,
+        period_seconds=10.0,
+        accounting=QuotaAccountingKind.ROLLING_WINDOW,
+        basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        reason="1 per 10s.",
+    )
+    long_decl = PublisherServicePolicy(
+        service_id="notice.svc",
+        host_origins=("https://notice.example",),
+        operations=("observations",),
+        recommendations=OperatingRecommendation(minimum_interval_seconds=0.0, max_in_flight=2),
+        quotas=(long_rule,),
+    )
+    long_policy = resolve_service_policy(long_decl, provider_ids=("notice_p",))
+    long_budget = CumulativeWaitBudget(limit_seconds=None, clock=clock)
+    cancel = threading.Event()
+
+    def sliced_sleeper(delay: float) -> None:
+        # Simulate short 0.25s polling slices like cancel-aware waiting
+        step = min(delay, 0.25)
+        clock.advance(step)
+
+    with caplog.at_level(logging.WARNING, logger="rivretrieve"):
+        a1 = coord.acquire(long_policy, budget=long_budget, account_key=secret_key, sleeper=sliced_sleeper)
+        coord.record_attempt_completed(a1, status_code=200)
+        coord.release(a1)
+        a2 = coord.acquire(
+            long_policy,
+            budget=long_budget,
+            account_key=secret_key,
+            sleeper=sliced_sleeper,
+            cancel_event=cancel,
+        )
+        coord.record_attempt_completed(a2, status_code=200)
+        coord.release(a2)
+        # Second distinct pause episode
+        a3 = coord.acquire(
+            long_policy,
+            budget=long_budget,
+            account_key=secret_key,
+            sleeper=sliced_sleeper,
+            cancel_event=cancel,
+        )
+        coord.record_attempt_completed(a3, status_code=200)
+        coord.release(a3)
+
+    notices = [r for r in caplog.records if r.name == "rivretrieve.quota"]
+    assert len(notices) == 2
+    for rec in notices:
+        assert rec.levelno == logging.WARNING
+        msg = rec.getMessage()
+        assert "notice.svc" in msg
+        assert "ip_5min" in msg
+        assert "10.0s" in msg
+        assert secret_key not in msg
+        assert "max_quota_wait" not in msg  # omitted when unbounded
+
+    # 3) Finite cap includes remaining max_quota_wait in the notice; muting suppresses it.
+    caplog.clear()
+    finite_budget = CumulativeWaitBudget(limit_seconds=25.0, clock=clock)
+    clock.advance(10.0)
+    b1 = coord.acquire(long_policy, budget=finite_budget, sleeper=sleeper)
+    coord.record_attempt_completed(b1, status_code=200)
+    coord.release(b1)
+    with caplog.at_level(logging.WARNING, logger="rivretrieve"):
+        b2 = coord.acquire(long_policy, budget=finite_budget, sleeper=sleeper)
+        coord.record_attempt_completed(b2, status_code=200)
+        coord.release(b2)
+    finite_notices = [r for r in caplog.records if r.name == "rivretrieve.quota"]
+    assert len(finite_notices) == 1
+    assert "remaining max_quota_wait: 25.0s" in finite_notices[0].getMessage()
+
+    captured: list[logging.LogRecord] = []
+
+    class _ListHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            captured.append(record)
+
+    handler = _ListHandler()
+    prev_level = root_pkg_logger.level
+    root_pkg_logger.addHandler(handler)
+    try:
+        root_pkg_logger.setLevel(logging.ERROR)
+        muted_budget = CumulativeWaitBudget(limit_seconds=None, clock=clock)
+        clock.advance(10.0)
+        m1 = coord.acquire(long_policy, budget=muted_budget, sleeper=sleeper)
+        coord.record_attempt_completed(m1, status_code=200)
+        coord.release(m1)
+        m2 = coord.acquire(long_policy, budget=muted_budget, sleeper=sleeper)
+        coord.record_attempt_completed(m2, status_code=200)
+        coord.release(m2)
+        assert captured == []
+    finally:
+        root_pkg_logger.removeHandler(handler)
+        root_pkg_logger.setLevel(prev_level)
+
+    # 4) KeyboardInterrupt cancels a long unbounded quota wait promptly.
+    cancel_now = threading.Event()
+    b3 = coord.acquire(long_policy, budget=long_budget, sleeper=sleeper)
+    coord.record_attempt_completed(b3, status_code=200)
+    coord.release(b3)
+    cancel_now.set()
+    with pytest.raises(KeyboardInterrupt):
+        coord.acquire(long_policy, budget=long_budget, sleeper=sleeper, cancel_event=cancel_now)

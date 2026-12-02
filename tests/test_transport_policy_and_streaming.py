@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -531,3 +532,121 @@ def test_http_client_closed_session_refusal_interruptible_backoff_and_chunked_re
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def test_http_client_and_build_publisher_transport_default_unbounded_429_vs_503_and_unknown_reset(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from rivretrieve._internal.request_policy import RateLimitFeedbackSpec
+    from rivretrieve._internal.transport import build_publisher_transport
+
+    clock = _Clock()
+    coord = ProcessQuotaCoordinator(clock=clock)
+    unbounded_pol = resolve_service_policy(
+        PublisherServicePolicy(
+            service_id="transport.unbounded",
+            host_origins=("https://example.test",),
+            operations=("observations",),
+            recommendations=OperatingRecommendation(
+                minimum_interval_seconds=0.0,
+                max_in_flight=2,
+                max_retry_delay_seconds=60.0,
+                backoff_seconds=(1.0, 2.0),
+            ),
+        ),
+        provider_ids=("t_provider",),
+    )
+    assert unbounded_pol.max_quota_wait_seconds is None
+
+    # Default HttpClient & build_publisher_transport resolve unbounded wait budget
+    default_client = HttpClient(clock=clock, sleeper=clock.sleep, service_policy=unbounded_pol, coordinator=coord)
+    assert default_client._wait_budget is not None
+    assert default_client._wait_budget.limit_seconds is None
+
+    built = build_publisher_transport(unbounded_pol, coordinator=coord, clock=clock, sleeper=clock.sleep)
+    assert built._wait_budget is not None
+    assert built._wait_budget.limit_seconds is None
+
+    # 1) HTTP 429 with Retry-After=120 (> max_retry_delay_seconds=60) waits and succeeds under unbounded default.
+    responses_429 = iter(
+        [
+            SenderResponse(b"rate limited", 429, "text/plain", retry_after="120"),
+            SenderResponse(b"ok", 200, "text/plain"),
+        ]
+    )
+    c429 = HttpClient(
+        sender=lambda req, timeout: next(responses_429),
+        clock=clock,
+        sleeper=clock.sleep,
+        service_policy=unbounded_pol,
+        coordinator=coord,
+    )
+    with caplog.at_level(logging.WARNING, logger="rivretrieve"):
+        r429 = c429.send(TransportRequest(HttpMethod.GET, "https://example.test/429"))
+    assert r429.status_code == 200
+    assert r429.content == b"ok"
+    assert clock.sleeps == [pytest.approx(120.0)]
+    notices = [r for r in caplog.records if r.name == "rivretrieve.quota"]
+    assert len(notices) == 1
+    assert "transport.unbounded" in notices[0].getMessage()
+    assert "Retry-After=120s" in notices[0].getMessage()
+
+    # 2) Non-429 HTTP 503 with Retry-After=120 STILL fails with RETRY_DELAY_EXCEEDED under unbounded default.
+    c503 = HttpClient(
+        sender=lambda req, timeout: SenderResponse(b"unavailable", 503, "text/plain", retry_after="120"),
+        clock=clock,
+        sleeper=clock.sleep,
+        service_policy=unbounded_pol,
+        coordinator=coord,
+    )
+    with pytest.raises(TransportFailure) as exc_503:
+        c503.send(TransportRequest(HttpMethod.GET, "https://example.test/503"))
+    assert exc_503.value.reason is TransportFailureReason.RETRY_DELAY_EXCEEDED
+
+    # 3) HTTP 429 without Retry-After on unknown-reset service still fails fast with QUOTA_EXHAUSTED and None fields.
+    unknown_pol = resolve_service_policy(
+        PublisherServicePolicy(
+            service_id="transport.unknown_reset",
+            host_origins=("https://example.test",),
+            operations=("observations",),
+            recommendations=OperatingRecommendation(
+                minimum_interval_seconds=0.0,
+                max_in_flight=1,
+                max_retry_delay_seconds=60.0,
+                backoff_seconds=(1.0,),
+            ),
+            rate_limit_feedback=RateLimitFeedbackSpec(
+                auth_tiers=(AuthTier.ALL,),
+                reset_timing_known=False,
+            ),
+        ),
+        provider_ids=("t_unknown",),
+    )
+    c_unk = HttpClient(
+        sender=lambda req, timeout: SenderResponse(b"exhausted", 429, "text/plain"),
+        clock=clock,
+        sleeper=clock.sleep,
+        service_policy=unknown_pol,
+        coordinator=coord,
+    )
+    with pytest.raises(TransportFailure) as exc_unk:
+        c_unk.send(TransportRequest(HttpMethod.GET, "https://example.test/unknown429"))
+    assert exc_unk.value.reason is TransportFailureReason.QUOTA_EXHAUSTED
+    assert exc_unk.value.quota_diagnostics is not None
+    assert exc_unk.value.quota_diagnostics.quota_wait_limit_seconds is None
+    assert exc_unk.value.quota_diagnostics.remaining_wait_seconds is None
+
+    # 4) Finite max_quota_wait=15.0 refusal on 429 Retry-After=40 names max_quota_wait in diagnostics.
+    finite_pol = _quota_policy(max_attempts=10, period_seconds=60.0, max_quota_wait_seconds=15.0)
+    c_fin = HttpClient(
+        sender=lambda req, timeout: SenderResponse(b"slow", 429, "text/plain", retry_after="40"),
+        clock=clock,
+        sleeper=clock.sleep,
+        service_policy=finite_pol,
+        coordinator=coord,
+    )
+    with pytest.raises(TransportFailure) as exc_fin:
+        c_fin.send(TransportRequest(HttpMethod.GET, "https://example.test/fin429"))
+    assert exc_fin.value.reason is TransportFailureReason.QUOTA_WAIT_EXCEEDED
+    assert exc_fin.value.quota_diagnostics is not None
+    assert "max_quota_wait" in exc_fin.value.quota_diagnostics.reason

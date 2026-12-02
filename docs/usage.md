@@ -317,16 +317,20 @@ issues and outcomes. Broken internal contracts raise regardless of issue policy.
 Invalid windows and missing required credentials also raise.
 
 Safe-to-repeat requests get up to three attempts for transient failures by default,
-with service-declared pacing and retry delays of one and two seconds. Valid
-`Retry-After` guidance can extend each retry wait up to `max_retry_delay_seconds`
-(60 seconds by default); longer delays stop the request. Each attempt enforces a
+with service-declared pacing and retry delays of one and two seconds. For
+non-429 responses, valid `Retry-After` guidance can extend each retry wait up to
+`max_retry_delay_seconds` (60 seconds by default); longer non-429 retry delays
+stop the request. Declared rolling-window quotas and HTTP 429 `Retry-After`
+cooldowns follow `max_quota_wait`, which defaults to unbounded (`None`) so large
+downloads pause and complete without failing partway. Each attempt enforces a
 60-second connect/read timeout by default as an attempt deadline. Permanent TLS,
 protocol and decoding failures raise or record a failure without retrying. GET, HEAD
 and the established read-only Swiss archive query qualify as safe to repeat; arbitrary
 POST requests run once. Invalid caller configuration that violates an established
-restriction raises `PolicyViolationError` before execution, while runtime waits
-exceeding `max_quota_wait` (30 seconds by default) raise or record a bounded failure
-according to `on_issue`. See
+restriction raises `PolicyViolationError` before execution. When you set a finite
+`max_quota_wait` cap and a known-reset quota wait exceeds that allowance, the
+affected requests stop early and raise or record a bounded failure according to
+`on_issue`. See
 [Request policies and rate limits](#request-policies-and-rate-limits) and the
 [API reference](reference.md) for policy configuration and retained failure details.
 
@@ -379,11 +383,35 @@ print(limited.max_in_flight, limited.minimum_interval_seconds, limited.settings[
 
 Coordination shares host and account pacing within one Python process across live
 retrieval, bulk downloads, and maintained capture commands without cross-process state.
-When a publisher header or rolling quota window requires waiting longer than
-`max_quota_wait`, execution stops early with bounded failure details, while attempts
-to override hard restrictions raise `PolicyViolationError`. Callers who hold an
-agency-granted higher keyed limit can declare an explicit `AccountQuotaAllowance` in
-`RequestPolicy`.
+By default, `max_quota_wait` is unbounded (`None`) for all known-reset quotas,
+including declared rolling-window limits and HTTP 429 `Retry-After` responses.
+Small interactive requests keep their normal burst speed, while archive-scale
+downloads wait across quota windows so every series completes. When a quota pause
+reaches 5 seconds or longer, RivRetrieve emits one `WARNING` log message per pause
+episode per service on the `rivretrieve.quota` logger, stating the service, quota
+rule or `Retry-After` reason, expected wait duration, and remaining
+`max_quota_wait` allowance if a finite cap is set. Unconfigured terminal and
+Jupyter sessions print that line to `stderr`; applications and scripts can capture
+or silence it with standard Python `logging` (for example,
+`logging.getLogger("rivretrieve").setLevel(logging.ERROR)`). Waiting remains
+interruptible with `KeyboardInterrupt`.
+
+You can set an explicit finite `max_quota_wait` cap in seconds when you prefer
+calls to fail fast rather than wait through long quota windows. Policy precedence runs
+from lowest to highest: provider operating recommendation, `RIVRETRIEVE_MAX_QUOTA_WAIT`
+in the process environment or `.env`, `RequestPolicy.max_quota_wait`,
+`ServicePolicyOverride.max_quota_wait`, and a direct `max_quota_wait` call argument.
+Passing `None` at any layer inherits the lower layer's setting. Passing `math.inf`
+(or `"inf"` / `"unbounded"` in `RIVRETRIEVE_MAX_QUOTA_WAIT`) overrides a lower
+finite cap back to unbounded. When a required wait exceeds a finite `max_quota_wait`
+cap, affected requests fail with `QUOTA_WAIT_EXCEEDED` while already completed
+requests stay in the result. When a publisher exhausts quota without a known reset
+time (such as an HTTP 429 response with no `Retry-After` on a service whose reset
+timing is unknown, or exhausted `X-RateLimit-Remaining` headers), RivRetrieve
+fails immediately with `QUOTA_EXHAUSTED` regardless of `max_quota_wait`. Attempts
+to override hard publisher restrictions raise `PolicyViolationError`. Callers who
+hold an agency-granted higher keyed limit can declare an explicit
+`AccountQuotaAllowance` in `RequestPolicy`.
 
 ## Cache and bulk downloads
 
