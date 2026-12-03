@@ -24,7 +24,7 @@ Separately, in the [JupyterLite xeus demo](https://jupyterlite.github.io/xeus-li
 
 ## Done when
 
-Verify the failure, fix it, and add a regression test showing that the public fetch returns the expected observation from one request when worker creation is unavailable. Verify that the ordinary fetch still works. The implementation approach is open. This is not a general browser-support project or a fix for [Polars Parquet support](https://github.com/pola-rs/polars/issues/20876).
+Verify the failure, fix it, and add a regression test showing that the public fetch returns the expected observation from one request when worker creation is unavailable. The one-request example is a minimal reproduction, not a special case: a fetch that needs several requests should also work when each can run on the calling thread. Verify that the ordinary fetch still works. The implementation approach is open. This is not a general browser-support project or a fix for [Polars Parquet support](https://github.com/pola-rs/polars/issues/20876).
 
 The tested implementation completes #1198; close it when the fix merges. Publishing this vision leaves the issue open.
 
