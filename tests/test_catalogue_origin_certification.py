@@ -935,7 +935,7 @@ def test_receipt_discovery_schema_order_urls_and_statuses_fail_closed(retained_e
     unrecorded = {row["provider_id"] for row in receipts if row["status_record"] == "not_recorded"}
     assert unrecorded == {"ba_fhmzbih", "pl_imgw", "th_thaiwater"}
     local = {row["provider_id"] for row in receipts if row["capture_path"] is not None}
-    assert local == {"ba_fhmzbih", "ch_foen", "cz_chmi", "jp_mlit", "no_nve", "pl_imgw", "th_thaiwater"}
+    assert local == {"ba_fhmzbih", "ch_foen", "cz_chmi", "ie_epa", "no_nve", "pl_imgw", "th_thaiwater"}
     assert [row["provider_id"] for row in receipts if row["capture_path"] is None] == ["za_dws"]
 
 
@@ -964,10 +964,10 @@ def test_receipt_discovery_schema_order_urls_and_statuses_fail_closed(retained_e
             ),
         ),
         pytest.param(
-            "jp_mlit",
+            "ie_epa",
             marks=pytest.mark.governing(
                 "tests/test_data/catalogue_origin_evidence_receipts.json",
-                "tests/test_data/jp_mlit_site_info_detail_301011281104010.html",
+                "tests/test_data/ie_epa_crs_evidence_stations.json",
             ),
         ),
         pytest.param(
@@ -1029,7 +1029,7 @@ def test_receipt_provider_specific_url_bindings_and_attested_exceptions(retained
     assert rows["ch_foen"]["requested_url"] == rows["ch_foen"]["final_url"] == "https://api.existenz.ch/"
     assert rows["ch_foen"]["evidence_url"] == "https://api.existenz.ch/#hydro"
     assert rows["cz_chmi"]["evidence_url"] == rows["cz_chmi"]["requested_url"] == rows["cz_chmi"]["final_url"]
-    assert rows["jp_mlit"]["evidence_url"] == rows["jp_mlit"]["requested_url"] == rows["jp_mlit"]["final_url"]
+    assert rows["ie_epa"]["evidence_url"] == rows["ie_epa"]["requested_url"] == rows["ie_epa"]["final_url"]
     assert rows["th_thaiwater"]["evidence_url"] == rows["th_thaiwater"]["final_url"]
     dws = rows["za_dws"]
     assert dws["evidence_url"] != dws["requested_url"] == dws["final_url"]
