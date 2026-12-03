@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import heapq
+import sys
 import threading
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import cast
@@ -47,13 +47,98 @@ class TaskOutcome[T]:
     quota_refused: QuotaRefused | None = None
 
 
+class _WorkerPool:
+    """Bounded worker pool that reports blocked thread creation without queuing lost work."""
+
+    def __init__(self, *, max_workers: int, thread_name_prefix: str) -> None:
+        self._max_workers = max(1, max_workers)
+        self._thread_name_prefix = thread_name_prefix
+        self._cond = threading.Condition()
+        self._queue: deque[Callable[[], None]] = deque()
+        self._threads: list[threading.Thread] = []
+        self._running_workers = 0
+        self._closed = False
+        self._thread_creation_blocked = False
+
+    @property
+    def worker_count(self) -> int:
+        with self._cond:
+            return len(self._threads)
+
+    def _worker_loop(self) -> None:
+        while True:
+            with self._cond:
+                while not self._queue and not self._closed:
+                    self._cond.wait()
+                if self._closed:
+                    return
+                work = self._queue.popleft()
+                self._running_workers += 1
+            try:
+                work()
+            finally:
+                with self._cond:
+                    self._running_workers -= 1
+
+    def try_dispatch(self, work: Callable[[], None]) -> bool:
+        """Queue ``work`` for a worker, or return ``False`` if thread creation is unavailable."""
+        with self._cond:
+            if self._closed:
+                raise RuntimeError("cannot dispatch work after shutdown")
+            if self._thread_creation_blocked:
+                if not self._threads:
+                    return False
+                self._queue.append(work)
+                self._cond.notify()
+                return True
+            need_worker = len(self._threads) < self._max_workers and (self._running_workers + len(self._queue)) >= len(
+                self._threads
+            )
+            if not need_worker:
+                self._queue.append(work)
+                self._cond.notify()
+                return True
+            thread_name = f"{self._thread_name_prefix}_{len(self._threads)}"
+
+        thread = threading.Thread(target=self._worker_loop, name=thread_name, daemon=True)
+        try:
+            thread.start()
+        except RuntimeError:
+            if sys.is_finalizing():
+                raise
+            with self._cond:
+                self._thread_creation_blocked = True
+            return False
+
+        with self._cond:
+            if self._closed:
+                self._threads.append(thread)
+                self._cond.notify_all()
+                raise RuntimeError("cannot dispatch work after shutdown")
+            self._threads.append(thread)
+            self._queue.append(work)
+            self._cond.notify()
+            return True
+
+    def shutdown(self) -> None:
+        with self._cond:
+            self._closed = True
+            self._queue.clear()
+            self._cond.notify_all()
+            threads = list(self._threads)
+        for thread in threads:
+            thread.join()
+
+
 class RequestScheduler:
     """Non-starving bounded concurrent scheduler across publisher services.
 
     Tasks are checked against per-service ``max_in_flight`` limits and process-local
     quotas before entering the shared worker pool. Quota-deferred tasks yield cleanly
     on a wakeup heap so ready work for unrelated services never stalls behind throttled
-    services or occupies worker threads while waiting.
+    services or occupies worker threads while waiting. When the runtime refuses to
+    start worker threads, tasks run sequentially on the calling thread while keeping
+    the same scheduling, quota, and outcome guarantees.
     """
 
     def __init__(
@@ -94,7 +179,7 @@ class RequestScheduler:
         self._deferred: list[tuple[float, int, str, ScheduledTask[object]]] = []
         self._seq = 0
         self._active_quota_waits = 0
-        self._active_futures: dict[Future[object], tuple[ScheduledTask[object], LeaseGrant | None]] = {}
+        self._active_tasks: dict[object, tuple[ScheduledTask[object], LeaseGrant | None]] = {}
         self._completed: deque[TaskOutcome[object]] = deque()
         self._local_in_flight: dict[str, int] = {}
 
@@ -164,6 +249,48 @@ class RequestScheduler:
                         self._coordinator.release(grant)
         return task.run()
 
+    def _finish_task(
+        self,
+        *,
+        dispatch_id: object | None,
+        task: ScheduledTask[object],
+        value: object,
+        error: BaseException | None,
+    ) -> None:
+        with self._cond:
+            if dispatch_id is not None:
+                self._active_tasks.pop(dispatch_id, None)
+            if self._coordinator is None:
+                cur = self._local_in_flight.get(task.service_id, 0)
+                if cur > 0:
+                    self._local_in_flight[task.service_id] = cur - 1
+            self._completed.append(
+                TaskOutcome(
+                    task_id=task.task_id,
+                    service_id=task.service_id,
+                    order_key=task.order_key,
+                    value=value,
+                    error=error,
+                )
+            )
+            self._cond.notify_all()
+
+    def _run_dispatched(
+        self,
+        dispatch_id: object | None,
+        task: ScheduledTask[object],
+        grant: LeaseGrant | None,
+        policy: EffectiveServicePolicy,
+    ) -> BaseException | None:
+        val: object = None
+        err: BaseException | None = None
+        try:
+            val = self._execute_task(task, grant, policy)
+        except BaseException as exc:
+            err = exc
+        self._finish_task(dispatch_id=dispatch_id, task=task, value=val, error=err)
+        return err
+
     def iter_completed[T](self, tasks: Sequence[ScheduledTask[T]]) -> Iterator[TaskOutcome[T]]:
         """Execute ``tasks`` under policy limits, yielding outcomes as they finish.
 
@@ -174,7 +301,8 @@ class RequestScheduler:
         for task in tasks:
             self._ready.append(cast("ScheduledTask[object]", task))
 
-        executor = ThreadPoolExecutor(max_workers=self._pool_size, thread_name_prefix="rivretrieve-sched")
+        pool = _WorkerPool(max_workers=self._pool_size, thread_name_prefix="rivretrieve-sched")
+        effective_pool_size = self._pool_size
         interrupted = False
         try:
             while True:
@@ -189,15 +317,16 @@ class RequestScheduler:
 
                 # Dispatch ready work across all services without starving later ready services.
                 deferred_local: list[ScheduledTask[object]] = []
+                inline_mode = effective_pool_size == 0
                 for _ in range(pass_count):
                     if self._cancel_event.is_set():
                         break
                     with self._cond:
                         if not self._ready:
                             break
-                        if len(self._active_futures) + len(self._completed) >= self._max_pending:
+                        if len(self._active_tasks) + len(self._completed) >= self._max_pending:
                             break
-                        if len(self._active_futures) >= self._pool_size:
+                        if not inline_mode and len(self._active_tasks) >= effective_pool_size:
                             break
                         task = self._ready.popleft()
 
@@ -237,8 +366,7 @@ class RequestScheduler:
                                     now=now,
                                 )
                             continue
-                        grant = decision
-                        fut = executor.submit(self._execute_task, task, grant, policy)
+                        grant: LeaseGrant | None = decision
                     else:
                         in_flight = self._local_in_flight.get(task.service_id, 0)
                         if in_flight >= policy.max_in_flight:
@@ -246,35 +374,40 @@ class RequestScheduler:
                             continue
                         self._local_in_flight[task.service_id] = in_flight + 1
                         grant = None
-                        fut = executor.submit(self._execute_task, task, None, policy)
 
-                    def _on_done(done_fut: Future[object], *, bound_task: ScheduledTask[object] = task) -> None:
-                        err = done_fut.exception()
-                        val = None if err is not None else done_fut.result()
-                        with self._cond:
-                            self._active_futures.pop(done_fut, None)
-                            if self._coordinator is None:
-                                cur = self._local_in_flight.get(bound_task.service_id, 0)
-                                if cur > 0:
-                                    self._local_in_flight[bound_task.service_id] = cur - 1
-                            self._completed.append(
-                                TaskOutcome(
-                                    task_id=bound_task.task_id,
-                                    service_id=bound_task.service_id,
-                                    order_key=bound_task.order_key,
-                                    value=val,
-                                    error=err,
-                                )
-                            )
-                            self._cond.notify_all()
+                    if inline_mode:
+                        err = self._run_dispatched(None, task, grant, policy)
+                        if isinstance(err, KeyboardInterrupt):
+                            interrupted = True
+                        break
 
+                    dispatch_id = object()
                     with self._cond:
-                        self._active_futures[fut] = (task, grant)
-                    fut.add_done_callback(_on_done)
+                        self._active_tasks[dispatch_id] = (task, grant)
+
+                    def _work(
+                        did: object = dispatch_id,
+                        bound_task: ScheduledTask[object] = task,
+                        bound_grant: LeaseGrant | None = grant,
+                        bound_policy: EffectiveServicePolicy = policy,
+                    ) -> None:
+                        self._run_dispatched(did, bound_task, bound_grant, bound_policy)
+
+                    if not pool.try_dispatch(_work):
+                        with self._cond:
+                            self._active_tasks.pop(dispatch_id, None)
+                        effective_pool_size = pool.worker_count
+                        err = self._run_dispatched(None, task, grant, policy)
+                        if isinstance(err, KeyboardInterrupt):
+                            interrupted = True
+                        break
 
                 if deferred_local:
                     with self._cond:
                         self._ready.extend(deferred_local)
+
+                if interrupted:
+                    break
 
                 # Yield one ready completion at a time so backpressure stays responsive.
                 outcome_to_yield: TaskOutcome[object] | None = None
@@ -289,12 +422,10 @@ class RequestScheduler:
                     continue
 
                 with self._cond:
-                    done_all = (
-                        not self._ready and not self._deferred and not self._active_futures and not self._completed
-                    )
+                    done_all = not self._ready and not self._deferred and not self._active_tasks and not self._completed
                     if done_all:
                         break
-                    has_active = bool(self._active_futures)
+                    has_active = bool(self._active_tasks)
                     next_wake = self._deferred[0][0] if self._deferred else None
 
                 now = self._clock.monotonic()
@@ -321,17 +452,18 @@ class RequestScheduler:
             self._end_all_quota_waits(self._clock.monotonic())
             if self._coordinator is not None:
                 with self._cond:
-                    remaining_grants = [grant for _, grant in self._active_futures.values() if grant is not None]
+                    remaining_grants = [grant for _, grant in self._active_tasks.values() if grant is not None]
                 # Wait for in-flight workers to observe cancellation and unwind cleanly.
-                executor.shutdown(wait=True, cancel_futures=True)
+                pool.shutdown()
                 for grant in remaining_grants:
                     with suppress(Exception):
                         self._coordinator.release(grant)
             else:
-                executor.shutdown(wait=True, cancel_futures=True)
+                pool.shutdown()
             with self._cond:
                 self._ready.clear()
                 self._deferred.clear()
+                self._active_tasks.clear()
                 self._completed.clear()
                 self._local_in_flight.clear()
 
