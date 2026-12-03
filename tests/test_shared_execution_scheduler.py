@@ -1125,3 +1125,205 @@ def test_scheduler_debounces_burst_quota_wait_notices_and_cancels_cleanly(
                 ),
             ]
         )
+
+
+def test_scheduler_falls_back_to_calling_thread_when_worker_threads_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts: list[str] = []
+
+    def refuse_start(thread: threading.Thread) -> None:
+        attempts.append(thread.name)
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, "start", refuse_start)
+
+    calling_thread = threading.current_thread()
+    clock = _ThreadClock(0.0)
+    sleeper = _ThreadSleeper(clock)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    rule_a = QuotaRule(
+        rule_id="a_slow",
+        dimension=QuotaDimension.IP,
+        max_attempts=1,
+        period_seconds=20.0,
+        accounting=QuotaAccountingKind.ROLLING_WINDOW,
+        basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        reason="1 req / 20s.",
+    )
+    pol_a = _policy("svc.a", quotas=(rule_a,), max_in_flight=1, max_quota_wait_seconds=120.0)
+    pol_b = _policy("svc.b", max_in_flight=2, max_quota_wait_seconds=120.0)
+    budget = CumulativeWaitBudget(limit_seconds=120.0, clock=clock)
+    scheduler = RequestScheduler(
+        service_policies={"svc.a": pol_a, "svc.b": pol_b},
+        default_policy=pol_b,
+        coordinator=coord,
+        wait_budget=budget,
+        clock=clock,
+        sleeper=sleeper,
+    )
+
+    completion_order: list[str] = []
+    seen_threads: list[threading.Thread] = []
+
+    def make_task(task_id: str, service_id: str, idx: int) -> ScheduledTask[str]:
+        def run() -> str:
+            seen_threads.append(threading.current_thread())
+            completion_order.append(task_id)
+            return task_id
+
+        return ScheduledTask(task_id=task_id, service_id=service_id, order_key=(idx,), run=run)
+
+    outcomes = scheduler.run(
+        [
+            make_task("a-1", "svc.a", 0),
+            make_task("a-2", "svc.a", 1),
+            make_task("b-1", "svc.b", 2),
+            make_task("b-2", "svc.b", 3),
+        ]
+    )
+    assert [o.task_id for o in outcomes] == ["a-1", "a-2", "b-1", "b-2"]
+    assert all(o.error is None and o.quota_refused is None for o in outcomes)
+    assert completion_order.index("b-1") < completion_order.index("a-2")
+    assert completion_order.index("b-2") < completion_order.index("a-2")
+    assert seen_threads == [calling_thread] * 4
+    assert len(attempts) == 1 and attempts[0].startswith("rivretrieve-sched")
+    assert coord._active_grants == {}
+    assert coord._service_state("svc.a").in_flight == 0
+    assert coord._service_state("svc.b").in_flight == 0
+
+    # Consumer-driven child submission and normal task exceptions still behave cleanly inline.
+    attempts.clear()
+    sched_child = RequestScheduler(
+        service_policies={"svc.b": pol_b},
+        default_policy=pol_b,
+        coordinator=coord,
+        wait_budget=CumulativeWaitBudget(limit_seconds=120.0, clock=clock),
+        clock=clock,
+        sleeper=sleeper,
+    )
+    child_threads: list[threading.Thread] = []
+
+    def run_parent() -> str:
+        child_threads.append(threading.current_thread())
+        return "parent-ok"
+
+    def run_child() -> str:
+        child_threads.append(threading.current_thread())
+        return "child-ok"
+
+    def run_boom() -> str:
+        raise RuntimeError("task boom")
+
+    collected: dict[str, tuple[str | None, BaseException | None]] = {}
+    for outcome in sched_child.iter_completed(
+        [
+            ScheduledTask(task_id="parent", service_id="svc.b", order_key=(0,), run=run_parent),
+            ScheduledTask(task_id="boom", service_id="svc.b", order_key=(1,), run=run_boom),
+        ]
+    ):
+        collected[outcome.task_id] = (outcome.value, outcome.error)
+        if outcome.task_id == "parent":
+            sched_child.submit(ScheduledTask(task_id="child", service_id="svc.b", order_key=(0, 0), run=run_child))
+    assert collected["parent"] == ("parent-ok", None)
+    assert collected["child"] == ("child-ok", None)
+    assert isinstance(collected["boom"][1], RuntimeError)
+    assert str(collected["boom"][1]) == "task boom"
+    assert child_threads == [calling_thread, calling_thread]
+    assert len(attempts) == 1
+    assert coord._active_grants == {}
+    assert coord._service_state("svc.b").in_flight == 0
+
+    # KeyboardInterrupt raised inline propagates and releases all quota grants.
+    sched_interrupt = RequestScheduler(
+        service_policies={"svc.b": pol_b},
+        default_policy=pol_b,
+        coordinator=coord,
+        wait_budget=CumulativeWaitBudget(limit_seconds=120.0, clock=clock),
+        clock=clock,
+        sleeper=sleeper,
+    )
+
+    def raise_interrupt() -> str:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        sched_interrupt.run([ScheduledTask(task_id="int-1", service_id="svc.b", order_key=(0,), run=raise_interrupt)])
+    assert coord._active_grants == {}
+    assert coord._service_state("svc.b").in_flight == 0
+
+
+def test_scheduler_degrades_without_duplicate_execution_on_partial_thread_exhaustion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_start = threading.Thread.start
+    attempts: list[str] = []
+
+    def start_first_only(thread: threading.Thread) -> None:
+        attempts.append(thread.name)
+        if len(attempts) == 1:
+            real_start(thread)
+            return
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, "start", start_first_only)
+
+    calling_thread = threading.current_thread()
+    coord = ProcessQuotaCoordinator()
+    pol = _policy("svc.partial", max_in_flight=3)
+    sched = RequestScheduler(
+        service_policies={"svc.partial": pol},
+        default_policy=pol,
+        coordinator=coord,
+        wait_budget=None,
+    )
+
+    proceed_0 = threading.Event()
+    lock = threading.Lock()
+    call_counts = {"t0": 0, "t1": 0, "t2": 0, "t3": 0}
+    threads_seen: dict[str, threading.Thread] = {}
+
+    def run_t0() -> str:
+        with lock:
+            call_counts["t0"] += 1
+            threads_seen["t0"] = threading.current_thread()
+        assert proceed_0.wait(timeout=2.0)
+        return "t0"
+
+    def run_t1() -> str:
+        with lock:
+            call_counts["t1"] += 1
+            threads_seen["t1"] = threading.current_thread()
+        proceed_0.set()
+        return "t1"
+
+    def make_tail(task_id: str) -> ScheduledTask[str]:
+        def run() -> str:
+            with lock:
+                call_counts[task_id] += 1
+                threads_seen[task_id] = threading.current_thread()
+            return task_id
+
+        idx = int(task_id[1:])
+        return ScheduledTask(task_id=task_id, service_id="svc.partial", order_key=(idx,), run=run)
+
+    try:
+        outcomes = sched.run(
+            [
+                ScheduledTask(task_id="t0", service_id="svc.partial", order_key=(0,), run=run_t0),
+                ScheduledTask(task_id="t1", service_id="svc.partial", order_key=(1,), run=run_t1),
+                make_tail("t2"),
+                make_tail("t3"),
+            ]
+        )
+    finally:
+        proceed_0.set()
+
+    assert [o.value for o in outcomes] == ["t0", "t1", "t2", "t3"]
+    assert all(o.error is None and o.quota_refused is None for o in outcomes)
+    assert call_counts == {"t0": 1, "t1": 1, "t2": 1, "t3": 1}
+    assert threads_seen["t0"] is not calling_thread
+    assert threads_seen["t1"] is calling_thread
+    assert len(attempts) == 2
+    assert coord._active_grants == {}
+    assert coord._service_state("svc.partial").in_flight == 0

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import inspect
+import json
+import threading
 import warnings
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
@@ -13,6 +15,7 @@ import pytest
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
+import rivretrieve._internal.transport as transport
 from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 from rivretrieve._internal.engine import (
@@ -950,3 +953,171 @@ def test_local_variants_remain_explicit_across_sparse_source_coordinates(recordi
         }
     )
     pl_testing.assert_frame_equal(result.data, expected, check_exact=True)
+
+
+def test_fetch_by_provider_succeeds_when_worker_threads_unavailable_and_ordinary_fetch_still_uses_workers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    station = "1011000101"
+    day = "2025-01-03"
+    url = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/obs_elab"
+    body = json.dumps(
+        {
+            "data": [
+                {
+                    "code_station": station,
+                    "grandeur_hydro_elab": "QmnJ",
+                    "date_obs_elab": day,
+                    "resultat_obs_elab": 12000,
+                }
+            ],
+            "next": None,
+        }
+    ).encode()
+    calls: list[str] = []
+    attempts: list[str] = []
+
+    def answer(
+        _session: object, request: transport._ExecutableTransportRequest, _timeout: float
+    ) -> transport.SenderResponse:
+        assert request.url == url
+        assert request.params["code_entite"] == station
+        assert request.params["grandeur_hydro_elab"] == "QmnJ"
+        calls.append(threading.current_thread().name)
+        return transport.SenderResponse(body, 200, "application/json")
+
+    def refuse_start(thread: threading.Thread) -> None:
+        attempts.append(thread.name)
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(transport, "_send_with_session", answer)
+    selection = rr.find(provider="fr_hubeau", station=station, quantity="discharge", frequency="P1D", statistic="mean")
+    expected = pl.DataFrame(
+        {
+            "time": [datetime(2025, 1, 3, 0, 0)],
+            "time_zone": ["unknown"],
+            "station_id": [station],
+            "product_id": ["discharge_daily_mean"],
+            "value": [12.0],
+            "unit": ["m3/s"],
+        }
+    )
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(threading.Thread, "start", refuse_start)
+        blocked_results = rr.fetch_by_provider(selection, start=day, end=day, cache="bypass", on_issue="raise")
+
+    assert set(blocked_results) == {"fr_hubeau"}
+    pl_testing.assert_frame_equal(
+        blocked_results["fr_hubeau"].data.select("time", "time_zone", "station_id", "product_id", "value", "unit"),
+        expected,
+        check_exact=True,
+    )
+    assert calls == [threading.current_thread().name]
+    assert len(attempts) == 1 and attempts[0].startswith("rivretrieve-sched")
+
+    calls.clear()
+    healthy_results = rr.fetch_by_provider(selection, start=day, end=day, cache="bypass", on_issue="raise")
+    assert set(healthy_results) == {"fr_hubeau"}
+    pl_testing.assert_frame_equal(
+        healthy_results["fr_hubeau"].data.select("time", "time_zone", "station_id", "product_id", "value", "unit"),
+        expected,
+        check_exact=True,
+    )
+    assert len(calls) == 1 and calls[0].startswith("rivretrieve-sched")
+
+
+def test_fetch_by_provider_handles_multiple_requests_and_pagination_without_worker_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    station = "1011000101"
+    base_url = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/obs_elab"
+    page2_url = f"{base_url}?page=2"
+    calls: list[str] = []
+    attempts: list[str] = []
+
+    def answer(
+        _session: object, request: transport._ExecutableTransportRequest, _timeout: float
+    ) -> transport.SenderResponse:
+        calls.append(threading.current_thread().name)
+        if request.url == page2_url:
+            payload = {
+                "data": [
+                    {
+                        "code_station": station,
+                        "grandeur_hydro_elab": "QmnJ",
+                        "date_obs_elab": "2025-01-04",
+                        "resultat_obs_elab": 14500,
+                    }
+                ],
+                "next": None,
+            }
+        elif request.params.get("grandeur_hydro_elab") == "QmnJ":
+            assert request.url == base_url
+            payload = {
+                "data": [
+                    {
+                        "code_station": station,
+                        "grandeur_hydro_elab": "QmnJ",
+                        "date_obs_elab": "2025-01-03",
+                        "resultat_obs_elab": 12000,
+                    }
+                ],
+                "next": page2_url,
+            }
+        else:
+            assert request.url == base_url
+            assert request.params.get("grandeur_hydro_elab") == "QIXnJ"
+            payload = {
+                "data": [
+                    {
+                        "code_station": station,
+                        "grandeur_hydro_elab": "QIXnJ",
+                        "date_obs_elab": "2025-01-03",
+                        "resultat_obs_elab": 18500,
+                    }
+                ],
+                "next": None,
+            }
+        return transport.SenderResponse(json.dumps(payload).encode(), 200, "application/json")
+
+    def refuse_start(thread: threading.Thread) -> None:
+        attempts.append(thread.name)
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(transport, "_send_with_session", answer)
+    monkeypatch.setattr(threading.Thread, "start", refuse_start)
+
+    selection = rr.find(provider="fr_hubeau", station=station, quantity="discharge", frequency="P1D")
+    results = rr.fetch_by_provider(
+        selection,
+        start="2025-01-03",
+        end="2025-01-04",
+        cache="bypass",
+        on_issue="raise",
+    )
+
+    assert set(results) == {"fr_hubeau"}
+    actual = (
+        results["fr_hubeau"]
+        .data.select("time", "time_zone", "station_id", "product_id", "value", "unit")
+        .sort("product_id", "time")
+    )
+    expected = pl.DataFrame(
+        {
+            "time": [
+                datetime(2025, 1, 3, 0, 0),
+                datetime(2025, 1, 3, 0, 0),
+                datetime(2025, 1, 4, 0, 0),
+            ],
+            "time_zone": ["unknown", "unknown", "unknown"],
+            "station_id": [station, station, station],
+            "product_id": ["discharge_daily_max", "discharge_daily_mean", "discharge_daily_mean"],
+            "value": [18.5, 12.0, 14.5],
+            "unit": ["m3/s", "m3/s", "m3/s"],
+        }
+    )
+    pl_testing.assert_frame_equal(actual, expected, check_exact=True)
+    assert len(calls) == 3
+    assert all(name == threading.current_thread().name for name in calls)
+    assert len(attempts) == 1 and attempts[0].startswith("rivretrieve-sched")
