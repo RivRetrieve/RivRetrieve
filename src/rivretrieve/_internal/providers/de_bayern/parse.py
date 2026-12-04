@@ -371,41 +371,43 @@ def _append_disjoint_unresolved_bounds(
     stream: str,
 ) -> None:
     if requested_window.start < covered_start:
-        lead_end = covered_start - _ONE_US if covered_start > requested_window.start else covered_start
-        lead_win = SeriesWindow(start=requested_window.start, end=lead_end, axis=requested_window.axis)
-        outcomes.append(
-            RetrievalOutcome(
-                outcome_id=stable_id(
-                    acquisition_id, station, str(product), definition.series_id, lead_win.model_dump_json(), "lead"
-                ),
-                series_id=definition.series_id,
-                station_id=station,
-                product_id=str(product),
-                window=lead_win,
-                status=OutcomeStatus.UNRESOLVED,
-                facts_ids=(fact_id,),
-                reason=f"de_bayern {stream} response starts after requested window start",
-                retrieved_at=retrieved,
+        lead_end = min(requested_window.end, covered_start - _ONE_US)
+        if requested_window.start <= lead_end:
+            lead_win = SeriesWindow(start=requested_window.start, end=lead_end, axis=requested_window.axis)
+            outcomes.append(
+                RetrievalOutcome(
+                    outcome_id=stable_id(
+                        acquisition_id, station, str(product), definition.series_id, lead_win.model_dump_json(), "lead"
+                    ),
+                    series_id=definition.series_id,
+                    station_id=station,
+                    product_id=str(product),
+                    window=lead_win,
+                    status=OutcomeStatus.UNRESOLVED,
+                    facts_ids=(fact_id,),
+                    reason=f"de_bayern {stream} response starts after requested window start",
+                    retrieved_at=retrieved,
+                )
             )
-        )
     if covered_end < requested_window.end:
-        tail_start = covered_end + _ONE_US if covered_end < requested_window.end else covered_end
-        tail_win = SeriesWindow(start=tail_start, end=requested_window.end, axis=requested_window.axis)
-        outcomes.append(
-            RetrievalOutcome(
-                outcome_id=stable_id(
-                    acquisition_id, station, str(product), definition.series_id, tail_win.model_dump_json(), "tail"
-                ),
-                series_id=definition.series_id,
-                station_id=station,
-                product_id=str(product),
-                window=tail_win,
-                status=OutcomeStatus.UNRESOLVED,
-                facts_ids=(fact_id,),
-                reason=f"de_bayern {stream} response ends before requested window end",
-                retrieved_at=retrieved,
+        tail_start = max(requested_window.start, covered_end + _ONE_US)
+        if tail_start <= requested_window.end:
+            tail_win = SeriesWindow(start=tail_start, end=requested_window.end, axis=requested_window.axis)
+            outcomes.append(
+                RetrievalOutcome(
+                    outcome_id=stable_id(
+                        acquisition_id, station, str(product), definition.series_id, tail_win.model_dump_json(), "tail"
+                    ),
+                    series_id=definition.series_id,
+                    station_id=station,
+                    product_id=str(product),
+                    window=tail_win,
+                    status=OutcomeStatus.UNRESOLVED,
+                    facts_ids=(fact_id,),
+                    reason=f"de_bayern {stream} response ends before requested window end",
+                    retrieved_at=retrieved,
+                )
             )
-        )
 
 
 def _failed_pair_result(

@@ -53,7 +53,7 @@ for how to supply them.
 | Finland | Finnish Environment Institute (Syke), Hydrologiarajapinta | `fi_syke` | 2,543 | Open |
 | France | Hub'Eau | `fr_hubeau` | 7,347 | Open |
 | France | HydroPortail | `fr_hydroportail` | 6,409 | Open |
-| Germany (Bavaria) | Bayerisches Landesamt für Umwelt (LfU), Gewässerkundlicher Dienst Bayern (GKD) | `de_bayern` | 593 | Open |
+| Germany | Bayerisches Landesamt für Umwelt (LfU), Gewässerkundlicher Dienst Bayern (GKD) | `de_bayern` | 593 | Open |
 | Germany | Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV) / Generaldirektion Wasserstraßen und Schifffahrt (GDWS), PEGELONLINE | `de_pegelonline` | 764 | Open |
 | Ireland | Office of Public Works (OPW) | `ie_opw` | 385 | Open |
 | Italy (Emilia-Romagna) | Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC) | `it_arpae` | 380 | Open |

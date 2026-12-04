@@ -245,3 +245,49 @@ def test_de_bayern_subdaily_dst_empty_and_malformed_handling() -> None:
     # 5. Forbidden path guard in URL builder
     with pytest.raises(FatalContractError):
         de_fetch.build_table_url("abfluss", "../../downloadcenter/enqueue_download", "jahreswerte")
+
+    # 6. Sub-day requested_window clamps leading/trailing UNRESOLVED bounds when numeric rows fall outside window
+    sub_fw = _make_fetch_window(
+        WindowEndpoint(2024, 6, 1, 12, 0, 0, 0),
+        WindowEndpoint(2024, 6, 2, 6, 0, 0, 0),
+    )
+    sub_rw = RenderedWindow("2024-06-01", "2024-06-02", bounds=sub_fw)
+    after_html = (
+        '<html><body><table class="tblsort"><thead><tr><th>Datum</th><th>Abfluss [m³/s]</th></tr></thead><tbody>'
+        "<tr><td>02.06.2024 12:00 Uhr</td><td>15,0</td></tr>"
+        "</tbody></table></body></html>"
+    )
+    after_acq = de_fetch.fetch(
+        ("16005703",),
+        (ProductId("discharge_subdaily"),),
+        {ProductId("discharge_subdaily"): (sub_rw,)},
+        sub_fw,
+        cfg,
+        _RecordingTransport(after_html.encode()),
+        station_codes=_ROUTES,
+    )
+    after_res = de_parse.parse(after_acq.value[0], cfg, station_codes=_ROUTES)
+    unres_after = [o for o in after_res.outcomes if o.status == OutcomeStatus.UNRESOLVED]
+    assert len(unres_after) == 1
+    assert unres_after[0].window.start == datetime(2024, 6, 1, 12, 0)
+    assert unres_after[0].window.end == datetime(2024, 6, 2, 6, 0)
+
+    before_html = (
+        '<html><body><table class="tblsort"><thead><tr><th>Datum</th><th>Abfluss [m³/s]</th></tr></thead><tbody>'
+        "<tr><td>01.06.2024 08:00 Uhr</td><td>14,0</td></tr>"
+        "</tbody></table></body></html>"
+    )
+    before_acq = de_fetch.fetch(
+        ("16005703",),
+        (ProductId("discharge_subdaily"),),
+        {ProductId("discharge_subdaily"): (sub_rw,)},
+        sub_fw,
+        cfg,
+        _RecordingTransport(before_html.encode()),
+        station_codes=_ROUTES,
+    )
+    before_res = de_parse.parse(before_acq.value[0], cfg, station_codes=_ROUTES)
+    unres_before = [o for o in before_res.outcomes if o.status == OutcomeStatus.UNRESOLVED]
+    assert len(unres_before) == 1
+    assert unres_before[0].window.start == datetime(2024, 6, 1, 12, 0)
+    assert unres_before[0].window.end == datetime(2024, 6, 2, 6, 0)

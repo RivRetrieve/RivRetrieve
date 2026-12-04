@@ -1659,7 +1659,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ch_foen",
         "cl_dga",
         "cz_chmi",
-        "de_bayern",
         "de_pegelonline",
         "fi_syke",
         "lt_lhmt",
