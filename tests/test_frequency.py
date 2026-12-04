@@ -967,7 +967,6 @@ def test_store_and_bundle_v11_v12_v5_join_canonical_facts_and_refuse_retired_ver
 def test_cross_provider_packaged_catalogues_canonical_and_round_trip() -> None:
     import rivretrieve as rr
     from rivretrieve._internal.frequency import Frequency
-    from tests._catalogue import catalogue_reader
 
     providers = rr.providers()["provider_id"].to_list()
     assert len(providers) == 29
@@ -1005,11 +1004,4 @@ def test_cross_provider_packaged_catalogues_canonical_and_round_trip() -> None:
                 assert freq not in set(rr.series(rr.pick(selection, frequency=cross))["frequency"].to_list())
             seen_frequencies.add(freq)
 
-    za_reader = catalogue_reader("za_dws")
-    za_freqs = {val for val in za_reader.read_products().data["frequency"].to_list() if val != "unknown"}
-    for freq in za_freqs:
-        assert str(Frequency.parse(freq)) == freq
-    assert not za_reader.read_products(frequency="P1D").data.is_empty()
-    assert za_reader.read_products(frequency="PT24H").data.is_empty()
-    seen_frequencies |= za_freqs
     assert {"PT5M", "PT10M", "PT30M", "PT1H", "PT4H", "P1D", "P1W", "P1M", "P1Y"} <= seen_frequencies

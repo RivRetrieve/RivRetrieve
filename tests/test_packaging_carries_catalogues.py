@@ -58,7 +58,6 @@ _PROVENANCE_PROVIDER_IDS = {
     "th_thaiwater",
     "uk_nrfa",
     "usgs_nwis",
-    "za_dws",
 }
 
 

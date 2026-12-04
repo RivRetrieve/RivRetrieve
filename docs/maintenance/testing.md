@@ -29,18 +29,14 @@ coordinate example checks arithmetic and the converter's declared sign conventio
 ```python
 import pytest
 
-from rivretrieve._internal.providers.za_dws.generate_catalogue import (
-    convert_unsigned_dms_coordinates,
-)
+from rivretrieve._internal.providers.cl_dga.origins import unsigned_dms_coordinate
 
-coordinates = convert_unsigned_dms_coordinates(
-    "25:30:00", "28:15:00", station_id="example"
-)
+latitude = unsigned_dms_coordinate("0333000", "latitude")
 
-assert coordinates == pytest.approx((-25.5, 28.25))
+assert latitude == pytest.approx(-33.5)
 ```
 
-It does not verify the contents of an original DWS PDF. That claim needs the
+It does not verify the contents of an original DGA workbook. That claim needs the
 original material and its source-specific check.
 
 For recorded observations, compare timestamps and values together. Sorting the

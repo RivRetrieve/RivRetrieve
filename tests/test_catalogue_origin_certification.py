@@ -56,7 +56,6 @@ from rivretrieve._internal.providers.nl_rws.origins import Etrs89CrsConversion
 from rivretrieve._internal.providers.pe_senamhi.origins import CoordinateConversion
 from rivretrieve._internal.providers.si_arso.origins import D48GkCrsConversion, D48GkToWgs84Conversion
 from rivretrieve._internal.providers.th_thaiwater.generate_catalogue import GraphAvailabilityEvidence
-from rivretrieve._internal.providers.za_dws.origins import UnsignedDmsConversion
 
 ROOT = Path(__file__).parents[1]
 THAI_AVAILABILITY_EVIDENCE_PATH = Path(
@@ -447,7 +446,6 @@ DECLARATIONS = {
         "th_thaiwater",
         "usgs_nwis",
         "uk_nrfa",
-        "za_dws",
     )
 }
 DECLARATIONS[ProviderId("fr_hubeau")] = (
@@ -809,15 +807,6 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("longitude"),
             "crs": field("crs"),
         },
-        (ProviderId("za_dws"), "stations"): {
-            "provider_id": authored("za_dws"),
-            "station_id": field("Station"),
-            "latitude": field("Latitude (dd:mm:ss)", UnsignedDmsConversion()),
-            "longitude": field("Longitude (dd:mm:ss)", UnsignedDmsConversion()),
-            "crs": unpublished(
-                "https://www.dws.gov.za/hydrology/Verified/dwafapp2_wma/WMA1_Limpopo-Olifants_River.pdf"
-            ),
-        },
     }
 
 
@@ -826,14 +815,7 @@ def test_provider_declarations_preserve_reviewed_identity_and_coordinate_fields(
     registered = frozenset(ProviderId(value) for value in discovery._registry.list_provider_ids())
 
     assert frozenset(DECLARATIONS) == ORIGIN_GATE_ENROLLED_PROVIDERS
-    # za_dws is origin-gate-enrolled with a real packaged catalogue but
-    # deliberately absent from BUILTIN_PROVIDER_IDS. dk_vanda was in that same
-    # state during Effort #800, step 5, until its real catalogue was built and
-    # it was registered as a LiveStages provider (see declaration.py).
-    # de_pegelonline went through that same transition at #1020: its origin
-    # declarations and packaged catalogue existed from Effort #1017, step 2, and
-    # it is now registered as a LiveStages provider too.
-    assert registered == ORIGIN_GATE_ENROLLED_PROVIDERS - {ProviderId("za_dws")}
+    assert registered == ORIGIN_GATE_ENROLLED_PROVIDERS
     assert {(provider, case.identity): case.declarations for provider, case in CASES} == _expected_declarations()
     assert all(tuple(case.declarations) == SCHEMA_COLUMNS for _, case in CASES)
 
@@ -904,7 +886,21 @@ def test_receipt_discovery_schema_order_urls_and_statuses_fail_closed(retained_e
 
     retired_poland_geometry_evidence = {("pl_imgw", "stations", "crs", "https://danepubliczne.imgw.pl/pl/apiinfo")}
     retired_swiss_geometry_evidence = {("ch_foen", "stations", "crs", "https://api.existenz.ch/#hydro")}
-    assert keys == _not_published_keys() | retired_poland_geometry_evidence | retired_swiss_geometry_evidence
+    retired_dws_geometry_evidence = {
+        (
+            "za_dws",
+            "stations",
+            "crs",
+            "https://www.dws.gov.za/hydrology/Verified/dwafapp2_wma/WMA1_Limpopo-Olifants_River.pdf",
+        )
+    }
+    assert (
+        keys
+        == _not_published_keys()
+        | retired_poland_geometry_evidence
+        | retired_swiss_geometry_evidence
+        | retired_dws_geometry_evidence
+    )
     assert receipts == sorted(receipts, key=sort_key)
     assert all(set(row) == RECEIPT_KEYS for row in receipts)
     assert all(isinstance(row["attestation_identity"], str) and row["attestation_identity"] for row in receipts)
@@ -1045,7 +1041,6 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("no_nve"), "stations"): (4_902, "unknown"),
     (ProviderId("pl_imgw"), "stations"): (1_301, "unknown"),
     (ProviderId("th_thaiwater"), "stations"): (825, "unknown"),
-    (ProviderId("za_dws"), "stations"): (2_905, "unknown"),
 }
 
 
@@ -1434,16 +1429,6 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
-            "za_dws",
-            marks=pytest.mark.governing(
-                *_catalogue_recording_paths("za_dws"),
-                "src/rivretrieve/_internal/providers/za_dws/catalogue/native.parquet",
-                "tests/test_data/za_dws_terms_licence-1.html",
-                "tests/test_data/za_dws_terms_licence-4.html",
-                "tests/test_data/za_dws_terms_licence-5.html",
-            ),
-        ),
-        pytest.param(
             "fr_hubeau",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz",
@@ -1643,7 +1628,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "uk_nrfa",
         "no_nve",
         "th_thaiwater",
-        "za_dws",
     }:
         arguments.extend(("--evidence-root", str(retained_evidence_root)))
     if adapter.provider_id in {

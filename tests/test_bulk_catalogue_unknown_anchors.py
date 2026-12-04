@@ -9,7 +9,7 @@ from polars.testing import assert_frame_equal
 from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
 
 
-@pytest.mark.parametrize("provider", ["ca_eccc", "pl_imgw", "za_dws"])
+@pytest.mark.parametrize("provider", ["ca_eccc", "pl_imgw"])
 @pytest.mark.parametrize("representation", ["generator", "packaged"])
 def test_unknown_source_anchor_remains_unknown_in_canonical_products(provider, representation):
     declaration = import_module(f"rivretrieve._internal.providers.{provider}.declaration").declaration

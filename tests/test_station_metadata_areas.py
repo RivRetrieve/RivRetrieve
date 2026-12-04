@@ -71,7 +71,6 @@ SOURCE_FIELDS = {
     "si_arso": ("sifra", {"ZALEDJE - F (km2)": "km2", "F (km2)": "km2"}),
     "th_thaiwater": ("station.id", {}),
     "usgs_nwis": ("site_no", {"drain_area_va": "sq mi", "contrib_drain_area_va": "sq mi"}),
-    "za_dws": ("Station", {"Catchment Area km**2": "km**2"}),
     "uk_nrfa": ("station_id", {"catchment-area": "km²"}),
 }
 
@@ -413,17 +412,6 @@ def test_blank_area_strings_are_values() -> None:
     assert set(blanks["state"]) == {"value"}
 
 
-def test_station_metadata_does_not_require_numeric_source_unit_admission(registered_dws_catalogue) -> None:
-    selection = rr.find(provider="za_dws")
-    inspected = rr.as_frame(selection)
-    assert inspected["station_id"].n_unique() == 2905
-    keys = ["provider_id", "station_id"]
-    assert_frame_equal(
-        _areas(selection).select(keys).unique().sort(keys),
-        inspected.select(keys).unique().sort(keys),
-    )
-
-
 def test_station_metadata_is_independent_of_retained_map_coordinates() -> None:
     from dataclasses import replace
 
@@ -441,11 +429,11 @@ def test_catalogue_only_station_metadata_without_numeric_admission(monkeypatch: 
 
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
     from rivretrieve._internal.providers.ch_foen.declaration import declaration as swiss_declaration
-    from rivretrieve._internal.providers.za_dws.declaration import declaration
+    from rivretrieve._internal.providers.uk_nrfa.declaration import declaration
     from rivretrieve._internal.registry import ProviderRegistry
     from rivretrieve._internal.source_series import EvidenceFact, PhysicalFacts, admission, stable_id
 
-    # Controlled missing-unit catalogue, not a claim about current DWS evidence.
+    # Controlled missing-unit catalogue, not a claim about current NRFA evidence.
     # Keep real station metadata and pass unadmitted facts through public discovery.
     artifact = load_packaged_catalogue_artifact(declaration.catalogue)
     assert artifact.source_descriptions is not None
@@ -467,19 +455,19 @@ def test_catalogue_only_station_metadata_without_numeric_admission(monkeypatch: 
         source_descriptions=artifact.source_descriptions.model_copy(update={"descriptions": tuple(descriptions)}),
     )
     registry = ProviderRegistry()
-    registry.register("za_dws", unsupported)
+    registry.register("uk_nrfa", unsupported)
     registry.register("ch_foen", load_packaged_catalogue_artifact(swiss_declaration.catalogue))
     monkeypatch.setattr(discovery, "_registry", registry)
     monkeypatch.setattr(discovery, "_ensure_default_providers_registered", lambda: None)
-    selected = rr.find(provider="za_dws", station="A1H001")
+    selected = rr.find(provider="uk_nrfa", station="10001")
     assert not selected.series
     assert len(selected.locations) == 1
     projection = _area_columns(
         pl.read_parquet(
-            Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/za_dws/catalogue/station_metadata.parquet"
+            Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/uk_nrfa/catalogue/station_metadata.parquet"
         )
     )
-    expected = projection.filter((pl.col("provider_id") == "za_dws") & (pl.col("station_id") == "A1H001"))
+    expected = projection.filter((pl.col("provider_id") == "uk_nrfa") & (pl.col("station_id") == "10001"))
     assert expected.height > 0
     assert_frame_equal(_areas(selected), expected)
     without_geometry = replace(selected, locations=())

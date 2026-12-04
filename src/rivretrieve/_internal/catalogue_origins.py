@@ -253,7 +253,6 @@ ORIGIN_GATE_ENROLLED_PROVIDERS = frozenset(
         ProviderId("th_thaiwater"),
         ProviderId("uk_nrfa"),
         ProviderId("usgs_nwis"),
-        ProviderId("za_dws"),
     }
 )
 """Providers with explicit catalogue origin declarations."""

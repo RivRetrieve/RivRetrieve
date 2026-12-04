@@ -609,12 +609,12 @@ def test_bundle_provenance_fails_explicitly_on_missing_or_corrupt_entries() -> N
         rr.bundle_provenance(buf2.getvalue())
 
 
-def test_all_30_packaged_catalogues_v3_and_terms_parity() -> None:
+def test_all_29_packaged_catalogues_v3_and_terms_parity() -> None:
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
     from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 
-    provider_dirs = [*BUILTIN_PROVIDER_IDS, "za_dws"]
-    assert len(provider_dirs) == 30
+    provider_dirs = list(BUILTIN_PROVIDER_IDS)
+    assert len(provider_dirs) == 29
 
     providers_traversable = files("rivretrieve._internal.providers")
     for pid in provider_dirs:
@@ -737,22 +737,6 @@ def test_result_bundle_include_provenance_records_sha_and_rejects_tampering() ->
             zout.writestr(info, payload)
     with pytest.raises(ValueError, match="version"):
         rr.bundle_provenance(buf_v5.getvalue())
-
-
-def test_za_dws_croissant_descriptor_valid() -> None:
-    import mlcroissant as mlc
-
-    cat_dir = Path(str(files("rivretrieve._internal.providers").joinpath("za_dws", "catalogue")))
-    croissant_path = cat_dir / "croissant.json"
-    doc = json.loads(croissant_path.read_text(encoding="utf-8"))
-    mlc.Dataset(croissant_path)
-    for dist in doc.get("distribution", []):
-        if dist.get("@type") == "cr:FileObject":
-            target = cat_dir / dist["contentUrl"]
-            assert target.is_file()
-            raw = target.read_bytes()
-            assert dist["sha256"] == hashlib.sha256(raw).hexdigest()
-            assert dist["contentSize"] == f"{len(raw)} B"
 
 
 def test_catalogue_content_without_build_identity_strips_format_and_provenance_digests() -> None:

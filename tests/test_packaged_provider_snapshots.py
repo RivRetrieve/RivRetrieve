@@ -6,38 +6,16 @@ from datetime import date
 
 import pytest
 
-import rivretrieve as rr
 from rivretrieve._internal.issues import ObservationsUnavailableError
-from rivretrieve._internal.registry import _registry
-from tests._catalogue import catalogue_reader, provider_info
+from rivretrieve._internal.registry import ProviderRegistry
+from tests._catalogue import catalogue_reader
 
 
-def test_dws_packaged_snapshot_is_preserved() -> None:
-    provider = "za_dws"
-    reader = catalogue_reader(provider)
-    info = provider_info(provider)
-    stations = reader.read_stations().data
-    products = reader.read_products().data
-    station_products = reader.read_station_products().data
-    product_ids = {"discharge_daily_mean", "discharge_instantaneous", "stage_instantaneous"}
-
-    assert info.provider_id == provider
-    assert info.name == "Department of Water and Sanitation — Verified Hydrology (DWS, South Africa)"
-    assert str(info.catalogue_version) == "2026-08-02"
-    assert stations.height == 2905
-    assert stations["crs"].unique().to_list() == ["unknown"]
-    assert products.height == 3
-    assert set(products["product_id"]) == product_ids
-    assert set(products["provider_id"]) == {provider}
-    assert station_products.height == 8715
-    assert station_products.height == stations.height * products.height
-    assert set(station_products["availability"].cast(str)) == {"unknown"}
-
-
-def test_dws_catalogue_refuses_observation_retrieval(registered_dws_catalogue) -> None:
-    rr.providers()
-    with pytest.raises(ObservationsUnavailableError, match="za_dws"):
-        _registry.get("za_dws").observations(stations="unused", products="unused", start=None, end=None)
+def test_catalogue_only_registration_refuses_observation_retrieval() -> None:
+    registry = ProviderRegistry()
+    handle = registry.register("lt_lhmt", catalogue_reader("lt_lhmt").artifact)
+    with pytest.raises(ObservationsUnavailableError, match="lt_lhmt"):
+        handle.observations(stations="unused", products="unused", start=None, end=None)
 
 
 def test_nve_packaged_snapshot_retains_availability_states() -> None:
