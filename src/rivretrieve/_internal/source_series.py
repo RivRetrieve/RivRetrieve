@@ -278,7 +278,7 @@ class SourceIdentity(BaseModel):
 _PLAIN_JSON_ASCII_FULLMATCH = re.compile(r"[ !#-\[\]-\x7f]*").fullmatch
 
 
-def stable_id(*components: str | None) -> str:
+def stable_id(*components: str | None | tuple[str, ...]) -> str:
     parts: list[str] = []
     for component in components:
         if component is None:

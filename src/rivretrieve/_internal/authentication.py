@@ -161,17 +161,17 @@ def _cache_key(spec: ExchangeSpec, secret_headers: tuple[CredentialHeader, ...])
         "lifetime_seconds": spec.lifetime_seconds,
         "refresh_after_seconds": spec.refresh_after_seconds,
         "allowed_data_origin": spec.allowed_data_origin,
-        "secret_headers": sorted(
-            [
-                {
-                    "name": header.name,
-                    "value": header._value,
-                    "origins": list(header.origins),
-                }
-                for header in secret_headers
-            ],
-            key=lambda item: (item["name"].casefold(), item["name"], item["value"], item["origins"]),
-        ),
+        "secret_headers": [
+            {
+                "name": header.name,
+                "value": header._value,
+                "origins": list(header.origins),
+            }
+            for header in sorted(
+                secret_headers,
+                key=lambda header: (header.name.casefold(), header.name, header._value, header.origins),
+            )
+        ],
     }
     return hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 

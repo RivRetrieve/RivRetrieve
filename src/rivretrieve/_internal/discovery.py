@@ -1029,19 +1029,17 @@ def metadata(selection: _Selection, *, view: str = "summary") -> pl.DataFrame:
 
     def _scan_station_rows(catalogue: object, filename: str, station_ids: list[str]) -> pl.DataFrame:
         if isinstance(catalogue, Path):
-            return cast(
-                "pl.DataFrame",
+            return (
                 pl.scan_parquet(catalogue / filename, low_memory=True)
                 .filter(pl.col("station_id").is_in(station_ids))
-                .collect(engine="streaming"),
+                .collect(engine="streaming")
             )
         target = cast("Path", catalogue).joinpath(filename)
         if isinstance(target, Path):
-            return cast(
-                "pl.DataFrame",
+            return (
                 pl.scan_parquet(target, low_memory=True)
                 .filter(pl.col("station_id").is_in(station_ids))
-                .collect(engine="streaming"),
+                .collect(engine="streaming")
             )
         with target.open("rb") as stream:
             return pl.read_parquet(stream, low_memory=True).filter(pl.col("station_id").is_in(station_ids))
@@ -1726,7 +1724,7 @@ def _normalize_window(
 def _parse_cache_mode(value: object) -> CacheMode:
     if not isinstance(value, str) or value not in ("bypass", "reuse", "refresh"):
         raise ValueError("cache must be 'bypass', 'reuse', or 'refresh'")
-    return cast(CacheMode, value)
+    return value
 
 
 def _require_cache_mode_available(provider_ids: tuple[str, ...], cache: CacheMode) -> None:

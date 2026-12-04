@@ -372,7 +372,7 @@ def _provenance_with_calls(
     if not calls and not provenance.calls_made:
         return provenance
     endpoints = tuple(dict.fromkeys(call["url"] for call in calls if isinstance(call.get("url"), str)))
-    instants = tuple(call["retrieved_at"] for call in calls if isinstance(call.get("retrieved_at"), datetime))
+    instants = tuple(retrieved_at for call in calls if isinstance(retrieved_at := call.get("retrieved_at"), datetime))
     queries: list[dict[str, object]] = []
     for call in calls:
         query = call.get("query")

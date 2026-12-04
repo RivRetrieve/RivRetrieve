@@ -8,7 +8,7 @@ import math
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -707,7 +707,7 @@ _PREGRANTED_LOCAL = threading.local()
 
 
 @contextmanager
-def use_pregranted_lease(grant: LeaseGrant) -> Iterator[_PregrantedLeaseHolder]:
+def use_pregranted_lease(grant: LeaseGrant) -> Generator[_PregrantedLeaseHolder]:
     """Bind one scheduler-acquired ``LeaseGrant`` to the current worker thread for one attempt."""
     previous = getattr(_PREGRANTED_LOCAL, "holder", None)
     holder = _PregrantedLeaseHolder(grant=grant)

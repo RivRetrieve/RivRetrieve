@@ -53,7 +53,8 @@ from rivretrieve._internal.source_series import (
 
 
 class _CatalogueRecord(Protocol):
-    provider_id: ProviderId
+    @property
+    def provider_id(self) -> ProviderId: ...
 
 
 class UnknownProductError(FatalContractError):
@@ -196,7 +197,7 @@ def _empty_facts_df() -> pl.DataFrame:
 
 
 def _collect_streaming(lf: pl.LazyFrame) -> pl.DataFrame:
-    return cast("pl.DataFrame", lf.collect(engine="streaming"))
+    return lf.collect(engine="streaming")
 
 
 def _repeat_shared(

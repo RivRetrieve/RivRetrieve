@@ -28,7 +28,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Never
+from typing import Never, TypedDict
 
 import polars as pl
 
@@ -262,19 +262,30 @@ def _read_recovered_stations(path: Path) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=NATIVE_SOURCE_SCHEMA)
 
 
-def _parse_recovered_row(row: dict[str | None, str | list[str] | None], row_number: int) -> dict[str, object]:
+class _RecoveredRow(TypedDict):
+    gauge_id: str
+    gauge_name: str
+    river: str
+    gauge_altitude: str
+    area: float
+    latitude: float
+    longitude: float
+
+
+def _parse_recovered_row(row: dict[str | None, str | list[str] | None], row_number: int) -> _RecoveredRow:
     if None in row:
         _invalid_recovered(row_number, _NATIVE_SOURCE_COLUMNS[-1], row[None])
 
-    parsed: dict[str, object] = {}
+    strings: dict[str, str] = {}
     for field in ("gauge_id", "gauge_name", "river", "gauge_altitude"):
         value = row.get(field)
         if not isinstance(value, str) or value == "":
             _invalid_recovered(row_number, field, value)
         if field == "gauge_id" and (len(value) != 9 or not value.isdigit()):
             _invalid_recovered(row_number, field, value)
-        parsed[field] = value
+        strings[field] = value
 
+    numbers: dict[str, float] = {}
     for field in ("area", "latitude", "longitude"):
         value = row.get(field)
         try:
@@ -283,8 +294,16 @@ def _parse_recovered_row(row: dict[str | None, str | list[str] | None], row_numb
             _invalid_recovered(row_number, field, value)
         if not math.isfinite(number):
             _invalid_recovered(row_number, field, value)
-        parsed[field] = number
-    return parsed
+        numbers[field] = number
+    return {
+        "gauge_id": strings["gauge_id"],
+        "gauge_name": strings["gauge_name"],
+        "river": strings["river"],
+        "gauge_altitude": strings["gauge_altitude"],
+        "area": numbers["area"],
+        "latitude": numbers["latitude"],
+        "longitude": numbers["longitude"],
+    }
 
 
 def _invalid_recovered(row_number: int, field: str, value: object) -> Never:

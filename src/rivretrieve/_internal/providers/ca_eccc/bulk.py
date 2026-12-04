@@ -16,7 +16,7 @@ import math
 import sqlite3
 import tempfile
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -621,7 +621,7 @@ def _sqlite_payload(
     *,
     workspace: Path | None = None,
     resources: CompilationResources | None = None,
-) -> Iterator[Path]:
+) -> Generator[Path]:
     """Yield SQLite directly or the sole SQLite member of a complete HYDAT ZIP."""
     if not zipfile.is_zipfile(artifact):
         yield artifact

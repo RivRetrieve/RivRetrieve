@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import subprocess
 import sys
 from dataclasses import FrozenInstanceError, fields
@@ -31,6 +33,7 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.source_series import stable_id
 
 
 def test_window_endpoint_exposes_rendering_fields_without_arithmetic() -> None:
@@ -484,3 +487,10 @@ def test_source_call_origin_rejects_invalid_attempt_counts(attempts: object) -> 
     unknown = UnknownOriginFact()
     with pytest.raises(TypeError, match="attempts must be a positive integer"):
         SourceCallOrigin(unknown, unknown, unknown, unknown, unknown, unknown, unknown, attempts=attempts)  # type: ignore[arg-type]
+
+
+def test_stable_id_accepts_string_tuple_component_with_json_digest() -> None:
+    expected = hashlib.sha256(
+        json.dumps(["source-call-origin", ["a", "b"], "{}"], ensure_ascii=False, separators=(",", ":")).encode()
+    ).hexdigest()
+    assert stable_id("source-call-origin", ("a", "b"), "{}") == expected
