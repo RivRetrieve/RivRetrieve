@@ -114,7 +114,7 @@ class MissingCredentialError(FatalContractError):
 
 
 class ObservationsUnavailableError(FatalContractError):
-    """Raised by ``fetch`` for a catalogue-only provider, such as ``za_dws``.
+    """Raised by ``fetch`` for a catalogue-only provider.
 
     The provider ships a station catalogue but no observations.
     """

@@ -1197,7 +1197,7 @@ def test_observation_result_carries_shared_acquisition_provenance(
 
 
 @pytest.mark.parametrize(
-    "provider_id", ("usgs_nwis", "za_dws", "ca_eccc", "ch_foen", "fr_hubeau", "fr_hydroportail", "pl_imgw", "br_ana")
+    "provider_id", ("usgs_nwis", "ca_eccc", "ch_foen", "fr_hubeau", "fr_hydroportail", "pl_imgw", "br_ana")
 )
 def test_registry_terms_come_from_verified_acquisition_statements(
     source_terms_catalogue_artifact: Callable[[str], PackagedCatalogArtifact],
@@ -1221,7 +1221,7 @@ def test_registry_terms_come_from_verified_acquisition_statements(
     assert result.provenance.citation == expected.get("citation")
     assert {issue.code for issue in result.issues} == (
         {"provenance.license_not_established", "provenance.citation_not_established"}
-        if provider_id in ("za_dws", "pl_imgw", "fr_hydroportail")
+        if provider_id in ("pl_imgw", "fr_hydroportail")
         else {"provenance.citation_not_established"}
         if provider_id in ("br_ana", "ch_foen")
         else set()

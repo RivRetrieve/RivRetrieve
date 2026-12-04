@@ -85,7 +85,6 @@ ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(
         "th_thaiwater",
         "uk_nrfa",
         "usgs_nwis",
-        "za_dws",
     }
 )
 

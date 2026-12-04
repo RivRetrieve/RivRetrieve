@@ -1268,7 +1268,7 @@ def fetch(
     MissingCredentialError
         If a required credential is not set. No source request is made.
     ObservationsUnavailableError
-        If the provider only publishes a catalogue, such as ``za_dws``.
+        If the provider only publishes a catalogue (registered with ``CatalogueOnly``).
     FatalContractError
         If ``cache="refresh"`` is requested for a bulk provider, before any
         transfer, or if a provider stage breaks its output contract. These

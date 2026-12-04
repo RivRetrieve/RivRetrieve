@@ -7,9 +7,9 @@ nothing else does.
 
 Usage::
 
-    uv run python -m rivretrieve._internal.record_observations --provider za_dws --station X3H001 \\
-        --product discharge_instantaneous --product stage_instantaneous \\
-        --start 2020-01-05 --end 2020-01-06 --out-dir tests/test_data --name za_dws_X3H001_Point_2020-01-03_2020-01-09
+    uv run python -m rivretrieve._internal.record_observations --provider lt_lhmt --station vilnius-neris-vandens-matavimo-stotis \\
+        --product discharge_daily_mean --product stage_daily_mean \\
+        --start 2020-01-05 --end 2020-01-06 --out-dir tests/test_data --name lt_lhmt_vilnius_2020-01-05_2020-01-06
 
 Declared direct and exchanged credentials are resolved here from the environment or the explicit
 ``--env-file``. Credential exchange runs below the recorder, so token responses are never recorded.
@@ -273,7 +273,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="record-observations",
         description="Record the exact source exchanges one live provider issues for a requested window.",
     )
-    parser.add_argument("--provider", required=True, help="Built-in provider id, e.g. za_dws.")
+    parser.add_argument("--provider", required=True, help="Built-in provider id, e.g. lt_lhmt.")
     parser.add_argument("--station", action="append", required=True, help="Station id; repeatable.")
     parser.add_argument(
         "--product", action="append", required=True, help="Internal access-product coordinate; repeatable."
@@ -287,7 +287,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--start", required=True, help="Requested wall-clock start, e.g. 2020-01-05.")
     parser.add_argument("--end", required=True, help="Requested wall-clock end; a bare date means the whole day.")
     parser.add_argument("--out-dir", type=Path, required=True, help="Directory receiving the recording files.")
-    parser.add_argument("--name", required=True, help="File stem, e.g. za_dws_X3H001_Point_2020-01-03_2020-01-09.")
+    parser.add_argument("--name", required=True, help="File stem, e.g. lt_lhmt_vilnius_2020-01-05_2020-01-06.")
     parser.add_argument("--credential-header", help="Credential header name the source requires, e.g. X-API-Key.")
     parser.add_argument("--credential-env", help="Environment variable holding the credential value.")
     parser.add_argument("--credential-origin", help="Exact origin the credential is scoped to, e.g. https://host.")
