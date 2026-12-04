@@ -146,6 +146,12 @@ scope, available routes, access conditions, terms and attribution. Obtain small
 genuine examples of metadata and observations. Distinguish unavailable access from
 an empty response and from evidence that has not yet been collected.
 
+Retain the source recording for any publisher terms or attribution you plan to quote.
+Before marking a `SourceStatement` as `verified_public_recording`, check that its
+`exact_text` is copied verbatim from the cited recording in the publisher's original
+language. Never put a translation, paraphrase, summary or RivRetrieve-authored note
+in `exact_text`.
+
 A terms or licence page that automated tools cannot read, such as one requiring
 JavaScript, is not the same as terms that do not exist. Ask a person to open it
 directly before drafting external correspondence; a publisher's own data catalogue
@@ -177,10 +183,17 @@ illustrates provider, product, station, series and physical-fact tables. The
 publication path writes format version 3 (`format.json` with `provenance_sha256`),
 columnar discovery and series Parquets (`products.parquet`, `stations.parquet`,
 `station_products.parquet`, `source_series.parquet`, `physical_facts.parquet`,
-`series_claims.parquet`), `provider.json` (whose `license` and `citation` must
-match `verified_catalogue_terms` verbatim), `provenance.json`, the five
+`series_claims.parquet`), `provider.json`, `provenance.json`, the five
 `provenance_*.parquet` relation tables, and `croissant.json`. Descriptive station
 metadata and its supporting evidence are also published through the shared path.
+
+Follow the [catalogue provenance rules](../catalogue-provenance.md#provider-maintenance)
+for `provider.json`. Record custom licence clauses verbatim as `kind="terms"`. If the
+publisher gives no short licence identifier, leave `license` as `null`. For `citation`,
+record the publisher's prescribed citation or its exact instruction about whom to
+credit as `kind="citation"`. If neither exists, leave `citation` as `null`. Each
+populated field must match `verified_catalogue_terms` verbatim. Never invent a
+source statement to make the fields match.
 
 **Outcome:** supported field mappings, catalogue coverage limits and original inputs
 needed to reproduce and verify the build. Missing optional metadata need not block
@@ -377,6 +390,11 @@ series distinctions, declared source-annotation schemas and fields where applica
 time and units, availability limits, terms and unresolved facts that affect interpretation.
 State consequences clearly rather than publishing the whole investigation. Keep detailed
 research and correspondence in the private record.
+
+Use `docs/providers/<provider>.md` for English explanations of the terms and for
+RivRetrieve's notes about changes such as unit conversions. Label any citation
+that RivRetrieve composes as a suggested citation so readers can distinguish it
+from the publisher's own wording.
 
 Follow [documentation guidance](../AGENTS.md) and use existing
 [provider pages](../providers/) for scope. Link general usage rather
