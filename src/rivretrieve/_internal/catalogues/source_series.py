@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from io import BytesIO
-from typing import TYPE_CHECKING, Literal
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal, cast
 
 import polars as pl
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
@@ -192,6 +193,191 @@ def encode_source_descriptions_parquet(value: SourceDescriptions) -> tuple[bytes
     return facts_buf.getvalue(), series_buf.getvalue()
 
 
+def _read_parquet_input(source: bytes | Path | pl.DataFrame) -> pl.DataFrame:
+    if isinstance(source, pl.DataFrame):
+        return source
+    if isinstance(source, bytes):
+        return pl.read_parquet(BytesIO(source), low_memory=True)
+    return pl.read_parquet(source, low_memory=True)
+
+
+def validate_source_series_tables(
+    physical_facts: bytes | Path | pl.DataFrame,
+    source_series: bytes | Path | pl.DataFrame,
+    *,
+    provider_id: str,
+) -> tuple[pl.DataFrame, dict[str, PhysicalFacts], pl.DataFrame]:
+    """Read and validate v3 physical_facts and source_series tables without instantiating SourceDescription."""
+    try:
+        facts_df = _read_parquet_input(physical_facts)
+        series_df = _read_parquet_input(source_series)
+        facts_by_id = physical_facts_from_frame(facts_df)
+        if series_df.schema != CATALOGUE_SOURCE_SERIES_SCHEMA.polars_schema:
+            raise FatalContractError("source_series.parquet has unexpected columns or schema")
+        validate_catalogue(series_df, CATALOGUE_SOURCE_SERIES_SCHEMA, on_issue="raise")
+        if series_df.is_empty():
+            if facts_by_id:
+                raise FatalContractError("Unreferenced physical facts")
+            return facts_df, facts_by_id, series_df
+
+        found_providers = set(series_df["provider_id"].unique().to_list())
+        if found_providers != {provider_id}:
+            raise FatalContractError(
+                f"source_series.parquet provider_id {sorted(found_providers)!r} does not match {provider_id!r}"
+            )
+
+        (
+            empty_product,
+            empty_facts_list,
+            empty_identity_key,
+            bad_identity_req,
+            bad_origin,
+            has_station_ids,
+            max_facts_len,
+        ) = series_df.select(
+            (pl.col("product_id") == "").any().alias("_empty_prod"),
+            (pl.col("facts_ids").list.len() == 0).any().alias("_empty_fids"),
+            (pl.col("identity_key").is_not_null() & (pl.col("identity_key").list.len() == 0))
+            .any()
+            .alias("_empty_ikey"),
+            ((pl.col("identity_namespace") == "") | (pl.col("identity_evidence").list.len() == 0))
+            .any()
+            .alias("_bad_id_req"),
+            (~pl.col("identity_origin").is_in(["catalogue", "response", "mapping"])).any().alias("_bad_orig"),
+            (pl.col("station_ids").list.len() > 0).any().alias("_has_sids"),
+            pl.col("facts_ids").list.len().max().alias("_max_fids"),
+        ).row(0)
+
+        if empty_product:
+            raise FatalContractError("Source description requires an access product and physical facts")
+        if empty_identity_key:
+            raise FatalContractError("Explicit source identity key cannot be empty")
+        if bad_identity_req:
+            raise FatalContractError("Source identity requires a namespace and evidence")
+        if bad_origin:
+            raise FatalContractError("Invalid source identity origin")
+        if empty_facts_list:
+            raise FatalContractError("Source description requires nonempty physical-fact references")
+
+        if has_station_ids and (
+            series_df.filter(pl.col("station_ids").list.len() > 0)
+            .select(pl.col("station_ids").explode().is_null().any())
+            .item()
+        ):
+            raise FatalContractError("station_ids cannot contain null")
+        if series_df["identity_evidence"].explode().null_count() > 0:
+            raise FatalContractError("identity_evidence cannot contain null")
+
+        if max_facts_len == 1:
+            single_refs = series_df.select(pl.col("facts_ids").list.first().alias("fid"))["fid"]
+            if single_refs.null_count() > 0 or (single_refs == "").any():
+                raise FatalContractError("Source description requires nonempty physical-fact references")
+            used = set(single_refs.unique().to_list())
+        else:
+            exploded = series_df.select(pl.int_range(pl.len(), dtype=pl.UInt32).alias("_r"), "facts_ids").explode(
+                "facts_ids"
+            )
+            fids = exploded["facts_ids"]
+            if fids.null_count() > 0 or (fids == "").any():
+                raise FatalContractError("Source description requires nonempty physical-fact references")
+            if exploded.select(pl.struct("_r", "facts_ids").is_duplicated().any()).item():
+                raise FatalContractError("Duplicate physical-fact references")
+            used = set(fids.unique().to_list())
+
+        if used - facts_by_id.keys():
+            raise FatalContractError("Missing referenced physical facts")
+        if used != facts_by_id.keys():
+            raise FatalContractError("Unreferenced physical facts")
+        return facts_df, facts_by_id, series_df
+    except FatalContractError:
+        raise
+    except (ValueError, TypeError, pl.exceptions.PolarsError) as exc:
+        raise FatalContractError(f"Invalid source-series descriptions: {exc}") from exc
+
+
+def materialize_source_descriptions(
+    facts_df: pl.DataFrame,
+    series_df: pl.DataFrame,
+    *,
+    provider_id: str,
+    facts_by_id: Mapping[str, PhysicalFacts] | None = None,
+) -> SourceDescriptions:
+    """Materialize validated columnar physical_facts and source_series tables into SourceDescriptions."""
+    resolved_facts = physical_facts_from_frame(facts_df) if facts_by_id is None else facts_by_id
+    construct_ident = (
+        _fast_ident
+        if SourceIdentity is _ORIG_SOURCE_IDENTITY
+        else getattr(SourceIdentity, "model_construct", SourceIdentity)
+    )
+    construct_desc = _fast_desc if SourceDescription is _ORIG_SOURCE_DESCRIPTION else SourceDescription
+    identity_cache: dict[tuple[object, ...], SourceIdentity] = {}
+    descriptions: list[SourceDescription] = []
+    if series_df.height:
+        for (
+            product_id,
+            station_id,
+            station_ids,
+            series_id,
+            identity_key,
+            native_coordinate,
+            ns,
+            pub_id,
+            desc_text,
+            origin,
+            ev,
+            variant,
+            facts_ids,
+        ) in zip(
+            series_df["product_id"].to_list(),
+            series_df["station_id"].to_list(),
+            series_df["station_ids"].to_list(),
+            series_df["series_id"].to_list(),
+            series_df["identity_key"].to_list(),
+            series_df["native_coordinate"].to_list(),
+            series_df["identity_namespace"].to_list(),
+            series_df["identity_published_id"].to_list(),
+            series_df["identity_description"].to_list(),
+            series_df["identity_origin"].to_list(),
+            series_df["identity_evidence"].to_list(),
+            series_df["variant"].to_list(),
+            series_df["facts_ids"].to_list(),
+            strict=True,
+        ):
+            ev_tuple = tuple(ev)
+            ident_key = (ns, pub_id, desc_text, origin, ev_tuple)
+            identity = identity_cache.get(ident_key)
+            if identity is None:
+                identity = construct_ident(
+                    namespace=ns,
+                    published_id=pub_id,
+                    description=desc_text,
+                    origin=cast(Literal["catalogue", "response", "mapping"], origin),
+                    evidence=ev_tuple,
+                )
+                identity_cache[ident_key] = identity
+            descriptions.append(
+                construct_desc(
+                    product_id=product_id,
+                    station_id=station_id,
+                    station_ids=tuple(station_ids),
+                    series_id=series_id,
+                    identity_key=None if identity_key is None else tuple(identity_key),
+                    native_coordinate=native_coordinate,
+                    identity=identity,
+                    variant=variant,
+                    facts=tuple(resolved_facts[ref] for ref in facts_ids),
+                )
+            )
+    if SourceDescriptions is _ORIG_SOURCE_DESCRIPTIONS:
+        return SourceDescriptions.model_construct(
+            schema_version=1,
+            claims_file="series_claims.parquet",
+            provider_id=provider_id,
+            descriptions=tuple(descriptions),
+        )
+    return SourceDescriptions(provider_id=provider_id, descriptions=tuple(descriptions))
+
+
 def decode_source_descriptions_parquet(
     physical_facts: bytes | pl.DataFrame,
     source_series: bytes | pl.DataFrame,
@@ -199,68 +385,17 @@ def decode_source_descriptions_parquet(
     provider_id: str,
 ) -> SourceDescriptions:
     """Decode and validate v3 columnar Parquet tables back into SourceDescriptions."""
-    try:
-        facts_df = pl.read_parquet(BytesIO(physical_facts)) if isinstance(physical_facts, bytes) else physical_facts
-        series_df = pl.read_parquet(BytesIO(source_series)) if isinstance(source_series, bytes) else source_series
-        facts_by_id = physical_facts_from_frame(facts_df)
-        if series_df.schema != CATALOGUE_SOURCE_SERIES_SCHEMA.polars_schema:
-            raise FatalContractError("source_series.parquet has unexpected columns or schema")
-        validate_catalogue(series_df, CATALOGUE_SOURCE_SERIES_SCHEMA, on_issue="raise")
-        if series_df.height:
-            found_providers = set(series_df["provider_id"].unique().to_list())
-            if found_providers != {provider_id}:
-                raise FatalContractError(
-                    f"source_series.parquet provider_id {sorted(found_providers)!r} does not match {provider_id!r}"
-                )
-        used: set[str] = set()
-        descriptions: list[SourceDescription] = []
-        identity_cache: dict[tuple[object, ...], SourceIdentity] = {}
-        for row in series_df.iter_rows(named=True):
-            references = row["facts_ids"]
-            if not references or any(not ref for ref in references):
-                raise FatalContractError("Source description requires nonempty physical-fact references")
-            if len(references) != len(set(references)):
-                raise FatalContractError("Duplicate physical-fact references")
-            if any(ref not in facts_by_id for ref in references):
-                raise FatalContractError("Missing referenced physical facts")
-            used.update(references)
-            ident_key = (
-                row["identity_namespace"],
-                row["identity_published_id"],
-                row["identity_description"],
-                row["identity_origin"],
-                tuple(row["identity_evidence"]),
-            )
-            identity = identity_cache.get(ident_key)
-            if identity is None:
-                identity = SourceIdentity(
-                    namespace=row["identity_namespace"],
-                    published_id=row["identity_published_id"],
-                    description=row["identity_description"],
-                    origin=row["identity_origin"],
-                    evidence=tuple(row["identity_evidence"]),
-                )
-                identity_cache[ident_key] = identity
-            descriptions.append(
-                SourceDescription(
-                    product_id=row["product_id"],
-                    station_id=row["station_id"],
-                    station_ids=tuple(row["station_ids"]),
-                    series_id=row["series_id"],
-                    identity_key=None if row["identity_key"] is None else tuple(row["identity_key"]),
-                    native_coordinate=row["native_coordinate"],
-                    identity=identity,
-                    variant=row["variant"],
-                    facts=tuple(facts_by_id[ref] for ref in references),
-                )
-            )
-        if used != facts_by_id.keys():
-            raise FatalContractError("Unreferenced physical facts")
-        return SourceDescriptions(provider_id=provider_id, descriptions=tuple(descriptions))
-    except FatalContractError:
-        raise
-    except (ValueError, TypeError, pl.exceptions.PolarsError) as exc:
-        raise FatalContractError(f"Invalid source-series descriptions: {exc}") from exc
+    facts_df, facts_by_id, series_df = validate_source_series_tables(
+        physical_facts,
+        source_series,
+        provider_id=provider_id,
+    )
+    return materialize_source_descriptions(
+        facts_df,
+        series_df,
+        provider_id=provider_id,
+        facts_by_id=facts_by_id,
+    )
 
 
 def catalogue_series(
@@ -272,17 +407,54 @@ def catalogue_series(
     return materialize_series(artifact, scope=scope)
 
 
+_ORIG_SOURCE_DESCRIPTION = SourceDescription
+_ORIG_SOURCE_DESCRIPTIONS = SourceDescriptions
 _ORIG_SOURCE_IDENTITY = SourceIdentity
 _ORIG_CATALOGUE_CLAIM = CatalogueSeriesClaim
 _ORIG_SOURCE_SERIES = SourceSeries
 _ORIG_SERIES_SCOPE = SeriesScope
 _ORIG_INVENTORY_SNAPSHOT = InventorySnapshot
 
+_DESC_FIELDS_SET = set(SourceDescription.model_fields)
 _IDENT_FIELDS_SET = set(SourceIdentity.model_fields)
 _CLAIM_FIELDS_SET = set(CatalogueSeriesClaim.model_fields)
 _SERIES_FIELDS_SET = set(SourceSeries.model_fields)
 _SCOPE_FIELDS_SET = set(SeriesScope.model_fields)
 _INV_FIELDS_SET = set(InventorySnapshot.model_fields)
+
+
+def _fast_desc(
+    *,
+    product_id: str,
+    station_id: str | None,
+    station_ids: tuple[str, ...],
+    series_id: str | None,
+    identity_key: tuple[str | None, ...] | None,
+    native_coordinate: str | None,
+    identity: SourceIdentity,
+    variant: str | None,
+    facts: tuple[PhysicalFacts, ...],
+) -> SourceDescription:
+    inst = object.__new__(_ORIG_SOURCE_DESCRIPTION)
+    object.__setattr__(
+        inst,
+        "__dict__",
+        {
+            "product_id": product_id,
+            "station_id": station_id,
+            "station_ids": station_ids,
+            "series_id": series_id,
+            "identity_key": identity_key,
+            "native_coordinate": native_coordinate,
+            "identity": identity,
+            "variant": variant,
+            "facts": facts,
+        },
+    )
+    object.__setattr__(inst, "__pydantic_fields_set__", _DESC_FIELDS_SET.copy())
+    object.__setattr__(inst, "__pydantic_extra__", None)
+    object.__setattr__(inst, "__pydantic_private__", None)
+    return inst
 
 
 def _fast_ident(
@@ -441,6 +613,80 @@ def _fast_inv(
     return inst
 
 
+type _PreparedDescriptionEntry = tuple[
+    str | None,
+    tuple[str | None, ...] | None,
+    SourceIdentity,
+    str | None,
+    tuple[PhysicalFacts, ...],
+    bool,
+    str | None,
+]
+
+
+def _prepare_description_entry(
+    *,
+    provider_id: str,
+    prov_is_plain: bool,
+    series_id: str | None,
+    identity_key: tuple[str | None, ...] | None,
+    identity: SourceIdentity,
+    variant: str | None,
+    item_facts: tuple[PhysicalFacts, ...],
+) -> _PreparedDescriptionEntry:
+    if not item_facts or (len(item_facts) > 1 and len({f.facts_id for f in item_facts}) != len(item_facts)):
+        raise ValueError("Source series requires unique physical-fact segments")
+    item_ns = identity.namespace
+    for fact in item_facts:
+        unit_def = fact.source_unit_definition
+        if unit_def is not None and (unit_def.provider_id != provider_id or unit_def.namespace != item_ns):
+            raise ValueError("Source-unit code definition does not apply to this provider and source namespace")
+    if series_id:
+        fixed_sid_plain = _PLAIN_JSON_ASCII_FULLMATCH(series_id) is not None
+        suffix_json: str | None = None
+    else:
+        fixed_sid_plain = True
+        suffix_parts = identity_key if identity_key is not None else (identity.namespace, identity.published_id)
+        if prov_is_plain and all(
+            part is None or (type(part) is str and _PLAIN_JSON_ASCII_FULLMATCH(part) is not None)
+            for part in suffix_parts
+        ):
+            suffix_json = ",".join("null" if part is None else f'"{part}"' for part in suffix_parts)
+        else:
+            suffix_json = None
+    return (series_id, identity_key, identity, variant, item_facts, fixed_sid_plain, suffix_json)
+
+
+def _check_source_unit_defs_columnar(
+    series_df: pl.DataFrame,
+    facts_by_id: Mapping[str, PhysicalFacts],
+    provider_id: str,
+    product_filter: set[str] | None,
+) -> None:
+    unit_defs = {
+        fid: (f.source_unit_definition.provider_id, f.source_unit_definition.namespace)
+        for fid, f in facts_by_id.items()
+        if f.source_unit_definition is not None
+    }
+    if not unit_defs or series_df.is_empty():
+        return
+    sub = series_df if product_filter is None else series_df.filter(pl.col("product_id").is_in(list(product_filter)))
+    if sub.is_empty():
+        return
+    def_rows = pl.DataFrame(
+        [(fid, def_pid, def_ns) for fid, (def_pid, def_ns) in unit_defs.items()],
+        schema={"_fid": pl.String, "_def_pid": pl.String, "_def_ns": pl.String},
+        orient="row",
+    )
+    joined = (
+        sub.select("identity_namespace", "facts_ids")
+        .explode("facts_ids")
+        .join(def_rows, left_on="facts_ids", right_on="_fid", how="inner")
+    )
+    if joined.filter((pl.col("_def_pid") != provider_id) | (pl.col("_def_ns") != pl.col("identity_namespace"))).height:
+        raise ValueError("Source-unit code definition does not apply to this provider and source namespace")
+
+
 def materialize_series(
     artifact: PackagedCatalogArtifact,
     *,
@@ -449,7 +695,10 @@ def materialize_series(
     import polars as pl
 
     provider_id = str(artifact.provider_info["provider_id"])
-    if artifact.source_descriptions is None:
+    inst_dict = object.__getattribute__(artifact, "__dict__")
+    tables = inst_dict.get("_source_series_tables")
+    has_eager_descs = inst_dict.get("source_descriptions") is not None
+    if tables is None and artifact.source_descriptions is None:
         return (), ()
     if scope is not None and scope.provider_ids and provider_id not in scope.provider_ids:
         return (), ()
@@ -459,48 +708,7 @@ def materialize_series(
         raise ValueError("Source series requires nonempty identifiers")
     prov_is_plain = _PLAIN_JSON_ASCII_FULLMATCH(provider_id) is not None
     prov_json = f'"{provider_id}"'
-    descriptions = artifact.source_descriptions
-    by_product: dict[str, list[tuple[SourceDescription, bool, str | None]]] = {}
-    by_pair: dict[tuple[str, str], list[tuple[SourceDescription, bool, str | None]]] = {}
-    for item in descriptions.descriptions:
-        if product_filter is not None and item.product_id not in product_filter:
-            continue
-        item_facts = item.facts
-        if not item_facts or (len(item_facts) > 1 and len({f.facts_id for f in item_facts}) != len(item_facts)):
-            raise ValueError("Source series requires unique physical-fact segments")
-        item_ns = item.identity.namespace
-        for fact in item_facts:
-            unit_def = fact.source_unit_definition
-            if unit_def is not None and (unit_def.provider_id != provider_id or unit_def.namespace != item_ns):
-                raise ValueError("Source-unit code definition does not apply to this provider and source namespace")
-        if item.series_id:
-            fixed_sid_plain = _PLAIN_JSON_ASCII_FULLMATCH(item.series_id) is not None
-            suffix_json: str | None = None
-        else:
-            fixed_sid_plain = True
-            suffix_parts = (
-                item.identity_key
-                if item.identity_key is not None
-                else (item.identity.namespace, item.identity.published_id)
-            )
-            if prov_is_plain and all(
-                part is None or (type(part) is str and _PLAIN_JSON_ASCII_FULLMATCH(part) is not None)
-                for part in suffix_parts
-            ):
-                suffix_json = ",".join("null" if part is None else f'"{part}"' for part in suffix_parts)
-            else:
-                suffix_json = None
-        prepared_item = (item, fixed_sid_plain, suffix_json)
-        if item.station_ids:
-            for station in item.station_ids:
-                if station_filter is None or station in station_filter:
-                    by_pair.setdefault((station, item.product_id), []).append(prepared_item)
-        elif item.station_id is None:
-            by_product.setdefault(item.product_id, []).append(prepared_item)
-        elif station_filter is None or item.station_id in station_filter:
-            by_pair.setdefault((item.station_id, item.product_id), []).append(prepared_item)
-    series: list[SourceSeries] = []
-    inventories: list[InventorySnapshot] = []
+
     pairs = artifact.station_products
     if scope is not None:
         if scope.station_ids:
@@ -508,8 +716,136 @@ def materialize_series(
         if scope.product_ids:
             pairs = pairs.filter(pl.col("product_id").is_in(scope.product_ids))
     available_pairs = pairs.filter(pl.col("availability") != "unavailable")
-    if available_pairs.is_empty():
-        return (), ()
+
+    by_product: dict[str, list[_PreparedDescriptionEntry]] = {}
+    by_pair: dict[tuple[str, str], list[_PreparedDescriptionEntry]] = {}
+
+    if tables is not None and not has_eager_descs:
+        facts_df, series_df, facts_by_id = tables
+        _check_source_unit_defs_columnar(series_df, facts_by_id, provider_id, product_filter)
+        if available_pairs.is_empty():
+            return (), ()
+        if series_df.height:
+            avail_pair_keys = available_pairs.select("station_id", "product_id").unique()
+            avail_products = avail_pair_keys["product_id"].unique().to_list()
+            indexed = series_df.filter(pl.col("product_id").is_in(avail_products)).with_row_index("_idx")
+            if indexed.height:
+                pw_idx = indexed.filter(
+                    pl.col("station_id").is_null() & (pl.col("station_ids").list.len() == 0)
+                ).select("_idx")
+                st_idx = (
+                    indexed.filter(pl.col("station_id").is_not_null())
+                    .join(avail_pair_keys, on=["station_id", "product_id"], how="semi")
+                    .select("_idx")
+                )
+                parts = [pw_idx, st_idx]
+                if indexed.select((pl.col("station_ids").list.len() > 0).any()).item():
+                    multi_idx = (
+                        indexed.filter(pl.col("station_ids").list.len() > 0)
+                        .select("_idx", "product_id", "station_ids")
+                        .explode("station_ids")
+                        .rename({"station_ids": "station_id"})
+                        .join(avail_pair_keys, on=["station_id", "product_id"], how="semi")
+                        .select("_idx")
+                        .unique()
+                    )
+                    parts.append(multi_idx)
+                kept_idx = pl.concat(parts).unique().sort("_idx")
+                matched_df = indexed.join(kept_idx, on="_idx", how="semi")
+                if matched_df.height:
+                    construct_ident = (
+                        _fast_ident
+                        if SourceIdentity is _ORIG_SOURCE_IDENTITY
+                        else getattr(SourceIdentity, "model_construct", SourceIdentity)
+                    )
+                    ident_cache_ss: dict[tuple[object, ...], SourceIdentity] = {}
+                    for (
+                        prod_id,
+                        stat_id,
+                        stat_ids,
+                        ser_id,
+                        id_key,
+                        ns,
+                        pub_id,
+                        desc_text,
+                        origin,
+                        ev,
+                        var,
+                        fids,
+                    ) in zip(
+                        matched_df["product_id"].to_list(),
+                        matched_df["station_id"].to_list(),
+                        matched_df["station_ids"].to_list(),
+                        matched_df["series_id"].to_list(),
+                        matched_df["identity_key"].to_list(),
+                        matched_df["identity_namespace"].to_list(),
+                        matched_df["identity_published_id"].to_list(),
+                        matched_df["identity_description"].to_list(),
+                        matched_df["identity_origin"].to_list(),
+                        matched_df["identity_evidence"].to_list(),
+                        matched_df["variant"].to_list(),
+                        matched_df["facts_ids"].to_list(),
+                        strict=True,
+                    ):
+                        ev_tuple = tuple(ev)
+                        ident_k = (ns, pub_id, desc_text, origin, ev_tuple)
+                        ident_obj = ident_cache_ss.get(ident_k)
+                        if ident_obj is None:
+                            ident_obj = construct_ident(
+                                namespace=ns,
+                                published_id=pub_id,
+                                description=desc_text,
+                                origin=cast(Literal["catalogue", "response", "mapping"], origin),
+                                evidence=ev_tuple,
+                            )
+                            ident_cache_ss[ident_k] = ident_obj
+                        id_key_tuple = None if id_key is None else tuple(id_key)
+                        item_facts = tuple(facts_by_id[fid] for fid in fids)
+                        prepared_item = _prepare_description_entry(
+                            provider_id=provider_id,
+                            prov_is_plain=prov_is_plain,
+                            series_id=ser_id,
+                            identity_key=id_key_tuple,
+                            identity=ident_obj,
+                            variant=var,
+                            item_facts=item_facts,
+                        )
+                        if stat_ids:
+                            for station in stat_ids:
+                                if station_filter is None or station in station_filter:
+                                    by_pair.setdefault((station, prod_id), []).append(prepared_item)
+                        elif stat_id is None:
+                            by_product.setdefault(prod_id, []).append(prepared_item)
+                        elif station_filter is None or stat_id in station_filter:
+                            by_pair.setdefault((stat_id, prod_id), []).append(prepared_item)
+    else:
+        descriptions = artifact.source_descriptions
+        assert descriptions is not None
+        for item in descriptions.descriptions:
+            if product_filter is not None and item.product_id not in product_filter:
+                continue
+            prepared_item = _prepare_description_entry(
+                provider_id=provider_id,
+                prov_is_plain=prov_is_plain,
+                series_id=item.series_id,
+                identity_key=item.identity_key,
+                identity=item.identity,
+                variant=item.variant,
+                item_facts=item.facts,
+            )
+            if item.station_ids:
+                for station in item.station_ids:
+                    if station_filter is None or station in station_filter:
+                        by_pair.setdefault((station, item.product_id), []).append(prepared_item)
+            elif item.station_id is None:
+                by_product.setdefault(item.product_id, []).append(prepared_item)
+            elif station_filter is None or item.station_id in station_filter:
+                by_pair.setdefault((item.station_id, item.product_id), []).append(prepared_item)
+        if available_pairs.is_empty():
+            return (), ()
+
+    series: list[SourceSeries] = []
+    inventories: list[InventorySnapshot] = []
     claims_by_pair: dict[tuple[str, str], list[CatalogueSeriesClaim]] = {}
     if artifact.catalogue_claims is not None and not artifact.catalogue_claims.is_empty():
         claim_rows = artifact.catalogue_claims.join(
@@ -568,7 +904,7 @@ def materialize_series(
     evidence_tuple = (f"catalogue:{provider_id}:station_product.last_catalogue_check",)
     date_cache: dict[object, tuple[str, str, bool]] = {}
     prod_plain_cache: dict[str, bool] = {}
-    empty_descriptions: list[tuple[SourceDescription, bool, str | None]] = []
+    empty_descriptions: list[_PreparedDescriptionEntry] = []
     has_claims = bool(claims_by_pair)
     construct_series = (
         _fast_series if SourceSeries is _ORIG_SOURCE_SERIES else getattr(SourceSeries, "model_construct", SourceSeries)
@@ -591,9 +927,17 @@ def materialize_series(
         matched_items = by_pair.get((station, product))
         if matched_items is None:
             matched_items = by_product.get(product, empty_descriptions)
-        for item, fixed_sid_plain, suffix_json in matched_items:
-            if item.series_id:
-                identity = item.series_id
+        for (
+            item_series_id,
+            item_identity_key,
+            item_identity,
+            item_variant,
+            item_facts,
+            fixed_sid_plain,
+            suffix_json,
+        ) in matched_items:
+            if item_series_id:
+                identity = item_series_id
                 if not fixed_sid_plain:
                     all_members_plain = False
             elif stat_plain and suffix_json is not None:
@@ -603,9 +947,9 @@ def materialize_series(
                     provider_id,
                     station,
                     *(
-                        item.identity_key
-                        if item.identity_key is not None
-                        else (item.identity.namespace, item.identity.published_id)
+                        item_identity_key
+                        if item_identity_key is not None
+                        else (item_identity.namespace, item_identity.published_id)
                     ),
                 )
             members.append(identity)
@@ -615,9 +959,9 @@ def materialize_series(
                     provider_id=provider_id,
                     station_id=station,
                     product_id=product,
-                    identity=item.identity,
-                    variant=item.variant,
-                    facts=item.facts,
+                    identity=item_identity,
+                    variant=item_variant,
+                    facts=item_facts,
                 )
             )
         claims = tuple(claims_by_pair.get((station, product), ())) if has_claims else ()

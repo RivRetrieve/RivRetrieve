@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from rivretrieve._internal.catalogues.artifact import (
     CorruptCatalogArtifactError,
     PackagedCatalogArtifact,
+    _artifact_source_series_tables,
     _ensure_artifact_path,
     _provider_info_to_df,
     _read_provider_json,
@@ -480,11 +481,16 @@ class MemoryCatalogueStore:
             return self._facts_cache[0], self._facts_cache[1], self._series_frame_cache
         with self._frames_lock:
             if self._facts_cache is None or self._series_frame_cache is None:
-                descs = self._artifact.source_descriptions
-                if descs is None:
-                    descs = SourceDescriptions(provider_id=self.provider_id, descriptions=())
-                facts_df, series_df = source_descriptions_to_frames(descs)
-                facts_map = {facts.facts_id: facts for desc in descs.descriptions for facts in desc.facts}
+                tables = _artifact_source_series_tables(self._artifact)
+                inst_dict = object.__getattribute__(self._artifact, "__dict__")
+                if tables is not None and inst_dict.get("source_descriptions") is None:
+                    facts_df, series_df, facts_map = tables
+                else:
+                    descs = self._artifact.source_descriptions
+                    if descs is None:
+                        descs = SourceDescriptions(provider_id=self.provider_id, descriptions=())
+                    facts_df, series_df = source_descriptions_to_frames(descs)
+                    facts_map = {facts.facts_id: facts for desc in descs.descriptions for facts in desc.facts}
                 self._facts_cache = (facts_df, facts_map)
                 self._series_frame_cache = series_df
             return self._facts_cache[0], self._facts_cache[1], self._series_frame_cache

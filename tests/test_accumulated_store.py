@@ -933,3 +933,341 @@ def test_accumulate_scans_accepted_keys_only_for_observation_coverage_outcomes(
                 ),
             ),
         )
+
+
+def test_accumulated_validation_opens_each_partition_once_and_caches_fact_admissions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import rivretrieve._internal.store.validation as validation
+
+    store = StoreRoot(tmp_path / "store")
+    facts = PhysicalFacts(
+        facts_id=stable_id("controlled fixture", "level", "cm"),
+        quantity=known("stage", "controlled fixture"),
+        source_unit=known("cm", "controlled fixture"),
+        normalized_unit="cm",
+    )
+    series_items = []
+    outcomes = []
+    replacements = []
+    for station in ("a", "b"):
+        sid = stable_id("controlled fixture", str(_PROVIDER), station, str(_PRODUCT))
+        series_items.append(
+            SourceSeries(
+                series_id=sid,
+                provider_id=str(_PROVIDER),
+                station_id=station,
+                product_id="level",
+                identity=SourceIdentity(
+                    namespace="controlled fixture", origin="mapping", evidence=("controlled fixture",)
+                ),
+                facts=(facts,),
+            )
+        )
+        for year in (2020, 2021):
+            start = datetime(year, 1, 1)
+            end = datetime(year, 12, 31, 23, 59, 59, 999999)
+            oid = f"out-{station}-{year}"
+            outcomes.append(
+                RetrievalOutcome(
+                    outcome_id=oid,
+                    series_id=sid,
+                    station_id=station,
+                    product_id="level",
+                    window=SeriesWindow(start=start, end=end),
+                    status=OutcomeStatus.SUCCESS,
+                    facts_ids=(facts.facts_id,),
+                    retrieved_at=_T1,
+                )
+            )
+            rows = pl.DataFrame(
+                {
+                    "station_id": [station] * 5,
+                    "product_id": ["level"] * 5,
+                    "time": [datetime(year, 1, day) for day in range(1, 6)],
+                    "value": [1.0, 2.0, 3.0, 4.0, 5.0],
+                    "time_zone": ["unknown"] * 5,
+                    "series_id": [sid] * 5,
+                    "facts_id": [facts.facts_id] * 5,
+                    "source_unit": ["cm"] * 5,
+                },
+                schema=RowsSchema.polars_schema,
+            )
+            replacements.append(
+                SuccessfulReplacement(CoverageInterval(sid, RequestedInterval(start, end), _T1, oid), rows)
+            )
+
+    accumulate(store, _PROVIDER, StoreUpdate(tuple(series_items), (), tuple(outcomes), tuple(replacements)))
+
+    opens: list[Path] = []
+    orig_open = validation._open_parquet
+    admissions: list[str] = []
+    orig_admission = validation.admission
+
+    def spy_open(path: Path):
+        opens.append(path)
+        return orig_open(path)
+
+    def spy_admission(fact: PhysicalFacts):
+        admissions.append(fact.facts_id)
+        return orig_admission(fact)
+
+    monkeypatch.setattr(validation, "_open_parquet", spy_open)
+    monkeypatch.setattr(validation, "admission", spy_admission)
+
+    validated = validate_store(store, _PROVIDER)
+    assert len(validated.partition_files) == 2
+    assert len(opens) == 2
+    assert len(admissions) == 1
+
+
+def test_accumulated_validation_multi_interval_utc_and_precedence_controls(tmp_path: Path) -> None:
+    from rivretrieve._internal.time_axis import TimeAxis
+
+    facts = PhysicalFacts(
+        facts_id=stable_id("controlled fixture", "level", "cm"),
+        quantity=known("stage", "controlled fixture"),
+        source_unit=known("cm", "controlled fixture"),
+        normalized_unit="cm",
+    )
+    facts_utc = PhysicalFacts(
+        facts_id=stable_id("controlled fixture", "level", "cm", "utc"),
+        quantity=known("stage", "controlled fixture"),
+        source_unit=known("cm", "controlled fixture"),
+        normalized_unit="cm",
+        time_zone=known("+02:00", "controlled fixture"),
+    )
+    sid = stable_id("controlled fixture", str(_PROVIDER), "a", str(_PRODUCT))
+    definition = SourceSeries(
+        series_id=sid,
+        provider_id=str(_PROVIDER),
+        station_id="a",
+        product_id="level",
+        identity=SourceIdentity(namespace="controlled fixture", origin="mapping", evidence=("controlled fixture",)),
+        facts=(facts, facts_utc),
+    )
+
+    # 1. Disjoint native intervals + UTC fixed-offset interval + observed_keys together
+    store = StoreRoot(tmp_path / "multi_axis")
+    cov1 = CoverageInterval(
+        sid, RequestedInterval(datetime(2020, 1, 1), datetime(2020, 1, 5, 23, 59, 59)), _T1, "o1", (facts.facts_id,)
+    )
+    cov2 = CoverageInterval(
+        sid, RequestedInterval(datetime(2020, 1, 10), datetime(2020, 1, 12, 23, 59, 59)), _T1, "o2", (facts.facts_id,)
+    )
+    cov_utc = CoverageInterval(
+        sid,
+        RequestedInterval(datetime(2020, 2, 1, 0, 0), datetime(2020, 2, 1, 2, 0), axis=TimeAxis.UTC),
+        _T1,
+        "o3",
+        (facts_utc.facts_id,),
+    )
+    cov_obs = CoverageInterval(
+        sid, RequestedInterval(datetime(2020, 3, 1), datetime(2020, 3, 5)), _T1, "o4", (facts.facts_id,)
+    )
+    out1 = RetrievalOutcome(
+        outcome_id="o1",
+        series_id=sid,
+        station_id="a",
+        product_id="level",
+        window=SeriesWindow(start=cov1.interval.start, end=cov1.interval.end),
+        status=OutcomeStatus.SUCCESS,
+        facts_ids=(facts.facts_id,),
+        retrieved_at=_T1,
+    )
+    out2 = RetrievalOutcome(
+        outcome_id="o2",
+        series_id=sid,
+        station_id="a",
+        product_id="level",
+        window=SeriesWindow(start=cov2.interval.start, end=cov2.interval.end),
+        status=OutcomeStatus.SUCCESS,
+        facts_ids=(facts.facts_id,),
+        retrieved_at=_T1,
+    )
+    out_utc = RetrievalOutcome(
+        outcome_id="o3",
+        series_id=sid,
+        station_id="a",
+        product_id="level",
+        window=SeriesWindow(start=cov_utc.interval.start, end=cov_utc.interval.end, axis=TimeAxis.UTC),
+        status=OutcomeStatus.SUCCESS,
+        facts_ids=(facts_utc.facts_id,),
+        retrieved_at=_T1,
+    )
+    obs_key = (facts.facts_id, datetime(2020, 3, 2, 12, 0), "America/Toronto")
+    out_obs = RetrievalOutcome(
+        outcome_id="o4",
+        series_id=sid,
+        station_id="a",
+        product_id="level",
+        window=SeriesWindow(start=cov_obs.interval.start, end=cov_obs.interval.end),
+        status=OutcomeStatus.SUCCESS,
+        facts_ids=(facts.facts_id,),
+        retrieved_at=_T1,
+        coverage="observations",
+        observation_keys=(obs_key,),
+    )
+    valid_rows = pl.DataFrame(
+        {
+            "station_id": ["a"] * 4,
+            "product_id": ["level"] * 4,
+            "time": [
+                datetime(2020, 1, 2),
+                datetime(2020, 1, 11),
+                datetime(2020, 2, 1, 3, 0),  # +02:00 -> 01:00 UTC (inside 00:00..02:00 UTC)
+                datetime(2020, 3, 2, 12, 0),
+            ],
+            "value": [1.0, 2.0, 3.0, 4.0],
+            "time_zone": ["unknown", "unknown", "+02:00", "America/Toronto"],
+            "series_id": [sid] * 4,
+            "facts_id": [facts.facts_id, facts.facts_id, facts_utc.facts_id, facts.facts_id],
+            "source_unit": ["cm"] * 4,
+        },
+        schema=RowsSchema.polars_schema,
+    )
+    accumulate(
+        store,
+        _PROVIDER,
+        StoreUpdate(
+            (definition,),
+            (),
+            (out1, out2, out_utc, out_obs),
+            (
+                SuccessfulReplacement(cov1, valid_rows.slice(0, 1)),
+                SuccessfulReplacement(cov2, valid_rows.slice(1, 1)),
+                SuccessfulReplacement(cov_utc, valid_rows.slice(2, 1)),
+                SuccessfulReplacement(cov_obs, valid_rows.slice(3, 1)),
+            ),
+        ),
+    )
+    validate_store(store, _PROVIDER)
+
+    part = next(store.rglob("*.parquet"))
+    orig_df = pl.read_parquet(part)
+
+    # Gap between disjoint native intervals must be rejected as coverage.row
+    gap_df = orig_df.with_columns(
+        pl.when(pl.col("time") == datetime(2020, 1, 2))
+        .then(pl.lit(datetime(2020, 1, 7)))
+        .otherwise(pl.col("time"))
+        .alias("time")
+    )
+    gap_df.write_parquet(part)
+    with pytest.raises(ObservationStoreRefusedError, match="coverage.row"):
+        validate_store(store, _PROVIDER)
+
+    # Outside UTC interval (+02:00 at 04:01 -> 02:01 UTC) must be rejected as coverage.row
+    utc_out_df = orig_df.with_columns(
+        pl.when(pl.col("time") == datetime(2020, 2, 1, 3, 0))
+        .then(pl.lit(datetime(2020, 2, 1, 4, 1)))
+        .otherwise(pl.col("time"))
+        .alias("time")
+    )
+    utc_out_df.write_parquet(part)
+    with pytest.raises(ObservationStoreRefusedError, match="coverage.row"):
+        validate_store(store, _PROVIDER)
+
+    # Non-fixed zone on UTC-only interval (covered neither by native nor observed_keys) -> coverage.row
+    named_tz_df = orig_df.with_columns(
+        pl.when(pl.col("time") == datetime(2020, 2, 1, 3, 0))
+        .then(pl.lit("America/Toronto"))
+        .otherwise(pl.col("time_zone"))
+        .alias("time_zone")
+    )
+    named_tz_df.write_parquet(part)
+    with pytest.raises(ObservationStoreRefusedError, match="coverage.row"):
+        validate_store(store, _PROVIDER)
+
+    # Unknown facts_id fails coverage.row BEFORE partition.facts
+    unknown_fact_df = orig_df.with_columns(pl.lit("unknown-facts").alias("facts_id"))
+    unknown_fact_df.write_parquet(part)
+    with pytest.raises(ObservationStoreRefusedError, match="coverage.row"):
+        validate_store(store, _PROVIDER)
+
+    # Wrong source_unit (coverage matches, series matches, facts unit contradicts) -> partition.facts
+    bad_unit_df = orig_df.with_columns(pl.lit("mm").alias("source_unit"))
+    bad_unit_df.write_parquet(part)
+    with pytest.raises(ObservationStoreRefusedError, match="partition.facts"):
+        validate_store(store, _PROVIDER)
+
+    # Contradictory station_id (coverage matches, series_id belongs to station 'a' not 'z') -> partition.series
+    bad_station_df = orig_df.with_columns(pl.lit("z").alias("station_id"))
+    bad_station_df.write_parquet(part)
+    with pytest.raises(ObservationStoreRefusedError, match="partition.series"):
+        validate_store(store, _PROVIDER)
+
+
+def test_accumulated_validation_multi_batch_global_row_index(tmp_path: Path) -> None:
+    store = StoreRoot(tmp_path / "large")
+    n = 65_540
+    times = [datetime(2020, 1, 1) + timedelta(minutes=i) for i in range(n)]
+    rows = _rows(times, [1.0] * n)
+    _accumulate_rows(store, _PROVIDER, rows, _coverage("2020-01-01", "2020-12-31T23:59:59.999999"))
+
+    part = next(store.rglob("*.parquet"))
+    df = pl.read_parquet(part)
+    # Defect in second batch (row 65537): wrong year
+    bad_year = (
+        df.with_row_index("_i")
+        .with_columns(
+            pl.when(pl.col("_i") == 65_537).then(pl.lit(datetime(2019, 1, 1))).otherwise(pl.col("time")).alias("time")
+        )
+        .drop("_i")
+    )
+    bad_year.write_parquet(part)
+    with pytest.raises(ObservationStoreRefusedError, match="partition.year:product=level/year=2020:row=65537"):
+        validate_store(store, _PROVIDER)
+
+    # Defect in second batch (row 65538): illegal value_state combination
+    bad_vs = (
+        df.with_row_index("_i")
+        .with_columns(
+            pl.when(pl.col("_i") == 65_538)
+            .then(pl.lit(None, dtype=pl.Float64))
+            .otherwise(pl.col("value"))
+            .alias("value")
+        )
+        .drop("_i")
+    )
+    bad_vs.write_parquet(part)
+    with pytest.raises(ObservationStoreRefusedError, match="value_state.combination:product=level/year=2020:row=65538"):
+        validate_store(store, _PROVIDER)
+
+
+def test_accumulated_validation_coalesces_nested_and_overlapping_intervals(tmp_path: Path) -> None:
+    from rivretrieve._internal.store.validation import PartitionIdentifier, _prepare_coverage_check
+    from rivretrieve._internal.time_axis import TimeAxis
+
+    intervals = {
+        ("s1", "f_nat", TimeAxis.NATIVE): [
+            (datetime(2020, 3, 1), datetime(2020, 4, 1)),
+            (datetime(2020, 1, 1), datetime(2020, 12, 31, 23, 59, 59)),
+        ],
+        ("s1", "f_utc", TimeAxis.UTC): [
+            (datetime(2020, 3, 1), datetime(2020, 5, 1)),
+            (datetime(2020, 2, 1), datetime(2020, 8, 1, 23, 59, 59)),
+        ],
+    }
+    check = _prepare_coverage_check(intervals, set())
+    valid_df = pl.DataFrame(
+        {
+            "series_id": ["s1", "s1", "s1"],
+            "facts_id": ["f_nat", "f_utc", "f_nat"],
+            "time": [datetime(2020, 6, 1), datetime(2020, 6, 15), datetime(2020, 3, 15)],
+            "time_zone": ["unknown", "+00:00", "unknown"],
+        }
+    )
+    store = StoreRoot(tmp_path / "nested_cov")
+    check.check_batch(valid_df, PartitionIdentifier("product=level/year=2020"), store, _PROVIDER)
+
+    out_of_range_df = pl.DataFrame(
+        {
+            "series_id": ["s1"],
+            "facts_id": ["f_utc"],
+            "time": [datetime(2020, 9, 1)],
+            "time_zone": ["+00:00"],
+        }
+    )
+    with pytest.raises(ObservationStoreRefusedError, match="coverage.row"):
+        check.check_batch(out_of_range_df, PartitionIdentifier("product=level/year=2020"), store, _PROVIDER)
