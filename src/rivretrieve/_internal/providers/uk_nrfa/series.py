@@ -527,7 +527,7 @@ def _parse_rejected_amax_years(raw: object, station_id: str) -> list[int] | None
         type(item) is not int or not (-(1 << 63) <= item < (1 << 63)) for item in excluded
     ):
         raise UnsupportedSourceStructureError(f"excluded-years must be a list of Int64 integers for {station_id}")
-    return cast("list[int]", list(excluded))
+    return list(excluded)
 
 
 def _parse_rejected_periods(raw: object, station_id: str) -> list[str] | None:
@@ -539,7 +539,7 @@ def _parse_rejected_periods(raw: object, station_id: str) -> list[str] | None:
     rejected = raw_map["rejected-periods"]
     if not isinstance(rejected, list) or any(not isinstance(item, str) or not item for item in rejected):
         raise UnsupportedSourceStructureError(f"rejected-periods must be non-empty strings for {station_id}")
-    return cast("list[str]", list(rejected))
+    return list(rejected)
 
 
 def build_peak_rejection_annotations(

@@ -8,7 +8,6 @@ from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import cast
 
 import polars as pl
 
@@ -574,7 +573,7 @@ def _scan(paths: tuple[Path, ...], executed: ExecutedStoreQuery) -> tuple[pl.Dat
             )
         )
     optimized_plan = scan.explain(optimized=True)
-    return cast(pl.DataFrame, scan.collect()), optimized_plan
+    return scan.collect(), optimized_plan
 
 
 def _annotation_filter(executed: ExecutedStoreQuery) -> pl.Expr:
@@ -614,9 +613,8 @@ def _read_annotations(
             by_schema.setdefault(schema_id, []).append(ann_paths[key])
         predicate = _annotation_filter(executed)
         for schema_id, paths in by_schema.items():
-            filtered = cast(
-                pl.DataFrame,
-                pl.scan_parquet([str(path) for path in paths], hive_partitioning=False).filter(predicate).collect(),
+            filtered = (
+                pl.scan_parquet([str(path) for path in paths], hive_partitioning=False).filter(predicate).collect()
             )
             if not filtered.is_empty():
                 obs_tables[schema_id] = decode_observation_table_from_parquet(

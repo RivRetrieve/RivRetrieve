@@ -7,7 +7,7 @@ replaces the only surviving observation store and deletes the publisher artifact
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -90,7 +90,7 @@ StoreWriter = Callable[[StoreCompileRequest, NativeStoreRows | pl.DataFrame], Va
 @contextmanager
 def compilation_transaction(
     destination: StoreRoot, transaction: StoreTransaction | None = None
-) -> Iterator[StoreTransaction]:
+) -> Generator[StoreTransaction]:
     """Reuse explicit ownership or open one publication transaction."""
     from rivretrieve._internal.store.lifecycle import StoreLifecycleError
     from rivretrieve._internal.store.remote import RemoteStoreRoot, RemoteStoreTransaction, remote_store_transaction

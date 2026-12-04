@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from hashlib import sha256
 from pathlib import Path
-from typing import Protocol, cast
+from typing import Protocol
 
 import polars as pl
 from pydantic import ValidationError
@@ -245,7 +245,7 @@ class DiskCatalogueStore:
         )
 
     def read_stations(self, *, on_issue: OnIssue = "warn") -> CatalogResult[pl.DataFrame]:
-        data = cast("pl.DataFrame", self.scan_stations().collect(engine="streaming"))
+        data = self.scan_stations().collect(engine="streaming")
         issues = validate_catalogue(data, STATION_CATALOG_SCHEMA, on_issue=on_issue)
         info = self.provider_info()
         return CatalogResult(
@@ -263,7 +263,7 @@ class DiskCatalogueStore:
         lf = self.scan_station_products()
         if stations:
             lf = lf.filter(pl.col("station_id").is_in(list(stations)))
-        data = cast("pl.DataFrame", lf.collect(engine="streaming"))
+        data = lf.collect(engine="streaming")
         issues = validate_catalogue(data, STATION_PRODUCT_CATALOG_SCHEMA, on_issue=on_issue)
         info = self.provider_info()
         return CatalogResult(

@@ -13,7 +13,7 @@ import json
 import os
 import shutil
 import socket
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -163,7 +163,7 @@ def _write_owner(stream: IO[str], value: dict[str, object]) -> None:
 
 
 @contextmanager
-def store_lease(root: Path, *, lease: StoreLease | None = None, recovery: bool = False) -> Iterator[StoreLease]:
+def store_lease(root: Path, *, lease: StoreLease | None = None, recovery: bool = False) -> Generator[StoreLease]:
     """Exclude writers, recovery and clear; reuse only an explicitly supplied token.
 
     Recovery can claim a released local kernel lock with a well-formed abandoned
@@ -453,7 +453,7 @@ class StoreTransaction:
 
 
 @contextmanager
-def store_transaction(root: Path, *, lease: StoreLease | None = None) -> Iterator[StoreTransaction]:
+def store_transaction(root: Path, *, lease: StoreLease | None = None) -> Generator[StoreTransaction]:
     root = _root(root)
     with store_lease(root, lease=lease) as acquired:
         _no_link(root)

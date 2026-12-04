@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import polars as pl
 
@@ -180,12 +180,12 @@ def station_product_associations(
     fh_available_by_pair: dict[tuple[str, str], str] = {}
     for key, reason in fh_available.items():
         if len(key) == 3:
-            station_id, product_id, jk = cast("tuple[str, str, int]", key)
+            station_id, product_id, jk = key
             if type(jk) is not int or jk not in station_koods.get(station_id, ()):
                 raise FatalContractError(f"Unexpected f_hydroseire jaam_kood {jk!r} in witness key {key!r}")
             fh_available_by_code.setdefault((station_id, product_id), []).append((jk, reason))
         elif len(key) == 2:
-            fh_available_by_pair[cast("tuple[str, str]", key)] = reason
+            fh_available_by_pair[key] = reason
         else:
             raise FatalContractError(f"Unexpected f_hydroseire witness key shape {key!r}")
 

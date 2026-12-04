@@ -153,6 +153,7 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
                 entries if recent else [entry for entry in entries if entry["unitSymbol"] == fact.source_unit.value]
             )
             native = []
+            native_times: list[datetime] = []
             native_ann = []
             if decision.status == "supported":
                 for entry in selected:
@@ -189,6 +190,7 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
                             "source_unit": fact.source_unit.value,
                         }
                     )
+                    native_times.append(timestamp)
                     if include_annotations:
                         native_ann.append(
                             {
@@ -229,7 +231,9 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
                     else None,
                     retrieved_at=retrieved,
                     coverage="observations" if recent else "interval",
-                    observation_keys=tuple(dict.fromkeys((fact.facts_id, row["time"], "+00:00") for row in native))
+                    observation_keys=tuple(
+                        dict.fromkeys((fact.facts_id, timestamp, "+00:00") for timestamp in native_times)
+                    )
                     if recent
                     else (),
                 )

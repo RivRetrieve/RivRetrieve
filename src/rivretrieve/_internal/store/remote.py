@@ -6,13 +6,13 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Never
 from uuid import uuid4
 
 import pyarrow.fs as pafs
@@ -246,12 +246,26 @@ class RemoteStoreRoot(Path):
     def with_name(self, name: str) -> RemoteStoreRoot:
         return self.parent.child(name)
 
-    def relative_to(self, other: object, *extra: object, walk_up: bool = False) -> Path:
+    def relative_key(self, other: RemoteStoreRoot) -> str:
         if isinstance(other, RemoteStoreRoot) and self.bucket == other.bucket:
             base = PurePosixPath(other.prefix) if other.prefix else PurePosixPath(".")
             target = PurePosixPath(self.prefix) if self.prefix else PurePosixPath(".")
-            return Path(target.relative_to(base).as_posix())
+            return target.relative_to(base).as_posix()
         raise ValueError(f"{str(self)!r} is not in the subpath of {str(other)!r}")
+
+    def relative_to(self, other: object, /, *extra: object, walk_up: bool = False) -> Never:
+        raise TypeError(
+            "RemoteStoreRoot is an S3 object-storage location, not a local filesystem path; use relative_key()"
+        )
+
+
+def relative_store_posix(path: Path, root: Path) -> str:
+    """Return a POSIX relative path for either a local `Path` or a `RemoteStoreRoot`."""
+    if isinstance(path, RemoteStoreRoot):
+        if not isinstance(root, RemoteStoreRoot):
+            raise ValueError(f"{str(path)!r} is not in the subpath of {str(root)!r}")
+        return path.relative_key(root)
+    return path.relative_to(root).as_posix()
 
 
 def parse_s3_cache_uri(uri: str) -> tuple[str, str]:
@@ -469,7 +483,7 @@ def _write_remote_journal(root: RemoteStoreRoot, record: dict[str, str]) -> None
 def _remove_remote_tree(
     target: RemoteStoreRoot, parent_objs: Mapping[str, tuple[int, int | None]] | None = None
 ) -> int:
-    rel_prefix = target.relative_to(target.parent).as_posix()
+    rel_prefix = target.relative_key(target.parent)
     objs = _parent_objects(target) if parent_objs is None else parent_objs
     freed = 0
     for key, (size, _) in list(objs.items()):
@@ -484,7 +498,7 @@ def _copy_remote_tree(
     destination: RemoteStoreRoot,
     parent_objs: Mapping[str, tuple[int, int | None]] | None = None,
 ) -> None:
-    src_rel = source.relative_to(source.parent).as_posix()
+    src_rel = source.relative_key(source.parent)
     objs = _parent_objects(source) if parent_objs is None else parent_objs
     prefix = f"{src_rel}/"
     for key in sorted(objs):
@@ -648,8 +662,8 @@ def inspect_remote_integrity(
     }
     expected_manifest_files = {
         "manifest.json",
-        *(path.relative_to(root).as_posix() for path in remote_partitions.values()),
-        *(path.relative_to(root).as_posix() for path in remote_ann_partitions.values()),
+        *(path.relative_key(root) for path in remote_partitions.values()),
+        *(path.relative_key(root) for path in remote_ann_partitions.values()),
     }
     if set(files) != expected_manifest_files:
         _fail(store_root, provider_id, "manifest_inventory")
@@ -682,7 +696,7 @@ def verify_remote_files(sealed: SealedStore, identifiers: Iterable[PartitionIden
     current_files = current.store.all_partition_files
     for identifier in set(identifiers):
         part_path = current_files[identifier]
-        name = part_path.relative_to(root).as_posix()
+        name = relative_store_posix(part_path, root)
         try:
             data = root.client.get_bytes(root.child(name).prefix)
         except OSError:
@@ -708,7 +722,7 @@ def materialize_verified_remote_partitions(
     sealed_files = sealed.store.all_partition_files
     for identifier in unique_identifiers:
         part_path = sealed_files[identifier]
-        name = part_path.relative_to(root).as_posix()
+        name = relative_store_posix(part_path, root)
         try:
             data = root.client.get_bytes(root.child(name).prefix)
         except OSError:
@@ -818,7 +832,7 @@ def seal_remote_stage(
         prev_counts = previous.store.manifest.all_partition_row_counts
         cand_counts = candidate_meta.manifest.all_partition_row_counts
         for identifier, (rel_name, identity) in reused_map.items():
-            prev_rel = prev_files[identifier].relative_to(previous.store.root).as_posix()
+            prev_rel = relative_store_posix(prev_files[identifier], previous.store.root)
             if (
                 rel_name != prev_rel
                 or (identity.sha256, identity.size) != (previous.files[prev_rel].sha256, previous.files[prev_rel].size)
@@ -1025,7 +1039,7 @@ class RemoteStoreTransaction:
 
 
 @contextmanager
-def remote_store_transaction(root: RemoteStoreRoot) -> Iterator[RemoteStoreTransaction]:
+def remote_store_transaction(root: RemoteStoreRoot) -> Generator[RemoteStoreTransaction]:
     parent_objs = _parent_objects(root)
     if _remote_ownership(root, parent_objs) is not Ownership.IDLE or _residue_tops(root, parent_objs):
         raise StoreLifecycleError("Interrupted work or cleanup residue requires explicit recovery")
@@ -1061,7 +1075,7 @@ def recover_remote_store(root: RemoteStoreRoot, validate: Callable[[Path], objec
         validated = validate(candidate)
         identity = getattr(validated, "generation_id", None)
         generation_id = identity if isinstance(identity, str) else None
-        pending_key = f"{candidate.relative_to(candidate.parent).as_posix()}/.integrity.pending"
+        pending_key = f"{candidate.relative_key(candidate.parent)}/.integrity.pending"
         if pending_key in parent_objs:
             candidate.client.delete_object(candidate.child(".integrity.pending").prefix)
             actions.append(f"removed {candidate.child('.integrity.pending')}")

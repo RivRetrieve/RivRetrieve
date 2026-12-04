@@ -48,7 +48,7 @@ def _source_nodes(source: IssuingSource, ordinal: int) -> list[dict[str, object]
     }
     if source.operator is not None:
         node["provider"] = _organization(source.operator)
-    nodes = [node]
+    nodes: list[dict[str, object]] = [node]
     recordings: dict[str, str] = {}
     for index, evidence in enumerate(source.evidence):
         recording = evidence.recording

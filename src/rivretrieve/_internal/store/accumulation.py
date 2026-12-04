@@ -179,7 +179,11 @@ def _prepare_partition_links(
     is_remote: bool,
     transaction,
 ):
-    from rivretrieve._internal.store.remote import RemoteStoreTransaction, materialize_verified_remote_partitions
+    from rivretrieve._internal.store.remote import (
+        RemoteStoreTransaction,
+        materialize_verified_remote_partitions,
+        relative_store_posix,
+    )
 
     reused = {}
     remote_reused = {}
@@ -205,7 +209,7 @@ def _prepare_partition_links(
     for identifier, source in sealed.store.all_partition_files.items():
         parent_id = "/".join(str(identifier).split("/")[:2])
         if parent_id not in affected_partitions:
-            rel = source.relative_to(store).as_posix()
+            rel = relative_store_posix(source, store)
             if is_remote:
                 remote_reused[identifier] = (rel, sealed.files[rel])
             else:
@@ -600,6 +604,7 @@ def accumulate(store: StoreRoot, provider_id: ProviderId, update: StoreUpdate) -
         RemoteStoreRoot,
         RemoteStoreTransaction,
         materialize_verified_remote_partitions,
+        relative_store_posix,
         remote_store_transaction,
         seal_remote_stage,
     )
@@ -839,7 +844,7 @@ def accumulate(store: StoreRoot, provider_id: ProviderId, update: StoreUpdate) -
             for identifier, source in sealed.store.all_partition_files.items():
                 parent_id = "/".join(str(identifier).split("/")[:2])
                 if parent_id not in partition_updates:
-                    rel = source.relative_to(store).as_posix()
+                    rel = relative_store_posix(source, store)
                     if is_remote:
                         remote_reused[identifier] = (rel, sealed.files[rel])
                     else:

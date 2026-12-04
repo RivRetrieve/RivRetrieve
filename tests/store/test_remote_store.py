@@ -858,3 +858,24 @@ def test_remote_inspect_integrity_single_pass_and_strict_manifest_refusals(
         assert raised.value.refusal.kind is StoreRefusalKind.MALFORMED
         assert raised.value.refusal.store == store
         assert raised.value.refusal.defect == expected_defect
+
+
+def test_remote_store_root_relative_key_and_relative_to_refusal() -> None:
+    from rivretrieve._internal.store.remote import relative_store_posix
+
+    root = RemoteStoreRoot("hydro-bucket", "archive/usgs_nwis/store")
+    child = root.child("product=discharge/year=2020/part.parquet")
+
+    assert child.relative_key(root) == "product=discharge/year=2020/part.parquet"
+    assert root.relative_key(root) == "."
+    with pytest.raises(ValueError):
+        child.relative_key(RemoteStoreRoot("other-bucket", "archive/usgs_nwis/store"))
+    with pytest.raises(ValueError):
+        root.relative_key(child)
+    with pytest.raises(TypeError, match="relative_key"):
+        child.relative_to(root)
+
+    assert relative_store_posix(child, root) == "product=discharge/year=2020/part.parquet"
+    assert relative_store_posix(Path("/a/b/c.parquet"), Path("/a")) == "b/c.parquet"
+    with pytest.raises(ValueError):
+        relative_store_posix(child, Path("/a"))
