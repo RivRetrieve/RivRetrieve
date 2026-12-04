@@ -176,7 +176,15 @@ def _detach_artifact(template: PackagedCatalogArtifact) -> PackagedCatalogArtifa
         object.__setattr__(instance, "acquisition_provenance", None)
     else:
         object.__setattr__(instance, "_template_evidence", template.acquisition_provenance)
-    if template.source_descriptions is None:
+    template_dict = object.__getattribute__(template, "__dict__")
+    template_descs = template_dict.get("source_descriptions")
+    template_tables = template_dict.get("_source_series_tables")
+    if template_descs is None and template_tables is not None:
+        facts_df, series_df, facts_by_id = template_tables
+        detached_facts = {k: _detach_facts(v) for k, v in facts_by_id.items()}
+        object.__setattr__(instance, "source_descriptions", None)
+        object.__setattr__(instance, "_source_series_tables", (facts_df.clone(), series_df.clone(), detached_facts))
+    elif template.source_descriptions is None:
         object.__setattr__(instance, "source_descriptions", None)
     else:
         object.__setattr__(instance, "_template_descriptions", template.source_descriptions)

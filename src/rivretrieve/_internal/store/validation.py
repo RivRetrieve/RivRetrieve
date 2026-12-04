@@ -49,7 +49,7 @@ from rivretrieve._internal.source_series import (
 )
 from rivretrieve._internal.store.compatibility import required_source_call_fields
 from rivretrieve._internal.store.provenance import decode_source_call
-from rivretrieve._internal.time_axis import TimeAxis, timestamp_on_axis
+from rivretrieve._internal.time_axis import TimeAxis, axis_time_expression, timestamp_on_axis
 
 StoreRoot = NewType("StoreRoot", Path)
 PartitionIdentifier = NewType("PartitionIdentifier", str)
@@ -618,6 +618,190 @@ def _is_utf8_string(data_type: pa.DataType) -> bool:
     return pa.types.is_string(data_type) or pa.types.is_large_string(data_type)
 
 
+@dataclass(frozen=True, slots=True)
+class _PreparedCoverageCheck:
+    native_df: pl.DataFrame | None
+    native_single: bool
+    utc_df: pl.DataFrame | None
+    utc_single: bool
+    observed_keys_df: pl.DataFrame | None
+
+    def check_batch(
+        self,
+        df: pl.DataFrame,
+        identifier: PartitionIdentifier,
+        store: StoreRoot,
+        provider_id: ProviderId,
+    ) -> None:
+        if df.is_empty():
+            return
+        if self.native_df is None and self.utc_df is None and self.observed_keys_df is None:
+            _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"coverage.row:{identifier}")
+        uncovered = df.select("series_id", "facts_id", "time", "time_zone")
+        if self.native_df is not None:
+            if self.native_single:
+                joined = uncovered.join(self.native_df, on=["series_id", "facts_id"], how="left")
+                uncovered = joined.filter(
+                    pl.col("start").is_null() | (pl.col("time") < pl.col("start")) | (pl.col("time") > pl.col("end"))
+                ).select("series_id", "facts_id", "time", "time_zone")
+            else:
+                joined = uncovered.sort("time").join_asof(
+                    self.native_df,
+                    left_on="time",
+                    right_on="start",
+                    by=["series_id", "facts_id"],
+                    strategy="backward",
+                    check_sortedness=False,
+                )
+                uncovered = joined.filter(pl.col("end").is_null() | (pl.col("time") > pl.col("end"))).select(
+                    "series_id", "facts_id", "time", "time_zone"
+                )
+        if uncovered.height > 0 and self.utc_df is not None:
+            with_utc = uncovered.with_columns(axis_time_expression(TimeAxis.UTC).alias("_utc_ts"))
+            no_utc = with_utc.filter(pl.col("_utc_ts").is_null()).select("series_id", "facts_id", "time", "time_zone")
+            has_utc = with_utc.filter(pl.col("_utc_ts").is_not_null())
+            if has_utc.height > 0:
+                if self.utc_single:
+                    joined_utc = has_utc.join(self.utc_df, on=["series_id", "facts_id"], how="left")
+                    bad_utc = joined_utc.filter(
+                        pl.col("start").is_null()
+                        | (pl.col("_utc_ts") < pl.col("start"))
+                        | (pl.col("_utc_ts") > pl.col("end"))
+                    ).select("series_id", "facts_id", "time", "time_zone")
+                else:
+                    joined_utc = has_utc.sort("_utc_ts").join_asof(
+                        self.utc_df,
+                        left_on="_utc_ts",
+                        right_on="start",
+                        by=["series_id", "facts_id"],
+                        strategy="backward",
+                        check_sortedness=False,
+                    )
+                    bad_utc = joined_utc.filter(pl.col("end").is_null() | (pl.col("_utc_ts") > pl.col("end"))).select(
+                        "series_id", "facts_id", "time", "time_zone"
+                    )
+                uncovered = pl.concat([no_utc, bad_utc]) if no_utc.height > 0 else bad_utc
+            else:
+                uncovered = no_utc
+        if uncovered.height > 0 and self.observed_keys_df is not None:
+            uncovered = uncovered.join(
+                self.observed_keys_df, on=["series_id", "facts_id", "time", "time_zone"], how="anti"
+            )
+        if uncovered.height > 0:
+            _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"coverage.row:{identifier}")
+
+
+def _prepare_coverage_check(
+    intervals: Mapping[tuple[str, str, TimeAxis], list[tuple[datetime, datetime]]],
+    observed_keys: set[tuple[Any, ...]],
+) -> _PreparedCoverageCheck:
+    interval_schema = {
+        "series_id": pl.String,
+        "facts_id": pl.String,
+        "start": pl.Datetime("us"),
+        "end": pl.Datetime("us"),
+    }
+    native_rows: list[tuple[str, str, datetime, datetime]] = []
+    utc_rows: list[tuple[str, str, datetime, datetime]] = []
+    native_keys = 0
+    utc_keys = 0
+
+    def _append_merged(
+        target: list[tuple[str, str, datetime, datetime]],
+        series_id: str,
+        facts_id: str,
+        spans: list[tuple[datetime, datetime]],
+    ) -> None:
+        ordered = sorted(spans)
+        cur_start, cur_end = ordered[0]
+        for start, end in ordered[1:]:
+            if start <= cur_end:
+                if end > cur_end:
+                    cur_end = end
+            else:
+                target.append((series_id, facts_id, cur_start, cur_end))
+                cur_start, cur_end = start, end
+        target.append((series_id, facts_id, cur_start, cur_end))
+
+    for (series_id, facts_id, axis), spans in intervals.items():
+        if not spans:
+            continue
+        if axis is TimeAxis.NATIVE:
+            native_keys += 1
+            _append_merged(native_rows, series_id, facts_id, spans)
+        elif axis is TimeAxis.UTC:
+            utc_keys += 1
+            _append_merged(utc_rows, series_id, facts_id, spans)
+    native_single = len(native_rows) == native_keys
+    utc_single = len(utc_rows) == utc_keys
+    native_df = pl.DataFrame(native_rows, schema=interval_schema, orient="row") if native_rows else None
+    if native_df is not None and not native_single:
+        native_df = native_df.sort("start")
+    utc_df = pl.DataFrame(utc_rows, schema=interval_schema, orient="row") if utc_rows else None
+    if utc_df is not None and not utc_single:
+        utc_df = utc_df.sort("start")
+    observed_keys_df = (
+        pl.DataFrame(
+            list(observed_keys),
+            schema={
+                "series_id": pl.String,
+                "facts_id": pl.String,
+                "time": pl.Datetime("us"),
+                "time_zone": pl.String,
+            },
+            orient="row",
+        ).unique()
+        if observed_keys
+        else None
+    )
+    return _PreparedCoverageCheck(
+        native_df=native_df,
+        native_single=native_single,
+        utc_df=utc_df,
+        utc_single=utc_single,
+        observed_keys_df=observed_keys_df,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _PreparedSeriesCheck:
+    series_coords: Mapping[str, tuple[str, str]]
+    supported_units: Mapping[tuple[str, str], str | None]
+
+    def first_defect(self, df: pl.DataFrame, identifier: PartitionIdentifier, product: str) -> str | None:
+        if df.is_empty():
+            return None
+        combos = df.select("station_id", "series_id", "facts_id", "source_unit").unique(maintain_order=True)
+        for station_id, series_id, facts_id, source_unit in combos.iter_rows():
+            coords = self.series_coords.get(series_id)
+            if coords is None or coords != (station_id, product):
+                return f"partition.series:{identifier}"
+            expected_unit = self.supported_units.get((series_id, facts_id))
+            if expected_unit is None or expected_unit != source_unit:
+                return f"partition.facts:{identifier}"
+        return None
+
+
+def _prepare_series_check(
+    definitions: Mapping[str, SourceSeries],
+    *,
+    admitted_by_facts_id: dict[str, bool] | None = None,
+) -> _PreparedSeriesCheck:
+    cache = {} if admitted_by_facts_id is None else admitted_by_facts_id
+    series_coords: dict[str, tuple[str, str]] = {}
+    supported_units: dict[tuple[str, str], str | None] = {}
+    for sid, definition in definitions.items():
+        series_coords[sid] = (definition.station_id, definition.product_id)
+        for fact in definition.facts:
+            is_supported = cache.get(fact.facts_id)
+            if is_supported is None:
+                is_supported = admission(fact).status == "supported"
+                cache[fact.facts_id] = is_supported
+            if is_supported:
+                supported_units[(sid, fact.facts_id)] = fact.source_unit.value
+    return _PreparedSeriesCheck(series_coords=series_coords, supported_units=supported_units)
+
+
 def _validate_partition(
     identifier: PartitionIdentifier,
     path: Path,
@@ -628,7 +812,9 @@ def _validate_partition(
     provider_id: ProviderId,
     *,
     allowed_null_states: tuple[str, ...] = ("published_null", "published_blank"),
-) -> None:
+    series_check: _PreparedSeriesCheck | None = None,
+    coverage_check: _PreparedCoverageCheck | None = None,
+) -> str | None:
     try:
         parquet = _open_parquet(path)
         actual_rows = parquet.metadata.num_rows
@@ -676,64 +862,90 @@ def _validate_partition(
     )
     if tuple(schema.names) != expected_names or not native_types_are_valid:
         _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.schema:{identifier}")
+    product = str(identifier).split("/", 1)[0].removeprefix("product=")
     partition_year = int(str(identifier).rsplit("year=", 1)[1])
+    year_bounds = (
+        (datetime(partition_year, 1, 1), datetime(partition_year, 12, 31, 23, 59, 59, 999999))
+        if 1 <= partition_year <= 9999
+        else None
+    )
     last_station: bytes | None = None
     row_offset = 0
+    first_series_defect: str | None = None
+    if series_check is not None:
+        batch_columns = [
+            "station_id",
+            "time",
+            "time_zone",
+            "value",
+            "value_state",
+            "series_id",
+            "facts_id",
+            "source_unit",
+        ]
+    elif coverage_check is not None:
+        batch_columns = ["station_id", "time", "time_zone", "value", "value_state", "series_id", "facts_id"]
+    else:
+        batch_columns = ["station_id", "time", "time_zone", "value", "value_state"]
     try:
-        batches = parquet.iter_batches(
-            batch_size=65_536,
-            columns=["station_id", "time", "time_zone", "value", "value_state"],
-        )
+        batches = parquet.iter_batches(batch_size=65_536, columns=batch_columns)
         for batch in batches:
-            station_ids = batch.column("station_id").to_pylist()
-            times = batch.column("time").to_pylist()
-            time_zones = batch.column("time_zone").to_pylist()
-            values = batch.column("value").to_pylist()
-            value_states = batch.column("value_state").to_pylist()
-            for column_name, values_to_check in (
-                ("station_id", station_ids),
-                ("time", times),
-                ("time_zone", time_zones),
-                ("value_state", value_states),
-            ):
-                if any(value is None for value in values_to_check):
+            if batch.num_rows == 0:
+                continue
+            df = cast(pl.DataFrame, pl.from_arrow(batch))
+            for column_name in ("station_id", "time", "time_zone", "value_state"):
+                if df[column_name].null_count() > 0:
                     _refuse(
                         StoreRefusalKind.MALFORMED,
                         store,
                         provider_id,
                         f"partition.nullability:{identifier}:{column_name}",
                     )
-            if any(station_id == "" for station_id in station_ids):
+            station_col = df["station_id"]
+            if (station_col.str.len_bytes() == 0).any():
                 _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.station_id:{identifier}")
-            bytewise_ids = [station_id.encode("utf-8") for station_id in station_ids]
-            if last_station is not None and bytewise_ids and last_station > bytewise_ids[0]:
+            first_station = station_col[0].encode("utf-8")
+            if last_station is not None and last_station > first_station:
                 _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.order:{identifier}")
-            if any(left > right for left, right in zip(bytewise_ids, bytewise_ids[1:], strict=False)):
+            if not station_col.is_sorted():
                 _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.order:{identifier}")
-            if bytewise_ids:
-                last_station = bytewise_ids[-1]
-            for index, timestamp in enumerate(times, start=row_offset):
-                if timestamp.year != partition_year:
-                    _refuse(
-                        StoreRefusalKind.MALFORMED,
-                        store,
-                        provider_id,
-                        f"partition.year:{identifier}:row={index}",
-                    )
-            for index, (value, state) in enumerate(zip(values, value_states, strict=True), start=row_offset):
-                legal = (state == "published_value" and value is not None) or (
-                    state in allowed_null_states and value is None
+            last_station = station_col[-1].encode("utf-8")
+            if year_bounds is not None:
+                bad_year = ~df["time"].is_between(year_bounds[0], year_bounds[1], closed="both")
+            else:
+                bad_year = df["time"].dt.year() != partition_year
+            if bad_year.any():
+                first_bad = int(bad_year.arg_true()[0])
+                _refuse(
+                    StoreRefusalKind.MALFORMED,
+                    store,
+                    provider_id,
+                    f"partition.year:{identifier}:row={row_offset + first_bad}",
                 )
-                if not legal:
-                    _refuse(
-                        StoreRefusalKind.MALFORMED,
-                        store,
-                        provider_id,
-                        f"value_state.combination:{identifier}:row={index}",
-                    )
-            row_offset += len(station_ids)
-    except (OSError, ValueError, pa.ArrowException):
+            value_is_null = df["value"].is_null()
+            state_col = df["value_state"]
+            null_ok = (
+                state_col == allowed_null_states[0]
+                if len(allowed_null_states) == 1
+                else state_col.is_in(allowed_null_states)
+            )
+            illegal = ~(((state_col == "published_value") & ~value_is_null) | (null_ok & value_is_null))
+            if illegal.any():
+                first_bad = int(illegal.arg_true()[0])
+                _refuse(
+                    StoreRefusalKind.MALFORMED,
+                    store,
+                    provider_id,
+                    f"value_state.combination:{identifier}:row={row_offset + first_bad}",
+                )
+            if coverage_check is not None:
+                coverage_check.check_batch(df, identifier, store, provider_id)
+            if series_check is not None and first_series_defect is None:
+                first_series_defect = series_check.first_defect(df, identifier, product)
+            row_offset += df.height
+    except (OSError, ValueError, pa.ArrowException, pl.exceptions.PolarsError):
         _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.parquet:{identifier}")
+    return first_series_defect
 
 
 def _parse_annotations_metadata(
@@ -797,7 +1009,9 @@ def _validate_annotation_partitions(
     starts: Mapping[tuple[str, str, TimeAxis], list[datetime]] | None = None,
     intervals: Mapping[tuple[str, str, TimeAxis], list[tuple[datetime, datetime]]] | None = None,
     observed_keys: set[tuple[Any, ...]] | None = None,
+    admitted_by_facts_id: dict[str, bool] | None = None,
 ) -> None:
+    admitted_cache = {} if admitted_by_facts_id is None else admitted_by_facts_id
     for ann_id, path in ann_partitions.items():
         if checked_partitions is not None and ann_id not in checked_partitions:
             continue
@@ -832,11 +1046,10 @@ def _validate_annotation_partitions(
         for col_name in (*OBSERVATION_STRUCTURAL_SCHEMA, "_occurrence_ordinal"):
             if frame[col_name].null_count() > 0:
                 _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.nullability:{ann_id}:{col_name}")
-        station_ids = frame["station_id"].to_list()
-        if any(sid == "" for sid in station_ids):
+        station_col = frame["station_id"]
+        if (station_col.str.len_bytes() == 0).any():
             _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.station_id:{ann_id}")
-        byte_ids = [sid.encode("utf-8") for sid in station_ids]
-        if any(left > right for left, right in zip(byte_ids, byte_ids[1:], strict=False)):
+        if not station_col.is_sorted():
             _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.order:{ann_id}")
 
         for idx, row in enumerate(
@@ -864,7 +1077,13 @@ def _validate_annotation_partitions(
             if definition is None or definition.station_id != st or definition.product_id != prod:
                 _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.series:{ann_id}")
             fact = next((item for item in definition.facts if item.facts_id == fid), None)
-            if fact is None or admission(fact).status != "supported":
+            if fact is None:
+                _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.facts:{ann_id}")
+            is_supported = admitted_cache.get(fact.facts_id)
+            if is_supported is None:
+                is_supported = admission(fact).status == "supported"
+                admitted_cache[fact.facts_id] = is_supported
+            if not is_supported:
                 _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.facts:{ann_id}")
             if measured != (occ_ord >= 0) or (not measured and occ_ord != -1):
                 _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"annotation.measured:{ann_id}:row={idx}")
@@ -1051,8 +1270,11 @@ def _validate_contents_with_metadata(
     checked_files = {
         key: path for key, path in partition_files.items() if checked_partitions is None or key in checked_partitions
     }
+    admitted_facts = dict(metadata.admitted_facts)
+    series_check = _prepare_series_check(definitions, admitted_by_facts_id=admitted_facts) if checked_files else None
+    first_series_defect: str | None = None
     for identifier, path in checked_files.items():
-        _validate_partition(
+        defect = _validate_partition(
             identifier,
             path,
             raw["partition_row_counts"][identifier],
@@ -1060,8 +1282,12 @@ def _validate_contents_with_metadata(
             tuple(raw["source_schema"]["columns"]),
             store,
             provider_id,
+            series_check=series_check,
         )
-    _validate_series_partitions(definitions, checked_files, store, provider_id)
+        if first_series_defect is None and defect is not None:
+            first_series_defect = defect
+    if first_series_defect is not None:
+        _refuse(StoreRefusalKind.MALFORMED, store, provider_id, first_series_defect)
     _validate_annotation_partitions(
         raw,
         partition_files,
@@ -1071,6 +1297,7 @@ def _validate_contents_with_metadata(
         definitions,
         store,
         provider_id,
+        admitted_by_facts_id=admitted_facts,
     )
     manifest = _parse_manifest(
         raw,
@@ -1163,37 +1390,28 @@ def _validate_accumulated(
     checked_files = {
         key: path for key, path in partitions.items() if checked_partitions is None or key in checked_partitions
     }
-    for identifier, path in checked_files.items():
-        _validate_partition(
-            identifier,
-            path,
-            raw["partition_row_counts"][identifier],
-            (),
-            (),
-            store,
-            provider_id,
-            allowed_null_states=("published_null",),
-        )
-        for batch in _open_parquet(path).iter_batches(columns=["series_id", "facts_id", "time", "time_zone"]):
-            for series_id, facts_id, timestamp, time_zone in zip(
-                batch.column("series_id").to_pylist(),
-                batch.column("facts_id").to_pylist(),
-                batch.column("time").to_pylist(),
-                batch.column("time_zone").to_pylist(),
-                strict=True,
-            ):
-                if (
-                    not any(
-                        (axis_timestamp := timestamp_on_axis(timestamp, time_zone, axis)) is not None
-                        and (position := bisect_right(starts.get((series_id, facts_id, axis), []), axis_timestamp) - 1)
-                        >= 0
-                        and axis_timestamp <= intervals[(series_id, facts_id, axis)][position][1]
-                        for axis in TimeAxis
-                    )
-                    and (series_id, facts_id, timestamp, time_zone) not in observed_keys
-                ):
-                    _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"coverage.row:{identifier}")
-    _validate_series_partitions(series_definitions, checked_files, store, provider_id)
+    admitted_facts = dict(metadata.admitted_facts) if metadata is not None else {}
+    if checked_files:
+        coverage_check = _prepare_coverage_check(intervals, observed_keys)
+        series_check = _prepare_series_check(series_definitions, admitted_by_facts_id=admitted_facts)
+        first_series_defect: str | None = None
+        for identifier, path in checked_files.items():
+            defect = _validate_partition(
+                identifier,
+                path,
+                raw["partition_row_counts"][identifier],
+                (),
+                (),
+                store,
+                provider_id,
+                allowed_null_states=("published_null",),
+                series_check=series_check,
+                coverage_check=coverage_check,
+            )
+            if first_series_defect is None and defect is not None:
+                first_series_defect = defect
+        if first_series_defect is not None:
+            _refuse(StoreRefusalKind.MALFORMED, store, provider_id, first_series_defect)
     schemas_by_id = {item.schema_id: item for item in ann_schemas}
     _validate_annotation_partitions(
         raw,
@@ -1207,6 +1425,7 @@ def _validate_accumulated(
         starts=starts,
         intervals=intervals,
         observed_keys=observed_keys,
+        admitted_by_facts_id=admitted_facts,
     )
     manifest = AccumulatedStoreManifest(
         format_version=11,
@@ -1235,6 +1454,7 @@ class _ValidatedManifestMetadata:
     issues: tuple[Issue, ...]
     source_calls: tuple[dict[str, object], ...]
     supporting_outcomes: tuple[RetrievalOutcome, ...]
+    admitted_facts: Mapping[str, bool] = field(default_factory=dict)
 
     def manifest_fields(self) -> dict[str, Any]:
         return {
@@ -1316,7 +1536,8 @@ def _validate_metadata(raw: dict[str, Any], store: StoreRoot, provider_id: Provi
     facts: dict[str, object] = {}
     for definition in definitions.values():
         for fact in definition.facts:
-            if fact.facts_id in facts and facts[fact.facts_id] != fact:
+            existing = facts.get(fact.facts_id)
+            if existing is not None and existing is not fact and existing != fact:
                 _refuse(StoreRefusalKind.MALFORMED, store, provider_id, "series.facts_conflict")
             facts[fact.facts_id] = fact
     snapshots: set[str] = set()
@@ -1335,6 +1556,7 @@ def _validate_metadata(raw: dict[str, Any], store: StoreRoot, provider_id: Provi
                 if not fact_ids or len(set(fact_ids)) != len(fact_ids) or not set(fact_ids).issubset(allowed):
                     _refuse(StoreRefusalKind.MALFORMED, store, provider_id, "inventory.member_facts")
     outcomes: set[str] = set()
+    admitted_facts: dict[str, bool] = {}
     for outcome in (*metadata["outcomes"], *support):
         if not outcome.outcome_id or outcome.outcome_id in outcomes:
             _refuse(StoreRefusalKind.MALFORMED, store, provider_id, "outcome.identity")
@@ -1349,10 +1571,15 @@ def _validate_metadata(raw: dict[str, Any], store: StoreRoot, provider_id: Provi
             allowed = {fact.facts_id for fact in definition.facts}
             if any(fact_id not in allowed for fact_id in outcome.facts_ids):
                 _refuse(StoreRefusalKind.MALFORMED, store, provider_id, "outcome.facts")
-            if outcome.status in (OutcomeStatus.SUCCESS, OutcomeStatus.EMPTY) and any(
-                admission(fact).status != "supported" for fact in definition.facts if fact.facts_id in outcome.facts_ids
-            ):
-                _refuse(StoreRefusalKind.MALFORMED, store, provider_id, "outcome.admission")
+            if outcome.status in (OutcomeStatus.SUCCESS, OutcomeStatus.EMPTY):
+                for fact in definition.facts:
+                    if fact.facts_id in outcome.facts_ids:
+                        is_supported = admitted_facts.get(fact.facts_id)
+                        if is_supported is None:
+                            is_supported = admission(fact).status == "supported"
+                            admitted_facts[fact.facts_id] = is_supported
+                        if not is_supported:
+                            _refuse(StoreRefusalKind.MALFORMED, store, provider_id, "outcome.admission")
 
     call_ids: set[str] = set()
     for index, call in enumerate(metadata["source_calls"]):
@@ -1436,6 +1663,7 @@ def _validate_metadata(raw: dict[str, Any], store: StoreRoot, provider_id: Provi
         issues=metadata["issues"],
         source_calls=metadata["source_calls"],
         supporting_outcomes=support,
+        admitted_facts=admitted_facts,
     )
 
 
@@ -1447,17 +1675,14 @@ def _validate_series_partitions(
 ) -> None:
     if not partitions:
         return
+    series_check = _prepare_series_check(definitions)
     for identifier, path in partitions.items():
         product = str(identifier).split("/", 1)[0].removeprefix("product=")
-        for batch in _open_parquet(path).iter_batches(columns=["station_id", "series_id", "facts_id", "source_unit"]):
-            for row in batch.to_pylist():
-                definition = definitions.get(row["series_id"])
-                if definition is None or definition.station_id != row["station_id"] or definition.product_id != product:
-                    _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.series:{identifier}")
-                fact = next((item for item in definition.facts if item.facts_id == row["facts_id"]), None)
-                if (
-                    fact is None
-                    or admission(fact).status != "supported"
-                    or fact.source_unit.value != row["source_unit"]
-                ):
-                    _refuse(StoreRefusalKind.MALFORMED, store, provider_id, f"partition.facts:{identifier}")
+        for batch in _open_parquet(path).iter_batches(
+            batch_size=65_536, columns=["station_id", "series_id", "facts_id", "source_unit"]
+        ):
+            if batch.num_rows == 0:
+                continue
+            defect = series_check.first_defect(cast(pl.DataFrame, pl.from_arrow(batch)), identifier, product)
+            if defect is not None:
+                _refuse(StoreRefusalKind.MALFORMED, store, provider_id, defect)

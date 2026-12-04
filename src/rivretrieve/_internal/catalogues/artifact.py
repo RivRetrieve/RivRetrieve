@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 
@@ -33,12 +34,17 @@ from rivretrieve._internal.catalogues.schemas import (
     CatalogueSchema,
     validate_catalogue,
 )
-from rivretrieve._internal.catalogues.source_series import SourceDescriptions, decode_source_descriptions_parquet
+from rivretrieve._internal.catalogues.source_series import (
+    SourceDescriptions,
+    materialize_source_descriptions,
+    validate_source_series_tables,
+)
 from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 from rivretrieve._internal.frequency import Frequency
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import OnIssue
 from rivretrieve._internal.publication_identity import publication_identity_fields
+from rivretrieve._internal.source_series import PhysicalFacts
 
 CATALOGUE_FORMAT_VERSION = 3
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -110,6 +116,36 @@ class PackagedCatalogArtifact:
     source_descriptions: SourceDescriptions | None = None
     catalogue_claims: pl.DataFrame | None = None
     provenance_sha256: str | None = None
+    _source_series_tables: tuple[pl.DataFrame, pl.DataFrame, dict[str, PhysicalFacts]] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+
+    def __getattribute__(self, name: str) -> Any:
+        if name == "source_descriptions":
+            inst_dict = object.__getattribute__(self, "__dict__")
+            if "source_descriptions" in inst_dict:
+                val = inst_dict["source_descriptions"]
+                if val is None:
+                    tables = inst_dict.get("_source_series_tables")
+                    if tables is not None:
+                        facts_df, series_df, facts_by_id = tables
+                        provider_id = str(inst_dict["provider_info"]["provider_id"])
+                        val = materialize_source_descriptions(
+                            facts_df,
+                            series_df,
+                            provider_id=provider_id,
+                            facts_by_id=facts_by_id,
+                        )
+                        object.__setattr__(self, "source_descriptions", val)
+                return val
+            return object.__getattribute__(self, name)
+        return object.__getattribute__(self, name)
+
+
+def _artifact_source_series_tables(
+    artifact: PackagedCatalogArtifact,
+) -> tuple[pl.DataFrame, pl.DataFrame, dict[str, PhysicalFacts]] | None:
+    return object.__getattribute__(artifact, "__dict__").get("_source_series_tables")
 
 
 def load_packaged_catalogue_artifact(
@@ -128,9 +164,9 @@ def load_packaged_catalogue_artifact(
         if not file_path.is_file():
             raise CorruptCatalogArtifactError(f"Catalogue format requires {filename}; rebuild catalogue")
     try:
-        descriptions = decode_source_descriptions_parquet(
-            (artifact_path / "physical_facts.parquet").read_bytes(),
-            (artifact_path / "source_series.parquet").read_bytes(),
+        validated_source_tables = validate_source_series_tables(
+            artifact_path / "physical_facts.parquet",
+            artifact_path / "source_series.parquet",
             provider_id=str(provider_info.get("provider_id")),
         )
     except (OSError, ValueError, FatalContractError) as exc:
@@ -157,11 +193,12 @@ def load_packaged_catalogue_artifact(
         stations,
         station_products,
         acquisition_provenance=acquisition_provenance,
-        source_descriptions=descriptions,
+        source_descriptions=None,
         catalogue_claims=claims,
         provenance_sha256=provenance_sha256,
         withheld_rows_already_applied=True,
         on_issue=on_issue,
+        _validated_source_tables=validated_source_tables,
     )
 
 
@@ -177,6 +214,7 @@ def packaged_catalogue_artifact_from_components(
     provenance_sha256: str | None = None,
     withheld_rows_already_applied: bool = False,
     on_issue: OnIssue = "warn",
+    _validated_source_tables: tuple[pl.DataFrame, Mapping[str, PhysicalFacts], pl.DataFrame] | None = None,
 ) -> PackagedCatalogArtifact:
     try:
         provider_info_df = _provider_info_to_df(provider_info)
@@ -238,9 +276,12 @@ def packaged_catalogue_artifact_from_components(
 
     if source_descriptions is not None:
         _validate_source_descriptions(source_descriptions, provider_id, products, stations, acquisition_provenance)
+    elif _validated_source_tables is not None:
+        _, facts_by_id, series_df = _validated_source_tables
+        _validate_source_series_tables(facts_by_id, series_df, provider_id, products, stations, acquisition_provenance)
     if catalogue_claims is not None:
         _validate_catalogue_claims(catalogue_claims, provider_id, products, stations, acquisition_provenance)
-    return PackagedCatalogArtifact(
+    artifact = PackagedCatalogArtifact(
         provider_info=provider_info_df.row(0, named=True),
         products=products,
         stations=stations,
@@ -250,6 +291,10 @@ def packaged_catalogue_artifact_from_components(
         catalogue_claims=catalogue_claims,
         provenance_sha256=provenance_sha256,
     )
+    if _validated_source_tables is not None and source_descriptions is None:
+        facts_df, facts_by_id, series_df = _validated_source_tables
+        object.__setattr__(artifact, "_source_series_tables", (facts_df, series_df, dict(facts_by_id)))
+    return artifact
 
 
 def _validate_format(path: Path, provider_id: object) -> dict[str, object]:
@@ -394,6 +439,9 @@ def _apply_withheld_facts(
     *,
     allow_missing_rows: bool,
 ) -> tuple[dict[str, object], pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    withheld_facts = _provenance_header(provenance).withheld_facts
+    if not withheld_facts:
+        return dict(provider_info), products, stations, station_products
     normalized_provider = dict(provider_info)
     tables = {
         "product": products,
@@ -403,7 +451,6 @@ def _apply_withheld_facts(
     schemas = dict(_CATALOGUE_FACT_SCHEMAS)
     station_row_ids: list[str] = []
     station_product_row_keys: list[tuple[str, str]] = []
-    withheld_facts = _provenance_header(provenance).withheld_facts
     station_counts: dict[str, int] | None = None
     sp_counts: dict[tuple[str, str], int] | None = None
     if any(group.catalogue_rows for group in withheld_facts):
@@ -550,7 +597,7 @@ def _read_provider_json(path: Path) -> Mapping[str, object]:
 
 def _read_parquet(path: Path) -> pl.DataFrame:
     try:
-        return pl.read_parquet(path)
+        return pl.read_parquet(path, low_memory=True)
     except pl.exceptions.PolarsError as exc:
         raise CorruptCatalogArtifactError(f"Unable to read parquet catalogue file: {path}") from exc
 
@@ -632,6 +679,100 @@ def _unique_values(df: pl.DataFrame, column_name: str) -> set[object]:
     return set(df[column_name].drop_nulls().unique().to_list())
 
 
+def _check_evidence_refs(
+    refs: Iterable[str],
+    provider_id: str,
+    declared_facts: set[str],
+    checked_refs: set[str],
+) -> None:
+    for ref in refs:
+        if ref in checked_refs:
+            continue
+        if ref.startswith("catalogue:"):
+            _, ref_provider, fact_name = ref.split(":", 2)
+            if ref_provider != provider_id or fact_name not in declared_facts:
+                raise CorruptCatalogArtifactError(f"Source description references undeclared catalogue evidence: {ref}")
+        checked_refs.add(ref)
+
+
+def _check_physical_facts_evidence(
+    facts: PhysicalFacts,
+    provider_id: str,
+    declared_facts: set[str],
+    checked_refs: set[str],
+) -> None:
+    for name in type(facts).model_fields:
+        field_val = getattr(facts, name)
+        if hasattr(field_val, "evidence"):
+            _check_evidence_refs(field_val.evidence, provider_id, declared_facts, checked_refs)
+
+
+def _validate_source_series_tables(
+    facts_by_id: Mapping[str, PhysicalFacts],
+    series_df: pl.DataFrame,
+    provider_id: str,
+    products: pl.DataFrame,
+    stations: pl.DataFrame,
+    evidence: CatalogueEvidence | None,
+) -> None:
+    if series_df.is_empty():
+        return
+    if set(series_df["provider_id"].unique().to_list()) != {provider_id}:
+        raise CorruptCatalogArtifactError("Source descriptions provider does not match catalogue")
+    if series_df.select("product_id").join(products.select("product_id"), on="product_id", how="anti").height:
+        raise CorruptCatalogArtifactError("Source description references absent catalogue coordinates")
+    if (
+        series_df.filter(pl.col("station_id").is_not_null())
+        .select("station_id")
+        .join(stations.select("station_id"), on="station_id", how="anti")
+        .height
+    ):
+        raise CorruptCatalogArtifactError("Source description references absent catalogue coordinates")
+
+    has_station_ids, has_conflict, bad_series_id, has_identity_key = series_df.select(
+        (pl.col("station_ids").list.len() > 0).any().alias("_has_sids"),
+        ((pl.col("station_ids").list.len() > 0) & pl.col("station_id").is_not_null()).any().alias("_has_conflict"),
+        (pl.col("series_id").is_not_null() & pl.col("station_id").is_null()).any().alias("_bad_sid"),
+        pl.col("identity_key").is_not_null().any().alias("_has_ikey"),
+    ).row(0)
+
+    if has_station_ids:
+        exploded_st = (
+            series_df.select(pl.int_range(pl.len(), dtype=pl.UInt32).alias("_r"), "station_ids")
+            .filter(pl.col("station_ids").list.len() > 0)
+            .explode("station_ids")
+        )
+        if exploded_st.select(pl.struct("_r", "station_ids").is_duplicated().any()).item() or (
+            exploded_st.select(pl.col("station_ids").alias("station_id"))
+            .join(stations.select("station_id"), on="station_id", how="anti")
+            .height
+        ):
+            raise CorruptCatalogArtifactError("Source description references invalid catalogue station scope")
+    if has_conflict:
+        raise CorruptCatalogArtifactError("Source description has conflicting station scopes")
+    if bad_series_id:
+        raise CorruptCatalogArtifactError("Concrete source-series ID requires station scope")
+
+    dup_cols: list[str] = ["station_id", "product_id", "series_id", "identity_namespace", "identity_published_id"]
+    if has_station_ids:
+        dup_cols.append("station_ids")
+    if has_identity_key:
+        dup_cols.append("identity_key")
+    if series_df.select(dup_cols).is_duplicated().any():
+        raise CorruptCatalogArtifactError("Duplicate catalogue source description")
+
+    declared_facts = set(evidence.facts["name"].unique().to_list()) if evidence is not None else set()
+    checked_refs: set[str] = set()
+    _check_evidence_refs(
+        series_df["identity_evidence"].explode().unique().to_list(),
+        provider_id,
+        declared_facts,
+        checked_refs,
+    )
+    for facts in facts_by_id.values():
+        _check_physical_facts_evidence(facts, provider_id, declared_facts, checked_refs)
+
+
 def _validate_source_descriptions(
     descriptions: SourceDescriptions,
     provider_id: str,
@@ -647,15 +788,6 @@ def _validate_source_descriptions(
     keys = set()
     checked_refs: set[str] = set()
     checked_facts_ids: set[int] = set()
-
-    def _check_ref(ref: str) -> None:
-        if ref in checked_refs:
-            return
-        if ref.startswith("catalogue:"):
-            _, ref_provider, fact_name = ref.split(":", 2)
-            if ref_provider != provider_id or fact_name not in declared_facts:
-                raise CorruptCatalogArtifactError(f"Source description references undeclared catalogue evidence: {ref}")
-        checked_refs.add(ref)
 
     for item in descriptions.descriptions:
         if item.product_id not in product_ids or (item.station_id is not None and item.station_id not in station_ids):
@@ -680,17 +812,12 @@ def _validate_source_descriptions(
         if key in keys:
             raise CorruptCatalogArtifactError("Duplicate catalogue source description")
         keys.add(key)
-        for ref in item.identity.evidence:
-            _check_ref(ref)
+        _check_evidence_refs(item.identity.evidence, provider_id, declared_facts, checked_refs)
         for facts in item.facts:
             fid = id(facts)
             if fid in checked_facts_ids:
                 continue
-            for name in type(facts).model_fields:
-                field_val = getattr(facts, name)
-                if hasattr(field_val, "evidence"):
-                    for ref in field_val.evidence:
-                        _check_ref(ref)
+            _check_physical_facts_evidence(facts, provider_id, declared_facts, checked_refs)
             checked_facts_ids.add(fid)
 
 
@@ -704,14 +831,15 @@ def _validate_catalogue_claims(
     validate_catalogue(claims, CATALOGUE_SERIES_CLAIMS_SCHEMA, on_issue="raise")
     if claims.is_empty():
         return
-    if set(claims["provider_id"]) != {provider_id}:
+    if set(claims["provider_id"].unique().to_list()) != {provider_id}:
         raise CorruptCatalogArtifactError("Catalogue claim provider does not match artifact")
-    if set(claims["station_id"]) - set(stations["station_id"]) or set(claims["product_id"]) - set(
-        products["product_id"]
+    if (
+        claims.select("station_id").join(stations.select("station_id"), on="station_id", how="anti").height
+        or claims.select("product_id").join(products.select("product_id"), on="product_id", how="anti").height
     ):
         raise CorruptCatalogArtifactError("Catalogue claims reference absent catalogue coordinates")
-    refs = set(claims["evidence"].explode())
-    declared = set(evidence.facts["name"]) if evidence is not None else set()
+    refs = set(claims["evidence"].explode().unique().to_list())
+    declared = set(evidence.facts["name"].unique().to_list()) if evidence is not None else set()
     if any(
         not isinstance(ref, str)
         or not ref.startswith(f"catalogue:{provider_id}:")
@@ -726,9 +854,12 @@ def _validate_catalogue_claims(
     ).height:
         raise CorruptCatalogArtifactError("Catalogue claims require identity, coordinates and evidence")
 
-    names = claims.select(pl.col("native_coordinates").list.eval(pl.element().struct.field("name")).alias("names"))
-    if names.filter(
-        pl.col("names").list.eval(pl.element().is_null() | (pl.element() == "")).list.any()
-        | (pl.col("names").list.n_unique() != pl.col("names").list.len())
-    ).height:
+    coords = (
+        claims.select(pl.int_range(pl.len(), dtype=pl.UInt32).alias("_r"), "native_coordinates")
+        .explode("native_coordinates")
+        .select("_r", pl.col("native_coordinates").struct.field("name").alias("_name"))
+    )
+    if coords.filter(pl.col("_name").is_null() | (pl.col("_name") == "")).height or (
+        coords.select(pl.struct("_r", "_name").is_duplicated().any()).item()
+    ):
         raise CorruptCatalogArtifactError("Catalogue claim coordinate names must be nonempty and unique")

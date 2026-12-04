@@ -70,15 +70,45 @@ _NUMBER_TEXT = r"[ \t\u00a0]*[+-]?(?:(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-
 _NUMBER_TEXT_RE = re.compile(_NUMBER_TEXT)
 _SEPARATOR = r"[ \t\u00a0]*"
 _SPLIT_INLINE_RE_CACHE: dict[str, re.Pattern[str]] = {}
+_PLAIN_QUOTED_JSON_STR_PATTERN = r'^"[^"\\\x00-\x1f]*"$'
+_SIMPLE_JSON_FLOAT_PATTERN = r"^-?(?:0|[1-9][0-9]*)\.[0-9]+$"
+_SIMPLE_JSON_INT_PATTERN = r"^(?:0|-?[1-9][0-9]*)$"
+_SIMPLE_JSON_UINT_PATTERN = r"^(?:0|[1-9][0-9]*)$"
+_HAS_NON_WS = r"[^\s\x1c-\x1f]"
 _PLAIN_QUOTED_JSON_STR_FULLMATCH = re.compile(r'"[^"\\\x00-\x1f]*"').fullmatch
 _SIMPLE_JSON_FLOAT_FULLMATCH = re.compile(r"-?(?:0|[1-9][0-9]*)\.[0-9]+").fullmatch
 _SIMPLE_JSON_INT_FULLMATCH = re.compile(r"0|-?[1-9][0-9]*").fullmatch
+_METADATA_ATTR_COLS = (
+    "source_field",
+    "source_scope",
+    "source_value",
+    "source_dtype",
+    "source_unit",
+    "support_fact",
+    "source_datum",
+    "source_datum_field",
+    "source_datum_dtype",
+    "datum_support_fact",
+)
 
 
 def _unquote_json_str(encoded: str) -> str:
     if _PLAIN_QUOTED_JSON_STR_FULLMATCH(encoded) is not None:
         return encoded[1:-1]
     return cast("str", json.loads(encoded))
+
+
+def _unquote_json_str_series(series: pl.Series) -> pl.Series:
+    if series.is_empty() or series.null_count() == series.len():
+        return series
+    plain = series.str.contains(_PLAIN_QUOTED_JSON_STR_PATTERN)
+    escaped = series.is_not_null() & ~plain.fill_null(False)
+    unquoted = series.str.strip_prefix('"').str.strip_suffix('"')
+    if not escaped.any():
+        return unquoted
+    indices = escaped.arg_true().to_list()
+    decoded = [cast("str", json.loads(series[idx])) for idx in indices]
+    return unquoted.scatter(indices, decoded)
 
 
 def split_inline_quantity(value: object, suffix: str) -> str | None:
@@ -175,281 +205,415 @@ def metadata_support_fact(attribute_role: str, source_field: str, source_scope: 
     return f"metadata.{attribute_role}.{scope}{source_field}"
 
 
+def _int_scalar_ok_expr(col_name: str, dtype_col_name: str) -> pl.Expr:
+    val = pl.col(col_name)
+    dtype = pl.col(dtype_col_name)
+    is_sint = val.str.contains(_SIMPLE_JSON_INT_PATTERN)
+    is_uint = val.str.contains(_SIMPLE_JSON_UINT_PATTERN)
+    as_i64 = val.cast(pl.Int64, strict=False)
+    as_u64 = val.cast(pl.UInt64, strict=False)
+    sint_checks = pl.lit(False)
+    for bits in (8, 16, 32, 64):
+        lo, hi = _INTEGER_BOUNDS[f"Int{bits}"]
+        sint_checks = sint_checks | ((dtype == f"Int{bits}") & as_i64.is_between(lo, hi, closed="both"))
+    uint_checks = pl.lit(False)
+    for bits in (8, 16, 32, 64):
+        lo, hi = _INTEGER_BOUNDS[f"UInt{bits}"]
+        uint_checks = uint_checks | ((dtype == f"UInt{bits}") & as_u64.is_between(lo, hi, closed="both"))
+    return ((is_sint & sint_checks) | (is_uint & uint_checks)).fill_null(False)
+
+
 def source_metadata_frame(stations: pl.DataFrame, metadata: pl.DataFrame) -> pl.DataFrame:
     """Validate the packaged projection and select each gauge's attributes once."""
     if metadata.schema != SOURCE_METADATA_SCHEMA:
         raise FatalContractError("Packaged station metadata has an invalid schema")
-    # Bitmask per (provider_id, station_id, attribute_role):
-    #   1: single non-no_metadata row
-    #   2: single no_metadata row
-    #   5: multiple non-no_metadata rows
-    #   6: no_metadata combined with any other row (including duplicate no_metadata)
-    groups: dict[tuple[str, str, str], int] = {}
+    unique_stations = stations.select(_KEYS).unique() if stations.width else stations.unique()
     if metadata.height:
-        m_cols = metadata.to_dict(as_series=False)
-        provs = m_cols["provider_id"]
-        sids = m_cols["station_id"]
-        s_fields = m_cols["source_field"]
-        s_scopes = m_cols["source_scope"]
-        s_values = m_cols["source_value"]
-        s_dtypes = m_cols["source_dtype"]
-        s_units = m_cols["source_unit"]
-        states = m_cols["state"]
-        roles = m_cols["attribute_role"]
-        sup_facts = m_cols["support_fact"]
-        s_datums = m_cols["source_datum"]
-        s_datum_fields = m_cols["source_datum_field"]
-        s_datum_dtypes = m_cols["source_datum_dtype"]
-        datum_sup_facts = m_cols["datum_support_fact"]
-        for idx in range(len(provs)):
-            prov = provs[idx]
-            sid = sids[idx]
-            role = roles[idx]
-            state = states[idx]
-            if not prov or not sid or not role or not state:
-                raise FatalContractError("Packaged station metadata has a missing identity, role or state")
-            group = (prov, sid, role)
-            prev = groups.get(group, 0)
-            s_field = s_fields[idx]
-            s_scope = s_scopes[idx]
-            s_value = s_values[idx]
-            s_dtype = s_dtypes[idx]
-            s_unit = s_units[idx]
-            sup_fact = sup_facts[idx]
-            s_datum = s_datums[idx]
-            s_datum_field = s_datum_fields[idx]
-            s_datum_dtype = s_datum_dtypes[idx]
-            datum_sup_fact = datum_sup_facts[idx]
-            if state == "no_metadata":
-                groups[group] = 2 if prev == 0 else 6
-                if (
-                    s_field is not None
-                    or s_scope is not None
-                    or s_value is not None
-                    or s_dtype is not None
-                    or s_unit is not None
-                    or sup_fact is not None
-                    or s_datum is not None
-                    or s_datum_field is not None
-                    or s_datum_dtype is not None
-                    or datum_sup_fact is not None
-                ):
-                    raise FatalContractError("Packaged no_metadata row contains source attributes")
-                continue
-            groups[group] = 1 if prev == 0 else (6 if (prev & 2) else 5)
-            if (
-                not s_field
-                or not s_field.strip()
-                or not s_dtype
-                or not s_dtype.strip()
-                or not sup_fact
-                or not sup_fact.strip()
-            ):
-                raise FatalContractError("Packaged station metadata lacks field, dtype or support fact")
-            if s_scope is not None and not s_scope.strip():
-                raise FatalContractError("Packaged station metadata has an empty source scope")
-            if s_dtype not in SOURCE_SCALAR_DTYPES:
-                raise FatalContractError("Packaged station metadata has an unsupported source dtype")
-            if role in ("station_name", "water_body_name") and s_dtype != "String":
-                raise FatalContractError("Packaged source name requires String source dtype")
-            if role != "elevation" and (
-                s_datum is not None
-                or s_datum_field is not None
-                or s_datum_dtype is not None
-                or datum_sup_fact is not None
-            ):
-                raise FatalContractError("Packaged datum association requires an elevation field")
-            if datum_sup_fact is None:
-                if s_datum is not None or s_datum_field is not None:
-                    raise FatalContractError("Packaged datum association lacks its support fact")
-            elif (
-                datum_sup_fact != f"{metadata_support_fact('elevation', s_field, s_scope)}.datum"
-                or (s_datum is None and s_datum_field is None)
-                or (s_datum_field is not None and not s_datum_field.strip())
-            ):
-                raise FatalContractError("Packaged datum association has invalid field or support")
-            if s_datum_field is None:
-                if s_datum_dtype is not None:
-                    raise FatalContractError("Packaged declared datum cannot have a native dtype")
-            else:
-                if s_datum_dtype not in SOURCE_DATUM_DTYPES:
-                    raise FatalContractError("Packaged native datum requires a string or integer dtype")
-                if (
-                    s_datum is not None
-                    and s_datum_dtype != "String"
-                    and str(_scalar(s_datum, s_datum_dtype)) != s_datum
-                ):
-                    raise FatalContractError("Packaged datum code does not match its native dtype")
-            if state == "source_null":
-                if s_value is not None:
-                    raise FatalContractError("Packaged source_null row contains a value")
-            else:
-                _scalar(s_value, s_dtype)
-    if 6 in groups.values():
-        raise FatalContractError("Packaged no_metadata conflicts with source attributes")
-    if metadata.select(*_KEYS, "attribute_role", "source_scope", "source_field").is_duplicated().any():
-        raise FatalContractError("Packaged station metadata contains duplicate source fields")
-    unique_stations = stations.unique()
-    if unique_stations.height:
-        st_cols = unique_stations.to_dict(as_series=False)
-        for provider, station in zip(st_cols["provider_id"], st_cols["station_id"], strict=True):
-            if (
-                (provider, station, "station_name") not in groups
-                or (provider, station, "water_body_name") not in groups
-                or (provider, station, "drainage_area") not in groups
-                or (provider, station, "elevation") not in groups
-            ):
+        is_no_meta = pl.col("state") == "no_metadata"
+        is_exposed = ~is_no_meta
+        expected_datum_fact = (
+            pl.lit("metadata.elevation.")
+            + pl.when(pl.col("source_scope").is_not_null())
+            .then(pl.col("source_scope") + pl.lit("."))
+            .otherwise(pl.lit(""))
+            + pl.col("source_field")
+            + pl.lit(".datum")
+        )
+        rules: tuple[tuple[pl.Expr, str], ...] = (
+            (
+                pl.col("provider_id").is_null()
+                | (pl.col("provider_id") == "")
+                | pl.col("station_id").is_null()
+                | (pl.col("station_id") == "")
+                | pl.col("attribute_role").is_null()
+                | pl.col("state").is_null(),
+                "Packaged station metadata has a missing identity, role or state",
+            ),
+            (
+                is_no_meta & pl.any_horizontal(*(pl.col(col).is_not_null() for col in _METADATA_ATTR_COLS)),
+                "Packaged no_metadata row contains source attributes",
+            ),
+            (
+                is_exposed
+                & (
+                    pl.col("source_field").is_null()
+                    | ~pl.col("source_field").str.contains(_HAS_NON_WS)
+                    | pl.col("source_dtype").is_null()
+                    | ~pl.col("source_dtype").str.contains(_HAS_NON_WS)
+                    | pl.col("support_fact").is_null()
+                    | ~pl.col("support_fact").str.contains(_HAS_NON_WS)
+                ),
+                "Packaged station metadata lacks field, dtype or support fact",
+            ),
+            (
+                is_exposed & pl.col("source_scope").is_not_null() & ~pl.col("source_scope").str.contains(_HAS_NON_WS),
+                "Packaged station metadata has an empty source scope",
+            ),
+            (
+                is_exposed & ~pl.col("source_dtype").is_in(list(SOURCE_SCALAR_DTYPES)),
+                "Packaged station metadata has an unsupported source dtype",
+            ),
+            (
+                is_exposed
+                & pl.col("attribute_role").is_in(["station_name", "water_body_name"])
+                & (pl.col("source_dtype") != "String"),
+                "Packaged source name requires String source dtype",
+            ),
+            (
+                is_exposed
+                & (pl.col("attribute_role") != "elevation")
+                & pl.any_horizontal(
+                    pl.col("source_datum").is_not_null(),
+                    pl.col("source_datum_field").is_not_null(),
+                    pl.col("source_datum_dtype").is_not_null(),
+                    pl.col("datum_support_fact").is_not_null(),
+                ),
+                "Packaged datum association requires an elevation field",
+            ),
+            (
+                is_exposed
+                & pl.col("datum_support_fact").is_null()
+                & (pl.col("source_datum").is_not_null() | pl.col("source_datum_field").is_not_null()),
+                "Packaged datum association lacks its support fact",
+            ),
+            (
+                is_exposed
+                & pl.col("datum_support_fact").is_not_null()
+                & (
+                    (pl.col("datum_support_fact") != expected_datum_fact)
+                    | (pl.col("source_datum").is_null() & pl.col("source_datum_field").is_null())
+                    | (
+                        pl.col("source_datum_field").is_not_null()
+                        & ~pl.col("source_datum_field").str.contains(_HAS_NON_WS)
+                    )
+                ),
+                "Packaged datum association has invalid field or support",
+            ),
+            (
+                is_exposed & pl.col("source_datum_field").is_null() & pl.col("source_datum_dtype").is_not_null(),
+                "Packaged declared datum cannot have a native dtype",
+            ),
+            (
+                is_exposed
+                & pl.col("source_datum_field").is_not_null()
+                & (
+                    pl.col("source_datum_dtype").is_null()
+                    | ~pl.col("source_datum_dtype").is_in(list(SOURCE_DATUM_DTYPES))
+                ),
+                "Packaged native datum requires a string or integer dtype",
+            ),
+            (
+                is_exposed
+                & pl.col("source_datum_field").is_not_null()
+                & pl.col("source_datum").is_not_null()
+                & (pl.col("source_datum_dtype") != "String")
+                & ~_int_scalar_ok_expr("source_datum", "source_datum_dtype"),
+                "__CHECK_DATUM__",
+            ),
+            (
+                is_exposed & (pl.col("state") == "source_null") & pl.col("source_value").is_not_null(),
+                "Packaged source_null row contains a value",
+            ),
+        )
+        sv = pl.col("source_value")
+        sd = pl.col("source_dtype")
+        fast_scalar_ok = (
+            ((sd == "String") & sv.str.contains(_PLAIN_QUOTED_JSON_STR_PATTERN))
+            | (
+                sd.is_in(["Float32", "Float64"])
+                & sv.str.contains(_SIMPLE_JSON_FLOAT_PATTERN)
+                & sv.cast(pl.Float64, strict=False).is_finite()
+            )
+            | ((sd == "Boolean") & sv.is_in(["true", "false"]))
+            | _int_scalar_ok_expr("source_value", "source_dtype")
+        ).fill_null(False)
+        scalar_residual_expr = (pl.col("state") == "value") & (sv.is_null() | ~fast_scalar_ok)
+        rule_flags = metadata.select(
+            *(expr.fill_null(False).any().alias(f"r{idx}") for idx, (expr, _) in enumerate(rules)),
+            scalar_residual_expr.fill_null(False).any().alias("r_scalar"),
+        ).row(0)
+
+        if any(rule_flags):
+            first_failure: tuple[int, int, str] | None = None
+            for rule_idx, (expr, message) in enumerate(rules):
+                if not rule_flags[rule_idx]:
+                    continue
+                mask = metadata.select(expr.fill_null(False).alias("_m"))["_m"]
+                if message == "__CHECK_DATUM__":
+                    for row_idx in mask.arg_true().to_list():
+                        s_datum = metadata["source_datum"][row_idx]
+                        s_datum_dtype = metadata["source_datum_dtype"][row_idx]
+                        try:
+                            mismatch = str(_scalar(s_datum, s_datum_dtype)) != s_datum
+                        except FatalContractError as exc:
+                            cand = (row_idx, rule_idx, str(exc))
+                            if first_failure is None or cand < first_failure:
+                                first_failure = cand
+                            break
+                        if mismatch:
+                            cand = (row_idx, rule_idx, "Packaged datum code does not match its native dtype")
+                            if first_failure is None or cand < first_failure:
+                                first_failure = cand
+                            break
+                elif mask.any():
+                    row_idx = int(mask.arg_true()[0])
+                    cand = (row_idx, rule_idx, message)
+                    if first_failure is None or cand < first_failure:
+                        first_failure = cand
+
+            if rule_flags[-1]:
+                mask = metadata.select(scalar_residual_expr.fill_null(False).alias("_m"))["_m"]
+                for row_idx in mask.arg_true().to_list():
+                    if first_failure is not None and row_idx >= first_failure[0]:
+                        break
+                    s_val = metadata["source_value"][row_idx]
+                    s_dtype = metadata["source_dtype"][row_idx]
+                    try:
+                        _scalar(s_val, s_dtype)
+                    except FatalContractError as exc:
+                        cand = (row_idx, len(rules), str(exc))
+                        if first_failure is None or cand < first_failure:
+                            first_failure = cand
+                        break
+
+            if first_failure is not None:
+                raise FatalContractError(first_failure[2])
+
+        group_stats = metadata.group_by("provider_id", "station_id", "attribute_role").agg(
+            pl.len().alias("_n"),
+            is_no_meta.any().alias("_has_no_meta"),
+        )
+        if group_stats.select((pl.col("_has_no_meta") & (pl.col("_n") > 1)).any()).item():
+            raise FatalContractError("Packaged no_metadata conflicts with source attributes")
+        if metadata.select(*_KEYS, "attribute_role", "source_scope", "source_field").is_duplicated().any():
+            raise FatalContractError("Packaged station metadata contains duplicate source fields")
+        if unique_stations.height:
+            role_counts = group_stats.group_by(_KEYS).len("_role_count")
+            missing = (
+                unique_stations.join(role_counts, on=_KEYS, how="left")
+                .select((pl.col("_role_count").is_null() | (pl.col("_role_count") != len(ATTRIBUTE_ROLES))).any())
+                .item()
+            )
+            if missing:
                 raise FatalContractError("Selected station role is absent from packaged station metadata")
+    elif unique_stations.height:
+        raise FatalContractError("Selected station role is absent from packaged station metadata")
+
     return metadata.join(unique_stations, on=_KEYS, how="semi").sort(
         *_KEYS, "attribute_role", "source_field", "source_scope", "source_value", "support_fact"
     )
 
 
+def _summary_quantity_values(frame: pl.DataFrame) -> pl.Series:
+    """Transform summary quantity JSON strings in Polars with exact fallback on escaped strings."""
+    if not frame.height:
+        return frame["source_value"]
+    is_str_val = (pl.col("source_dtype") == "String") & pl.col("source_value").is_not_null()
+    plain = pl.col("source_value").str.contains(_PLAIN_QUOTED_JSON_STR_PATTERN)
+    unquoted = pl.col("source_value").str.strip_prefix('"').str.strip_suffix('"')
+
+    expr = pl.col("source_value")
+    for prov, role, scope, field in _PADDED_QUANTITY_FIELDS:
+        scope_cond = pl.col("source_scope").is_null() if scope is None else (pl.col("source_scope") == scope)
+        key_cond = (
+            is_str_val
+            & (pl.col("provider_id") == prov)
+            & (pl.col("attribute_role") == role)
+            & scope_cond
+            & (pl.col("source_field") == field)
+        )
+        num_match = plain & unquoted.str.contains(rf"^{_NUMBER_TEXT}$")
+        cleaned = pl.lit('"') + unquoted.str.strip_chars_start(" \t\u00a0") + pl.lit('"')
+        expr = pl.when(key_cond & num_match).then(cleaned).otherwise(expr)
+
+    for (prov, role, scope, field), (unit, suffix) in _INLINE_QUANTITY_FIELDS.items():
+        scope_cond = pl.col("source_scope").is_null() if scope is None else (pl.col("source_scope") == scope)
+        key_cond = (
+            is_str_val
+            & (pl.col("provider_id") == prov)
+            & (pl.col("attribute_role") == role)
+            & scope_cond
+            & (pl.col("source_field") == field)
+            & (pl.col("source_unit") == unit)
+        )
+        extracted = unquoted.str.extract(rf"^({_NUMBER_TEXT}){_SEPARATOR}{re.escape(suffix)}{_SEPARATOR}$", 1)
+        inline_match = plain & extracted.is_not_null()
+        expr = pl.when(key_cond & inline_match).then(pl.lit('"') + extracted + pl.lit('"')).otherwise(expr)
+
+    out = frame.select(expr.alias("_v"))["_v"]
+    # Check escaped rows matching any special rule
+    rule_cond = pl.lit(False)
+    for prov, role, scope, field in (*_PADDED_QUANTITY_FIELDS, *_INLINE_QUANTITY_FIELDS):
+        scope_cond = pl.col("source_scope").is_null() if scope is None else (pl.col("source_scope") == scope)
+        rule_cond = rule_cond | (
+            (pl.col("provider_id") == prov)
+            & (pl.col("attribute_role") == role)
+            & scope_cond
+            & (pl.col("source_field") == field)
+        )
+    escaped_rule_mask = frame.select((is_str_val & rule_cond & ~plain.fill_null(False)).alias("_m"))["_m"]
+    if escaped_rule_mask.any():
+        indices = escaped_rule_mask.arg_true().to_list()
+        sub = frame[indices].select(
+            "provider_id",
+            "attribute_role",
+            "source_scope",
+            "source_field",
+            "source_value",
+            "source_dtype",
+            "source_unit",
+        )
+        decoded = [_summary_quantity_value_fields(*row) for row in sub.iter_rows()]
+        out = out.scatter(indices, decoded)
+    return out
+
+
 def station_metadata_frame(stations: pl.DataFrame, source: pl.DataFrame, locations: pl.DataFrame) -> pl.DataFrame:
     """Summarise validated source rows with aligned lists ordered by native field."""
-    sorted_stations = stations.unique().sort(_KEYS)
+    sorted_stations = (stations.select(_KEYS) if stations.width else stations).unique().sort(_KEYS)
     if not sorted_stations.height:
         return pl.DataFrame(schema=STATION_METADATA_SCHEMA)
 
-    # Tuple layout: (source_field, source_scope, source_value, source_dtype, source_unit, state, source_datum)
-    attributes: dict[
-        tuple[str, str, str], list[tuple[str, str | None, str | None, str | None, str | None, str, str | None]]
-    ] = {}
-    if source.height:
-        src_sorted = source.sort("source_field", "source_scope")
-        src_cols = src_sorted.to_dict(as_series=False)
-        for prov, sid, role, state, s_field, s_scope, s_val, s_dtype, s_unit, s_datum in zip(
-            src_cols["provider_id"],
-            src_cols["station_id"],
-            src_cols["attribute_role"],
-            src_cols["state"],
-            src_cols["source_field"],
-            src_cols["source_scope"],
-            src_cols["source_value"],
-            src_cols["source_dtype"],
-            src_cols["source_unit"],
-            src_cols["source_datum"],
-            strict=True,
-        ):
-            if state != "no_metadata":
-                attributes.setdefault((prov, sid, role), []).append(
-                    (s_field, s_scope, s_val, s_dtype, s_unit, state, s_datum)
-                )
-
-    geometry: dict[tuple[str, str], tuple[float | None, float | None, str | None]] = {}
     if locations.height:
-        loc_cols = locations.to_dict(as_series=False)
-        for prov, sid, lat, lon, crs in zip(
-            loc_cols["provider_id"],
-            loc_cols["station_id"],
-            loc_cols["latitude"],
-            loc_cols["longitude"],
-            loc_cols["crs"],
-            strict=True,
-        ):
-            geometry[(prov, sid)] = (lat, lon, crs)
-
-    st_cols = sorted_stations.to_dict(as_series=False)
-    out_provs: list[str] = st_cols["provider_id"]
-    out_sids: list[str] = st_cols["station_id"]
-    out_names: list[str | None] = []
-    out_lats: list[float | None] = []
-    out_lons: list[float | None] = []
-    out_crs: list[str | None] = []
-    out_wb_field: list[list[str] | None] = []
-    out_wb_val: list[list[str | None] | None] = []
-    out_da_field: list[list[str] | None] = []
-    out_da_val: list[list[str | None] | None] = []
-    out_da_unit: list[list[str | None] | None] = []
-    out_el_field: list[list[str] | None] = []
-    out_el_val: list[list[str | None] | None] = []
-    out_el_unit: list[list[str | None] | None] = []
-    out_el_datum: list[list[str | None] | None] = []
-
-    for provider, station in zip(out_provs, out_sids, strict=True):
-        loc = geometry.get((provider, station))
-        if loc is not None:
-            out_lats.append(loc[0])
-            out_lons.append(loc[1])
-            out_crs.append(loc[2])
-        else:
-            out_lats.append(None)
-            out_lons.append(None)
-            out_crs.append(None)
-
-        name_items = attributes.get((provider, station, "station_name"))
-        if name_items:
-            names: set[str] = set()
-            for item in name_items:
-                if item[5] == "value" and item[2] is not None:
-                    parsed_name = _unquote_json_str(item[2])
-                    if parsed_name.strip():
-                        names.add(parsed_name)
-            out_names.append(next(iter(names)) if len(names) == 1 else None)
-        else:
-            out_names.append(None)
-
-        wb_items = attributes.get((provider, station, "water_body_name"))
-        if wb_items:
-            out_wb_field.append([item[0] for item in wb_items])
-            out_wb_val.append([_unquote_json_str(item[2]) if item[2] is not None else None for item in wb_items])
-        else:
-            out_wb_field.append(None)
-            out_wb_val.append(None)
-
-        da_items = attributes.get((provider, station, "drainage_area"))
-        if da_items:
-            out_da_field.append([item[0] for item in da_items])
-            out_da_val.append(
-                [
-                    _summary_quantity_value_fields(
-                        provider, "drainage_area", item[1], item[0], item[2], item[3], item[4]
-                    )
-                    for item in da_items
-                ]
+        loc = (
+            locations.select("provider_id", "station_id", "latitude", "longitude", "crs")
+            .unique(subset=_KEYS, keep="last")
+            .with_columns(
+                pl.col("latitude").cast(pl.Float64),
+                pl.col("longitude").cast(pl.Float64),
+                pl.col("crs").cast(pl.String),
             )
-            out_da_unit.append([item[4] for item in da_items])
-        else:
-            out_da_field.append(None)
-            out_da_val.append(None)
-            out_da_unit.append(None)
+        )
+        result = sorted_stations.join(loc, on=_KEYS, how="left", maintain_order="left")
+    else:
+        result = sorted_stations.with_columns(
+            pl.lit(None, dtype=pl.Float64).alias("latitude"),
+            pl.lit(None, dtype=pl.Float64).alias("longitude"),
+            pl.lit(None, dtype=pl.String).alias("crs"),
+        )
 
-        el_items = attributes.get((provider, station, "elevation"))
-        if el_items:
-            out_el_field.append([item[0] for item in el_items])
-            out_el_val.append(
-                [
-                    _summary_quantity_value_fields(provider, "elevation", item[1], item[0], item[2], item[3], item[4])
-                    for item in el_items
-                ]
-            )
-            out_el_unit.append([item[4] for item in el_items])
-            out_el_datum.append([item[6] for item in el_items])
-        else:
-            out_el_field.append(None)
-            out_el_val.append(None)
-            out_el_unit.append(None)
-            out_el_datum.append(None)
-
-    def _list_series(name: str, values: list[list[str] | None] | list[list[str | None] | None]) -> pl.Series:
-        return pl.Series(name, values, dtype=pl.List(pl.String))
-
-    return pl.DataFrame(
-        [
-            pl.Series("provider_id", out_provs, dtype=pl.String),
-            pl.Series("station_id", out_sids, dtype=pl.String),
-            pl.Series("station_name", out_names, dtype=pl.String),
-            pl.Series("latitude", out_lats, dtype=pl.Float64),
-            pl.Series("longitude", out_lons, dtype=pl.Float64),
-            pl.Series("crs", out_crs, dtype=pl.String),
-            _list_series("water_body_name_field", out_wb_field),
-            _list_series("water_body_name_value", out_wb_val),
-            _list_series("drainage_area_field", out_da_field),
-            _list_series("drainage_area_value", out_da_val),
-            _list_series("drainage_area_unit", out_da_unit),
-            _list_series("elevation_field", out_el_field),
-            _list_series("elevation_value", out_el_val),
-            _list_series("elevation_unit", out_el_unit),
-            _list_series("elevation_datum", out_el_datum),
-        ]
+    exposed = (
+        source.filter(pl.col("state") != "no_metadata").join(sorted_stations, on=_KEYS, how="semi")
+        if source.height
+        else source
     )
+
+    if exposed.height:
+        name_rows = exposed.filter(
+            (pl.col("attribute_role") == "station_name")
+            & (pl.col("state") == "value")
+            & pl.col("source_value").is_not_null()
+        )
+        if name_rows.height:
+            decoded_names = _unquote_json_str_series(name_rows["source_value"]).alias("_decoded_name")
+            name_agg = (
+                name_rows.select(*_KEYS, decoded_names)
+                .filter(pl.col("_decoded_name").str.contains(_HAS_NON_WS))
+                .group_by(_KEYS)
+                .agg(
+                    pl.col("_decoded_name").n_unique().alias("_n"),
+                    pl.col("_decoded_name").first().alias("_first"),
+                )
+                .select(
+                    *_KEYS,
+                    pl.when(pl.col("_n") == 1).then(pl.col("_first")).otherwise(None).alias("station_name"),
+                )
+            )
+            result = result.join(name_agg, on=_KEYS, how="left", maintain_order="left")
+        else:
+            result = result.with_columns(pl.lit(None, dtype=pl.String).alias("station_name"))
+
+        wb_rows = exposed.filter(pl.col("attribute_role") == "water_body_name")
+        if wb_rows.height:
+            wb_sorted = wb_rows.sort("provider_id", "station_id", "source_field", "source_scope")
+            wb_agg = (
+                wb_sorted.with_columns(_unquote_json_str_series(wb_sorted["source_value"]).alias("_wb_val"))
+                .group_by(_KEYS, maintain_order=True)
+                .agg(
+                    pl.col("source_field").alias("water_body_name_field"),
+                    pl.col("_wb_val").alias("water_body_name_value"),
+                )
+            )
+            result = result.join(wb_agg, on=_KEYS, how="left", maintain_order="left")
+        else:
+            result = result.with_columns(
+                pl.lit(None, dtype=pl.List(pl.String)).alias("water_body_name_field"),
+                pl.lit(None, dtype=pl.List(pl.String)).alias("water_body_name_value"),
+            )
+
+        da_rows = exposed.filter(pl.col("attribute_role") == "drainage_area")
+        if da_rows.height:
+            da_sorted = da_rows.sort("provider_id", "station_id", "source_field", "source_scope")
+            da_agg = (
+                da_sorted.with_columns(_summary_quantity_values(da_sorted).alias("_da_val"))
+                .group_by(_KEYS, maintain_order=True)
+                .agg(
+                    pl.col("source_field").alias("drainage_area_field"),
+                    pl.col("_da_val").alias("drainage_area_value"),
+                    pl.col("source_unit").alias("drainage_area_unit"),
+                )
+            )
+            result = result.join(da_agg, on=_KEYS, how="left", maintain_order="left")
+        else:
+            result = result.with_columns(
+                pl.lit(None, dtype=pl.List(pl.String)).alias("drainage_area_field"),
+                pl.lit(None, dtype=pl.List(pl.String)).alias("drainage_area_value"),
+                pl.lit(None, dtype=pl.List(pl.String)).alias("drainage_area_unit"),
+            )
+
+        el_rows = exposed.filter(pl.col("attribute_role") == "elevation")
+        if el_rows.height:
+            el_sorted = el_rows.sort("provider_id", "station_id", "source_field", "source_scope")
+            el_agg = (
+                el_sorted.with_columns(_summary_quantity_values(el_sorted).alias("_el_val"))
+                .group_by(_KEYS, maintain_order=True)
+                .agg(
+                    pl.col("source_field").alias("elevation_field"),
+                    pl.col("_el_val").alias("elevation_value"),
+                    pl.col("source_unit").alias("elevation_unit"),
+                    pl.col("source_datum").alias("elevation_datum"),
+                )
+            )
+            result = result.join(el_agg, on=_KEYS, how="left", maintain_order="left")
+        else:
+            result = result.with_columns(
+                pl.lit(None, dtype=pl.List(pl.String)).alias("elevation_field"),
+                pl.lit(None, dtype=pl.List(pl.String)).alias("elevation_value"),
+                pl.lit(None, dtype=pl.List(pl.String)).alias("elevation_unit"),
+                pl.lit(None, dtype=pl.List(pl.String)).alias("elevation_datum"),
+            )
+    else:
+        result = result.with_columns(
+            pl.lit(None, dtype=pl.String).alias("station_name"),
+            pl.lit(None, dtype=pl.List(pl.String)).alias("water_body_name_field"),
+            pl.lit(None, dtype=pl.List(pl.String)).alias("water_body_name_value"),
+            pl.lit(None, dtype=pl.List(pl.String)).alias("drainage_area_field"),
+            pl.lit(None, dtype=pl.List(pl.String)).alias("drainage_area_value"),
+            pl.lit(None, dtype=pl.List(pl.String)).alias("drainage_area_unit"),
+            pl.lit(None, dtype=pl.List(pl.String)).alias("elevation_field"),
+            pl.lit(None, dtype=pl.List(pl.String)).alias("elevation_value"),
+            pl.lit(None, dtype=pl.List(pl.String)).alias("elevation_unit"),
+            pl.lit(None, dtype=pl.List(pl.String)).alias("elevation_datum"),
+        )
+
+    return result.select(list(STATION_METADATA_SCHEMA)).cast(STATION_METADATA_SCHEMA)

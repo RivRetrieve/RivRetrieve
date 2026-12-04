@@ -1199,3 +1199,217 @@ def test_usgs_padding_cleanup_does_not_expand_to_other_quantity_fields(change):
     keys = source.select("provider_id", "station_id")
     summary = station_metadata_frame(keys, source, pl.DataFrame())
     assert summary[f"{item['attribute_role']}_value"].to_list() == [['" 001.20"']]
+
+
+def test_columnar_station_metadata_handles_escapes_unicode_ws_int128_and_conflicts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Verify source_metadata_frame and station_metadata_frame avoid DataFrame.to_dict row materialization
+    def forbidden_to_dict(self, *args, **kwargs):
+        raise AssertionError("station_metadata must not call DataFrame.to_dict")
+
+    # Test valid + edge cases: escaped JSON strings, \x1c whitespace, ie_opw inline, escaped alt_va, Int128/UInt128, duplicate locations
+    rows = [
+        # Station 001: escaped JSON name + escaped whitespace-only alternative + escaped water_body + ie_opw inline + escaped alt_va + Int128
+        {
+            "provider_id": "ie_opw",
+            "station_id": "001",
+            "source_field": "name1",
+            "source_scope": None,
+            "source_value": json.dumps('A "B"\u00a0'),
+            "source_dtype": "String",
+            "source_unit": None,
+            "state": "value",
+            "attribute_role": "station_name",
+            "support_fact": "metadata.station_name.name1",
+        },
+        {
+            "provider_id": "ie_opw",
+            "station_id": "001",
+            "source_field": "name2",
+            "source_scope": None,
+            "source_value": json.dumps("\u00a0\x1c"),
+            "source_dtype": "String",
+            "source_unit": None,
+            "state": "value",
+            "attribute_role": "station_name",
+            "support_fact": "metadata.station_name.name2",
+        },
+        {
+            "provider_id": "ie_opw",
+            "station_id": "001",
+            "source_field": "wb",
+            "source_scope": None,
+            "source_value": json.dumps('R\\"X\nY'),
+            "source_dtype": "String",
+            "source_unit": None,
+            "state": "value",
+            "attribute_role": "water_body_name",
+            "support_fact": "metadata.water_body_name.wb",
+        },
+        {
+            "provider_id": "ie_opw",
+            "station_id": "001",
+            "source_field": "CATCHMENT_SIZE",
+            "source_scope": "hydro_stations",
+            "source_value": json.dumps("12.5 km²", ensure_ascii=False),
+            "source_dtype": "String",
+            "source_unit": "km²",
+            "state": "value",
+            "attribute_role": "drainage_area",
+            "support_fact": "metadata.drainage_area.hydro_stations.CATCHMENT_SIZE",
+        },
+        {
+            "provider_id": "ie_opw",
+            "station_id": "001",
+            "source_field": "big_elev",
+            "source_scope": None,
+            "source_value": "170141183460469231731687303715884105727",
+            "source_dtype": "Int128",
+            "source_unit": "m",
+            "state": "value",
+            "attribute_role": "elevation",
+            "support_fact": "metadata.elevation.big_elev",
+        },
+        # Station 002 (usgs_nwis): escaped alt_va leading \u00a0 + UInt128 area
+        {
+            "provider_id": "usgs_nwis",
+            "station_id": "002",
+            "source_field": "s_nm",
+            "source_scope": None,
+            "source_value": '"One"',
+            "source_dtype": "String",
+            "source_unit": None,
+            "state": "value",
+            "attribute_role": "station_name",
+            "support_fact": "metadata.station_name.s_nm",
+        },
+        {
+            "provider_id": "usgs_nwis",
+            "station_id": "002",
+            "source_field": None,
+            "source_scope": None,
+            "source_value": None,
+            "source_dtype": None,
+            "source_unit": None,
+            "state": "no_metadata",
+            "attribute_role": "water_body_name",
+            "support_fact": None,
+        },
+        {
+            "provider_id": "usgs_nwis",
+            "station_id": "002",
+            "source_field": "u128_area",
+            "source_scope": None,
+            "source_value": "340282366920938463463374607431768211455",
+            "source_dtype": "UInt128",
+            "source_unit": "sq mi",
+            "state": "value",
+            "attribute_role": "drainage_area",
+            "support_fact": "metadata.drainage_area.u128_area",
+        },
+        {
+            "provider_id": "usgs_nwis",
+            "station_id": "002",
+            "source_field": "alt_va",
+            "source_scope": None,
+            "source_value": '"\\u00a00.00"',
+            "source_dtype": "String",
+            "source_unit": "feet",
+            "state": "value",
+            "attribute_role": "elevation",
+            "support_fact": "metadata.elevation.alt_va",
+        },
+    ]
+    source = pl.DataFrame(rows, schema=SOURCE_METADATA_SCHEMA)
+    keys = source.select("provider_id", "station_id").unique()
+    locations = pl.DataFrame(
+        {
+            "provider_id": ["ie_opw", "ie_opw"],
+            "station_id": ["001", "001"],
+            "latitude": [53.0, 53.5],
+            "longitude": [-6.0, -6.5],
+            "crs": ["old", "EPSG:4326"],
+        }
+    )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pl.DataFrame, "to_dict", forbidden_to_dict)
+        validated = source_metadata_frame(keys, source)
+        summary = station_metadata_frame(keys, validated, locations)
+
+    assert summary["station_name"].to_list() == ['A "B"\u00a0', "One"]
+    assert summary["latitude"].to_list() == [53.5, None]
+    assert summary["crs"].to_list() == ["EPSG:4326", None]
+    assert summary["water_body_name_value"].to_list() == [['R\\"X\nY'], None]
+    assert summary["drainage_area_value"].to_list() == [['"12.5"'], ["340282366920938463463374607431768211455"]]
+    assert summary["elevation_value"].to_list() == [["170141183460469231731687303715884105727"], ['"0.00"']]
+
+    # Conflict: duplicate no_metadata or no_metadata + value
+    dup_no_meta = pl.concat([source, source.filter(pl.col("state") == "no_metadata")])
+    with pytest.raises(FatalContractError, match="no_metadata conflicts"):
+        source_metadata_frame(keys, dup_no_meta)
+
+    mixed_no_meta = pl.concat(
+        [
+            source,
+            pl.DataFrame(
+                [
+                    {
+                        "provider_id": "usgs_nwis",
+                        "station_id": "002",
+                        "attribute_role": "station_name",
+                        "state": "no_metadata",
+                    }
+                ],
+                schema=SOURCE_METADATA_SCHEMA,
+            ),
+        ]
+    )
+    with pytest.raises(FatalContractError, match="no_metadata conflicts"):
+        source_metadata_frame(keys, mixed_no_meta)
+
+    # Non-ASCII whitespace \x1c alone in source_field must be rejected
+    bad_ws = source.with_columns(
+        pl.when(pl.col("source_field") == "name1")
+        .then(pl.lit("\x1c"))
+        .otherwise(pl.col("source_field"))
+        .alias("source_field")
+    )
+    with pytest.raises(FatalContractError, match="lacks field"):
+        source_metadata_frame(keys, bad_ws)
+
+    # Integer literal overflowing 64-bit bounds for Int32/Int64 must not bypass validation via null cast
+    overflow_val = source.with_columns(
+        pl.when(pl.col("source_field") == "big_elev")
+        .then(pl.lit("9" * 30))
+        .otherwise(pl.col("source_value"))
+        .alias("source_value"),
+        pl.when(pl.col("source_field") == "big_elev")
+        .then(pl.lit("Int32"))
+        .otherwise(pl.col("source_dtype"))
+        .alias("source_dtype"),
+    )
+    with pytest.raises(FatalContractError, match="does not match its source dtype"):
+        source_metadata_frame(keys, overflow_val)
+
+    overflow_datum = source.with_columns(
+        pl.when(pl.col("source_field") == "big_elev")
+        .then(pl.lit("9" * 30))
+        .otherwise(pl.col("source_datum"))
+        .alias("source_datum"),
+        pl.when(pl.col("source_field") == "big_elev")
+        .then(pl.lit("elevation_datum"))
+        .otherwise(pl.col("source_datum_field"))
+        .alias("source_datum_field"),
+        pl.when(pl.col("source_field") == "big_elev")
+        .then(pl.lit("Int32"))
+        .otherwise(pl.col("source_datum_dtype"))
+        .alias("source_datum_dtype"),
+        pl.when(pl.col("source_field") == "big_elev")
+        .then(pl.lit("metadata.elevation.big_elev.datum"))
+        .otherwise(pl.col("datum_support_fact"))
+        .alias("datum_support_fact"),
+    )
+    with pytest.raises(FatalContractError, match="does not match its source dtype"):
+        source_metadata_frame(keys, overflow_datum)
