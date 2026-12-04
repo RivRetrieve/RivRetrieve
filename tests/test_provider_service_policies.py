@@ -97,7 +97,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
 
     covered_providers = {pid for service in effective.services for pid in service.provider_ids}
     assert covered_providers == set(BUILTIN_PROVIDER_IDS)
-    assert len(covered_providers) == 29
+    assert len(covered_providers) == 30
 
     df = effective.to_polars()
     assert not df.is_empty()
@@ -1015,6 +1015,26 @@ def test_it_arpae_service_policy_declares_three_overridable_services() -> None:
     relaxed_by_id = {svc.service_id: svc for svc in relaxed.services}
     assert relaxed_by_id["it_arpae.eve_rest"].minimum_interval_seconds == 0.1
     assert relaxed_by_id["it_arpae.eve_rest"].max_in_flight == 4
+
+
+def test_de_bayern_service_policy_uses_default_conservative_html_recommendation() -> None:
+    effective = rr.policy("de_bayern")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "de_bayern.gkd_html"
+    assert svc.host_origins == ("https://www.gkd.bayern.de",)
+    assert svc.operations == ("observations",)
+    assert svc.minimum_interval_seconds == 1.0
+    assert svc.max_in_flight == 1
+
+    relaxed = rr.policy(
+        "de_bayern",
+        policy=RequestPolicy(
+            services={"de_bayern.gkd_html": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 2
 
 
 def test_bg_nimh_service_policy_uses_overridable_recommendation() -> None:

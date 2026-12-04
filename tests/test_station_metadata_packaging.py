@@ -88,6 +88,7 @@ for provider_id in provider_ids:
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_bayern",
         "de_pegelonline",
         "ee_est",
         "fr_hubeau",
@@ -330,6 +331,21 @@ assert dict(it_arpae_source.select("attribute_role", "state").iter_rows()) == {
     "water_body_name": "value",
     "drainage_area": "no_metadata",
     "elevation": "value",
+}
+
+de_bayern_gauge = rr.find(provider="de_bayern", station="11944004")
+de_bayern_summary = rr.metadata(de_bayern_gauge).row(0, named=True)
+assert de_bayern_summary["station_name"] == "Achsheim"
+assert de_bayern_summary["water_body_name_value"] == ["Schmutter"]
+assert de_bayern_summary["drainage_area_unit"] == ["km2"]
+assert de_bayern_summary["elevation_unit"] == ["m"]
+assert de_bayern_summary["elevation_datum"] == ["m NHN (DHHN2016)"]
+de_bayern_wt_only = rr.metadata(rr.find(provider="de_bayern", station="24088001"), view="source")
+assert dict(de_bayern_wt_only.select("attribute_role", "state").iter_rows()) == {
+    "station_name": "value",
+    "water_body_name": "value",
+    "drainage_area": "no_metadata",
+    "elevation": "no_metadata",
 }
 
 thames = rr.find(provider="uk_nrfa", station="39001")

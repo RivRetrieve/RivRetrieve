@@ -49,7 +49,7 @@ def _inputs(provider: str):
         ("monitoring_locations.json",)
         if provider == "usgs_nwis"
         else ("station_codes.json",)
-        if provider in {"ee_est", "it_arpae"}
+        if provider in {"de_bayern", "ee_est", "it_arpae"}
         else ()
     )
     fp = _fingerprint(directory, extra_files=extra_files)
@@ -95,7 +95,7 @@ def _inputs(provider: str):
         files["station_metadata.parquet"] = (directory / "station_metadata.parquet").read_bytes()
     if provider == "usgs_nwis":
         files["monitoring_locations.json"] = (directory / "monitoring_locations.json").read_bytes()
-    if provider in {"ee_est", "it_arpae"}:
+    if provider in {"de_bayern", "ee_est", "it_arpae"}:
         files["station_codes.json"] = (directory / "station_codes.json").read_bytes()
     if fp is not None and _fingerprint(directory, extra_files=extra_files) == fp:
         _INPUTS_CACHE[directory] = (fp, provenance, origins, files)
@@ -459,6 +459,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                     "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
                     "cl_dga": "maintenance/catalogue/cl_dga/official/native.parquet",
                     "co_ideam": "maintenance/catalogue/co_ideam/official/native.parquet",
+                    "de_bayern": "maintenance/catalogue/de_bayern/official/native.parquet",
                     "de_pegelonline": "maintenance/catalogue/de_pegelonline/official/native.parquet",
                     "dk_vanda": "maintenance/catalogue/dk_vanda/official",
                     "ee_est": "maintenance/catalogue/ee_est/official/native.parquet",

@@ -170,7 +170,9 @@ def test_complete_ordered_provenance_roundtrip(provider):
     assert reconstruct_provenance(parsed).model_dump(mode="json") == old.model_dump(mode="json")
 
 
-@pytest.mark.parametrize("provider", ["at_ehyd", "be_wal", "bg_nimh", "co_ideam", "it_arpae", "pe_senamhi"])
+@pytest.mark.parametrize(
+    "provider", ["at_ehyd", "be_wal", "bg_nimh", "co_ideam", "de_bayern", "it_arpae", "pe_senamhi"]
+)
 def test_selected_metadata_publication_has_declared_source_lineage(provider: str):
     from importlib import import_module
 
@@ -208,7 +210,14 @@ def test_selected_metadata_publication_has_declared_source_lineage(provider: str
         metadata_support_fact(field.attribute_role, field.source_field, field.source_scope)
         for field in station_metadata_fields
     }
-    assert {fact for fact in provenance.fact_universe if fact.startswith("metadata.")} == expected_facts
+    expected_datum_facts = {
+        f"{metadata_support_fact(field.attribute_role, field.source_field, field.source_scope)}.datum"
+        for field in station_metadata_fields
+        if field.datum_field is not None or field.datum is not None
+    }
+    assert {fact for fact in provenance.fact_universe if fact.startswith("metadata.")} == (
+        expected_facts | expected_datum_facts
+    )
     assert set(metadata["support_fact"].drop_nulls()) == expected_facts
     adopted = {fact for item in build.inputs for fact in item.facts}
     direct = {
@@ -717,6 +726,7 @@ def _assert_metadata_source_extensions_and_restore_original(provenance):
             "bg_nimh",
             "ch_foen",
             "co_ideam",
+            "de_bayern",
             "de_pegelonline",
             "dk_vanda",
             "ee_est",
@@ -751,6 +761,7 @@ def test_historical_projection_preserves_sources_and_validates_metadata(provider
             "bg_nimh",
             "ch_foen",
             "co_ideam",
+            "de_bayern",
             "de_pegelonline",
             "dk_vanda",
             "ee_est",

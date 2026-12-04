@@ -98,6 +98,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "uk_nrfa",
         "usgs_nwis",
         "co_ideam",
+        "de_bayern",
         "de_pegelonline",
         "ee_est",
         "ie_opw",
@@ -466,3 +467,22 @@ def test_bg_nimh_packaged_series_meaning_preserves_sofia_instantaneous_and_gauge
             assert facts.source_unit.value == "m3/s"
             assert facts.normalized_unit == "m3/s"
             assert facts.vertical_reference.value is None
+
+
+def test_de_bayern_packaged_series_meaning_preserves_daily_subdaily_and_gauge_zero_datums():
+    from rivretrieve._internal.source_series import ClippingAxis, EvidenceState
+
+    artifact = load_packaged_catalogue_artifact(BASE / "de_bayern/catalogue")
+    s_16005701, _ = catalogue_series(artifact, scope=SeriesScope(station_ids=("16005701",)))
+    by_pid = {item.product_id: item.facts[0] for item in s_16005701}
+    assert len(by_pid) == 12
+    assert by_pid["discharge_daily_mean"].frequency.value == "P1D"
+    assert by_pid["discharge_daily_mean"].statistic.value == "mean"
+    assert by_pid["discharge_daily_mean"].temporal_support.value == "interval"
+    assert by_pid["discharge_daily_mean"].clipping_axis is ClippingAxis.CALENDAR_DATE
+    assert by_pid["discharge_daily_max"].temporal_support.state is EvidenceState.NOT_ESTABLISHED
+    assert by_pid["stage_daily_mean"].vertical_reference.value == "gauge_zero"
+    assert by_pid["stage_daily_mean"].vertical_datum.value is not None
+    assert by_pid["stage_subdaily"].frequency.state is EvidenceState.NOT_ESTABLISHED
+    assert by_pid["stage_subdaily"].time_zone.state is EvidenceState.SOURCE_SILENT
+    assert by_pid["stage_subdaily"].clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
