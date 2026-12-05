@@ -98,6 +98,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "uk_nrfa",
         "usgs_nwis",
         "co_ideam",
+        "de_bayern",
         "de_pegelonline",
         "ee_est",
         "ie_opw",

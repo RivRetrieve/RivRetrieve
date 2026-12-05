@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 import polars as pl
 import pytest
 
+import rivretrieve as rr
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionRecord,
     FactBinding,
@@ -16,7 +17,7 @@ from rivretrieve._internal.acquisition_provenance import (
     SourceStatement,
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt
-from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.issues import FatalContractError, ObservationsUnavailableError
 from rivretrieve._internal.providers.de_bayern.catalogue_series import PRODUCT_SPECS
 from rivretrieve._internal.providers.de_bayern.declaration import declaration
 from rivretrieve._internal.providers.de_bayern.generate_catalogue import (
@@ -446,3 +447,66 @@ def test_build_native_catalogue_and_metadata_partition() -> None:
     assert cat.provider_info["citation"] == VERIFIED_CITATION
     assert cat.provider_info["catalogue_version"] == "2026-12-04"
     assert cat.provider_info["live_stations"] is False
+
+
+@pytest.mark.usefixtures("reuse_packaged_catalogues")
+def test_packaged_catalogue_offline_discovery_metadata_and_catalogue_only_fetch() -> None:
+    selection = rr.find(provider="de_bayern")
+    frame = rr.as_frame(selection)
+    assert frame["station_id"].n_unique() == 593
+    assert frame.height == 7_116
+    assert set(frame["quantity"].to_list()) == {"discharge", "stage", "temperature"}
+    assert set(frame["unit"].to_list()) == {"m3/s", "m", "degC"}
+    assert frame["frequency"].null_count() == 7_116
+    assert frame["statistic"].null_count() == 7_116
+
+    station_products = pl.read_parquet(declaration.catalogue / "station_products.parquet")
+    assert station_products.height == 7_116
+    assert station_products.filter(pl.col("availability") == "available").height == 4_940
+    assert station_products.filter(pl.col("availability") == "unknown").height == 2_176
+    assert station_products.filter(pl.col("availability") == "unavailable").height == 0
+
+    bischbrunn = station_products.filter(pl.col("station_id") == "24569000")
+    assert sorted(bischbrunn.filter(pl.col("availability") == "available")["product_id"].to_list()) == [
+        "discharge_daily_max",
+        "discharge_daily_mean",
+        "discharge_daily_min",
+        "discharge_subdaily",
+    ]
+    assert set(bischbrunn.filter(pl.col("product_id").str.starts_with("stage_"))["availability"].to_list()) == {
+        "unknown"
+    }
+
+    meta = rr.metadata(selection)
+    assert meta.height == 593
+    assert meta["crs"].unique().to_list() == ["unknown"]
+    assert meta["station_name"].null_count() == 0
+
+    alpine = meta.filter(pl.col("station_id") == "11416006").to_dicts()[0]
+    assert alpine["station_name"] == "Spielmannsau"
+    assert alpine["water_body_name_value"] == ["Traufbach"]
+    assert alpine["drainage_area_value"] == ["8.3"]
+    assert alpine["drainage_area_unit"] == ["km2"]
+    assert alpine["elevation_value"] == ["1026.62"]
+    assert alpine["elevation_unit"] == ["m"]
+    assert alpine["elevation_datum"] == ["m NHN (DHHN2016)"]
+
+    wt_only = meta.filter(pl.col("station_id") == "10060455").to_dicts()[0]
+    assert wt_only["station_name"] == "Regensburg Pfaffenstein"
+    assert wt_only["drainage_area_field"] is None
+    assert wt_only["elevation_field"] is None
+
+    descriptor = rr.describe("de_bayern")
+    assert descriptor["license"] == VERIFIED_LICENSE
+    assert descriptor["citation"] == VERIFIED_CITATION
+    assert descriptor["version"] == "2026-12-04"
+    provenance = rr.provenance("de_bayern")
+    assert provenance.header.provider_id == "de_bayern"
+    assert provenance.facts.height == 48
+
+    with pytest.raises(ObservationsUnavailableError, match="de_bayern"):
+        rr.fetch(
+            rr.find(provider="de_bayern", station="11416006", quantity="discharge"),
+            start="2025-01-01",
+            end="2025-01-02",
+        )
