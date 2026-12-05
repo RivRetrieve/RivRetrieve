@@ -41,8 +41,9 @@ with zero live HTTP calls during catalogue generation:
      *Stammdaten* pages).
    - Audit intake integrity (release pins, manifest/member digests, and
      receipts), verify `0` `robots.txt`-disallowed URLs across all 749
-     receipts, and verify a 100% station-universe match against Step 1's
-     `fluesse-map-*` originals.
+     receipts, and verify a 100% match against the eligible station universe
+     derived from Step 1's `fluesse-map-*` originals (plus all `156` WT
+     `/download?wertart=tmw` entries).
    - Preserve `de_bayern-catalogue-2026-12-04-v1` and all other existing
      collections intact without deleting or overwriting; if any station page or
      witness is missing, unverified, or contradicted, capture only those items
@@ -87,28 +88,44 @@ originals:
 Map `lat` and `lon` from `LfUMap.init` to `latitude` and `longitude` in
 `stations.parquet`:
 
-- **Strict CRS rule (matching `ie_epa` #1106):** Inspect GKD Bayern's map
-  scripts and published documentation during Step 2 (retaining any cited
-  publisher page/script through archive intake if relied upon). Publish
-  `crs = "EPSG:4326"` **only** when a GKD publisher document explicitly states
-  the coordinate reference system of those station coordinates — a web-map
-  display projection (such as Leaflet's default) alone does not justify the
-  label. Otherwise publish `crs = "unknown"` while keeping `latitude` and
-  `longitude` unchanged.
+- **Strict CRS rule (matching `ie_epa` #1106; tightens Step 1's shorthand
+  `EPSG:4326` note):** Inspect GKD Bayern's map scripts and published
+  documentation during Step 2 (retaining any cited publisher page/script
+  through archive intake if relied upon). Publish `crs = "EPSG:4326"` **only**
+  when a GKD publisher document explicitly states the coordinate reference
+  system of those station coordinates — a web-map display projection (such as
+  Leaflet's default) alone does not justify the label. Otherwise publish
+  `crs = "unknown"` while keeping `latitude` and `longitude` unchanged (and
+  record `STATION_CATALOGUE_ORIGINS["crs"]` using `Withheld()`, or
+  `NotPublished(Evidence(...))` if citing a specific silent publisher page,
+  rather than `Documented(...)`).
 - Record the CRS check result (and, as context only, any comparison with
   *Stammdaten* `ETRS89 / UTM Zone 32N` grid coordinates) in the continuing
   private research record.
 
 ## Products, availability, and published record dates
 
-- **12 Step 1 products (`products.parquet`):** Declare the 12 products covering
-  `discharge`, `stage`, and `temperature` across daily (`mean`, `max`, `min`
-  from `jahreswerte/tabelle`) and sub-daily (`einzelwerte` from
-  `messwerte/tabelle`). Assert only Step 1/2 facts (such as `observed_property`
-  and `unit` where established); leave Step 3 physical facts (`frequency`,
-  `statistic`, `period_type`, `period_anchor`) as `"unknown"` until Step 3
-  ([#1221](https://github.com/RivRetrieve/RivRetrieve/issues/1221)) establishes
-  and certifies them.
+- **12 Step 1 products (`products.parquet`) and minimal Step 2 `source_describer`:**
+  - Declare the 12 products covering discharge (`observed_property = "discharge"`,
+    canonical `unit = "m3/s"`), stage (`observed_property = "stage"`, canonical
+    `unit = "m"`), and river water temperature
+    (`observed_property = "water_temperature"`, canonical `unit = "degC"`; note
+    that `PhysicalFacts.quantity` and `rr.find(quantity=...)` use
+    `"temperature"`), across daily (`mean`, `max`, `min` from
+    `jahreswerte/tabelle`) and sub-daily (`einzelwerte` from
+    `messwerte/tabelle`).
+  - Leave Step 3 physical facts (`frequency`, `statistic`, `period_type`,
+    `period_anchor`) as `"unknown"` in `products.parquet` until Step 3
+    ([#1221](https://github.com/RivRetrieve/RivRetrieve/issues/1221)) establishes
+    and certifies them.
+  - Because `build_catalogue_metadata` in `catalogues/publication.py` requires
+    an explicit `source_describer` / `source_descriptions` whenever
+    `products.parquet` is non-empty, supply a minimal catalogue-level
+    `source_describer` in Step 2 (following `za_dws` or
+    `generic_source_descriptions`, populating only the established quantity and
+    leaving Step 3 `PhysicalFacts` fields `NOT_ESTABLISHED`) so
+    `source_series.parquet`, `physical_facts.parquet`, and
+    `series_claims.parquet` publish cleanly without pre-empting Step 3.
 - **Availability (`station_products.parquet`):** Emit full `station × product`
   rows across all admitted stations and the 12 products:
   - **`available`:** The station is eligible for that quantity under the Step 1
@@ -120,10 +137,15 @@ Map `lat` and `lon` from `LfUMap.init` to `latitude` and `longitude` in
     non-download-enabled `dl != "2"` exclusion where relevant).
   - **`unavailable`:** Not used, since GKD Bayern does not publish a binding
     non-existence claim for excluded or absent series.
-- **Published record dates:** Leave `published_record_start_date` and
-  `published_record_end_date` `null` uniformly across all 12 products in
-  Step 2 (avoiding asymmetric WT-only dates and avoiding >1,000 extra live
-  Q/W `/download` requests).
+- **Published record dates and deterministic catalogue dates:**
+  - Leave `published_record_start_date` and `published_record_end_date` `null`
+    uniformly across all 12 products in Step 2 (avoiding asymmetric WT-only
+    dates and avoiding >1,000 extra live Q/W `/download` requests).
+  - Derive both `last_catalogue_check` and `catalogue_version` deterministically
+    from the retained capture date(s) recorded in `native.parquet` (e.g.,
+    `2026-12-04`, or the latest retained capture date if a supplemental
+    collection is minted); no build clock enters the descriptor
+    ([docs/catalogue-provenance.md](../../docs/catalogue-provenance.md)).
 
 ## Descriptive station metadata (`station_metadata.parquet`)
 
@@ -131,36 +153,60 @@ Publish descriptive metadata through RivRetrieve's shared station-metadata path
 ([docs/station-metadata.md](../../docs/station-metadata.md)):
 
 - **`station_name`:** Native station name (`n` from `LfUMap.init` / *Stammdaten*).
-- **`water_body`:** `Gewässer` (`g` / *Stammdaten*).
+  Note that under `docs/station-metadata.md`, emitting more than one distinct
+  nonblank `station_name` value for a station (e.g. `10091008` *Passau* vs.
+  *Passau-Donau*) makes the scalar summary `station_name` `null` (preserving
+  both only in `view="source"`), whereas selecting one canonical hydrometric
+  field keeps scalar `station_name` populated.
+- **`water_body_name`:** `Gewässer` (`g` / *Stammdaten*).
 - **`drainage_area`:** `Einzugsgebiet` (`km²`) from hydrometric
-  (`wasserstand`/`abfluss`) *Stammdaten*. Map `--` to `source_null`; assign
-  `no_metadata` for water-temperature-only stations where *Stammdaten* omits
-  `Einzugsgebiet`.
+  (`wasserstand`/`abfluss`) *Stammdaten*.
 - **`elevation`:** `Pegelnullpunktshöhe` (`m`) with its verbatim published
   datum label (e.g. `m NHN (DHHN2016)`, `m NN (DHHN12)`, `m NN (Alt_System)`)
-  from hydrometric *Stammdaten*. Parse German decimal commas and thousands
-  separators (including Alpine gauges `>= 1,000 m`), map `--` (such as
-  `(virtuell)` gauges) to `source_null`, and **withhold `Geländehöhe`** on
+  from hydrometric *Stammdaten*. **Withhold `Geländehöhe`** on
   water-temperature-only stations (`no_metadata`) so gauge-zero height is never
   mixed with ground elevation.
-- Prefer hydrometric (`wasserstand`, else `abfluss`) *Stammdaten* over
-  `wassertemperatur` *Stammdaten* for stations appearing in both, using
-  `wassertemperatur` *Stammdaten* only for water-temperature-only stations.
-- Retain additional useful *Stammdaten* fields (such as `Betreiber`,
-  `Ostwert`/`Nordwert`, `Flusskilometer`, `Gemeinde`, `Landkreis`, and raw
-  `Pegelnullpunktshöhe` text) in `native.parquet` for Step 3/7 use.
+- **HTML extraction, placeholder normalization, and custom projection:**
+  - Prefer hydrometric (`wasserstand`, else `abfluss`) *Stammdaten* over
+    `wassertemperatur` *Stammdaten* for stations appearing in both, using
+    `wassertemperatur` *Stammdaten* only for water-temperature-only stations.
+  - During HTML-to-`native.parquet` extraction, parse both `Einzugsgebiet` and
+    `Pegelnullpunktshöhe` symmetrically from German decimal commas and
+    thousands separators (handling catchments `>= 1.000 km²` and Alpine gauges
+    `>= 1.000 m`) into typed `Float64` columns with `"--"` mapped to `None`,
+    while retaining the raw verbatim HTML strings alongside in `native.parquet`.
+    Review this `"--"` → `source_null` normalization in
+    `declarations/station_metadata/review.json` and disclose it in
+    `STATION_METADATA_NOTICE` (which feeds `croissant.json`).
+  - Supply an explicit custom `project_station_metadata` (passed via
+    `station_metadata=` and `metadata_implementation=` to
+    `build_catalogue_metadata()`, following `at_ehyd/station_metadata.py`, and
+    declared in `CATALOGUE_BUILD_DECLARATIONS` / `catalogue.json`) to emit the
+    hydrometric (`value` / `source_null`) vs. water-temperature-only
+    (`no_metadata` for `drainage_area` and `elevation`) partition.
+  - Retain additional useful *Stammdaten* fields (such as `Betreiber`,
+    `Ostwert`/`Nordwert`, `Flusskilometer`, `Gemeinde`, `Landkreis`, and raw
+    `Einzugsgebiet` / `Pegelnullpunktshöhe` strings) in `native.parquet` for
+    Step 3/7 use.
 
 ## Provider registration, format-v3 artifacts, and terms
 
-- **Registration on `port/de-bayern`:** Register `de_bayern` as
-  `CatalogueOnly` in `src/rivretrieve/_internal/providers/de_bayern/declaration.py`,
-  enroll `de_bayern` in `BUILTIN_PROVIDER_IDS`
-  (`src/rivretrieve/_internal/provider_manifest.py`) and
-  `ORIGIN_GATE_ENROLLED_PROVIDERS`
-  (`src/rivretrieve/_internal/catalogue_origins.py`), and add any minimal
-  packaging/discovery/documentation test enrollments required by existing
-  contract suites (leaving the full user guide for Step 7
-  [#1225](https://github.com/RivRetrieve/RivRetrieve/issues/1225)).
+- **Registration and mandatory `--logic-only` enrollments on `port/de-bayern`:**
+  - Register `de_bayern` as `CatalogueOnly` in
+    `src/rivretrieve/_internal/providers/de_bayern/declaration.py`, including a
+    minimal `catalogue_capture` `PublisherServicePolicy` for
+    `https://www.gkd.bayern.de` (`DEFAULT_SERVICE_POLICY`, matching
+    `za_dws/declaration.py`) as required by `tests/test_provider_service_policies.py`
+    for all `BUILTIN_PROVIDER_IDS`.
+  - Enroll `de_bayern` in `BUILTIN_PROVIDER_IDS`
+    (`src/rivretrieve/_internal/provider_manifest.py`) and
+    `ORIGIN_GATE_ENROLLED_PROVIDERS`
+    (`src/rivretrieve/_internal/catalogue_origins.py`), regenerate
+    `docs/_generated/reference-tables.md` via `scripts/generate_reference.py`,
+    and update any shared contract tests (such as `test_provider_service_policies.py`,
+    discovery, catalogue, metadata, documentation, and packaging checks)
+    required for `uv run pytest --logic-only` to pass. Leave the full user
+    guide for Step 7 ([#1225](https://github.com/RivRetrieve/RivRetrieve/issues/1225)).
 - **Packaged format-v3 artifacts:** Commit the complete generated catalogue
   under `src/rivretrieve/_internal/providers/de_bayern/catalogue/`:
   `format.json` (with `provenance_sha256`), `provider.json`, `products.parquet`,
@@ -168,26 +214,30 @@ Publish descriptive metadata through RivRetrieve's shared station-metadata path
   `physical_facts.parquet`, `series_claims.parquet`, `station_metadata.parquet`,
   `provenance.json`, all five `provenance_*.parquet` relation tables, and
   `croissant.json`.
-- **Terms and provenance parity:** `provider.json` must match
-  `verified_catalogue_terms` verbatim using the German `SourceStatement.exact_text`
-  recorded from Step 1's retained `/de/impressum` original:
-  - `license`: `"Namensnennung 4.0 International (CC BY 4.0)"`
-    (`https://creativecommons.org/licenses/by/4.0/deed.de`)
-  - `citation`: `"Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de"`
+- **Provider metadata, terms, and provenance parity:**
+  - Populate `ProviderInfoCatalog` fields for `CatalogueOnly`
+    (`live_stations=False`, `live_products=False`, `live_station_products=False`,
+    `bulk_observations` matching existing `CatalogueOnly` conventions, and
+    `catalogue_version` derived from the retained capture date).
+  - `provider.json` must match `verified_catalogue_terms` verbatim using the
+    German `SourceStatement.exact_text` recorded from Step 1's retained
+    `/de/impressum` original:
+    - `license`: `"Namensnennung 4.0 International (CC BY 4.0)"`
+      (`https://creativecommons.org/licenses/by/4.0/deed.de`)
+    - `citation`: `"Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de"`
 
 ## Open to engineering discretion and boundaries left to later Efforts
 
 - **Left to the Step 2 implementing agent:** Exact `product_id` strings,
-  `availability_reason` wording, exact `native.parquet` column layout,
-  `last_catalogue_check` date, representation of stations whose native names
-  differ across maps (e.g. `10091008` *Passau* vs. *Passau-Donau*) in
-  `station_metadata`, and any minimal `docs/providers/de_bayern.md` placeholder
-  or reference-table updates required by existing repository tests.
+  `availability_reason` wording, exact `native.parquet` column layout, choice
+  of single canonical hydrometric name vs. multi-field native names for gauges
+  such as `10091008` (*Passau* vs. *Passau-Donau*), and minimal placeholder
+  documentation if required by existing docs/reference tests.
 - **Explicitly out of Step 2 scope:**
   - **Step 3 ([#1221](https://github.com/RivRetrieve/RivRetrieve/issues/1221)):**
-    `SourceIdentity`, `PhysicalFacts`, daily `max`/`min` `temporal_support`,
-    series vertical-datum semantics, sub-daily cadence/time-zone/DST
-    verification, and `de_bayern.series` annotations.
+    Certified `SourceIdentity`, `PhysicalFacts` (`frequency`, `statistic`,
+    `temporal_support`, vertical-datum series semantics), sub-daily
+    cadence/time-zone/DST verification, and `de_bayern.series` annotations.
   - **Step 4 ([#1222](https://github.com/RivRetrieve/RivRetrieve/issues/1222)):**
     Request planning, windowing, HTML observation table parsing, and error/DST
     retrieval behavior.
@@ -212,9 +262,11 @@ Step 2 is complete when:
    `port/de-bayern` and `verification-evidence` commits) passes cleanly.
 2. **Public checks pass on `port/de-bayern`:** `uv run pytest --logic-only`
    (including catalogue descriptor/`mlcroissant`, lazy pushdown, station
-   metadata, packaging, and `de_bayern` unit tests), `ruff check`, and
-   `ty check` pass on `port/de-bayern`, and offline discovery (`rr.find`,
-   `rr.metadata`, `rr.describe`, `rr.provenance`) works for `de_bayern`.
+   metadata, packaging, service-policy, reference-table, and `de_bayern` unit
+   tests), `uv run ruff check`, `uv run ruff format --check`, and
+   `uv run ty check src` pass on `port/de-bayern`, and offline discovery
+   (`rr.find`, `rr.metadata`, `rr.describe`, `rr.provenance`) works for
+   `de_bayern`.
 3. **Research record, tracker, and public summary are updated:** Append
    verified Step 2 findings (exhaustive WT `/download` results, CRS check
    result, slug/name divergences, *Stammdaten* metadata partition and edge
