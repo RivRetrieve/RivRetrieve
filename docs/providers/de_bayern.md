@@ -19,24 +19,28 @@ Downloadable hydrological data from GKD Bayern are published under
 
 ## Stations
 
-The catalogue lists 593 flowing river and stream gauges in Bavaria (snapshot
-of 2026-12-04): 568 hydrometric stations and 25 water-temperature-only river
-stations. A GKD Bayern `fluesse` map station is included when it has at least
-one downloadable river series:
+The catalogue lists 593 flowing river and stream gauges published by GKD
+Bayern (including cross-border river gauges; snapshot of 2026-12-04): 568
+hydrometric stations and 25 water-temperature-only river stations. A GKD
+Bayern `fluesse` map station is included when it has at least one
+downloadable river series:
 
 - `abfluss` with `dl == "2"` (529 stations);
 - `wasserstand` with `dl == "2"` and `v == "W"` (550 stations); or
-- `wassertemperatur` with `dl == "2"`, `v == "T"` and an active
-  `/download?wertart=tmw` page (156 stations).
+- `wassertemperatur` entries verified download-enabled on
+  `/download?wertart=tmw` (156 stations; the `/de/fluesse/wassertemperatur`
+  map feed leaves `dl` unset, so every map entry is checked directly on its
+  download page).
 
-`station_id` is the 8-digit GKD Bayern *Messstellennummer* (`msnr`) exactly as
-published.
+`station_id` is the 8-digit GKD Bayern *Messstellen-Nr.* (published as `p` in
+`LfUMap.init`) exactly as published.
 
 The catalogue excludes:
 
-- standing-water lake gauges (`v == "S"` on `wasserstand` and
-  `wassertemperatur`);
-- map entries without CSV downloads (`dl != "2"`); and
+- standing-water/impoundment entries marked `v == "S"` on `wasserstand`
+  (`11606353`, `13134055`);
+- `abfluss` and `wasserstand` map entries without CSV downloads (`dl != "2"`);
+  and
 - non-river GKD layers (`seen`, `grundwasser`, `niederschlag`, `schnee`,
   `lufttemperatur`, `wind`).
 
@@ -51,20 +55,25 @@ so `crs` is `unknown`.
 
 ## Products
 
-| Product | GKD Bayern feed / `wertart` | Quantity | Unit |
+GKD Bayern exposes two CSV download modes per theme: daily tables
+(`jahreswerte/tabelle`, `/download?wertart=tmw`), which return daily mean,
+maximum and minimum columns together, and sub-daily tables
+(`messwerte/tabelle`, `/download?wertart=ezw`).
+
+| Product | GKD Bayern coordinate (`native_id`) | Quantity | Unit |
 | --- | --- | --- | --- |
-| `discharge_daily_mean` | `abfluss` (`tmw`) | discharge | m³/s |
-| `discharge_daily_max` | `abfluss` (`tmax`) | discharge | m³/s |
-| `discharge_daily_min` | `abfluss` (`tmin`) | discharge | m³/s |
-| `discharge_subdaily` | `abfluss` (`ezw`) | discharge | m³/s |
-| `stage_daily_mean` | `wasserstand` (`tmw`) | stage | m |
-| `stage_daily_max` | `wasserstand` (`tmax`) | stage | m |
-| `stage_daily_min` | `wasserstand` (`tmin`) | stage | m |
-| `stage_subdaily` | `wasserstand` (`ezw`) | stage | m |
-| `temperature_daily_mean` | `wassertemperatur` (`tmw`) | water temperature | °C |
-| `temperature_daily_max` | `wassertemperatur` (`tmax`) | water temperature | °C |
-| `temperature_daily_min` | `wassertemperatur` (`tmin`) | water temperature | °C |
-| `temperature_subdaily` | `wassertemperatur` (`ezw`) | water temperature | °C |
+| `discharge_daily_max` | `abfluss/jahreswerte/Maximum` (`wertart=tmw`) | discharge | m³/s |
+| `discharge_daily_mean` | `abfluss/jahreswerte/Mittelwert` (`wertart=tmw`) | discharge | m³/s |
+| `discharge_daily_min` | `abfluss/jahreswerte/Minimum` (`wertart=tmw`) | discharge | m³/s |
+| `discharge_subdaily` | `abfluss/messwerte/Abfluss` (`wertart=ezw`) | discharge | m³/s |
+| `stage_daily_max` | `wasserstand/jahreswerte/Maximum` (`wertart=tmw`) | stage | m |
+| `stage_daily_mean` | `wasserstand/jahreswerte/Mittelwert` (`wertart=tmw`) | stage | m |
+| `stage_daily_min` | `wasserstand/jahreswerte/Minimum` (`wertart=tmw`) | stage | m |
+| `stage_subdaily` | `wasserstand/messwerte/Wasserstand` (`wertart=ezw`) | stage | m |
+| `temperature_daily_max` | `wassertemperatur/jahreswerte/Maximum` (`wertart=tmw`) | water temperature | °C |
+| `temperature_daily_mean` | `wassertemperatur/jahreswerte/Wassertemperatur` (`wertart=tmw`) | water temperature | °C |
+| `temperature_daily_min` | `wassertemperatur/jahreswerte/Minimum` (`wertart=tmw`) | water temperature | °C |
+| `temperature_subdaily` | `wassertemperatur/messwerte/Wassertemperatur` (`wertart=ezw`) | water temperature | °C |
 
 Stage values are published in `cm` and normalized to `m` in RivRetrieve.
 Frequency, statistic, period type and period anchor are not yet established
@@ -77,8 +86,7 @@ water-temperature download probe:
 
 - **available**: the station satisfies the feed's download rule (`abfluss`
   `dl == "2"`, `wasserstand` `dl == "2"` and `v == "W"`, or
-  `wassertemperatur` `dl == "2"` and `v == "T"` with `/download?wertart=tmw`
-  enabled).
+  `wassertemperatur` verified download-enabled on `/download?wertart=tmw`).
 - **unknown**: the station does not satisfy the feed's download rule. Because
   absence from a map layer is not a statement of non-existence, RivRetrieve
   never marks a station-product `unavailable`.
