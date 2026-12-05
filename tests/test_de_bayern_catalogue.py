@@ -1,0 +1,512 @@
+"""Focused unit tests for Germany (Bavaria) LfU GKD Bayern (``de_bayern``) Step 2 catalogue."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, date, datetime
+
+import polars as pl
+import pytest
+
+import rivretrieve as rr
+from rivretrieve._internal.acquisition_provenance import (
+    AcquisitionRecord,
+    FactBinding,
+    NativeTableIdentity,
+    RecordingReference,
+    SourceStatement,
+)
+from rivretrieve._internal.catalogues.native import RetrievedAt
+from rivretrieve._internal.issues import FatalContractError, ObservationsUnavailableError
+from rivretrieve._internal.providers.de_bayern.catalogue_series import PRODUCT_SPECS
+from rivretrieve._internal.providers.de_bayern.declaration import declaration
+from rivretrieve._internal.providers.de_bayern.generate_catalogue import (
+    build_catalogue,
+    build_native_table,
+    extract_route_slug,
+    is_wt_download_enabled,
+    parse_einzugsgebiet,
+    parse_map_pointers,
+    parse_pegelnullpunkt,
+    parse_stammdaten_html,
+)
+from rivretrieve._internal.providers.de_bayern.origins import (
+    STATION_CATALOGUE_ORIGINS,
+    VERIFIED_CITATION,
+    VERIFIED_LICENSE,
+    build_acquisition_provenance,
+)
+from rivretrieve._internal.providers.de_bayern.station_metadata import project_station_metadata
+from rivretrieve._internal.providers.registration import CatalogueOnly
+
+
+def _map_html(pointers: list[dict[str, object]]) -> bytes:
+    payload = json.dumps({"pointer": pointers}, ensure_ascii=False)
+    return f"<html><body><script>LfUMap.init({payload});</script></body></html>".encode()
+
+
+def _stammdaten_html(rows: list[tuple[str, str]], *, title: str = "Stammdaten") -> bytes:
+    trs = "".join(f"<tr><td>{k}</td><td>{v}</td></tr>" for k, v in rows)
+    return f'<html><body><table class="no-dt"><tr><th colspan="2">{title}</th></tr>{trs}</table></body></html>'.encode()
+
+
+def _synthetic_provenance():
+    retrieved_at = datetime(2026, 12, 4, 10, 36, 33, tzinfo=UTC)
+    recordings = (
+        RecordingReference(
+            recording_id="de-bayern-fluesse-map-abfluss",
+            repository_path="maintenance/catalogue/de_bayern/official/access_web/fluesse-map-abfluss.body",
+            source_url="https://www.gkd.bayern.de/de/fluesse/abfluss",
+            retrieved_at=retrieved_at,
+            media_type="text/html",
+            sha256="a" * 64,
+        ),
+        RecordingReference(
+            recording_id="de-bayern-gkd-impressum",
+            repository_path="maintenance/catalogue/de_bayern/official/access_web/gkd-impressum.body",
+            source_url="https://www.gkd.bayern.de/de/impressum",
+            retrieved_at=retrieved_at,
+            media_type="text/html",
+            sha256="b" * 64,
+        ),
+    )
+    acquisitions = (
+        AcquisitionRecord(
+            acquisition_id="de-bayern-access-fluesse-map-abfluss",
+            method="http_campaign",
+            instant_type="retrieval",
+            description="Synthetic map index capture",
+            requested_from=("https://www.gkd.bayern.de/de/fluesse/abfluss",),
+            retrieved_at_start=retrieved_at,
+            recording_ids=("de-bayern-fluesse-map-abfluss",),
+        ),
+        AcquisitionRecord(
+            acquisition_id="de-bayern-access-terms",
+            method="http_request",
+            instant_type="retrieval",
+            description="Synthetic impressum capture",
+            requested_from=("https://www.gkd.bayern.de/de/impressum",),
+            retrieved_at_start=retrieved_at,
+            recording_ids=("de-bayern-gkd-impressum",),
+        ),
+    )
+    bindings = (
+        FactBinding(
+            source_id="de_bayern",
+            acquisition_id="de-bayern-access-fluesse-map-abfluss",
+            facts=(
+                "source.station.lfumap_abfluss",
+                "source.station.lfumap_wasserstand",
+                "source.station.lfumap_wassertemperatur",
+                "source.station.wt_download_eligibility",
+                "source.station.stammdaten_fields",
+                "source.station.wt_stammdaten_fields",
+                "source.station.pegelnullpunkt_definition",
+                "source.product.download_methodology",
+                "source.station_product.daily_table_witnesses",
+                "source.station_product.subdaily_table_witnesses",
+            ),
+            fact_group="synthetic_map",
+        ),
+        FactBinding(
+            source_id="de_bayern",
+            acquisition_id="de-bayern-access-terms",
+            facts=("source.provider.license", "source.provider.citation"),
+            fact_group="synthetic_terms",
+        ),
+    )
+    statements = (
+        SourceStatement(
+            kind="license",
+            exact_text=VERIFIED_LICENSE,
+            recording_id="de-bayern-gkd-impressum",
+            fact="source.provider.license",
+            verification_status="verified_public_recording",
+        ),
+        SourceStatement(
+            kind="citation",
+            exact_text=VERIFIED_CITATION,
+            recording_id="de-bayern-gkd-impressum",
+            fact="source.provider.citation",
+            verification_status="verified_public_recording",
+        ),
+    )
+    return build_acquisition_provenance(
+        NativeTableIdentity(
+            location_kind="retained",
+            repository_path="maintenance/catalogue/de_bayern/official/native.parquet",
+            revision="0" * 40,
+            sha256="c" * 64,
+            byte_size=1234,
+        ),
+        recordings,
+        acquisitions=acquisitions,
+        source_bindings=bindings,
+        statements=statements,
+    )
+
+
+def test_declaration_is_catalogue_only_with_service_policy() -> None:
+    assert isinstance(declaration.observations, CatalogueOnly)
+    assert declaration.required_credentials == ()
+    assert len(declaration.service_policies) == 1
+    assert declaration.service_policies[0].host_origins == ("https://www.gkd.bayern.de",)
+    assert declaration.service_policies[0].operations == ("catalogue_capture",)
+
+
+def test_parse_german_numbers_and_download_eligibility() -> None:
+    assert parse_einzugsgebiet("359,10 km2") == pytest.approx(359.10)
+    assert parse_einzugsgebiet("1.234,50 km²") == pytest.approx(1234.50)
+    assert parse_einzugsgebiet("--") is None
+    assert parse_einzugsgebiet("") is None
+
+    assert parse_pegelnullpunkt("437,85 m NHN (DHHN2016)") == (pytest.approx(437.85), "m NHN (DHHN2016)")
+    assert parse_pegelnullpunkt("1.026,62 m NHN (DHHN2016)") == (pytest.approx(1026.62), "m NHN (DHHN2016)")
+    assert parse_pegelnullpunkt("286,44 m NN (DHHN12)") == (pytest.approx(286.44), "m NN (DHHN12)")
+    assert parse_pegelnullpunkt("312,10 m NN (Alt_System)") == (pytest.approx(312.10), "m NN (Alt_System)")
+    assert parse_pegelnullpunkt("--") == (None, None)
+
+    assert is_wt_download_enabled(b"<p>Datenbestand vom 01.11.1980 bis zum 04.12.2026</p>") is True
+    assert is_wt_download_enabled(b"<p>F\xc3\xbcr diese Station ist kein Daten-Download m\xc3\xb6glich.</p>") is False
+    with pytest.raises(FatalContractError):
+        is_wt_download_enabled(b"<p>Unrecognized page body</p>")
+
+
+def test_extract_route_slug_and_parse_stammdaten() -> None:
+    assert (
+        extract_route_slug(
+            "https://www.gkd.bayern.de/de/fluesse/wasserstand/passau/passau-10091008/messwerte",
+            theme="wasserstand",
+            station_id="10091008",
+        )
+        == "passau/passau-10091008"
+    )
+    assert (
+        extract_route_slug(
+            "https://www.gkd.bayern.de/de/fluesse/wassertemperatur/passau/passau-donau-10091008/messwerte",
+            theme="wassertemperatur",
+            station_id="10091008",
+        )
+        == "passau/passau-donau-10091008"
+    )
+    with pytest.raises(FatalContractError):
+        extract_route_slug(
+            "https://www.gkd.bayern.de/de/fluesse/abfluss/bad/wrong-99999999/messwerte",
+            theme="abfluss",
+            station_id="10091008",
+        )
+
+    parsed = parse_stammdaten_html(
+        _stammdaten_html(
+            [
+                ("Messstellen-Nr.", "11416006"),
+                ("Betreiber", "Wasserwirtschaftsamt Kempten"),
+                ("Gew&auml;sser", "Trettach"),
+                ("Einzugsgebiet", "1.020,50 km2"),
+                ("Pegelnullpunktshöhe", "1.026,62 m NHN (DHHN2016)"),
+            ]
+        )
+    )
+    assert parsed["Messstellen-Nr."] == "11416006"
+    assert parsed["Gewässer"] == "Trettach"
+    assert parsed["Pegelnullpunktshöhe"] == "1.026,62 m NHN (DHHN2016)"
+
+
+def test_build_native_catalogue_and_metadata_partition() -> None:
+    q_map = parse_map_pointers(
+        _map_html(
+            [
+                # Eligible hydrometric Q+W+WT station (virtual gauge)
+                {
+                    "p": "16005703",
+                    "n": "München (virtuell)",
+                    "g": "Isar mit Stadtbächen",
+                    "lat": "48.1317",
+                    "lon": "11.5844",
+                    "dl": "2",
+                    "uri": "https://www.gkd.bayern.de/de/fluesse/abfluss/kelheim/muenchen-virtuell-16005703/messwerte",
+                },
+                # Inactive gauge 24569000: Q dl==2, W has dl==2 but v=None
+                {
+                    "p": "24569000",
+                    "n": "Bischbrunn",
+                    "g": "Metzenbach",
+                    "lat": "49.9059",
+                    "lon": "9.4625",
+                    "dl": "2",
+                    "uri": "https://www.gkd.bayern.de/de/fluesse/abfluss/main_unten/bischbrunn-24569000/messwerte",
+                },
+                # Excluded dl != 2 station
+                {
+                    "p": "11402770",
+                    "n": "Aitrach KW",
+                    "g": "Iller",
+                    "lat": "47.9400",
+                    "lon": "10.0900",
+                    "dl": "1",
+                    "uri": "https://www.gkd.bayern.de/de/fluesse/abfluss/iller_lech/aitrach-kw-11402770/messwerte",
+                },
+            ]
+        )
+    )
+    w_map = parse_map_pointers(
+        _map_html(
+            [
+                # Eligible W+WT station with slug divergence
+                {
+                    "p": "10091008",
+                    "n": "Passau",
+                    "g": "Donau",
+                    "lat": "48.5740",
+                    "lon": "13.4650",
+                    "dl": "2",
+                    "v": "W",
+                    "uri": "https://www.gkd.bayern.de/de/fluesse/wasserstand/passau/passau-10091008/messwerte",
+                },
+                # v is None -> not eligible for stage under strict v == "W" rule
+                {
+                    "p": "24569000",
+                    "n": "Bischbrunn",
+                    "g": "Metzenbach",
+                    "lat": "49.9059",
+                    "lon": "9.4625",
+                    "dl": "2",
+                    "uri": "https://www.gkd.bayern.de/de/fluesse/wasserstand/main_unten/bischbrunn-24569000/messwerte",
+                },
+                # Defensive exclusion: v == "S" even if dl were "2"
+                {
+                    "p": "11606353",
+                    "n": "Balzhausen HRB Becken",
+                    "g": "Balzhausen HRB",
+                    "lat": "48.2345",
+                    "lon": "10.4912",
+                    "dl": "2",
+                    "v": "S",
+                    "uri": "https://www.gkd.bayern.de/de/fluesse/wasserstand/kelheim/balzhausen-hrb-becken-11606353/messwerte",
+                },
+            ]
+        )
+    )
+    wt_map = parse_map_pointers(
+        _map_html(
+            [
+                {
+                    "p": "10091008",
+                    "n": "Passau-Donau",
+                    "g": "Donau",
+                    "lat": "48.5740",
+                    "lon": "13.4650",
+                    "uri": "https://www.gkd.bayern.de/de/fluesse/wassertemperatur/passau/passau-donau-10091008/messwerte",
+                },
+                # WT-only cross-border station
+                {
+                    "p": "24088001",
+                    "n": "Frankfurt Osthafen",
+                    "g": "Main",
+                    "lat": "50.1072",
+                    "lon": "8.7186",
+                    "uri": "https://www.gkd.bayern.de/de/fluesse/wassertemperatur/bayern/frankfurt-osthafen-24088001/messwerte",
+                },
+                # WT station with download disabled
+                {
+                    "p": "99990001",
+                    "n": "Disabled WT",
+                    "g": "Testbach",
+                    "lat": "48.5000",
+                    "lon": "11.5000",
+                    "uri": "https://www.gkd.bayern.de/de/fluesse/wassertemperatur/bayern/disabled-wt-99990001/messwerte",
+                },
+            ]
+        )
+    )
+    wt_dl = {
+        "10091008": b"Datenbestand vom 01.11.1980 bis zum 04.12.2026",
+        "24088001": b"Datenbestand vom 01.01.2009 bis zum 03.12.2026",
+        "99990001": "Für diese Station ist kein Daten-Download möglich.".encode(),
+    }
+    stammdaten = {
+        "10091008": (
+            "w",
+            _stammdaten_html(
+                [
+                    ("Messstellen-Nr.", "10091008"),
+                    ("Betreiber", "Wasserstraßen- und Schifffahrtsamt Donau MDK"),
+                    ("Gewässer", "Donau"),
+                    ("Einzugsgebiet", "76.653,00 km2"),
+                    ("Pegelnullpunktshöhe", "286,44 m NHN (DHHN2016)"),
+                ]
+            ),
+        ),
+        "16005703": (
+            "q",
+            _stammdaten_html(
+                [
+                    ("Messstellen-Nr.", "16005703"),
+                    ("Betreiber", "Wasserwirtschaftsamt München"),
+                    ("Gewässer", "Isar mit Stadtbächen"),
+                    ("Einzugsgebiet", "2.865,00 km2"),
+                    ("Pegelnullpunktshöhe", "--"),
+                ]
+            ),
+        ),
+        "24088001": (
+            "wt",
+            _stammdaten_html(
+                [
+                    ("Messstellen-Nr.", "24088001"),
+                    ("Betreiber", "HLNUG"),
+                    ("Gewässer", "Main"),
+                    ("Geländehöhe", "95,00 m ü. NN"),
+                ]
+            ),
+        ),
+        "24569000": (
+            "w",
+            _stammdaten_html(
+                [
+                    ("Messstellen-Nr.", "24569000"),
+                    ("Betreiber", "Wasserwirtschaftsamt Aschaffenburg"),
+                    ("Gewässer", "Metzenbach"),
+                    ("Einzugsgebiet", "--"),
+                    ("Pegelnullpunktshöhe", "380,07 m NHN (DHHN2016)"),
+                ]
+            ),
+        ),
+    }
+
+    native = build_native_table(
+        q_map=q_map,
+        w_map=w_map,
+        wt_map=wt_map,
+        wt_download_bodies=wt_dl,
+        stammdaten_bodies=stammdaten,
+        retrieved_at=RetrievedAt(datetime(2026, 12, 4, 12, 0, 0, tzinfo=UTC)),
+    )
+    assert native.data["station_id"].to_list() == ["10091008", "16005703", "24088001", "24569000"]
+    by_id = {r["station_id"]: r for r in native.data.to_dicts()}
+    assert by_id["10091008"]["wasserstand_slug"] == "passau/passau-10091008"
+    assert by_id["10091008"]["wassertemperatur_slug"] == "passau/passau-donau-10091008"
+    assert by_id["16005703"]["is_virtual_gauge"] is True
+    assert by_id["24569000"]["abfluss_eligible"] is True
+    assert by_id["24569000"]["wasserstand_eligible"] is False
+
+    prov = _synthetic_provenance()
+    checked_on = date(2026, 12, 4)
+    stations_preview = native.data.select(
+        pl.lit("de_bayern").alias("provider_id"),
+        pl.col("station_id"),
+        pl.col("latitude"),
+        pl.col("longitude"),
+        pl.lit("unknown").alias("crs"),
+    )
+    station_metadata = project_station_metadata(native, stations_preview)
+    cat = build_catalogue(
+        native,
+        STATION_CATALOGUE_ORIGINS,
+        checked_on=checked_on,
+        provenance=prov,
+        station_metadata=station_metadata,
+    )
+
+    assert cat.stations["crs"].unique().to_list() == ["unknown"]
+    assert cat.products.height == len(PRODUCT_SPECS) == 12
+    assert set(cat.products["observed_property"].to_list()) == {"discharge", "stage", "water_temperature"}
+    assert set(cat.products["unit"].to_list()) == {"m3/s", "m", "degC"}
+    assert cat.products["frequency"].unique().to_list() == ["unknown"]
+    assert cat.products["statistic"].unique().to_list() == ["unknown"]
+    assert cat.products["period_type"].unique().to_list() == ["unknown"]
+    assert cat.products["period_anchor"].unique().to_list() == ["unknown"]
+
+    assert cat.station_products.height == 4 * 12
+    assert set(cat.station_products["availability"].to_list()) == {"available", "unknown"}
+    assert cat.station_products["published_record_start_date"].null_count() == 4 * 12
+    assert cat.station_products["published_record_end_date"].null_count() == 4 * 12
+    assert cat.station_products["last_catalogue_check"].unique().to_list() == [checked_on]
+
+    # Check 24569000 stage is unknown (v absent), discharge is available
+    sp_24569000 = {
+        r["product_id"]: (r["availability"], r["availability_reason"])
+        for r in cat.station_products.filter(pl.col("station_id") == "24569000").to_dicts()
+    }
+    assert sp_24569000["discharge_daily_mean"][0] == "available"
+    assert sp_24569000["stage_daily_mean"][0] == "unknown"
+    assert "v=" in sp_24569000["stage_daily_mean"][1]
+
+    # Check hydrometric vs WT-only station_metadata partition (Geländehöhe withheld)
+    meta_by_key = {(r["station_id"], r["attribute_role"]): r for r in station_metadata.to_dicts()}
+    assert meta_by_key[("10091008", "drainage_area")]["state"] == "value"
+    assert float(meta_by_key[("10091008", "drainage_area")]["source_value"]) == pytest.approx(76653.0)
+    assert meta_by_key[("10091008", "elevation")]["state"] == "value"
+    assert meta_by_key[("10091008", "elevation")]["source_datum"] == "m NHN (DHHN2016)"
+    assert meta_by_key[("16005703", "elevation")]["state"] == "source_null"
+    assert meta_by_key[("24569000", "drainage_area")]["state"] == "source_null"
+    assert meta_by_key[("24088001", "drainage_area")]["state"] == "no_metadata"
+    assert meta_by_key[("24088001", "elevation")]["state"] == "no_metadata"
+
+    assert cat.provider_info["license"] == VERIFIED_LICENSE
+    assert cat.provider_info["citation"] == VERIFIED_CITATION
+    assert cat.provider_info["catalogue_version"] == "2026-12-04"
+    assert cat.provider_info["live_stations"] is False
+
+
+@pytest.mark.usefixtures("reuse_packaged_catalogues")
+def test_packaged_catalogue_offline_discovery_metadata_and_catalogue_only_fetch() -> None:
+    selection = rr.find(provider="de_bayern")
+    frame = rr.as_frame(selection)
+    assert frame["station_id"].n_unique() == 593
+    assert frame.height == 7_116
+    assert set(frame["quantity"].to_list()) == {"discharge", "stage", "temperature"}
+    assert set(frame["unit"].to_list()) == {"m3/s", "m", "degC"}
+    assert frame["frequency"].null_count() == 7_116
+    assert frame["statistic"].null_count() == 7_116
+
+    station_products = pl.read_parquet(declaration.catalogue / "station_products.parquet")
+    assert station_products.height == 7_116
+    assert station_products.filter(pl.col("availability") == "available").height == 4_940
+    assert station_products.filter(pl.col("availability") == "unknown").height == 2_176
+    assert station_products.filter(pl.col("availability") == "unavailable").height == 0
+
+    bischbrunn = station_products.filter(pl.col("station_id") == "24569000")
+    assert sorted(bischbrunn.filter(pl.col("availability") == "available")["product_id"].to_list()) == [
+        "discharge_daily_max",
+        "discharge_daily_mean",
+        "discharge_daily_min",
+        "discharge_subdaily",
+    ]
+    assert set(bischbrunn.filter(pl.col("product_id").str.starts_with("stage_"))["availability"].to_list()) == {
+        "unknown"
+    }
+
+    meta = rr.metadata(selection)
+    assert meta.height == 593
+    assert meta["crs"].unique().to_list() == ["unknown"]
+    assert meta["station_name"].null_count() == 0
+
+    alpine = meta.filter(pl.col("station_id") == "11416006").to_dicts()[0]
+    assert alpine["station_name"] == "Spielmannsau"
+    assert alpine["water_body_name_value"] == ["Traufbach"]
+    assert alpine["drainage_area_value"] == ["8.3"]
+    assert alpine["drainage_area_unit"] == ["km2"]
+    assert alpine["elevation_value"] == ["1026.62"]
+    assert alpine["elevation_unit"] == ["m"]
+    assert alpine["elevation_datum"] == ["m NHN (DHHN2016)"]
+
+    wt_only = meta.filter(pl.col("station_id") == "10060455").to_dicts()[0]
+    assert wt_only["station_name"] == "Regensburg Pfaffenstein"
+    assert wt_only["drainage_area_field"] is None
+    assert wt_only["elevation_field"] is None
+
+    descriptor = rr.describe("de_bayern")
+    assert descriptor["license"] == VERIFIED_LICENSE
+    assert descriptor["citation"] == VERIFIED_CITATION
+    assert descriptor["version"] == "2026-12-04"
+    provenance = rr.provenance("de_bayern")
+    assert provenance.header.provider_id == "de_bayern"
+    assert provenance.facts.height == 48
+
+    with pytest.raises(ObservationsUnavailableError, match="de_bayern"):
+        rr.fetch(
+            rr.find(provider="de_bayern", station="11416006", quantity="discharge"),
+            start="2025-01-01",
+            end="2025-01-02",
+        )

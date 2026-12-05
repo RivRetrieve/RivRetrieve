@@ -50,6 +50,7 @@ SOURCE_FIELDS = {
     "cl_dga": ("CODIGO ESTACION", {}),
     "co_ideam": ("Codigo", {}),
     "cz_chmi": ("objID", {"PLO_STA": "km²"}),
+    "de_bayern": ("station_id", {"drainage_area_km2": "km2"}),
     "de_pegelonline": ("uuid", {}),
     "dk_vanda": ("stationId", {"catchmentAreaKm2": "km2"}),
     "ee_est": ("kkr_kood", {"area": "km2"}),
@@ -167,6 +168,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "cl_dga"
                 else "maintenance/catalogue/co_ideam/official/native.parquet"
                 if provider == "co_ideam"
+                else "maintenance/catalogue/de_bayern/official"
+                if provider == "de_bayern"
                 else "maintenance/catalogue/de_pegelonline/official/native.parquet"
                 if provider == "de_pegelonline"
                 else "maintenance/catalogue/dk_vanda/official"
@@ -201,6 +204,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "cl_dga"
         else retained_evidence_root / "maintenance/catalogue/co_ideam/official/native.parquet"
         if provider == "co_ideam"
+        else retained_evidence_root / "maintenance/catalogue/de_bayern/official/native.parquet"
+        if provider == "de_bayern"
         else retained_evidence_root / "maintenance/catalogue/de_pegelonline/official/native.parquet"
         if provider == "de_pegelonline"
         else retained_evidence_root / "maintenance/catalogue/dk_vanda/official/native.parquet"
@@ -247,6 +252,15 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         assert set(absent["state"]) == {"no_metadata"}
         native = native.filter(pl.col("in_owf"))
         assert set(projection.filter(pl.col("source_field").is_in(list(fields)))["source_scope"]) == {"owf_stammdaten"}
+    elif provider == "de_bayern":
+        wt_only = native.filter(pl.col("stammdaten_source") == "wt")["station_id"]
+        absent = actual.filter(pl.col("station_id").is_in(wt_only.implode()))
+        assert absent.height == 25
+        assert set(absent["state"]) == {"no_metadata"}
+        native = native.filter(pl.col("stammdaten_source") != "wt")
+        assert set(projection.filter(pl.col("source_field").is_in(list(fields)))["source_scope"]) == {
+            "gkd_stammdaten_hydrometric"
+        }
     elif provider == "si_arso":
         native_scoped = native.join(stations, left_on=identity, right_on="station_id", how="semi").sort(identity)
         no_meta = native_scoped.filter(~pl.col("in_spisek") & ~pl.col("in_q_stats"))[identity]
