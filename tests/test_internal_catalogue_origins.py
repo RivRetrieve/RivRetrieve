@@ -31,6 +31,7 @@ from rivretrieve._internal.providers.ca_eccc.generate_catalogue import build_sta
 from rivretrieve._internal.providers.ca_eccc.origins import (
     STATION_CATALOGUE_ORIGINS as CANADA_ORIGINS,
 )
+from rivretrieve._internal.providers.cl_dga.origins import ChileUnsignedDmsConversion
 from rivretrieve._internal.providers.fr_hubeau.generate_catalogue import (
     build_hydro_stations,
     build_temp_stations,
@@ -52,7 +53,6 @@ from rivretrieve._internal.providers.th_thaiwater.origins import (
     STATION_CATALOGUE_ORIGINS as THAI_STATION_ORIGINS,
 )
 from rivretrieve._internal.providers.usgs_nwis.origins import DatumToCrsConversion
-from rivretrieve._internal.providers.za_dws.origins import UnsignedDmsConversion
 
 NATIVE_PATH = Path("src/rivretrieve/_internal/providers/lt_lhmt/catalogue/native.parquet")
 CANADA_NATIVE_PATH = Path("src/rivretrieve/_internal/providers/ca_eccc/catalogue/native.parquet")
@@ -123,7 +123,7 @@ def test_field_conversion_is_named_immutable_and_structurally_hashable() -> None
     [
         (HydrometryCoordinateConversion(), HydrometryCoordinateConversion()),
         (DatumToCrsConversion(), DatumToCrsConversion()),
-        (UnsignedDmsConversion(), UnsignedDmsConversion()),
+        (ChileUnsignedDmsConversion(), ChileUnsignedDmsConversion()),
     ],
 )
 def test_provider_owned_conversions_have_structural_equality_and_hash(
@@ -138,7 +138,7 @@ def test_provider_owned_conversions_have_structural_equality_and_hash(
     [
         (HydrometryCoordinateConversion(), "latitude", NativeColumn("longitude_station")),
         (DatumToCrsConversion(), "crs", NativeColumn("coord_datum_cd")),
-        (UnsignedDmsConversion(), "latitude", NativeColumn("Longitude (dd:mm:ss)")),
+        (ChileUnsignedDmsConversion(), "latitude", NativeColumn("LONG")),
     ],
 )
 def test_provider_owned_conversions_reject_wrong_native_columns(
@@ -302,16 +302,12 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
             ProviderId("th_thaiwater"),
             ProviderId("uk_nrfa"),
             ProviderId("usgs_nwis"),
-            ProviderId("za_dws"),
         }
     )
     registered = frozenset(map(ProviderId, rr.providers().get_column("provider_id").to_list()))
 
     assert expected == ORIGIN_GATE_ENROLLED_PROVIDERS
-    # za_dws is origin-gate-enrolled but not yet registered as a provider,
-    # the same temporary state de_pegelonline was in until #1020; see
-    # test_catalogue_origin_certification.py's matching comment.
-    assert registered == ORIGIN_GATE_ENROLLED_PROVIDERS - {ProviderId("za_dws")}
+    assert registered == ORIGIN_GATE_ENROLLED_PROVIDERS
 
 
 @pytest.mark.derived("src/rivretrieve/_internal/providers/pl_imgw/catalogue/native.parquet")
@@ -435,23 +431,6 @@ def test_committed_canada_origins_pass_validation(retained_evidence_root: Path) 
 
     assert validate_catalogue_origins(ProviderId("ca_eccc"), CANADA_ORIGINS, native_table, stations) == []
     enforce_catalogue_origins(ProviderId("ca_eccc"), CANADA_ORIGINS, native_table, stations)
-
-
-@pytest.mark.derived("src/rivretrieve/_internal/providers/za_dws/catalogue/native.parquet")
-def test_committed_dws_origins_and_build_pass_gate(retained_evidence_root: Path) -> None:
-    from rivretrieve._internal.providers.za_dws.generate_catalogue import build_catalogue
-    from rivretrieve._internal.providers.za_dws.origins import STATION_CATALOGUE_ORIGINS
-
-    native_table = read_native_table(
-        retained_evidence_root / "src/rivretrieve/_internal/providers/za_dws/catalogue/native.parquet"
-    )
-    catalogue = build_catalogue(native_table, STATION_CATALOGUE_ORIGINS)
-
-    assert (
-        validate_catalogue_origins(ProviderId("za_dws"), STATION_CATALOGUE_ORIGINS, native_table, catalogue.stations)
-        == []
-    )
-    enforce_catalogue_origins(ProviderId("za_dws"), STATION_CATALOGUE_ORIGINS, native_table, catalogue.stations)
 
 
 def _native_and_stations(retained_evidence_root: Path):

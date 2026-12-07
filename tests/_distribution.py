@@ -70,7 +70,7 @@ _XDIST_HEAVY_NODE_COSTS: tuple[tuple[str, int], ...] = (
     ("tests/test_discovery.py::test_providers_empty_registry_returns_default_providers", 40),
     ("tests/test_ch_foen_official_public.py::test_offline_selection_reaches_anonymous_official_retrieval", 40),
     ("tests/test_package.py::test_all_packaged_catalogues_expose_exact_reduced_carriers", 40),
-    ("tests/test_packaged_provider_snapshots.py::test_dws_catalogue_refuses_observation_retrieval", 38),
+    ("tests/test_packaged_provider_snapshots.py::test_catalogue_only_registration_refuses_observation_retrieval", 38),
     ("tests/test_station_metadata.py::test_public_aligned_lists_preserve_every_source_entry", 38),
     ("tests/test_discovery.py::test_products_unknown_provider_raises_loudly", 37),
     ("tests/test_ch_foen_catalogue_access.py::test_swiss_discovery_is_offline", 37),

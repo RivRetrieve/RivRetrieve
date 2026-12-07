@@ -101,7 +101,6 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "th_thaiwater": (1_650, 0, 0),
         # Modern metadata UTC ranges do not establish calendar observation support.
         "usgs_nwis": (177_852, 0, 0),
-        "za_dws": (8_715, 0, 0),
         "uk_nrfa": (9_052, 0, 0),
     }
     expected_station_product_columns = (
@@ -140,7 +139,6 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "th_thaiwater",
         "usgs_nwis",
         "uk_nrfa",
-        "za_dws",
     )
     expected_provider_terms: dict[str, tuple[str | None, str | None]] = dict.fromkeys(provider_ids, (None, None))
     expected_provider_terms["ar_ina"] = ("Creative Commons Atribución 4.0 Internacional", None)

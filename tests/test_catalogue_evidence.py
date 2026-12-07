@@ -1431,70 +1431,6 @@ def _assert_bulk_source_history_preserved(retained_evidence_root: Path, provider
         roster = next(x for x in after["fact_bindings"] if x["fact_group"] == "imgw_catalogue_inputs")
         assert "source.imgw.observation_archive_product_semantics" not in roster["facts"]
         roster["facts"].insert(1, "source.imgw.observation_archive_product_semantics")
-    else:
-        # CatalogueOnly has no runtime observation acquisition. Its field facts
-        # now cite recovered publisher legends rather than a station catalogue.
-        (old_source,) = before["source_records"]
-        (new_source,) = after["source_records"]
-        assert [x["acquisition_id"] for x in old_source["acquisitions"]] == [
-            "verified_hydrology_archive_campaign_2026_08_02",
-            "observation_request",
-        ]
-        assert [x["acquisition_id"] for x in new_source["acquisitions"]] == [
-            "verified_hydrology_archive_campaign_2026_08_02",
-            "daily_field_definitions_repository_recovery",
-            "point_field_definitions_repository_recovery",
-        ]
-        old_note = next(x for x in old_source["evidence"] if x["evidence_id"] == "za_dws_observation_terms_absence")
-        new_note = next(x for x in new_source["evidence"] if x["evidence_id"] == "za_dws_observation_terms_absence")
-        assert new_note["description"] == (
-            "Archived A2H023 Monthly response publishes Variable 100.00 Surface Water Level and monthly volumes "
-            "in million cubic metres; no equivalence with D_AVG_FR, COR_FLOW or COR_LEVEL is established. "
-            "No applicable terms or citation statement."
-        )
-        new_note["description"] = old_note["description"]
-        old_source["acquisitions"].pop()
-        del new_source["acquisitions"][1:]
-        removed = {
-            "source.product.dws_datatype_and_file_semantics",
-            "source.observation.dws_fixed_format_values_quality_and_time",
-        }
-        added = {"source.product.daily_field_definition", "source.product.point_field_definitions"}
-        assert set(before["fact_universe"]) - set(after["fact_universe"]) == removed
-        assert set(after["fact_universe"]) - set(before["fact_universe"]) == added
-        before["fact_universe"] = [x for x in before["fact_universe"] if x not in removed]
-        after["fact_universe"] = [x for x in after["fact_universe"] if x not in added]
-        for group, fact, acquisition in (
-            (
-                "daily_product_identity",
-                "source.product.daily_field_definition",
-                "daily_field_definitions_repository_recovery",
-            ),
-            (
-                "point_product_identity",
-                "source.product.point_field_definitions",
-                "point_field_definitions_repository_recovery",
-            ),
-        ):
-            assert next(x for x in after["fact_bindings"] if x["fact_group"] == group) == {
-                "fact_group": group,
-                "facts": [fact],
-                "source_id": "za_dws",
-                "acquisition_id": acquisition,
-            }
-        before["fact_bindings"] = [
-            x for x in before["fact_bindings"] if x["fact_group"] not in {"product_identity", "observation_values"}
-        ]
-        after["fact_bindings"] = [
-            x
-            for x in after["fact_bindings"]
-            if x["fact_group"] not in {"daily_product_identity", "point_product_identity"}
-        ]
-        for model, omitted in ((before, removed), (after, added)):
-            carrier = next(x for x in model["fact_bindings"] if x["fact_group"] == "canonical_catalogue_carrier")
-            carrier["transformation"]["external_inputs"] = [
-                x for x in carrier["transformation"]["external_inputs"] if x["fact"] not in omitted
-            ]
     assert after == before
     # The immutable historical fixture, not today's corrected assertions, remains
     # subject to the original full ordered digest below.
@@ -1545,16 +1481,10 @@ def _assert_bulk_source_history_preserved(retained_evidence_root: Path, provider
                 pytest.mark.derived("tests/test_data/usgs_nwis_historical/catalogue"),
             ),
         ),
-        pytest.param(
-            "za_dws",
-            marks=pytest.mark.derived(
-                "tests/test_data/catalogue_provenance_original_v2/za_dws.json",
-            ),
-        ),
     ],
 )
 def test_all_ordered_source_assertions_match_pinned_original_revision(request: pytest.FixtureRequest, provider):
-    if provider in ("ba_fhmzbih", "ca_eccc", "ch_foen", "fr_hubeau", "pl_imgw", "usgs_nwis", "za_dws"):
+    if provider in ("ba_fhmzbih", "ca_eccc", "ch_foen", "fr_hubeau", "pl_imgw", "usgs_nwis"):
         retained_evidence_root = request.getfixturevalue("retained_evidence_root")
     oracle = json.loads((Path(__file__).parent / "test_data/catalogue_provenance_ordered_v2.json").read_text())
     assert oracle["revision"] == "6f0edf6a455735cb1f8c858a1a9f35d4245cf209"
@@ -1582,7 +1512,7 @@ def test_all_ordered_source_assertions_match_pinned_original_revision(request: p
     restored = _assert_metadata_source_extensions_and_restore_original(restored)
     if provider in {"ba_fhmzbih", "ch_foen", "fr_hubeau"}:
         restored = _assert_field_source_lineage_repair_and_restore_original(retained_evidence_root, restored)
-    if provider in {"ca_eccc", "pl_imgw", "za_dws"}:
+    if provider in {"ca_eccc", "pl_imgw"}:
         restored = _assert_bulk_source_history_preserved(retained_evidence_root, provider, restored)
     if provider == "usgs_nwis":
         restored = _assert_usgs_modern_extension_and_restore_legacy(retained_evidence_root, restored)

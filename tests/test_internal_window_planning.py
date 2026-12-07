@@ -104,14 +104,14 @@ def _pairs(windows: tuple[engine.RenderedWindow, ...]) -> tuple[tuple[str, str |
             (("2021-01-01", "2021-12-31"), ("2022-01-01", "2022-01-01")),
         ),
         (
-            "za_dws_daily",
+            "n_year_chunk_date_20y",
             datetime(2010, 7, 15),
             datetime(2031, 2, 3),
             _declaration("n-year-chunk", engine.WindowRenderingVocabulary.DATE, size=20),
             (("2010-07-15", "2029-12-31"), ("2030-01-01", "2031-02-03")),
         ),
         (
-            "za_dws_point",
+            "n_year_chunk_date_1y",
             datetime(2010, 7, 15),
             datetime(2012, 2, 3),
             _declaration("n-year-chunk", engine.WindowRenderingVocabulary.DATE, size=1),
