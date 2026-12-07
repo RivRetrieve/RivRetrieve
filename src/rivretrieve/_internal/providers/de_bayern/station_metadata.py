@@ -18,7 +18,7 @@ from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA, sourc
 def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> pl.DataFrame:
     """Project GKD Bayern station metadata while keeping WT-only gauges distinct from hydrometric ones.
 
-    Hydrometric gauges (``stammdaten_source`` in ``{"wasserstand", "abfluss"}``) expose
+    Hydrometric gauges (``stammdaten_source`` in ``{"w", "q"}``) expose
     ``station_name``, ``water_body_name``, ``drainage_area``, and ``elevation``
     (``Pegelnullpunktshöhe`` with verbatim datum label; ``--`` becomes ``source_null``).
     Water-temperature-only gauges (``stammdaten_source == "wt"``) expose ``station_name`` and

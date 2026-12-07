@@ -18,7 +18,6 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt
 from rivretrieve._internal.issues import FatalContractError, ObservationsUnavailableError
-from rivretrieve._internal.providers.de_bayern.catalogue_series import PRODUCT_SPECS
 from rivretrieve._internal.providers.de_bayern.declaration import declaration
 from rivretrieve._internal.providers.de_bayern.generate_catalogue import (
     build_catalogue,
@@ -36,6 +35,7 @@ from rivretrieve._internal.providers.de_bayern.origins import (
     VERIFIED_LICENSE,
     build_acquisition_provenance,
 )
+from rivretrieve._internal.providers.de_bayern.series import PRODUCT_SPECS
 from rivretrieve._internal.providers.de_bayern.station_metadata import project_station_metadata
 from rivretrieve._internal.providers.registration import CatalogueOnly
 
@@ -103,6 +103,7 @@ def _synthetic_provenance():
                 "source.station.wt_stammdaten_fields",
                 "source.station.pegelnullpunkt_definition",
                 "source.product.download_methodology",
+                "source.product.series_meaning_witnesses",
                 "source.station_product.daily_table_witnesses",
                 "source.station_product.subdaily_table_witnesses",
             ),
@@ -412,10 +413,27 @@ def test_build_native_catalogue_and_metadata_partition() -> None:
     assert cat.products.height == len(PRODUCT_SPECS) == 12
     assert set(cat.products["observed_property"].to_list()) == {"discharge", "stage", "water_temperature"}
     assert set(cat.products["unit"].to_list()) == {"m3/s", "m", "degC"}
-    assert cat.products["frequency"].unique().to_list() == ["unknown"]
-    assert cat.products["statistic"].unique().to_list() == ["unknown"]
-    assert cat.products["period_type"].unique().to_list() == ["unknown"]
+    daily_products = cat.products.filter(pl.col("product_id").str.contains("_daily_"))
+    subdaily_products = cat.products.filter(pl.col("product_id").str.ends_with("_subdaily"))
+    assert daily_products["frequency"].unique().to_list() == ["P1D"]
+    assert set(daily_products["statistic"].to_list()) == {"mean", "max", "min"}
+    assert set(daily_products.filter(pl.col("product_id").str.ends_with("_mean"))["period_type"].to_list()) == {
+        "interval"
+    }
+    assert set(daily_products.filter(~pl.col("product_id").str.ends_with("_mean"))["period_type"].to_list()) == {
+        "unknown"
+    }
+    assert subdaily_products["frequency"].unique().to_list() == ["unknown"]
     assert cat.products["period_anchor"].unique().to_list() == ["unknown"]
+    # Station-scoped descriptions cover only the available pairs (2 Q + 1 W + 2 WT = 5 * 4 = 20 series).
+    described_pairs = {
+        (sid, desc.product_id) for desc in cat.source_descriptions.descriptions for sid in (desc.station_ids or ())
+    }
+    assert len(described_pairs) == 20
+    assert ("24569000", "discharge_daily_mean") in described_pairs
+    assert ("24569000", "stage_daily_mean") not in described_pairs
+    assert ("24088001", "temperature_daily_mean") in described_pairs
+    assert ("24088001", "stage_daily_mean") not in described_pairs
 
     assert cat.station_products.height == 4 * 12
     assert set(cat.station_products["availability"].to_list()) == {"available", "unknown"}
