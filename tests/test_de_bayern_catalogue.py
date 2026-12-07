@@ -18,7 +18,6 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt
 from rivretrieve._internal.issues import FatalContractError, ObservationsUnavailableError
-from rivretrieve._internal.providers.de_bayern.catalogue_series import PRODUCT_SPECS
 from rivretrieve._internal.providers.de_bayern.declaration import declaration
 from rivretrieve._internal.providers.de_bayern.generate_catalogue import (
     build_catalogue,
@@ -36,6 +35,7 @@ from rivretrieve._internal.providers.de_bayern.origins import (
     VERIFIED_LICENSE,
     build_acquisition_provenance,
 )
+from rivretrieve._internal.providers.de_bayern.series import PRODUCT_SPECS
 from rivretrieve._internal.providers.de_bayern.station_metadata import project_station_metadata
 from rivretrieve._internal.providers.registration import CatalogueOnly
 
@@ -103,6 +103,7 @@ def _synthetic_provenance():
                 "source.station.wt_stammdaten_fields",
                 "source.station.pegelnullpunkt_definition",
                 "source.product.download_methodology",
+                "source.product.series_meaning_witnesses",
                 "source.station_product.daily_table_witnesses",
                 "source.station_product.subdaily_table_witnesses",
             ),
@@ -412,10 +413,27 @@ def test_build_native_catalogue_and_metadata_partition() -> None:
     assert cat.products.height == len(PRODUCT_SPECS) == 12
     assert set(cat.products["observed_property"].to_list()) == {"discharge", "stage", "water_temperature"}
     assert set(cat.products["unit"].to_list()) == {"m3/s", "m", "degC"}
-    assert cat.products["frequency"].unique().to_list() == ["unknown"]
-    assert cat.products["statistic"].unique().to_list() == ["unknown"]
-    assert cat.products["period_type"].unique().to_list() == ["unknown"]
+    daily_products = cat.products.filter(pl.col("product_id").str.contains("_daily_"))
+    subdaily_products = cat.products.filter(pl.col("product_id").str.ends_with("_subdaily"))
+    assert daily_products["frequency"].unique().to_list() == ["P1D"]
+    assert set(daily_products["statistic"].to_list()) == {"mean", "max", "min"}
+    assert set(daily_products.filter(pl.col("product_id").str.ends_with("_mean"))["period_type"].to_list()) == {
+        "interval"
+    }
+    assert set(daily_products.filter(~pl.col("product_id").str.ends_with("_mean"))["period_type"].to_list()) == {
+        "unknown"
+    }
+    assert subdaily_products["frequency"].unique().to_list() == ["unknown"]
     assert cat.products["period_anchor"].unique().to_list() == ["unknown"]
+    # Station-scoped descriptions cover only the available pairs (2 Q + 1 W + 2 WT = 5 * 4 = 20 series).
+    described_pairs = {
+        (sid, desc.product_id) for desc in cat.source_descriptions.descriptions for sid in (desc.station_ids or ())
+    }
+    assert len(described_pairs) == 20
+    assert ("24569000", "discharge_daily_mean") in described_pairs
+    assert ("24569000", "stage_daily_mean") not in described_pairs
+    assert ("24088001", "temperature_daily_mean") in described_pairs
+    assert ("24088001", "stage_daily_mean") not in described_pairs
 
     assert cat.station_products.height == 4 * 12
     assert set(cat.station_products["availability"].to_list()) == {"available", "unknown"}
@@ -454,11 +472,41 @@ def test_packaged_catalogue_offline_discovery_metadata_and_catalogue_only_fetch(
     selection = rr.find(provider="de_bayern")
     frame = rr.as_frame(selection)
     assert frame["station_id"].n_unique() == 593
-    assert frame.height == 7_116
+    assert frame.height == 4_940
     assert set(frame["quantity"].to_list()) == {"discharge", "stage", "temperature"}
     assert set(frame["unit"].to_list()) == {"m3/s", "m", "degC"}
-    assert frame["frequency"].null_count() == 7_116
-    assert frame["statistic"].null_count() == 7_116
+
+    daily_mean = rr.as_frame(rr.find(provider="de_bayern", frequency="P1D", statistic="mean"))
+    assert daily_mean.height == 529 + 550 + 156
+    assert set(daily_mean["temporal_support"].to_list()) == {"interval"}
+
+    daily_max = rr.as_frame(rr.find(provider="de_bayern", frequency="P1D", statistic="max"))
+    assert daily_max.height == 529 + 550 + 156
+    assert daily_max["temporal_support"].null_count() == daily_max.height
+
+    subdaily = frame.filter(pl.col("product_id").str.ends_with("_subdaily"))
+    assert subdaily.height == 529 + 550 + 156
+    assert subdaily["frequency"].null_count() == subdaily.height
+    assert subdaily["time_zone"].null_count() == subdaily.height
+    assert set(subdaily.filter(pl.col("product_id") == "stage_subdaily")["statistic"].to_list()) == {"mean"}
+    assert set(subdaily.filter(pl.col("product_id") == "temperature_subdaily")["statistic"].to_list()) == {"mean"}
+    assert subdaily.filter(pl.col("product_id") == "discharge_subdaily")["statistic"].null_count() == 529
+    assert set(subdaily.filter(pl.col("product_id") == "discharge_subdaily")["statistic_state"].to_list()) == {
+        "source_silent"
+    }
+
+    stage_11416006 = frame.filter(
+        (pl.col("station_id") == "11416006") & (pl.col("product_id") == "stage_daily_mean")
+    ).to_dicts()[0]
+    assert stage_11416006["vertical_reference"] == "gauge_zero"
+    assert stage_11416006["vertical_datum"] == "m NHN (DHHN2016)"
+
+    stage_24118355 = frame.filter(
+        (pl.col("station_id") == "24118355") & (pl.col("product_id") == "stage_daily_mean")
+    ).to_dicts()[0]
+    assert stage_24118355["vertical_reference"] == "gauge_zero"
+    assert stage_24118355["vertical_datum"] is None
+    assert stage_24118355["vertical_datum_state"] == "source_silent"
 
     station_products = pl.read_parquet(declaration.catalogue / "station_products.parquet")
     assert station_products.height == 7_116
@@ -502,7 +550,7 @@ def test_packaged_catalogue_offline_discovery_metadata_and_catalogue_only_fetch(
     assert descriptor["version"] == "2026-12-04"
     provenance = rr.provenance("de_bayern")
     assert provenance.header.provider_id == "de_bayern"
-    assert provenance.facts.height == 48
+    assert provenance.facts.height == 49
 
     with pytest.raises(ObservationsUnavailableError, match="de_bayern"):
         rr.fetch(

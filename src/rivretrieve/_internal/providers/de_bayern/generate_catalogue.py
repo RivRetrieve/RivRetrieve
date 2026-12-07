@@ -25,6 +25,7 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
@@ -37,20 +38,21 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
     validate_catalogue,
 )
-from rivretrieve._internal.catalogues.source_series import SourceDescriptions
+from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.de_bayern.catalogue_series import (
-    PRODUCT_SPECS,
-    catalogue_product_rows,
-    describe_catalogue,
-)
 from rivretrieve._internal.providers.de_bayern.origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
 )
+from rivretrieve._internal.providers.de_bayern.series import (
+    PRODUCT_SPECS,
+    physical_facts,
+    source_series,
+)
+from rivretrieve._internal.source_series import PhysicalFacts, SourceIdentity
 
 PROVIDER_ID = ProviderId("de_bayern")
 PROVIDER_NAME = "Bayerisches Landesamt für Umwelt (LfU) — Gewässerkundlicher Dienst Bayern"
@@ -492,6 +494,58 @@ def build_station_products(native_table: NativeTable, *, checked_on: date) -> St
     )
 
 
+def catalogue_product_rows() -> list[dict[str, object]]:
+    """Build canonical product rows reflecting Step 3 established physical facts."""
+    return [
+        product_row(str(PROVIDER_ID), spec.product_id, spec.native_coordinate, physical_facts(spec))
+        for spec in PRODUCT_SPECS
+    ]
+
+
+def describe_station_products(native_table: NativeTable) -> SourceDescriptions:
+    """Emit station-scoped ``SourceDescriptions`` for all ``available`` GKD Bayern station-product pairs."""
+    grouped: dict[tuple[str, str, SourceIdentity, tuple[PhysicalFacts, ...]], list[str]] = {}
+    for row in native_table.data.iter_rows(named=True):
+        sid = str(row["station_id"])
+        gauge_zero_unit = cast("str | None", row["gauge_zero_unit"])
+        for spec in PRODUCT_SPECS:
+            if (
+                (spec.theme == "abfluss" and not row["abfluss_eligible"])
+                or (spec.theme == "wasserstand" and not row["wasserstand_eligible"])
+                or (spec.theme == "wassertemperatur" and not row["wassertemperatur_eligible"])
+            ):
+                continue
+            series = source_series(
+                sid,
+                spec.product_id,
+                gauge_zero_unit=gauge_zero_unit if spec.theme == "wasserstand" else None,
+                origin="catalogue",
+            )
+            grouped.setdefault((spec.product_id, spec.native_coordinate, series.identity, series.facts), []).append(sid)
+
+    descriptions = [
+        SourceDescription(
+            product_id=product_id,
+            station_ids=tuple(sorted(station_list)),
+            identity_key=(identity.namespace, identity.published_id),
+            native_coordinate=native_coordinate,
+            identity=identity,
+            facts=facts,
+        )
+        for (product_id, native_coordinate, identity, facts), station_list in sorted(
+            grouped.items(),
+            key=lambda item: (
+                item[0][0],
+                item[0][2].namespace,
+                item[0][2].published_id or "",
+                tuple(fact.facts_id for fact in item[0][3]),
+                sorted(item[1])[0],
+            ),
+        )
+    ]
+    return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))
+
+
 def build_provider_info(catalogue_date: date, provenance: AcquisitionProvenance) -> dict[str, object]:
     terms = verified_source_terms(provenance.source_records)
     return {
@@ -500,7 +554,7 @@ def build_provider_info(catalogue_date: date, provenance: AcquisitionProvenance)
         "live_stations": False,
         "live_products": False,
         "live_station_products": False,
-        "bulk_observations": "false: Step 2 catalogue-only registration; observation retrieval is deferred to Step 5",
+        "bulk_observations": "false: Step 3 catalogue-only registration; observation retrieval is deferred to Step 5",
         "catalogue_version": catalogue_date.isoformat(),
         "license": terms.get("license"),
         "citation": terms.get("citation"),
@@ -515,14 +569,14 @@ def build_catalogue(
     provenance: AcquisitionProvenance,
     station_metadata: pl.DataFrame | None = None,
 ) -> GeneratedDeBayernCatalogue:
-    """Build and validate canonical Step 2 ``de_bayern`` catalogue tables."""
+    """Build and validate canonical Step 3 ``de_bayern`` catalogue tables."""
     if native_table.data.is_empty():
         raise FatalContractError("GKD Bayern native table must not be empty")
     products = build_products()
     stations = build_stations(native_table)
     enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
     station_products = build_station_products(native_table, checked_on=checked_on)
-    source_descriptions = describe_catalogue()
+    source_descriptions = describe_station_products(native_table)
     provider_info = build_provider_info(checked_on, provenance)
 
     provider_info_df = pl.DataFrame([provider_info], schema=PROVIDER_INFO_CATALOG_SCHEMA.polars_schema)
@@ -651,7 +705,9 @@ def _read_selection_and_originals(
             raise FatalContractError(f"de_bayern selected body disagrees with recording identity for {kind!r}")
         raw = read_original(evidence_root, reference, input_receipt=input_receipt)
         recordings.append(reference)
-        if latest_retrieved_at is None or reference.retrieved_at > latest_retrieved_at:
+        if kind in {"map_abfluss", "map_wasserstand", "map_wassertemperatur", "wt_download", "stammdaten"} and (
+            latest_retrieved_at is None or reference.retrieved_at > latest_retrieved_at
+        ):
             latest_retrieved_at = reference.retrieved_at
         if kind == "map_abfluss":
             q_bytes = raw
@@ -671,6 +727,7 @@ def _read_selection_and_originals(
             "daily_witness",
             "subdaily_witness",
             "excluded_witness",
+            "series_meaning_witness",
         }:
             raise FatalContractError(f"Unsupported de_bayern capture kind {kind!r}")
 
