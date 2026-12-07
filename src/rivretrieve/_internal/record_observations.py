@@ -7,7 +7,7 @@ nothing else does.
 
 Usage::
 
-    uv run python -m rivretrieve._internal.record_observations --provider lt_lhmt --station vilnius-neris-vandens-matavimo-stotis \\
+    uv run python -m rivretrieve._internal.record_observations --provider lt_lhmt --station vilniaus-neris-vms \\
         --product discharge_daily_mean --product stage_daily_mean \\
         --start 2020-01-05 --end 2020-01-06 --out-dir tests/test_data --name lt_lhmt_vilnius_2020-01-05_2020-01-06
 

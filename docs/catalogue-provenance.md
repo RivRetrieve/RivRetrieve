@@ -111,7 +111,7 @@ exact parity. Explicit withholding and absence markers remain in force; the runt
 does not select an unrelated contributor's words to fill a scalar. Full per-source
 statements remain available in `rr.provenance(provider)` and in the descriptor.
 
-Run the reference `mlcroissant` validator through the test suite for all thirty outputs,
+Run the reference `mlcroissant` validator through the test suite for all twenty-nine outputs,
 including Brazil's inventory and separately identified source series. The validator is a development
 dependency; reading a descriptor from an installed wheel must not import it. Catalogue
 version and publication date come from the recorded catalogue date, and acquisition dates
