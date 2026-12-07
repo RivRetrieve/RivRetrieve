@@ -7,8 +7,9 @@
 | Access | Catalogue only; observation retrieval is not yet available |
 | Licence | Namensnennung 4.0 International (CC BY 4.0) |
 
-This page describes the packaged station catalogue. Observation retrieval,
-series meaning and the full user guide come in later steps of the port.
+This page describes the packaged station catalogue and established Step 3
+series semantics. Observation retrieval and the full user guide come in later
+steps of the port.
 
 ## Terms
 
@@ -53,31 +54,58 @@ Coordinates come from GKD Bayern's `fluesse` map feeds (`lat`, `lon`). No
 published GKD Bayern statement establishes their coordinate reference system,
 so `crs` is `unknown`.
 
-## Products
+## Products and series semantics
 
-GKD Bayern exposes two CSV download modes per theme: daily tables
+GKD Bayern exposes two CSV/HTML table modes per theme: daily tables
 (`jahreswerte/tabelle`, `/download?wertart=tmw`), which return daily mean,
 maximum and minimum columns together, and sub-daily tables
 (`messwerte/tabelle`, `/download?wertart=ezw`).
 
-| Product | GKD Bayern coordinate (`native_id`) | Quantity | Unit |
-| --- | --- | --- | --- |
-| `discharge_daily_max` | `abfluss/jahreswerte/Maximum` (`wertart=tmw`) | discharge | m³/s |
-| `discharge_daily_mean` | `abfluss/jahreswerte/Mittelwert` (`wertart=tmw`) | discharge | m³/s |
-| `discharge_daily_min` | `abfluss/jahreswerte/Minimum` (`wertart=tmw`) | discharge | m³/s |
-| `discharge_subdaily` | `abfluss/messwerte/Abfluss` (`wertart=ezw`) | discharge | m³/s |
-| `stage_daily_max` | `wasserstand/jahreswerte/Maximum` (`wertart=tmw`) | stage | m |
-| `stage_daily_mean` | `wasserstand/jahreswerte/Mittelwert` (`wertart=tmw`) | stage | m |
-| `stage_daily_min` | `wasserstand/jahreswerte/Minimum` (`wertart=tmw`) | stage | m |
-| `stage_subdaily` | `wasserstand/messwerte/Wasserstand` (`wertart=ezw`) | stage | m |
-| `temperature_daily_max` | `wassertemperatur/jahreswerte/Maximum` (`wertart=tmw`) | water temperature | °C |
-| `temperature_daily_mean` | `wassertemperatur/jahreswerte/Wassertemperatur` (`wertart=tmw`) | water temperature | °C |
-| `temperature_daily_min` | `wassertemperatur/jahreswerte/Minimum` (`wertart=tmw`) | water temperature | °C |
-| `temperature_subdaily` | `wassertemperatur/messwerte/Wassertemperatur` (`wertart=ezw`) | water temperature | °C |
+| Product | GKD Bayern coordinate (`native_id`) | Quantity | Unit | Frequency | Statistic |
+| --- | --- | --- | --- | --- | --- |
+| `discharge_daily_max` | `abfluss/jahreswerte/Maximum` | discharge | m³/s | `P1D` | `max` |
+| `discharge_daily_mean` | `abfluss/jahreswerte/Mittelwert` | discharge | m³/s | `P1D` | `mean` |
+| `discharge_daily_min` | `abfluss/jahreswerte/Minimum` | discharge | m³/s | `P1D` | `min` |
+| `discharge_subdaily` | `abfluss/messwerte/Abfluss` | discharge | m³/s | `unknown` | `unknown` (`source_silent`) |
+| `stage_daily_max` | `wasserstand/jahreswerte/Maximum` | stage | m | `P1D` | `max` |
+| `stage_daily_mean` | `wasserstand/jahreswerte/Mittelwert` | stage | m | `P1D` | `mean` |
+| `stage_daily_min` | `wasserstand/jahreswerte/Minimum` | stage | m | `P1D` | `min` |
+| `stage_subdaily` | `wasserstand/messwerte/Wasserstand` | stage | m | `unknown` | `mean` |
+| `temperature_daily_max` | `wassertemperatur/jahreswerte/Maximum` | water temperature | °C | `P1D` | `max` |
+| `temperature_daily_mean` | `wassertemperatur/jahreswerte/Wassertemperatur` | water temperature | °C | `P1D` | `mean` |
+| `temperature_daily_min` | `wassertemperatur/jahreswerte/Minimum` | water temperature | °C | `P1D` | `min` |
+| `temperature_subdaily` | `wassertemperatur/messwerte/Wassertemperatur` | water temperature | °C | `unknown` | `mean` |
 
-Stage values are published in `cm` and normalized to `m` in RivRetrieve.
-Frequency, statistic, period type and period anchor are not yet established
-and remain `unknown`.
+Key established facts and explicit unknowns:
+
+- **Stage units and vertical reference:** Stage values are published in `cm`
+  above the local *Pegelnullpunkt* (`vertical_reference = "gauge_zero"`) and
+  converted to `m` (`÷100`) in RivRetrieve. Per-station `vertical_datum` is
+  populated verbatim from `Pegelnullpunktshöhe` across the 550 stage-available
+  gauges (`430` `m NHN (DHHN2016)`, `110` `m NN (DHHN12)`, `9`
+  `m NN (Alt_System)`), with `source_silent` on `24118355` (*Großrehmühle*,
+  where `Pegelnullpunktshöhe` is `--` while HTML tables publish standard `cm`
+  stage above local gauge zero).
+- **Daily temporal support and boundaries:** Daily means establish
+  `temporal_support = "interval"`. Daily `max`/`min` temporal support, daily
+  day boundaries (`day_definition`), `timestamp_anchor`, and `time_zone`
+  remain `not_established` because GKD Bayern publishes no day-boundary or
+  extreme-support definition.
+- **Sub-daily cadence and timezone:** Sub-daily `frequency` remains
+  `not_established` because cadence varies across stations and within a single
+  response (e.g., hourly switching to 15-minute). Sub-daily `statistic`
+  follows verbatim GKD `/download` statements (`mean` on stage
+  *"15-Minutenmittelwerte"* and water temperature *"Stundenmittelwerte ...
+  kürzere Mittelungszeiträume"*; `source_silent` on discharge
+  *"15-Minutenwerten"*). Sub-daily `time_zone` remains `not_established`: GKD
+  Bayern states no timezone on HTML tables and renders both spring-forward
+  (`01:45 → 04:00`) and autumn-fallback (single un-disambiguated `02:00–02:45`)
+  transitions inconsistently across regions and themes.
+- **Series annotations (`de_bayern.series`):** HTML `/tabelle` routes carry no
+  per-row `Prüfstatus` column, so no observation-scope annotation schema is
+  declared. Series-scope schema `de_bayern.series` exposes `is_virtual_gauge`
+  (`Boolean`, flagging the 9 `(virtuell)` composite-summation discharge
+  gauges) and `operator` (`String`, verbatim *Betreiber*).
 
 ## Availability
 
@@ -91,8 +119,10 @@ water-temperature download probe:
   absence from a map layer is not a statement of non-existence, RivRetrieve
   never marks a station-product `unavailable`.
 
-On 2026-12-04, 4,940 station-products were `available` and 2,176 were
-`unknown`. Record start and end dates remain null in Step 2.
+On 2026-12-04, 4,940 station-products were `available` (all 4,940 described
+with station-scoped `SourceDescriptions`) and 2,176 were `unknown` (`7,116`
+total rows in `station_products.parquet`). Record start and end dates remain
+null.
 
 ## Station metadata
 

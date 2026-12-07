@@ -472,11 +472,41 @@ def test_packaged_catalogue_offline_discovery_metadata_and_catalogue_only_fetch(
     selection = rr.find(provider="de_bayern")
     frame = rr.as_frame(selection)
     assert frame["station_id"].n_unique() == 593
-    assert frame.height == 7_116
+    assert frame.height == 4_940
     assert set(frame["quantity"].to_list()) == {"discharge", "stage", "temperature"}
     assert set(frame["unit"].to_list()) == {"m3/s", "m", "degC"}
-    assert frame["frequency"].null_count() == 7_116
-    assert frame["statistic"].null_count() == 7_116
+
+    daily_mean = rr.as_frame(rr.find(provider="de_bayern", frequency="P1D", statistic="mean"))
+    assert daily_mean.height == 529 + 550 + 156
+    assert set(daily_mean["temporal_support"].to_list()) == {"interval"}
+
+    daily_max = rr.as_frame(rr.find(provider="de_bayern", frequency="P1D", statistic="max"))
+    assert daily_max.height == 529 + 550 + 156
+    assert daily_max["temporal_support"].null_count() == daily_max.height
+
+    subdaily = frame.filter(pl.col("product_id").str.ends_with("_subdaily"))
+    assert subdaily.height == 529 + 550 + 156
+    assert subdaily["frequency"].null_count() == subdaily.height
+    assert subdaily["time_zone"].null_count() == subdaily.height
+    assert set(subdaily.filter(pl.col("product_id") == "stage_subdaily")["statistic"].to_list()) == {"mean"}
+    assert set(subdaily.filter(pl.col("product_id") == "temperature_subdaily")["statistic"].to_list()) == {"mean"}
+    assert subdaily.filter(pl.col("product_id") == "discharge_subdaily")["statistic"].null_count() == 529
+    assert set(subdaily.filter(pl.col("product_id") == "discharge_subdaily")["statistic_state"].to_list()) == {
+        "source_silent"
+    }
+
+    stage_11416006 = frame.filter(
+        (pl.col("station_id") == "11416006") & (pl.col("product_id") == "stage_daily_mean")
+    ).to_dicts()[0]
+    assert stage_11416006["vertical_reference"] == "gauge_zero"
+    assert stage_11416006["vertical_datum"] == "m NHN (DHHN2016)"
+
+    stage_24118355 = frame.filter(
+        (pl.col("station_id") == "24118355") & (pl.col("product_id") == "stage_daily_mean")
+    ).to_dicts()[0]
+    assert stage_24118355["vertical_reference"] == "gauge_zero"
+    assert stage_24118355["vertical_datum"] is None
+    assert stage_24118355["vertical_datum_state"] == "source_silent"
 
     station_products = pl.read_parquet(declaration.catalogue / "station_products.parquet")
     assert station_products.height == 7_116
@@ -520,7 +550,7 @@ def test_packaged_catalogue_offline_discovery_metadata_and_catalogue_only_fetch(
     assert descriptor["version"] == "2026-12-04"
     provenance = rr.provenance("de_bayern")
     assert provenance.header.provider_id == "de_bayern"
-    assert provenance.facts.height == 48
+    assert provenance.facts.height == 49
 
     with pytest.raises(ObservationsUnavailableError, match="de_bayern"):
         rr.fetch(
