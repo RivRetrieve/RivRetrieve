@@ -49,7 +49,7 @@ def _inputs(provider: str):
         ("monitoring_locations.json",)
         if provider == "usgs_nwis"
         else ("station_codes.json",)
-        if provider in {"ee_est", "it_arpae"}
+        if provider in {"de_bayern", "ee_est", "it_arpae"}
         else ()
     )
     fp = _fingerprint(directory, extra_files=extra_files)
@@ -95,7 +95,7 @@ def _inputs(provider: str):
         files["station_metadata.parquet"] = (directory / "station_metadata.parquet").read_bytes()
     if provider == "usgs_nwis":
         files["monitoring_locations.json"] = (directory / "monitoring_locations.json").read_bytes()
-    if provider in {"ee_est", "it_arpae"}:
+    if provider in {"de_bayern", "ee_est", "it_arpae"}:
         files["station_codes.json"] = (directory / "station_codes.json").read_bytes()
     if fp is not None and _fingerprint(directory, extra_files=extra_files) == fp:
         _INPUTS_CACHE[directory] = (fp, provenance, origins, files)

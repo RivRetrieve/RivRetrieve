@@ -224,9 +224,11 @@ def _plan_capped_span(fetch_window: FetchWindow, declaration: WindowDeclaration)
         return tuple(windows)
     cursor = _datetime_from_endpoint(fetch_window, "start").replace(hour=0, minute=0, second=0, microsecond=0)
     final = _datetime_from_endpoint(fetch_window, "end").replace(hour=0, minute=0, second=0, microsecond=0)
+    start_extension = declaration.start_extension or timedelta(0)
     windows = []
     while cursor <= final:
         stop = min(cursor + timedelta(days=size - 1), final)
+        rendered_start = cursor - start_extension
         rendered_stop = stop + timedelta(days=1) if declaration.stop_convention is StopConvention.EXCLUSIVE else stop
         bounds = _closed_bounds(cursor, datetime.combine(stop.date(), time.max))
         if declaration.rendering is WindowRenderingVocabulary.ISO_INSTANT:
@@ -234,7 +236,7 @@ def _plan_capped_span(fetch_window: FetchWindow, declaration: WindowDeclaration)
         elif declaration.rendering is WindowRenderingVocabulary.DATE_DMY:
             windows.append(RenderedWindow(cursor.strftime("%d/%m/%Y"), rendered_stop.strftime("%d/%m/%Y"), bounds))
         else:
-            windows.append(RenderedWindow(cursor.date().isoformat(), rendered_stop.date().isoformat(), bounds))
+            windows.append(RenderedWindow(rendered_start.date().isoformat(), rendered_stop.date().isoformat(), bounds))
         cursor = stop + timedelta(days=1)
     return tuple(windows)
 
