@@ -24,6 +24,12 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
+from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+from rivretrieve._internal.catalogues.evidence_encoding import (
+    EVIDENCE_FILENAMES,
+    EvidenceHeader,
+    parse_catalogue_evidence,
+)
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
@@ -604,6 +610,23 @@ def build_catalogue(
     )
 
 
+def build_station_codes(native_table: NativeTable) -> dict[str, dict[str, object]]:
+    """Build deterministic ``station_codes.json`` payload from the verified ``de_bayern`` native table."""
+    station_codes: dict[str, dict[str, object]] = {}
+    for row in native_table.data.sort("station_id").iter_rows(named=True):
+        sid = str(row["station_id"])
+        station_codes[sid] = {
+            "abfluss_slug": cast("str | None", row["abfluss_slug"]) if row["abfluss_eligible"] else None,
+            "wasserstand_slug": cast("str | None", row["wasserstand_slug"]) if row["wasserstand_eligible"] else None,
+            "wassertemperatur_slug": (
+                cast("str | None", row["wassertemperatur_slug"]) if row["wassertemperatur_eligible"] else None
+            ),
+            "is_virtual_gauge": bool(row["is_virtual_gauge"]),
+            "operator": cast("str | None", row["operator"]),
+        }
+    return station_codes
+
+
 def write_catalogue(
     catalogue: GeneratedDeBayernCatalogue,
     out_dir: Path | str,
@@ -612,7 +635,7 @@ def write_catalogue(
     native_table: NativeTable,
     metadata_fields: tuple[MetadataField, ...] = STATION_METADATA_FIELDS,
 ) -> None:
-    """Write all approved packaged format-v3 catalogue artifacts for ``de_bayern``."""
+    """Write all approved packaged format-v3 catalogue artifacts and ``station_codes.json`` for ``de_bayern``."""
     files: dict[str, bytes] = {
         "provider.json": (json.dumps(catalogue.provider_info, sort_keys=True, separators=(",", ":")) + "\n").encode(
             "utf-8"
@@ -644,6 +667,29 @@ def write_catalogue(
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
     )
+    evidence = parse_catalogue_evidence(
+        EvidenceHeader.model_validate_json(metadata["provenance.json"]),
+        {filename: metadata[filename] for filename in EVIDENCE_FILENAMES.values()},
+    )
+    station_codes = build_station_codes(native_table)
+    metadata["station_codes.json"] = (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode(
+        "utf-8"
+    )
+    metadata.pop("croissant.json")
+    metadata["croissant.json"] = (
+        json.dumps(
+            build_catalogue_descriptor(
+                evidence,
+                (STATION_CATALOGUE_ORIGINS,),
+                {**files, **metadata},
+                station_metadata_notice=STATION_METADATA_NOTICE,
+            ),
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n"
+    ).encode("utf-8")
+
     output = Path(out_dir)
     output.mkdir(parents=True, exist_ok=True)
     for name, content in {**files, **metadata}.items():

@@ -239,6 +239,8 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/de_bayern/series.py", "source_identity"),
     ("src/rivretrieve/_internal/providers/de_bayern/series.py", "source_series"),
     ("src/rivretrieve/_internal/providers/de_bayern/generate_catalogue.py", "describe_station_products"),
+    ("src/rivretrieve/_internal/providers/de_bayern/generate_catalogue.py", "build_station_codes"),
     ("src/rivretrieve/_internal/providers/de_bayern/generate_catalogue.py", "build_catalogue"),
+    ("src/rivretrieve/_internal/providers/de_bayern/generate_catalogue.py", "write_catalogue"),
     ("src/rivretrieve/_internal/providers/de_bayern/generate_catalogue.py", "read_catalogue_sources"),
 )

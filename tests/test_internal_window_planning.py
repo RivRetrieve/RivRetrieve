@@ -464,6 +464,89 @@ def test_stop_extension_extends_rendered_stop_without_shifting_partition_bounds(
     ]
 
 
+def test_start_extension_extends_rendered_start_without_shifting_partition_bounds() -> None:
+    from datetime import timedelta
+
+    subdaily_chunks = engine.WindowDeclaration(
+        engine.WindowGranularity("capped-span"),
+        engine.WindowRenderingVocabulary.DATE,
+        engine.StopConvention.INCLUSIVE,
+        size=31,
+        start_extension=timedelta(days=1),
+        fetch_padding=timedelta(0),
+    )
+    single_month = window_planning.plan_windows(
+        _fetch(datetime(2024, 5, 1), datetime(2024, 5, 31, 23, 59, 59, 999999)),
+        subdaily_chunks,
+    )
+    assert _pairs(single_month) == (("2024-04-30", "2024-05-31"),)
+    assert single_month[0].bounds == _fetch(datetime(2024, 5, 1), datetime(2024, 5, 31, 23, 59, 59, 999999))
+
+    multi_chunk = window_planning.plan_windows(
+        _fetch(datetime(2024, 5, 1), datetime(2024, 7, 1, 23, 59, 59, 999999)),
+        subdaily_chunks,
+    )
+    assert _pairs(multi_chunk) == (
+        ("2024-04-30", "2024-05-31"),
+        ("2024-05-31", "2024-07-01"),
+    )
+    assert [span.bounds for span in multi_chunk] == [
+        _fetch(datetime(2024, 5, 1), datetime(2024, 5, 31, 23, 59, 59, 999999)),
+        _fetch(datetime(2024, 6, 1), datetime(2024, 7, 1, 23, 59, 59, 999999)),
+    ]
+
+
+def test_start_extension_rejects_invalid_types_and_incompatible_declarations() -> None:
+    from datetime import timedelta
+
+    with pytest.raises(TypeError, match="^window start extension must be a timedelta or None$"):
+        engine.WindowDeclaration(
+            engine.WindowGranularity("capped-span"),
+            engine.WindowRenderingVocabulary.DATE,
+            engine.StopConvention.INCLUSIVE,
+            size=31,
+            start_extension=1,  # type: ignore[arg-type]
+        )
+    for bad in (
+        lambda: engine.WindowDeclaration(
+            engine.WindowGranularity("capped-span"),
+            engine.WindowRenderingVocabulary.DATE,
+            engine.StopConvention.INCLUSIVE,
+            size=31,
+            start_extension=timedelta(0),
+        ),
+        lambda: engine.WindowDeclaration(
+            engine.WindowGranularity("capped-span"),
+            engine.WindowRenderingVocabulary.DATE,
+            engine.StopConvention.INCLUSIVE,
+            size=31,
+            start_extension=timedelta(hours=12),
+        ),
+        lambda: engine.WindowDeclaration(
+            engine.WindowGranularity("capped-span"),
+            engine.WindowRenderingVocabulary.DATE,
+            engine.StopConvention.EXCLUSIVE,
+            size=31,
+            start_extension=timedelta(days=1),
+        ),
+        lambda: engine.WindowDeclaration(
+            engine.WindowGranularity("capped-span"),
+            engine.WindowRenderingVocabulary.ISO_INSTANT,
+            engine.StopConvention.INCLUSIVE,
+            size=31,
+            start_extension=timedelta(days=1),
+        ),
+        lambda: engine.WindowDeclaration(
+            engine.WindowGranularity("date"),
+            engine.WindowRenderingVocabulary.DATE,
+            engine.StopConvention.INCLUSIVE,
+            start_extension=timedelta(days=1),
+        ),
+    ):
+        with pytest.raises(ValueError, match="Start extension requires positive whole-day inclusive date capped-span"):
+            bad()
+
+
 def test_stop_extension_rejects_invalid_types_and_incompatible_declarations() -> None:
     from datetime import timedelta
 
