@@ -4,12 +4,12 @@
 | --- | --- |
 | Provider | `de_bayern` |
 | Publisher | Bayerisches Landesamt für Umwelt (LfU), Gewässerkundlicher Dienst Bayern (GKD Bayern) |
-| Access | Catalogue only; observation retrieval is not yet available |
+| Access | Open (public HTML observation tables; no credentials required) |
 | Licence | Namensnennung 4.0 International (CC BY 4.0) |
 
-This page describes the packaged station catalogue and established Step 3
-series semantics. Observation retrieval and the full user guide come in later
-steps of the port.
+This page describes the packaged station catalogue and established series
+semantics. Live observation retrieval is wired through RivRetrieve's public
+API; independent verification and the full user guide follow in Steps 6–7.
 
 ## Terms
 

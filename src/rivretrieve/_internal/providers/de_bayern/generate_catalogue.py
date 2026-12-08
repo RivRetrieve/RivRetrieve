@@ -560,7 +560,7 @@ def build_provider_info(catalogue_date: date, provenance: AcquisitionProvenance)
         "live_stations": False,
         "live_products": False,
         "live_station_products": False,
-        "bulk_observations": "false: Step 3 catalogue-only registration; observation retrieval is deferred to Step 5",
+        "bulk_observations": "none",
         "catalogue_version": catalogue_date.isoformat(),
         "license": terms.get("license"),
         "citation": terms.get("citation"),

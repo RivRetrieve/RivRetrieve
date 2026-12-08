@@ -17,7 +17,7 @@ from rivretrieve._internal.acquisition_provenance import (
     SourceStatement,
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt
-from rivretrieve._internal.issues import FatalContractError, ObservationsUnavailableError
+from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.de_bayern.declaration import declaration
 from rivretrieve._internal.providers.de_bayern.generate_catalogue import (
     build_catalogue,
@@ -37,7 +37,7 @@ from rivretrieve._internal.providers.de_bayern.origins import (
 )
 from rivretrieve._internal.providers.de_bayern.series import PRODUCT_SPECS
 from rivretrieve._internal.providers.de_bayern.station_metadata import project_station_metadata
-from rivretrieve._internal.providers.registration import CatalogueOnly
+from rivretrieve._internal.providers.registration import LiveStages
 
 
 def _map_html(pointers: list[dict[str, object]]) -> bytes:
@@ -147,12 +147,17 @@ def _synthetic_provenance():
     )
 
 
-def test_declaration_is_catalogue_only_with_service_policy() -> None:
-    assert isinstance(declaration.observations, CatalogueOnly)
+def test_declaration_is_live_stages_with_unified_service_policy() -> None:
+    assert isinstance(declaration.observations, LiveStages)
     assert declaration.required_credentials == ()
     assert len(declaration.service_policies) == 1
-    assert declaration.service_policies[0].host_origins == ("https://www.gkd.bayern.de",)
-    assert declaration.service_policies[0].operations == ("catalogue_capture",)
+    policy = declaration.service_policies[0]
+    assert policy.service_id == "de_bayern.gkd"
+    assert policy.host_origins == ("https://www.gkd.bayern.de",)
+    assert policy.operations == ("observations", "catalogue_capture")
+    assert policy.recommendations.minimum_interval_seconds == 1.0
+    assert policy.recommendations.max_in_flight == 1
+    assert policy.recommendations.timeout_seconds == 120.0
 
 
 def test_parse_german_numbers_and_download_eligibility() -> None:
@@ -468,7 +473,7 @@ def test_build_native_catalogue_and_metadata_partition() -> None:
 
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
-def test_packaged_catalogue_offline_discovery_metadata_and_catalogue_only_fetch() -> None:
+def test_packaged_catalogue_offline_discovery_and_metadata() -> None:
     selection = rr.find(provider="de_bayern")
     frame = rr.as_frame(selection)
     assert frame["station_id"].n_unique() == 593
@@ -551,13 +556,6 @@ def test_packaged_catalogue_offline_discovery_metadata_and_catalogue_only_fetch(
     provenance = rr.provenance("de_bayern")
     assert provenance.header.provider_id == "de_bayern"
     assert provenance.facts.height == 49
-
-    with pytest.raises(ObservationsUnavailableError, match="de_bayern"):
-        rr.fetch(
-            rr.find(provider="de_bayern", station="11416006", quantity="discharge"),
-            start="2025-01-01",
-            end="2025-01-02",
-        )
 
 
 def test_packaged_de_bayern_station_codes_verified_against_croissant() -> None:

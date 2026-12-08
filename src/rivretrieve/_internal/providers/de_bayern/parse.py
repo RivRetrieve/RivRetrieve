@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping
 from datetime import datetime
 from html.parser import HTMLParser
@@ -53,6 +54,7 @@ from rivretrieve._internal.source_series import (
 
 _PROVIDER_ID = ProviderId("de_bayern")
 _TIME_ZONE = "unknown"
+_GERMAN_DECIMAL_RE = re.compile(r"^[+-]?(?:\d{1,3}(?:\.\d{3})*|\d+)(?:,\d+)?$", re.ASCII)
 
 _EXPECTED_HEADERS: dict[tuple[ThemeName, ResolutionKind], tuple[str, ...]] = {
     ("abfluss", "daily"): ("Datum", "Mittelwert [m³/s]", "Maximum [m³/s]", "Minimum [m³/s]"),
@@ -191,6 +193,10 @@ def _parse_german_cell(raw: str, row_num: int, column_label: str) -> float | Non
     if not stripped:
         raise UnsupportedSourceStructureError(
             f"de_bayern row {row_num} column {column_label!r} has unexpected blank cell"
+        )
+    if not _GERMAN_DECIMAL_RE.match(stripped):
+        raise UnsupportedSourceStructureError(
+            f"de_bayern row {row_num} column {column_label!r} has malformed German numeric value {raw!r}"
         )
     normalized = stripped.replace(".", "").replace(",", ".")
     try:

@@ -171,7 +171,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `cl_dga` | bulk store | none | 784 | 1568 | 0 | 0 |
 | `co_ideam` | live | none | 1372 | 19690 | 0 | 7750 |
 | `cz_chmi` | live | none | 831 | 0 | 4155 | 0 |
-| `de_bayern` | catalogue-only | none | 593 | 4940 | 2176 | 0 |
+| `de_bayern` | live | none | 593 | 4940 | 2176 | 0 |
 | `de_pegelonline` | live | none | 764 | 1098 | 2722 | 0 |
 | `dk_vanda` | live | none | 1565 | 1733 | 2962 | 0 |
 | `ee_est` | live | none | 60 | 1032 | 0 | 48 |

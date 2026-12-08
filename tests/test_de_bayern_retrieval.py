@@ -17,7 +17,7 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.de_bayern import declaration as de_bayern_declaration
 from rivretrieve._internal.providers.de_bayern import series as de_bayern_series
-from rivretrieve._internal.providers.registration import CatalogueOnly
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_planning import ConsumerNeed
 from rivretrieve._internal.source_series import (
     EvidenceState,
@@ -217,8 +217,18 @@ class _RecordingTransport:
         )
 
 
-def test_declaration_remains_catalogue_only_in_step4() -> None:
-    assert isinstance(de_bayern_declaration.declaration.observations, CatalogueOnly)
+def test_declaration_registers_live_stages_and_unified_policy() -> None:
+    assert isinstance(de_bayern_declaration.declaration.observations, LiveStages)
+    assert len(de_bayern_declaration.declaration.service_policies) == 1
+    policy = de_bayern_declaration.declaration.service_policies[0]
+    assert policy.service_id == "de_bayern.gkd"
+    assert policy.host_origins == ("https://www.gkd.bayern.de",)
+    assert policy.operations == ("observations", "catalogue_capture")
+    assert policy.recommendations.minimum_interval_seconds == 1.0
+    assert policy.recommendations.max_in_flight == 1
+    assert policy.recommendations.timeout_seconds == 120.0
+    stages = de_bayern_declaration.declaration.observations.stages
+    assert stages.observation_source == "live"
 
 
 def test_config_and_window_declarations_match_step4_contract() -> None:
@@ -339,10 +349,13 @@ def test_planner_coacquires_daily_stats_and_isolates_ineligible_or_unknown_pairs
     assert len(plan.inventories) == 2
     assert all(inv.completeness is InventoryCompleteness.INCOMPLETE for inv in plan.inventories)
     assert len(plan.issues) == 2
+    assert {issue.code for issue in plan.issues} == {"source.inventory_unresolved"}
 
-    # Malformed station_id or unconfigured product raises FatalContractError
+    # Malformed station_id (including non-ASCII digits) or unconfigured product raises FatalContractError
     with pytest.raises(FatalContractError):
         planner.plan_observations((_need("bad-id", "discharge_daily_mean"),), {}, cfg)
+    with pytest.raises(FatalContractError):
+        planner.plan_observations((_need("\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668", "discharge_daily_mean"),), {}, cfg)
     with pytest.raises(FatalContractError):
         planner.plan_observations((_need("11944004", "unknown_product"),), {}, cfg)
 
@@ -442,6 +455,7 @@ def test_parse_group_daily_nulls_wt_header_and_virtual_annotations() -> None:
         _RecordingTransport({(url_q, (("beginn", "01.01.2024"), ("ende", "31.12.2024"))): _SAMPLE_DAILY_Q_HTML}),
         station_codes=_sample_codes(),
     )
+    assert len(acq.interpretations) == 3
     payload = acq.value[0]
     grouped = parse_mod.parse_group(
         payload,
@@ -661,6 +675,96 @@ def test_duplicate_timestamps_dst_and_empty_vs_waf_error_classification() -> Non
     assert parsed_waf.outcomes[0].status is OutcomeStatus.FAILED
     assert parsed_waf.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
     assert any(issue.code == "source.unsupported_structure" for issue in parsed_waf.issues)
+
+
+def test_parse_group_isolates_corrupt_column_rejects_malformed_german_decimals_and_header_mismatch() -> None:
+    from rivretrieve._internal.providers.de_bayern import config as cfg_mod
+    from rivretrieve._internal.providers.de_bayern import fetch as fetch_mod
+    from rivretrieve._internal.providers.de_bayern import parse as parse_mod
+
+    cfg = cfg_mod.config()
+    fw = engine._make_fetch_window(
+        engine.WindowEndpoint(2024, 1, 1, 0, 0, 0, 0),
+        engine.WindowEndpoint(2024, 1, 2, 23, 59, 59, 999999),
+    )
+    rw = engine.RenderedWindow("2024", "2024", bounds=fw)
+    prods = tuple(ProductId(p) for p in ("discharge_daily_mean", "discharge_daily_max", "discharge_daily_min"))
+    url_q = "https://www.gkd.bayern.de/de/fluesse/abfluss/kelheim/achsheim-11944004/jahreswerte/tabelle"
+
+    # Malformed German decimal ("1.2" — invalid thousands grouping) in Maximum column only:
+    # discharge_daily_max fails cleanly while mean and min from the same HTML table still succeed.
+    corrupt_max_html = (
+        b'<table class="tblsort"><thead><tr>'
+        b"<th>Datum</th><th>Mittelwert [m\xc2\xb3/s]</th><th>Maximum [m\xc2\xb3/s]</th><th>Minimum [m\xc2\xb3/s]</th>"
+        b"</tr></thead><tbody>"
+        b"<tr><td>02.01.2024</td><td>1.234,50</td><td>1.2</td><td>980,00</td></tr>"
+        b"<tr><td>01.01.2024</td><td>10,25</td><td>15,00</td><td>9,75</td></tr>"
+        b"</tbody></table>"
+    )
+    acq_iso = fetch_mod.fetch(
+        ("11944004",),
+        prods,
+        dict.fromkeys(prods, (rw,)),
+        fw,
+        cfg,
+        _RecordingTransport({(url_q, (("beginn", "01.01.2024"), ("ende", "31.12.2024"))): corrupt_max_html}),
+        station_codes=_sample_codes(),
+    )
+    assert len(acq_iso.interpretations) == 3
+    by_product = {item.context.station_products[0][1]: item.parsed for item in acq_iso.interpretations}
+    assert by_product[ProductId("discharge_daily_mean")].outcomes[0].status is OutcomeStatus.SUCCESS
+    assert by_product[ProductId("discharge_daily_mean")].rows["value"].to_list() == [10.25, 1234.5]
+    assert by_product[ProductId("discharge_daily_min")].outcomes[0].status is OutcomeStatus.SUCCESS
+    assert by_product[ProductId("discharge_daily_min")].rows["value"].to_list() == [9.75, 980.0]
+    max_res = by_product[ProductId("discharge_daily_max")]
+    assert max_res.rows.height == 0
+    assert max_res.outcomes[0].status is OutcomeStatus.FAILED
+    assert max_res.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
+    assert [issue.code for issue in max_res.issues] == ["source.unsupported_structure"]
+
+    # Non-ASCII digits and double commas must also fail with source.unsupported_structure
+    for bad_cell in ("12,3,4", "\u0661\u0662,\u0663", "1.23,4"):
+        bad_html = (
+            '<table class="tblsort"><thead><tr>'
+            "<th>Datum</th><th>Mittelwert [m³/s]</th><th>Maximum [m³/s]</th><th>Minimum [m³/s]</th>"
+            f"</tr></thead><tbody><tr><td>01.01.2024</td><td>{bad_cell}</td><td>15,0</td><td>9,0</td></tr>"
+            "</tbody></table>"
+        ).encode()
+        acq_bad = fetch_mod.fetch(
+            ("11944004",),
+            (ProductId("discharge_daily_mean"),),
+            {ProductId("discharge_daily_mean"): (rw,)},
+            fw,
+            cfg,
+            _RecordingTransport({(url_q, (("beginn", "01.01.2024"), ("ende", "31.12.2024"))): bad_html}),
+            station_codes=_sample_codes(),
+        )
+        parsed_bad = parse_mod.parse(acq_bad.value[0], cfg, station_codes=_sample_codes())
+        assert parsed_bad.outcomes[0].status is OutcomeStatus.FAILED
+        assert [issue.code for issue in parsed_bad.issues] == ["source.unsupported_structure"]
+
+    # Table header mismatch -> all consumer pairs fail with OutcomeStatus.FAILED + source.unsupported_structure
+    wrong_header_html = (
+        b'<table class="tblsort"><thead><tr>'
+        b"<th>Datum</th><th>Abfluss [m\xc2\xb3/s]</th><th>Maximum [m\xc2\xb3/s]</th><th>Minimum [m\xc2\xb3/s]</th>"
+        b"</tr></thead><tbody><tr><td>01.01.2024</td><td>10,25</td><td>15,00</td><td>9,75</td></tr></tbody></table>"
+    )
+    acq_hdr = fetch_mod.fetch(
+        ("11944004",),
+        prods,
+        dict.fromkeys(prods, (rw,)),
+        fw,
+        cfg,
+        _RecordingTransport({(url_q, (("beginn", "01.01.2024"), ("ende", "31.12.2024"))): wrong_header_html}),
+        station_codes=_sample_codes(),
+    )
+    assert len(acq_hdr.interpretations) == 3
+    for item in acq_hdr.interpretations:
+        res = item.parsed
+        assert res.rows.height == 0
+        assert res.outcomes[0].status is OutcomeStatus.FAILED
+        assert res.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
+        assert [issue.code for issue in res.issues] == ["source.unsupported_structure"]
 
 
 @pytest.mark.governing("maintenance/observations/de_bayern/retrieval")

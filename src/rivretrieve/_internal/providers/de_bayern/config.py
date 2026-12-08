@@ -40,7 +40,7 @@ from rivretrieve._internal.providers.de_bayern.series import (
 GKD_BASE_URL = "https://www.gkd.bayern.de/de/fluesse"
 GKD_SERVICE_ID = "de_bayern.gkd"
 
-_STATION_ID_RE = re.compile(r"^\d{8}$")
+_STATION_ID_RE = re.compile(r"^[0-9]{8}$")
 _VALID_THEMES: frozenset[str] = frozenset({"abfluss", "wasserstand", "wassertemperatur"})
 _VALID_RESOLUTIONS: frozenset[str] = frozenset({"daily", "subdaily"})
 _UNITS: dict[str, Unit] = {
