@@ -78,8 +78,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "3a25c2bd387a12c019fa793d4a29302f6cb1cfb874f70d3a6940fe15b5506605",
-      "contentSize": "881837 B"
+      "sha256": "e22f7dc47df471df9c65fe6cfa822195cfb8550d67d55b1b1ee275f1fcd33c43",
+      "contentSize": "882299 B"
     },
     {
       "@id": "provenance_facts.parquet",
@@ -126,7 +126,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "52151bcbdf6f148b88f7102235ff1345b2a90fe87ddcb24ad66f098f632eff87",
+      "sha256": "6cf5211e8432e28481ae11b45d868f686af9e1685987b033ef2d1f713e962b2f",
       "contentSize": "118 B"
     },
     {
@@ -160,6 +160,14 @@
       "encodingFormat": "application/x-parquet",
       "sha256": "52748c279b939312a631a45d38751109059785b1804fb09b32de3e308449e8bc",
       "contentSize": "24462 B"
+    },
+    {
+      "@id": "station_codes.json",
+      "@type": "cr:FileObject",
+      "contentUrl": "station_codes.json",
+      "encodingFormat": "application/json",
+      "sha256": "ae50850cb6046037ae5015455bd8972c277b1c207830caf47db4c2784b28448b",
+      "contentSize": "123921 B"
     }
   ],
   "recordSet": [

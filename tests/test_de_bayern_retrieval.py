@@ -661,3 +661,66 @@ def test_duplicate_timestamps_dst_and_empty_vs_waf_error_classification() -> Non
     assert parsed_waf.outcomes[0].status is OutcomeStatus.FAILED
     assert parsed_waf.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
     assert any(issue.code == "source.unsupported_structure" for issue in parsed_waf.issues)
+
+
+@pytest.mark.governing("maintenance/observations/de_bayern/retrieval")
+def test_retained_de_bayern_retrieval_witnesses_replay_cleanly(retained_evidence_root: Path) -> None:
+    from rivretrieve._internal.providers.de_bayern import config as cfg_mod
+    from rivretrieve._internal.providers.de_bayern import fetch as fetch_mod
+    from rivretrieve._internal.providers.de_bayern import parse as parse_mod
+
+    root = retained_evidence_root / "maintenance/observations/de_bayern/retrieval"
+    codes = cfg_mod.load_station_codes(de_bayern_declaration.declaration.catalogue)
+    cfg = cfg_mod.config()
+
+    # 1. Retained 5-year historical daily witness (Kempten 11402001, 1901-1905, 1,826 rows with '--' max/min)
+    hist_body = (root / "verification_web/hist-daily-q-11402001-1901-1905.body").read_bytes()
+    fw_hist = engine._make_fetch_window(
+        engine.WindowEndpoint(1901, 1, 1, 0, 0, 0, 0),
+        engine.WindowEndpoint(1905, 12, 31, 23, 59, 59, 999999),
+    )
+    rw_hist = engine.RenderedWindow("1901", "1905", bounds=fw_hist)
+    prods = tuple(ProductId(p) for p in ("discharge_daily_mean", "discharge_daily_max", "discharge_daily_min"))
+    url_hist = "https://www.gkd.bayern.de/de/fluesse/abfluss/iller_lech/kempten-11402001/jahreswerte/tabelle"
+    acq_hist = fetch_mod.fetch(
+        ("11402001",),
+        prods,
+        dict.fromkeys(prods, (rw_hist,)),
+        fw_hist,
+        cfg,
+        _RecordingTransport({(url_hist, (("beginn", "01.01.1901"), ("ende", "31.12.1905"))): hist_body}),
+        station_codes=codes,
+    )
+    payload_hist = acq_hist.value[0]
+    grp_hist = parse_mod.parse_group(
+        payload_hist,
+        {pair: engine.narrow_payload_for_pair(payload_hist, *pair) for pair in payload_hist.station_products},
+        cfg,
+        station_codes=codes,
+    )
+    assert grp_hist[("11402001", ProductId("discharge_daily_mean"))].rows.height == 1826
+    assert grp_hist[("11402001", ProductId("discharge_daily_max"))].rows.height == 1826
+    assert grp_hist[("11402001", ProductId("discharge_daily_max"))].rows["value"].null_count() == 1826
+
+    # 2. Retained 1-day start-extended summer sub-daily witness (München 16005701, 31.05.2024-08.06.2024)
+    sum_body = (root / "verification_web/docs-subdaily-q-16005701-202406.body").read_bytes()
+    fw_sum = engine._make_fetch_window(
+        engine.WindowEndpoint(2024, 6, 1, 0, 0, 0, 0),
+        engine.WindowEndpoint(2024, 6, 8, 23, 59, 59, 999999),
+    )
+    rw_sum = engine.RenderedWindow("2024-05-31", "2024-06-08", bounds=fw_sum)
+    url_sum = "https://www.gkd.bayern.de/de/fluesse/abfluss/kelheim/muenchen-16005701/messwerte/tabelle"
+    acq_sum = fetch_mod.fetch(
+        ("16005701",),
+        (ProductId("discharge_subdaily"),),
+        {ProductId("discharge_subdaily"): (rw_sum,)},
+        fw_sum,
+        cfg,
+        _RecordingTransport({(url_sum, (("beginn", "31.05.2024"), ("ende", "08.06.2024"))): sum_body}),
+        station_codes=codes,
+    )
+    parsed_sum = parse_mod.parse(acq_sum.value[0], cfg, station_codes=codes)
+    assert parsed_sum.rows.height == 864
+    ts_sum = parsed_sum.rows["time"].to_list()
+    assert datetime(2024, 6, 1, 0, 0) in ts_sum
+    assert datetime(2024, 6, 1, 0, 45) in ts_sum

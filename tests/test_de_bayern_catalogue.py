@@ -558,3 +558,22 @@ def test_packaged_catalogue_offline_discovery_metadata_and_catalogue_only_fetch(
             start="2025-01-01",
             end="2025-01-02",
         )
+
+
+def test_packaged_de_bayern_station_codes_verified_against_croissant() -> None:
+    from rivretrieve._internal.providers.de_bayern.config import load_station_codes
+    from rivretrieve._internal.providers.de_bayern.declaration import declaration
+
+    codes = load_station_codes(declaration.catalogue)
+    assert len(codes) == 593
+    assert sum(1 for entry in codes.values() if entry.abfluss_slug is not None) == 529
+    assert sum(1 for entry in codes.values() if entry.wasserstand_slug is not None) == 550
+    assert sum(1 for entry in codes.values() if entry.wassertemperatur_slug is not None) == 156
+    assert sum(1 for entry in codes.values() if entry.is_virtual_gauge) == 9
+    assert codes["10091008"].wasserstand_slug == "passau/passau-10091008"
+    assert codes["10091008"].wassertemperatur_slug == "passau/passau-donau-10091008"
+    assert codes["24569000"].abfluss_slug == "main_unten/bischbrunn-24569000"
+    assert codes["24569000"].wasserstand_slug is None
+    assert codes["16005703"].is_virtual_gauge is True
+    assert "11606353" not in codes
+    assert "13134055" not in codes
