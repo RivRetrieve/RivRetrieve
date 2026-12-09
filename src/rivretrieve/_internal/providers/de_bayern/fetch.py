@@ -177,7 +177,7 @@ class DeBayernRequestPlanner:
                 unresolved_issues.append(
                     Issue(
                         severity="warning",
-                        code="source.unresolved",
+                        code="source.inventory_unresolved",
                         message=reason,
                         details={
                             "station_id": clean_station,
