@@ -548,13 +548,15 @@ class StreamingCompileEvidence:
 
 
 def _close_batch_stream(batches: object, batch_iter: object | None = None) -> None:
-    if batch_iter is not None and batch_iter is not batches:
-        close_iter = getattr(batch_iter, "close", None)
-        if callable(close_iter):
-            close_iter()
-    close_batches = getattr(batches, "close", None)
-    if callable(close_batches):
-        close_batches()
+    try:
+        if batch_iter is not None and batch_iter is not batches:
+            close_iter = getattr(batch_iter, "close", None)
+            if callable(close_iter):
+                close_iter()
+    finally:
+        close_batches = getattr(batches, "close", None)
+        if callable(close_batches):
+            close_batches()
 
 
 def compile_store_batches(request: StoreCompileRequest, stream: ObservationBatchStream) -> StreamingCompileEvidence:

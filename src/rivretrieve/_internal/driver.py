@@ -3604,6 +3604,7 @@ def drive(
                 reason=reason,
             )
             _record_outcome(outcome, fresh=True)
+            group_state.group_unidentified_failure_outcomes.append(outcome)
             all_issues.append(
                 Issue(
                     severity="warning",
@@ -4074,7 +4075,7 @@ def drive(
             )
             parsed_issue_start = len(all_issues)
             all_issues.extend(admitted_issues)
-            if group_state.deferred_global_inventories:
+            if group_state.deferred_global_inventories or group_state.deferred_pair_inventories:
                 group_state.parsed_issue_indices.extend(range(parsed_issue_start, len(all_issues)))
             if len(fresh_outcomes) > parsed_outcome_start:
                 for issue in admitted_issues:
@@ -4175,9 +4176,13 @@ def drive(
                             pair_list, group_state.remapped_fetched_inventory_ids, group_state.recorded_inventory_ids
                         )
                     for issue_idx in (*group_state.fetched_issue_indices, *group_state.parsed_issue_indices):
-                        all_issues[issue_idx] = _remap_issue_evidence(
-                            all_issues[issue_idx], {}, group_state.remapped_fetched_inventory_ids
+                        old_issue = all_issues[issue_idx]
+                        remapped_issue = _remap_issue_evidence(
+                            old_issue, {}, group_state.remapped_fetched_inventory_ids
                         )
+                        all_issues[issue_idx] = remapped_issue
+                        if id(old_issue) in issue_acquisitions and remapped_issue is not old_issue:
+                            issue_acquisitions[id(remapped_issue)] = issue_acquisitions.pop(id(old_issue))
                 if finalized_remaining and group_state.deferred_reconcile_contexts:
                     for (
                         ctx_scope,
