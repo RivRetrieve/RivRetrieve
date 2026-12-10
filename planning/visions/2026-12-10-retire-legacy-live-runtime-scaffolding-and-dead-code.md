@@ -15,16 +15,23 @@ Two items originally noted in #1245 were already completed by #1240 and #1244 an
 
 ### 1. Retire all 26 legacy live-provider `def fetch(...)` wrappers
 
-- **Repository fact:** All 26 live providers still define a module-level `def fetch(...)` wrapper (`src/rivretrieve/_internal/providers/ch_foen/official_fetch.py:263` and `fetch.py` in the other 25 live providers). None have any callers in `src/`. 22 providers have test callers across 39 test files; 4 (`at_ehyd`, `ba_fhmzbih`, `be_wal`, `lt_lhmt`) have zero callers anywhere.
+- **Repository fact:** All 26 live providers still define a module-level `def fetch(...)` wrapper (`src/rivretrieve/_internal/providers/ch_foen/official_fetch.py:263` and `fetch.py` in the other 25 live providers). None have any callers in `src/`. 24 providers have test references across 44 test files; only 2 (`be_wal`, `lt_lhmt`) have zero references anywhere:
+  - 39 test files directly call a provider's `fetch()` wrapper.
+  - 4 test files (`tests/test_at_ehyd_retrieval.py`, `tests/test_at_ehyd_retrieval_recorded.py`, `tests/test_ee_est_retrieval_recorded.py`, `tests/test_ie_opw_retrieval_recorded.py`) only attach a dead `fetch = staticmethod(fetch)` attribute to local test stage bundles.
+  - `tests/test_source_singleton_contracts.py` is dedicated solely to testing the obsolete singleton guard on `ba_fhmzbih/fetch.py:130-131` (`BaFhmzbihRequestPlanner` already supports multi-station and multi-product batches).
 - **Decision:** Delete all 26 `def fetch(...)` wrappers. Add a single generic planner-execution helper (e.g., `execute_planner_fetch`) in `tests/_planner_helpers.py` — which already holds test-only planner stubs — rather than shipping test-only convenience scaffolding in `src/rivretrieve/_internal/request_planning.py`.
-- **Migration:** Replace all test calls to provider `fetch()` with the shared test helper, passing a pre-configured planner instance where provider-specific options exist (for example, `ChFoenRequestPlanner(timestamp_precision=...)`). Clean up any imports or `__all__` entries in provider modules that become unused after removing `fetch()`.
+- **Migration:**
+  - Replace all direct test calls to provider `fetch()` (39 test files) with the shared test helper, passing a pre-configured planner instance where provider-specific options exist (for example, `ChFoenRequestPlanner(timestamp_precision=...)`).
+  - Remove the dead `fetch = staticmethod(fetch)` imports/attributes in the 4 retrieval/recorded test files.
+  - Delete `tests/test_source_singleton_contracts.py` as obsolete legacy-wrapper coverage.
+  - Clean up any imports or `__all__` entries in provider modules that become unused after removing `fetch()`.
 
 ### 2. Finish migrating remaining hardcoded `SourceRequestTarget` plumbing
 
-- **Decision:** Replace the 3 remaining direct `SourceRequestTarget(...)` sites in live-provider planners with `failure_targets_for_consumers` from `src/rivretrieve/_internal/request_planning.py`:
+- **Decision:** Replace the 4 remaining direct `SourceRequestTarget(...)` instantiations across 3 live-provider planners with `failure_targets_for_consumers` from `src/rivretrieve/_internal/request_planning.py`:
   - `src/rivretrieve/_internal/providers/ch_foen/official_fetch.py:213`
   - `src/rivretrieve/_internal/providers/de_pegelonline/fetch.py:107`
-  - `src/rivretrieve/_internal/providers/usgs_nwis/fetch.py:640-671` (preserving existing `t.members.values()` precedence via `explicit_targets` when present, falling back to `failure_targets_for_consumers((t.need,))` when `t.members` is empty).
+  - `src/rivretrieve/_internal/providers/usgs_nwis/fetch.py:650, 670` (within `640-671`, preserving existing `t.members.values()` precedence via `explicit_targets` when present, falling back to `failure_targets_for_consumers((t.need,))` when `t.members` is empty).
 
 ### 3. Delete `decoders.py` outright
 
@@ -57,7 +64,7 @@ Two items originally noted in #1245 were already completed by #1240 and #1244 an
 
 ## Externally observable evidence of success
 
-- Zero `def fetch(` definitions remain under `src/rivretrieve/_internal/providers/`, and all 39 former test call-site files pass via the shared helper in `tests/_planner_helpers.py`.
+- Zero `def fetch(` definitions remain under `src/rivretrieve/_internal/providers/`, all 39 direct-caller test files pass via the shared helper in `tests/_planner_helpers.py`, the 4 dead `fetch = staticmethod(fetch)` stage-bundle attributes are removed, and obsolete `tests/test_source_singleton_contracts.py` is deleted.
 - Zero direct `SourceRequestTarget(` instantiations remain in live-provider planners (`ch_foen`, `de_pegelonline`, `usgs_nwis` all use `failure_targets_for_consumers`).
 - `src/rivretrieve/_internal/decoders.py`, `tests/test_internal_decoders.py`, all 4 `issue_codes.py` files, and all 5 listed dead helpers are absent from the repository, with `ba_fhmzbih` metadata failure and undeclared-product contract tests passing against `interpret_metadata_group`.
 - `uv run pytest --logic-only`, `uv run ruff check`, and `uv run ty check src` all pass cleanly.
