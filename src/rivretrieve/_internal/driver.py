@@ -990,13 +990,25 @@ def _reconcile_acquired_inventories(
             and item.window is not None
             and item.window.axis is axis
         )
-        parsed_complete = tuple(
-            item
-            for item in parsed_inventories
-            if item.completeness is InventoryCompleteness.COMPLETE
+        has_incomplete_reconciled = any(
+            item.completeness is not InventoryCompleteness.COMPLETE
             and item.window is not None
             and item.window.axis is axis
-            and _snapshot_matches(item, scope, item.window)
+            and item.window.start <= requested.end
+            and item.window.end >= requested.start
+            for item in reconciled
+        )
+        parsed_complete = (
+            tuple(
+                item
+                for item in parsed_inventories
+                if item.completeness is InventoryCompleteness.COMPLETE
+                and item.window is not None
+                and item.window.axis is axis
+                and _snapshot_matches(item, scope, item.window)
+            )
+            if not reconciled_complete and not has_incomplete_reconciled
+            else ()
         )
         complete = reconciled_complete if reconciled_complete else parsed_complete
         intervals = tuple(
@@ -1026,6 +1038,20 @@ def _reconcile_acquired_inventories(
             )
             for key in members
         )
+        member_facts_map = dict(member_facts)
+        if not reconciled_complete and any(
+            outcome.status in (OutcomeStatus.FAILED, OutcomeStatus.UNSUPPORTED, OutcomeStatus.UNRESOLVED)
+            and outcome.window.axis is axis
+            and outcome.window.start <= requested.end
+            and outcome.window.end >= requested.start
+            and (
+                outcome.series_id is None
+                or not outcome.facts_ids
+                or not set(outcome.facts_ids).issubset(member_facts_map.get(outcome.series_id, ()))
+            )
+            for outcome in outcomes
+        ):
+            continue
         instants = tuple(item.acquired_at for item in complete if item.acquired_at is not None)
         reconciled.append(
             InventorySnapshot(

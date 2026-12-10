@@ -76,8 +76,7 @@ _MONTHLY_BOUNDS_DECLARATION = WindowDeclaration(
 UK_NRFA_SERVICE_ID = "uk_nrfa.ws"
 
 
-def extract_peak_metadata_row(content: bytes, station: str) -> Mapping[str, object]:
-    """Decode and validate one station's ``/station-info`` ``peak-flow-metadata`` JSON row."""
+def _extract_peak_metadata(content: bytes, station: str) -> tuple[Mapping[str, object], UkNrfaPeakRejectionMetadata]:
     try:
         text = content.decode("utf-8")
         document = json.loads(text)
@@ -99,7 +98,12 @@ def extract_peak_metadata_row(content: bytes, station: str) -> Mapping[str, obje
         raise UnsupportedSourceStructureError(
             f"NRFA station-info row id {raw_id!r} differs from requested station {station!r}"
         )
-    parse_peak_rejection_metadata(row)
+    return row, parse_peak_rejection_metadata(row)
+
+
+def extract_peak_metadata_row(content: bytes, station: str) -> Mapping[str, object]:
+    """Decode and validate one station's ``/station-info`` ``peak-flow-metadata`` JSON row."""
+    row, _ = _extract_peak_metadata(content, station)
     return row
 
 
@@ -114,8 +118,7 @@ def _resolve_peak_metadata_lookup(
         raise FatalContractError("uk_nrfa peak-metadata lookup must target exactly one station")
     station = next(iter(stations))
     try:
-        row = extract_peak_metadata_row(payload.content, station)
-        metadata = parse_peak_rejection_metadata(row)
+        _, metadata = _extract_peak_metadata(payload.content, station)
     except UnsupportedSourceStructureError as error:
         reason = str(error)
         retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None

@@ -839,5 +839,20 @@ def test_bg_nimh_fetch_does_not_emit_premature_complete_inventory(tmp_path: Path
         store=StoreRoot(tmp_path / "store-bg-no-premature"),
     )
     assert [inv for inv in captured_inventories if inv.completeness is InventoryCompleteness.COMPLETE] == []
+    assert [inv for inv in res.inventories if inv.completeness is InventoryCompleteness.COMPLETE] == []
     assert [o.status for o in res.outcomes] == [OutcomeStatus.FAILED]
     assert [i.code for i in res.issues] == ["source.unsupported_structure"]
+
+    valid_csv = b"N,H,Q,dH,condition1,condition2\n16850,61,11.738,-4,2,7\n"
+    captured_inventories.clear()
+    valid_res = drive(
+        req,
+        _CapturingStages(),
+        provenance=_provenance(req),
+        receipts=ReceiptMode.OMIT,
+        transport=_StubTransport({url_25: valid_csv}),
+        cache="bypass",
+        store=StoreRoot(tmp_path / "store-bg-single-complete"),
+    )
+    assert [inv for inv in captured_inventories if inv.completeness is InventoryCompleteness.COMPLETE] == []
+    assert len([inv for inv in valid_res.inventories if inv.completeness is InventoryCompleteness.COMPLETE]) == 1
