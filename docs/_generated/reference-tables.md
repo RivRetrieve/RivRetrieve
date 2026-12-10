@@ -380,8 +380,8 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `de_pegelonline` | `TRM_WT` | `degC` |
 | `de_pegelonline` | `W` | `unknown` |
 | `de_pegelonline` | `WT` | `degC` |
-| `dk_vanda` | `discharge` | `l/s` |
-| `dk_vanda` | `stage` | `cm` |
+| `dk_vanda` | `discharge` | `m3/s` |
+| `dk_vanda` | `stage` | `m` |
 | `dk_vanda` | `temperature` | `degC` |
 | `ee_est` | `discharge_daily_max` | `m3/s` |
 | `ee_est` | `discharge_daily_mean` | `m3/s` |

@@ -183,7 +183,8 @@ def _finalize_acquisition(
             continue
         definitions[spec.target.series_id] = spec.target
         pair_failures = failures_by_pair.get(pair_key, [])
-        is_complete = not pair_failures and len(pair_payloads) == spec.expected_requests
+        if not pair_failures and len(pair_payloads) == spec.expected_requests:
+            continue
         instants = tuple(
             item.origin.retrieved_at for item in pair_payloads if isinstance(item.origin.retrieved_at, datetime)
         )
@@ -201,7 +202,7 @@ def _finalize_acquisition(
                 scope=spec.unrestricted_scope,
                 members=(spec.target.series_id,),
                 member_facts=((spec.target.series_id, tuple(fact.facts_id for fact in spec.target.facts)),),
-                completeness=InventoryCompleteness.COMPLETE if is_complete else InventoryCompleteness.INCOMPLETE,
+                completeness=InventoryCompleteness.INCOMPLETE,
                 access=f"KiWIS getTimeseriesValues ts_id={spec.ts_id}",
                 origin="response",
                 acquired_at=max(instants) if instants else None,

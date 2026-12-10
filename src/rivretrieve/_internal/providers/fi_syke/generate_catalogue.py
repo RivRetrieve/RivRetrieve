@@ -87,7 +87,7 @@ def station_native_table(
     assoc_rows: list[dict[str, object]] = []
     for row in paikka_rows:
         paikka_id = row["Paikka_Id"]
-        if not isinstance(paikka_id, int):
+        if isinstance(paikka_id, bool) or not isinstance(paikka_id, int):
             raise FatalContractError("fi_syke Paikka row has an invalid Paikka_Id")
         station_id = str(paikka_id)
         product_id = SUURE_ID_TO_PRODUCT.get(_required_int(row["Suure_Id"]))
@@ -121,7 +121,7 @@ def station_native_table(
 
 
 def _required_int(value: object) -> int:
-    if isinstance(value, int):
+    if not isinstance(value, bool) and isinstance(value, int):
         return value
     raise FatalContractError(f"fi_syke Paikka row has a non-integer Suure_Id: {value!r}")
 
@@ -144,7 +144,12 @@ def _ertm_to_etrs89(easting: object, northing: object) -> tuple[float, float]:
     """
     from pyproj import Transformer
 
-    if not isinstance(easting, int) or not isinstance(northing, int):
+    if (
+        isinstance(easting, bool)
+        or not isinstance(easting, int)
+        or isinstance(northing, bool)
+        or not isinstance(northing, int)
+    ):
         raise FatalContractError("fi_syke ETRS-TM35FIN coordinates must be integers")
     transformer = Transformer.from_crs("EPSG:3067", "EPSG:4258", always_xy=True)
     longitude, latitude = transformer.transform(easting, northing)

@@ -71,20 +71,23 @@ def _decode_pair_series_blocks(
     outcomes = []
     issues = []
 
-    def unsupported(reason: str, definition=None) -> None:
+    def unsupported(reason: str, definition=None, *, entry_index: int | None = None) -> None:
         series_id = definition.series_id if definition else None
         facts_ids = tuple(f.facts_id for f in definition.facts) if definition else ()
+        id_parts: list[str | None] = [
+            content_hash,
+            str(retrieved_at_origin),
+            station,
+            product,
+            series_id,
+            reason,
+            str(window),
+        ]
+        if entry_index is not None:
+            id_parts.append(str(entry_index))
         outcomes.append(
             RetrievalOutcome(
-                outcome_id=stable_id(
-                    content_hash,
-                    str(retrieved_at_origin),
-                    station,
-                    product,
-                    series_id,
-                    reason,
-                    str(window),
-                ),
+                outcome_id=stable_id(*id_parts),
                 series_id=series_id,
                 station_id=station,
                 product_id=product,
@@ -138,7 +141,7 @@ def _decode_pair_series_blocks(
 
     refused_versions: set[int] = set()
     seen_versions: set[int] = set()
-    for raw_entry in data:
+    for entry_index, raw_entry in enumerate(data):
         definition = None
         try:
             if not isinstance(raw_entry, dict):
@@ -264,7 +267,7 @@ def _decode_pair_series_blocks(
                 )
             )
         except SourceStructureError as exc:
-            unsupported(str(exc), definition)
+            unsupported(str(exc), definition, entry_index=entry_index)
     if expected_versions is not None and pre_error is None:
         missing_versions = sorted(expected_versions - seen_versions)
         if not data and not outcomes:
@@ -389,6 +392,9 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     if product not in provider_config.products:
         raise FatalContractError("no_nve payload product is undeclared")
     coordinates = payload.source_coordinates.value
+    if isinstance(coordinates, NoNveBatchCoordinates):
+        pair_key = (station, product)
+        return parse_batch_group(payload, {pair_key: payload}, provider_config)[pair_key]
     configured = provider_config.products[product].coordinates.value
     if not isinstance(coordinates, NoNveSourceCoordinates) or not isinstance(configured, NoNveSourceCoordinates):
         raise FatalContractError("no_nve payload source coordinates have invalid type")
@@ -444,9 +450,12 @@ def parse_batch_group(
         if not isinstance(configured, NoNveSourceCoordinates):
             raise FatalContractError("no_nve payload source coordinates have invalid type")
         base_coords_by_pair[pair_key] = configured
+    ignored_batch_keys: set[tuple[str, int, int]] = set()
     for station, product, item_coords in batch_coords.items:
         pair_key = (station, product)
         if pair_key not in pair_payloads:
+            if item_coords.version_number is not None:
+                ignored_batch_keys.add((station, int(item_coords.parameter), item_coords.version_number))
             continue
         configured = base_coords_by_pair[pair_key]
         if (item_coords.parameter, item_coords.resolution_time) != (configured.parameter, configured.resolution_time):
@@ -492,6 +501,8 @@ def parse_batch_group(
                     blocks_by_pair[target_pair].append(raw_obj)
                     version_counts_by_key[identity] += 1
                     blocks_by_key.setdefault(identity, []).append(raw_obj)
+                    continue
+                if identity in ignored_batch_keys:
                     continue
                 if (raw_station, raw_param) in pairs_by_station_param:
                     for target_pair in pairs_by_station_param[(raw_station, raw_param)]:

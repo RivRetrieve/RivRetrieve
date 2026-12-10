@@ -1091,3 +1091,39 @@ def test_drive_request_planner_deduplicates_lookup_and_handles_empty_station_cod
     assert t_none.calls == 0
     assert [o.status for o in res_none.outcomes] == [OutcomeStatus.NO_MATCH]
     assert res_none.inventories and res_none.inventories[0].completeness is InventoryCompleteness.COMPLETE
+
+
+@pytest.mark.parametrize("bad_kood", ["0", "²", "٤١٠٦١"])
+def test_seirejaamad_invalid_kood_fails_as_unsupported_structure(tmp_path: Path, bad_kood: str) -> None:
+    class _BadKoodTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            assert request.url.endswith("/f_seirejaamad")
+            return TransportResponse(
+                content=json.dumps([{"kkr_kood": "SJA8821000", "kood": bad_kood}]).encode("utf-8"),
+                status_code=200,
+                retrieved_at=_RETRIEVED_AT,
+                content_type="application/json",
+                url=request.url,
+                request_parameters=MappingProxyType(dict(request.params or {})),
+            )
+
+    req = ObservationRequest(
+        provider_id=ProviderId("ee_est"),
+        stations=("SJA8821000",),
+        products=(ProductId("stage_hourly_mean"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2024, 3, 30, 0, 0)),
+            WindowEndpoint.from_datetime(datetime(2024, 3, 30, 23, 0)),
+        ),
+    )
+    res = drive(
+        req,
+        _PlannedEeEstStages(),
+        provenance=_provenance(req),
+        receipts=ReceiptMode.OMIT,
+        transport=_BadKoodTransport(),
+        cache="bypass",
+        store=StoreRoot(tmp_path / f"store-bad-kood-{bad_kood.encode('unicode_escape').decode('ascii')}"),
+    )
+    assert [o.status for o in res.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in res.issues] == ["source.unsupported_structure"]

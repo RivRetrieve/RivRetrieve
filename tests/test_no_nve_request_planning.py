@@ -733,3 +733,127 @@ def test_no_nve_malformed_series_member_preserves_valid_sibling_versions() -> No
     assert {item.origin.request_parameters["VersionNumber"] for item in acquired.value} == {1, 2}
     assert acquired.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
     assert any(issue.code == "source.inventory_unresolved" for issue in acquired.issues)
+
+
+def test_no_nve_declares_parse_group() -> None:
+    assert isinstance(declaration.observations, LiveStages)
+    assert getattr(declaration.observations.stages, "parse_group", None) is no_nve_parse.parse_batch_group
+
+
+def test_no_nve_parse_accepts_single_pair_batch_coordinates() -> None:
+    from rivretrieve._internal.engine import Payload, SourceCallOrigin, SourceCoordinates, SourceQuery
+    from rivretrieve._internal.providers.no_nve.config import NoNveBatchCoordinates, NoNveSourceCoordinates
+
+    assert isinstance(declaration.observations, LiveStages)
+    stages = declaration.observations.stages
+    fw = driver_module._make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
+        WindowEndpoint.from_datetime(datetime(2024, 1, 2, 23, 59, 59)),
+    )
+    coords_v1 = NoNveSourceCoordinates("1001", "1440", version_number=1)
+    coords_v2 = NoNveSourceCoordinates("1001", "1440", version_number=2)
+    other_coords = NoNveSourceCoordinates("1001", "1440", version_number=1)
+    batch_coords = NoNveBatchCoordinates(
+        items=(
+            ("1.200.0", ProductId("discharge_daily_mean"), coords_v1),
+            ("1.200.0", ProductId("discharge_daily_mean"), coords_v2),
+            ("2.100.0", ProductId("discharge_daily_mean"), other_coords),
+        )
+    )
+    body = json.dumps(
+        {
+            "data": [
+                _obs_block(
+                    station="1.200.0",
+                    parameter=1001,
+                    version=1,
+                    unit="m³/s",
+                    observations=[{"time": "2024-01-02T11:00:00Z", "value": 10.0, "quality": 2, "correction": 0}],
+                ),
+                _obs_block(
+                    station="1.200.0",
+                    parameter=1001,
+                    version=2,
+                    unit="m³/s",
+                    observations=[{"time": "2024-01-02T11:00:00Z", "value": 20.0, "quality": 2, "correction": 0}],
+                ),
+                _obs_block(
+                    station="2.100.0",
+                    parameter=1001,
+                    version=1,
+                    unit="m³/s",
+                    observations=[{"time": "2024-01-02T11:00:00Z", "value": 99.0, "quality": 2, "correction": 0}],
+                ),
+            ]
+        }
+    ).encode()
+    origin = SourceCallOrigin(
+        url="https://hydapi.nve.no/api/v1/Observations",
+        source_path="/api/v1/Observations",
+        query=SourceQuery("POST", ()),
+        request_parameters={},
+        status_code=200,
+        retrieved_at=_utc(2026, 1, 2, 12),
+        content_type="application/json",
+    )
+    payload = Payload(
+        station_products=(("1.200.0", ProductId("discharge_daily_mean")),),
+        content=body,
+        origin=origin,
+        source_coordinates=SourceCoordinates(batch_coords),
+        fetch_window=fw,
+        prerequisite_calls=(),
+    )
+
+    parsed = no_nve_parse.parse(payload, stages.config)
+
+    assert sorted(parsed.rows["value"].to_list()) == [10.0, 20.0]
+    assert [o.status for o in parsed.outcomes] == [OutcomeStatus.SUCCESS, OutcomeStatus.SUCCESS]
+    assert not parsed.issues
+
+
+def test_no_nve_duplicate_unsupported_entries_emit_unique_outcome_ids_without_crashing() -> None:
+    assert isinstance(declaration.observations, LiveStages)
+    stages = declaration.observations.stages
+
+    class _MalformedEntriesTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/Series"):
+                params = dict(request.params or {})
+                data = [_series_meta_json("1.200.0", 1001, 1, [1440], "m³/s")]
+                return TransportResponse(
+                    url=request.url,
+                    request_parameters=params,
+                    status_code=200,
+                    retrieved_at=_utc(2026, 1, 2, 12),
+                    content_type="application/json",
+                    content=json.dumps({"itemCount": 1, "data": data}).encode(),
+                )
+            return TransportResponse(
+                url=request.url,
+                request_parameters=dict(request.params or {}),
+                status_code=200,
+                retrieved_at=_utc(2026, 1, 2, 12),
+                content_type="application/json",
+                content=json.dumps({"data": ["not-an-object-1", "not-an-object-2"]}).encode(),
+            )
+
+    res = driver_module.drive(
+        ObservationRequest(
+            ProviderId("no_nve"),
+            ("1.200.0",),
+            (ProductId("discharge_daily_mean"),),
+            _window("2024-01-02", "2024-01-02"),
+        ),
+        stages,
+        provenance=ObservationProvenance(
+            source="nve", provider_id=ProviderId("no_nve"), requested_at=_utc(2026, 1, 2, 12)
+        ),
+        transport=_MalformedEntriesTransport(),
+        cache="bypass",
+    )
+
+    unsupported = [o for o in res.outcomes if o.status is OutcomeStatus.UNSUPPORTED]
+    assert len(unsupported) == 2
+    assert len({o.outcome_id for o in unsupported}) == 2
+    assert all(o.series_id is None for o in unsupported)

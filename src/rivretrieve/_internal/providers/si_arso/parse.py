@@ -98,7 +98,14 @@ def _parse_dmy_date(token: str, row_num: int) -> date:
     if len(token) != 10 or token[2] != "." or token[5] != ".":
         raise UnsupportedSourceStructureError(f"si_arso archive row {row_num} has invalid Datum {token!r}")
     day_s, month_s, year_s = token[0:2], token[3:5], token[6:10]
-    if not (day_s.isdigit() and month_s.isdigit() and year_s.isdigit()):
+    if not (
+        day_s.isascii()
+        and day_s.isdigit()
+        and month_s.isascii()
+        and month_s.isdigit()
+        and year_s.isascii()
+        and year_s.isdigit()
+    ):
         raise UnsupportedSourceStructureError(f"si_arso archive row {row_num} has non-numeric Datum {token!r}")
     try:
         return date(int(year_s), int(month_s), int(day_s))
@@ -112,7 +119,7 @@ def _parse_dmy_hm(token: str, row_num: int, context: str) -> datetime:
     if len(token) != 16 or token[2] != "." or token[5] != "." or token[10] != " " or token[13] != ":":
         raise UnsupportedSourceStructureError(f"si_arso {context} row {row_num} has invalid timestamp {token!r}")
     parts = (token[0:2], token[3:5], token[6:10], token[11:13], token[14:16])
-    if any(not part.isdigit() for part in parts):
+    if any(not (part.isascii() and part.isdigit()) for part in parts):
         raise UnsupportedSourceStructureError(f"si_arso {context} row {row_num} has non-numeric timestamp {token!r}")
     day, month, year, hour, minute = (int(part) for part in parts)
     try:
@@ -302,7 +309,10 @@ def _parse_archive_daily(
     csv_stream = io.StringIO(text)
     del text
     reader = csv.reader(csv_stream, delimiter=";")
-    header = next(reader, None)
+    try:
+        header = next(reader, None)
+    except csv.Error as error:
+        raise UnsupportedSourceStructureError(f"si_arso archive_daily CSV could not be decoded: {error}") from error
     if not header or header[0] != "Datum":
         raise UnsupportedSourceStructureError("si_arso archive_daily CSV lacks leading Datum column")
 
@@ -327,7 +337,11 @@ def _parse_archive_daily(
 
     prev_date: date | None = None
     header_len = len(header)
-    for row_num, raw_row in enumerate(reader, start=2):
+    try:
+        parsed_rows = list(enumerate(reader, start=2))
+    except csv.Error as error:
+        raise UnsupportedSourceStructureError(f"si_arso archive_daily CSV could not be decoded: {error}") from error
+    for row_num, raw_row in parsed_rows:
         if not raw_row:
             continue
         if len(raw_row) > header_len:
@@ -419,7 +433,12 @@ def _parse_archive_monthly_extremes(
     csv_stream = io.StringIO(text)
     del text
     reader = csv.reader(csv_stream, delimiter=";")
-    header = next(reader, None)
+    try:
+        header = next(reader, None)
+    except csv.Error as error:
+        raise UnsupportedSourceStructureError(
+            f"si_arso archive_monthly_extremes CSV could not be decoded: {error}"
+        ) from error
     if not header or len(header) < 2 or header[0] != "Leto" or header[1] != "Mesec" or (len(header) - 2) % 2 != 0:
         raise UnsupportedSourceStructureError("si_arso archive_monthly_extremes CSV lacks Leto;Mesec paired headers")
 
@@ -454,7 +473,13 @@ def _parse_archive_monthly_extremes(
 
     prev_ym: tuple[int, int] | None = None
     header_len = len(header)
-    for row_num, raw_row in enumerate(reader, start=2):
+    try:
+        parsed_rows = list(enumerate(reader, start=2))
+    except csv.Error as error:
+        raise UnsupportedSourceStructureError(
+            f"si_arso archive_monthly_extremes CSV could not be decoded: {error}"
+        ) from error
+    for row_num, raw_row in parsed_rows:
         if not raw_row:
             continue
         if len(raw_row) < 2 or len(raw_row) > header_len:
@@ -462,7 +487,7 @@ def _parse_archive_monthly_extremes(
                 f"si_arso archive_monthly_extremes row {row_num} has invalid length {len(raw_row)}"
             )
         year_s, month_s = raw_row[0].strip(), raw_row[1].strip()
-        if not (year_s.isdigit() and month_s.isdigit()):
+        if not (year_s.isascii() and year_s.isdigit() and month_s.isascii() and month_s.isdigit()):
             raise UnsupportedSourceStructureError(
                 f"si_arso archive_monthly_extremes row {row_num} has non-numeric Leto/Mesec: {year_s!r}/{month_s!r}"
             )

@@ -97,14 +97,21 @@ def _decode_daily_csv_structure(content: bytes) -> dict[str, _RawStationRow]:
         raise UnsupportedSourceStructureError("bg_nimh daily CSV payload is empty")
 
     reader = csv.reader(io.StringIO("\n".join(lines)))
-    header = [col.strip() for col in next(reader)]
+    try:
+        header = [col.strip() for col in next(reader)]
+    except csv.Error as error:
+        raise UnsupportedSourceStructureError(f"bg_nimh daily CSV could not be decoded: {error}") from error
     if tuple(header) != CSV_COLUMNS:
         raise UnsupportedSourceStructureError(
             f"bg_nimh daily CSV header mismatch: expected {list(CSV_COLUMNS)!r}, got {header!r}"
         )
 
     rows: dict[str, _RawStationRow] = {}
-    for line_no, raw_row in enumerate(reader, start=2):
+    try:
+        parsed_rows = list(enumerate(reader, start=2))
+    except csv.Error as error:
+        raise UnsupportedSourceStructureError(f"bg_nimh daily CSV could not be decoded: {error}") from error
+    for line_no, raw_row in parsed_rows:
         if len(raw_row) != len(CSV_COLUMNS):
             raise UnsupportedSourceStructureError(
                 f"bg_nimh daily CSV line {line_no} expected {len(CSV_COLUMNS)} columns, got {len(raw_row)}"

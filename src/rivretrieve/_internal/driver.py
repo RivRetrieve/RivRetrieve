@@ -807,10 +807,11 @@ def _reconcile_acquired_inventories(
     declared_series: Mapping[str, SourceSeries] | None = None,
     candidate_inventories: tuple[InventorySnapshot, ...] | None = None,
     candidate_failed_requests: tuple[FailedSourceRequest, ...] | None = None,
+    parsed_inventories: tuple[InventorySnapshot, ...] = (),
 ) -> tuple[InventorySnapshot, ...]:
     """Keep current inventory knowledge separate from transaction-bounded retrieval proof."""
     target_inventories = acquired.inventories if candidate_inventories is None else candidate_inventories
-    if not target_inventories:
+    if not target_inventories and not parsed_inventories:
         return ()
     declared = declared_series if declared_series is not None else {item.series_id: item for item in acquired.series}
     outcomes = (
@@ -965,20 +966,61 @@ def _reconcile_acquired_inventories(
             )
         )
     for axis in TimeAxis:
-        complete = tuple(
+        requested = interval_envelope(RequestedInterval(window.start, window.end, axis=window.axis), axis)
+        if any(
+            event.window.axis is axis
+            and event.window.start <= requested.end
+            and event.window.end >= requested.start
+            and (not scope.station_ids or event.series.station_id in scope.station_ids)
+            and (not scope.product_ids or event.series.product_id in scope.product_ids)
+            for event in target_failed_requests
+        ) or any(
+            outcome.status in (OutcomeStatus.FAILED, OutcomeStatus.UNSUPPORTED, OutcomeStatus.UNRESOLVED)
+            and outcome.series_id is None
+            and outcome.window.axis is axis
+            and outcome.window.start <= requested.end
+            and outcome.window.end >= requested.start
+            for outcome in outcomes
+        ):
+            continue
+        reconciled_complete = tuple(
             item
             for item in reconciled
             if item.completeness is InventoryCompleteness.COMPLETE
             and item.window is not None
             and item.window.axis is axis
         )
-        requested = interval_envelope(RequestedInterval(window.start, window.end, axis=window.axis), axis)
+        has_incomplete_reconciled = any(
+            item.completeness is not InventoryCompleteness.COMPLETE
+            and item.window is not None
+            and item.window.axis is axis
+            and item.window.start <= requested.end
+            and item.window.end >= requested.start
+            for item in reconciled
+        )
+        parsed_complete = (
+            tuple(
+                item
+                for item in parsed_inventories
+                if item.completeness is InventoryCompleteness.COMPLETE
+                and item.window is not None
+                and item.window.axis is axis
+                and _snapshot_matches(item, scope, item.window)
+            )
+            if not reconciled_complete and not has_incomplete_reconciled
+            else ()
+        )
+        complete = reconciled_complete if reconciled_complete else parsed_complete
         intervals = tuple(
             RequestedInterval(item.window.start, item.window.end, axis=axis)
             for item in complete
             if item.window is not None
         )
-        if len(complete) < 2 or remainder(requested, intervals):
+        if (
+            len(complete) < 2
+            or any(not remainder(requested, (interval,)) for interval in intervals)
+            or remainder(requested, intervals)
+        ):
             continue
         members = tuple(dict.fromkeys(key for item in complete for key in item.members))
         member_facts = tuple(
@@ -996,6 +1038,20 @@ def _reconcile_acquired_inventories(
             )
             for key in members
         )
+        member_facts_map = dict(member_facts)
+        if not reconciled_complete and any(
+            outcome.status in (OutcomeStatus.FAILED, OutcomeStatus.UNSUPPORTED, OutcomeStatus.UNRESOLVED)
+            and outcome.window.axis is axis
+            and outcome.window.start <= requested.end
+            and outcome.window.end >= requested.start
+            and (
+                outcome.series_id is None
+                or not outcome.facts_ids
+                or not set(outcome.facts_ids).issubset(member_facts_map.get(outcome.series_id, ()))
+            )
+            for outcome in outcomes
+        ):
+            continue
         instants = tuple(item.acquired_at for item in complete if item.acquired_at is not None)
         reconciled.append(
             InventorySnapshot(
@@ -3770,6 +3826,7 @@ def drive(
                 )
             _record_inventories(finalized_pair_fetched_inventories, fresh=True)
             group_state.recorded_inventory_ids.update(item.snapshot_id for item in finalized_pair_fetched_inventories)
+        pair_admitted_parsed_inventories: list[InventorySnapshot] = []
         for payload_index, parsed in parsed_payloads:
             parsed_outcome_start = len(fresh_outcomes)
             source_series_by_payload[payload_index] = tuple(
@@ -4069,6 +4126,7 @@ def drive(
                 for snapshot in admitted_snapshots
             ]
             _record_inventories(admitted_snapshots, fresh=True)
+            pair_admitted_parsed_inventories.extend(admitted_snapshots)
             group_state.recorded_inventory_ids.update(item.snapshot_id for item in admitted_snapshots)
             admitted_issues = tuple(
                 _remap_issue_evidence(issue, admitted_outcome_ids, snapshot_id_map) for issue in parsed.issues
@@ -4113,6 +4171,7 @@ def drive(
                     *group_state.immediate_global_inventories,
                 ),
                 candidate_failed_requests=pair_failed_requests,
+                parsed_inventories=tuple(pair_admitted_parsed_inventories),
             )
             _record_inventories(reconciled, fresh=True)
             group_state.recorded_inventory_ids.update(item.snapshot_id for item in reconciled)

@@ -159,6 +159,27 @@ def test_stage_admits_both_fields_as_distinct_series_from_one_response():
     assert [o.status.value for o in parsed.outcomes] == ["success", "success"]
 
 
+def test_stage_parse_sets_variant_and_emits_single_complete_inventory_snapshot():
+    body = _envelope(
+        "19000468",
+        [_result_row(25, "2020-01-01T00:00:00.00Z", 24.3, result_elevation_corrected=82.0)],
+    )
+    payload, _, cfg = _acquire("19000468", "stage", body)
+    parsed = parse(payload, cfg)
+
+    assert [(series.identity.published_id, series.variant) for series in parsed.series] == [
+        ("result", "result"),
+        ("resultElevationCorrected", "resultElevationCorrected"),
+    ]
+    assert len(parsed.inventories) == 1
+    snapshot = parsed.inventories[0]
+    assert snapshot.completeness.value == "complete"
+    assert snapshot.members == tuple(series.series_id for series in parsed.series)
+    assert snapshot.member_facts == tuple(
+        (series.series_id, tuple(fact.facts_id for fact in series.facts)) for series in parsed.series
+    )
+
+
 def test_stage_null_result_elevation_corrected_is_preserved_as_none_not_coerced():
     body = _envelope(
         "19000468",

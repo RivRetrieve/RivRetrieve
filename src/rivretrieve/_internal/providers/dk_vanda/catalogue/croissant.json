@@ -54,8 +54,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "products.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "781e3dec18e250b18c629a695260a9f72a6046271510bf8328670dca28770ad5",
-      "contentSize": "3419 B"
+      "sha256": "cd032166663d256d3147421db85125f65119bc34dd5c2b1bbd5047c6e17d970a",
+      "contentSize": "3461 B"
     },
     {
       "@id": "stations.parquet",
@@ -78,7 +78,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "edf1d71690457a4142d21a3e2fcf09a12f2984dda102169387785081b6e2be45",
+      "sha256": "622f3706d56f242ce41e4d7ccfde1b06130de57e928256caf0f6c48983978a87",
       "contentSize": "11554 B"
     },
     {
@@ -126,7 +126,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "6c37bbac13af2c2677b3ec42c39a2f4f92d72958bfecaad82d28d9f42dce4092",
+      "sha256": "d707ce697a484a600067fe38b82683eb3168342892c7a9e429dda5083f201d7f",
       "contentSize": "118 B"
     },
     {

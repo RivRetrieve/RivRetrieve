@@ -324,7 +324,13 @@ def resolve_timeseries_list(
             raise UnsupportedSourceStructureError(
                 f"KiWIS getTimeseriesList unit {row_unit!r} contradicts expected {spec.source_unit!r} for {station}/{spec.product_id}"
             )
-        matches.append(validate_ts_id(str(row[indices["ts_id"]])))
+        raw_ts_id = row[indices["ts_id"]]
+        try:
+            matches.append(validate_ts_id(str(raw_ts_id)))
+        except FatalContractError as error:
+            raise UnsupportedSourceStructureError(
+                f"KiWIS getTimeseriesList row {row_idx} lacks valid ts_id: {raw_ts_id!r}"
+            ) from error
 
     if not matches:
         return None

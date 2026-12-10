@@ -539,6 +539,7 @@ def _parse_values_blocks(
     # instead of only whichever block's snapshot a reversed scan happens to see first.
     all_members: list[str] = []
     all_member_facts: list[tuple[str, tuple[str, ...]]] = []
+    seen_ts_ids: set[str] = set()
 
     for raw_block in blocks:
         if (
@@ -550,6 +551,9 @@ def _parse_values_blocks(
             raise UnsupportedSourceStructureError("BoM getTimeseriesValues block lacks ts_id, columns or data")
         block = cast("dict[str, object]", raw_block)
         ts_id = str(block["ts_id"])
+        if ts_id in seen_ts_ids:
+            raise UnsupportedSourceStructureError(f"BoM getTimeseriesValues response repeats ts_id {ts_id!r}")
+        seen_ts_ids.add(ts_id)
         columns = [name.strip() for name in str(block["columns"]).split(",")]
         try:
             time_index = columns.index("Timestamp")

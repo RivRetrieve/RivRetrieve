@@ -121,15 +121,89 @@ def _build_eve_request(
 
 
 @dataclass(frozen=True, slots=True)
-class _EveChainState:
-    """Immutable chain state for one paginated Eve REST station window."""
+class _EvePageStepper:
+    """Stateless page stepper for paginated ARPAE-SIMC Eve REST queries."""
 
-    station_id: str
-    collection: str
-    start_dt: datetime
-    end_dt: datetime
-    known_series: tuple[SourceSeries, ...]
-    station_entry: ItArpaeStationCodeEntry | None
+    station_codes: Mapping[str, ItArpaeStationCodeEntry]
+
+    def __call__(
+        self,
+        payload: Payload,
+        consumers: tuple[ConsumerNeed, ...],
+        config: ProviderConfig,
+    ) -> BatchPageStep:
+        del config
+        coords = payload.source_coordinates.value
+        if not isinstance(coords, ItArpaeEveCoordinates):
+            raise FatalContractError(f"it_arpae Eve payload has invalid source coordinates: {coords!r}")
+        consumer = consumers[0]
+        station_id = validate_station_id(consumer.station)
+        station_entry = self.station_codes.get(station_id)
+        known_series = tuple(series for need in consumers for series in need.known_series)
+        narrowed = narrow_payload_for_pair(payload, station_id, consumer.product)
+        all_known = (*known_series, *narrowed.known_series)
+        try:
+            items, meta_max_results = decode_eve_page_with_meta(payload.content)
+            parsed = parse_eve_items(
+                items,
+                station_id=station_id,
+                product_id=consumer.product,
+                payload=narrowed,
+                known_series=known_series,
+                station_entry=station_entry,
+            )
+        except UnsupportedSourceStructureError as error:
+            definition = _reuse_series(
+                source_series(station_id, str(consumer.product), origin="response"),
+                all_known,
+            )
+            reason = str(error)
+            issue = Issue(
+                severity="error",
+                code="source.unsupported_structure",
+                message=reason,
+                details={"station_id": station_id, "product_id": str(consumer.product)},
+                provider_id=ProviderId("it_arpae"),
+            )
+            return BatchPageStep(
+                interpretations={},
+                stop_reason=reason,
+                issues=(issue,),
+                extra_series=(definition,),
+            )
+
+        params = payload.origin.request_parameters
+        raw_page = "1" if isinstance(params, UnknownOriginFact) else params.get("page", "1")
+        if isinstance(raw_page, bool) or not isinstance(raw_page, (int, str)):
+            raise FatalContractError(f"it_arpae Eve request page parameter must be an integer: {raw_page!r}")
+        try:
+            current_page = int(raw_page)
+        except ValueError as error:
+            raise FatalContractError(
+                f"it_arpae Eve request page parameter is not a valid integer: {raw_page!r}"
+            ) from error
+        if current_page < 1:
+            raise FatalContractError(f"it_arpae Eve request page parameter must be >= 1: {current_page!r}")
+        effective_max = meta_max_results if meta_max_results is not None else EVE_MAX_RESULTS
+        next_request: TransportRequest | None = None
+        cursor_key: Hashable | None = None
+        if len(items) >= effective_max:
+            next_page = current_page + 1
+            start_dt = _endpoint_to_datetime(payload.fetch_window.start)
+            end_dt = _endpoint_to_datetime(payload.fetch_window.end)
+            next_request = _build_eve_request(
+                coords.collection,
+                station_id,
+                start_dt,
+                end_dt,
+                page=next_page,
+            )
+            cursor_key = next_page
+        return BatchPageStep(
+            interpretations={(station_id, consumer.product): parsed},
+            next_request=next_request,
+            cursor_key=cursor_key,
+        )
 
 
 class ItArpaeRequestPlanner:
@@ -137,6 +211,7 @@ class ItArpaeRequestPlanner:
 
     def __init__(self, station_codes: Mapping[str, ItArpaeStationCodeEntry] = MappingProxyType({})) -> None:
         self._station_codes: Mapping[str, ItArpaeStationCodeEntry] = MappingProxyType(dict(station_codes))
+        self._eve_pagination = BatchPaginationSpec(step_page=_EvePageStepper(self._station_codes))
 
     def plan_lookups(
         self,
@@ -235,95 +310,6 @@ class ItArpaeRequestPlanner:
         start_dt: datetime,
         end_dt: datetime,
     ) -> PlannedObservationRequest:
-        station_entry = self._station_codes.get(station_id)
-        known = need.known_series
-
-        def _init_chain(
-            consumers: tuple[ConsumerNeed, ...],
-            cfg: ProviderConfig,
-        ) -> _EveChainState:
-            del consumers, cfg
-            return _EveChainState(
-                station_id=station_id,
-                collection=coords.collection,
-                start_dt=start_dt,
-                end_dt=end_dt,
-                known_series=known,
-                station_entry=station_entry,
-            )
-
-        def _step_chain(
-            state_obj: object,
-            payload: Payload,
-            consumers: tuple[ConsumerNeed, ...],
-            cfg: ProviderConfig,
-        ) -> BatchPageStep:
-            del cfg
-            assert isinstance(state_obj, _EveChainState)
-            consumer = consumers[0]
-            narrowed = narrow_payload_for_pair(payload, state_obj.station_id, consumer.product)
-            all_known = (*state_obj.known_series, *narrowed.known_series)
-            try:
-                items, meta_max_results = decode_eve_page_with_meta(payload.content)
-                parsed = parse_eve_items(
-                    items,
-                    station_id=state_obj.station_id,
-                    product_id=consumer.product,
-                    payload=narrowed,
-                    known_series=state_obj.known_series,
-                    station_entry=state_obj.station_entry,
-                )
-            except UnsupportedSourceStructureError as error:
-                definition = _reuse_series(
-                    source_series(state_obj.station_id, str(consumer.product), origin="response"),
-                    all_known,
-                )
-                reason = str(error)
-                issue = Issue(
-                    severity="error",
-                    code="source.unsupported_structure",
-                    message=reason,
-                    details={"station_id": state_obj.station_id, "product_id": str(consumer.product)},
-                    provider_id=ProviderId("it_arpae"),
-                )
-                return BatchPageStep(
-                    interpretations={},
-                    stop_reason=reason,
-                    issues=(issue,),
-                    extra_series=(definition,),
-                )
-
-            params = payload.origin.request_parameters
-            raw_page = "1" if isinstance(params, UnknownOriginFact) else params.get("page", "1")
-            if isinstance(raw_page, bool) or not isinstance(raw_page, (int, str)):
-                raise FatalContractError(f"it_arpae Eve request page parameter must be an integer: {raw_page!r}")
-            try:
-                current_page = int(raw_page)
-            except ValueError as error:
-                raise FatalContractError(
-                    f"it_arpae Eve request page parameter is not a valid integer: {raw_page!r}"
-                ) from error
-            if current_page < 1:
-                raise FatalContractError(f"it_arpae Eve request page parameter must be >= 1: {current_page!r}")
-            effective_max = meta_max_results if meta_max_results is not None else EVE_MAX_RESULTS
-            next_request: TransportRequest | None = None
-            cursor_key: Hashable | None = None
-            if len(items) >= effective_max:
-                next_page = current_page + 1
-                next_request = _build_eve_request(
-                    state_obj.collection,
-                    state_obj.station_id,
-                    state_obj.start_dt,
-                    state_obj.end_dt,
-                    page=next_page,
-                )
-                cursor_key = next_page
-            return BatchPageStep(
-                interpretations={(state_obj.station_id, consumer.product): parsed},
-                next_request=next_request,
-                cursor_key=cursor_key,
-            )
-
         return PlannedObservationRequest(
             consumers=(need,),
             request=_build_eve_request(coords.collection, station_id, start_dt, end_dt, page=1),
@@ -332,10 +318,7 @@ class ItArpaeRequestPlanner:
             acquisition_axis=TimeAxis.NATIVE,
             failure_targets=(_request_target(station_id, need.product, need.known_series),),
             service_id="it_arpae.eve_rest",
-            pagination=BatchPaginationSpec(
-                init_chain=_init_chain,
-                step_chain=_step_chain,
-            ),
+            pagination=self._eve_pagination,
         )
 
     def _plan_rt_data_request(

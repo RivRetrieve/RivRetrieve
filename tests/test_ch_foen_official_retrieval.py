@@ -725,3 +725,174 @@ def test_ch_foen_planner_non_subdividable_overflow_keeps_terminal_failure():
     assert len(acquired.outcomes) == 1
     assert acquired.outcomes[0].status.value == "failed"
     assert "row limit" in acquired.outcomes[0].reason
+
+
+def test_ch_foen_deduplicated_subdivision_spec_compares_equal_and_preserves_consumers():
+    from datetime import timedelta
+
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.engine import RenderedWindow
+    from rivretrieve._internal.providers.ch_foen.official_config import config
+    from rivretrieve._internal.providers.ch_foen.official_fetch import ChFoenRequestPlanner
+    from rivretrieve._internal.request_planning import ConsumerNeed, execute_planned_acquisition
+    from rivretrieve._internal.source_series import RestrictionKind, SeriesScope, SeriesWindow, TimeAxis
+    from rivretrieve._internal.transport import TransportResponse
+
+    product = ProductId("discharge_10min_mean")
+    window = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2025, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2025, 1, 1, 0, 0, 3, 999999)),
+    )
+    rendered = RenderedWindow("2025-01-01T00:00:00Z", "2025-01-01T00:00:04Z", window)
+    scope_a = SeriesScope(
+        provider_ids=("ch_foen",),
+        station_ids=("station",),
+        product_ids=(str(product),),
+        restriction=RestrictionKind.EXPLICIT,
+        variants=("VariantA",),
+    )
+    scope_b = SeriesScope(
+        provider_ids=("ch_foen",),
+        station_ids=("station",),
+        product_ids=(str(product),),
+        restriction=RestrictionKind.EXPLICIT,
+        variants=("VariantB",),
+    )
+    need_a = ConsumerNeed(
+        station="station",
+        product=product,
+        scope=scope_a,
+        known_series=(),
+        interval=RequestedInterval(datetime(2025, 1, 1), datetime(2025, 1, 1, 0, 0, 3, 999999), axis=TimeAxis.NATIVE),
+        window=SeriesWindow(start=datetime(2025, 1, 1), end=datetime(2025, 1, 1, 0, 0, 3, 999999)),
+        fetch_window=window,
+        rendered=(rendered,),
+    )
+    need_b = ConsumerNeed(
+        station="station",
+        product=product,
+        scope=scope_b,
+        known_series=(),
+        interval=RequestedInterval(datetime(2025, 1, 1), datetime(2025, 1, 1, 0, 0, 3, 999999), axis=TimeAxis.NATIVE),
+        window=SeriesWindow(start=datetime(2025, 1, 1), end=datetime(2025, 1, 1, 0, 0, 3, 999999)),
+        fetch_window=window,
+        rendered=(rendered,),
+    )
+    planner = ChFoenRequestPlanner(timestamp_precision=timedelta(seconds=1))
+    plan = planner.plan_observations((need_a, need_b), {}, config())
+    assert len(plan.requests) == 2
+    assert plan.requests[0].identity == plan.requests[1].identity
+    assert plan.requests[0].subdivision == plan.requests[1].subdivision
+
+    def _row(ts_name: str, stamp_str: str, val: float) -> dict[str, object]:
+        return {
+            "station": {"no": "station"},
+            "parameterName": "Q",
+            "tsName": ts_name,
+            "unitSymbol": "m3/s",
+            "timestamp": stamp_str,
+            "value": val,
+            "releaseState": "3",
+        }
+
+    class _SuccessTransport:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def send(self, request):
+            self.calls += 1
+            doc = {
+                "data": {
+                    "water": {
+                        "observations": {
+                            "data_10min_mean": [
+                                _row("VariantA", "2025-01-01T00:00:00Z", 1.0),
+                                _row("VariantB", "2025-01-01T00:00:00Z", 2.0),
+                            ]
+                        }
+                    }
+                }
+            }
+            return TransportResponse(
+                json.dumps(doc).encode(), 200, datetime(2026, 1, 1, tzinfo=UTC), "application/json", request.url, {}
+            )
+
+    success_transport = _SuccessTransport()
+    success_acq = execute_planned_acquisition(planner, (need_a, need_b), config(), success_transport)
+    assert success_transport.calls == 1
+    assert len(success_acq.value) == 1
+    assert len(success_acq.interpretations) == 1
+
+    subdivision = plan.requests[0].subdivision
+    assert subdivision is not None
+    cfg = config()
+
+    success_response = TransportResponse(
+        json.dumps(
+            {
+                "data": {
+                    "water": {
+                        "observations": {
+                            "data_10min_mean": [
+                                _row("VariantA", "2025-01-01T00:00:00Z", 1.0),
+                                _row("VariantB", "2025-01-01T00:00:00Z", 2.0),
+                            ]
+                        }
+                    }
+                }
+            }
+        ).encode(),
+        200,
+        datetime(2026, 1, 1, tzinfo=UTC),
+        "application/json",
+        "https://data.bafu.admin.ch/api",
+        {},
+    )
+    success_step = subdivision.on_response(success_response, (need_a, need_b), "acq-success", cfg)
+    assert success_step is not None
+    assert len(success_step.payloads) == 2
+    assert {p.scope for p in success_step.payloads} == {scope_a, scope_b}
+    assert len({p.acquisition_id for p in success_step.payloads}) == 2
+    assert len(success_step.interpretations) == 2
+
+    overflow_response = TransportResponse(
+        json.dumps(
+            {
+                "data": None,
+                "errors": [
+                    {
+                        "errorType": "ValidationError",
+                        "message": (
+                            "Query returned more than 10000 rows. Please narrow your query using filters or specify a limit."
+                        ),
+                        "path": ["water", "observations", "data_10min_mean"],
+                    }
+                ],
+            }
+        ).encode(),
+        200,
+        datetime(2026, 1, 1, tzinfo=UTC),
+        "application/json",
+        "https://data.bafu.admin.ch/api",
+        {},
+    )
+    overflow_step = subdivision.on_response(overflow_response, (need_a, need_b), "acq-overflow", cfg)
+    assert overflow_step is not None
+    assert len(overflow_step.children) == 2
+    for child in overflow_step.children:
+        assert {c.scope for c in child.consumers} == {scope_a, scope_b}
+        assert len(child.failure_targets) == 2
+
+    error_response = TransportResponse(
+        json.dumps({"data": None, "errors": [{"errorType": "InternalError", "message": "boom", "path": []}]}).encode(),
+        200,
+        datetime(2026, 1, 1, tzinfo=UTC),
+        "application/json",
+        "https://data.bafu.admin.ch/api",
+        {},
+    )
+    error_step = subdivision.on_response(error_response, (need_a, need_b), "acq-error", cfg)
+    assert error_step is not None
+    assert len(error_step.outcomes) == 2
+    assert len({outcome.outcome_id for outcome in error_step.outcomes}) == 2
+    assert all(outcome.status.value == "failed" for outcome in error_step.outcomes)

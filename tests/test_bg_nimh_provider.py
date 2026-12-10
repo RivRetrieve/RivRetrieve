@@ -760,3 +760,99 @@ def test_bg_nimh_multiday_cache_reuse_and_bundle_roundtrip(
     post_recovery = rr.fetch(imported, start="2026-11-24", end="2026-11-25", cache="reuse", on_issue="raise")
     assert post_recovery_transport.requested_urls == []
     pl_testing.assert_frame_equal(post_recovery.data, recovered.data)
+
+
+def test_bg_nimh_csv_error_isolated_as_unsupported_structure() -> None:
+    fetch_window = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2026, 11, 25)),
+        WindowEndpoint.from_datetime(datetime(2026, 11, 25)),
+    )
+    oversized = b"N,H,Q,dH,condition1,condition2\n16850," + (b"9" * 140_000) + b",11.738,-4,2,7\n"
+    payload = Payload(
+        acquisition_id="acq-csv-error",
+        content=oversized,
+        station_products=(("16850", ProductId("discharge_daily_instantaneous")),),
+        source_coordinates=SourceCoordinates(BgNimhDailyCsvRoute("2026-11-25")),
+        fetch_window=fetch_window,
+        origin=SourceCallOrigin(
+            url=f"{BASE_CSV_URL}/WEB_stations_HYDRO20261125.csv",
+            request_parameters={},
+            status_code=200,
+            retrieved_at=datetime(2026, 11, 25, 11, 0, 0, tzinfo=UTC),
+            content_type="text/csv",
+            source_path=UnknownOriginFact(),
+            query=UnknownOriginFact(),
+        ),
+        prerequisite_calls=(),
+    )
+    parsed = parse(payload, config())
+    assert [o.status for o in parsed.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in parsed.issues] == ["source.unsupported_structure"]
+
+
+def test_bg_nimh_fetch_does_not_emit_premature_complete_inventory(tmp_path: Path) -> None:
+    from dataclasses import dataclass
+    from typing import Any
+
+    from rivretrieve._internal.driver import drive
+    from rivretrieve._internal.engine import ObservationRequest, RequestedWindow
+    from rivretrieve._internal.observations import ReceiptMode
+    from rivretrieve._internal.primitives import ProviderId
+    from rivretrieve._internal.providers.bg_nimh.fetch import BgNimhRequestPlanner
+    from rivretrieve._internal.source_series import InventoryCompleteness
+    from rivretrieve._internal.store import StoreRoot
+    from tests._planner_helpers import WrappingPlanner
+    from tests.test_internal_driver import _provenance
+
+    url_25 = f"{BASE_CSV_URL}/WEB_stations_HYDRO20261125.csv"
+    malformed = b"N,H,Q,dH,condition1,condition2\n16850,61,bad,-4,2,7\n"
+    captured_inventories: list[Any] = []
+
+    def capture_acq(acq: Any) -> Any:
+        captured_inventories.extend(acq.inventories)
+        return acq
+
+    @dataclass(frozen=True)
+    class _CapturingStages:
+        config: Any = config()
+        window_declarations: Any = window_declarations()
+        request_planner: Any = WrappingPlanner(BgNimhRequestPlanner(), capture_acq)
+        parse = staticmethod(parse)
+        parse_group = staticmethod(parse_group)
+
+    req = ObservationRequest(
+        provider_id=ProviderId("bg_nimh"),
+        stations=("16850",),
+        products=(ProductId("discharge_daily_instantaneous"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2026, 11, 25)),
+            WindowEndpoint.from_datetime(datetime(2026, 11, 25)),
+        ),
+    )
+    res = drive(
+        req,
+        _CapturingStages(),
+        provenance=_provenance(req),
+        receipts=ReceiptMode.OMIT,
+        transport=_StubTransport({url_25: malformed}),
+        cache="bypass",
+        store=StoreRoot(tmp_path / "store-bg-no-premature"),
+    )
+    assert [inv for inv in captured_inventories if inv.completeness is InventoryCompleteness.COMPLETE] == []
+    assert [inv for inv in res.inventories if inv.completeness is InventoryCompleteness.COMPLETE] == []
+    assert [o.status for o in res.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in res.issues] == ["source.unsupported_structure"]
+
+    valid_csv = b"N,H,Q,dH,condition1,condition2\n16850,61,11.738,-4,2,7\n"
+    captured_inventories.clear()
+    valid_res = drive(
+        req,
+        _CapturingStages(),
+        provenance=_provenance(req),
+        receipts=ReceiptMode.OMIT,
+        transport=_StubTransport({url_25: valid_csv}),
+        cache="bypass",
+        store=StoreRoot(tmp_path / "store-bg-single-complete"),
+    )
+    assert [inv for inv in captured_inventories if inv.completeness is InventoryCompleteness.COMPLETE] == []
+    assert len([inv for inv in valid_res.inventories if inv.completeness is InventoryCompleteness.COMPLETE]) == 1
