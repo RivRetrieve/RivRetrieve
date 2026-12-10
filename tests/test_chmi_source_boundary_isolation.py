@@ -59,7 +59,7 @@ def test_unassignable_member_retains_named_daily_siblings(retained_evidence_root
     document["tsList"][0] = member
     result = parse(replace(payload, content=json.dumps(document).encode()), config())
     assert_frame_equal(result.rows, expected.rows.filter(pl.col("product_id") != "stage_daily_mean"))
-    failed = [item for item in result.outcomes if item.status == "unsupported"]
+    failed = [item for item in result.outcomes if item.status == "failed"]
     assert len(failed) == 1 and failed[0].product_id == "stage_daily_mean"
     assert "identity" in failed[0].reason
 
@@ -91,7 +91,7 @@ def test_invalid_daily_label_retains_named_siblings(retained_evidence_root, labe
     document["tsList"][0]["tsData"]["data"]["values"][0][0] = label
     result = parse(replace(payload, content=json.dumps(document).encode()), config())
     assert_frame_equal(result.rows, expected.rows.filter(pl.col("product_id") != "stage_daily_mean"))
-    failed = [item for item in result.outcomes if item.status == "unsupported"]
+    failed = [item for item in result.outcomes if item.status == "failed"]
     assert len(failed) == 1 and failed[0].product_id == "stage_daily_mean"
     assert "timestamp" in failed[0].reason
 
@@ -136,9 +136,9 @@ def test_public_malformed_daily_source_keeps_siblings_and_no_failed_coverage(
     if policy == "raise":
         return
     assert_frame_equal(result.data, expected.data.filter(pl.col("product_id") != "stage_daily_mean"))
-    failed = [item for item in result.outcomes if item.status == "unsupported"]
+    failed = [item for item in result.outcomes if item.status == "failed"]
     assert len(failed) == 1 and failed[0].product_id == "stage_daily_mean"
-    assert any(issue.code == "unsupported_source_structure" for issue in result.issues)
+    assert any(issue.code == "source.unsupported_structure" for issue in result.issues)
     assert any(receipt.content == mutated[0] for receipt in result.receipts.entries)
     manifest = json.loads((tmp_path / "cz_chmi/store/manifest.json").read_text())
     assert all(item["series_id"] != failed[0].series_id for item in manifest["coverage"])

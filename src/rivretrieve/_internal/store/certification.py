@@ -34,6 +34,7 @@ from rivretrieve._internal.store.compiler import (
     StoreCompileRequest,
     StreamingCompileEvidence,
     _check_rows,
+    _close_batch_stream,
     _partition_slices,
     compile_store,
     compile_store_batches,
@@ -447,122 +448,132 @@ def _verify_streamed_read_back(
     """Compare every staged physical row with a second bounded source decode."""
     # Compilation already validated all semantics. Verify the sealed bytes before
     # replay rather than repeating that full decode. Publication verifies again.
-    sealed = inspect_integrity(StoreRoot(stage), request.provider_id)
-    verify_files(sealed, tuple(sealed.store.all_partition_files))
-    actual_counts = {str(key): value for key, value in sealed.store.manifest.partition_row_counts.items()}
-    if actual_counts != dict(evidence.partition_row_counts):
-        raise StoreCertificationError(
-            f"staged partition counts differ from streamed rows: expected={dict(evidence.partition_row_counts)!r}; "
-            f"actual={actual_counts!r}"
-        )
-    actual_ann_counts = {
-        str(key): value for key, value in sealed.store.manifest.annotation_partition_row_counts.items()
-    }
-    if actual_ann_counts != dict(evidence.annotation_partition_row_counts):
-        raise StoreCertificationError(
-            "staged annotation partition counts differ from streamed rows: "
-            f"expected={dict(evidence.annotation_partition_row_counts)!r}; actual={actual_ann_counts!r}"
-        )
-    if expected_stream.observed_source_columns != request.source_columns:
-        raise StoreCertificationError("replayed source schema differs from the declared source schema")
-    current_identifier: str | None = None
-    current_parquet: pq.ParquetFile | None = None
-    current_row_group = 0
-    current_ann_parquets: dict[str, pq.ParquetFile] = {}
-    current_ann_row_groups: dict[str, int] = {}
-    expected_counts: dict[str, int] = {}
-    expected_ann_counts: dict[str, int] = {}
-    partition_key_counts: dict[str, dict[tuple[str, str, datetime, str], int]] = {}
-    replayed_series_tables: list[SeriesAnnotationTable] = [
-        *request.annotations.series_tables.values(),
-        *expected_stream.series_annotations,
-    ]
+    batches = expected_stream.batches
+    batch_iter: object | None = None
     try:
-        for batch in expected_stream.batches:
-            frame = pl.DataFrame(batch.rows)
-            native_columns = _check_rows(
-                frame,
-                request.source_columns,
-                request.source_column_dispositions,
+        sealed = inspect_integrity(StoreRoot(stage), request.provider_id)
+        verify_files(sealed, tuple(sealed.store.all_partition_files))
+        actual_counts = {str(key): value for key, value in sealed.store.manifest.partition_row_counts.items()}
+        if actual_counts != dict(evidence.partition_row_counts):
+            raise StoreCertificationError(
+                f"staged partition counts differ from streamed rows: expected={dict(evidence.partition_row_counts)!r}; "
+                f"actual={actual_counts!r}"
             )
-            replayed_series_tables.extend(batch.annotations.series_tables.values())
-            for _product, _year, identifier, expected, selected_obs in _partition_slices(
-                frame, batch.annotations, native_columns, request.source_columns
-            ):
-                if identifier != current_identifier:
-                    if (
-                        current_identifier is not None
-                        and current_parquet is not None
-                        and current_row_group != current_parquet.num_row_groups
-                    ):
-                        raise StoreCertificationError(
-                            f"staged store contains unverified row groups: {current_identifier}"
-                        )
-                    _check_exhausted_ann_row_groups(current_ann_parquets, current_ann_row_groups)
-                    current_ann_parquets.clear()
-                    current_ann_row_groups.clear()
-                    partition_key_counts.clear()
-                    current_identifier = identifier
-                    part_path = stage / identifier / "part-0.parquet"
-                    current_parquet = pq.ParquetFile(part_path) if part_path.exists() else None
-                    current_row_group = 0
-                if not expected.is_empty():
-                    if current_parquet is None or current_row_group >= current_parquet.num_row_groups:
-                        raise StoreCertificationError(f"staged store lacks streamed row group: {identifier}")
-                    actual = cast(
-                        pl.DataFrame,
-                        pl.from_arrow(current_parquet.read_row_group(current_row_group)),
-                    )
-                    index = current_row_group
-                    try:
-                        assert_frame_equal(
-                            actual, expected, check_row_order=True, check_column_order=True, check_exact=True
-                        )
-                    except AssertionError as error:
-                        raise StoreCertificationError(
-                            f"staged store read-back differs from streamed rows: {identifier} row_group={index}: {error}"
-                        ) from error
-                    current_row_group += 1
-                    expected_counts[identifier] = expected_counts.get(identifier, 0) + expected.height
-                row_ordinals = (
-                    advance_partition_key_ordinals(expected, partition_key_counts.setdefault(identifier, {}))
-                    if not expected.is_empty()
-                    else []
+        actual_ann_counts = {
+            str(key): value for key, value in sealed.store.manifest.annotation_partition_row_counts.items()
+        }
+        if actual_ann_counts != dict(evidence.annotation_partition_row_counts):
+            raise StoreCertificationError(
+                "staged annotation partition counts differ from streamed rows: "
+                f"expected={dict(evidence.annotation_partition_row_counts)!r}; actual={actual_ann_counts!r}"
+            )
+        if expected_stream.observed_source_columns != request.source_columns:
+            raise StoreCertificationError("replayed source schema differs from the declared source schema")
+        current_identifier: str | None = None
+        current_parquet: pq.ParquetFile | None = None
+        current_row_group = 0
+        current_ann_parquets: dict[str, pq.ParquetFile] = {}
+        current_ann_row_groups: dict[str, int] = {}
+        expected_counts: dict[str, int] = {}
+        expected_ann_counts: dict[str, int] = {}
+        partition_key_counts: dict[str, dict[tuple[str, str, datetime, str], int]] = {}
+        replayed_series_tables: list[SeriesAnnotationTable] = [
+            *request.annotations.series_tables.values(),
+            *expected_stream.series_annotations,
+        ]
+        try:
+            batch_iter = iter(batches)
+            for batch in batch_iter:
+                frame = pl.DataFrame(batch.rows)
+                native_columns = _check_rows(
+                    frame,
+                    request.source_columns,
+                    request.source_column_dispositions,
                 )
-                for schema_id in sorted(selected_obs):
-                    ann_identifier = f"{identifier}/annotations={schema_id}"
-                    expected_ann = encode_observation_table_for_parquet(
-                        selected_obs[schema_id],
-                        expected,
-                        row_ordinals=row_ordinals,
-                    )
-                    ann_pf = current_ann_parquets.get(ann_identifier)
-                    if ann_pf is None:
-                        ann_pf = pq.ParquetFile(stage / identifier / f"annotations={schema_id}" / "rows.parquet")
-                        current_ann_parquets[ann_identifier] = ann_pf
-                        current_ann_row_groups[ann_identifier] = 0
-                    ann_idx = current_ann_row_groups[ann_identifier]
-                    if ann_idx >= ann_pf.num_row_groups:
-                        raise StoreCertificationError(
-                            f"staged store lacks streamed annotation row group: {ann_identifier}"
+                replayed_series_tables.extend(batch.annotations.series_tables.values())
+                for _product, _year, identifier, expected, selected_obs in _partition_slices(
+                    frame, batch.annotations, native_columns, request.source_columns
+                ):
+                    if identifier != current_identifier:
+                        if (
+                            current_identifier is not None
+                            and current_parquet is not None
+                            and current_row_group != current_parquet.num_row_groups
+                        ):
+                            raise StoreCertificationError(
+                                f"staged store contains unverified row groups: {current_identifier}"
+                            )
+                        _check_exhausted_ann_row_groups(current_ann_parquets, current_ann_row_groups)
+                        current_ann_parquets.clear()
+                        current_ann_row_groups.clear()
+                        partition_key_counts.clear()
+                        current_identifier = identifier
+                        part_path = stage / identifier / "part-0.parquet"
+                        current_parquet = pq.ParquetFile(part_path) if part_path.exists() else None
+                        current_row_group = 0
+                    if not expected.is_empty():
+                        if current_parquet is None or current_row_group >= current_parquet.num_row_groups:
+                            raise StoreCertificationError(f"staged store lacks streamed row group: {identifier}")
+                        actual = cast(
+                            pl.DataFrame,
+                            pl.from_arrow(current_parquet.read_row_group(current_row_group)),
                         )
-                    actual_ann = cast(pl.DataFrame, pl.from_arrow(ann_pf.read_row_group(ann_idx)))
-                    try:
-                        assert_frame_equal(
-                            actual_ann, expected_ann, check_row_order=True, check_column_order=True, check_exact=True
-                        )
-                    except AssertionError as error:
-                        raise StoreCertificationError(
-                            f"staged store annotation read-back differs: {ann_identifier} row_group={ann_idx}: {error}"
-                        ) from error
-                    current_ann_row_groups[ann_identifier] = ann_idx + 1
-                    expected_ann_counts[ann_identifier] = (
-                        expected_ann_counts.get(ann_identifier, 0) + expected_ann.height
+                        index = current_row_group
+                        try:
+                            assert_frame_equal(
+                                actual, expected, check_row_order=True, check_column_order=True, check_exact=True
+                            )
+                        except AssertionError as error:
+                            raise StoreCertificationError(
+                                f"staged store read-back differs from streamed rows: {identifier} row_group={index}: {error}"
+                            ) from error
+                        current_row_group += 1
+                        expected_counts[identifier] = expected_counts.get(identifier, 0) + expected.height
+                    row_ordinals = (
+                        advance_partition_key_ordinals(expected, partition_key_counts.setdefault(identifier, {}))
+                        if not expected.is_empty()
+                        else []
                     )
-    except StoreCertificationError:
-        raise
-    except Exception as error:
-        raise StoreCertificationError(f"second source decode failed during staged read-back: {error}") from error
+                    for schema_id in sorted(selected_obs):
+                        ann_identifier = f"{identifier}/annotations={schema_id}"
+                        expected_ann = encode_observation_table_for_parquet(
+                            selected_obs[schema_id],
+                            expected,
+                            row_ordinals=row_ordinals,
+                        )
+                        ann_pf = current_ann_parquets.get(ann_identifier)
+                        if ann_pf is None:
+                            ann_pf = pq.ParquetFile(stage / identifier / f"annotations={schema_id}" / "rows.parquet")
+                            current_ann_parquets[ann_identifier] = ann_pf
+                            current_ann_row_groups[ann_identifier] = 0
+                        ann_idx = current_ann_row_groups[ann_identifier]
+                        if ann_idx >= ann_pf.num_row_groups:
+                            raise StoreCertificationError(
+                                f"staged store lacks streamed annotation row group: {ann_identifier}"
+                            )
+                        actual_ann = cast(pl.DataFrame, pl.from_arrow(ann_pf.read_row_group(ann_idx)))
+                        try:
+                            assert_frame_equal(
+                                actual_ann,
+                                expected_ann,
+                                check_row_order=True,
+                                check_column_order=True,
+                                check_exact=True,
+                            )
+                        except AssertionError as error:
+                            raise StoreCertificationError(
+                                f"staged store annotation read-back differs: {ann_identifier} row_group={ann_idx}: {error}"
+                            ) from error
+                        current_ann_row_groups[ann_identifier] = ann_idx + 1
+                        expected_ann_counts[ann_identifier] = (
+                            expected_ann_counts.get(ann_identifier, 0) + expected_ann.height
+                        )
+        except StoreCertificationError:
+            raise
+        except Exception as error:
+            raise StoreCertificationError(f"second source decode failed during staged read-back: {error}") from error
+    finally:
+        _close_batch_stream(batches, batch_iter)
     if expected_counts != dict(evidence.partition_row_counts):
         raise StoreCertificationError(
             f"second source decode counts differ: expected={dict(evidence.partition_row_counts)!r}; actual={expected_counts!r}"

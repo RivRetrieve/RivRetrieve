@@ -858,9 +858,7 @@ def test_lt_lhmt_shared_responses_decode_once_across_all_success_and_failure_mod
     monkeypatch.setattr(discovery, "HttpClient", lambda: t2)
     res_partial = rr.fetch(sel, start="2023-05-03", end="2023-06-03", cache="refresh", receipts=True, on_issue="ignore")
     assert decode_count == 2
-    assert any(
-        o.product_id == "stage_daily_mean" and o.status is OutcomeStatus.UNSUPPORTED for o in res_partial.outcomes
-    )
+    assert any(o.product_id == "stage_daily_mean" and o.status is OutcomeStatus.FAILED for o in res_partial.outcomes)
     assert any(
         o.product_id == "discharge_daily_mean" and o.status is OutcomeStatus.SUCCESS for o in res_partial.outcomes
     )
@@ -878,7 +876,7 @@ def test_lt_lhmt_shared_responses_decode_once_across_all_success_and_failure_mod
     monkeypatch.setattr(discovery, "HttpClient", lambda: t3)
     res_corrupt = rr.fetch(sel, start="2023-06-03", end="2023-06-03", cache="bypass", on_issue="ignore")
     assert decode_count == 1
-    assert [o.status for o in res_corrupt.outcomes] == [OutcomeStatus.UNSUPPORTED, OutcomeStatus.UNSUPPORTED]
+    assert [o.status for o in res_corrupt.outcomes] == [OutcomeStatus.FAILED, OutcomeStatus.FAILED]
 
     double_fault = month_doc(station, "2023-06", days=3)
     double_fault["observations"][0]["waterLevel"] = "bad"  # type: ignore[index]
@@ -889,9 +887,9 @@ def test_lt_lhmt_shared_responses_decode_once_across_all_success_and_failure_mod
     res_df = rr.fetch(sel, start="2023-06-01", end="2023-06-03", cache="bypass", on_issue="ignore")
     assert decode_count == 1
     by_prod = {o.product_id: o for o in res_df.outcomes}
-    assert by_prod["stage_daily_mean"].status is OutcomeStatus.UNSUPPORTED
+    assert by_prod["stage_daily_mean"].status is OutcomeStatus.FAILED
     assert "waterLevel" in (by_prod["stage_daily_mean"].reason or "")
-    assert by_prod["discharge_daily_mean"].status is OutcomeStatus.UNSUPPORTED
+    assert by_prod["discharge_daily_mean"].status is OutcomeStatus.FAILED
     assert "observationDateUtc" in (by_prod["discharge_daily_mean"].reason or "")
 
     # 4. Direct multi-pair parse() call also decodes once.
@@ -1116,7 +1114,7 @@ def test_pe_senamhi_shared_and_phisis_responses_decode_once(monkeypatch: pytest.
             f"monthly_archive_{f.lower()}" for f in five_fields
         }
         assert any(i.code == "source.response_failed" for i in res_fail.issues)
-        assert not any(i.code == "unsupported_source_structure" for i in res_fail.issues)
+        assert not any(i.code == "source.unsupported_structure" for i in res_fail.issues)
         assert not res_fail.data.is_empty()
         assert any(item.retrieved_at == retrieved_1 for item in res_fail.provenance.served_intervals)
 
@@ -1145,7 +1143,7 @@ def test_pe_senamhi_shared_and_phisis_responses_decode_once(monkeypatch: pytest.
     statuses_by_prod: dict[str, set[OutcomeStatus]] = {}
     for o in res_partial.outcomes:
         statuses_by_prod.setdefault(o.product_id, set()).add(o.status)
-    assert OutcomeStatus.UNSUPPORTED in statuses_by_prod["monthly_archive_nivel_del_rio_06h"]
+    assert OutcomeStatus.FAILED in statuses_by_prod["monthly_archive_nivel_del_rio_06h"]
     for healthy in five_fields[1:]:
         assert statuses_by_prod[f"monthly_archive_{healthy.lower()}"] == {OutcomeStatus.SUCCESS}
     assert res_partial.data.filter(
@@ -1194,7 +1192,7 @@ def test_pe_senamhi_shared_and_phisis_responses_decode_once(monkeypatch: pytest.
     res_ph = rr.fetch(phisis_pick, start="2024-01-02", end="2024-01-02T23:59:59", cache="bypass", on_issue="ignore")
     assert t_ph.calls == 1
     assert decode_count == 1
-    assert {o.status for o in res_ph.outcomes} == {OutcomeStatus.SUCCESS, OutcomeStatus.UNSUPPORTED}
+    assert {o.status for o in res_ph.outcomes} == {OutcomeStatus.SUCCESS, OutcomeStatus.FAILED}
     assert res_ph.data.height == 2
 
     # 6. Context-change fallback (strip interpretations=()) -> fallback parse_group decodes once (total = 2).

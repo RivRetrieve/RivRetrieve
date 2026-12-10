@@ -2162,6 +2162,75 @@ def _index_source_acquisition(fetched: SourceAcquisition) -> _AcquisitionIndex:
     )
 
 
+def _snapshot_has_overlapping_failure(
+    snapshot: InventorySnapshot,
+    failure_outcomes_by_series_id: Mapping[str, tuple[RetrievalOutcome, ...] | list[RetrievalOutcome]],
+    unidentified_failure_outcomes: tuple[RetrievalOutcome, ...] | list[RetrievalOutcome] = (),
+) -> bool:
+    snapshot_member_facts = dict(snapshot.member_facts)
+    if any(
+        (not item.facts_ids or not set(item.facts_ids).issubset(snapshot_member_facts.get(member_id, ())))
+        and (snapshot.window is None or item.window.axis is snapshot.window.axis)
+        and (
+            snapshot.window is None
+            or (item.window.start <= snapshot.window.end and item.window.end >= snapshot.window.start)
+        )
+        for member_id in snapshot.members
+        for item in failure_outcomes_by_series_id.get(member_id, ())
+    ):
+        return True
+    if snapshot.window is None or not unidentified_failure_outcomes:
+        return False
+    return any(
+        item.window.axis is snapshot.window.axis
+        and item.window.start <= snapshot.window.end
+        and item.window.end >= snapshot.window.start
+        and (not snapshot.scope.station_ids or item.station_id in snapshot.scope.station_ids)
+        and (not snapshot.scope.product_ids or item.product_id in snapshot.scope.product_ids)
+        for item in unidentified_failure_outcomes
+    )
+
+
+def _finalize_fetched_windowed_inventory(
+    original_snapshot: InventorySnapshot,
+    failure_outcomes_by_series_id: Mapping[str, tuple[RetrievalOutcome, ...] | list[RetrievalOutcome]],
+    unidentified_failure_outcomes: tuple[RetrievalOutcome, ...] | list[RetrievalOutcome],
+    remapped_ids: dict[str, str],
+) -> InventorySnapshot:
+    updated = original_snapshot
+    if remapped_ids:
+        remapped_evidence = tuple(
+            "source-inventory:"
+            + remapped_ids.get(reference.removeprefix("source-inventory:"), reference.removeprefix("source-inventory:"))
+            if reference.startswith("source-inventory:")
+            else reference
+            for reference in updated.evidence
+        )
+        if remapped_evidence != updated.evidence:
+            updated = updated.model_copy(update={"evidence": remapped_evidence})
+    if (
+        updated.window is not None
+        and updated.completeness is InventoryCompleteness.COMPLETE
+        and _snapshot_has_overlapping_failure(updated, failure_outcomes_by_series_id, unidentified_failure_outcomes)
+    ):
+        updated = updated.model_copy(
+            update={
+                "completeness": InventoryCompleteness.INCOMPLETE,
+                "reason": "The source transaction has failed, unsupported or unresolved outcomes",
+            }
+        )
+    if updated != original_snapshot:
+        updated = updated.model_copy(
+            update={
+                "snapshot_id": stable_id(
+                    original_snapshot.snapshot_id, updated.model_dump_json(exclude={"snapshot_id"})
+                )
+            }
+        )
+        remapped_ids[original_snapshot.snapshot_id] = updated.snapshot_id
+    return updated
+
+
 @dataclass(slots=True)
 class _AcquiredGroup:
     """Acquired payload group releasing each ``Payload`` once all consumers parse it."""
@@ -2180,6 +2249,26 @@ class _AcquiredGroup:
     fetched_index: _AcquisitionIndex = field(default_factory=_AcquisitionIndex)
     group_recorded: bool = False
     recorded_failed_call_ids: set[str] = field(default_factory=set)
+    immediate_pair_inventories: dict[tuple[str, str], list[InventorySnapshot]] = field(default_factory=dict)
+    immediate_global_inventories: list[InventorySnapshot] = field(default_factory=list)
+    deferred_pair_inventories: dict[tuple[str, str], list[InventorySnapshot]] = field(default_factory=dict)
+    deferred_global_inventories: list[InventorySnapshot] = field(default_factory=list)
+    remapped_fetched_inventory_ids: dict[str, str] = field(default_factory=dict)
+    group_failure_outcomes_by_series_id: dict[str, list[RetrievalOutcome]] = field(default_factory=dict)
+    group_unidentified_failure_outcomes: list[RetrievalOutcome] = field(default_factory=list)
+    fetched_issue_indices: list[int] = field(default_factory=list)
+    parsed_issue_indices: list[int] = field(default_factory=list)
+    recorded_inventory_ids: set[str] = field(default_factory=set)
+    deferred_reconcile_contexts: list[
+        tuple[
+            SeriesScope,
+            SeriesWindow,
+            tuple[ParsedSeries, ...],
+            tuple[RetrievalOutcome, ...],
+            tuple[FailedSourceRequest, ...],
+        ]
+    ] = field(default_factory=list)
+    deferred_empty_pair_checks: list[tuple[str, ProductId, SeriesScope, SeriesWindow]] = field(default_factory=list)
 
 
 def _effective_pair_payload(
@@ -2678,6 +2767,71 @@ def drive(
         if fresh:
             fresh_inventories.extend(items)
 
+    def _remap_inventory_evidence(
+        items: list[InventorySnapshot],
+        remapped_ids: Mapping[str, str],
+        allowed_snapshot_ids: set[str],
+    ) -> None:
+        if not remapped_ids or not allowed_snapshot_ids:
+            return
+        for idx, snapshot in enumerate(items):
+            if snapshot.snapshot_id not in allowed_snapshot_ids:
+                continue
+            remapped_evidence = tuple(
+                "source-inventory:"
+                + remapped_ids.get(
+                    reference.removeprefix("source-inventory:"), reference.removeprefix("source-inventory:")
+                )
+                if reference.startswith("source-inventory:")
+                else reference
+                for reference in snapshot.evidence
+            )
+            if remapped_evidence != snapshot.evidence:
+                items[idx] = snapshot.model_copy(update={"evidence": remapped_evidence})
+
+    def _record_empty_pair_settlement(
+        st: str,
+        pr: ProductId,
+        p_scope: SeriesScope,
+        p_window: SeriesWindow,
+    ) -> None:
+        settled = any(
+            _snapshot_matches(item, p_scope, p_window)
+            for item in (*inventories_by_pair.get((st, str(pr)), ()), *global_inventories)
+        )
+        status = OutcomeStatus.NO_MATCH if settled else OutcomeStatus.UNRESOLVED
+        reason = (
+            "The acquired source inventory contains no matching series"
+            if settled
+            else "The acquired inventory cannot settle the requested source scope"
+        )
+        outcome = RetrievalOutcome(
+            outcome_id=stable_id(
+                str(request.provider_id),
+                st,
+                str(pr),
+                p_scope.model_dump_json(),
+                p_window.model_dump_json(),
+                str(provenance.requested_at),
+            ),
+            series_id=None,
+            station_id=st,
+            product_id=str(pr),
+            window=p_window,
+            status=status,
+            reason=reason,
+        )
+        _record_outcome(outcome, fresh=True)
+        all_issues.append(
+            Issue(
+                severity="warning",
+                code="source.no_match" if settled else "source.inventory_unresolved",
+                message=reason,
+                details={"station_id": st, "product_id": str(pr)},
+                provider_id=request.provider_id,
+            )
+        )
+
     _record_inventories(
         tuple(
             item
@@ -3141,6 +3295,7 @@ def drive(
                 group_state.acquisition = fetched
                 group_state.fetched_index = _index_source_acquisition(fetched)
                 non_payload_calls.extend(auxiliary_calls)
+            fetched_issue_start = len(all_issues)
             all_issues.extend(
                 issue.model_copy(
                     update={
@@ -3156,9 +3311,65 @@ def drive(
                 else issue
                 for issue in fetched.issues
             )
+            group_state.fetched_issue_indices.extend(range(fetched_issue_start, len(all_issues)))
             if isinstance(fetched, SourceAcquisition):
                 _record_definitions(fetched.series, fresh=True)
-                _record_inventories(fetched.inventories, fresh=True)
+                for sid, items in group_state.fetched_index.failure_outcomes_by_series_id.items():
+                    group_state.group_failure_outcomes_by_series_id.setdefault(sid, []).extend(items)
+                for item in fetched.outcomes:
+                    if item.series_id is None and item.status in (
+                        OutcomeStatus.FAILED,
+                        OutcomeStatus.UNSUPPORTED,
+                        OutcomeStatus.UNRESOLVED,
+                    ):
+                        group_state.group_unidentified_failure_outcomes.append(item)
+                deferred_ids = {
+                    snapshot.snapshot_id
+                    for snapshot in fetched.inventories
+                    if snapshot.window is not None and snapshot.completeness is InventoryCompleteness.COMPLETE
+                }
+                if deferred_ids:
+                    changed = True
+                    while changed:
+                        changed = False
+                        for snapshot in fetched.inventories:
+                            if snapshot.snapshot_id in deferred_ids:
+                                continue
+                            if any(
+                                reference.removeprefix("source-inventory:") in deferred_ids
+                                for reference in snapshot.evidence
+                                if reference.startswith("source-inventory:")
+                            ):
+                                deferred_ids.add(snapshot.snapshot_id)
+                                changed = True
+                immediate_fetched_inventories: list[InventorySnapshot] = []
+                for snapshot in fetched.inventories:
+                    is_pair_scoped = len(snapshot.scope.station_ids) == 1 and len(snapshot.scope.product_ids) == 1
+                    pair_key = (
+                        (snapshot.scope.station_ids[0], snapshot.scope.product_ids[0]) if is_pair_scoped else None
+                    )
+                    if snapshot.snapshot_id in deferred_ids:
+                        if (
+                            pair_key is not None
+                            and snapshot.window is not None
+                            and snapshot.completeness is InventoryCompleteness.COMPLETE
+                            and not any(
+                                reference.removeprefix("source-inventory:") in deferred_ids
+                                for reference in snapshot.evidence
+                                if reference.startswith("source-inventory:")
+                            )
+                        ):
+                            group_state.deferred_pair_inventories.setdefault(pair_key, []).append(snapshot)
+                        else:
+                            group_state.deferred_global_inventories.append(snapshot)
+                    else:
+                        immediate_fetched_inventories.append(snapshot)
+                        if pair_key is not None:
+                            group_state.immediate_pair_inventories.setdefault(pair_key, []).append(snapshot)
+                        else:
+                            group_state.immediate_global_inventories.append(snapshot)
+                _record_inventories(immediate_fetched_inventories, fresh=True)
+                group_state.recorded_inventory_ids.update(item.snapshot_id for item in immediate_fetched_inventories)
                 _record_outcomes(group_state.fetched_index.non_empty_outcomes, fresh=True)
         fetched = group_state.acquisition
         f_idx = group_state.fetched_index
@@ -3373,6 +3584,10 @@ def drive(
                     calls=call_ids,
                 )
                 _record_outcome(outcome, fresh=True)
+                if outcome.series_id is not None:
+                    group_state.group_failure_outcomes_by_series_id.setdefault(outcome.series_id, []).append(outcome)
+                else:
+                    group_state.group_unidentified_failure_outcomes.append(outcome)
         has_pair_payload = (station, product) in group_state.pairs_with_payloads
         has_pair_evidence = isinstance(fetched, SourceAcquisition) and ((station, str(product)) in f_idx.evidence_pairs)
         if not has_pair_payload and not has_pair_evidence:
@@ -3530,12 +3745,30 @@ def drive(
         parsed_failure_outcomes_by_series_id: dict[str, list[RetrievalOutcome]] = {}
         for _, parsed in parsed_payloads:
             for item in parsed.outcomes:
-                if item.series_id is not None and item.status in (
+                if item.status in (
                     OutcomeStatus.FAILED,
                     OutcomeStatus.UNSUPPORTED,
                     OutcomeStatus.UNRESOLVED,
                 ):
-                    parsed_failure_outcomes_by_series_id.setdefault(item.series_id, []).append(item)
+                    if item.series_id is not None:
+                        parsed_failure_outcomes_by_series_id.setdefault(item.series_id, []).append(item)
+                        group_state.group_failure_outcomes_by_series_id.setdefault(item.series_id, []).append(item)
+                    else:
+                        group_state.group_unidentified_failure_outcomes.append(item)
+        finalized_pair_fetched_inventories: list[InventorySnapshot] = []
+        if isinstance(fetched, SourceAcquisition):
+            deferred_for_pair = group_state.deferred_pair_inventories.pop((station, str(product)), ())
+            for original_fetched_snapshot in deferred_for_pair:
+                finalized_pair_fetched_inventories.append(
+                    _finalize_fetched_windowed_inventory(
+                        original_fetched_snapshot,
+                        group_state.group_failure_outcomes_by_series_id,
+                        group_state.group_unidentified_failure_outcomes,
+                        group_state.remapped_fetched_inventory_ids,
+                    )
+                )
+            _record_inventories(finalized_pair_fetched_inventories, fresh=True)
+            group_state.recorded_inventory_ids.update(item.snapshot_id for item in finalized_pair_fetched_inventories)
         for payload_index, parsed in parsed_payloads:
             parsed_outcome_start = len(fresh_outcomes)
             source_series_by_payload[payload_index] = tuple(
@@ -3545,24 +3778,14 @@ def drive(
             acquired_facts = {item.series_id: tuple(fact.facts_id for fact in item.facts) for item in parsed.series}
             acquired_snapshots = []
             for original_snapshot in parsed.inventories:
-                snapshot_member_facts = dict(original_snapshot.member_facts)
-                incomplete = any(
-                    (not item.facts_ids or not set(item.facts_ids).issubset(snapshot_member_facts.get(member_id, ())))
-                    and (original_snapshot.window is None or item.window.axis is original_snapshot.window.axis)
-                    and (
-                        original_snapshot.window is None
-                        or (
-                            item.window.start <= original_snapshot.window.end
-                            and item.window.end >= original_snapshot.window.start
-                        )
-                    )
-                    for member_id in original_snapshot.members
-                    for item in (
+                combined_member_failures = {
+                    member_id: (
                         *f_idx.failure_outcomes_by_series_id.get(member_id, ()),
                         *parsed_failure_outcomes_by_series_id.get(member_id, ()),
                     )
-                )
-                if incomplete:
+                    for member_id in original_snapshot.members
+                }
+                if _snapshot_has_overlapping_failure(original_snapshot, combined_member_failures):
                     original_snapshot = original_snapshot.model_copy(
                         update={
                             "completeness": InventoryCompleteness.INCOMPLETE,
@@ -3827,12 +4050,13 @@ def drive(
                 admitted_snapshots.append(
                     snapshot.model_copy(update={"snapshot_id": snapshot_id, "evidence": evidence})
                 )
+            snapshot_id_map = {**group_state.remapped_fetched_inventory_ids, **admitted_snapshot_ids}
             admitted_snapshots = [
                 snapshot.model_copy(
                     update={
                         "evidence": tuple(
                             "source-inventory:"
-                            + admitted_snapshot_ids.get(
+                            + snapshot_id_map.get(
                                 reference.removeprefix("source-inventory:"), reference.removeprefix("source-inventory:")
                             )
                             if reference.startswith("source-inventory:")
@@ -3844,10 +4068,14 @@ def drive(
                 for snapshot in admitted_snapshots
             ]
             _record_inventories(admitted_snapshots, fresh=True)
+            group_state.recorded_inventory_ids.update(item.snapshot_id for item in admitted_snapshots)
             admitted_issues = tuple(
-                _remap_issue_evidence(issue, admitted_outcome_ids, admitted_snapshot_ids) for issue in parsed.issues
+                _remap_issue_evidence(issue, admitted_outcome_ids, snapshot_id_map) for issue in parsed.issues
             )
+            parsed_issue_start = len(all_issues)
             all_issues.extend(admitted_issues)
+            if group_state.deferred_global_inventories:
+                group_state.parsed_issue_indices.extend(range(parsed_issue_start, len(all_issues)))
             if len(fresh_outcomes) > parsed_outcome_start:
                 for issue in admitted_issues:
                     if (issue.details or {}).get("outcome_id") is None:
@@ -3865,67 +4093,117 @@ def drive(
                 if len(group) == 1
                 else f_idx.non_empty_outcomes_by_pair.get((station, str(product)), ())
             )
+            pair_durable_outcomes = (*pair_fetched_outcomes, *fresh_outcomes[acquisition_outcome_start:])
+            pair_failed_requests = (
+                fetched.failed_requests
+                if len(group) == 1
+                else f_idx.failed_requests_by_pair.get((station, str(product)), ())
+            )
             reconciled = _reconcile_acquired_inventories(
                 fetched,
                 tuple(transaction_parsed),
                 pair_scope,
                 window,
-                durable_outcomes=(*pair_fetched_outcomes, *fresh_outcomes[acquisition_outcome_start:]),
+                durable_outcomes=pair_durable_outcomes,
                 declared_series=f_idx.series_by_id,
                 candidate_inventories=(
-                    *f_idx.inventories_by_pair.get((station, str(product)), ()),
-                    *f_idx.global_inventories,
+                    *group_state.immediate_pair_inventories.get((station, str(product)), ()),
+                    *finalized_pair_fetched_inventories,
+                    *group_state.immediate_global_inventories,
                 ),
-                candidate_failed_requests=(
-                    fetched.failed_requests
-                    if len(group) == 1
-                    else f_idx.failed_requests_by_pair.get((station, str(product)), ())
-                ),
+                candidate_failed_requests=pair_failed_requests,
             )
             _record_inventories(reconciled, fresh=True)
+            group_state.recorded_inventory_ids.update(item.snapshot_id for item in reconciled)
+            if group_state.deferred_global_inventories:
+                group_state.deferred_reconcile_contexts.append(
+                    (
+                        pair_scope,
+                        window,
+                        tuple(transaction_parsed),
+                        pair_durable_outcomes,
+                        pair_failed_requests,
+                    )
+                )
         pair_definitions = tuple(
             item for item in definitions_by_pair.get((station, str(product)), {}).values() if pair_scope.matches(item)
         )
         pair_outcomes = tuple(outcomes_by_pair.get((station, str(product)), ()))
         if pair_scope.restriction is RestrictionKind.ALL and not pair_definitions and not pair_outcomes:
-            settled = any(
-                _snapshot_matches(item, pair_scope, window)
-                for item in (*inventories_by_pair.get((station, str(product)), ()), *global_inventories)
-            )
-            status = OutcomeStatus.NO_MATCH if settled else OutcomeStatus.UNRESOLVED
-            reason = (
-                "The acquired source inventory contains no matching series"
-                if settled
-                else "The acquired inventory cannot settle the requested source scope"
-            )
-            outcome = RetrievalOutcome(
-                outcome_id=stable_id(
-                    str(request.provider_id),
-                    station,
-                    str(product),
-                    pair_scope.model_dump_json(),
-                    window.model_dump_json(),
-                    str(provenance.requested_at),
-                ),
-                series_id=None,
-                station_id=station,
-                product_id=str(product),
-                window=window,
-                status=status,
-                reason=reason,
-            )
-            _record_outcome(outcome, fresh=True)
-            all_issues.append(
-                Issue(
-                    severity="warning",
-                    code="source.no_match" if settled else "source.inventory_unresolved",
-                    message=reason,
-                    details={"station_id": station, "product_id": str(product)},
-                    provider_id=request.provider_id,
-                )
-            )
+            if group_state.deferred_global_inventories:
+                group_state.deferred_empty_pair_checks.append((station, product, pair_scope, window))
+            else:
+                _record_empty_pair_settlement(station, product, pair_scope, window)
         group_state.remaining_plans -= 1
         if group_state.remaining_plans == 0:
+            if isinstance(fetched, SourceAcquisition):
+                remaining_deferred: list[InventorySnapshot] = []
+                for deferred_items in group_state.deferred_pair_inventories.values():
+                    remaining_deferred.extend(deferred_items)
+                group_state.deferred_pair_inventories.clear()
+                remaining_deferred.extend(group_state.deferred_global_inventories)
+                group_state.deferred_global_inventories.clear()
+                finalized_remaining: list[InventorySnapshot] = []
+                if remaining_deferred:
+                    finalized_remaining = [
+                        _finalize_fetched_windowed_inventory(
+                            item,
+                            group_state.group_failure_outcomes_by_series_id,
+                            group_state.group_unidentified_failure_outcomes,
+                            group_state.remapped_fetched_inventory_ids,
+                        )
+                        for item in remaining_deferred
+                    ]
+                    _record_inventories(finalized_remaining, fresh=True)
+                    group_state.recorded_inventory_ids.update(item.snapshot_id for item in finalized_remaining)
+                if group_state.remapped_fetched_inventory_ids:
+                    _remap_inventory_evidence(
+                        inventories, group_state.remapped_fetched_inventory_ids, group_state.recorded_inventory_ids
+                    )
+                    _remap_inventory_evidence(
+                        fresh_inventories,
+                        group_state.remapped_fetched_inventory_ids,
+                        group_state.recorded_inventory_ids,
+                    )
+                    _remap_inventory_evidence(
+                        global_inventories,
+                        group_state.remapped_fetched_inventory_ids,
+                        group_state.recorded_inventory_ids,
+                    )
+                    for pair_list in inventories_by_pair.values():
+                        _remap_inventory_evidence(
+                            pair_list, group_state.remapped_fetched_inventory_ids, group_state.recorded_inventory_ids
+                        )
+                    for issue_idx in (*group_state.fetched_issue_indices, *group_state.parsed_issue_indices):
+                        all_issues[issue_idx] = _remap_issue_evidence(
+                            all_issues[issue_idx], {}, group_state.remapped_fetched_inventory_ids
+                        )
+                if finalized_remaining and group_state.deferred_reconcile_contexts:
+                    for (
+                        ctx_scope,
+                        ctx_window,
+                        ctx_parsed,
+                        ctx_outcomes,
+                        ctx_failed,
+                    ) in group_state.deferred_reconcile_contexts:
+                        reconciled_global = _reconcile_acquired_inventories(
+                            fetched,
+                            ctx_parsed,
+                            ctx_scope,
+                            ctx_window,
+                            durable_outcomes=ctx_outcomes,
+                            declared_series=f_idx.series_by_id,
+                            candidate_inventories=tuple(finalized_remaining),
+                            candidate_failed_requests=ctx_failed,
+                        )
+                        _record_inventories(reconciled_global, fresh=True)
+                for (
+                    deferred_station,
+                    deferred_product,
+                    deferred_scope,
+                    deferred_window,
+                ) in group_state.deferred_empty_pair_checks:
+                    _record_empty_pair_settlement(deferred_station, deferred_product, deferred_scope, deferred_window)
             acquired.pop(group_index, None)
         del group_state
     fresh_outcomes.extend(

@@ -107,5 +107,5 @@ def test_malformed_rows_are_not_successful_empty():
     for content in (source.content.replace(b'"daily": []', b'"daily": [{"date":"bad"}]'),):
         result = parse(replace(source, content=content), config())
         assert result.rows.is_empty()
-        assert {o.status.value for o in result.outcomes} == {"unsupported"}
+        assert {o.status.value for o in result.outcomes} == {"failed"}
         assert all(o.reason for o in result.outcomes)

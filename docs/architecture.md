@@ -104,9 +104,12 @@ A null value, an absent row, a successful empty answer and a failed request carr
 different meanings. Outcomes retain the requested scope and reason even when no
 concrete series identity can be established. Source failures remain attached to partial
 results so independent series and independently exhaustive intervals can still return.
-Caller issue policy controls reporting, not classification or retention. Provider-defined
-empty responses wholly within request padding can remain in provenance without a
-requested-data warning; other failures remain diagnostic.
+Malformed or structurally unexpected source payloads map to `failed` with an error
+issue carrying `source.unsupported_structure`. The `unsupported` status is reserved
+for validly parsed source series whose physical facts, unit, datum or admission rules
+are not supported. Caller issue policy controls reporting, not classification or
+retention. Provider-defined empty responses wholly within request padding can remain in
+provenance without a requested-data warning; other failures remain diagnostic.
 
 Results retain one provider identity, license and citation. Multi-provider retrieval
 returns separate results because station identifiers can overlap and source terms must

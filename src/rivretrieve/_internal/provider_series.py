@@ -33,7 +33,11 @@ NATIVE_SCHEMA = {k: v for k, v in RowsSchema.polars_schema.items() if k not in (
 
 
 class UnsupportedSourceStructureError(ValueError):
-    """Publisher bytes do not satisfy the supported source mapping."""
+    """Publisher bytes do not satisfy the supported source structure.
+
+    Mapped parsers convert this error into ``OutcomeStatus.FAILED`` with an
+    error issue carrying code ``source.unsupported_structure``.
+    """
 
 
 @dataclass(frozen=True)
@@ -138,13 +142,13 @@ def _mapped_pair_outcome_and_rows(
     result: WithIssues[pl.DataFrame] | UnsupportedSourceStructureError,
 ) -> tuple[pl.DataFrame | None, RetrievalOutcome, tuple[Issue, ...]]:
     if isinstance(result, UnsupportedSourceStructureError):
-        status = OutcomeStatus.UNSUPPORTED
+        status = OutcomeStatus.FAILED
         reason: str | None = str(result)
         row_frame: pl.DataFrame | None = None
         pair_issues: tuple[Issue, ...] = (
             Issue(
                 severity="error",
-                code="unsupported_source_structure",
+                code="source.unsupported_structure",
                 message=reason,
                 provider_id=ProviderId(provider),
                 details={"station_id": station, "product_id": product, "series_id": series.series_id},
@@ -380,8 +384,9 @@ def parse_mapped_group(
     native_parse_group:
         Callable decoding ``payload`` once into per-pair native frames or
         ``UnsupportedSourceStructureError`` values. Raising
-        ``UnsupportedSourceStructureError`` broadcasts that failure to all
-        matched pairs; any other exception propagates untouched.
+        ``UnsupportedSourceStructureError`` broadcasts ``OutcomeStatus.FAILED``
+        with ``source.unsupported_structure`` to all matched pairs; any other
+        exception propagates untouched.
     response_hash:
         Optional precomputed SHA-256 hex digest of ``payload.content``.
 

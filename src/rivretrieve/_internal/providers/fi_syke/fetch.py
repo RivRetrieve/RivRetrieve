@@ -114,8 +114,6 @@ def _step_batch_page(
 _PAGINATION_SPEC = BatchPaginationSpec(
     step_page=_step_batch_page,
     on_cycle=None,
-    sanitize_on_stop=False,
-    emit_unresolved_on_stop=False,
 )
 
 

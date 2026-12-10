@@ -775,3 +775,425 @@ def test_repeated_snapshot_compaction_keeps_source_note_root_lineage(fact_cache,
         }
     )
     pt.assert_frame_equal(held.data.select("time", "value").sort("time"), expected)
+
+
+@pytest.mark.parametrize("failure_status", [OutcomeStatus.FAILED, OutcomeStatus.UNSUPPORTED, OutcomeStatus.UNRESOLVED])
+def test_windowed_complete_fetched_inventory_downgrades_on_overlapping_post_parse_failure(fact_cache, failure_status):
+    stages, selection, _ = fact_cache
+    stages.acquired_inventory = True
+    stages.status["max"] = failure_status
+    stages.unknown_failure_facts = True
+
+    stages.status["max"] = OutcomeStatus.FAILED
+    orig_parse = stages.parse
+
+    def _parse_with_status(payload, config):
+        parsed = orig_parse(payload, config)
+        if payload.content == b"max":
+            updated = tuple(
+                item.model_copy(update={"status": failure_status, "facts_ids": (), "reason": "invented max failure"})
+                if item.status is OutcomeStatus.FAILED
+                else item
+                for item in parsed.outcomes
+            )
+            return replace(parsed, outcomes=updated)
+        return parsed
+
+    stages.parse = _parse_with_status
+    first = _fetch(selection)
+    windowed_complete = [
+        item
+        for item in first.inventories
+        if item.origin == "response" and item.window is not None and item.completeness is InventoryCompleteness.COMPLETE
+    ]
+    assert windowed_complete == []
+    manifest = rr.cache_status(PROVIDER).manifest
+    assert all(
+        item.completeness is InventoryCompleteness.INCOMPLETE
+        for item in manifest.inventories
+        if item.origin == "response" and item.window is not None
+    )
+    before = len(stages.calls)
+    _fetch(selection, cache="reuse")
+    assert len(stages.calls) > before
+
+
+def test_windowed_complete_fetched_inventory_survives_non_overlapping_failure_and_windowless_metadata_stays_intact(
+    fact_cache, monkeypatch
+):
+    stages, selection, _ = fact_cache
+    stages.acquired_inventory = True
+    stages.status["max"] = OutcomeStatus.FAILED
+    orig_parse = stages.parse
+
+    def _parse_non_overlapping(payload, config):
+        parsed = orig_parse(payload, config)
+        if payload.content == b"max":
+            far_window = SeriesWindow(start=datetime(2025, 1, 1), end=datetime(2025, 1, 2))
+            updated = tuple(item.model_copy(update={"window": far_window, "facts_ids": ()}) for item in parsed.outcomes)
+            return replace(parsed, outcomes=updated)
+        return parsed
+
+    monkeypatch.setattr(stages, "parse", _parse_non_overlapping)
+    first = _fetch(selection)
+    assert any(
+        item.origin == "response" and item.window is not None and item.completeness is InventoryCompleteness.COMPLETE
+        for item in first.inventories
+    )
+
+    monkeypatch.setattr(stages, "parse", orig_parse)
+    stages.status["max"] = OutcomeStatus.FAILED
+    stages.unknown_failure_facts = True
+    monkeypatch.setattr(
+        stages,
+        "request_planner",
+        WrappingPlanner(
+            stages.request_planner,
+            lambda acq: replace(
+                acq,
+                inventories=tuple(
+                    item.model_copy(
+                        update={
+                            "snapshot_id": f"{len(stages.calls)}-windowless-metadata",
+                            "window": None,
+                            "access": "invented series listing",
+                        }
+                    )
+                    for item in acq.inventories
+                ),
+            ),
+        ),
+    )
+    second = rr.fetch(selection, start="2026-01-05", end="2026-01-05", cache="refresh", on_issue="ignore")
+    metadata_snaps = [
+        item for item in second.inventories if item.access == "invented series listing" and item.window is None
+    ]
+    assert len(metadata_snaps) == 1
+    assert metadata_snaps[0].completeness is InventoryCompleteness.COMPLETE
+    reconciled_snaps = [item for item in second.inventories if "reconciled" in item.access and item.window is not None]
+    assert len(reconciled_snaps) == 1
+    assert reconciled_snaps[0].completeness is InventoryCompleteness.INCOMPLETE
+    assert f"source-inventory:{metadata_snaps[0].snapshot_id}" in reconciled_snaps[0].evidence
+    before = len(stages.calls)
+    rr.fetch(selection, start="2026-01-05", end="2026-01-05", cache="reuse", on_issue="ignore")
+    assert len(stages.calls) > before
+
+
+def test_group_scoped_windowed_complete_fetched_inventory_downgrades_when_second_pair_fails(tmp_path):
+    from rivretrieve._internal import driver as driver_module
+    from rivretrieve._internal.engine import (
+        ObservationRequest,
+        RequestedWindow,
+        SourceCallOrigin,
+        SourceCoordinates,
+        WindowEndpoint,
+        _make_fetch_window,
+    )
+    from rivretrieve._internal.observations import ObservationProvenance
+    from rivretrieve._internal.primitives import ProductId, ProviderId
+    from rivretrieve._internal.source_series import SeriesScope
+    from rivretrieve._internal.store import StoreReader, StoreRoot
+    from tests._planner_helpers import StaticAcquisitionPlanner
+
+    pid = ProviderId("group_inv_test")
+    product = ProductId("level")
+    s1 = _test_definition(str(pid), "st-1", str(product))
+    s2 = _test_definition(str(pid), "st-2", str(product))
+    req_win = RequestedWindow(
+        WindowEndpoint.from_datetime(datetime(2026, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2026, 1, 1)),
+    )
+    fw = _make_fetch_window(req_win.start, req_win.end)
+    sw = SeriesWindow(start=datetime(2026, 1, 1), end=datetime(2026, 1, 1))
+    group_scope = SeriesScope(provider_ids=(str(pid),), station_ids=("st-1", "st-2"), product_ids=(str(product),))
+    group_inv = InventorySnapshot(
+        snapshot_id="group-windowed-complete",
+        scope=group_scope,
+        members=(s1.series_id, s2.series_id),
+        completeness=InventoryCompleteness.COMPLETE,
+        access="group response",
+        origin="response",
+        window=sw,
+        evidence=("group-evidence",),
+        acquired_at=NEW,
+    )
+
+    def _build_group(needs, cfg):
+        del cfg
+        from rivretrieve._internal.engine import Payload
+
+        payloads = tuple(
+            Payload(
+                source_coordinates=SourceCoordinates("level"),
+                station_products=((need.station, need.product),),
+                fetch_window=fw,
+                content=need.station.encode(),
+                origin=SourceCallOrigin(
+                    url=f"https://example.invalid/{need.station}",
+                    request_parameters={},
+                    status_code=200,
+                    content_type="application/json",
+                    source_path=UnknownOriginFact(),
+                    query=UnknownOriginFact(),
+                    retrieved_at=NEW,
+                ),
+                prerequisite_calls=(),
+                acquisition_id=f"acq-{need.station}",
+            )
+            for need in needs
+        )
+        return SourceAcquisition(payloads, series=(s1, s2), inventories=(group_inv,))
+
+    class _GroupStages:
+        config = _FactStages().config
+        window_declarations = _FactStages().window_declarations
+        request_planner = StaticAcquisitionPlanner(_build_group)
+
+        @staticmethod
+        def parse(payload, cfg):
+            del cfg
+            station = payload.content.decode()
+            definition = s1 if station == "st-1" else s2
+            fact = definition.facts[0]
+            if station == "st-1":
+                rows = pl.DataFrame(
+                    {
+                        "station_id": ["st-1"],
+                        "product_id": [str(product)],
+                        "series_id": [definition.series_id],
+                        "facts_id": [fact.facts_id],
+                        "source_unit": ["m"],
+                        "time": [datetime(2026, 1, 1)],
+                        "value": [1.5],
+                        "time_zone": ["+00:00"],
+                    },
+                    schema=RowsSchema.polars_schema,
+                )
+                outcome = RetrievalOutcome(
+                    outcome_id="ok-st-1",
+                    series_id=definition.series_id,
+                    station_id="st-1",
+                    product_id=str(product),
+                    window=sw,
+                    status=OutcomeStatus.SUCCESS,
+                    facts_ids=(fact.facts_id,),
+                    retrieved_at=NEW,
+                    calls=(payload.acquisition_id,),
+                )
+                return ParsedSeries(rows, (definition,), (), (outcome,), ())
+            outcome = RetrievalOutcome(
+                outcome_id="fail-st-2",
+                series_id=None,
+                station_id="st-2",
+                product_id=str(product),
+                window=sw,
+                status=OutcomeStatus.FAILED,
+                reason="parse failed on second pair",
+                retrieved_at=NEW,
+                calls=(payload.acquisition_id,),
+            )
+            return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (definition,), (), (outcome,), ())
+
+    store = StoreRoot(tmp_path / "store")
+    req = ObservationRequest(pid, ("st-1", "st-2"), (product,), req_win, scope=group_scope)
+    res = driver_module.drive(
+        req,
+        _GroupStages(),
+        provenance=ObservationProvenance(source="group", provider_id=pid, requested_at=NEW),
+        cache="refresh",
+        store=store,
+    )
+    assert all(
+        item.completeness is InventoryCompleteness.INCOMPLETE
+        for item in res.inventories
+        if item.origin == "response" and item.window is not None
+    )
+    manifest = StoreReader().status(store, pid).manifest
+    assert all(
+        item.completeness is InventoryCompleteness.INCOMPLETE
+        for item in manifest.inventories
+        if item.origin == "response" and item.window is not None
+    )
+
+
+def test_multi_pair_deferred_global_inventory_remaps_references_on_failure_and_reconciles_on_success(
+    tmp_path,
+) -> None:
+    from rivretrieve._internal import driver as driver_module
+    from rivretrieve._internal.engine import (
+        ObservationRequest,
+        Payload,
+        RequestedWindow,
+        SourceCallOrigin,
+        SourceCoordinates,
+        WindowEndpoint,
+        _make_fetch_window,
+    )
+    from rivretrieve._internal.observations import ObservationProvenance
+    from rivretrieve._internal.primitives import ProductId, ProviderId
+    from rivretrieve._internal.source_series import SeriesScope
+    from rivretrieve._internal.store import StoreRoot
+    from tests._planner_helpers import StaticAcquisitionPlanner
+
+    pid = ProviderId("group_inv_test")
+    product = ProductId("level")
+    s1 = _test_definition(str(pid), "st-1", str(product))
+    s2 = _test_definition(str(pid), "st-2", str(product))
+    req_win = RequestedWindow(
+        WindowEndpoint.from_datetime(datetime(2026, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2026, 1, 1)),
+    )
+    fw = _make_fetch_window(req_win.start, req_win.end)
+    sw = SeriesWindow(start=datetime(2026, 1, 1), end=datetime(2026, 1, 1))
+    group_scope = SeriesScope(provider_ids=(str(pid),), station_ids=("st-1", "st-2"), product_ids=(str(product),))
+    group_inv = InventorySnapshot(
+        snapshot_id="group-windowed-complete",
+        scope=group_scope,
+        members=(s1.series_id, s2.series_id),
+        member_facts=(
+            (s1.series_id, (s1.facts[0].facts_id,)),
+            (s2.series_id, (s2.facts[0].facts_id,)),
+        ),
+        completeness=InventoryCompleteness.COMPLETE,
+        access="group response",
+        origin="response",
+        window=sw,
+        evidence=("group-evidence",),
+        acquired_at=NEW,
+    )
+
+    def _run_case(*, fail_second: bool, store_dir):
+        def _build_group(needs, cfg):
+            del cfg
+            payloads = tuple(
+                Payload(
+                    source_coordinates=SourceCoordinates("level"),
+                    station_products=((need.station, need.product),),
+                    fetch_window=fw,
+                    content=need.station.encode(),
+                    origin=SourceCallOrigin(
+                        url=f"https://example.invalid/{need.station}",
+                        request_parameters={},
+                        status_code=200,
+                        content_type="application/json",
+                        source_path=UnknownOriginFact(),
+                        query=UnknownOriginFact(),
+                        retrieved_at=NEW,
+                    ),
+                    prerequisite_calls=(),
+                    acquisition_id=f"acq-{need.station}",
+                )
+                for need in needs
+            )
+            return SourceAcquisition(payloads, series=(s1, s2), inventories=(group_inv,))
+
+        class _Stages:
+            config = _FactStages().config
+            window_declarations = _FactStages().window_declarations
+            request_planner = StaticAcquisitionPlanner(_build_group)
+
+            @staticmethod
+            def parse(payload, cfg):
+                del cfg
+                station = payload.content.decode()
+                definition = s1 if station == "st-1" else s2
+                fact = definition.facts[0]
+                if station == "st-2" and fail_second:
+                    outcome = RetrievalOutcome(
+                        outcome_id="fail-st-2",
+                        series_id=None,
+                        station_id="st-2",
+                        product_id=str(product),
+                        window=sw,
+                        status=OutcomeStatus.FAILED,
+                        reason="parse failed on second pair",
+                        retrieved_at=NEW,
+                        calls=(payload.acquisition_id,),
+                    )
+                    return ParsedSeries(
+                        pl.DataFrame(schema=RowsSchema.polars_schema), (definition,), (), (outcome,), ()
+                    )
+                rows = pl.DataFrame(
+                    {
+                        "station_id": [station],
+                        "product_id": [str(product)],
+                        "series_id": [definition.series_id],
+                        "facts_id": [fact.facts_id],
+                        "source_unit": ["m"],
+                        "time": [datetime(2026, 1, 1)],
+                        "value": [1.5 if station == "st-1" else 2.5],
+                        "time_zone": ["+00:00"],
+                    },
+                    schema=RowsSchema.polars_schema,
+                )
+                outcome = RetrievalOutcome(
+                    outcome_id=f"ok-{station}",
+                    series_id=definition.series_id,
+                    station_id=station,
+                    product_id=str(product),
+                    window=sw,
+                    status=OutcomeStatus.SUCCESS,
+                    facts_ids=(fact.facts_id,),
+                    retrieved_at=NEW,
+                    calls=(payload.acquisition_id,),
+                )
+                parsed_invs = ()
+                if station == "st-1":
+                    parsed_invs = (
+                        InventorySnapshot(
+                            snapshot_id="parsed-st-1-child",
+                            scope=SeriesScope(
+                                provider_ids=(str(pid),), station_ids=("st-1",), product_ids=(str(product),)
+                            ),
+                            members=(s1.series_id,),
+                            member_facts=((s1.series_id, (fact.facts_id,)),),
+                            completeness=InventoryCompleteness.INCOMPLETE,
+                            access="st-1 chunk",
+                            origin="response",
+                            window=sw,
+                            evidence=(
+                                "source-inventory:group-windowed-complete",
+                                f"retrieval-outcome:{outcome.outcome_id}",
+                            ),
+                            acquired_at=NEW,
+                            reason="single pair chunk",
+                        ),
+                    )
+                return ParsedSeries(rows, (definition,), parsed_invs, (outcome,), ())
+
+        req = ObservationRequest(pid, ("st-1", "st-2"), (product,), req_win, scope=group_scope)
+        return driver_module.drive(
+            req,
+            _Stages(),
+            provenance=ObservationProvenance(source="group", provider_id=pid, requested_at=NEW),
+            cache="refresh",
+            store=StoreRoot(store_dir),
+        )
+
+    res_fail = _run_case(fail_second=True, store_dir=tmp_path / "store_fail")
+    fail_ids = {item.snapshot_id for item in res_fail.inventories}
+    downgraded = [item for item in res_fail.inventories if item.access == "group response"]
+    assert len(downgraded) == 1
+    assert downgraded[0].completeness is InventoryCompleteness.INCOMPLETE
+    assert downgraded[0].snapshot_id != "group-windowed-complete"
+    child = [item for item in res_fail.inventories if item.access == "st-1 chunk"]
+    assert len(child) == 1
+    assert f"source-inventory:{downgraded[0].snapshot_id}" in child[0].evidence
+    for inv in res_fail.inventories:
+        for ref in inv.evidence:
+            if ref.startswith("source-inventory:"):
+                assert ref.removeprefix("source-inventory:") in fail_ids
+
+    res_ok = _run_case(fail_second=False, store_dir=tmp_path / "store_ok")
+    ok_ids = {item.snapshot_id for item in res_ok.inventories}
+    surviving = [item for item in res_ok.inventories if item.access == "group response"]
+    assert len(surviving) == 1
+    assert surviving[0].completeness is InventoryCompleteness.COMPLETE
+    assert surviving[0].snapshot_id == "group-windowed-complete"
+    ok_child = [item for item in res_ok.inventories if item.access == "st-1 chunk"]
+    assert len(ok_child) == 1
+    assert "source-inventory:group-windowed-complete" in ok_child[0].evidence
+    for inv in res_ok.inventories:
+        for ref in inv.evidence:
+            if ref.startswith("source-inventory:"):
+                assert ref.removeprefix("source-inventory:") in ok_ids

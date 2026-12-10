@@ -40,6 +40,7 @@ from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
     ObservationPlan,
+    PaginationStopPolicy,
     PlannedLookup,
     PlannedObservationRequest,
     effective_service_policy,
@@ -644,8 +645,7 @@ class UsgsNwisRequestPlanner:
                 finalize_chain=_finalize_chain,
                 failure_targets=_failure_targets,
                 on_cycle=_on_cycle,
-                sanitize_on_stop=True,
-                emit_unresolved_on_stop=False,
+                stop_policy=PaginationStopPolicy.SANITIZE_ONLY,
             )
             failure_targets = tuple(
                 target

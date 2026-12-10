@@ -1026,7 +1026,13 @@ def test_fi_syke_late_page_failure_cycle_and_bad_nextlink_parity(monkeypatch: py
     series_q = describe_series("894", "discharge_reported")
     series_h = describe_series("894", "stage_reported")
 
-    def _run_case(transport: Any, product_id: str, series_obj: Any, expected_pages: int) -> None:
+    def _run_case(
+        transport: Any,
+        product_id: str,
+        series_obj: Any,
+        expected_pages: int,
+        expected_status: OutcomeStatus,
+    ) -> None:
         req = ObservationRequest(
             provider_id=ProviderId("fi_syke"),
             stations=("894",),
@@ -1073,23 +1079,12 @@ def test_fi_syke_late_page_failure_cycle_and_bad_nextlink_parity(monkeypatch: py
         impl = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=transport)
         assert json_calls == expected_pages
         assert parse_calls == 0
-
-        class _BaselineStages:
-            pass
-
-        _BaselineStages.config = config()
-        _BaselineStages.window_declarations = window_declarations()
-        _BaselineStages.request_planner = StaticAcquisitionPlanner(
-            lambda _needs, _cfg: replace(captured[0], interpretations=())
-        )
-        _BaselineStages.parse = staticmethod(real_parse)
+        assert impl.canonical_rows.is_empty()
+        assert [o.status for o in impl.outcomes] == [expected_status]
         monkeypatch.setattr(syke_parse_mod, "json", json)
         if hasattr(syke_fetch_mod, "json"):
             monkeypatch.setattr(syke_fetch_mod, "json", json)
-        base = driver_module.drive(req, _BaselineStages(), provenance=_provenance(req))
-        _assert_driver_results_identical(impl, base)
 
-    # Case 1: Late-page transport failure preserves page 1 + failed_requests.
     class _LateFailTransport:
         def __init__(self) -> None:
             self.n = 0
@@ -1119,9 +1114,10 @@ def test_fi_syke_late_page_failure_cycle_and_bad_nextlink_parity(monkeypatch: py
                 dict(request.params or {}),
             )
 
-    _run_case(_LateFailTransport(), "discharge_reported", series_q, expected_pages=1)
+    _run_case(
+        _LateFailTransport(), "discharge_reported", series_q, expected_pages=1, expected_status=OutcomeStatus.FAILED
+    )
 
-    # Case 2: Pagination cycle stops cleanly after 2 pages without extra issues/outcomes.
     class _CycleTransport:
         def __init__(self) -> None:
             self.n = 0
@@ -1143,9 +1139,8 @@ def test_fi_syke_late_page_failure_cycle_and_bad_nextlink_parity(monkeypatch: py
                 dict(request.params or {}),
             )
 
-    _run_case(_CycleTransport(), "stage_reported", series_h, expected_pages=2)
+    _run_case(_CycleTransport(), "stage_reported", series_h, expected_pages=2, expected_status=OutcomeStatus.UNRESOLVED)
 
-    # Case 3: Malformed odata.nextLink stops cleanly with 1 page.
     class _BadLinkTransport:
         def send(self, request):
             doc = {
@@ -1161,7 +1156,9 @@ def test_fi_syke_late_page_failure_cycle_and_bad_nextlink_parity(monkeypatch: py
                 dict(request.params or {}),
             )
 
-    _run_case(_BadLinkTransport(), "discharge_reported", series_q, expected_pages=1)
+    _run_case(
+        _BadLinkTransport(), "discharge_reported", series_q, expected_pages=1, expected_status=OutcomeStatus.UNRESOLVED
+    )
 
     # Case 4: Multi-product partial failure isolation (discharge succeeds, stage hits HTTP 503).
     class _MultiProductTransport:

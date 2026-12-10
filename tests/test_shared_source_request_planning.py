@@ -1068,12 +1068,8 @@ def test_batch_pagination_out_of_order_complete_empty_and_late_page_failure() ->
     assert by_station_statuses["s3"] == [OutcomeStatus.EMPTY]
     s3_outcome = next(o for o in assembled.outcomes if o.station_id == "s3")
     assert len(s3_outcome.calls) == 3
-    # Batch B failed on page 2 -> NO page-1 rows or SUCCESS for s4 leaked, NO fabricated EMPTY for s5, both UNRESOLVED!
-    assert OutcomeStatus.UNRESOLVED in by_station_statuses["s4"]
-    assert OutcomeStatus.SUCCESS not in by_station_statuses["s4"]
-    assert OutcomeStatus.EMPTY not in by_station_statuses["s4"]
-    assert OutcomeStatus.UNRESOLVED in by_station_statuses["s5"]
-    assert OutcomeStatus.EMPTY not in by_station_statuses["s5"]
+    assert by_station_statuses["s4"] == [OutcomeStatus.FAILED]
+    assert by_station_statuses["s5"] == [OutcomeStatus.FAILED]
     assert sorted(assembled.canonical_rows["station_id"].to_list()) == ["s1", "s2"]
 
 
@@ -2101,15 +2097,21 @@ def test_fr_hubeau_batch_failure_isolation_and_no_partial_or_foreign_leakage(
         by_st.setdefault(o.station_id, []).append(o.status)
     for i in range(50):
         st = f"ST{i:02d}"
-        assert OutcomeStatus.UNRESOLVED in by_st[st]
+        if failure_mode == "http_503":
+            assert OutcomeStatus.FAILED in by_st[st]
+            assert OutcomeStatus.UNRESOLVED not in by_st[st]
+        else:
+            assert OutcomeStatus.UNRESOLVED in by_st[st]
+            unresolved = next(
+                o for o in refreshed.outcomes if o.station_id == st and o.status is OutcomeStatus.UNRESOLVED
+            )
+            assert len(unresolved.calls) == 2
         assert all(
             o.retrieved_at == _utc(2026, 1, 1, 12)
             for o in refreshed.outcomes
             if o.station_id == st and o.status is OutcomeStatus.SUCCESS
         )
         assert OutcomeStatus.EMPTY not in by_st[st]
-        unresolved = next(o for o in refreshed.outcomes if o.station_id == st and o.status is OutcomeStatus.UNRESOLVED)
-        assert len(unresolved.calls) == 2
     assert set(by_st["ST50"]) == {OutcomeStatus.SUCCESS}
     assert set(by_st["ST51"]) == {OutcomeStatus.SUCCESS}
     assert len(refreshed.receipts.entries) >= 3
@@ -2639,11 +2641,11 @@ def test_bg_nimh_shaped_missing_bulletin_date_and_null_vs_malformed_cell_isolati
         (pl.col("station_id") == "S01") & (pl.col("product_id") == "level")
     )
     assert s01_level_rows.height == 29
-    bad_outcomes = [o for o in cells_res.outcomes if o.status is OutcomeStatus.UNSUPPORTED]
+    bad_outcomes = [o for o in cells_res.outcomes if o.status is OutcomeStatus.FAILED]
     assert len(bad_outcomes) == 1
     assert (bad_outcomes[0].station_id, bad_outcomes[0].product_id) == ("S01", "level")
     assert len(cells_res.issues) == 1
-    assert cells_res.issues[0].code == "unsupported_source_structure"
+    assert cells_res.issues[0].code == "source.unsupported_structure"
 
 
 def test_driver_clips_acquired_empty_outcomes_without_duplicate_or_padding_leakage() -> None:
@@ -3711,3 +3713,814 @@ def test_vision_section_2_baseline_audit_probes(
     assert br_decodes == 3
     assert len(br_res.outcomes) == 6
     assert {o.status for o in br_res.outcomes} == {OutcomeStatus.SUCCESS}
+
+
+def test_public_merge_fetch_windows_and_failure_targets_for_consumers() -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
+    from rivretrieve._internal.request_planning import (
+        ConsumerNeed,
+        _failure_targets_for_consumers,
+        _merge_fetch_windows,
+        failure_targets_for_consumers,
+        merge_fetch_windows,
+    )
+    from rivretrieve._internal.source_acquisition import SourceRequestTarget
+    from rivretrieve._internal.source_series import (
+        PhysicalFacts,
+        RestrictionKind,
+        SeriesScope,
+        SeriesWindow,
+        SourceIdentity,
+        SourceSeries,
+        known,
+    )
+
+    assert _merge_fetch_windows is merge_fetch_windows
+    assert _failure_targets_for_consumers is failure_targets_for_consumers
+
+    w1 = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 1, 5, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2024, 1, 10, 0, 0)),
+    )
+    w2 = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 1, 1, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2024, 1, 7, 0, 0)),
+    )
+    merged = merge_fetch_windows((w1, w2))
+    assert merged.start == WindowEndpoint.from_datetime(datetime(2024, 1, 1, 0, 0))
+    assert merged.end == WindowEndpoint.from_datetime(datetime(2024, 1, 10, 0, 0))
+
+    with pytest.raises(ValueError, match="at least one fetch window"):
+        merge_fetch_windows(())
+
+    facts = PhysicalFacts(
+        facts_id="f-discharge",
+        quantity=known("discharge", "test"),
+        source_unit=known("m3/s", "test"),
+        normalized_unit="m3/s",
+    )
+    s1_a = SourceSeries(
+        series_id="s1-a",
+        provider_id="p",
+        station_id="S1",
+        product_id="discharge",
+        identity=SourceIdentity(namespace="p", published_id="a", origin="catalogue", evidence=("test",)),
+        facts=(facts,),
+    )
+    s1_b = SourceSeries(
+        series_id="s1-b",
+        provider_id="p",
+        station_id="S1",
+        product_id="discharge",
+        identity=SourceIdentity(namespace="p", published_id="b", origin="catalogue", evidence=("test",)),
+        facts=(facts,),
+    )
+    s2_other = SourceSeries(
+        series_id="s2-other",
+        provider_id="p",
+        station_id="S2",
+        product_id="discharge",
+        identity=SourceIdentity(namespace="p", published_id="other", origin="catalogue", evidence=("test",)),
+        facts=(facts,),
+    )
+    interval = RequestedInterval(datetime(2024, 1, 1), datetime(2024, 1, 2))
+    sw = SeriesWindow(start=datetime(2024, 1, 1), end=datetime(2024, 1, 2))
+    need_scoped = ConsumerNeed(
+        station="S1",
+        product=ProductId("discharge"),
+        scope=SeriesScope(
+            provider_ids=("p",),
+            station_ids=("S1",),
+            product_ids=("discharge",),
+            restriction=RestrictionKind.EXPLICIT,
+            series_ids=("s1-a",),
+        ),
+        known_series=(s1_a, s1_b, s2_other),
+        interval=interval,
+        window=sw,
+        fetch_window=w1,
+        rendered=(),
+    )
+    need_broad_unmatched = ConsumerNeed(
+        station="S3",
+        product=ProductId("discharge"),
+        scope=SeriesScope(provider_ids=("p",)),
+        known_series=(s2_other,),
+        interval=interval,
+        window=sw,
+        fetch_window=w1,
+        rendered=(),
+    )
+    derived = failure_targets_for_consumers((need_scoped, need_scoped, need_broad_unmatched))
+    assert derived == (s1_a, SourceRequestTarget("S3", "discharge"))
+
+    explicit = failure_targets_for_consumers(
+        (need_scoped,),
+        explicit_targets=(s1_b, s1_b, SourceRequestTarget("S1", "discharge")),
+    )
+    assert explicit == (s1_b, SourceRequestTarget("S1", "discharge"))
+
+
+def test_stopped_paginated_page_with_empty_interpretations_suppresses_parse_fallback_and_handles_retain_bytes() -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.engine import (
+        RowsSchema,
+        SourceCoordinates,
+        WindowEndpoint,
+        _make_fetch_window,
+    )
+    from rivretrieve._internal.issues import Issue
+    from rivretrieve._internal.request_planning import (
+        BatchPageStep,
+        BatchPaginationSpec,
+        ConsumerNeed,
+        LookupResolution,
+        ObservationPlan,
+        PlannedLookup,
+        PlannedObservationRequest,
+        execute_planned_acquisition,
+    )
+    from rivretrieve._internal.source_series import (
+        ParsedSeries,
+        PhysicalFacts,
+        RetrievalOutcome,
+        SeriesScope,
+        SeriesWindow,
+        SourceIdentity,
+        SourceSeries,
+        known,
+    )
+    from rivretrieve._internal.transport import HttpMethod, TransportRequest, TransportResponse
+
+    pid = ProviderId("test_stopped_empty")
+    product = ProductId("flow")
+    cfg = _sparse_config()
+    w_decl = _sparse_declarations()
+    fw = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 6, 1, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2024, 6, 1, 23, 59, 59, 999999)),
+    )
+    sw = SeriesWindow(start=datetime(2024, 6, 1, 0, 0), end=datetime(2024, 6, 1, 23, 59, 59, 999999))
+    facts = PhysicalFacts(
+        facts_id="f-flow",
+        quantity=known("discharge", "test"),
+        source_unit=known("m3/s", "test"),
+        normalized_unit="m3/s",
+    )
+    series_s1 = SourceSeries(
+        series_id="ser-s1",
+        provider_id=str(pid),
+        station_id="s1",
+        product_id=str(product),
+        identity=SourceIdentity(namespace=str(pid), published_id="s1", origin="response", evidence=("test",)),
+        facts=(facts,),
+    )
+
+    def _ok_parsed(val: float) -> ParsedSeries:
+        rows = pl.DataFrame(
+            {
+                "station_id": ["s1"],
+                "product_id": ["flow"],
+                "series_id": [series_s1.series_id],
+                "facts_id": [facts.facts_id],
+                "source_unit": ["m3/s"],
+                "time": [datetime(2024, 6, 1, 0, 0)],
+                "value": [val],
+                "time_zone": ["+00:00"],
+            },
+            schema=RowsSchema.polars_schema,
+        )
+        outcome = RetrievalOutcome(
+            outcome_id=f"ok-{val}",
+            series_id=series_s1.series_id,
+            station_id="s1",
+            product_id="flow",
+            window=sw,
+            status=OutcomeStatus.SUCCESS,
+            facts_ids=(facts.facts_id,),
+            retrieved_at=_utc(2026, 1, 2, 12),
+        )
+        return ParsedSeries(rows, (series_s1,), (), (outcome,), ())
+
+    req1 = TransportRequest(HttpMethod.GET, "https://stopped.example/page1")
+    req2 = TransportRequest(HttpMethod.GET, "https://stopped.example/page2")
+
+    class _TwoPageTransport:
+        def __init__(self, page2_body: bytes) -> None:
+            self._page2_body = page2_body
+
+        def send(self, request: TransportRequest) -> TransportResponse:
+            body = b"PAGE1" if request.url.endswith("page1") else self._page2_body
+            return TransportResponse(
+                content=body,
+                status_code=200,
+                retrieved_at=_utc(2026, 1, 2, 12),
+                content_type="application/json",
+                url=request.url,
+                request_parameters={},
+            )
+
+    def _step_stopped(payload: Payload, consumers: tuple[ConsumerNeed, ...], _cfg: ProviderConfig) -> BatchPageStep:
+        if payload.content == b"PAGE1":
+            return BatchPageStep(
+                interpretations={(consumers[0].station, consumers[0].product): _ok_parsed(1.0)},
+                next_request=req2,
+                cursor_key="p2",
+            )
+        issue = Issue(
+            severity="error",
+            code="source.unsupported_structure",
+            message="malformed page 2",
+            details={"station_id": consumers[0].station, "product_id": str(consumers[0].product)},
+            provider_id=pid,
+        )
+        return BatchPageStep(interpretations={}, stop_reason="malformed page 2", issues=(issue,))
+
+    class _StoppedPlanner:
+        def plan_lookups(self, needs: tuple[ConsumerNeed, ...], config: ProviderConfig) -> tuple[PlannedLookup, ...]:
+            return ()
+
+        def plan_observations(
+            self,
+            needs: tuple[ConsumerNeed, ...],
+            lookups: Mapping[tuple[object, str, ProductId], LookupResolution],
+            config: ProviderConfig,
+        ) -> ObservationPlan:
+            return ObservationPlan(
+                requests=(
+                    PlannedObservationRequest(
+                        consumers=needs,
+                        request=req1,
+                        source_coordinates=SourceCoordinates("flow"),
+                        fetch_window=needs[0].fetch_window,
+                        pagination=BatchPaginationSpec(step_page=_step_stopped),
+                    ),
+                )
+            )
+
+    parse_calls = 0
+
+    class _StoppedProvider:
+        config = cfg
+        window_declarations = w_decl
+        request_planner = _StoppedPlanner()
+
+        @staticmethod
+        def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
+            nonlocal parse_calls
+            parse_calls += 1
+            return ParsedSeries(
+                pl.DataFrame(schema=RowsSchema.polars_schema),
+                (series_s1,),
+                (),
+                (
+                    RetrievalOutcome(
+                        outcome_id="fallback-failed",
+                        series_id=series_s1.series_id,
+                        station_id="s1",
+                        product_id="flow",
+                        window=sw,
+                        status=OutcomeStatus.FAILED,
+                        reason="fallback parse should not run",
+                    ),
+                ),
+                (
+                    Issue(
+                        severity="error",
+                        code="source.unsupported_structure",
+                        message="duplicate fallback issue",
+                        provider_id=pid,
+                    ),
+                ),
+            )
+
+    stopped_res = driver_module.drive(
+        ObservationRequest(pid, ("s1",), (product,), _date_window("2024-06-01", "2024-06-01")),
+        _StoppedProvider(),
+        provenance=ObservationProvenance(source="test", provider_id=pid, requested_at=_utc(2026, 1, 2, 12)),
+        transport=_TwoPageTransport(b"BAD-PAGE2"),
+    )
+    assert parse_calls == 0
+    assert [o.status for o in stopped_res.outcomes] == [OutcomeStatus.UNRESOLVED]
+    assert sum(1 for i in stopped_res.issues if i.code == "source.unsupported_structure") == 1
+
+    need = ConsumerNeed(
+        station="s1",
+        product=product,
+        scope=SeriesScope(provider_ids=(str(pid),), station_ids=("s1",), product_ids=("flow",)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2024, 6, 1, 0, 0), datetime(2024, 6, 1, 23, 59, 59, 999999)),
+        window=sw,
+        fetch_window=fw,
+        rendered=(),
+    )
+    stopped_acq = execute_planned_acquisition(
+        _StoppedPlanner(),
+        (need,),
+        cfg,
+        _TwoPageTransport(b"BAD-PAGE2"),
+        retain_bytes=False,
+    )
+    assert [p.content for p in stopped_acq.value] == [b"", b""]
+
+    def _step_uninterpreted(
+        payload: Payload, consumers: tuple[ConsumerNeed, ...], _cfg: ProviderConfig
+    ) -> BatchPageStep:
+        if payload.content == b"PAGE1":
+            return BatchPageStep(interpretations={}, next_request=req2, cursor_key="p2")
+        return BatchPageStep(interpretations={(consumers[0].station, consumers[0].product): _ok_parsed(2.0)})
+
+    class _FallbackPlanner:
+        def plan_lookups(self, needs: tuple[ConsumerNeed, ...], config: ProviderConfig) -> tuple[PlannedLookup, ...]:
+            return ()
+
+        def plan_observations(
+            self,
+            needs: tuple[ConsumerNeed, ...],
+            lookups: Mapping[tuple[object, str, ProductId], LookupResolution],
+            config: ProviderConfig,
+        ) -> ObservationPlan:
+            return ObservationPlan(
+                requests=(
+                    PlannedObservationRequest(
+                        consumers=needs,
+                        request=req1,
+                        source_coordinates=SourceCoordinates("flow"),
+                        fetch_window=needs[0].fetch_window,
+                        pagination=BatchPaginationSpec(step_page=_step_uninterpreted),
+                    ),
+                )
+            )
+
+    fallback_acq = execute_planned_acquisition(
+        _FallbackPlanner(),
+        (need,),
+        cfg,
+        _TwoPageTransport(b"PAGE2"),
+        retain_bytes=False,
+    )
+    assert [p.content for p in fallback_acq.value] == [b"PAGE1", b""]
+
+    fallback_parse_calls = 0
+
+    class _FallbackProvider:
+        config = cfg
+        window_declarations = w_decl
+        request_planner = _FallbackPlanner()
+
+        @staticmethod
+        def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
+            nonlocal fallback_parse_calls
+            fallback_parse_calls += 1
+            return _ok_parsed(5.0)
+
+    fallback_res = driver_module.drive(
+        ObservationRequest(pid, ("s1",), (product,), _date_window("2024-06-01", "2024-06-01")),
+        _FallbackProvider(),
+        provenance=ObservationProvenance(source="test", provider_id=pid, requested_at=_utc(2026, 1, 2, 12)),
+        transport=_TwoPageTransport(b"PAGE2"),
+    )
+    assert fallback_parse_calls == 1
+    assert sorted(fallback_res.canonical_rows["value"].to_list()) == [2.0, 5.0]
+
+
+def test_batch_pagination_stop_policy_validation_and_dedup_diagnostics() -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.engine import SourceCoordinates, WindowEndpoint, _make_fetch_window
+    from rivretrieve._internal.issues import FatalContractError
+    from rivretrieve._internal.request_planning import (
+        BatchPageStep,
+        BatchPaginationSpec,
+        ChainFinalization,
+        ConsumerNeed,
+        LookupResolution,
+        ObservationPlan,
+        PaginationStopPolicy,
+        PlannedLookup,
+        PlannedObservationRequest,
+        WindowSubdivisionSpec,
+        execute_planned_acquisition,
+    )
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow
+    from rivretrieve._internal.transport import HttpMethod, TransportRequest, TransportResponse
+
+    def _step(payload: Payload, consumers: tuple[ConsumerNeed, ...], cfg: ProviderConfig) -> BatchPageStep:
+        del payload, consumers, cfg
+        return BatchPageStep()
+
+    def _finalize(
+        state: object, page_acq: object, consumers: tuple[ConsumerNeed, ...], cfg: ProviderConfig
+    ) -> ChainFinalization:
+        del state, page_acq, consumers, cfg
+        return ChainFinalization()
+
+    default_spec = BatchPaginationSpec(step_page=_step)
+    assert default_spec.stop_policy is PaginationStopPolicy.SANITIZE_AND_UNRESOLVED
+
+    for non_default in (PaginationStopPolicy.SANITIZE_ONLY, PaginationStopPolicy.PRESERVE_PARTIAL):
+        with pytest.raises(ValueError, match="requires finalize_chain"):
+            BatchPaginationSpec(step_page=_step, stop_policy=non_default)
+        valid = BatchPaginationSpec(step_page=_step, finalize_chain=_finalize, stop_policy=non_default)
+        assert valid.stop_policy is non_default
+
+    with pytest.raises(ValueError, match="PaginationStopPolicy"):
+        BatchPaginationSpec(step_page=_step, stop_policy="sanitize_only")  # type: ignore[arg-type]
+
+    pid = ProviderId("test_dedup_diag")
+    product = ProductId("flow")
+    cfg = _sparse_config()
+    fw = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 6, 1, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2024, 6, 1, 0, 0)),
+    )
+    sw = SeriesWindow(start=datetime(2024, 6, 1, 0, 0), end=datetime(2024, 6, 1, 0, 0))
+    need1 = ConsumerNeed(
+        station="s1",
+        product=product,
+        scope=SeriesScope(provider_ids=(str(pid),), station_ids=("s1",), product_ids=("flow",)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2024, 6, 1, 0, 0), datetime(2024, 6, 1, 0, 0)),
+        window=sw,
+        fetch_window=fw,
+        rendered=(),
+    )
+    need2 = ConsumerNeed(
+        station="s2",
+        product=product,
+        scope=SeriesScope(provider_ids=(str(pid),), station_ids=("s2",), product_ids=("flow",)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2024, 6, 1, 0, 0), datetime(2024, 6, 1, 0, 0)),
+        window=sw,
+        fetch_window=fw,
+        rendered=(),
+    )
+    shared_req = TransportRequest(HttpMethod.GET, "https://dedup.example/obs")
+
+    class _NoopTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            raise AssertionError("Transport must not be called on spec mismatch")
+
+    def _make_pag_closure(label: str) -> BatchPaginationSpec:
+        def _local_step(payload: Payload, consumers: tuple[ConsumerNeed, ...], c: ProviderConfig) -> BatchPageStep:
+            del payload, consumers, c
+            _ = label
+            return BatchPageStep()
+
+        return BatchPaginationSpec(step_page=_local_step)
+
+    class _PaginationMismatchPlanner:
+        def plan_lookups(self, needs: tuple[ConsumerNeed, ...], config: ProviderConfig) -> tuple[PlannedLookup, ...]:
+            return ()
+
+        def plan_observations(
+            self,
+            needs: tuple[ConsumerNeed, ...],
+            lookups: Mapping[tuple[object, str, ProductId], LookupResolution],
+            config: ProviderConfig,
+        ) -> ObservationPlan:
+            return ObservationPlan(
+                requests=tuple(
+                    PlannedObservationRequest(
+                        consumers=(n,),
+                        request=shared_req,
+                        source_coordinates=SourceCoordinates("flow"),
+                        fetch_window=n.fetch_window,
+                        pagination=_make_pag_closure(n.station),
+                    )
+                    for n in needs
+                )
+            )
+
+    with pytest.raises(FatalContractError, match=r"pagination.*closure"):
+        execute_planned_acquisition(_PaginationMismatchPlanner(), (need1, need2), cfg, _NoopTransport())
+
+    def _make_subdiv_closure(label: str) -> WindowSubdivisionSpec:
+        def _local_subdiv(
+            response: TransportResponse, consumers: tuple[ConsumerNeed, ...], acq_id: str, c: ProviderConfig
+        ) -> None:
+            del response, consumers, acq_id, c
+            _ = label
+            return None
+
+        return WindowSubdivisionSpec(on_response=_local_subdiv)
+
+    class _SubdivMismatchPlanner:
+        def plan_lookups(self, needs: tuple[ConsumerNeed, ...], config: ProviderConfig) -> tuple[PlannedLookup, ...]:
+            return ()
+
+        def plan_observations(
+            self,
+            needs: tuple[ConsumerNeed, ...],
+            lookups: Mapping[tuple[object, str, ProductId], LookupResolution],
+            config: ProviderConfig,
+        ) -> ObservationPlan:
+            return ObservationPlan(
+                requests=tuple(
+                    PlannedObservationRequest(
+                        consumers=(n,),
+                        request=shared_req,
+                        source_coordinates=SourceCoordinates("flow"),
+                        fetch_window=n.fetch_window,
+                        subdivision=_make_subdiv_closure(n.station),
+                    )
+                    for n in needs
+                )
+            )
+
+    with pytest.raises(FatalContractError, match=r"subdivision.*closure"):
+        execute_planned_acquisition(_SubdivMismatchPlanner(), (need1, need2), cfg, _NoopTransport())
+
+
+def test_paginated_failed_requests_suppress_duplicate_unresolved_per_consumer() -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.engine import SourceCoordinates, WindowEndpoint, _make_fetch_window
+    from rivretrieve._internal.request_planning import (
+        BatchPageStep,
+        BatchPaginationSpec,
+        ConsumerNeed,
+        LookupResolution,
+        ObservationPlan,
+        PlannedLookup,
+        PlannedObservationRequest,
+        _run_observation_group,
+    )
+    from rivretrieve._internal.source_acquisition import SourceRequestTarget
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow
+    from rivretrieve._internal.transport import (
+        HttpMethod,
+        TransportFailure,
+        TransportFailureCategory,
+        TransportFailureReason,
+        TransportRequest,
+        TransportResponse,
+    )
+
+    pid = ProviderId("test_no_dup_unresolved")
+    product = ProductId("flow")
+    cfg = _sparse_config()
+    w_decl = _sparse_declarations()
+    req1 = TransportRequest(HttpMethod.GET, "https://partialfail.example/page1")
+    req2 = TransportRequest(HttpMethod.GET, "https://partialfail.example/page2")
+
+    class _Page2FailTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("page2"):
+                raise TransportFailure(
+                    request,
+                    TransportFailureReason.HTTP_STATUS,
+                    1,
+                    status_code=503,
+                    category=TransportFailureCategory.HTTP_STATUS,
+                )
+            return TransportResponse(
+                content=b"P1",
+                status_code=200,
+                retrieved_at=_utc(2026, 1, 2, 12),
+                content_type="application/json",
+                url=request.url,
+                request_parameters={},
+            )
+
+    def _step_page(payload: Payload, consumers: tuple[ConsumerNeed, ...], _cfg: ProviderConfig) -> BatchPageStep:
+        del payload, consumers
+        return BatchPageStep(
+            interpretations={},
+            next_request=req2,
+            cursor_key="p2",
+        )
+
+    def _only_s1_target(state: object, consumers: tuple[ConsumerNeed, ...]) -> tuple[SourceRequestTarget, ...]:
+        del state
+        return (SourceRequestTarget(consumers[0].station, str(consumers[0].product)),)
+
+    class _PartialTargetPlanner:
+        def plan_lookups(self, needs: tuple[ConsumerNeed, ...], config: ProviderConfig) -> tuple[PlannedLookup, ...]:
+            return ()
+
+        def plan_observations(
+            self,
+            needs: tuple[ConsumerNeed, ...],
+            lookups: Mapping[tuple[object, str, ProductId], LookupResolution],
+            config: ProviderConfig,
+        ) -> ObservationPlan:
+            return ObservationPlan(
+                requests=(
+                    PlannedObservationRequest(
+                        consumers=needs,
+                        request=req1,
+                        source_coordinates=SourceCoordinates("flow"),
+                        fetch_window=needs[0].fetch_window,
+                        pagination=BatchPaginationSpec(step_page=_step_page, failure_targets=_only_s1_target),
+                    ),
+                )
+            )
+
+    class _Provider:
+        config = cfg
+        window_declarations = w_decl
+        request_planner = _PartialTargetPlanner()
+
+        @staticmethod
+        def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
+            return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), ())
+
+    res = driver_module.drive(
+        ObservationRequest(pid, ("s1", "s2"), (product,), _date_window("2024-06-01", "2024-06-01")),
+        _Provider(),
+        provenance=ObservationProvenance(source="test", provider_id=pid, requested_at=_utc(2026, 1, 2, 12)),
+        transport=_Page2FailTransport(),
+    )
+    by_station: dict[str, list[OutcomeStatus]] = {}
+    for outcome in res.outcomes:
+        by_station.setdefault(outcome.station_id, []).append(outcome.status)
+    assert by_station["s1"] == [OutcomeStatus.FAILED]
+    assert by_station["s2"] == [OutcomeStatus.UNRESOLVED]
+
+    fw = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 6, 1, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2024, 6, 1, 0, 0)),
+    )
+    sw = SeriesWindow(start=datetime(2024, 6, 1, 0, 0), end=datetime(2024, 6, 1, 0, 0))
+    needs = tuple(
+        ConsumerNeed(
+            station=st,
+            product=product,
+            scope=SeriesScope(provider_ids=(str(pid),), station_ids=(st,), product_ids=("flow",)),
+            known_series=(),
+            interval=RequestedInterval(datetime(2024, 6, 1, 0, 0), datetime(2024, 6, 1, 0, 0)),
+            window=sw,
+            fetch_window=fw,
+            rendered=(),
+        )
+        for st in ("s1", "s2")
+    )
+    quota_req = PlannedObservationRequest(
+        consumers=needs,
+        request=req1,
+        source_coordinates=SourceCoordinates("flow"),
+        fetch_window=fw,
+        failure_targets=(SourceRequestTarget("s1", "flow"),),
+        pagination=BatchPaginationSpec(step_page=_step_page),
+    )
+    quota_bucket = _run_observation_group(
+        (quota_req,),
+        (0,),
+        cfg,
+        _Page2FailTransport(),
+        attempted_override=TransportFailure(
+            req1,
+            TransportFailureReason.QUOTA_EXHAUSTED,
+            0,
+            category=TransportFailureCategory.HTTP_STATUS,
+        ),
+    )
+    assert [fr.series.station_id for fr in quota_bucket.failed_requests] == ["s1"]
+    assert [(o.station_id, o.status) for o in quota_bucket.outcomes] == [("s2", OutcomeStatus.UNRESOLVED)]
+
+
+def test_provider_series_unsupported_source_structure_maps_to_failed_while_unadmitted_facts_stay_unsupported() -> None:
+    from rivretrieve._internal.engine import (
+        SourceCallOrigin,
+        SourceCoordinates,
+        UnknownOriginFact,
+        WindowEndpoint,
+        WithIssues,
+        _make_fetch_window,
+    )
+    from rivretrieve._internal.provider_series import (
+        SeriesMapping,
+        UnsupportedSourceStructureError,
+        parse_mapped_group,
+        parse_mapped_series,
+    )
+    from rivretrieve._internal.source_series import (
+        PhysicalFacts,
+        SeriesScope,
+        SeriesWindow,
+        SourceIdentity,
+        SourceSeries,
+        admission,
+        known,
+    )
+
+    cfg = _sparse_config()
+    product = ProductId("flow")
+    mapping = SeriesMapping(
+        namespace="test/flow",
+        quantity="discharge",
+        source_unit="m3/s",
+        normalized_unit="m3/s",
+        evidence=("test-doc",),
+    )
+    fw = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 6, 1, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2024, 6, 1, 0, 0)),
+    )
+    payload = Payload(
+        source_coordinates=SourceCoordinates("flow"),
+        station_products=(("s1", product),),
+        fetch_window=fw,
+        content=b"malformed",
+        origin=SourceCallOrigin(
+            url="https://example.invalid/obs",
+            request_parameters={},
+            status_code=200,
+            content_type="application/json",
+            source_path=UnknownOriginFact(),
+            query=UnknownOriginFact(),
+            retrieved_at=_utc(2026, 1, 2, 12),
+        ),
+        prerequisite_calls=(),
+    )
+
+    def _raise_struct(p: Payload, c: ProviderConfig) -> WithIssues[pl.DataFrame]:
+        del p, c
+        raise UnsupportedSourceStructureError("unexpected payload shape")
+
+    parsed = parse_mapped_series(
+        payload,
+        cfg,
+        provider="test_mapped",
+        mappings={"flow": mapping},
+        native_parse=_raise_struct,
+    )
+    assert [o.status for o in parsed.outcomes] == [OutcomeStatus.FAILED]
+    assert parsed.outcomes[0].reason == "unexpected payload shape"
+    assert len(parsed.issues) == 1
+    assert parsed.issues[0].severity == "error"
+    assert parsed.issues[0].code == "source.unsupported_structure"
+    assert parsed.issues[0].message == "unexpected payload shape"
+
+    grouped = parse_mapped_group(
+        payload,
+        {("s1", product): payload},
+        cfg,
+        provider="test_mapped",
+        mappings={"flow": mapping},
+        native_parse_group=lambda _p, _pairs, _c: {
+            ("s1", product): UnsupportedSourceStructureError("bad group column")
+        },
+    )
+    group_parsed = grouped[("s1", product)]
+    assert [o.status for o in group_parsed.outcomes] == [OutcomeStatus.FAILED]
+    assert group_parsed.issues[0].code == "source.unsupported_structure"
+
+    unadmitted_facts = PhysicalFacts(
+        facts_id="f-unadmitted",
+        quantity=known("discharge", "test"),
+        source_unit=known("furlongs/fortnight", "test"),
+        normalized_unit=None,
+    )
+    assert admission(unadmitted_facts).status == "unsupported"
+    unadmitted_series = SourceSeries(
+        series_id="ser-unadmitted",
+        provider_id="test_unadmitted",
+        station_id="s1",
+        product_id="flow",
+        identity=SourceIdentity(namespace="test", published_id="u1", origin="response", evidence=("test",)),
+        facts=(unadmitted_facts,),
+    )
+    sw = SeriesWindow(start=datetime(2024, 6, 1, 0, 0), end=datetime(2024, 6, 1, 0, 0))
+
+    class _UnadmittedStages:
+        config = cfg
+        window_declarations = _sparse_declarations()
+        request_planner = StaticAcquisitionPlanner(lambda _needs, _cfg: SourceAcquisition((payload,)))
+
+        @staticmethod
+        def parse(p: Payload, c: ProviderConfig) -> ParsedSeries:
+            del p, c
+            decision = admission(unadmitted_facts)
+            outcome = RetrievalOutcome(
+                outcome_id="unadmitted-outcome",
+                series_id=unadmitted_series.series_id,
+                station_id="s1",
+                product_id="flow",
+                window=sw,
+                status=OutcomeStatus.UNSUPPORTED,
+                facts_ids=(unadmitted_facts.facts_id,),
+                reason=decision.reason,
+            )
+            return ParsedSeries(
+                pl.DataFrame(schema=RowsSchema.polars_schema),
+                (unadmitted_series,),
+                (),
+                (outcome,),
+                (),
+            )
+
+    res = driver_module.drive(
+        ObservationRequest(
+            ProviderId("test_unadmitted"),
+            ("s1",),
+            (product,),
+            _date_window("2024-06-01", "2024-06-01"),
+            scope=SeriesScope(provider_ids=("test_unadmitted",), station_ids=("s1",), product_ids=("flow",)),
+        ),
+        _UnadmittedStages(),
+        provenance=ObservationProvenance(
+            source="test", provider_id=ProviderId("test_unadmitted"), requested_at=_utc(2026, 1, 2, 12)
+        ),
+    )
+    assert [o.status for o in res.outcomes] == [OutcomeStatus.UNSUPPORTED]

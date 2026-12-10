@@ -528,8 +528,11 @@ class OutcomeStatus(StrEnum):
     """Result of one retrieval: success, empty, failed, unsupported, unresolved or no_match.
 
     ``success`` and ``empty`` retain a concrete series and fact IDs. ``empty``
-    means no observation rows, not a row with a null value. ``failed`` records
-    a source failure; ``unsupported`` records an unsupported series.
+    means no observation rows, rather than a row with a null value. ``failed``
+    records a source request failure or a malformed or structurally unexpected
+    source payload (reported with ``source.unsupported_structure``).
+    ``unsupported`` is reserved for validly parsed source series whose physical
+    facts, unit, vertical datum, or admission rules are not supported.
     ``unresolved`` means availability cannot be established. ``no_match`` means
     the available evidence establishes that nothing matches the request."""
 

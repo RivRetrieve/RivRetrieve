@@ -547,22 +547,47 @@ class StreamingCompileEvidence:
     )
 
 
+def _close_batch_stream(batches: object, batch_iter: object | None = None) -> None:
+    if batch_iter is not None and batch_iter is not batches:
+        close_iter = getattr(batch_iter, "close", None)
+        if callable(close_iter):
+            close_iter()
+    close_batches = getattr(batches, "close", None)
+    if callable(close_batches):
+        close_batches()
+
+
 def compile_store_batches(request: StoreCompileRequest, stream: ObservationBatchStream) -> StreamingCompileEvidence:
     """compile_store_batches : StoreCompileRequest × ObservationBatchStream → StreamingCompileEvidence."""
     root = Path(request.destination)
-    _check_request(request, root)
-    if stream.observed_source_columns != request.source_columns:
-        raise ValueError("batch stream source schema differs from the declared source schema")
-    if request.annotations.observation_tables:
-        raise ValueError("streamed compilation expects observation annotations per batch")
-    schemas_by_id: dict[str, AnnotationSchema] = {}
-    _register_annotation_schemas(schemas_by_id, request.annotations.all_schemas())
-    _register_annotation_schemas(schemas_by_id, (table.schema for table in stream.series_annotations))
-    all_series_tables: list[SeriesAnnotationTable] = [
-        *request.annotations.series_tables.values(),
-        *stream.series_annotations,
-    ]
-    root.mkdir(parents=False)
+    batches = stream.batches
+    batch_iter: object | None = None
+    batches_closed = False
+
+    def _close_once() -> None:
+        nonlocal batches_closed
+        if batches_closed:
+            return
+        batches_closed = True
+        _close_batch_stream(batches, batch_iter)
+
+    try:
+        _check_request(request, root)
+        if stream.observed_source_columns != request.source_columns:
+            raise ValueError("batch stream source schema differs from the declared source schema")
+        if request.annotations.observation_tables:
+            raise ValueError("streamed compilation expects observation annotations per batch")
+        schemas_by_id: dict[str, AnnotationSchema] = {}
+        _register_annotation_schemas(schemas_by_id, request.annotations.all_schemas())
+        _register_annotation_schemas(schemas_by_id, (table.schema for table in stream.series_annotations))
+        all_series_tables: list[SeriesAnnotationTable] = [
+            *request.annotations.series_tables.values(),
+            *stream.series_annotations,
+        ]
+        root.mkdir(parents=False)
+    except BaseException:
+        _close_once()
+        raise
     writers: dict[str, pq.ParquetWriter] = {}
     ann_writers: dict[str, pq.ParquetWriter] = {}
     counts: dict[str, int] = {}
@@ -584,105 +609,109 @@ def compile_store_batches(request: StoreCompileRequest, stream: ObservationBatch
         unit_database.execute(
             "CREATE TABLE source_units (name TEXT PRIMARY KEY, publisher_records INTEGER NOT NULL, expected_rows INTEGER NOT NULL, emitted_rows INTEGER NOT NULL) WITHOUT ROWID"
         )
-        for batch_number, batch in enumerate(stream.batches, start=1):
-            if not isinstance(batch, NativeObservationBatch):
-                raise TypeError("observation batch iterator yielded an invalid batch")
-            for definition in batch.series:
-                if definition.series_id in definitions and definitions[definition.series_id] != definition:
-                    raise ValueError("compiled batch contradicts an established source-series definition")
-                definitions[definition.series_id] = definition
-            frame = pl.DataFrame(batch.rows)
-            frame_with_product_id = frame.rename({"product": "product_id"})
-            validate_series_rows(frame_with_product_id, tuple(definitions.values()))
-            validate_bundle_for_result(batch.annotations, frame_with_product_id, tuple(definitions.values()))
-            _register_annotation_schemas(schemas_by_id, batch.annotations.all_schemas())
-            all_series_tables.extend(batch.annotations.series_tables.values())
-            if frame.is_empty():
-                raise ValueError(f"observation batch {batch_number} is empty")
-            batch_native = _check_rows(frame, request.source_columns, request.source_column_dispositions)
-            if native_columns is None:
-                native_columns = batch_native
-                batch_schema = frame.schema
-            elif batch_native != native_columns or frame.schema != batch_schema:
-                raise ValueError("observation batch schema changed between batches")
-            _record_source_units(unit_database, batch.source_units)
-            _record_source_contributions(unit_database, batch.source_contributions)
-            emitted_total += frame.height
-            for product, year, identifier, physical, selected_obs in _partition_slices(
-                frame, batch.annotations, batch_native, request.source_columns
-            ):
-                partition_key = (product.encode("utf-8"), year)
-                if last_partition_key is not None and partition_key != last_partition_key:
-                    if partition_key < last_partition_key:
-                        raise ValueError(
-                            f"streamed partition order is not strictly increasing: {identifier} after {last_partition_identifier}"
-                        )
-                    for active in writers.values():
-                        active.close()
-                    writers.clear()
-                    for active in ann_writers.values():
-                        active.close()
-                    ann_writers.clear()
-                    partition_key_counts.clear()
-                last_partition_key = partition_key
-                last_partition_identifier = identifier
-                directory = root / identifier
-                directory.mkdir(parents=True, exist_ok=True)
-                if not physical.is_empty():
-                    stations = physical.get_column("station_id").to_list()
-                    first = stations[0].encode("utf-8")
-                    if identifier in last_station and first < last_station[identifier]:
-                        raise ValueError(f"streamed partition order regressed for {identifier}")
-                    last_station[identifier] = stations[-1].encode("utf-8")
-                    table = physical.to_arrow()
-                    writer = writers.get(identifier)
-                    if writer is None:
-                        writer = pq.ParquetWriter(
-                            directory / "part-0.parquet",
-                            table.schema,
-                            compression="zstd",
-                            write_statistics=True,
-                        )
-                        writers[identifier] = writer
-                    elif writer.schema != table.schema:
-                        raise TypeError(f"streamed partition schema changed for {identifier}")
-                    writer.write_table(table, row_group_size=table.num_rows)
-                    counts[identifier] = counts.get(identifier, 0) + physical.height
-                    row_groups.setdefault(identifier, []).append(physical.height)
-                row_ordinals = (
-                    advance_partition_key_ordinals(physical, partition_key_counts.setdefault(identifier, {}))
-                    if not physical.is_empty()
-                    else []
-                )
-                for schema_id in sorted(selected_obs):
-                    ann_identifier = f"{identifier}/annotations={schema_id}"
-                    encoded = encode_observation_table_for_parquet(
-                        selected_obs[schema_id],
-                        physical,
-                        row_ordinals=row_ordinals,
+        batch_iter = iter(batches)
+        try:
+            for batch_number, batch in enumerate(batch_iter, start=1):
+                if not isinstance(batch, NativeObservationBatch):
+                    raise TypeError("observation batch iterator yielded an invalid batch")
+                for definition in batch.series:
+                    if definition.series_id in definitions and definitions[definition.series_id] != definition:
+                        raise ValueError("compiled batch contradicts an established source-series definition")
+                    definitions[definition.series_id] = definition
+                frame = pl.DataFrame(batch.rows)
+                frame_with_product_id = frame.rename({"product": "product_id"})
+                validate_series_rows(frame_with_product_id, tuple(definitions.values()))
+                validate_bundle_for_result(batch.annotations, frame_with_product_id, tuple(definitions.values()))
+                _register_annotation_schemas(schemas_by_id, batch.annotations.all_schemas())
+                all_series_tables.extend(batch.annotations.series_tables.values())
+                if frame.is_empty():
+                    raise ValueError(f"observation batch {batch_number} is empty")
+                batch_native = _check_rows(frame, request.source_columns, request.source_column_dispositions)
+                if native_columns is None:
+                    native_columns = batch_native
+                    batch_schema = frame.schema
+                elif batch_native != native_columns or frame.schema != batch_schema:
+                    raise ValueError("observation batch schema changed between batches")
+                _record_source_units(unit_database, batch.source_units)
+                _record_source_contributions(unit_database, batch.source_contributions)
+                emitted_total += frame.height
+                for product, year, identifier, physical, selected_obs in _partition_slices(
+                    frame, batch.annotations, batch_native, request.source_columns
+                ):
+                    partition_key = (product.encode("utf-8"), year)
+                    if last_partition_key is not None and partition_key != last_partition_key:
+                        if partition_key < last_partition_key:
+                            raise ValueError(
+                                f"streamed partition order is not strictly increasing: {identifier} after {last_partition_identifier}"
+                            )
+                        for active in writers.values():
+                            active.close()
+                        writers.clear()
+                        for active in ann_writers.values():
+                            active.close()
+                        ann_writers.clear()
+                        partition_key_counts.clear()
+                    last_partition_key = partition_key
+                    last_partition_identifier = identifier
+                    directory = root / identifier
+                    directory.mkdir(parents=True, exist_ok=True)
+                    if not physical.is_empty():
+                        stations = physical.get_column("station_id").to_list()
+                        first = stations[0].encode("utf-8")
+                        if identifier in last_station and first < last_station[identifier]:
+                            raise ValueError(f"streamed partition order regressed for {identifier}")
+                        last_station[identifier] = stations[-1].encode("utf-8")
+                        table = physical.to_arrow()
+                        writer = writers.get(identifier)
+                        if writer is None:
+                            writer = pq.ParquetWriter(
+                                directory / "part-0.parquet",
+                                table.schema,
+                                compression="zstd",
+                                write_statistics=True,
+                            )
+                            writers[identifier] = writer
+                        elif writer.schema != table.schema:
+                            raise TypeError(f"streamed partition schema changed for {identifier}")
+                        writer.write_table(table, row_group_size=table.num_rows)
+                        counts[identifier] = counts.get(identifier, 0) + physical.height
+                        row_groups.setdefault(identifier, []).append(physical.height)
+                    row_ordinals = (
+                        advance_partition_key_ordinals(physical, partition_key_counts.setdefault(identifier, {}))
+                        if not physical.is_empty()
+                        else []
                     )
-                    ann_stations = encoded.get_column("station_id").to_list()
-                    ann_first = ann_stations[0].encode("utf-8")
-                    if ann_identifier in last_ann_station and ann_first < last_ann_station[ann_identifier]:
-                        raise ValueError(f"streamed annotation partition order regressed for {ann_identifier}")
-                    last_ann_station[ann_identifier] = ann_stations[-1].encode("utf-8")
-                    ann_arrow = encoded.to_arrow()
-                    ann_writer = ann_writers.get(ann_identifier)
-                    if ann_writer is None:
-                        ann_dir = directory / f"annotations={schema_id}"
-                        ann_dir.mkdir(parents=True, exist_ok=True)
-                        ann_writer = pq.ParquetWriter(
-                            ann_dir / "rows.parquet",
-                            ann_arrow.schema,
-                            compression="zstd",
-                            write_statistics=True,
+                    for schema_id in sorted(selected_obs):
+                        ann_identifier = f"{identifier}/annotations={schema_id}"
+                        encoded = encode_observation_table_for_parquet(
+                            selected_obs[schema_id],
+                            physical,
+                            row_ordinals=row_ordinals,
                         )
-                        ann_writers[ann_identifier] = ann_writer
-                    elif ann_writer.schema != ann_arrow.schema:
-                        raise TypeError(f"streamed annotation partition schema changed for {ann_identifier}")
-                    ann_writer.write_table(ann_arrow, row_group_size=ann_arrow.num_rows)
-                    ann_counts[ann_identifier] = ann_counts.get(ann_identifier, 0) + encoded.height
-                    ann_row_groups.setdefault(ann_identifier, []).append(encoded.height)
+                        ann_stations = encoded.get_column("station_id").to_list()
+                        ann_first = ann_stations[0].encode("utf-8")
+                        if ann_identifier in last_ann_station and ann_first < last_ann_station[ann_identifier]:
+                            raise ValueError(f"streamed annotation partition order regressed for {ann_identifier}")
+                        last_ann_station[ann_identifier] = ann_stations[-1].encode("utf-8")
+                        ann_arrow = encoded.to_arrow()
+                        ann_writer = ann_writers.get(ann_identifier)
+                        if ann_writer is None:
+                            ann_dir = directory / f"annotations={schema_id}"
+                            ann_dir.mkdir(parents=True, exist_ok=True)
+                            ann_writer = pq.ParquetWriter(
+                                ann_dir / "rows.parquet",
+                                ann_arrow.schema,
+                                compression="zstd",
+                                write_statistics=True,
+                            )
+                            ann_writers[ann_identifier] = ann_writer
+                        elif ann_writer.schema != ann_arrow.schema:
+                            raise TypeError(f"streamed annotation partition schema changed for {ann_identifier}")
+                        ann_writer.write_table(ann_arrow, row_group_size=ann_arrow.num_rows)
+                        ann_counts[ann_identifier] = ann_counts.get(ann_identifier, 0) + encoded.height
+                        ann_row_groups.setdefault(ann_identifier, []).append(encoded.height)
+        finally:
+            _close_once()
         if emitted_total == 0:
             raise ValueError("revision-10 stores cannot contain zero rows")
         series_annotations = _merge_compiled_series_annotations(all_series_tables, definitions)
@@ -753,6 +782,8 @@ def compile_store_batches(request: StoreCompileRequest, stream: ObservationBatch
         close_resources.extend(ann_writer.close for ann_writer in ann_writers.values())
         if unit_database is not None:
             close_resources.append(unit_database.close)
+        if not batches_closed:
+            close_resources.append(_close_once)
         _cleanup_failed_compile(root, original, close_resources)
         raise
 

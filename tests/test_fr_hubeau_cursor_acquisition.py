@@ -104,13 +104,21 @@ def test_incomplete_cursor_refuses_rows_retains_bytes_and_retries_uncovered_wind
     assert [entry.content for entry in partial.receipts.entries] == (
         [page(NEXT)] if late == "fail" else [page(NEXT), late]
     )
-    unresolved = next(outcome for outcome in partial.outcomes if outcome.status is OutcomeStatus.UNRESOLVED)
-    definition = next(item for item in partial.source_series if item.series_id == unresolved.series_id)
-    assert unresolved.facts_ids == tuple(item.facts_id for item in definition.facts)
-    assert unresolved.window.start == datetime(1999, 12, 30)
-    assert unresolved.window.end == datetime(2000, 1, 4, 23, 59, 59, 999999)
-    assert len(unresolved.calls) == 2
-    assert set(unresolved.calls).issubset({call["call_id"] for call in partial.provenance.calls_made})
+    if late == "fail":
+        assert not any(outcome.status is OutcomeStatus.UNRESOLVED for outcome in partial.outcomes)
+        failed = next(outcome for outcome in partial.outcomes if outcome.status is OutcomeStatus.FAILED)
+        assert failed.window.start == datetime(2000, 1, 1)
+        assert failed.window.end == datetime(2000, 1, 2, 23, 59, 59, 999999)
+        assert len(partial.provenance.calls_made) == 2
+        assert set(failed.calls).issubset({call["call_id"] for call in partial.provenance.calls_made})
+    else:
+        unresolved = next(outcome for outcome in partial.outcomes if outcome.status is OutcomeStatus.UNRESOLVED)
+        definition = next(item for item in partial.source_series if item.series_id == unresolved.series_id)
+        assert unresolved.facts_ids == tuple(item.facts_id for item in definition.facts)
+        assert unresolved.window.start == datetime(1999, 12, 30)
+        assert unresolved.window.end == datetime(2000, 1, 4, 23, 59, 59, 999999)
+        assert len(unresolved.calls) == 2
+        assert set(unresolved.calls).issubset({call["call_id"] for call in partial.provenance.calls_made})
     assert any(issue.severity == "error" for issue in partial.issues)
     complete = run()
     assert len(transport.requests) == 3
@@ -136,9 +144,11 @@ def test_incomplete_hubeau_cursor_links_actual_http_retry_attempts():
     expected = tuple(item.attempt_id for item in result.value[0].attempt_traces) + tuple(
         item.attempt_id for item in result.failed_requests[0].failure.attempt_traces
     )
-    unresolved = next(item for item in result.outcomes if item.status is OutcomeStatus.UNRESOLVED)
-    assert unresolved.calls == expected
+    assert len(result.value[0].attempt_traces) == 1
+    assert len(result.failed_requests) == 1
+    assert len(result.failed_requests[0].failure.attempt_traces) == 3
     assert len(expected) == 4
+    assert not any(item.status is OutcomeStatus.UNRESOLVED for item in result.outcomes)
 
 
 @pytest.mark.parametrize(
@@ -467,13 +477,16 @@ def test_hubeau_refresh_retains_held_data_and_original_retrieved_at_on_late_fail
     assert all(interval.retrieved_at == old_time for interval in refreshed.provenance.served_intervals)
     manifest = StoreReader().status(store, ProviderId("fr_hubeau")).manifest
     assert {item.retrieved_at for item in manifest.coverage} == {old_time}
-    unresolved = next(outcome for outcome in refreshed.outcomes if outcome.status is OutcomeStatus.UNRESOLVED)
-    assert len(unresolved.calls) == 2
-    assert set(unresolved.calls).issubset({call["call_id"] for call in refreshed.provenance.calls_made})
     if late_failure == "cursor_cycle":
+        unresolved = next(outcome for outcome in refreshed.outcomes if outcome.status is OutcomeStatus.UNRESOLVED)
+        assert len(unresolved.calls) == 2
+        assert set(unresolved.calls).issubset({call["call_id"] for call in refreshed.provenance.calls_made})
         assert "cycle" in (unresolved.reason or "")
         assert any(issue.code == "source.acquisition_incomplete" for issue in refreshed.issues)
     else:
+        assert not any(outcome.status is OutcomeStatus.UNRESOLVED for outcome in refreshed.outcomes)
+        failed = next(outcome for outcome in refreshed.outcomes if outcome.status is OutcomeStatus.FAILED)
+        assert set(failed.calls).issubset({call["call_id"] for call in refreshed.provenance.calls_made})
         assert any(issue.code == "source.request_failed" for issue in refreshed.issues)
     assert len(refreshed.receipts.entries) == (1 if late_failure == "http_503" else 2) + 1
     assert refreshed.receipts.entries[0].authorship is ReceiptAuthorship.STORE_EXCERPT

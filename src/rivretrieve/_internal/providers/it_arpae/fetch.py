@@ -335,8 +335,6 @@ class ItArpaeRequestPlanner:
             pagination=BatchPaginationSpec(
                 init_chain=_init_chain,
                 step_chain=_step_chain,
-                sanitize_on_stop=True,
-                emit_unresolved_on_stop=True,
             ),
         )
 
