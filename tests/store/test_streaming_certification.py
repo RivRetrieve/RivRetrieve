@@ -209,3 +209,71 @@ def test_validation_rejects_store_bound_to_another_provider(tmp_path: Path) -> N
     compile_store(request, rows())
     with pytest.raises(ObservationStoreRefusedError, match="manifest.provider_id"):
         validate_store(request.destination, ProviderId("other_provider"))
+
+
+def test_verify_streamed_read_back_closes_closable_batches_on_error_and_allows_plain_iterators(tmp_path: Path) -> None:
+    from rivretrieve._internal.store import certification
+    from rivretrieve._internal.store.certification import StoreCertificationError
+
+    batch1 = NativeObservationBatch(
+        rows(value=2.0), (SourceUnitCount("unit-1", 1, 1),), (SourceUnitContribution("unit-1", 1),)
+    )
+    batch2 = NativeObservationBatch(
+        rows(value=3.0), (SourceUnitCount("unit-2", 1, 1),), (SourceUnitContribution("unit-2", 1),)
+    )
+    fp = source_unit_inventory_fingerprint((("unit-1", 1, 1), ("unit-2", 1, 1)))
+
+    stage_dir = tmp_path / "stage_case"
+    stage_dir.mkdir()
+    _artifact, request = artifact_and_request(stage_dir)
+    evidence = certification.compile_store_batches(
+        request,
+        ObservationBatchStream(COLUMNS, iter([batch1, batch2]), 2, 2, fp),
+    )
+
+    plain_ok = iter([batch1, batch2])
+    assert not hasattr(plain_ok, "close")
+    certification._verify_streamed_read_back(
+        Path(request.destination),
+        request,
+        evidence,
+        ObservationBatchStream(COLUMNS, plain_ok, 2, 2, fp),
+    )
+
+    closed_on_mismatch = False
+
+    def _mismatched_gen():
+        nonlocal closed_on_mismatch
+        try:
+            yield NativeObservationBatch(
+                rows(value=999.0), (SourceUnitCount("unit-1", 1, 1),), (SourceUnitContribution("unit-1", 1),)
+            )
+            yield batch2
+        finally:
+            closed_on_mismatch = True
+
+    gen_mismatch = _mismatched_gen()
+    with pytest.raises(StoreCertificationError, match="read-back differs"):
+        certification._verify_streamed_read_back(
+            Path(request.destination),
+            request,
+            evidence,
+            ObservationBatchStream(COLUMNS, gen_mismatch, 2, 2, fp),
+        )
+    assert closed_on_mismatch is True
+
+    plain_mismatch = iter(
+        [
+            NativeObservationBatch(
+                rows(value=999.0), (SourceUnitCount("unit-1", 1, 1),), (SourceUnitContribution("unit-1", 1),)
+            ),
+            batch2,
+        ]
+    )
+    with pytest.raises(StoreCertificationError, match="read-back differs"):
+        certification._verify_streamed_read_back(
+            Path(request.destination),
+            request,
+            evidence,
+            ObservationBatchStream(COLUMNS, plain_mismatch, 2, 2, fp),
+        )

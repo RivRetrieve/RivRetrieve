@@ -262,7 +262,7 @@ def test_parse_rejects_non_utc_and_does_not_invent_quality(retained_evidence_roo
 
     unsupported = parse(replace(fetched, content=content), config())
     assert unsupported.rows.is_empty()
-    assert unsupported.outcomes[0].status == "unsupported"
+    assert unsupported.outcomes[0].status == "failed"
     assert "UTC Z suffix" in unsupported.outcomes[0].reason
     assert "quality" not in parse(fetched, config()).rows.columns
 
@@ -303,7 +303,7 @@ def test_malformed_external_identity_retains_supported_siblings(retained_evidenc
     document["tsList"][0]["tsConID"] = malformed_id
     result = parse(replace(fetched, content=json.dumps(document).encode()), config())
     assert_frame_equal(result.rows, expected.rows.filter(pl.col("product_id") != "stage_daily_mean"))
-    failed = [outcome for outcome in result.outcomes if outcome.status == "unsupported"]
+    failed = [outcome for outcome in result.outcomes if outcome.status == "failed"]
     assert len(failed) == 1
     assert failed[0].product_id == "stage_daily_mean"
     assert "identity" in failed[0].reason
@@ -330,7 +330,7 @@ def test_double_zone_external_timestamp_retains_supported_siblings(retained_evid
     document["tsList"][0]["tsData"]["data"]["values"][0][0] = timestamp
     result = parse(replace(fetched, content=json.dumps(document).encode()), config())
     assert_frame_equal(result.rows, expected.rows.filter(pl.col("product_id") != "stage_daily_mean"))
-    failed = [outcome for outcome in result.outcomes if outcome.status == "unsupported"]
+    failed = [outcome for outcome in result.outcomes if outcome.status == "failed"]
     assert len(failed) == 1
     assert failed[0].product_id == "stage_daily_mean"
     assert "timestamp" in failed[0].reason

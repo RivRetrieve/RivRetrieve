@@ -30,12 +30,20 @@ class PageStep:
     cursor_key: Hashable | None = None
     stop_reason: str | None = None
     issues: tuple[Issue, ...] = ()
+    interpreted: bool | None = None
 
     def __post_init__(self) -> None:
         if self.parsed is not None and not isinstance(self.parsed, ParsedSeries):
             raise FatalContractError("Page step requires a ParsedSeries or None")
         if self.stop_reason is not None and self.next_request is not None:
             raise FatalContractError("Page step cannot supply a next request after stopping")
+        if self.interpreted is False and self.parsed is not None:
+            raise FatalContractError("Page step cannot mark a parsed page as uninterpreted")
+
+    @property
+    def is_interpreted(self) -> bool:
+        """Return whether this step produced an interpretation allowing raw bytes to be released."""
+        return self.parsed is not None or self.interpreted is True
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +139,7 @@ def acquire_pages(
             raise FatalContractError("Page acquisition interpret_page must return PageStep")
         if step.parsed is not None:
             interpretations.append(InterpretedPayload.from_payload(payload, step.parsed))
-        if not retain_bytes:
+        if not retain_bytes and step.is_interpreted:
             payloads[-1] = replace(payload, content=b"")
         issues.extend(step.issues)
 

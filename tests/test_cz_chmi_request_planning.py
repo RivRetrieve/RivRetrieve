@@ -249,7 +249,7 @@ def test_cz_chmi_isolates_per_series_errors_from_single_decode(
     }
     assert result.canonical_rows.height == 4
     by_product = {outcome.product_id: outcome.status for outcome in result.outcomes}
-    assert by_product["stage_daily_mean"] is OutcomeStatus.UNSUPPORTED
+    assert by_product["stage_daily_mean"] is OutcomeStatus.FAILED
     assert by_product["discharge_daily_mean"] is OutcomeStatus.SUCCESS
     assert by_product["water_temperature_daily_mean"] is OutcomeStatus.SUCCESS
 

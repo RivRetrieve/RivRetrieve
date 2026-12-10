@@ -153,3 +153,61 @@ def test_streaming_database_initialization_failure_is_cleaned(tmp_path: Path, mo
     assert not Path(request.destination).exists()
     if initialization == "execute":
         database.close.assert_called_once()
+
+
+def test_compile_store_batches_closes_closable_batches_on_error_and_allows_plain_iterators(tmp_path: Path) -> None:
+    batch = NativeObservationBatch(rows(), (SourceUnitCount("unit", 1, 1),), (SourceUnitContribution("unit", 1),))
+    fp = source_unit_inventory_fingerprint((("unit", 1, 1),))
+
+    closed_mid = False
+
+    def _gen_mid_error():
+        nonlocal closed_mid
+        try:
+            yield batch
+            yield "not-a-batch"
+        finally:
+            closed_mid = True
+
+    mid_dir = tmp_path / "mid"
+    mid_dir.mkdir()
+    _artifact1, req1 = artifact_and_request(mid_dir)
+    gen_mid = _gen_mid_error()
+    with pytest.raises(TypeError, match="invalid batch"):
+        compiler.compile_store_batches(req1, ObservationBatchStream(COLUMNS, gen_mid, 1, 1, fp))
+    assert closed_mid is True
+    assert not Path(req1.destination).exists()
+
+    closed_early = False
+
+    def _gen_early_error():
+        nonlocal closed_early
+        try:
+            yield batch
+        finally:
+            closed_early = True
+
+    gen_early = _gen_early_error()
+    next(gen_early)
+    early_dir = tmp_path / "early"
+    early_dir.mkdir()
+    _artifact2, req2 = artifact_and_request(early_dir)
+    with pytest.raises(ValueError, match="source schema differs"):
+        compiler.compile_store_batches(req2, ObservationBatchStream((), gen_early, 1, 1, fp))
+    assert closed_early is True
+
+    plain_ok_dir = tmp_path / "plain_ok"
+    plain_ok_dir.mkdir()
+    _artifact3, req3 = artifact_and_request(plain_ok_dir)
+    plain_ok = iter([batch])
+    assert not hasattr(plain_ok, "close")
+    evidence = compiler.compile_store_batches(req3, ObservationBatchStream(COLUMNS, plain_ok, 1, 1, fp))
+    assert sum(evidence.partition_row_counts.values()) == 1
+
+    plain_err_dir = tmp_path / "plain_err"
+    plain_err_dir.mkdir()
+    _artifact4, req4 = artifact_and_request(plain_err_dir)
+    plain_err = iter([batch, "not-a-batch"])
+    with pytest.raises(TypeError, match="invalid batch"):
+        compiler.compile_store_batches(req4, ObservationBatchStream(COLUMNS, plain_err, 1, 1, fp))
+    assert not Path(req4.destination).exists()

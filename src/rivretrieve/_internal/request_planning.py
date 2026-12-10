@@ -9,6 +9,7 @@ from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from enum import StrEnum
 from typing import Protocol, cast, runtime_checkable
 from uuid import uuid4
 
@@ -272,6 +273,14 @@ class ChainFinalization:
     suppress_default_unresolved: bool = False
 
 
+class PaginationStopPolicy(StrEnum):
+    """How a stopped pagination chain handles partial pages and unresolved outcomes."""
+
+    SANITIZE_AND_UNRESOLVED = "sanitize_and_unresolved"
+    SANITIZE_ONLY = "sanitize_only"
+    PRESERVE_PARTIAL = "preserve_partial"
+
+
 @dataclass(frozen=True, slots=True)
 class BatchPaginationSpec:
     """Pagination hooks for single or multi-station cursor/page chains."""
@@ -298,12 +307,15 @@ class BatchPaginationSpec:
     failure_targets: (
         Callable[[object, tuple[ConsumerNeed, ...]], tuple[SourceSeries | SourceRequestTarget, ...]] | None
     ) = None
-    sanitize_on_stop: bool = True
-    emit_unresolved_on_stop: bool = True
+    stop_policy: PaginationStopPolicy = PaginationStopPolicy.SANITIZE_AND_UNRESOLVED
 
     def __post_init__(self) -> None:
         if (self.step_page is None) == (self.step_chain is None):
             raise ValueError("BatchPaginationSpec requires exactly one of step_page or step_chain")
+        if not isinstance(self.stop_policy, PaginationStopPolicy):
+            raise ValueError("BatchPaginationSpec stop_policy must be a PaginationStopPolicy")
+        if self.stop_policy is not PaginationStopPolicy.SANITIZE_AND_UNRESOLVED and self.finalize_chain is None:
+            raise ValueError(f"BatchPaginationSpec stop_policy={self.stop_policy.value!r} requires finalize_chain")
 
 
 @dataclass(frozen=True, slots=True)
@@ -456,10 +468,16 @@ def _merge_consumers(needs: Sequence[ConsumerNeed]) -> tuple[ConsumerNeed, ...]:
     return tuple(merged.values())
 
 
-def _merge_fetch_windows(windows: Sequence[FetchWindow]) -> FetchWindow:
+def merge_fetch_windows(windows: Sequence[FetchWindow]) -> FetchWindow:
+    """Return the bounding fetch window covering all supplied windows."""
+    if not windows:
+        raise ValueError("merge_fetch_windows requires at least one fetch window")
     start = min(window.start for window in windows)
     end = max(window.end for window in windows)
     return _make_fetch_window(start, end)
+
+
+_merge_fetch_windows = merge_fetch_windows
 
 
 def _merge_group_scope(consumers: Sequence[ConsumerNeed]) -> SeriesScope | None:
@@ -516,23 +534,33 @@ def _narrow_consumer_payload(received: Payload, need: ConsumerNeed, *, shared: b
     )
 
 
-def _failure_targets_for_consumers(
+def failure_targets_for_consumers(
     consumers: Sequence[ConsumerNeed],
     explicit_targets: Sequence[SourceSeries | SourceRequestTarget] = (),
 ) -> tuple[SourceSeries | SourceRequestTarget, ...]:
+    """Resolve deduplicated failure targets matching each consumer's scope."""
+    seen: dict[tuple[str | None, str, str], SourceSeries | SourceRequestTarget] = {}
     if explicit_targets:
-        seen: dict[tuple[str | None, str, str], SourceSeries | SourceRequestTarget] = {}
         for target in explicit_targets:
             seen.setdefault((target.series_id, target.station_id, target.product_id), target)
         return tuple(seen.values())
-    targets: list[SourceSeries | SourceRequestTarget] = []
     for need in consumers:
-        matched = tuple(item for item in need.known_series if need.scope.matches(item))
+        product_id = str(need.product)
+        matched = tuple(
+            item
+            for item in need.known_series
+            if item.station_id == need.station and item.product_id == product_id and need.scope.matches(item)
+        )
         if matched:
-            targets.extend(matched)
+            for item in matched:
+                seen.setdefault((item.series_id, item.station_id, item.product_id), item)
         else:
-            targets.append(SourceRequestTarget(need.station, str(need.product)))
-    return tuple(targets)
+            fallback = SourceRequestTarget(need.station, product_id)
+            seen.setdefault((fallback.series_id, fallback.station_id, fallback.product_id), fallback)
+    return tuple(seen.values())
+
+
+_failure_targets_for_consumers = failure_targets_for_consumers
 
 
 def _validate_grouped_parsed(
@@ -629,7 +657,8 @@ def _execute_paginated_group(
             )
             if has_settled_evidence:
                 seen_pairs.add(pair_key)
-        if step.interpretations:
+        page_interpreted = bool(step.interpretations) or step.stop_reason is not None
+        if page_interpreted:
             for need in consumers:
                 pair_key = (need.station, need.product)
                 if pair_key in step.interpretations:
@@ -647,6 +676,7 @@ def _execute_paginated_group(
             cursor_key=step.cursor_key,
             stop_reason=step.stop_reason,
             issues=step.issues,
+            interpreted=page_interpreted,
         )
 
     on_cycle_cb = spec.on_cycle
@@ -670,7 +700,7 @@ def _execute_paginated_group(
     payloads.extend(page_acq.payloads)
     failed_requests.extend(page_acq.failed_requests)
     issues.extend(page_acq.issues)
-    suppress_unresolved = not spec.emit_unresolved_on_stop
+    suppress_unresolved = spec.stop_policy is not PaginationStopPolicy.SANITIZE_AND_UNRESOLVED
     if spec.finalize_chain is not None:
         finalized = spec.finalize_chain(chain_state, page_acq, consumers, config)
         if isinstance(finalized, ChainFinalization):
@@ -685,7 +715,7 @@ def _execute_paginated_group(
             outcomes.extend(chain_outcomes)
             issues.extend(chain_issues)
     if page_acq.stop_reason is not None:
-        if spec.sanitize_on_stop:
+        if spec.stop_policy is not PaginationStopPolicy.PRESERVE_PARTIAL:
             sanitized_page_interpretations = [
                 replace(
                     ip,
@@ -707,8 +737,11 @@ def _execute_paginated_group(
         else:
             interpretations.extend(page_interpretations)
         if not suppress_unresolved:
+            failed_pairs = {(fr.series.station_id, str(fr.series.product_id)) for fr in page_acq.failed_requests}
             call_refs = tuple(dict.fromkeys(page_acq.calls))
             for need in consumers:
+                if (need.station, str(need.product)) in failed_pairs:
+                    continue
                 if spec.build_unresolved_outcome is not None:
                     outcomes.append(spec.build_unresolved_outcome(need, page_acq, config))
                 else:
@@ -807,7 +840,7 @@ def _run_lookup_group(
     consumers = _merge_consumers([need for entry in entries for need in entry.consumers])
     station_products = tuple((need.station, need.product) for need in consumers)
     prereqs = tuple(dict.fromkeys(pid for entry in entries for pid in entry.prerequisite_acquisition_ids))
-    merged_window = _merge_fetch_windows([entry.fetch_window for entry in entries])
+    merged_window = merge_fetch_windows([entry.fetch_window for entry in entries])
     if attempted is None:
         attempted = attempt_request(transport, head.request)
     if isinstance(attempted, (TransportFailure, CredentialExchangeError)):
@@ -830,7 +863,7 @@ def _run_lookup_group(
                 if head.response_meanings is not None
                 else SourceResponseMeaning.UNSPECIFIED
             )
-            for target in _failure_targets_for_consumers(consumers):
+            for target in failure_targets_for_consumers(consumers):
                 bucket.failed_requests.append(
                     FailedSourceRequest(
                         uuid4().hex,
@@ -994,7 +1027,7 @@ def _run_observation_group(
     consumers = _merge_consumers([need for entry in entries for need in entry.consumers])
     station_products = tuple((need.station, need.product) for need in consumers)
     prereqs = tuple(dict.fromkeys(pid for entry in entries for pid in entry.prerequisite_acquisition_ids))
-    targets = _failure_targets_for_consumers(
+    targets = failure_targets_for_consumers(
         consumers, [target for entry in entries for target in entry.failure_targets]
     )
     shared_scope = _merge_group_scope(consumers)
@@ -1005,7 +1038,7 @@ def _run_observation_group(
         _handle_observation_failure(bucket, head, consumers, prereqs, targets, bounds, attempted_override)
         if head.pagination is not None:
             spec = head.pagination
-            suppress_unresolved = not spec.emit_unresolved_on_stop
+            suppress_unresolved = spec.stop_policy is not PaginationStopPolicy.SANITIZE_AND_UNRESOLVED
             if spec.finalize_chain is not None:
                 chain_state = spec.init_chain(consumers, config) if spec.init_chain is not None else None
                 stopped_acq = PageAcquisition(
@@ -1030,7 +1063,10 @@ def _run_observation_group(
                     bucket.outcomes.extend(chain_outcomes)
                     bucket.issues.extend(chain_issues)
             if not suppress_unresolved:
+                failed_pairs = {(fr.series.station_id, str(fr.series.product_id)) for fr in bucket.failed_requests}
                 for need in consumers:
+                    if (need.station, str(need.product)) in failed_pairs:
+                        continue
                     bucket.outcomes.append(
                         RetrievalOutcome(
                             outcome_id=stable_id("batch-unresolved", need.station, str(need.product)),
@@ -1344,19 +1380,29 @@ def execute_planned_acquisition(
     for idx, entries_list in enumerate(grouped_obs.values()):
         entries = tuple(entries_list)
         head = entries[0]
-        if any(
-            entry.acquisition_axis is not head.acquisition_axis
-            or entry.access_context != head.access_context
-            or entry.service_id != head.service_id
-            or entry.response_meanings != head.response_meanings
-            or entry.pagination != head.pagination
-            or entry.subdivision != head.subdivision
-            or (entry.interpret_payload is None) != (head.interpret_payload is None)
-            or (entry.interpret_group is None) != (head.interpret_group is None)
-            or (entry.pre_failure_outcomes is None) != (head.pre_failure_outcomes is None)
-            for entry in entries[1:]
-        ):
-            raise FatalContractError("Planned observation requests sharing an identity disagree on execution spec")
+        for entry in entries[1:]:
+            if entry.pagination != head.pagination:
+                raise FatalContractError(
+                    "Planned observation requests sharing an identity disagree on pagination spec "
+                    "(use a stateless or shared BatchPaginationSpec when requests can deduplicate, "
+                    "not per-request closures capturing a single consumer)"
+                )
+            if entry.subdivision != head.subdivision:
+                raise FatalContractError(
+                    "Planned observation requests sharing an identity disagree on subdivision spec "
+                    "(use a stateless or shared WindowSubdivisionSpec when requests can deduplicate, "
+                    "not per-request closures capturing a single consumer)"
+                )
+            if (
+                entry.acquisition_axis is not head.acquisition_axis
+                or entry.access_context != head.access_context
+                or entry.service_id != head.service_id
+                or entry.response_meanings != head.response_meanings
+                or (entry.interpret_payload is None) != (head.interpret_payload is None)
+                or (entry.interpret_group is None) != (head.interpret_group is None)
+                or (entry.pre_failure_outcomes is None) != (head.pre_failure_outcomes is None)
+            ):
+                raise FatalContractError("Planned observation requests sharing an identity disagree on execution spec")
         svc_id = head.service_id or fallback_svc_id
         task_transport = transports_map.get(svc_id, transport)
         task_id = f"obs-{idx}"

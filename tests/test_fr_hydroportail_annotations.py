@@ -182,9 +182,9 @@ def test_parse_rejects_missing_or_non_integer_annotation_codes(field: str, bad_v
     parsed = parse(_payload(rows=[row]), config())
     assert parsed.rows.is_empty()
     assert parsed.annotations.is_empty
-    assert parsed.outcomes[0].status is OutcomeStatus.UNSUPPORTED
+    assert parsed.outcomes[0].status is OutcomeStatus.FAILED
     assert parsed.outcomes[0].reason
-    assert any(issue.code == "unsupported_source_structure" for issue in parsed.issues)
+    assert any(issue.code == "source.unsupported_structure" for issue in parsed.issues)
 
 
 def test_parse_rejects_mixed_missing_annotation_key_across_rows_without_partial_annotations() -> None:
@@ -197,7 +197,7 @@ def test_parse_rejects_mixed_missing_annotation_key_across_rows_without_partial_
     parsed = parse(replace(payload), config())
     assert parsed.rows.is_empty()
     assert parsed.annotations.is_empty
-    assert parsed.outcomes[0].status is OutcomeStatus.UNSUPPORTED
+    assert parsed.outcomes[0].status is OutcomeStatus.FAILED
 
 
 @pytest.mark.parametrize("field", ["s", "q", "m", "c"])
@@ -467,7 +467,7 @@ def test_refresh_replaces_flags_with_unchanged_values_and_failed_refresh_preserv
     assert outcomes["raw"] is OutcomeStatus.SUCCESS
     assert outcomes["pre_validated_and_validated"] is OutcomeStatus.SUCCESS
     assert outcomes["validated"] is OutcomeStatus.FAILED
-    assert outcomes["most_valid"] is OutcomeStatus.UNSUPPORTED
+    assert outcomes["most_valid"] is OutcomeStatus.FAILED
 
     held = rr.fetch(selection, start="2020-01-01", end="2020-01-01", cache="reuse", on_issue="ignore")
     held_by_var = {

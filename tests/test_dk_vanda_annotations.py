@@ -130,8 +130,8 @@ def test_parse_rejects_non_integer_reason_sc(bad_reason_sc: object) -> None:
     parsed = parse(payload, cfg)
     assert parsed.rows.is_empty()
     assert parsed.annotations.is_empty
-    assert parsed.outcomes[0].status is OutcomeStatus.UNSUPPORTED
-    assert any(issue.code == "unsupported_source_structure" for issue in parsed.issues)
+    assert parsed.outcomes[0].status is OutcomeStatus.FAILED
+    assert any(issue.code == "source.unsupported_structure" for issue in parsed.issues)
 
 
 @pytest.mark.parametrize("bad_reason", [3, 3.0, True, ["Is i vandløb"]])
@@ -142,8 +142,8 @@ def test_parse_rejects_non_string_reason(bad_reason: object) -> None:
     parsed = parse(payload, cfg)
     assert parsed.rows.is_empty()
     assert parsed.annotations.is_empty
-    assert parsed.outcomes[0].status is OutcomeStatus.UNSUPPORTED
-    assert any(issue.code == "unsupported_source_structure" for issue in parsed.issues)
+    assert parsed.outcomes[0].status is OutcomeStatus.FAILED
+    assert any(issue.code == "source.unsupported_structure" for issue in parsed.issues)
 
 
 def _install_transport(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bodies: list[bytes]) -> _Transport:

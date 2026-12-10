@@ -73,7 +73,7 @@ def test_public_numeric_representation_preserves_sibling_receipts_and_coverage(
     if bad and policy == "raise":
         with pytest.raises(IssuePolicyError) as error:
             fetch()
-        assert any(issue.code == "unsupported_source_structure" for issue in error.value.issues)
+        assert any(issue.code == "source.unsupported_structure" for issue in error.value.issues)
     else:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -83,7 +83,7 @@ def test_public_numeric_representation_preserves_sibling_receipts_and_coverage(
         assert [entry.content for entry in result.receipts.entries] == replay.bodies
         mean = [outcome for outcome in result.outcomes if outcome.series_id == ids["mean"]]
         # Invalid observations remain unsupported; their cursor transaction is incomplete.
-        assert {outcome.status for outcome in mean} == ({"unsupported", "unresolved"} if bad else {"success"})
+        assert {outcome.status for outcome in mean} == ({"failed", "unresolved"} if bad else {"success"})
         assert all(outcome.reason for outcome in mean) if bad else all(outcome.reason is None for outcome in mean)
         call_ids = {call["call_id"] for call in result.provenance.calls_made}
         assert all(outcome.calls and set(outcome.calls).issubset(call_ids) for outcome in mean)

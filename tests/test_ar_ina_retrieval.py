@@ -903,8 +903,9 @@ def test_partial_second_chunk_failure_disappeared_catalogue_series_lookup_failur
     partial = _drive_ar_ina(req, transport=transport, store=store, cache="reuse")
     assert partial.canonical_rows.select("value").to_series().to_list() == [2.45]
     assert {o.status for o in partial.outcomes} == {OutcomeStatus.SUCCESS, OutcomeStatus.FAILED}
-    assert partial.inventories[-1].completeness is InventoryCompleteness.INCOMPLETE
-    assert "failed, unsupported or unresolved" in (partial.inventories[-1].reason or "")
+    assert partial.inventories
+    assert all(inv.completeness is InventoryCompleteness.INCOMPLETE for inv in partial.inventories)
+    assert any("failed, unsupported or unresolved" in (inv.reason or "") for inv in partial.inventories)
     assert len(transport.requests) == 3
 
     # Because chunk 2 failed, cache="reuse" must NOT treat the full window as covered!

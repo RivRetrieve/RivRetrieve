@@ -244,7 +244,7 @@ def test_th_thaiwater_isolates_corrupt_or_missing_field_per_product(
     assert res.canonical_rows["product_id"].unique().to_list() == ["stage_reported"]
     assert res.canonical_rows.height == 2
     by_product = {o.product_id: o.status for o in res.outcomes}
-    assert by_product["discharge_reported"] is OutcomeStatus.UNSUPPORTED
+    assert by_product["discharge_reported"] is OutcomeStatus.FAILED
     assert by_product["stage_reported"] is OutcomeStatus.SUCCESS
 
 

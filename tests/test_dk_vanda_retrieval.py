@@ -206,8 +206,8 @@ def test_examination_type_mismatch_marks_unsupported_not_a_crash():
     payload, _, cfg = _acquire("19000467", "discharge", body)
     parsed = parse(payload, cfg)
     assert parsed.rows.is_empty()
-    assert [o.status.value for o in parsed.outcomes] == ["unsupported"]
-    assert parsed.issues[0].code == "unsupported_source_structure"
+    assert [o.status.value for o in parsed.outcomes] == ["failed"]
+    assert parsed.issues[0].code == "source.unsupported_structure"
 
 
 def test_stage_multiple_measurement_point_entries_marks_failed_without_crashing():
@@ -280,7 +280,7 @@ def test_window_rendering_uses_inclusive_iso_instant_bounds_with_seconds():
 
 @pytest.mark.parametrize(
     "product,endpoint,expected_status",
-    [("discharge", "water-flows", "unsupported"), ("stage", "water-levels", "failed")],
+    [("discharge", "water-flows", "failed"), ("stage", "water-levels", "failed")],
 )
 def test_response_station_id_mismatch_is_rejected_not_silently_accepted(product, endpoint, expected_status):
     body = json.dumps([{"stationId": "wrong-station", "operatorStationId": "", "results": []}]).encode()

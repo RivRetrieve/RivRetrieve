@@ -40,6 +40,7 @@ from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
     ObservationPlan,
+    PaginationStopPolicy,
     PlannedLookup,
     PlannedObservationRequest,
     ResolvedLookup,
@@ -554,8 +555,14 @@ def test_pagination_chain_eager_byte_release_optional_lookup_and_backpressure() 
         ip for ip in acq_released.interpretations if ip.context.station_products == (("S_OPT", ProductId("discharge")),)
     )
     assert opt_ip.parsed.rows["value"].to_list() == [3.0]
-    # Incomplete chain preserves failed page 2 and emits UNRESOLVED rather than provisional success!
-    assert any(o.status is OutcomeStatus.UNRESOLVED and o.station_id == "S_PAGE" for o in acq_released.outcomes)
+    assert any(fr.series.station_id == "S_PAGE" for fr in acq_released.failed_requests)
+    assert not any(o.status is OutcomeStatus.UNRESOLVED and o.station_id == "S_PAGE" for o in acq_released.outcomes)
+    page_ips = [
+        ip
+        for ip in acq_released.interpretations
+        if ip.context.station_products == (("S_PAGE", ProductId("discharge")),)
+    ]
+    assert page_ips and all(ip.parsed.rows.is_empty() for ip in page_ips)
 
     acq_retained = execute_planned_acquisition(_Planner(), needs, cfg, _Transport(), retain_bytes=True)
     assert [p.content for p in acq_retained.value] == [b"OPT_DATA", b"PAGE1_BYTES"]
@@ -913,8 +920,7 @@ def test_effective_service_policy_context_chain_finalization_and_subdivision_par
                             step_chain=step_chain,
                             init_chain=init_chain,
                             finalize_chain=finalize_chain,
-                            sanitize_on_stop=False,
-                            emit_unresolved_on_stop=False,
+                            stop_policy=PaginationStopPolicy.PRESERVE_PARTIAL,
                         ),
                     ),
                     PlannedObservationRequest(
