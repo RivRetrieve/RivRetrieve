@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from rivretrieve._internal.source_series import (
     EvidenceFact,
     EvidenceState,
@@ -33,7 +35,7 @@ def _facts(
 
 def _series(
     *,
-    origin: str = "response",
+    origin: Literal["mapping", "catalogue", "response"] = "response",
     published_id: str = "pub-1",
     description: str | None = None,
     variant: str | None = None,
@@ -50,7 +52,7 @@ def _series(
             namespace="test_ns",
             published_id=published_id,
             description=description,
-            origin=origin,  # type: ignore[arg-type]
+            origin=origin,
             evidence=(f"{origin} evidence",),
         ),
         facts=facts,

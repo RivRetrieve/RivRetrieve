@@ -221,3 +221,88 @@ def test_parse_mapped_series_and_group_annotation_return_channel() -> None:
     assert grouped[key1].outcomes[0].coverage == "observations"
     assert grouped[key1].annotations.observation_tables[schema.schema_id].rows["flag"].to_list() == ["a", "b"]
     assert grouped[key2].annotations == AnnotationBundle.empty()
+
+
+def test_parse_mapped_series_merges_annotations_across_multiple_products_with_offsets() -> None:
+    schema = _schema()
+    multi_config = ProviderConfig(
+        zone=ZoneValue("+00:00"),
+        products={
+            ProductId("discharge"): ProductConfig(SourceCoordinates("q"), Unit.M3_S, Instant()),
+            ProductId("stage"): ProductConfig(SourceCoordinates("h"), Unit.M, Instant()),
+        },
+    )
+    multi_payload = Payload(
+        source_coordinates=SourceCoordinates("multi"),
+        station_products=(("s1", ProductId("discharge")), ("s1", ProductId("stage"))),
+        fetch_window=_make_fetch_window(
+            WindowEndpoint.from_datetime(datetime(2026, 1, 1, 0, 0)),
+            WindowEndpoint.from_datetime(datetime(2026, 1, 2, 0, 0)),
+        ),
+        content=b"{}",
+        origin=SourceCallOrigin(
+            url="https://example.invalid/data",
+            request_parameters=MappingProxyType({}),
+            status_code=200,
+            content_type="application/json",
+            source_path="/data",
+            query=UnknownOriginFact(UnknownOriginReason.NOT_APPLICABLE),
+            retrieved_at=datetime(2026, 1, 2, 0, 0, tzinfo=UTC),
+        ),
+        prerequisite_calls=(),
+    )
+    mappings = {
+        "discharge": _mapping(),
+        "stage": SeriesMapping(
+            namespace="test_ns_stage",
+            published_id="H",
+            quantity="stage",
+            source_unit="m",
+            normalized_unit="m",
+            evidence=("test evidence",),
+        ),
+    }
+
+    def _native(tagged: Payload, _cfg: ProviderConfig) -> WithIssues[pl.DataFrame | MappedNativeSeries]:
+        station, product = tagged.station_products[0]
+        if product == "discharge":
+            return WithIssues(
+                pl.DataFrame(
+                    {
+                        "station_id": [station, station],
+                        "product_id": ["discharge", "discharge"],
+                        "time": [datetime(2026, 1, 1, 12, 0), datetime(2026, 1, 1, 13, 0)],
+                        "value": [1.0, 2.0],
+                        "time_zone": ["+00:00", "+00:00"],
+                    },
+                    schema=NATIVE_SCHEMA,
+                )
+            )
+        stage_frame = pl.DataFrame(
+            {
+                "station_id": [station],
+                "product_id": ["stage"],
+                "time": [datetime(2026, 1, 1, 12, 0)],
+                "value": [0.5],
+                "time_zone": ["+00:00"],
+            },
+            schema=NATIVE_SCHEMA,
+        )
+        return WithIssues(
+            MappedNativeSeries(
+                rows=stage_frame,
+                annotations=MappedAnnotationColumns(schema=schema, columns={"flag": ["stage_ok"]}),
+            )
+        )
+
+    parsed = parse_mapped_series(
+        multi_payload,
+        multi_config,
+        provider="test_provider",
+        mappings=mappings,
+        native_parse=_native,
+    )
+    assert parsed.rows.height == 3
+    table = parsed.annotations.observation_tables[schema.schema_id]
+    assert table.measurement_indices == (2,)
+    assert table.rows["flag"].to_list() == ["stage_ok"]
