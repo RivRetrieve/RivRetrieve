@@ -5,6 +5,7 @@ is not the averaging duration of the underlying short-term measurement, which
 remains unknown. UTC timestamp serialization is separate from the UTC+1 calendar.
 """
 
+from functools import lru_cache
 from typing import Literal
 
 from rivretrieve._internal.issues import FatalContractError
@@ -75,6 +76,50 @@ _PERIODS = {
 }
 
 
+@lru_cache(maxsize=512)
+def _cached_facts(
+    route: str,
+    parameter: str,
+    unresolved: bool,
+    sorted_units: tuple[str | None, ...],
+    evidence: str,
+    temporal_evidence: str,
+) -> tuple[PhysicalFacts, ...]:
+    temporal = {"time_zone": known("UTC", temporal_evidence)}
+    if route == "data_live":
+        temporal["timestamp_anchor"] = known("end", temporal_evidence)
+    elif not unresolved:
+        period, statistic = route.removeprefix("data_").rsplit("_", 1)
+        frequency, support = _PERIODS[period]
+        temporal.update(
+            frequency=known(frequency, temporal_evidence),
+            statistic=known(statistic, temporal_evidence),
+            temporal_support=known(support, temporal_evidence),
+            timestamp_anchor=known("start", temporal_evidence),
+        )
+        if period in {"1day", "1month", "1year"}:
+            temporal["day_definition"] = known("UTC+01:00", temporal_evidence)
+    facts: list[PhysicalFacts] = []
+    for unit in sorted_units:
+        fact = PhysicalFacts(
+            facts_id="unidentified",
+            quantity=known(PARAMETERS[parameter][1], evidence),
+            source_unit=known(unit, evidence) if unit else EvidenceFact(),
+            normalized_unit=UNITS.get(unit) if unit is not None else None,
+            vertical_reference=known("above_sea_level", evidence)
+            if parameter == "W" and unit in {"m ü.M.", "m a.s.l."}
+            else EvidenceFact(),
+            frequency=temporal.get("frequency", EvidenceFact()),
+            statistic=temporal.get("statistic", EvidenceFact()),
+            temporal_support=temporal.get("temporal_support", EvidenceFact()),
+            timestamp_anchor=temporal.get("timestamp_anchor", EvidenceFact()),
+            day_definition=temporal.get("day_definition", EvidenceFact()),
+            time_zone=temporal["time_zone"],
+        )
+        facts.append(fact.model_copy(update={"facts_id": stable_id(fact.model_dump_json(exclude={"facts_id"}))}))
+    return tuple(facts)
+
+
 def source_series(
     station: str,
     route: str,
@@ -95,39 +140,9 @@ def source_series(
     Unknown support and datum do not prevent dimensional admission.
     """
     product = product_id(route, parameter)
-    temporal = {"time_zone": known("UTC", temporal_evidence)}
     unresolved = station == "7008" and route == "data_1day_mean" and name == "MonatsMittel_Orbe_flex"
-    if route == "data_live":
-        temporal["timestamp_anchor"] = known("end", temporal_evidence)
-    elif not unresolved:
-        period, statistic = route.removeprefix("data_").rsplit("_", 1)
-        frequency, support = _PERIODS[period]
-        temporal.update(
-            frequency=known(frequency, temporal_evidence),
-            statistic=known(statistic, temporal_evidence),
-            temporal_support=known(support, temporal_evidence),
-            timestamp_anchor=known("start", temporal_evidence),
-        )
-        if period in {"1day", "1month", "1year"}:
-            temporal["day_definition"] = known("UTC+01:00", temporal_evidence)
-    facts = []
-    for unit in sorted(set(units), key=lambda unit: unit or ""):
-        fact = PhysicalFacts(
-            facts_id="unidentified",
-            quantity=known(PARAMETERS[parameter][1], evidence),
-            source_unit=known(unit, evidence) if unit else EvidenceFact(),
-            normalized_unit=UNITS.get(unit) if unit is not None else None,
-            vertical_reference=known("above_sea_level", evidence)
-            if parameter == "W" and unit in {"m ü.M.", "m a.s.l."}
-            else EvidenceFact(),
-            frequency=temporal.get("frequency", EvidenceFact()),
-            statistic=temporal.get("statistic", EvidenceFact()),
-            temporal_support=temporal.get("temporal_support", EvidenceFact()),
-            timestamp_anchor=temporal.get("timestamp_anchor", EvidenceFact()),
-            day_definition=temporal.get("day_definition", EvidenceFact()),
-            time_zone=temporal["time_zone"],
-        )
-        facts.append(fact.model_copy(update={"facts_id": stable_id(fact.model_dump_json(exclude={"facts_id"}))}))
+    sorted_units = tuple(sorted(set(units), key=lambda unit: unit or ""))
+    facts = _cached_facts(route, parameter, unresolved, sorted_units, evidence, temporal_evidence)
     return SourceSeries(
         series_id=stable_id("ch_foen", station, route, parameter, name),
         provider_id="ch_foen",
@@ -140,5 +155,5 @@ def source_series(
             evidence=(evidence,),
         ),
         variant=name,
-        facts=tuple(facts),
+        facts=facts,
     )

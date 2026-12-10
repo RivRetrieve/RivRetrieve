@@ -906,9 +906,14 @@ def test_gettimeserieslist_context_change_falls_back_to_parse(tmp_path: Path, mu
                 ),
             )
         elif mutation == "known_series":
+            base_known = source_series("9434", "discharge_daily_mean", ts_id="302414010", origin="catalogue")
             altered = replace(
                 list_payload,
-                known_series=(source_series("9434", "discharge_daily_mean", ts_id="302414010", origin="catalogue"),),
+                known_series=(
+                    base_known.model_copy(
+                        update={"facts": (base_known.facts[0].model_copy(update={"facts_id": "known-facts-override"}),)}
+                    ),
+                ),
             )
         else:
             altered = replace(
@@ -938,7 +943,8 @@ def test_gettimeserieslist_context_change_falls_back_to_parse(tmp_path: Path, mu
     )
     assert parse_coords == [BeWalTimeseriesListCoordinates]
     if mutation == "known_series":
-        assert res.source_series[0].identity.origin == "catalogue"
+        assert res.source_series[0].identity.origin == "response"
+        assert res.source_series[0].facts[0].facts_id == "known-facts-override"
     assert [o.status for o in res.outcomes] == [OutcomeStatus.NO_MATCH]
 
 

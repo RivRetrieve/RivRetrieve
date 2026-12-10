@@ -22,7 +22,6 @@ from rivretrieve._internal.providers.no_nve.annotations import NO_NVE_OBSERVATIO
 from rivretrieve._internal.providers.no_nve.config import NoNveBatchCoordinates, NoNveSourceCoordinates
 from rivretrieve._internal.providers.no_nve.series import NVE_EVIDENCE, describe_series
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
 )
@@ -235,13 +234,6 @@ def _decode_pair_series_blocks(
                 )
                 native_ann.append(
                     {
-                        "series_id": definition.series_id,
-                        "facts_id": facts.facts_id,
-                        "station_id": station,
-                        "product_id": product,
-                        "time": label,
-                        "time_zone": _SOURCE_ZONE,
-                        "measured": True,
                         "quality": quality,
                         "correction": correction,
                     }
@@ -363,14 +355,10 @@ def _decode_pair_series_blocks(
     )
     frame = pl.DataFrame(rows, schema=RowsSchema.polars_schema)
     if rows:
-        ann_frame = pl.DataFrame(
-            ann_rows,
-            schema={**OBSERVATION_STRUCTURAL_SCHEMA, **NO_NVE_OBSERVATIONS_SCHEMA.polars_schema()},
-        )
-        ann_table = ObservationAnnotationTable.from_rows(
+        ann_table = ObservationAnnotationTable.from_measured_rows(
             schema=NO_NVE_OBSERVATIONS_SCHEMA,
-            rows=ann_frame,
-            measurement_indices=list(range(frame.height)),
+            rows=frame,
+            columns=pl.DataFrame(ann_rows, schema=NO_NVE_OBSERVATIONS_SCHEMA.polars_schema()),
         )
         annotations = AnnotationBundle(observation_tables={NO_NVE_OBSERVATIONS_SCHEMA.schema_id: ann_table})
     else:

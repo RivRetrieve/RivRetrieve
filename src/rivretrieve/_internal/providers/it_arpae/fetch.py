@@ -28,7 +28,6 @@ from rivretrieve._internal.providers.it_arpae.config import (
 )
 from rivretrieve._internal.providers.it_arpae.parse import (
     ItArpaeStationCodeEntry,
-    _reuse_series,
     decode_eve_page_with_meta,
     parse_eve_items,
     parse_group,
@@ -44,7 +43,7 @@ from rivretrieve._internal.request_planning import (
     PlannedObservationRequest,
     failure_targets_for_consumers,
 )
-from rivretrieve._internal.source_series import TimeAxis
+from rivretrieve._internal.source_series import TimeAxis, reuse_known_series
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
 EVE_REST_BASE_URL = "https://apps.arpae.it/REST"
@@ -141,7 +140,7 @@ class _EvePageStepper:
                 station_entry=station_entry,
             )
         except UnsupportedSourceStructureError as error:
-            definition = _reuse_series(
+            definition = reuse_known_series(
                 source_series(station_id, str(consumer.product), origin="response"),
                 all_known,
             )

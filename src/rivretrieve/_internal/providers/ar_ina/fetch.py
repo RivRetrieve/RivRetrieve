@@ -18,10 +18,7 @@ from rivretrieve._internal.providers.ar_ina.config import (
     ArInaSeriesLookupCoordinates,
     ArInaSourceCoordinates,
 )
-from rivretrieve._internal.providers.ar_ina.parse import (
-    parse,
-    reused_series,
-)
+from rivretrieve._internal.providers.ar_ina.parse import parse
 from rivretrieve._internal.providers.ar_ina.parse import (
     resolve_series_lookup as resolve_series_lookup,
 )
@@ -49,6 +46,7 @@ from rivretrieve._internal.source_series import (
     SeriesScope,
     SeriesWindow,
     SourceSeries,
+    reuse_known_series,
     stable_id,
 )
 from rivretrieve._internal.transport import (
@@ -180,7 +178,7 @@ class ArInaRequestPlanner:
                 continue
 
             if coords.published_series_id is not None:
-                fixed = reused_series(
+                fixed = reuse_known_series(
                     source_series(
                         need.station,
                         str(need.product),
@@ -285,7 +283,7 @@ class ArInaRequestPlanner:
                 prerequisite_ids: tuple[str, ...] = (lookup_acq_id,)
             else:
                 if coords.published_series_id is not None:
-                    fixed = reused_series(
+                    fixed = reuse_known_series(
                         source_series(
                             need.station,
                             str(need.product),

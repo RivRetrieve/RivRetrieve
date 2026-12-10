@@ -413,19 +413,10 @@ def _parse_pair_from_observations(
                 )
             if len(decoded.annotations) != annotated_rows.height:
                 raise FatalContractError("ANA parsed rows and observation annotations count mismatch")
-            ann_frame = annotated_rows.select(
-                "series_id", "facts_id", "station_id", "product_id", "time", "time_zone"
-            ).with_columns(
-                pl.lit(True).cast(pl.Boolean()).alias("measured"),
-                *(
-                    pl.Series(field.name, [item[field.name] for item in decoded.annotations], dtype=pl.String())
-                    for field in schema.fields
-                ),
-            )
-            ann_table = ObservationAnnotationTable.from_rows(
+            ann_table = ObservationAnnotationTable.from_measured_rows(
                 schema=schema,
-                rows=ann_frame,
-                measurement_indices=list(range(annotated_rows.height)),
+                rows=annotated_rows,
+                columns={field.name: [item[field.name] for item in decoded.annotations] for field in schema.fields},
             )
             part_bundles.append(AnnotationBundle(observation_tables={schema.schema_id: ann_table}))
             row_offsets.append(running_rows)

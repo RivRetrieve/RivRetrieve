@@ -26,7 +26,6 @@ from rivretrieve._internal.providers.ee_est.parse import parse
 from rivretrieve._internal.providers.ee_est.series import (
     FH_NAMESPACE,
     parse_jaam_kood,
-    reused_series,
     source_series,
 )
 from rivretrieve._internal.request_planning import (
@@ -48,6 +47,7 @@ from rivretrieve._internal.source_series import (
     RetrievalOutcome,
     SeriesScope,
     SourceSeries,
+    reuse_known_series,
     stable_id,
 )
 from rivretrieve._internal.transport import (
@@ -56,7 +56,7 @@ from rivretrieve._internal.transport import (
     TransportResponse,
 )
 
-__all__ = ["EeEstRequestPlanner", "reused_series"]
+__all__ = ["EeEstRequestPlanner"]
 
 _PROVIDER_ID = ProviderId("ee_est")
 _ESTMODEL_BASE_URL = "https://estmodel.envir.ee/stations"
@@ -527,7 +527,7 @@ class EeEstRequestPlanner:
             inventory_scope = unrestricted if need.scope.restriction is RestrictionKind.ALL else need.scope
 
             if isinstance(coords, EstModelCoordinates):
-                target = reused_series(
+                target = reuse_known_series(
                     source_series(need.station, str(need.product), origin="mapping"), need.known_series
                 )
                 for window in windows:
@@ -645,7 +645,7 @@ class EeEstRequestPlanner:
 
             for code in codes:
                 obs_coords = replace(coords, jaam_kood=code)
-                target = reused_series(
+                target = reuse_known_series(
                     source_series(need.station, str(need.product), jaam_kood=code, origin="mapping"),
                     need.known_series,
                 )

@@ -9,6 +9,7 @@ deterministic contract for NIMH's daily operational river-runoff CSVs
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING, Literal
 
 from rivretrieve._internal.issues import FatalContractError
@@ -90,6 +91,7 @@ def validate_station_id(station_id: str) -> str:
     return clean
 
 
+@lru_cache(maxsize=64)
 def physical_facts(spec: BgNimhProductSpec) -> PhysicalFacts:
     """Construct verified ``PhysicalFacts`` for one NIMH daily instantaneous product."""
     vertical_reference = (

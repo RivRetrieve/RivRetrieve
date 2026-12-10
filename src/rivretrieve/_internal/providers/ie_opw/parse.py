@@ -33,9 +33,8 @@ from rivretrieve._internal.providers.ie_opw.config import (
     OpwDailyYearJsonEndpointCoordinates,
     validate_station_id,
 )
-from rivretrieve._internal.providers.ie_opw.series import PRODUCT_BY_ID, reused_series, source_series
+from rivretrieve._internal.providers.ie_opw.series import PRODUCT_BY_ID, source_series
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     AnnotationSchema,
     ObservationAnnotationTable,
@@ -50,6 +49,7 @@ from rivretrieve._internal.source_series import (
     SeriesScope,
     SeriesWindow,
     SourceSeries,
+    reuse_known_series,
     stable_id,
 )
 
@@ -187,7 +187,7 @@ def _failed_result(
     access: str,
     reason: str,
 ) -> ParsedSeries:
-    definition = reused_series(source_series(station, str(product), origin="response"), payload.known_series)
+    definition = reuse_known_series(source_series(station, str(product), origin="response"), payload.known_series)
     fact = definition.facts[0]
     outcome = RetrievalOutcome(
         outcome_id=stable_id(payload.acquisition_id, station, str(product), "failed"),
@@ -519,7 +519,7 @@ def _interpret_year_block(
                 f"contradicts data length {len(raw_data)}"
             )
 
-    definition = reused_series(source_series(station, str(product), origin="response"), payload.known_series)
+    definition = reuse_known_series(source_series(station, str(product), origin="response"), payload.known_series)
     fact = definition.facts[0]
     if not raw_data:
         return _unresolved_empty_result(
@@ -585,7 +585,6 @@ def _interpret_year_block(
         values.append(val)
         qcodes.append(qc)
 
-    total_slots = len(all_times)
     del raw_data, seen_times
     if not monotonic:
         order = [idx for _, idx in sorted((dt, idx) for idx, dt in enumerate(all_times))]
@@ -618,25 +617,21 @@ def _interpret_year_block(
     )
     schema = IE_OPW_DAILY_STAGE_SCHEMA if is_stage else IE_OPW_SERIES_SCHEMA
     ann_columns: dict[str, pl.Series] = {
-        "series_id": pl.repeat(definition.series_id, total_slots, dtype=pl.String, eager=True),
-        "facts_id": pl.repeat(fact.facts_id, total_slots, dtype=pl.String, eager=True),
-        "station_id": pl.repeat(station, total_slots, dtype=pl.String, eager=True),
-        "product_id": pl.repeat(str(product), total_slots, dtype=pl.String, eager=True),
-        "time": pl.Series("time", all_times, dtype=pl.Datetime("us")),
-        "time_zone": pl.repeat("+00:00", total_slots, dtype=pl.String, eager=True),
-        "measured": pl.Series("measured", measured_flags, dtype=pl.Boolean),
         "quality_code": pl.Series("quality_code", qcodes, dtype=pl.Int64),
     }
     if is_stage:
         ann_columns["aggregation_accuracy_pct"] = pl.Series("aggregation_accuracy_pct", accs, dtype=pl.Float64)
-    ann_frame = pl.DataFrame(
-        ann_columns,
-        schema={**OBSERVATION_STRUCTURAL_SCHEMA, **schema.polars_schema()},
-    )
-    ann_table = ObservationAnnotationTable.from_rows(
+    ann_table = ObservationAnnotationTable.from_slot_rows(
         schema=schema,
-        rows=ann_frame,
+        series_id=definition.series_id,
+        facts_id=fact.facts_id,
+        station_id=station,
+        product_id=str(product),
+        times=pl.Series("time", all_times, dtype=pl.Datetime("us")),
+        time_zone="+00:00",
+        measured=pl.Series("measured", measured_flags, dtype=pl.Boolean),
         measurement_indices=measurement_indices,
+        columns=ann_columns,
     )
     first_slot = all_times[0]
     last_slot = all_times[-1]
@@ -650,7 +645,6 @@ def _interpret_year_block(
         measured_flags,
         measurement_indices,
         ann_columns,
-        ann_frame,
     )
     return _build_interval_result(
         payload=payload,
@@ -747,7 +741,7 @@ def _parse_complete_zip(
         raise UnsupportedSourceStructureError(f"OPW ZIP header rows {rows_decl!r} must be a non-negative integer")
     declared_rows = int(rows_decl)
 
-    definition = reused_series(source_series(station, str(product), origin="response"), payload.known_series)
+    definition = reuse_known_series(source_series(station, str(product), origin="response"), payload.known_series)
     if body_bytes.strip() == b"":
         if declared_rows != 0:
             raise UnsupportedSourceStructureError(
@@ -822,7 +816,6 @@ def _parse_complete_zip(
                 raise UnsupportedSourceStructureError(f"OPW ZIP {coords.route} contains duplicate timestamps")
 
     fact = definition.facts[0]
-    n_total = df.height
     meas_mask = df["value"].is_not_null()
     measured_df = df.filter(meas_mask)
     rows_df = _build_rows_frame(
@@ -834,24 +827,18 @@ def _parse_complete_zip(
     )
     measurement_indices = df.select(
         pl.when(meas_mask).then(meas_mask.cast(pl.Int64).cum_sum() - 1).otherwise(None).alias("_mi")
-    )["_mi"].to_list()
-    ann_frame = pl.DataFrame(
-        {
-            "series_id": pl.repeat(definition.series_id, n_total, dtype=pl.String, eager=True),
-            "facts_id": pl.repeat(fact.facts_id, n_total, dtype=pl.String, eager=True),
-            "station_id": pl.repeat(station, n_total, dtype=pl.String, eager=True),
-            "product_id": pl.repeat(str(product), n_total, dtype=pl.String, eager=True),
-            "time": df["time"],
-            "time_zone": pl.repeat("+00:00", n_total, dtype=pl.String, eager=True),
-            "measured": meas_mask,
-            "quality_code": df["quality_code"],
-        },
-        schema={**OBSERVATION_STRUCTURAL_SCHEMA, **IE_OPW_SERIES_SCHEMA.polars_schema()},
-    )
-    ann_table = ObservationAnnotationTable.from_rows(
+    )["_mi"]
+    ann_table = ObservationAnnotationTable.from_slot_rows(
         schema=IE_OPW_SERIES_SCHEMA,
-        rows=ann_frame,
+        series_id=definition.series_id,
+        facts_id=fact.facts_id,
+        station_id=station,
+        product_id=str(product),
+        times=df["time"],
+        time_zone="+00:00",
+        measured=meas_mask,
         measurement_indices=measurement_indices,
+        columns={"quality_code": df["quality_code"]},
     )
     first_slot = cast("datetime", df["time"][0])
     last_slot = cast("datetime", df["time"][-1])

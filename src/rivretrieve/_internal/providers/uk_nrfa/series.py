@@ -481,32 +481,10 @@ def decode_time_series_response(
     )
     observation_tables: dict[str, ObservationAnnotationTable] = {}
     if row_count > 0:
-        observation_tables[UK_NRFA_OBSERVATIONS_SCHEMA.schema_id] = ObservationAnnotationTable.from_rows(
+        observation_tables[UK_NRFA_OBSERVATIONS_SCHEMA.schema_id] = ObservationAnnotationTable.from_measured_rows(
             schema=UK_NRFA_OBSERVATIONS_SCHEMA,
-            rows=pl.DataFrame(
-                {
-                    "series_id": [defined.series_id] * row_count,
-                    "facts_id": [facts.facts_id] * row_count,
-                    "station_id": [station_id] * row_count,
-                    "product_id": [product_id] * row_count,
-                    "time": times,
-                    "time_zone": ["unknown"] * row_count,
-                    "measured": [True] * row_count,
-                    "source_label": labels,
-                    "flag": flags,
-                },
-                schema={
-                    "series_id": pl.String,
-                    "facts_id": pl.String,
-                    "station_id": pl.String,
-                    "product_id": pl.String,
-                    "time": pl.Datetime("us"),
-                    "time_zone": pl.String,
-                    "measured": pl.Boolean,
-                    **UK_NRFA_OBSERVATIONS_SCHEMA.polars_schema(),
-                },
-            ),
-            measurement_indices=tuple(range(row_count)),
+            rows=rows,
+            columns={"source_label": labels, "flag": flags},
         )
 
     bundle = AnnotationBundle(

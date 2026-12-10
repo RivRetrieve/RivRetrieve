@@ -43,6 +43,7 @@ from rivretrieve._internal.source_series import (
     SeriesWindow,
     SourceSeries,
     admission,
+    reuse_known_series,
     stable_id,
 )
 
@@ -561,7 +562,7 @@ def _parse_owf_csv(
     _, exp_unit = IN_SCOPE_OWF_FTYPES[coords.ftyp]
 
     if header.unit is None:
-        definition = _reused_series(
+        definition = reuse_known_series(
             source_series(
                 station,
                 "owf",
@@ -624,7 +625,7 @@ def _parse_owf_csv(
             f"eHYD owf unit {header.unit!r} contradicts expected unit {exp_unit!r} for {coords.ftyp!r}"
         )
 
-    definition = _reused_series(
+    definition = reuse_known_series(
         source_series(
             station,
             "owf",
@@ -1007,7 +1008,7 @@ def _interpret_pegel_document(
             f"eHYD {coords.subsystem} unit {unit!r} contradicts parameter {coords.parameter!r}"
         )
 
-    definition = _reused_series(
+    definition = reuse_known_series(
         source_series(
             station,
             coords.subsystem,
@@ -1383,37 +1384,6 @@ def _parse_header_timestamp(label: str) -> datetime:
         return datetime.strptime(label, fmt)
     except ValueError as error:
         raise UnsupportedSourceStructureError(f"Invalid eHYD Exportzeitraum timestamp {label!r}") from error
-
-
-def _reused_series(definition: SourceSeries, known_series: tuple[SourceSeries, ...]) -> SourceSeries:
-    candidate = next((item for item in known_series if item.series_id == definition.series_id), None)
-    if candidate is None:
-        return definition
-    retained = {_fact_signature(fact): fact for fact in candidate.facts}
-    return definition.model_copy(
-        update={
-            "identity": candidate.identity,
-            "facts": tuple(retained.get(_fact_signature(fact), fact) for fact in definition.facts),
-        }
-    )
-
-
-def _fact_signature(fact: PhysicalFacts) -> tuple[object, ...]:
-    return (
-        fact.quantity.value,
-        fact.source_unit.value,
-        fact.normalized_unit,
-        fact.frequency.value,
-        fact.statistic.value,
-        fact.temporal_support.value,
-        fact.day_definition.value,
-        fact.timestamp_anchor.value,
-        fact.time_zone.value,
-        fact.vertical_reference.value,
-        fact.vertical_datum.value,
-        fact.clipping_axis,
-        fact.label_time,
-    )
 
 
 def _unsupported_series_result(

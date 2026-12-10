@@ -195,7 +195,7 @@ def test_all_20_products_parse_units_approvals_negative_values_and_hora_gaviria_
     )
     assert res.issues == ()
     assert len(res.source_series) == 20
-    assert all(s.identity.origin == "catalogue" for s in res.source_series)
+    assert all(s.identity.origin == "response" for s in res.source_series)
 
     # Verify duplicate 1993-02-06 23:00:00 fold rows and cm -> m vs m3/s -> m3/s scaling.
     nivel_h_rows = res.canonical_rows.filter(res.canonical_rows["product_id"] == "nivel_h")

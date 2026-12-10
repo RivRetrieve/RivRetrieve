@@ -788,7 +788,8 @@ def test_parse_reuses_known_series_adds_member_facts_and_preserves_none_retrieve
         known_series=(cat_series,),
     )
     parsed = parse(raw_payload, config())
-    assert parsed.series[0].identity.origin == "catalogue"
+    assert parsed.series[0].identity.origin == "response"
+    assert parsed.series[0].facts[0].facts_id == cat_series.facts[0].facts_id
     assert parsed.inventories[0].acquired_at is None
     assert parsed.inventories[0].member_facts == ((cat_series.series_id, (cat_series.facts[0].facts_id,)),)
     assert parsed.outcomes[0].retrieved_at is None

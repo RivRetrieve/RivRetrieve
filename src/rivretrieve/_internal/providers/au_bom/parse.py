@@ -28,7 +28,6 @@ from rivretrieve._internal.providers.au_bom.series import (
     describe_series,
 )
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
 )
@@ -699,13 +698,6 @@ def _parse_values_blocks(
             if has_quality:
                 ann_rows.append(
                     {
-                        "series_id": series.series_id,
-                        "facts_id": fact.facts_id,
-                        "station_id": station,
-                        "product_id": str(product),
-                        "time": naive_time,
-                        "time_zone": "+10:00",
-                        "measured": True,
                         "Quality_Code": code,
                         "Quality_Code_Name": name,
                     }
@@ -746,13 +738,10 @@ def _parse_values_blocks(
     )
     combined = pl.concat(frames) if frames else pl.DataFrame(schema=RowsSchema.polars_schema)
     if ann_rows:
-        ann_frame = pl.DataFrame(
-            ann_rows,
-            schema={**OBSERVATION_STRUCTURAL_SCHEMA, **AU_BOM_QUALITY_SCHEMA.polars_schema()},
-        )
-        ann_table = ObservationAnnotationTable.from_rows(
+        ann_table = ObservationAnnotationTable.from_measured_rows(
             schema=AU_BOM_QUALITY_SCHEMA,
-            rows=ann_frame,
+            rows=combined,
+            columns=pl.DataFrame(ann_rows, schema=AU_BOM_QUALITY_SCHEMA.polars_schema()),
             measurement_indices=ann_measurement_indices,
         )
         annotations = AnnotationBundle(observation_tables={AU_BOM_QUALITY_SCHEMA.schema_id: ann_table})

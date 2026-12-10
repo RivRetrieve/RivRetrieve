@@ -15,7 +15,6 @@ from rivretrieve._internal.providers.ch_foen.annotations import CH_FOEN_ARCHIVE_
 from rivretrieve._internal.providers.ch_foen.official_config import OfficialRoute
 from rivretrieve._internal.providers.ch_foen.official_series import source_series
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
 )
@@ -193,18 +192,7 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
                     )
                     native_times.append(timestamp)
                     if include_annotations:
-                        native_ann.append(
-                            {
-                                "series_id": definition.series_id,
-                                "facts_id": fact.facts_id,
-                                "station_id": station,
-                                "product_id": product,
-                                "time": timestamp,
-                                "time_zone": "+00:00",
-                                "measured": True,
-                                ann_field: entry[ann_field],
-                            }
-                        )
+                        native_ann.append({ann_field: entry[ann_field]})
                 rows.extend(native)
                 ann_rows.extend(native_ann)
             status = (
@@ -265,21 +253,18 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
         evidence=(evidence,),
         reason="Returned series establish this response, not an exhaustive historical inventory",
     )
+    rows_frame = pl.DataFrame(rows, schema=RowsSchema.polars_schema)
     if ann_rows:
-        ann_frame = pl.DataFrame(
-            ann_rows,
-            schema={**OBSERVATION_STRUCTURAL_SCHEMA, **ann_schema.polars_schema()},
-        )
-        ann_table = ObservationAnnotationTable.from_rows(
+        ann_table = ObservationAnnotationTable.from_measured_rows(
             schema=ann_schema,
-            rows=ann_frame,
-            measurement_indices=list(range(len(rows))),
+            rows=rows_frame,
+            columns=pl.DataFrame(ann_rows, schema=ann_schema.polars_schema()),
         )
         annotations = AnnotationBundle(observation_tables={ann_schema.schema_id: ann_table})
     else:
         annotations = AnnotationBundle.empty()
     return ParsedSeries(
-        pl.DataFrame(rows, schema=RowsSchema.polars_schema),
+        rows_frame,
         tuple(definitions),
         (inventory,),
         tuple(outcomes),

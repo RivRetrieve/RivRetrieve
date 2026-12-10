@@ -16,7 +16,6 @@ from rivretrieve._internal.provider_series import UnsupportedSourceStructureErro
 from rivretrieve._internal.providers.fi_syke.annotations import FI_SYKE_OBSERVATIONS_SCHEMA
 from rivretrieve._internal.providers.fi_syke.series import describe_series
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
 )
@@ -211,16 +210,10 @@ def _parse_rows(payload: Payload, provider_config: ProviderConfig, rows: list[ob
         evidence=(evidence,),
     )
     if numeric_rows and str(product) in _ANNOTATION_PRODUCTS:
-        ann_frame = combined.select(
-            "series_id", "facts_id", "station_id", "product_id", "time", "time_zone"
-        ).with_columns(
-            pl.lit(True).cast(pl.Boolean()).alias("measured"),
-            pl.Series("Lippu_id", flag_values, dtype=pl.Int64()),
-        )
-        ann_table = ObservationAnnotationTable.from_rows(
+        ann_table = ObservationAnnotationTable.from_measured_rows(
             schema=FI_SYKE_OBSERVATIONS_SCHEMA,
-            rows=ann_frame.select(*OBSERVATION_STRUCTURAL_SCHEMA, *FI_SYKE_OBSERVATIONS_SCHEMA.polars_schema()),
-            measurement_indices=list(range(combined.height)),
+            rows=combined,
+            columns={"Lippu_id": flag_values},
         )
         annotations = AnnotationBundle(observation_tables={FI_SYKE_OBSERVATIONS_SCHEMA.schema_id: ann_table})
     else:

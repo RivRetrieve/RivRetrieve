@@ -34,49 +34,17 @@ from rivretrieve._internal.source_series import (
     InventorySnapshot,
     OutcomeStatus,
     ParsedSeries,
-    PhysicalFacts,
     RestrictionKind,
     RetrievalOutcome,
     SeriesScope,
     SeriesWindow,
     SourceSeries,
+    reuse_known_series,
     stable_id,
 )
 
 _PROVIDER_ID = ProviderId("ar_ina")
 _SOURCE_ZONE = "+00:00"
-
-
-def reused_series(definition: SourceSeries, known_series: tuple[SourceSeries, ...]) -> SourceSeries:
-    """Preserve prior established identity and matching fact IDs when available."""
-    candidate = next((item for item in known_series if item.series_id == definition.series_id), None)
-    if candidate is None:
-        return definition
-    retained = {_fact_signature(fact): fact for fact in candidate.facts}
-    return definition.model_copy(
-        update={
-            "identity": candidate.identity,
-            "facts": tuple(retained.get(_fact_signature(fact), fact) for fact in definition.facts),
-        }
-    )
-
-
-def _fact_signature(fact: PhysicalFacts) -> tuple[object, ...]:
-    return (
-        fact.quantity.value,
-        fact.source_unit.value,
-        fact.normalized_unit,
-        fact.frequency.value,
-        fact.statistic.value,
-        fact.temporal_support.value,
-        fact.day_definition.value,
-        fact.timestamp_anchor.value,
-        fact.time_zone.value,
-        fact.vertical_reference.value,
-        fact.vertical_datum.value,
-        fact.clipping_axis,
-        fact.label_time,
-    )
 
 
 def resolve_series_lookup(
@@ -184,7 +152,7 @@ def resolve_series_lookup(
         except FatalContractError as error:
             raise UnsupportedSourceStructureError(str(error)) from error
 
-        resolved.append(reused_series(definition, known_series))
+        resolved.append(reuse_known_series(definition, known_series))
         if data_availability is not None:
             availability_rows.append({"series_id": definition.series_id, "data_availability": data_availability})
 
@@ -372,7 +340,7 @@ def _parse_observations(
 ) -> ParsedSeries:
     assert coords.published_series_id is not None
     evidence = f"source-call:{payload.acquisition_id}"
-    definition = reused_series(
+    definition = reuse_known_series(
         source_series(
             station,
             str(product),

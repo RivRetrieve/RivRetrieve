@@ -316,6 +316,59 @@ class AnnotationSchema(BaseModel):
         return tuple(item.name for item in self.fields)
 
 
+_OBSERVATION_ROW_KEY_COLUMNS: tuple[str, ...] = (
+    "series_id",
+    "facts_id",
+    "station_id",
+    "product_id",
+    "time",
+    "time_zone",
+)
+
+
+def _assemble_observation_annotation_columns(
+    schema: AnnotationSchema,
+    expected_height: int,
+    columns: Mapping[str, pl.Series | Sequence[object]] | pl.DataFrame,
+) -> list[pl.Series]:
+    schema_dtypes = schema.polars_schema()
+    if not isinstance(columns, Mapping):
+        if set(columns.columns) != set(schema_dtypes):
+            raise FatalContractError(
+                f"Observation annotation columns mismatch for {schema.schema_id!r}: "
+                f"expected {list(schema_dtypes)}, got {columns.columns}"
+            )
+        if columns.height != expected_height:
+            raise FatalContractError(
+                f"Observation annotation column height mismatch for {schema.schema_id!r}: "
+                f"expected {expected_height}, got {columns.height}"
+            )
+        return [columns[name] for name in schema_dtypes]
+    if set(columns.keys()) != set(schema_dtypes):
+        raise FatalContractError(
+            f"Observation annotation columns mismatch for {schema.schema_id!r}: "
+            f"expected {list(schema_dtypes)}, got {list(columns.keys())}"
+        )
+    assembled: list[pl.Series] = []
+    for name, dtype in schema_dtypes.items():
+        col = columns[name]
+        if isinstance(col, pl.Series):
+            if col.len() != expected_height:
+                raise FatalContractError(
+                    f"Observation annotation column {name!r} length mismatch in {schema.schema_id!r}: "
+                    f"expected {expected_height}, got {col.len()}"
+                )
+            assembled.append(col.alias(name))
+        else:
+            if len(col) != expected_height:
+                raise FatalContractError(
+                    f"Observation annotation column {name!r} length mismatch in {schema.schema_id!r}: "
+                    f"expected {expected_height}, got {len(col)}"
+                )
+            assembled.append(pl.Series(name, col, dtype=dtype))
+    return assembled
+
+
 @dataclass(frozen=True, slots=True)
 class ObservationAnnotationTable:
     """Annotation rows at observation grain, including optional unmeasured slots."""
@@ -330,7 +383,7 @@ class ObservationAnnotationTable:
         *,
         schema: AnnotationSchema,
         rows: pl.DataFrame,
-        measurement_indices: Sequence[int | None],
+        measurement_indices: Sequence[int | None] | pl.Series,
     ) -> ObservationAnnotationTable:
         if schema.scope is not AnnotationScope.OBSERVATION:
             raise FatalContractError(f"Schema {schema.schema_id!r} is not an observation annotation schema")
@@ -351,12 +404,24 @@ class ObservationAnnotationTable:
                 raise FatalContractError(
                     f"Observation annotation structural column {name!r} cannot contain null values"
                 )
-        indices = tuple(measurement_indices)
-        if len(indices) != rows.height:
-            raise FatalContractError("Annotation measurement_indices length must match row count")
-        if rows.height == 0:
-            return cls(schema=schema, rows=rows, measurement_indices=())
-        idx_series = pl.Series("_mi", indices, dtype=pl.Int64)
+        if isinstance(measurement_indices, pl.Series):
+            if measurement_indices.len() != rows.height:
+                raise FatalContractError("Annotation measurement_indices length must match row count")
+            if rows.height == 0:
+                return cls(schema=schema, rows=rows, measurement_indices=())
+            if not (measurement_indices.dtype.is_integer() or measurement_indices.dtype == pl.Null):
+                raise FatalContractError(
+                    f"Annotation measurement_indices Series must have an integer dtype, got {measurement_indices.dtype}"
+                )
+            idx_series = measurement_indices.cast(pl.Int64).alias("_mi")
+            indices: tuple[int | None, ...] | None = None
+        else:
+            indices = tuple(measurement_indices)
+            if len(indices) != rows.height:
+                raise FatalContractError("Annotation measurement_indices length must match row count")
+            if rows.height == 0:
+                return cls(schema=schema, rows=rows, measurement_indices=())
+            idx_series = pl.Series("_mi", indices, dtype=pl.Int64)
         disagree = rows["measured"].ne_missing(idx_series.is_not_null())
         if disagree.any():
             row_idx = int(disagree.arg_true()[0])
@@ -377,7 +442,108 @@ class ObservationAnnotationTable:
         return cls(
             schema=schema,
             rows=rows,
-            measurement_indices=indices,
+            measurement_indices=indices if indices is not None else tuple(idx_series.to_list()),
+        )
+
+    @classmethod
+    def from_measured_rows(
+        cls,
+        *,
+        schema: AnnotationSchema,
+        rows: pl.DataFrame,
+        columns: Mapping[str, pl.Series | Sequence[object]] | pl.DataFrame,
+        measurement_indices: Sequence[int] | pl.Series | None = None,
+    ) -> ObservationAnnotationTable:
+        """Build a validated observation annotation table aligned to measured observation rows."""
+        if schema.scope is not AnnotationScope.OBSERVATION:
+            raise FatalContractError(f"Schema {schema.schema_id!r} is not an observation annotation schema")
+        missing = [name for name in _OBSERVATION_ROW_KEY_COLUMNS if name not in rows.columns]
+        if missing:
+            raise FatalContractError(
+                f"Observation rows missing required structural columns for {schema.schema_id!r}: {missing}"
+            )
+        base = rows.select(_OBSERVATION_ROW_KEY_COLUMNS)
+        if measurement_indices is None:
+            resolved_indices: Sequence[int | None] | pl.Series = range(base.height)
+        else:
+            if isinstance(measurement_indices, pl.Series):
+                if measurement_indices.len() == 0:
+                    idx_series = pl.Series("_mi", [], dtype=pl.Int64)
+                elif not measurement_indices.dtype.is_integer():
+                    raise FatalContractError(
+                        f"Annotation measurement_indices Series must have an integer dtype, got {measurement_indices.dtype}"
+                    )
+                else:
+                    idx_series = measurement_indices.cast(pl.Int64).alias("_mi")
+            else:
+                idx_series = pl.Series("_mi", measurement_indices, dtype=pl.Int64)
+            if idx_series.null_count() > 0:
+                raise FatalContractError("from_measured_rows requires non-null measurement indices")
+            if idx_series.len() > 0 and (bool((idx_series < 0).any()) or bool((idx_series >= base.height).any())):
+                raise FatalContractError("Observation annotation measurement index is out of bounds for rows")
+            base = base.select(pl.all().gather(idx_series))
+            resolved_indices = idx_series
+        ann_cols = _assemble_observation_annotation_columns(schema, base.height, columns)
+        ann_frame = base.with_columns(
+            pl.repeat(True, base.height, dtype=pl.Boolean, eager=True).alias("measured"),
+            *ann_cols,
+        )
+        return cls.from_rows(
+            schema=schema,
+            rows=ann_frame,
+            measurement_indices=resolved_indices,
+        )
+
+    @classmethod
+    def from_slot_rows(
+        cls,
+        *,
+        schema: AnnotationSchema,
+        series_id: str,
+        facts_id: str,
+        station_id: str,
+        product_id: str,
+        times: pl.Series | Sequence[datetime],
+        time_zone: str | pl.Series | Sequence[str],
+        measured: pl.Series | Sequence[bool],
+        measurement_indices: Sequence[int | None] | pl.Series,
+        columns: Mapping[str, pl.Series | Sequence[object]] | pl.DataFrame,
+    ) -> ObservationAnnotationTable:
+        """Build a validated observation annotation table for single-series measured and unmeasured slots."""
+        if schema.scope is not AnnotationScope.OBSERVATION:
+            raise FatalContractError(f"Schema {schema.schema_id!r} is not an observation annotation schema")
+        time_series = (
+            times.alias("time") if isinstance(times, pl.Series) else pl.Series("time", times, dtype=pl.Datetime("us"))
+        )
+        n = time_series.len()
+        if isinstance(time_zone, str):
+            tz_series = pl.repeat(time_zone, n, dtype=pl.String, eager=True).alias("time_zone")
+        elif isinstance(time_zone, pl.Series):
+            tz_series = time_zone.alias("time_zone")
+        else:
+            tz_series = pl.Series("time_zone", time_zone, dtype=pl.String)
+        measured_series = (
+            measured.alias("measured")
+            if isinstance(measured, pl.Series)
+            else pl.Series("measured", measured, dtype=pl.Boolean)
+        )
+        ann_cols = _assemble_observation_annotation_columns(schema, n, columns)
+        ann_frame = pl.DataFrame(
+            [
+                pl.repeat(series_id, n, dtype=pl.String, eager=True).alias("series_id"),
+                pl.repeat(facts_id, n, dtype=pl.String, eager=True).alias("facts_id"),
+                pl.repeat(station_id, n, dtype=pl.String, eager=True).alias("station_id"),
+                pl.repeat(product_id, n, dtype=pl.String, eager=True).alias("product_id"),
+                time_series,
+                tz_series,
+                measured_series,
+                *ann_cols,
+            ]
+        )
+        return cls.from_rows(
+            schema=schema,
+            rows=ann_frame,
+            measurement_indices=measurement_indices,
         )
 
     @classmethod

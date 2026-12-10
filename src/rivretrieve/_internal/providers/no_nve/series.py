@@ -1,5 +1,6 @@
 """HydAPI series version identity and per-resolution physical evidence."""
 
+from functools import lru_cache
 from typing import Literal
 
 from rivretrieve._internal.source_series import (
@@ -17,6 +18,7 @@ PARAMETERS = {1000: ("stage", "stage"), 1001: ("discharge", "discharge"), 1003: 
 UNITS = {"m": "m", "m³/s": "m3/s", "°C": "degC"}
 
 
+@lru_cache(maxsize=1024)
 def describe_series(
     station: str,
     parameter: int,

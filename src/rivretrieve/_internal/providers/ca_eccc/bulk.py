@@ -32,7 +32,6 @@ from rivretrieve._internal.providers.ca_eccc.annotations import (
 )
 from rivretrieve._internal.providers.ca_eccc.series import source_series
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     AnnotationSchema,
     ObservationAnnotationTable,
@@ -317,23 +316,25 @@ def decode_hydat_batches(
                         units.append(SourceUnitCount(source_unit, 1, expected))
                         contributions.append(SourceUnitContribution(source_unit, actual))
                         if len(units) == HYDAT_MONTHS_PER_BATCH:
+                            frame = _hydat_frame(rows, schema)
                             yield NativeObservationBatch(
-                                _hydat_frame(rows, schema),
+                                frame,
                                 tuple(units),
                                 tuple(contributions),
                                 _batch_series(rows),
-                                annotations=_hydat_annotation_bundle(table, rows),
+                                annotations=_hydat_annotation_bundle(table, frame, rows),
                             )
                             rows = []
                             units = []
                             contributions = []
                     if rows:
+                        frame = _hydat_frame(rows, schema)
                         yield NativeObservationBatch(
-                            _hydat_frame(rows, schema),
+                            frame,
                             tuple(units),
                             tuple(contributions),
                             _batch_series(rows),
-                            annotations=_hydat_annotation_bundle(table, rows),
+                            annotations=_hydat_annotation_bundle(table, frame, rows),
                         )
             finally:
                 connection.close()
@@ -533,28 +534,19 @@ def _unpivot_month(
     return valid_days
 
 
-def _hydat_annotation_bundle(table: HydatTable, rows: list[dict[str, object]]) -> AnnotationBundle:
+def _hydat_annotation_bundle(
+    table: HydatTable,
+    frame: pl.DataFrame,
+    rows: list[dict[str, object]],
+) -> AnnotationBundle:
     ann_schema = table.annotation_schema
-    columns: dict[str, list[object]] = {
-        "series_id": [row["series_id"] for row in rows],
-        "facts_id": [row["facts_id"] for row in rows],
-        "station_id": [row["station_id"] for row in rows],
-        "product_id": [row["product"] for row in rows],
-        "time": [row["time"] for row in rows],
-        "time_zone": [row["time_zone"] for row in rows],
-        "measured": [True] * len(rows),
-        "symbol": [row["__symbol"] for row in rows],
-    }
+    columns: dict[str, list[object]] = {"symbol": [row["__symbol"] for row in rows]}
     if table.table_name == "DLY_LEVELS":
         columns["precision_code"] = [row["__precision_code"] for row in rows]
-    frame = pl.DataFrame(
-        columns,
-        schema={**OBSERVATION_STRUCTURAL_SCHEMA, **ann_schema.polars_schema()},
-    )
-    obs_table = ObservationAnnotationTable.from_rows(
+    obs_table = ObservationAnnotationTable.from_measured_rows(
         schema=ann_schema,
-        rows=frame,
-        measurement_indices=range(len(rows)),
+        rows=frame.rename({"product": "product_id"}),
+        columns=columns,
     )
     return AnnotationBundle(observation_tables={ann_schema.schema_id: obs_table})
 
