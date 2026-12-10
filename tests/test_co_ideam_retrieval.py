@@ -36,7 +36,7 @@ from rivretrieve._internal.providers.co_ideam.config import (
     window_declarations,
 )
 from rivretrieve._internal.providers.co_ideam.declaration import declaration
-from rivretrieve._internal.providers.co_ideam.fetch import CoIdeamRequestPlanner, fetch, s3_observation_csv_url
+from rivretrieve._internal.providers.co_ideam.fetch import CoIdeamRequestPlanner, s3_observation_csv_url
 from rivretrieve._internal.providers.co_ideam.parse import parse
 from rivretrieve._internal.providers.co_ideam.series import SERIES_SPECS, source_series
 from rivretrieve._internal.providers.registration import LiveStages
@@ -55,6 +55,7 @@ from rivretrieve._internal.transport import (
     TransportRequest,
     TransportResponse,
 )
+from tests._planner_helpers import execute_planner_fetch
 from tests.test_internal_driver import _provenance
 
 _RETRIEVED_AT = datetime(2026, 11, 8, 18, 0, tzinfo=UTC)
@@ -129,12 +130,21 @@ def test_fetch_and_url_builder_enforce_canonical_station_ids_and_window_contract
     )
     replay = ReplayTransport(())
 
-    with pytest.raises(FatalContractError, match="at least one station"):
-        fetch((), (ProductId("q_media_d"),), {ProductId("q_media_d"): ()}, win, cfg, replay)
     with pytest.raises(FatalContractError, match="absent from provider config"):
-        fetch(("0011017010",), (ProductId("unknown_prod"),), {}, win, cfg, replay)
+        execute_planner_fetch(
+            CoIdeamRequestPlanner(), "co_ideam", ("0011017010",), (ProductId("unknown_prod"),), {}, win, cfg, replay
+        )
     with pytest.raises(FatalContractError, match="10-digit ASCII"):
-        fetch(("11017010",), (ProductId("q_media_d"),), {ProductId("q_media_d"): ()}, win, cfg, replay)
+        execute_planner_fetch(
+            CoIdeamRequestPlanner(),
+            "co_ideam",
+            ("11017010",),
+            (ProductId("q_media_d"),),
+            {ProductId("q_media_d"): ()},
+            win,
+            cfg,
+            replay,
+        )
 
 
 def test_all_20_products_parse_units_approvals_negative_values_and_hora_gaviria_fold(tmp_path: Path) -> None:

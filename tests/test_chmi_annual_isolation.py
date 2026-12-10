@@ -130,8 +130,9 @@ def test_padding_only_missing_year_remains_diagnostic(recording, monkeypatch):
 def test_shared_annual_failure_has_one_call_and_distinct_series_events():
     from rivretrieve._internal.engine import RenderedWindow
     from rivretrieve._internal.providers.cz_chmi.config import config
-    from rivretrieve._internal.providers.cz_chmi.fetch import fetch as acquire
+    from rivretrieve._internal.providers.cz_chmi.fetch import CzChmiRequestPlanner
     from rivretrieve._internal.transport import TransportFailure, TransportFailureReason
+    from tests._planner_helpers import execute_planner_fetch
     from tests.test_cz_chmi_observations import _PRODUCTS, _window
 
     class FailureTransport:
@@ -140,7 +141,9 @@ def test_shared_annual_failure_has_one_call_and_distinct_series_events():
 
     products = _PRODUCTS[:3]
     bounds = _window()
-    result = acquire(
+    result = execute_planner_fetch(
+        CzChmiRequestPlanner(),
+        "cz_chmi",
         (_STATION,),
         products,
         {p: (RenderedWindow("2023", None, bounds),) for p in products},

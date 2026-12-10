@@ -82,25 +82,6 @@ def _metadata_failure(
     return outcome, issue
 
 
-def interpret_metadata_payload(
-    payload: Payload,
-    provider_config: ProviderConfig,
-    *,
-    error: UnsupportedSourceStructureError | None = None,
-) -> ParsedSeries:
-    """Build the metadata payload interpretation without re-decoding source JSON."""
-    outcomes: list[RetrievalOutcome] = []
-    issues: list[Issue] = []
-    for station, product in payload.station_products:
-        if product not in provider_config.products:
-            raise FatalContractError("ba_fhmzbih metadata payload has an undeclared product")
-        if error is not None:
-            outcome, issue = _metadata_failure(payload, station, product, str(error))
-            outcomes.append(outcome)
-            issues.append(issue)
-    return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), tuple(outcomes), tuple(issues))
-
-
 def interpret_metadata_group(
     payload: Payload,
     pair_payloads: Mapping[tuple[str, ProductId], Payload],

@@ -8,9 +8,10 @@ import pytest
 from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.th_thaiwater.config import config, window_declarations
-from rivretrieve._internal.providers.th_thaiwater.fetch import fetch
+from rivretrieve._internal.providers.th_thaiwater.fetch import ThThaiWaterRequestPlanner
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 
 @pytest.mark.parametrize("failed", [(0,), (1,), (2,), (0, 1, 2)])
@@ -40,7 +41,16 @@ def test_shared_chunks_keep_precise_bounds_and_call_identity(failed):
                 request_parameters=request.params,
             )
 
-    result = fetch(("1373273",), products, dict.fromkeys(products, windows), window, config(), Transport())
+    result = execute_planner_fetch(
+        ThThaiWaterRequestPlanner(),
+        "th_thaiwater",
+        ("1373273",),
+        products,
+        dict.fromkeys(products, windows),
+        window,
+        config(),
+        Transport(),
+    )
     assert len(calls) == 3
     assert [payload.fetch_window for payload in result.value] == [
         item.bounds for index, item in enumerate(windows) if index not in failed
@@ -117,7 +127,9 @@ def test_unbounded_rendering_is_a_fatal_contract_error():
             pytest.fail("invalid bounds must fail before transport")
 
     with pytest.raises(FatalContractError):
-        fetch(
+        execute_planner_fetch(
+            ThThaiWaterRequestPlanner(),
+            "th_thaiwater",
             ("1373273",),
             (product,),
             {product: (RenderedWindow("2024-01-01", "2024-01-31"),)},

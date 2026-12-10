@@ -8,23 +8,15 @@ This module leaves parsing and public registration to their respective stages.
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping
-from datetime import datetime
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
-    ProductConfig,
     ProviderConfig,
     RenderedWindow,
-    SourceAcquisition,
     SourceCoordinates,
     StopConvention,
-    Unit,
-    UnknownTemporalSupport,
     WindowDeclaration,
     WindowGranularity,
     WindowRenderingVocabulary,
-    ZoneValue,
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
@@ -41,11 +33,8 @@ from rivretrieve._internal.request_planning import (
     ObservationPlan,
     PlannedLookup,
     PlannedObservationRequest,
-    execute_planned_acquisition,
-    merge_fetch_windows,
 )
-from rivretrieve._internal.source_series import OutcomeStatus, SeriesScope, SeriesWindow, SourceSeries, TimeAxis
-from rivretrieve._internal.transport import HttpMethod, Transport, TransportRequest
+from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
 
 def window_declaration(coordinates: SenamhiSourceCoordinates) -> WindowDeclaration:
@@ -127,102 +116,6 @@ class PeSenamhiRequestPlanner:
                 )
             )
         return ObservationPlan(requests=tuple(requests))
-
-
-def fetch(
-    stations: tuple[str, ...],
-    coordinates: Mapping[ProductId, SenamhiSourceCoordinates],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-    config: ProviderConfig | None = None,
-) -> SourceAcquisition:
-    """Acquire every rendered partition using one already resolved transport.
-
-    Bytes retain all returned rows, including the hourly prefix outside the
-    disjoint planned interval in ``Payload.fetch_window``. That interval defines
-    ownership for later shared integration; acquisition does not clip source
-    bytes. Successful empty responses never stop traversal. No period-list or
-    invented historical boundary restricts requests.
-    """
-    all_bounds: list[FetchWindow] = []
-    for product, route in coordinates.items():
-        if not isinstance(route, SenamhiSourceCoordinates) or not rendered_windows.get(product):
-            raise FatalContractError("SENAMHI requires coordinates and planned windows for each product")
-        for win in rendered_windows[product]:
-            if win.bounds is None:
-                raise FatalContractError("SENAMHI requires engine-established partition bounds")
-            all_bounds.append(win.bounds)
-    if not stations or not coordinates:
-        return SourceAcquisition(value=())
-
-    effective_config = (
-        config
-        if config is not None
-        else ProviderConfig(
-            zone=ZoneValue("unknown"),
-            products={
-                product: ProductConfig(
-                    SourceCoordinates(route),
-                    Unit.M3_S if route.variable == "FLOW" else Unit.M,
-                    UnknownTemporalSupport(),
-                )
-                for product, route in coordinates.items()
-            },
-        )
-    )
-    fetch_window = merge_fetch_windows(all_bounds)
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={
-                        "provider_ids": ("pe_senamhi",),
-                        "station_ids": (station,),
-                        "product_ids": (str(product),),
-                    }
-                )
-                if scope is not None
-                else SeriesScope(provider_ids=("pe_senamhi",), station_ids=(station,), product_ids=(str(product),))
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows[product],
-        )
-        for station in stations
-        for product in coordinates
-    )
-    acquisition = execute_planned_acquisition(PeSenamhiRequestPlanner(), needs, effective_config, transport)
-    failed_outcomes = tuple(
-        outcome
-        for item in acquisition.interpretations
-        for outcome in item.parsed.outcomes
-        if outcome.status is OutcomeStatus.FAILED
-    )
-    failed_issues = tuple(
-        issue
-        for item in acquisition.interpretations
-        for issue in item.parsed.issues
-        if issue.code == "source.response_failed"
-    )
-    return SourceAcquisition(
-        value=acquisition.value,
-        series=acquisition.series,
-        failed_requests=acquisition.failed_requests,
-        outcomes=failed_outcomes,
-        issues=failed_issues,
-        interpretations=acquisition.interpretations if config is not None else (),
-    )
 
 
 def _request(station: str, route: SenamhiSourceCoordinates, window: RenderedWindow) -> TransportRequest:

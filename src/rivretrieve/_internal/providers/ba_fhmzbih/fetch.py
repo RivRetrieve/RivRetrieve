@@ -4,15 +4,10 @@ Contributed by: Thiago von Däniken
 """
 
 from collections.abc import Hashable, Mapping
-from datetime import datetime
 from typing import cast
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
     ProviderConfig,
-    RenderedWindow,
-    SourceAcquisition,
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError
@@ -27,9 +22,6 @@ from rivretrieve._internal.providers.ba_fhmzbih.parse import (
     interpret_metadata_group,
 )
 from rivretrieve._internal.providers.ba_fhmzbih.parse import (
-    interpret_metadata_payload as interpret_metadata_payload,
-)
-from rivretrieve._internal.providers.ba_fhmzbih.parse import (
     metadata_groups as metadata_groups,
 )
 from rivretrieve._internal.request_planning import (
@@ -39,11 +31,9 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     ResolvedLookup,
-    execute_planned_acquisition,
     merge_fetch_windows,
 )
-from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
-from rivretrieve._internal.transport import HttpMethod, Transport, TransportRequest
+from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
 _METADATA_URL = "https://vodostaji.voda.ba/data/internet/layers/20/index.json"
 _WORKBOOK_ROOT = "https://vodostaji.voda.ba/data/internet/stations"
@@ -114,38 +104,3 @@ class BaFhmzbihRequestPlanner:
                 )
             )
         return ObservationPlan(requests=tuple(requests))
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    if len(stations) != 1 or len(products) != 1:
-        raise FatalContractError("ba_fhmzbih fetch requires exactly one station-product pair")
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=scope
-            or SeriesScope(provider_ids=("ba_fhmzbih",), station_ids=(station,), product_ids=(str(product),)),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows[product],
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(BaFhmzbihRequestPlanner(), needs, config, transport)

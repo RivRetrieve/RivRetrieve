@@ -14,7 +14,6 @@ from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit  # noqa: TID251 - URL validation only; no network access
 from uuid import uuid4
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
     FetchWindow,
     Payload,
@@ -44,7 +43,7 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     effective_service_policy,
-    execute_planned_acquisition,
+    failure_targets_for_consumers,
 )
 from rivretrieve._internal.source_acquisition import SourceRequestTarget
 from rivretrieve._internal.source_series import (
@@ -62,7 +61,6 @@ from rivretrieve._internal.time_axis import TimeAxis
 from rivretrieve._internal.transport import (
     HttpMethod,
     RedirectPolicy,
-    Transport,
     TransportRequest,
 )
 
@@ -642,13 +640,11 @@ class UsgsNwisRequestPlanner:
             ) -> tuple[SourceSeries | SourceRequestTarget, ...]:
                 del consumers
                 assert isinstance(state_obj, _UsgsChainState)
-                result_targets: list[SourceSeries | SourceRequestTarget] = []
-                for t in state_obj.targets:
-                    if t.members:
-                        result_targets.extend(t.members.values())
-                    else:
-                        result_targets.append(SourceRequestTarget(t.need.station, str(t.need.product)))
-                return tuple(result_targets)
+                return tuple(
+                    target
+                    for t in state_obj.targets
+                    for target in failure_targets_for_consumers((t.need,), explicit_targets=tuple(t.members.values()))
+                )
 
             def _on_cycle(batch_consumers: tuple[ConsumerNeed, ...]) -> tuple[str, tuple[Issue, ...]]:
                 return (
@@ -667,7 +663,7 @@ class UsgsNwisRequestPlanner:
             failure_targets = tuple(
                 target
                 for t in batch
-                for target in (tuple(t.members.values()) or (SourceRequestTarget(t.need.station, str(t.need.product)),))
+                for target in failure_targets_for_consumers((t.need,), explicit_targets=tuple(t.members.values()))
             )
             requests.append(
                 PlannedObservationRequest(
@@ -767,63 +763,6 @@ class UsgsNwisRequestPlanner:
             )
 
         return ObservationPlan(requests=tuple(requests), finalize=_finalize_plan)
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    monitoring_locations: Mapping[str, str],
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Acquire exact USGS Water Data pages via the shared request planner."""
-    needs: list[ConsumerNeed] = []
-    for station in stations:
-        if station not in monitoring_locations:
-            raise FatalContractError(f"No acquired USGS monitoring location identity for {station}")
-        for product in products:
-            coords = _coordinates(product, config)
-            rendered = rendered_windows.get(product, ())
-            if not rendered:
-                raise FatalContractError("USGS acquisition requires at least one rendered request window")
-            axis = TimeAxis.UTC if coords.endpoint == "continuous" else TimeAxis.NATIVE
-            start = datetime.fromisoformat(fetch_window.start.isoformat())
-            end = datetime.fromisoformat(fetch_window.end.isoformat())
-            needs.append(
-                ConsumerNeed(
-                    station=station,
-                    product=product,
-                    scope=(
-                        scope.model_copy(
-                            update={
-                                "provider_ids": ("usgs_nwis",),
-                                "station_ids": (station,),
-                                "product_ids": (str(product),),
-                            }
-                        )
-                        if scope is not None
-                        else SeriesScope(
-                            provider_ids=("usgs_nwis",), station_ids=(station,), product_ids=(str(product),)
-                        )
-                    ),
-                    known_series=known_series,
-                    interval=RequestedInterval(start, end, axis=axis),
-                    window=SeriesWindow(start=start, end=end, axis=axis),
-                    fetch_window=fetch_window,
-                    rendered=rendered,
-                )
-            )
-    return execute_planned_acquisition(
-        UsgsNwisRequestPlanner(monitoring_locations),
-        needs,
-        config,
-        transport,
-    )
 
 
 def _coordinates(product: ProductId, config: ProviderConfig) -> UsgsNwisSourceCoordinates:

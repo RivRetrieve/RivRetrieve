@@ -8,12 +8,8 @@ from datetime import datetime
 from typing import Literal
 
 from rivretrieve._internal.authentication import CredentialExchangeError
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
     ProviderConfig,
-    RenderedWindow,
-    SourceAcquisition,
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
@@ -43,7 +39,6 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     ResolvedLookup,
-    execute_planned_acquisition,
 )
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
@@ -54,12 +49,10 @@ from rivretrieve._internal.source_series import (
     SeriesScope,
     SeriesWindow,
     SourceSeries,
-    TimeAxis,
     stable_id,
 )
 from rivretrieve._internal.transport import (
     HttpMethod,
-    Transport,
     TransportFailure,
     TransportRequest,
 )
@@ -478,71 +471,6 @@ class ArInaRequestPlanner:
             outcomes=tuple(outcomes),
             issues=tuple(issues),
         )
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Fetch INA Alerta5 punctual observation spans while verifying unestablished series first.
-
-    ``GET /obs/puntual/series/{series_id}/observaciones`` with ``skip_nulls=true``
-    avoids upstream ``generateRegularSeries`` boundary-null corruption, but
-    bypasses INA's server-side series existence check (returning ``200 []`` even
-    for nonexistent ``series_id`` values) and omits ``estacion_id`` on
-    observation rows. Consequently, whenever ``known_series`` does not already
-    establish the concrete ``INA.Alerta5.series_id`` for a station-product pair
-    or an explicit caller selector, ``fetch`` first queries
-    ``GET /obs/puntual/series?estacion_id=...&var_id=...&proc_id=...&format=json``
-    to verify station ownership and series existence before requesting
-    observation chunks.
-    """
-    if not stations or not products:
-        raise FatalContractError("ar_ina fetch requires at least one station and product")
-
-    for product in products:
-        _coordinates(product, config)
-        windows = rendered_windows.get(product, ())
-        if not windows:
-            raise FatalContractError(f"ar_ina fetch requires at least one rendered window for {product}")
-        for window in windows:
-            if window.stop is None or window.bounds is None:
-                raise FatalContractError(
-                    f"ar_ina rendered windows for {product} require closed endpoints and engine bounds"
-                )
-
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={"provider_ids": ("ar_ina",), "station_ids": (station,), "product_ids": (str(product),)}
-                )
-                if scope is not None
-                else SeriesScope(provider_ids=("ar_ina",), station_ids=(station,), product_ids=(str(product),))
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows[product],
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(ArInaRequestPlanner(), needs, config, transport)
 
 
 def _coordinates(product: ProductId, config: ProviderConfig) -> ArInaSourceCoordinates:

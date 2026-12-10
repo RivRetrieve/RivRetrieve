@@ -268,7 +268,8 @@ def test_extract_peak_metadata_row_validates_shape_identity_and_rejection_fields
 
 def test_fetch_contract_validation_errors() -> None:
     from rivretrieve._internal.providers.uk_nrfa.config import UkNrfaPeakMetadataCoordinates, config
-    from rivretrieve._internal.providers.uk_nrfa.fetch import fetch
+    from rivretrieve._internal.providers.uk_nrfa.fetch import UkNrfaRequestPlanner
+    from tests._planner_helpers import execute_planner_fetch
 
     cfg = config()
     fw = _fetch_window(datetime(2020, 1, 1), datetime(2020, 1, 5, 23, 59, 59))
@@ -276,17 +277,31 @@ def test_fetch_contract_validation_errors() -> None:
     date_rendered = (RenderedWindow("2020-01-01", "2020-01-05"),)
 
     with pytest.raises(FatalContractError):
-        fetch((), (ProductId("gdf"),), {ProductId("gdf"): date_rendered}, fw, cfg, transport)
+        execute_planner_fetch(
+            UkNrfaRequestPlanner(),
+            "uk_nrfa",
+            ("39001",),
+            (ProductId("unknown"),),
+            {ProductId("unknown"): date_rendered},
+            fw,
+            cfg,
+            transport,
+        )
     with pytest.raises(FatalContractError):
-        fetch(("39001",), (), {}, fw, cfg, transport)
+        execute_planner_fetch(
+            UkNrfaRequestPlanner(),
+            "uk_nrfa",
+            ("39001",),
+            (ProductId("gdf"),),
+            {ProductId("gdf"): ()},
+            fw,
+            cfg,
+            transport,
+        )
     with pytest.raises(FatalContractError):
-        fetch(("",), (ProductId("gdf"),), {ProductId("gdf"): date_rendered}, fw, cfg, transport)
-    with pytest.raises(FatalContractError):
-        fetch(("39001",), (ProductId("unknown"),), {ProductId("unknown"): date_rendered}, fw, cfg, transport)
-    with pytest.raises(FatalContractError):
-        fetch(("39001",), (ProductId("gdf"),), {ProductId("gdf"): ()}, fw, cfg, transport)
-    with pytest.raises(FatalContractError):
-        fetch(
+        execute_planner_fetch(
+            UkNrfaRequestPlanner(),
+            "uk_nrfa",
             ("39001",),
             (ProductId("gdf"),),
             {ProductId("gdf"): (RenderedWindow("2020", None),)},
@@ -295,7 +310,9 @@ def test_fetch_contract_validation_errors() -> None:
             transport,
         )
     with pytest.raises(FatalContractError):
-        fetch(
+        execute_planner_fetch(
+            UkNrfaRequestPlanner(),
+            "uk_nrfa",
             ("39001",),
             (ProductId("gmf"),),
             {ProductId("gmf"): date_rendered},
@@ -314,7 +331,16 @@ def test_fetch_contract_validation_errors() -> None:
         },
     )
     with pytest.raises(FatalContractError):
-        fetch(("39001",), (ProductId("gdf"),), {ProductId("gdf"): date_rendered}, fw, bad_cfg, transport)
+        execute_planner_fetch(
+            UkNrfaRequestPlanner(),
+            "uk_nrfa",
+            ("39001",),
+            (ProductId("gdf"),),
+            {ProductId("gdf"): date_rendered},
+            fw,
+            bad_cfg,
+            transport,
+        )
     assert transport.requests == []
 
 
@@ -325,7 +351,8 @@ def test_fetch_requests_routes_params_deduplicates_station_info_and_isolates_fai
         UkNrfaSourceCoordinates,
         config,
     )
-    from rivretrieve._internal.providers.uk_nrfa.fetch import fetch
+    from rivretrieve._internal.providers.uk_nrfa.fetch import UkNrfaRequestPlanner
+    from tests._planner_helpers import execute_planner_fetch
 
     cfg = config()
     fw = _fetch_window(datetime(2020, 1, 1), datetime(2020, 1, 5, 23, 59, 59))
@@ -379,7 +406,9 @@ def test_fetch_requests_routes_params_deduplicates_station_info_and_isolates_fai
         return _ok_response(req, _ts_bytes(str(params["data-type"]), [], station_id=int(params["station"])))
 
     transport = _StubTransport(handler)
-    acquired = fetch(
+    acquired = execute_planner_fetch(
+        UkNrfaRequestPlanner(),
+        "uk_nrfa",
         ("39001", "777777", "999999"),
         (ProductId("gmf"), ProductId("gdf"), ProductId("amax-flow"), ProductId("pot-stage")),
         rendered,

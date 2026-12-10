@@ -320,13 +320,13 @@ def test_ba_fhmzbih_reuses_malformed_metadata_interpretation_and_enforces_fallba
     assert parse_calls == 1
     assert any(o.status is OutcomeStatus.FAILED for o in fallback_res.outcomes)
 
-    # Undeclared product in metadata interpretation raises FatalContractError.
+    bad_pair = ("4024", ProductId("undeclared_product"))
     bad_meta_payload = replace(
         captured[0].value[0],
-        station_products=(("4024", ProductId("undeclared_product")),),
+        station_products=(bad_pair,),
     )
     with pytest.raises(FatalContractError, match="undeclared product"):
-        ba_parse_mod.interpret_metadata_payload(bad_meta_payload, config())
+        ba_parse_mod.interpret_metadata_group(bad_meta_payload, {bad_pair: bad_meta_payload}, config())
 
 
 @pytest.mark.parametrize("receipts", [ReceiptMode.OMIT, ReceiptMode.INCLUDE])
@@ -497,7 +497,6 @@ def test_ch_foen_overflow_subdivision_malformed_row_and_refresh_failure_parity(
     import re
     import types
     from datetime import timedelta
-    from functools import partial
 
     from rivretrieve._internal.providers.ch_foen import official_fetch as foen_fetch_mod
     from rivretrieve._internal.providers.ch_foen import official_parse as foen_parse_mod
@@ -745,8 +744,11 @@ def test_ch_foen_overflow_subdivision_malformed_row_and_refresh_failure_parity(
             fw_direct, window_declarations().products[ProductId("discharge_10min_mean")]
         )
     }
-    fetch_with_precision = partial(foen_fetch_mod.fetch, timestamp_precision=timedelta(seconds=1))
-    direct_302 = fetch_with_precision(
+    from tests._planner_helpers import execute_planner_fetch
+
+    direct_302 = execute_planner_fetch(
+        foen_fetch_mod.ChFoenRequestPlanner(timestamp_precision=timedelta(seconds=1)),
+        "ch_foen",
         ("2018",),
         (ProductId("discharge_10min_mean"),),
         rendered_direct,
@@ -1259,9 +1261,10 @@ def test_fi_syke_malformed_page_and_row_stop_paging_and_emit_structured_failure(
 
     from rivretrieve._internal.engine import RenderedWindow, _make_fetch_window
     from rivretrieve._internal.providers.fi_syke.config import config, window_declarations
-    from rivretrieve._internal.providers.fi_syke.fetch import FiSykeRequestPlanner, fetch
+    from rivretrieve._internal.providers.fi_syke.fetch import FiSykeRequestPlanner
     from rivretrieve._internal.providers.fi_syke.parse import parse
     from rivretrieve._internal.providers.fi_syke.series import describe_series
+    from tests._planner_helpers import execute_planner_fetch
 
     fw = _make_fetch_window(
         WindowEndpoint.from_datetime(datetime(1959, 1, 1)),
@@ -1282,7 +1285,16 @@ def test_fi_syke_malformed_page_and_row_stop_paging_and_emit_structured_failure(
                 dict(request.params or {}),
             )
 
-    acq_bad_json = fetch(("894",), (ProductId("discharge_reported"),), rendered, fw, config(), _BadJsonTransport())
+    acq_bad_json = execute_planner_fetch(
+        FiSykeRequestPlanner(),
+        "fi_syke",
+        ("894",),
+        (ProductId("discharge_reported"),),
+        rendered,
+        fw,
+        config(),
+        _BadJsonTransport(),
+    )
     assert len(acq_bad_json.value) == 1
     assert all(item.parsed.rows.is_empty() and item.parsed.outcomes == () for item in acq_bad_json.interpretations)
     assert [o.status for o in acq_bad_json.outcomes] == [OutcomeStatus.UNRESOLVED]
@@ -1313,7 +1325,16 @@ def test_fi_syke_malformed_page_and_row_stop_paging_and_emit_structured_failure(
             )
 
     non_list_transport = _NonListValueTransport()
-    acq_non_list = fetch(("894",), (ProductId("discharge_reported"),), rendered, fw, config(), non_list_transport)
+    acq_non_list = execute_planner_fetch(
+        FiSykeRequestPlanner(),
+        "fi_syke",
+        ("894",),
+        (ProductId("discharge_reported"),),
+        rendered,
+        fw,
+        config(),
+        non_list_transport,
+    )
     assert non_list_transport.calls == 1
     assert len(acq_non_list.value) == 1
     assert all(item.parsed.rows.is_empty() and item.parsed.outcomes == () for item in acq_non_list.interpretations)
@@ -1351,7 +1372,16 @@ def test_fi_syke_malformed_page_and_row_stop_paging_and_emit_structured_failure(
             )
 
     bad_row_transport = _BadRowPagedTransport()
-    acq_bad_row = fetch(("894",), (ProductId("discharge_reported"),), rendered, fw, config(), bad_row_transport)
+    acq_bad_row = execute_planner_fetch(
+        FiSykeRequestPlanner(),
+        "fi_syke",
+        ("894",),
+        (ProductId("discharge_reported"),),
+        rendered,
+        fw,
+        config(),
+        bad_row_transport,
+    )
     assert bad_row_transport.n == 1
     assert len(acq_bad_row.value) == 1
     assert all(item.parsed.rows.is_empty() and item.parsed.outcomes == () for item in acq_bad_row.interpretations)
@@ -1493,9 +1523,13 @@ def test_fi_syke_context_mismatch_falls_back_to_parse() -> None:
             ),
             config(),
         )
+    from tests._planner_helpers import execute_planner_fetch
+
     with pytest.raises(FatalContractError):
-        syke_fetch_mod.fetch(
-            (),
+        execute_planner_fetch(
+            syke_fetch_mod.FiSykeRequestPlanner(),
+            "fi_syke",
+            ("894",),
             (ProductId("discharge_reported"),),
             {},
             captured_traced[0].value[0].fetch_window,

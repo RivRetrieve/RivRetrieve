@@ -54,7 +54,6 @@ from rivretrieve._internal.providers.ie_opw.fetch import (
     IeOpwRequestPlanner,
     complete_zip_url,
     daily_year_json_url,
-    fetch,
     validate_station_id,
 )
 from rivretrieve._internal.providers.ie_opw.parse import parse, parse_group
@@ -73,6 +72,7 @@ from rivretrieve._internal.transport import (
     TransportResponse,
 )
 from tests._catalogue import catalogue_reader
+from tests._planner_helpers import execute_planner_fetch
 from tests.test_internal_driver import _provenance
 
 _RETRIEVED_AT = datetime(2026, 11, 23, 21, 0, tzinfo=UTC)
@@ -84,7 +84,6 @@ class _IeOpwStages:
     config: ProviderConfig = config()
     window_declarations: ProductWindowDeclarations = window_declarations()
     request_planner: IeOpwRequestPlanner = IeOpwRequestPlanner()
-    fetch = staticmethod(fetch)
     parse = staticmethod(parse)
     parse_group = staticmethod(parse_group)
 
@@ -231,12 +230,14 @@ def test_station_validation_url_builders_and_fetch_grouping_contracts() -> None:
     )
     cfg = config()
 
-    with pytest.raises(FatalContractError, match="requires at least one station and product"):
-        fetch((), (ProductId("discharge_daily_mean"),), {}, fw, cfg, ReplayTransport(()))
     with pytest.raises(FatalContractError, match="absent from provider config"):
-        fetch(("01041",), (ProductId("bogus"),), {}, fw, cfg, ReplayTransport(()))
+        execute_planner_fetch(
+            IeOpwRequestPlanner(), "ie_opw", ("01041",), (ProductId("bogus"),), {}, fw, cfg, ReplayTransport(())
+        )
     with pytest.raises(FatalContractError, match="unexpected rendered windows"):
-        fetch(
+        execute_planner_fetch(
+            IeOpwRequestPlanner(),
+            "ie_opw",
             ("01041",),
             (ProductId("discharge_daily_mean"),),
             cast("Any", {ProductId("discharge_daily_mean"): (object(),)}),
@@ -269,7 +270,9 @@ def test_station_validation_url_builders_and_fetch_grouping_contracts() -> None:
             )
 
     transport = _MixedFailTransport()
-    acq = fetch(
+    acq = execute_planner_fetch(
+        IeOpwRequestPlanner(),
+        "ie_opw",
         ("01041",),
         (
             ProductId("discharge_daily_mean"),

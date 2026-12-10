@@ -23,7 +23,6 @@ from rivretrieve._internal.provider_series import (
     parse_mapped_series,
 )
 from rivretrieve._internal.providers.th_thaiwater.config import SERIES_MAPPINGS, ThThaiWaterSourceCoordinates
-from rivretrieve._internal.providers.th_thaiwater.issue_codes import ThThaiWaterObservationIssueCodes
 from rivretrieve._internal.source_series import ParsedSeries
 
 
@@ -70,7 +69,7 @@ def _extract_native_group(
                 issues=(
                     Issue(
                         severity="error",
-                        code=ThThaiWaterObservationIssueCodes.SOURCE_REQUEST_FAILED,
+                        code="source_request_failed",
                         message=f"ThaiWater reported a source failure for station {station}: {source_message}",
                         details={
                             "station_id": station,

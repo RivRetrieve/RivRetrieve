@@ -30,7 +30,6 @@ from rivretrieve._internal.providers.br_ana.config import (
     BrAnaSharedTelemetryCoordinates,
     BrAnaSourceCoordinates,
 )
-from rivretrieve._internal.providers.br_ana.issue_codes import BrAnaObservationIssueCodes
 from rivretrieve._internal.providers.br_ana.series import _DAILY_EVIDENCE, _TELEMETRY_EVIDENCE, describe_series
 from rivretrieve._internal.source_annotations import AnnotationBundle, ObservationAnnotationTable
 from rivretrieve._internal.source_series import (
@@ -105,7 +104,7 @@ def _telemetry_rows(
         issues = (
             Issue(
                 severity="warning",
-                code=BrAnaObservationIssueCodes.MISSING_DATA,
+                code="missing_data",
                 message="ANA response contains no adopted telemetry observations",
                 details={"station_id": station, "product_id": product},
                 provider_id=_PROVIDER,
@@ -189,7 +188,7 @@ def _daily_rows(
         issues = (
             Issue(
                 severity="warning",
-                code=BrAnaObservationIssueCodes.MISSING_DATA,
+                code="missing_data",
                 message="ANA response contains no daily observations for the requested source variant",
                 details={"station_id": station, "product_id": product},
                 provider_id=_PROVIDER,

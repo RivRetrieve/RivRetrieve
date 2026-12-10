@@ -32,7 +32,7 @@ from rivretrieve._internal.providers.bg_nimh.annotations import (
 )
 from rivretrieve._internal.providers.bg_nimh.config import BgNimhDailyCsvRoute, config, window_declarations
 from rivretrieve._internal.providers.bg_nimh.declaration import declaration
-from rivretrieve._internal.providers.bg_nimh.fetch import BASE_CSV_URL, SERVICE_ID, fetch
+from rivretrieve._internal.providers.bg_nimh.fetch import BASE_CSV_URL, SERVICE_ID, BgNimhRequestPlanner
 from rivretrieve._internal.providers.bg_nimh.generate_catalogue import (
     build_provider_info,
     normalize_cyrillic_homoglyphs,
@@ -60,6 +60,7 @@ from rivretrieve._internal.transport import (
     TransportResponse,
 )
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 _SAMPLE_CSV = (
     b"N,H,Q,dH,condition1,condition2\n"
@@ -209,7 +210,9 @@ def test_fetch_coalesces_across_stations_and_products_and_maps_404_to_no_observa
     url_0801 = f"{BASE_CSV_URL}/WEB_stations_HYDRO20260801.csv"
     transport = _StubTransport({url_0731: 404, url_0801: _SAMPLE_CSV})
 
-    acq = fetch(
+    acq = execute_planner_fetch(
+        BgNimhRequestPlanner(),
+        "bg_nimh",
         ("16850", "51880", "71801"),
         (q_id, h_id),
         {q_id: rendered, h_id: rendered},

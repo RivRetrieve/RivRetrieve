@@ -12,12 +12,12 @@ from rivretrieve._internal.driver import drive
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptAuthorship, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.fr_hubeau.config import config, window_declarations
-from rivretrieve._internal.providers.fr_hubeau.fetch import FrHubeauRequestPlanner, fetch
+from rivretrieve._internal.providers.fr_hubeau.fetch import FrHubeauRequestPlanner
 from rivretrieve._internal.providers.fr_hubeau.parse import parse
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.store import StoreReader, StoreRoot
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
-from tests._planner_helpers import WrappingPlanner
+from tests._planner_helpers import WrappingPlanner, execute_planner_fetch
 
 PRODUCT = ProductId("discharge_daily_mean")
 STATION = "1011000101"
@@ -133,7 +133,9 @@ def test_incomplete_hubeau_cursor_links_actual_http_retry_attempts():
         engine.WindowEndpoint.from_datetime(datetime(2000, 1, 1)),
         engine.WindowEndpoint.from_datetime(datetime(2000, 1, 2)),
     )
-    result = fetch(
+    result = execute_planner_fetch(
+        FrHubeauRequestPlanner(),
+        "fr_hubeau",
         (STATION,),
         (PRODUCT,),
         {PRODUCT: (engine.RenderedWindow("2000-01-01", "2000-01-02"),)},
@@ -223,7 +225,9 @@ def test_hubeau_fetch_requests_page_size_2500_and_follows_next_without_original_
         engine.WindowEndpoint.from_datetime(datetime.fromisoformat(start)),
         engine.WindowEndpoint.from_datetime(datetime.fromisoformat(stop)),
     )
-    result = fetch(
+    result = execute_planner_fetch(
+        FrHubeauRequestPlanner(),
+        "fr_hubeau",
         (station,),
         (product,),
         {product: (engine.RenderedWindow(start, stop),)},
@@ -536,7 +540,9 @@ def test_hubeau_attributable_bad_row_isolates_per_station_and_sanitizes_earlier_
         {"data": [_daily_row(st1, "2000-01-02", "bad"), _daily_row(st2, "2000-01-02", 25.0)], "next": None}
     ).encode()
     bounds = _fetch_window((2000, 1, 1), (2000, 1, 2))
-    result = fetch(
+    result = execute_planner_fetch(
+        FrHubeauRequestPlanner(),
+        "fr_hubeau",
         (st1, st2),
         (PRODUCT,),
         {PRODUCT: (engine.RenderedWindow("2000-01-01", "2000-01-02"),)},
@@ -569,7 +575,9 @@ def test_hubeau_unattributable_row_fails_entire_batch(bad_row):
     ).encode()
     p2 = json.dumps({"data": [bad_row, _daily_row(st2, "2000-01-02", 25.0)], "next": None}).encode()
     bounds = _fetch_window((2000, 1, 1), (2000, 1, 2))
-    result = fetch(
+    result = execute_planner_fetch(
+        FrHubeauRequestPlanner(),
+        "fr_hubeau",
         (st1, st2),
         (PRODUCT,),
         {PRODUCT: (engine.RenderedWindow("2000-01-01", "2000-01-02"),)},
@@ -588,7 +596,9 @@ def test_hubeau_single_station_empty_trailing_page_emits_success_only():
     p1 = json.dumps({"data": [_daily_row(STATION, "2000-01-01", 12.0)], "next": NEXT}).encode()
     p2 = json.dumps({"data": [], "next": None}).encode()
     bounds = _fetch_window((2000, 1, 1), (2000, 1, 2))
-    result = fetch(
+    result = execute_planner_fetch(
+        FrHubeauRequestPlanner(),
+        "fr_hubeau",
         (STATION,),
         (PRODUCT,),
         {PRODUCT: (engine.RenderedWindow("2000-01-01", "2000-01-02"),)},
@@ -643,7 +653,9 @@ def test_hubeau_20000_row_truncation_guards(mode, responses, expected_requests):
     del mode
     transport = StatusTransport(*responses)
     bounds = _fetch_window((2000, 1, 1), (2000, 1, 2))
-    result = fetch(
+    result = execute_planner_fetch(
+        FrHubeauRequestPlanner(),
+        "fr_hubeau",
         (STATION,),
         (PRODUCT,),
         {PRODUCT: (engine.RenderedWindow("2000-01-01", "2000-01-02"),)},
@@ -665,7 +677,9 @@ def test_hubeau_intermediate_http_206_with_matching_count_succeeds():
         (200, json.dumps({"count": 2, "data": [_daily_row(STATION, "2000-01-02", 14.0)], "next": None}).encode()),
     )
     bounds = _fetch_window((2000, 1, 1), (2000, 1, 2))
-    result = fetch(
+    result = execute_planner_fetch(
+        FrHubeauRequestPlanner(),
+        "fr_hubeau",
         (STATION,),
         (PRODUCT,),
         {PRODUCT: (engine.RenderedWindow("2000-01-01", "2000-01-02"),)},

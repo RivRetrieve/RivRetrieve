@@ -8,9 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from types import MappingProxyType
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
     InterpretedPayload,
     ProviderConfig,
     RenderedWindow,
@@ -39,7 +37,6 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     ResolvedLookup,
-    execute_planned_acquisition,
 )
 from rivretrieve._internal.source_acquisition import FailedSourceRequest
 from rivretrieve._internal.source_series import (
@@ -50,19 +47,16 @@ from rivretrieve._internal.source_series import (
     RestrictionKind,
     RetrievalOutcome,
     SeriesScope,
-    SeriesWindow,
     SourceSeries,
     stable_id,
 )
-from rivretrieve._internal.time_axis import TimeAxis
 from rivretrieve._internal.transport import (
     HttpMethod,
-    Transport,
     TransportRequest,
     TransportResponse,
 )
 
-__all__ = ["EeEstRequestPlanner", "fetch", "reused_series"]
+__all__ = ["EeEstRequestPlanner", "reused_series"]
 
 _PROVIDER_ID = ProviderId("ee_est")
 _ESTMODEL_BASE_URL = "https://estmodel.envir.ee/stations"
@@ -700,53 +694,3 @@ class EeEstRequestPlanner:
             issues=tuple(issues),
             finalize=lambda acq: _finalize_acquisition(acq, pair_specs),
         )
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-    station_codes: Mapping[str, tuple[int, ...]] = MappingProxyType({}),
-) -> SourceAcquisition:
-    """Acquire bounded EstModel daily chunks and `f_hydroseire` UTC spans."""
-    if not stations or not products:
-        raise FatalContractError("ee_est fetch requires at least one station and product")
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={
-                        "provider_ids": ("ee_est",),
-                        "station_ids": (station,),
-                        "product_ids": (str(product),),
-                    }
-                )
-                if scope is not None
-                else SeriesScope(
-                    provider_ids=("ee_est",),
-                    station_ids=(station,),
-                    product_ids=(str(product),),
-                )
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows.get(product, ()),
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(EeEstRequestPlanner(station_codes=station_codes), needs, config, transport)

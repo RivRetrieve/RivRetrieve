@@ -3,14 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping
-from datetime import datetime
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
     ProviderConfig,
-    RenderedWindow,
-    SourceAcquisition,
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
@@ -22,11 +17,9 @@ from rivretrieve._internal.request_planning import (
     ObservationPlan,
     PlannedLookup,
     PlannedObservationRequest,
-    execute_planned_acquisition,
     failure_targets_for_consumers,
 )
-from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
-from rivretrieve._internal.transport import HttpMethod, Transport, TransportRequest
+from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
 S3_HISTORICOS_CSV_BASE_URL = "https://datos.ideam.gov.co/s3-estacionesideam/observaciones/historicos/csv"
 
@@ -87,59 +80,3 @@ class CoIdeamRequestPlanner:
                 )
             )
         return ObservationPlan(requests=tuple(requests))
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Fetch source-fixed IDEAM S3 CSVs while isolating per-series transport failures."""
-    if not stations or not products:
-        raise FatalContractError("co_ideam fetch requires at least one station and product")
-
-    for station in stations:
-        _validate_station_id(station)
-
-    for product in products:
-        try:
-            product_config = config.products[product]
-        except KeyError as error:
-            raise FatalContractError(f"co_ideam product is absent from provider config: {product}") from error
-        if rendered_windows.get(product, ()) != ():
-            raise FatalContractError(f"co_ideam source-fixed product received unexpected rendered windows: {product}")
-        coords = product_config.coordinates.value
-        if not isinstance(coords, CoIdeamS3CsvCoordinates):
-            raise FatalContractError(f"co_ideam product has invalid source coordinates: {product}")
-
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={"provider_ids": ("co_ideam",), "station_ids": (station,), "product_ids": (str(product),)}
-                )
-                if scope is not None
-                else SeriesScope(provider_ids=("co_ideam",), station_ids=(station,), product_ids=(str(product),))
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows.get(product, ()),
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(CoIdeamRequestPlanner(), needs, config, transport)

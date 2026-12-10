@@ -30,15 +30,10 @@ transport wrapper and mapped to `OutcomeStatus.FAILED`.
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping
-from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
     ProviderConfig,
-    RenderedWindow,
-    SourceAcquisition,
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError
@@ -51,11 +46,9 @@ from rivretrieve._internal.request_planning import (
     ObservationPlan,
     PlannedLookup,
     PlannedObservationRequest,
-    execute_planned_acquisition,
+    failure_targets_for_consumers,
 )
-from rivretrieve._internal.source_acquisition import SourceRequestTarget
-from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
-from rivretrieve._internal.transport import HttpMethod, ReplaySafety, Transport, TransportRequest
+from rivretrieve._internal.transport import HttpMethod, ReplaySafety, TransportRequest
 
 _BASE_URL = "https://www.pegelonline.wsv.de/webservices/rest-api/v2"
 _ZONE = ZoneInfo("Europe/Berlin")
@@ -104,52 +97,9 @@ class PegelOnlineRequestPlanner:
                         request=request,
                         source_coordinates=SourceCoordinates(coordinates),
                         fetch_window=window.bounds,
-                        failure_targets=(SourceRequestTarget(need.station, str(need.product)),),
+                        failure_targets=failure_targets_for_consumers((need,)),
                         service_id=PEGELONLINE_SERVICE_ID,
                         interpret_payload=parse,
                     )
                 )
         return ObservationPlan(requests=tuple(requests))
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Acquire bounded PEGELONLINE REST API v2 windows via the shared request planner."""
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={
-                        "provider_ids": ("de_pegelonline",),
-                        "station_ids": (station,),
-                        "product_ids": (str(product),),
-                    }
-                )
-                if scope is not None
-                else SeriesScope(provider_ids=("de_pegelonline",), station_ids=(station,), product_ids=(str(product),))
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows[product],
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(PegelOnlineRequestPlanner(), needs, config, transport)

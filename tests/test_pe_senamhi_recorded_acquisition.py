@@ -6,10 +6,27 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
-from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
-from rivretrieve._internal.providers.pe_senamhi.fetch import SenamhiSourceCoordinates, fetch, window_declaration
+from rivretrieve._internal.engine import (
+    ProductConfig,
+    ProviderConfig,
+    SourceCoordinates,
+    Unit,
+    UnknownTemporalSupport,
+    WindowEndpoint,
+    ZoneValue,
+    _make_fetch_window,
+)
+from rivretrieve._internal.primitives import ProductId
+from rivretrieve._internal.providers.pe_senamhi.fetch import (
+    PeSenamhiRequestPlanner,
+    SenamhiSourceCoordinates,
+    window_declaration,
+)
+from rivretrieve._internal.request_planning import merge_fetch_windows
+from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 
 @pytest.mark.recorded("maintenance/observations/pe_senamhi/retrieval")
@@ -89,11 +106,45 @@ def test_retained_acquisition_preserves_exact_request_and_response(
                 )
             return response
 
-    result = fetch((station,), {"selected": coordinate}, {"selected": planned}, Replay())
+    product = ProductId("selected")
+    cfg = ProviderConfig(
+        zone=ZoneValue("unknown"),
+        products={
+            product: ProductConfig(
+                SourceCoordinates(coordinate),
+                Unit.M3_S if coordinate.variable == "FLOW" else Unit.M,
+                UnknownTemporalSupport(),
+            )
+        },
+    )
+    fetch_window = merge_fetch_windows([win.bounds for win in planned if win.bounds is not None])
+    result = execute_planner_fetch(
+        PeSenamhiRequestPlanner(),
+        "pe_senamhi",
+        (station,),
+        (product,),
+        {product: planned},
+        fetch_window,
+        cfg,
+        Replay(),
+    )
     assert len(calls) == 1
     assert receipt["http_status"] == status
     if status == 200:
+        failed_outcomes = tuple(
+            outcome
+            for item in result.interpretations
+            for outcome in item.parsed.outcomes
+            if outcome.status is OutcomeStatus.FAILED
+        )
+        failed_issues = tuple(
+            issue
+            for item in result.interpretations
+            for issue in item.parsed.issues
+            if issue.code == "source.response_failed"
+        )
         assert not result.failed_requests and not result.outcomes and not result.issues
+        assert not failed_outcomes and not failed_issues
         assert len(result.value) == 1
         unchanged = result.value[0].content == content
         assert unchanged, "Original bytes changed"

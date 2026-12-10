@@ -14,12 +14,13 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.de_pegelonline.config import config, window_declarations
-from rivretrieve._internal.providers.de_pegelonline.fetch import fetch
+from rivretrieve._internal.providers.de_pegelonline.fetch import PegelOnlineRequestPlanner
 from rivretrieve._internal.providers.de_pegelonline.series import source_series
 from rivretrieve._internal.source_acquisition import SourceResponseMeaning
 from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 _STATION = "station"
 _BASE = "https://www.pegelonline.wsv.de/webservices/rest-api/v2"
@@ -86,7 +87,16 @@ def test_request_uses_uuid_shortname_json_route_with_explicit_start_and_end():
     window = _window(datetime(2026, 11, 1, 0, 0, 0), datetime(2026, 11, 2, 0, 0, 0))
     transport = _FixedResponseTransport(200, [])
 
-    fetch((_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport)
+    execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (window,)},
+        window.bounds,
+        config(),
+        transport,
+    )
 
     assert len(transport.requests) == 1
     request = transport.requests[0]
@@ -103,7 +113,16 @@ def test_request_uses_unshifted_cest_wall_clock_offset_in_summer():
     window = _window(datetime(2026, 7, 1, 0, 0, 0), datetime(2026, 7, 2, 0, 0, 0))
     transport = _FixedResponseTransport(200, [])
 
-    fetch((_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport)
+    execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (window,)},
+        window.bounds,
+        config(),
+        transport,
+    )
 
     assert transport.requests[0].params == {
         "start": "2026-07-01T00:00:00+02:00",
@@ -117,7 +136,16 @@ def test_window_crossing_the_real_2026_10_25_dst_transition_renders_both_offsets
     window = _window(datetime(2026, 10, 25, 0, 0, 0), datetime(2026, 10, 25, 4, 0, 0))
     transport = _FixedResponseTransport(200, [])
 
-    fetch((_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport)
+    execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (window,)},
+        window.bounds,
+        config(),
+        transport,
+    )
 
     assert transport.requests[0].params == {
         "start": "2026-10-25T00:00:00+02:00",
@@ -125,7 +153,16 @@ def test_window_crossing_the_real_2026_10_25_dst_transition_renders_both_offsets
     }
 
     repeated_hour = _window(datetime(2026, 10, 25, 2, 0, 0), datetime(2026, 10, 25, 2, 0, 0))
-    fetch((_STATION,), (product,), {product: (repeated_hour,)}, repeated_hour.bounds, config(), transport)
+    execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (repeated_hour,)},
+        repeated_hour.bounds,
+        config(),
+        transport,
+    )
     assert transport.requests[1].params == {
         "start": "2026-10-25T02:00:00+02:00",
         "end": "2026-10-25T02:00:00+01:00",
@@ -164,7 +201,16 @@ def test_spring_forward_nonexistent_local_times_advance_to_first_valid_instant()
         ),
     ):
         window = _window(start_dt, end_dt)
-        fetch((_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport)
+        execute_planner_fetch(
+            PegelOnlineRequestPlanner(),
+            "de_pegelonline",
+            (_STATION,),
+            (product,),
+            {product: (window,)},
+            window.bounds,
+            config(),
+            transport,
+        )
         assert transport.requests[-1].params == {"start": expected_start, "end": expected_end}
 
 
@@ -178,7 +224,16 @@ def test_plan_windows_renders_the_real_dst_transition_through_the_declared_windo
     (rendered,) = plan_windows(fetch_window, declaration)
     transport = _FixedResponseTransport(200, [])
 
-    fetch((_STATION,), (product,), {product: (rendered,)}, fetch_window, config(), transport)
+    execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (rendered,)},
+        fetch_window,
+        config(),
+        transport,
+    )
 
     assert transport.requests[0].params == {
         "start": "2026-10-25T00:00:00+02:00",
@@ -192,8 +247,16 @@ def test_http_200_empty_array_outside_retention_is_unresolved_not_empty():
     series = source_series(_STATION, "W", unit="cm", equidistance=15)
     transport = _FixedResponseTransport(200, [])
 
-    acquired = fetch(
-        (_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport, known_series=(series,)
+    acquired = execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (window,)},
+        window.bounds,
+        config(),
+        transport,
+        known_series=(series,),
     )
 
     assert acquired.failed_requests == ()
@@ -220,7 +283,16 @@ def test_http_404_fails_loudly_and_is_not_mapped_to_no_observations():
     window = _window(datetime(2026, 11, 1), datetime(2026, 11, 2))
     transport = _RaisingTransport(TransportFailureReason.HTTP_STATUS, 404)
 
-    acquired = fetch((_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport)
+    acquired = execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (window,)},
+        window.bounds,
+        config(),
+        transport,
+    )
 
     assert acquired.outcomes == ()
     assert len(acquired.failed_requests) == 1
@@ -234,7 +306,16 @@ def test_raised_transport_failure_surfaces_as_failed_request_not_absorbed():
     window = _window(datetime(2026, 11, 1), datetime(2026, 11, 2))
     transport = _RaisingTransport(TransportFailureReason.RETRY_EXHAUSTED, 503)
 
-    acquired = fetch((_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport)
+    acquired = execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (window,)},
+        window.bounds,
+        config(),
+        transport,
+    )
 
     assert acquired.outcomes == ()
     assert len(acquired.failed_requests) == 1
@@ -251,8 +332,16 @@ def test_success_preserves_native_time_zone_per_row_and_null_values():
     ]
     transport = _FixedResponseTransport(200, body)
 
-    acquired = fetch(
-        (_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport, known_series=(series,)
+    acquired = execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (window,)},
+        window.bounds,
+        config(),
+        transport,
+        known_series=(series,),
     )
 
     assert len(acquired.interpretations) == 1
@@ -281,8 +370,16 @@ def test_dst_duplicate_wall_clock_hour_rows_stay_distinguishable():
     ]
     transport = _FixedResponseTransport(200, body)
 
-    acquired = fetch(
-        (_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport, known_series=(series,)
+    acquired = execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (window,)},
+        window.bounds,
+        config(),
+        transport,
+        known_series=(series,),
     )
 
     rows = acquired.interpretations[0].parsed.rows
@@ -300,8 +397,16 @@ def test_trm_product_captures_the_difference_annotation():
     ]
     transport = _FixedResponseTransport(200, body)
 
-    acquired = fetch(
-        (_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport, known_series=(series,)
+    acquired = execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (window,)},
+        window.bounds,
+        config(),
+        transport,
+        known_series=(series,),
     )
 
     parsed = acquired.interpretations[0].parsed
@@ -316,7 +421,9 @@ def test_trm_wt_allows_absent_difference_while_trm_still_requires_it():
     trm_series = source_series(_STATION, "TRM", unit="cm")
     body = [{"timestamp": "2026-11-22T16:00:00+01:00", "value": 8.4}]
 
-    trm_wt_acquired = fetch(
+    trm_wt_acquired = execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
         (_STATION,),
         (ProductId("TRM_WT"),),
         {ProductId("TRM_WT"): (window,)},
@@ -330,7 +437,9 @@ def test_trm_wt_allows_absent_difference_while_trm_still_requires_it():
     assert trm_wt_parsed.rows["value"].to_list() == [8.4]
     assert trm_wt_parsed.annotations.observation_tables["de_pegelonline.trm"].rows["difference"].to_list() == [None]
 
-    trm_acquired = fetch(
+    trm_acquired = execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
         (_STATION,),
         (ProductId("TRM"),),
         {ProductId("TRM"): (window,)},
@@ -350,8 +459,16 @@ def test_w_product_never_carries_the_difference_annotation():
     body = [{"timestamp": "2026-11-01T01:15:00+01:00", "value": 150.0}]
     transport = _FixedResponseTransport(200, body)
 
-    acquired = fetch(
-        (_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport, known_series=(series,)
+    acquired = execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (window,)},
+        window.bounds,
+        config(),
+        transport,
+        known_series=(series,),
     )
 
     assert acquired.interpretations[0].parsed.annotations.is_empty
@@ -363,7 +480,16 @@ def test_unknown_series_identity_is_unresolved_not_silently_dropped():
     body = [{"timestamp": "2026-11-01T01:00:00+01:00", "value": 10.0}]
     transport = _FixedResponseTransport(200, body)
 
-    acquired = fetch((_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport)
+    acquired = execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (window,)},
+        window.bounds,
+        config(),
+        transport,
+    )
 
     outcomes = acquired.interpretations[0].parsed.outcomes
     assert len(outcomes) == 1
@@ -375,7 +501,16 @@ def test_malformed_json_response_fails_loudly():
     window = _window(datetime(2026, 11, 1), datetime(2026, 11, 2))
     transport = _FixedResponseTransport(200, b"not-json")
 
-    acquired = fetch((_STATION,), (product,), {product: (window,)}, window.bounds, config(), transport)
+    acquired = execute_planner_fetch(
+        PegelOnlineRequestPlanner(),
+        "de_pegelonline",
+        (_STATION,),
+        (product,),
+        {product: (window,)},
+        window.bounds,
+        config(),
+        transport,
+    )
 
     parsed = acquired.interpretations[0].parsed
     outcomes = parsed.outcomes

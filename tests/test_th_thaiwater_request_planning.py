@@ -25,10 +25,10 @@ from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.providers.th_thaiwater import parse as th_thaiwater_parse
 from rivretrieve._internal.providers.th_thaiwater.config import config
 from rivretrieve._internal.providers.th_thaiwater.declaration import declaration
-from rivretrieve._internal.providers.th_thaiwater.fetch import fetch
-from rivretrieve._internal.providers.th_thaiwater.issue_codes import ThThaiWaterObservationIssueCodes
+from rivretrieve._internal.providers.th_thaiwater.fetch import ThThaiWaterRequestPlanner
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import TransportRequest, TransportResponse
+from tests._planner_helpers import execute_planner_fetch
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
@@ -195,7 +195,7 @@ def test_th_thaiwater_source_result_no_emits_failed_issue_from_single_decode(mon
     assert len(transport.requests) == 1
     assert loads_calls == 1
     assert res.canonical_rows.is_empty()
-    failed_issues = [i for i in res.issues if i.code == ThThaiWaterObservationIssueCodes.SOURCE_REQUEST_FAILED]
+    failed_issues = [i for i in res.issues if i.code == "source_request_failed"]
     assert len(failed_issues) >= 1
 
 
@@ -275,7 +275,16 @@ def test_th_thaiwater_store_reuse_and_compatibility_fetch(
         WindowEndpoint.from_datetime(datetime(2026, 8, 2, 23, 59, 59)),
     )
     rendered = {p: (RenderedWindow("2026-08-01", "2026-08-02", fetch_win),) for p in _PRODUCTS}
-    compat = fetch(("1373273",), _PRODUCTS, rendered, fetch_win, config(), _ThaiWaterTransport({"1373273": _ok_doc()}))
+    compat = execute_planner_fetch(
+        ThThaiWaterRequestPlanner(),
+        "th_thaiwater",
+        ("1373273",),
+        _PRODUCTS,
+        rendered,
+        fetch_win,
+        config(),
+        _ThaiWaterTransport({"1373273": _ok_doc()}),
+    )
     assert len(compat.value) == 1
     assert compat.value[0].station_products == (
         ("1373273", ProductId("discharge_reported")),

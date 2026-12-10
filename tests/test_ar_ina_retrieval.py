@@ -41,7 +41,7 @@ from rivretrieve._internal.providers.ar_ina.config import (
     window_declarations,
 )
 from rivretrieve._internal.providers.ar_ina.declaration import declaration
-from rivretrieve._internal.providers.ar_ina.fetch import ArInaRequestPlanner, fetch, resolve_series_lookup
+from rivretrieve._internal.providers.ar_ina.fetch import ArInaRequestPlanner, resolve_series_lookup
 from rivretrieve._internal.providers.ar_ina.parse import parse
 from rivretrieve._internal.providers.ar_ina.series import (
     IN_SCOPE_SERIES_SPECS,
@@ -65,6 +65,7 @@ from rivretrieve._internal.transport import (
     TransportRequest,
     TransportResponse,
 )
+from tests._planner_helpers import execute_planner_fetch
 from tests.test_internal_driver import _provenance
 
 _RETRIEVED_AT = datetime(2026, 11, 7, 0, 10, tzinfo=UTC)
@@ -963,7 +964,9 @@ def test_partial_second_chunk_failure_disappeared_catalogue_series_lookup_failur
         WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
     )
     with pytest.raises(FatalContractError):
-        fetch((), (ProductId("stage_hourly"),), {}, fw, cfg, transport)
+        execute_planner_fetch(
+            ArInaRequestPlanner(), "ar_ina", ("52",), (ProductId("stage_hourly"),), {}, fw, cfg, transport
+        )
     with pytest.raises(FatalContractError):
         parse(
             Payload(

@@ -13,9 +13,10 @@ import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.engine import RenderedWindow
 from rivretrieve._internal.issues import IssuePolicyError
 from rivretrieve._internal.providers.cz_chmi.config import config
-from rivretrieve._internal.providers.cz_chmi.fetch import fetch
+from rivretrieve._internal.providers.cz_chmi.fetch import CzChmiRequestPlanner
 from rivretrieve._internal.providers.cz_chmi.parse import parse
 from rivretrieve._internal.recordings import ReplayTransport
+from tests._planner_helpers import execute_planner_fetch
 from tests.test_cz_chmi_observations import _DQ, _HQ, _PRODUCTS, _STATION, _window
 from tests.test_source_field_boundaries import AlteredResponseTransport
 
@@ -23,7 +24,9 @@ from tests.test_source_field_boundaries import AlteredResponseTransport
 def _payload(
     retained_evidence_root,
 ):
-    return fetch(
+    return execute_planner_fetch(
+        CzChmiRequestPlanner(),
+        "cz_chmi",
         (_STATION,),
         _PRODUCTS[:3],
         {p: (RenderedWindow("2023", None, _window()),) for p in _PRODUCTS[:3]},
@@ -149,7 +152,9 @@ def test_recorded_hourly_nonmidnight_labels_remain_valid(
     retained_evidence_root,
 ):
     products = _PRODUCTS[3:]
-    payload = fetch(
+    payload = execute_planner_fetch(
+        CzChmiRequestPlanner(),
+        "cz_chmi",
         (_STATION,),
         products,
         {p: (RenderedWindow("2023", None, _window()),) for p in products},

@@ -97,8 +97,9 @@ def test_nve_explicit_version_is_sent_instead_of_upstream_default(retained_evide
     from dataclasses import replace
 
     from rivretrieve._internal.engine import RenderedWindow, SourceCoordinates
-    from rivretrieve._internal.providers.no_nve.fetch import fetch
+    from rivretrieve._internal.providers.no_nve.fetch import NoNveRequestPlanner
     from rivretrieve._internal.recordings import ReplayTransport
+    from tests._planner_helpers import execute_planner_fetch
 
     config = nve_config()
     product = ProductId("discharge_daily_mean")
@@ -114,7 +115,9 @@ def test_nve_explicit_version_is_sent_instead_of_upstream_default(retained_evide
         )
         for version in (1, "omitted")
     ]
-    response = fetch(
+    response = execute_planner_fetch(
+        NoNveRequestPlanner(),
+        "no_nve",
         ("109.42.0",),
         (product,),
         {product: (RenderedWindow("2024-01-01", "2024-01-03"),)},
@@ -167,9 +170,10 @@ def test_ana_unrepresentable_consistency_preserves_its_representable_sibling(ret
 )
 def test_nve_all_known_versions_are_requested_separately_with_null_series_preserved(retained_evidence_root: Path):
     from rivretrieve._internal.engine import RenderedWindow
-    from rivretrieve._internal.providers.no_nve.fetch import fetch
+    from rivretrieve._internal.providers.no_nve.fetch import NoNveRequestPlanner
     from rivretrieve._internal.recordings import ReplayTransport
     from rivretrieve._internal.source_series import SeriesScope
+    from tests._planner_helpers import execute_planner_fetch
 
     config = nve_config()
     product = ProductId("discharge_daily_mean")
@@ -184,7 +188,9 @@ def test_nve_all_known_versions_are_requested_separately_with_null_series_preser
             ).series
         )
     scope = SeriesScope(provider_ids=("no_nve",), station_ids=("109.42.0",), product_ids=(product,))
-    acquired = fetch(
+    acquired = execute_planner_fetch(
+        NoNveRequestPlanner(),
+        "no_nve",
         ("109.42.0",),
         (product,),
         {product: (RenderedWindow("2024-01-01", "2024-01-03"),)},
@@ -239,9 +245,10 @@ def test_swiss_stage_reference_is_not_inferred_from_variant_name():
 def test_nve_one_failed_explicit_version_does_not_discard_successful_sibling(retained_evidence_root: Path):
     from rivretrieve._internal.driver import _SourceResponseTransport
     from rivretrieve._internal.engine import RenderedWindow
-    from rivretrieve._internal.providers.no_nve.fetch import fetch
+    from rivretrieve._internal.providers.no_nve.fetch import NoNveRequestPlanner
     from rivretrieve._internal.recordings import ReplayTransport
     from rivretrieve._internal.source_series import RestrictionKind, SeriesScope
+    from tests._planner_helpers import execute_planner_fetch
 
     config = nve_config()
     product = ProductId("discharge_daily_mean")
@@ -257,7 +264,9 @@ def test_nve_one_failed_explicit_version_does_not_discard_successful_sibling(ret
         restriction=RestrictionKind.EXPLICIT,
         variants=("1", "99999"),
     )
-    acquired = fetch(
+    acquired = execute_planner_fetch(
+        NoNveRequestPlanner(),
+        "no_nve",
         ("109.42.0",),
         (product,),
         {product: (RenderedWindow("2024-01-01", "2024-01-03"),)},

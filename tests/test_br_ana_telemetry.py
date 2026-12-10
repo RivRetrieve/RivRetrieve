@@ -221,15 +221,18 @@ def _payload(retained_evidence_root, product: ProductId, anchor: str = "2024-01-
     # Capture payload from real fetch, preserving its exact source tags and origin.
     from rivretrieve._internal.coverage import RequestedInterval
     from rivretrieve._internal.driver import _padded_interval
-    from rivretrieve._internal.providers.br_ana.fetch import fetch
+    from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner
     from rivretrieve._internal.window_planning import plan_windows
+    from tests._planner_helpers import execute_planner_fetch
 
     declaration = window_declarations().products[product]
     window = _padded_interval(
         RequestedInterval(datetime(2024, 1, 1), datetime(2024, 1, 2)),
         padding=declaration.fetch_padding,
     )
-    return fetch(
+    return execute_planner_fetch(
+        BrAnaRequestPlanner(),
+        "br_ana",
         ("15400000",),
         (product,),
         {product: plan_windows(window, declaration)},

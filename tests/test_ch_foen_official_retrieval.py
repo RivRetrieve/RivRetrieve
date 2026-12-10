@@ -68,8 +68,9 @@ def test_official_fetch_splits_only_documented_overflow_and_keeps_sibling_succes
 
     from rivretrieve._internal.engine import RenderedWindow
     from rivretrieve._internal.providers.ch_foen.official_config import config
-    from rivretrieve._internal.providers.ch_foen.official_fetch import fetch
+    from rivretrieve._internal.providers.ch_foen.official_fetch import ChFoenRequestPlanner
     from rivretrieve._internal.transport import TransportResponse
+    from tests._planner_helpers import execute_planner_fetch
 
     product = ProductId("discharge_10min_mean")
     window = _make_fetch_window(
@@ -106,14 +107,15 @@ def test_official_fetch_splits_only_documented_overflow_and_keeps_sibling_succes
                 {},
             )
 
-    acquired = fetch(
+    acquired = execute_planner_fetch(
+        ChFoenRequestPlanner(timestamp_precision=timedelta(seconds=1)),
+        "ch_foen",
         ("station",),
         (product,),
         {product: (rendered,)},
         window,
         config(),
         Transport(),
-        timestamp_precision=timedelta(seconds=1),
     )
     assert len(requests) == 3
     assert len(acquired.value) == 1
@@ -880,9 +882,11 @@ def test_ch_foen_deduplicated_subdivision_spec_compares_equal_and_preserves_cons
     overflow_step = subdivision.on_response(overflow_response, (need_a, need_b), "acq-overflow", cfg)
     assert overflow_step is not None
     assert len(overflow_step.children) == 2
+    from rivretrieve._internal.source_acquisition import SourceRequestTarget
+
     for child in overflow_step.children:
         assert {c.scope for c in child.consumers} == {scope_a, scope_b}
-        assert len(child.failure_targets) == 2
+        assert child.failure_targets == (SourceRequestTarget("station", str(product)),)
 
     error_response = TransportResponse(
         json.dumps({"data": None, "errors": [{"errorType": "InternalError", "message": "boom", "path": []}]}).encode(),

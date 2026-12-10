@@ -8,15 +8,11 @@ from __future__ import annotations
 import json
 from collections.abc import Hashable, Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime
 from typing import cast
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
     ProviderConfig,
     RenderedWindow,
-    SourceAcquisition,
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
@@ -40,20 +36,16 @@ from rivretrieve._internal.request_planning import (
     PlannedObservationRequest,
     ResolvedLookup,
     effective_service_policy,
-    execute_planned_acquisition,
     merge_fetch_windows,
 )
 from rivretrieve._internal.source_series import (
     PhysicalFacts,
     RestrictionKind,
-    SeriesScope,
-    SeriesWindow,
     SourceIdentity,
     SourceSeries,
-    TimeAxis,
     stable_id,
 )
-from rivretrieve._internal.transport import HttpMethod, ReplaySafety, Transport, TransportRequest
+from rivretrieve._internal.transport import HttpMethod, ReplaySafety, TransportRequest
 
 _URL = "https://hydapi.nve.no/api/v1/Observations"
 _SERIES_URL = "https://hydapi.nve.no/api/v1/Series"
@@ -319,48 +311,6 @@ class NoNveRequestPlanner:
                 )
             )
         return ObservationPlan(requests=tuple(requests_list), issues=tuple(issues))
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={
-                        "provider_ids": ("no_nve",),
-                        "station_ids": (station,),
-                        "product_ids": (str(product),),
-                    }
-                )
-                if scope is not None
-                else SeriesScope(provider_ids=("no_nve",), station_ids=(station,), product_ids=(str(product),))
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows[product],
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(NoNveRequestPlanner(), needs, config, transport)
 
 
 def _coordinates(product: ProductId, config: ProviderConfig) -> NoNveSourceCoordinates:

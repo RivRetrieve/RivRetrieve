@@ -21,7 +21,7 @@ from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.br_ana import parse as br_ana_parse
 from rivretrieve._internal.providers.br_ana.config import config
 from rivretrieve._internal.providers.br_ana.declaration import declaration
-from rivretrieve._internal.providers.br_ana.fetch import fetch
+from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import (
@@ -31,6 +31,7 @@ from rivretrieve._internal.transport import (
     TransportRequest,
     TransportResponse,
 )
+from tests._planner_helpers import execute_planner_fetch
 
 _STATION = "15400000"
 _ALL_PRODUCTS = (
@@ -322,7 +323,16 @@ def test_br_ana_single_product_compatibility_fetch_and_parse_preserved() -> None
     rendered = {
         ProductId("stage_daily_mean_bruto"): (RenderedWindow("2024-06-01", "2024-06-30", fetch_win),),
     }
-    acq = fetch((_STATION,), (ProductId("stage_daily_mean_bruto"),), rendered, fetch_win, config(), transport)
+    acq = execute_planner_fetch(
+        BrAnaRequestPlanner(),
+        "br_ana",
+        (_STATION,),
+        (ProductId("stage_daily_mean_bruto"),),
+        rendered,
+        fetch_win,
+        config(),
+        transport,
+    )
     assert len(acq.value) == 1
     parsed = br_ana_parse.parse(acq.value[0], config())
     assert {s.product_id for s in parsed.series} == {"stage_daily_mean_bruto", "stage_daily_mean_consistido"}

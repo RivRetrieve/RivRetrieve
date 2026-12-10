@@ -34,9 +34,8 @@ def test_ba_fhmzbih_metadata_failure_emits_canonical_failed_outcome_and_issue():
     from datetime import UTC, datetime
 
     from rivretrieve._internal.engine import Payload, SourceCallOrigin, WindowEndpoint, _make_fetch_window
-    from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
     from rivretrieve._internal.providers.ba_fhmzbih.config import config
-    from rivretrieve._internal.providers.ba_fhmzbih.parse import interpret_metadata_payload
+    from rivretrieve._internal.providers.ba_fhmzbih.parse import interpret_metadata_group
     from rivretrieve._internal.source_series import OutcomeStatus
     from rivretrieve._internal.transport import TransportResponse
 
@@ -58,11 +57,10 @@ def test_ba_fhmzbih_metadata_failure_emits_canonical_failed_outcome_and_issue():
         ),
         prerequisite_calls=(),
     )
-    parsed = interpret_metadata_payload(
-        payload,
-        config(),
-        error=UnsupportedSourceStructureError("bad metadata table"),
-    )
+    (groups, errors), by_pair = interpret_metadata_group(payload, {("100", product): payload}, cfg)
+    assert groups == {}
+    assert errors == {}
+    parsed = by_pair[("100", product)]
     assert [o.status for o in parsed.outcomes] == [OutcomeStatus.FAILED]
     assert len(parsed.issues) == 1
     assert parsed.issues[0].severity == "error"

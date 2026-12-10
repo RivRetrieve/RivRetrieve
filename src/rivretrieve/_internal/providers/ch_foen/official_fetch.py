@@ -9,14 +9,12 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from uuid import uuid4
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
     FetchWindow,
     InterpretedPayload,
     Payload,
     ProviderConfig,
     RenderedWindow,
-    SourceAcquisition,
     SourceCallOrigin,
     SourceCoordinates,
     SourceQuery,
@@ -34,21 +32,16 @@ from rivretrieve._internal.request_planning import (
     PlannedObservationRequest,
     SubdivisionStep,
     WindowSubdivisionSpec,
-    execute_planned_acquisition,
+    failure_targets_for_consumers,
 )
-from rivretrieve._internal.source_acquisition import SourceRequestTarget
 from rivretrieve._internal.source_series import (
     OutcomeStatus,
     RetrievalOutcome,
-    SeriesScope,
     SeriesWindow,
-    SourceSeries,
-    TimeAxis,
 )
 from rivretrieve._internal.transport import (
     HttpMethod,
     ReplaySafety,
-    Transport,
     TransportRequest,
     TransportResponse,
 )
@@ -210,7 +203,7 @@ def _build_window_request(
         request=_graphql_request(query),
         source_coordinates=SourceCoordinates(coordinates),
         fetch_window=bounds,
-        failure_targets=tuple(SourceRequestTarget(consumer.station, str(consumer.product)) for consumer in consumers),
+        failure_targets=failure_targets_for_consumers(consumers),
         service_id="ch_foen.bafu_graphql",
         subdivision=WindowSubdivisionSpec(on_response=handler),
     )
@@ -258,51 +251,6 @@ class ChFoenRequestPlanner:
             for window in need.rendered:
                 requests.append(self._window_request(need, coordinates, window))
         return ObservationPlan(requests=tuple(requests))
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    timestamp_precision: timedelta = TIMESTAMP_PRECISION,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Acquire bounded official FOEN GraphQL windows via the shared request planner."""
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={"provider_ids": ("ch_foen",), "station_ids": (station,), "product_ids": (str(product),)}
-                )
-                if scope is not None
-                else SeriesScope(provider_ids=("ch_foen",), station_ids=(station,), product_ids=(str(product),))
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows[product],
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(
-        ChFoenRequestPlanner(timestamp_precision=timestamp_precision),
-        needs,
-        config,
-        transport,
-    )
 
 
 def _decode_response_meaning(content: bytes, route: str) -> tuple[_ResponseMeaning, str | None, list[object] | None]:
