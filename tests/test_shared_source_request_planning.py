@@ -4519,3 +4519,68 @@ def test_provider_series_unsupported_source_structure_maps_to_failed_while_unadm
         ),
     )
     assert [o.status for o in res.outcomes] == [OutcomeStatus.UNSUPPORTED]
+
+
+def test_sanitize_interpreted_payload_filters_series_annotation_tables() -> None:
+    import polars as pl
+
+    from rivretrieve._internal.engine import (
+        InterpretedPayload,
+        Payload,
+        RowsSchema,
+        SourceCallOrigin,
+        SourceCoordinates,
+        WindowEndpoint,
+        _make_fetch_window,
+    )
+    from rivretrieve._internal.request_planning import _sanitize_interpreted_payload
+    from rivretrieve._internal.source_annotations import (
+        SERIES_STRUCTURAL_SCHEMA,
+        AnnotationBundle,
+        AnnotationField,
+        AnnotationSchema,
+        AnnotationScope,
+        SeriesAnnotationTable,
+    )
+    from rivretrieve._internal.source_series import ParsedSeries
+    from rivretrieve._internal.transport import TransportResponse
+
+    schema = AnnotationSchema(
+        schema_id="test.series_meta",
+        provider_id="test_provider",
+        scope=AnnotationScope.SERIES,
+        fields=(AnnotationField(name="flag", dtype="String", description="Test series flag"),),
+    )
+    ann_rows = pl.DataFrame(
+        {"series_id": ["s-bad", "s-good"], "flag": ["drop", "keep"]},
+        schema={**SERIES_STRUCTURAL_SCHEMA, **schema.polars_schema()},
+    )
+    bundle = AnnotationBundle(
+        series_tables={schema.schema_id: SeriesAnnotationTable.from_rows(schema=schema, rows=ann_rows)}
+    )
+    fw = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
+    )
+    payload = Payload(
+        source_coordinates=SourceCoordinates("c"),
+        station_products=(("st1", ProductId("flow")),),
+        fetch_window=fw,
+        content=b"{}",
+        origin=SourceCallOrigin.from_response(
+            TransportResponse(b"{}", 200, _utc(2026, 1, 1, 0), "application/json", "https://example.test", {})
+        ),
+        prerequisite_calls=(),
+    )
+    ip = InterpretedPayload.from_payload(
+        payload,
+        ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (), annotations=bundle),
+    )
+    sanitized = _sanitize_interpreted_payload(
+        ip,
+        sanitize_pairs=frozenset(),
+        sanitize_series_ids=frozenset({"s-bad"}),
+    )
+    remaining = sanitized.parsed.annotations.series_tables[schema.schema_id].rows
+    assert remaining["series_id"].to_list() == ["s-good"]
+    assert remaining["flag"].to_list() == ["keep"]

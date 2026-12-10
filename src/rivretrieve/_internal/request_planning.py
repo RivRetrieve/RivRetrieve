@@ -620,6 +620,18 @@ def _sanitize_interpreted_payload(
         ip.parsed.annotations,
         ~pl.col("series_id").is_in(excluded),
     )
+    if filtered_annotations.series_tables:
+        narrowed_series_tables = {}
+        for schema_id, table in filtered_annotations.series_tables.items():
+            kept_ids = {sid for sid in table.rows["series_id"].to_list() if sid not in sanitize_series_ids}
+            if kept_ids:
+                narrowed = table.narrow(kept_ids)
+                if narrowed.row_count > 0:
+                    narrowed_series_tables[schema_id] = narrowed
+        filtered_annotations = AnnotationBundle(
+            observation_tables=filtered_annotations.observation_tables,
+            series_tables=narrowed_series_tables,
+        )
     filtered_outcomes = tuple(
         o
         for o in ip.parsed.outcomes
