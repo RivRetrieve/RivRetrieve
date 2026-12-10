@@ -28,7 +28,7 @@ from rivretrieve._internal.providers.nl_rws.config import (
     window_declarations,
 )
 from rivretrieve._internal.providers.nl_rws.declaration import declaration
-from rivretrieve._internal.providers.nl_rws.fetch import NlRwsRequestPlanner, fetch
+from rivretrieve._internal.providers.nl_rws.fetch import NlRwsRequestPlanner
 from rivretrieve._internal.providers.nl_rws.parse import parse, parse_group
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import OutcomeStatus, RestrictionKind, SeriesScope, SourceSeries
@@ -40,6 +40,7 @@ from rivretrieve._internal.transport import (
     TransportRequest,
     TransportResponse,
 )
+from tests._planner_helpers import execute_planner_fetch
 
 
 class _RecordingTransport:
@@ -227,7 +228,9 @@ def test_fetch_single_product_enforces_meting_and_preserves_milliseconds() -> No
     fw = _window(start, stop)
     transport = _RecordingTransport([_sample_waarnemingen_json(include_nvt=False, include_gem24h=True)])
 
-    acq = fetch(
+    acq = execute_planner_fetch(
+        NlRwsRequestPlanner(),
+        "nl_rws",
         ("lobith.bovenrijn.tolkamer",),
         (ProductId("discharge_m3s_gem24h"),),
         {ProductId("discharge_m3s_gem24h"): (win,)},
@@ -260,7 +263,9 @@ def test_fetch_coacquires_matching_nvt_gem24h_pair_in_single_post_and_parse_grou
     p_gem = ProductId("discharge_m3s_gem24h")
     transport = _RecordingTransport([_sample_waarnemingen_json(include_nvt=True, include_gem24h=True)])
 
-    acq = fetch(
+    acq = execute_planner_fetch(
+        NlRwsRequestPlanner(),
+        "nl_rws",
         ("lobith.bovenrijn.tolkamer",),
         (p_nvt, p_gem),
         {p_nvt: (win,), p_gem: (win,)},
@@ -313,7 +318,9 @@ def test_fetch_isolates_transport_failures_and_splits_differing_rendered_windows
     p_gem = ProductId("discharge_m3s_gem24h")
     # Differing rendered_windows (2 NVT chunks vs 1 GEM24H chunk) -> separate requests with WaardeBewerkingsMethode
     transport = _RecordingTransport([b"", b"", b""])
-    acq = fetch(
+    acq = execute_planner_fetch(
+        NlRwsRequestPlanner(),
+        "nl_rws",
         ("lobith.bovenrijn.tolkamer",),
         (p_nvt, p_gem),
         {p_nvt: (_rendered(s1, s2), _rendered(s2 + timedelta(seconds=1), s3)), p_gem: (_rendered(s1, s3),)},
@@ -339,7 +346,9 @@ def test_fetch_isolates_transport_failures_and_splits_differing_rendered_windows
             "lobith.bovenrijn.tolkamer": b"",
         }
     )
-    acq2 = fetch(
+    acq2 = execute_planner_fetch(
+        NlRwsRequestPlanner(),
+        "nl_rws",
         ("bad.station", "lobith.bovenrijn.tolkamer"),
         (p_gem,),
         {p_gem: (_rendered(s1, s3),)},
@@ -562,7 +571,9 @@ def test_failed_request_targets_every_known_series_in_scope_and_uses_request_tar
     f230 = _known("other:F230")
 
     # 1. Both parallel series in known_series receive FAILED outcomes on HTTP error.
-    acq_all = fetch(
+    acq_all = execute_planner_fetch(
+        NlRwsRequestPlanner(),
+        "nl_rws",
         ("lobith.bovenrijn.tolkamer",),
         (p_nvt,),
         {p_nvt: (_rendered(s1, s2),)},
@@ -574,7 +585,9 @@ def test_failed_request_targets_every_known_series_in_scope_and_uses_request_tar
     assert {fr.series.series_id for fr in acq_all.failed_requests} == {f216.series_id, f230.series_id}
 
     # 2. Scope narrowed to other:F230 targets only other:F230.
-    acq_scoped = fetch(
+    acq_scoped = execute_planner_fetch(
+        NlRwsRequestPlanner(),
+        "nl_rws",
         ("lobith.bovenrijn.tolkamer",),
         (p_nvt,),
         {p_nvt: (_rendered(s1, s2),)},
@@ -593,7 +606,9 @@ def test_failed_request_targets_every_known_series_in_scope_and_uses_request_tar
     assert [fr.series.series_id for fr in acq_scoped.failed_requests] == [f230.series_id]
 
     # 3. Unknown series uses SourceRequestTarget (series_id is None), not an invented series id.
-    acq_unknown = fetch(
+    acq_unknown = execute_planner_fetch(
+        NlRwsRequestPlanner(),
+        "nl_rws",
         ("lobith.bovenrijn.tolkamer",),
         (p_nvt,),
         {p_nvt: (_rendered(s1, s2),)},

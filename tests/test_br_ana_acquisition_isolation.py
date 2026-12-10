@@ -7,9 +7,10 @@ import pytest
 from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.br_ana.config import config, window_declarations
-from rivretrieve._internal.providers.br_ana.fetch import fetch
+from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 
 @pytest.mark.parametrize(
@@ -45,7 +46,9 @@ def test_independent_chunks_keep_precise_bounds(product, start, end, failed):
                 request_parameters=request.params,
             )
 
-    result = fetch(("15400000",), (product,), {product: windows}, window, config(), Transport())
+    result = execute_planner_fetch(
+        BrAnaRequestPlanner(), "br_ana", ("15400000",), (product,), {product: windows}, window, config(), Transport()
+    )
     assert len(calls) == 3
     assert [payload.fetch_window for payload in result.value] == [
         item.bounds for index, item in enumerate(windows) if index not in failed
@@ -73,7 +76,7 @@ def test_daily_driver_retains_healthy_span_and_failed_call(retained_evidence_roo
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        fetch = staticmethod(fetch)
+        request_planner = BrAnaRequestPlanner()
         parse = staticmethod(parse_response)
 
     class Transport(ReplayTransport):
@@ -136,7 +139,9 @@ def test_unbounded_rendering_is_a_fatal_contract_error():
             pytest.fail("invalid bounds must fail before transport")
 
     with pytest.raises(FatalContractError):
-        fetch(
+        execute_planner_fetch(
+            BrAnaRequestPlanner(),
+            "br_ana",
             ("15400000",),
             (product,),
             {product: (RenderedWindow("2024-01-01", "2024-01-31"),)},
@@ -160,7 +165,9 @@ def test_equal_ana_responses_keep_acquisition_identity_and_call_linkage(retained
         WindowEndpoint.from_datetime(datetime(2024, 1, 3)), WindowEndpoint.from_datetime(datetime(2024, 1, 4))
     )
     windows = plan_windows(window, window_declarations().products[product])
-    original = fetch(
+    original = execute_planner_fetch(
+        BrAnaRequestPlanner(),
+        "br_ana",
         ("15400000",),
         (product,),
         {product: windows},

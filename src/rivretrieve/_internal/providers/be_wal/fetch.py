@@ -6,12 +6,9 @@ from collections.abc import Hashable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
     Payload,
     ProviderConfig,
-    RenderedWindow,
     SourceAcquisition,
     SourceCoordinates,
 )
@@ -43,7 +40,6 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     ResolvedLookup,
-    execute_planned_acquisition,
 )
 from rivretrieve._internal.source_acquisition import FailedSourceRequest
 from rivretrieve._internal.source_series import (
@@ -56,7 +52,7 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 from rivretrieve._internal.time_axis import TimeAxis
-from rivretrieve._internal.transport import HttpMethod, Transport, TransportRequest
+from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
 _JSON_HEADERS = {"Accept": "application/json"}
 _LIST_RETURNFIELDS = "ts_id,ts_name,station_no,stationparameter_name,parametertype_name,ts_unitsymbol"
@@ -354,53 +350,4 @@ class BeWalRequestPlanner:
         )
 
 
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Acquire SPW KiWIS observation chunks using catalogued or live-resolved ``ts_id`` values."""
-    if not stations or not products:
-        raise FatalContractError("be_wal fetch requires at least one station and product")
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.UTC)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.UTC)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={
-                        "provider_ids": ("be_wal",),
-                        "station_ids": (station,),
-                        "product_ids": (str(product),),
-                    }
-                )
-                if scope is not None
-                else SeriesScope(
-                    provider_ids=("be_wal",),
-                    station_ids=(station,),
-                    product_ids=(str(product),),
-                )
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows.get(product, ()),
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(BeWalRequestPlanner(), needs, config, transport)
-
-
-__all__ = ["BeWalRequestPlanner", "fetch", "resolve_timeseries_list"]
+__all__ = ["BeWalRequestPlanner", "resolve_timeseries_list"]

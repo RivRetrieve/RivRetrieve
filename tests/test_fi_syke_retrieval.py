@@ -21,7 +21,7 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.fi_syke.config import config
-from rivretrieve._internal.providers.fi_syke.fetch import fetch
+from rivretrieve._internal.providers.fi_syke.fetch import FiSykeRequestPlanner
 from rivretrieve._internal.providers.fi_syke.generate_catalogue import station_native_table
 from rivretrieve._internal.providers.fi_syke.parse import parse
 from rivretrieve._internal.providers.fi_syke.series import describe_series
@@ -34,6 +34,7 @@ from rivretrieve._internal.transport import (
     TransportResponse,
 )
 from tests._catalogue import catalogue_reader
+from tests._planner_helpers import execute_planner_fetch
 
 _RETRIEVED_AT = datetime(2026, 11, 8, 12, 0, 0, tzinfo=UTC)
 _DISCHARGE = ProductId("discharge_reported")
@@ -98,7 +99,16 @@ def test_fetch_follows_nextlink_across_pages_and_never_sets_top() -> None:
     ]
     transport = _PagedTransport(pages)
     fetch_window = _window(datetime(1959, 1, 1), datetime(1959, 1, 10))
-    result = fetch(("894",), (_DISCHARGE,), _rendered(_DISCHARGE, fetch_window), fetch_window, config(), transport)
+    result = execute_planner_fetch(
+        FiSykeRequestPlanner(),
+        "fi_syke",
+        ("894",),
+        (_DISCHARGE,),
+        _rendered(_DISCHARGE, fetch_window),
+        fetch_window,
+        config(),
+        transport,
+    )
 
     assert len(result.value) == 2
     assert not result.failed_requests
@@ -129,7 +139,16 @@ def test_fetch_never_follows_a_nextlink_to_a_different_entity_set() -> None:
     ).encode()
     transport = _PagedTransport([malicious])
     fetch_window = _window(datetime(1959, 1, 1), datetime(1959, 1, 10))
-    result = fetch(("894",), (_DISCHARGE,), _rendered(_DISCHARGE, fetch_window), fetch_window, config(), transport)
+    result = execute_planner_fetch(
+        FiSykeRequestPlanner(),
+        "fi_syke",
+        ("894",),
+        (_DISCHARGE,),
+        _rendered(_DISCHARGE, fetch_window),
+        fetch_window,
+        config(),
+        transport,
+    )
 
     # The one genuine page is kept; paging simply stops rather than following
     # a nextLink that changes the entity set.
@@ -190,7 +209,16 @@ def test_fetch_stops_immediately_on_malformed_page_and_sanitizes_prior_pages() -
     ]
     transport = _PagedTransport(pages)
     fetch_window = _window(datetime(1959, 1, 1), datetime(1959, 1, 10))
-    result = fetch(("894",), (_DISCHARGE,), _rendered(_DISCHARGE, fetch_window), fetch_window, config(), transport)
+    result = execute_planner_fetch(
+        FiSykeRequestPlanner(),
+        "fi_syke",
+        ("894",),
+        (_DISCHARGE,),
+        _rendered(_DISCHARGE, fetch_window),
+        fetch_window,
+        config(),
+        transport,
+    )
 
     assert len(transport.requests) == 2
     assert len(result.value) == 2
@@ -210,7 +238,16 @@ def test_fetch_cursor_cycle_stops_with_error_issue_and_unresolved_outcome() -> N
     ]
     transport = _PagedTransport(pages)
     fetch_window = _window(datetime(1959, 1, 1), datetime(1959, 1, 10))
-    result = fetch(("894",), (_DISCHARGE,), _rendered(_DISCHARGE, fetch_window), fetch_window, config(), transport)
+    result = execute_planner_fetch(
+        FiSykeRequestPlanner(),
+        "fi_syke",
+        ("894",),
+        (_DISCHARGE,),
+        _rendered(_DISCHARGE, fetch_window),
+        fetch_window,
+        config(),
+        transport,
+    )
 
     assert len(transport.requests) == 2
     assert all(ip.parsed.rows.is_empty() for ip in result.interpretations)
@@ -271,8 +308,15 @@ def test_fetch_reports_a_transport_failure_without_crashing() -> None:
             )
 
     fetch_window = _window(datetime(1959, 1, 1), datetime(1959, 1, 10))
-    result = fetch(
-        ("894",), (_DISCHARGE,), _rendered(_DISCHARGE, fetch_window), fetch_window, config(), _FailingTransport()
+    result = execute_planner_fetch(
+        FiSykeRequestPlanner(),
+        "fi_syke",
+        ("894",),
+        (_DISCHARGE,),
+        _rendered(_DISCHARGE, fetch_window),
+        fetch_window,
+        config(),
+        _FailingTransport(),
     )
     assert not result.value
     assert len(result.failed_requests) == 1
@@ -283,7 +327,16 @@ def test_fetch_reports_a_transport_failure_without_crashing() -> None:
 def test_parse_empty_response_is_an_empty_outcome_not_a_failure(product: ProductId) -> None:
     transport = _PagedTransport([_page([])])
     fetch_window = _window(datetime(2030, 1, 1), datetime(2030, 1, 10))
-    result = fetch(("894",), (product,), _rendered(product, fetch_window), fetch_window, config(), transport)
+    result = execute_planner_fetch(
+        FiSykeRequestPlanner(),
+        "fi_syke",
+        ("894",),
+        (product,),
+        _rendered(product, fetch_window),
+        fetch_window,
+        config(),
+        transport,
+    )
     parsed = parse(result.value[0], config())
     assert parsed.rows.height == 0
     assert parsed.outcomes[0].status is OutcomeStatus.EMPTY

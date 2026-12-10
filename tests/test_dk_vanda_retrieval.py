@@ -7,10 +7,11 @@ import pytest
 
 from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.providers.dk_vanda.config import config, window_declarations
-from rivretrieve._internal.providers.dk_vanda.fetch import fetch
+from rivretrieve._internal.providers.dk_vanda.fetch import DkVandaRequestPlanner
 from rivretrieve._internal.providers.dk_vanda.parse import parse
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 
 def window(start, end):
@@ -65,7 +66,9 @@ def _acquire(station, product, body):
     fw = window("2020-01-01", "2020-01-02")
     rendered = {product: plan_windows(fw, decls.products[product])}
     transport = Transport([body])
-    result = fetch((station,), (product,), rendered, fw, cfg, transport)
+    result = execute_planner_fetch(
+        DkVandaRequestPlanner(), "dk_vanda", (station,), (product,), rendered, fw, cfg, transport
+    )
     assert len(result.value) == 1
     return result.value[0], transport, cfg
 
@@ -280,7 +283,9 @@ def test_invalid_station_failure_is_not_mapped_to_no_observations_meaning():
     rendered = {"discharge": plan_windows(fw, decls.products["discharge"])}
     body = b'{"statusCode":400,"message":"Cannot find station with either id \'00000000\' or operator station id \'\'"}'
     transport = FailingTransport(body, 400)
-    result = fetch(("00000000",), ("discharge",), rendered, fw, cfg, transport)
+    result = execute_planner_fetch(
+        DkVandaRequestPlanner(), "dk_vanda", ("00000000",), ("discharge",), rendered, fw, cfg, transport
+    )
     assert not result.value
     assert len(result.failed_requests) == 1
     failure = result.failed_requests[0]

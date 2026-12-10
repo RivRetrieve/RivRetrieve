@@ -6,10 +6,25 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
-from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
-from rivretrieve._internal.providers.pe_senamhi.fetch import SenamhiSourceCoordinates, fetch, window_declaration
+from rivretrieve._internal.engine import (
+    ProductConfig,
+    ProviderConfig,
+    SourceCoordinates,
+    Unit,
+    UnknownTemporalSupport,
+    WindowEndpoint,
+    ZoneValue,
+    _make_fetch_window,
+)
+from rivretrieve._internal.primitives import ProductId
+from rivretrieve._internal.providers.pe_senamhi.fetch import (
+    PeSenamhiRequestPlanner,
+    SenamhiSourceCoordinates,
+    window_declaration,
+)
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 
 @pytest.mark.recorded("maintenance/observations/pe_senamhi/retrieval")
@@ -89,7 +104,27 @@ def test_retained_acquisition_preserves_exact_request_and_response(
                 )
             return response
 
-    result = fetch((station,), {"selected": coordinate}, {"selected": planned}, Replay())
+    product = ProductId("selected")
+    cfg = ProviderConfig(
+        zone=ZoneValue("unknown"),
+        products={
+            product: ProductConfig(
+                SourceCoordinates(coordinate),
+                Unit.M3_S if coordinate.variable == "FLOW" else Unit.M,
+                UnknownTemporalSupport(),
+            )
+        },
+    )
+    result = execute_planner_fetch(
+        PeSenamhiRequestPlanner(),
+        "pe_senamhi",
+        (station,),
+        (product,),
+        {product: planned},
+        _make_fetch_window(endpoint, endpoint),
+        cfg,
+        Replay(),
+    )
     assert len(calls) == 1
     assert receipt["http_status"] == status
     if status == 200:

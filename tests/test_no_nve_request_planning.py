@@ -17,7 +17,7 @@ from rivretrieve._internal.observations import ObservationProvenance, ReceiptMod
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.no_nve import parse as no_nve_parse
 from rivretrieve._internal.providers.no_nve.declaration import declaration
-from rivretrieve._internal.providers.no_nve.fetch import fetch
+from rivretrieve._internal.providers.no_nve.fetch import NoNveRequestPlanner
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus, RestrictionKind, SeriesScope
 from rivretrieve._internal.transport import (
@@ -27,6 +27,7 @@ from rivretrieve._internal.transport import (
     TransportRequest,
     TransportResponse,
 )
+from tests._planner_helpers import execute_planner_fetch
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
@@ -442,7 +443,9 @@ def test_no_nve_compatibility_fetch_with_scope_and_missing_resolution_safety() -
 
     assert isinstance(declaration.observations, LiveStages)
     t = _CheckTransport()
-    acq = fetch(
+    acq = execute_planner_fetch(
+        NoNveRequestPlanner(),
+        "no_nve",
         ("1.200.0",),
         (ProductId("discharge_daily_mean"), ProductId("discharge_hourly_mean")),
         {
@@ -714,7 +717,9 @@ def test_no_nve_malformed_series_member_preserves_valid_sibling_versions() -> No
             )
 
     transport = _MalformedMemberTransport()
-    acquired = fetch(
+    acquired = execute_planner_fetch(
+        NoNveRequestPlanner(),
+        "no_nve",
         ("109.42.0",),
         (ProductId("discharge_daily_mean"),),
         {

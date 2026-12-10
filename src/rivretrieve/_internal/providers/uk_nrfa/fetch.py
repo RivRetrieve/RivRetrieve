@@ -9,14 +9,11 @@ from typing import cast
 
 import polars as pl
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
     FetchWindow,
     Payload,
     ProviderConfig,
-    RenderedWindow,
     RowsSchema,
-    SourceAcquisition,
     SourceCoordinates,
     StopConvention,
     WindowDeclaration,
@@ -42,7 +39,6 @@ from rivretrieve._internal.request_planning import (
     ObservationPlan,
     PlannedLookup,
     PlannedObservationRequest,
-    execute_planned_acquisition,
     failure_targets_for_consumers,
     merge_fetch_windows,
 )
@@ -50,15 +46,11 @@ from rivretrieve._internal.source_series import (
     OutcomeStatus,
     ParsedSeries,
     RetrievalOutcome,
-    SeriesScope,
     SeriesWindow,
-    SourceSeries,
     stable_id,
 )
-from rivretrieve._internal.time_axis import TimeAxis
 from rivretrieve._internal.transport import (
     HttpMethod,
-    Transport,
     TransportRequest,
 )
 from rivretrieve._internal.window_planning import plan_windows
@@ -294,47 +286,4 @@ class UkNrfaRequestPlanner:
         return ObservationPlan(requests=tuple(requests))
 
 
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Fetch bounded NRFA time-series responses with one shared peak-metadata lookup per station."""
-    if not stations or not products or any(not isinstance(s, str) or not s for s in stations):
-        raise FatalContractError("uk_nrfa fetch requires non-empty stations and products")
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope
-                if scope is not None
-                else SeriesScope(
-                    provider_ids=("uk_nrfa",),
-                    station_ids=(station,),
-                    product_ids=(str(product),),
-                )
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows.get(product, ()),
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(UkNrfaRequestPlanner(), needs, config, transport)
-
-
-__all__ = ("UK_NRFA_SERVICE_ID", "UkNrfaRequestPlanner", "extract_peak_metadata_row", "fetch")
+__all__ = ("UK_NRFA_SERVICE_ID", "UkNrfaRequestPlanner", "extract_peak_metadata_row")

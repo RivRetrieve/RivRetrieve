@@ -23,7 +23,7 @@ from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.ee_est.annotations import EE_EST_ESTMODEL_SCHEMA
 from rivretrieve._internal.providers.ee_est.config import config, window_declarations
 from rivretrieve._internal.providers.ee_est.declaration import declaration
-from rivretrieve._internal.providers.ee_est.fetch import EeEstRequestPlanner, fetch
+from rivretrieve._internal.providers.ee_est.fetch import EeEstRequestPlanner
 from rivretrieve._internal.providers.ee_est.parse import parse
 from rivretrieve._internal.providers.ee_est.series import PRODUCT_SPECS
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
@@ -204,7 +204,6 @@ class _EeEstStages:
     config: ProviderConfig = config()
     window_declarations: ProductWindowDeclarations = window_declarations()
     request_planner: EeEstRequestPlanner = EeEstRequestPlanner()
-    fetch = staticmethod(fetch)
     parse = staticmethod(parse)
 
 

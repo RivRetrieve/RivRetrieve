@@ -31,10 +31,11 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.br_ana.config import config, window_declarations
-from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner, fetch
+from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner
 from rivretrieve._internal.providers.br_ana.parse import parse
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 _PRODUCTS = (
     "discharge_daily_mean_bruto",
@@ -114,7 +115,9 @@ def _payload(retained_evidence_root, product: str, month: str = "2024-01"):
         RequestedInterval(datetime.fromisoformat(month + "-10"), datetime.fromisoformat(month + "-20")),
         padding=declaration.fetch_padding,
     )
-    return fetch(
+    return execute_planner_fetch(
+        BrAnaRequestPlanner(),
+        "br_ana",
         ("15400000",),
         (product_id,),
         {product_id: plan_windows(window, declaration)},

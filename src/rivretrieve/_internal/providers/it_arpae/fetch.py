@@ -8,13 +8,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
     FetchWindow,
     Payload,
     ProviderConfig,
     RenderedWindow,
-    SourceAcquisition,
     SourceCoordinates,
     UnknownOriginFact,
     WindowEndpoint,
@@ -44,11 +42,10 @@ from rivretrieve._internal.request_planning import (
     ObservationPlan,
     PlannedLookup,
     PlannedObservationRequest,
-    execute_planned_acquisition,
     failure_targets_for_consumers,
 )
-from rivretrieve._internal.source_series import RestrictionKind, SeriesScope, SeriesWindow, SourceSeries, TimeAxis
-from rivretrieve._internal.transport import HttpMethod, Transport, TransportRequest
+from rivretrieve._internal.source_series import TimeAxis
+from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
 EVE_REST_BASE_URL = "https://apps.arpae.it/REST"
 PORTATA_ISTANTANEA_URL = "https://dati-simc.arpae.it/opendata/osservati/portata_istantanea/portata_istantanea.json"
@@ -349,63 +346,11 @@ class ItArpaeRequestPlanner:
         )
 
 
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-    station_codes: Mapping[str, ItArpaeStationCodeEntry] = MappingProxyType({}),
-) -> SourceAcquisition:
-    """Acquire ``it_arpae`` observations through ``ItArpaeRequestPlanner``."""
-    if not stations or not products:
-        raise FatalContractError("it_arpae fetch requires at least one station and product")
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=scope
-            if scope is not None
-            else SeriesScope(
-                station_ids=(station,),
-                product_ids=(str(product),),
-                restriction=RestrictionKind.ALL,
-            ),
-            known_series=tuple(
-                item for item in known_series if item.station_id == station and item.product_id == str(product)
-            ),
-            interval=RequestedInterval(
-                start=_endpoint_to_datetime(fetch_window.start),
-                end=_endpoint_to_datetime(fetch_window.end),
-            ),
-            window=SeriesWindow(
-                start=_endpoint_to_datetime(fetch_window.start),
-                end=_endpoint_to_datetime(fetch_window.end),
-            ),
-            fetch_window=fetch_window,
-            rendered=rendered_windows.get(product, ()),
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(
-        ItArpaeRequestPlanner(station_codes=station_codes),
-        needs,
-        config,
-        transport,
-    )
-
-
 __all__ = [
     "EVE_MAX_RESULTS",
     "EVE_REST_BASE_URL",
     "PORTATA_ISTANTANEA_URL",
     "RT_DATA_TIMESERIES_BASE_URL",
     "ItArpaeRequestPlanner",
-    "fetch",
     "format_rfc1123_gmt",
 ]

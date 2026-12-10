@@ -14,12 +14,13 @@ import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.providers.dk_vanda.annotations import DK_VANDA_TEMPERATURE_SCHEMA, VANDA_SWAGGER_URL
 from rivretrieve._internal.providers.dk_vanda.config import config, window_declarations
-from rivretrieve._internal.providers.dk_vanda.fetch import fetch
+from rivretrieve._internal.providers.dk_vanda.fetch import DkVandaRequestPlanner
 from rivretrieve._internal.providers.dk_vanda.parse import parse
 from rivretrieve._internal.source_annotations import AnnotationScope
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
@@ -78,7 +79,9 @@ def _acquire(station: str, rows: list[dict[str, object]]):
     fw = _window("2020-01-01", "2020-01-02")
     rendered = {"temperature": plan_windows(fw, decls.products["temperature"])}
     transport = _Transport([_envelope(station, rows)])
-    result = fetch((station,), ("temperature",), rendered, fw, cfg, transport)
+    result = execute_planner_fetch(
+        DkVandaRequestPlanner(), "dk_vanda", (station,), ("temperature",), rendered, fw, cfg, transport
+    )
     assert len(result.value) == 1
     return result.value[0], cfg
 

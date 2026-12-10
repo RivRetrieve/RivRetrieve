@@ -34,7 +34,7 @@ from rivretrieve._internal.providers.au_bom.config import (
     window_declarations,
 )
 from rivretrieve._internal.providers.au_bom.declaration import declaration
-from rivretrieve._internal.providers.au_bom.fetch import AuBomRequestPlanner, fetch, resolve_timeseries_list
+from rivretrieve._internal.providers.au_bom.fetch import AuBomRequestPlanner, resolve_timeseries_list
 from rivretrieve._internal.providers.au_bom.parse import parse
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import OutcomeStatus
@@ -45,6 +45,7 @@ from rivretrieve._internal.transport import (
     TransportRequest,
     TransportResponse,
 )
+from tests._planner_helpers import execute_planner_fetch
 
 _RETRIEVED_AT = datetime(2026, 11, 3, 12, 0, tzinfo=UTC)
 _DISCHARGE_DAILY = ProductId("discharge_daily_mean_24hr")
@@ -58,7 +59,6 @@ class _AuBomStages:
     config: ProviderConfig = config()
     window_declarations: ProductWindowDeclarations = window_declarations()
     request_planner: AuBomRequestPlanner = AuBomRequestPlanner()
-    fetch = staticmethod(fetch)
     parse = staticmethod(parse)
 
 
@@ -178,7 +178,9 @@ def test_fetch_combines_duplicate_ts_ids_into_one_values_call_per_product() -> N
     fetch_win = _make_fetch_window(
         WindowEndpoint.from_datetime(datetime(2026, 9, 1)), WindowEndpoint.from_datetime(datetime(2026, 9, 2))
     )
-    result = fetch(
+    result = execute_planner_fetch(
+        AuBomRequestPlanner(),
+        "au_bom",
         (station,),
         (_DISCHARGE_DAILY,),
         _rendered_windows(fetch_win, _DISCHARGE_DAILY),
@@ -207,7 +209,9 @@ def test_fetch_list_failure_produces_one_failed_request_per_product_sharing_call
     fetch_win = _make_fetch_window(
         WindowEndpoint.from_datetime(datetime(2026, 9, 1)), WindowEndpoint.from_datetime(datetime(2026, 9, 2))
     )
-    result = fetch(
+    result = execute_planner_fetch(
+        AuBomRequestPlanner(),
+        "au_bom",
         ("410730",),
         (_DISCHARGE_DAILY, _STAGE_DAILY),
         {**_rendered_windows(fetch_win, _DISCHARGE_DAILY), **_rendered_windows(fetch_win, _STAGE_DAILY)},
@@ -235,7 +239,9 @@ def test_fetch_skips_values_call_for_a_product_absent_from_the_list_response() -
     fetch_win = _make_fetch_window(
         WindowEndpoint.from_datetime(datetime(2026, 9, 1)), WindowEndpoint.from_datetime(datetime(2026, 9, 2))
     )
-    result = fetch(
+    result = execute_planner_fetch(
+        AuBomRequestPlanner(),
+        "au_bom",
         (station,),
         (_STAGE_DAILY,),
         _rendered_windows(fetch_win, _STAGE_DAILY),

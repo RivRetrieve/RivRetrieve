@@ -295,16 +295,18 @@ def test_portata_istantanea_coalesces_multiple_stations_into_one_request():
         ),
     }
     transport = _StubTransport({PORTATA_ISTANTANEA_URL: ndjson})
-    from rivretrieve._internal.providers.it_arpae.fetch import fetch
+    from rivretrieve._internal.providers.it_arpae.fetch import ItArpaeRequestPlanner
+    from tests._planner_helpers import execute_planner_fetch
 
-    acq = fetch(
+    acq = execute_planner_fetch(
+        ItArpaeRequestPlanner(station_codes=codes),
+        "it_arpae",
         ("3028", "-/999503,4512860/fidupo"),
         (ProductId("discharge_subdaily_realtime"),),
         {ProductId("discharge_subdaily_realtime"): ()},
         _fetch_window(datetime(2026, 11, 29, 0, 0), datetime(2026, 11, 29, 1, 0)),
         config(),
         transport,
-        station_codes=codes,
     )
     assert len(transport.requests) == 1
     assert len(acq.interpretations) == 2
@@ -335,10 +337,13 @@ def test_eve_pagination_continues_without_hateoas_links(monkeypatch):
     ).encode("utf-8")
     transport = _StubTransport({f"{url}#page=1": p1, f"{url}#page=2": p2})
     from rivretrieve._internal.engine import RenderedWindow
-    from rivretrieve._internal.providers.it_arpae.fetch import fetch
+    from rivretrieve._internal.providers.it_arpae.fetch import ItArpaeRequestPlanner
+    from tests._planner_helpers import execute_planner_fetch
 
     fw = _fetch_window(datetime(2006, 1, 1), datetime(2006, 1, 3))
-    acq = fetch(
+    acq = execute_planner_fetch(
+        ItArpaeRequestPlanner(),
+        "it_arpae",
         ("11255",),
         (ProductId("discharge_daily_mean"),),
         {ProductId("discharge_daily_mean"): (RenderedWindow(start="2006-01-01", stop="2006-01-03", bounds=fw),)},

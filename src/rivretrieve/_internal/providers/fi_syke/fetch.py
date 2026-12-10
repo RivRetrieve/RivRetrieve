@@ -3,16 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping
-from datetime import datetime
 from urllib.parse import parse_qsl, urlsplit  # noqa: TID251 - URL validation only; no network access
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
     Payload,
     ProviderConfig,
     RenderedWindow,
-    SourceAcquisition,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
@@ -28,13 +24,10 @@ from rivretrieve._internal.request_planning import (
     ObservationPlan,
     PlannedLookup,
     PlannedObservationRequest,
-    execute_planned_acquisition,
     failure_targets_for_consumers,
 )
-from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
 from rivretrieve._internal.transport import (
     HttpMethod,
-    Transport,
     TransportRequest,
 )
 
@@ -191,57 +184,3 @@ class FiSykeRequestPlanner:
                 )
             )
         return ObservationPlan(requests=tuple(requests))
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Fetch each station-product's whole rendered window, paging via odata.nextLink.
-
-    Each page becomes its own Payload (matching usgs_nwis's cursor-chain
-    convention); the driver merges rows across pages normally. No prerequisite
-    lookup call is needed, unlike au_bom's getTimeseriesList: the catalogue
-    (#754) already pins each station to exactly one product's native table.
-    """
-    if not stations or not products:
-        raise FatalContractError("fi_syke fetch requires at least one station and product")
-
-    for product in products:
-        if product not in config.products:
-            raise FatalContractError(f"fi_syke product is absent from provider config: {product}")
-        if len(rendered_windows.get(product, ())) != 1:
-            raise FatalContractError(f"fi_syke product requires exactly one rendered window: {product}")
-
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={"provider_ids": ("fi_syke",), "station_ids": (station,), "product_ids": (str(product),)}
-                )
-                if scope is not None
-                else SeriesScope(provider_ids=("fi_syke",), station_ids=(station,), product_ids=(str(product),))
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows[product],
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(FiSykeRequestPlanner(), needs, config, transport)

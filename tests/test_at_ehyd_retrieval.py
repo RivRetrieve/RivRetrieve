@@ -36,7 +36,7 @@ from rivretrieve._internal.providers.at_ehyd.config import (
     window_declarations,
 )
 from rivretrieve._internal.providers.at_ehyd.declaration import declaration
-from rivretrieve._internal.providers.at_ehyd.fetch import AtEhydRequestPlanner, fetch, resolve_messstellen_info_files
+from rivretrieve._internal.providers.at_ehyd.fetch import AtEhydRequestPlanner, resolve_messstellen_info_files
 from rivretrieve._internal.providers.at_ehyd.parse import parse, parse_group
 from rivretrieve._internal.providers.at_ehyd.series import OWF_INTERVAL_RULE_TEXT, source_series
 from rivretrieve._internal.providers.registration import LiveStages
@@ -70,7 +70,6 @@ class _AtEhydStages:
     config: ProviderConfig = config()
     window_declarations: ProductWindowDeclarations = window_declarations()
     request_planner: AtEhydRequestPlanner = AtEhydRequestPlanner()
-    fetch = staticmethod(fetch)
     parse = staticmethod(parse)
     parse_group = staticmethod(parse_group)
 
