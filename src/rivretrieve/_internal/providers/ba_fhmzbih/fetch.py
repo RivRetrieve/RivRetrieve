@@ -39,8 +39,8 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     ResolvedLookup,
-    _merge_fetch_windows,
     execute_planned_acquisition,
+    merge_fetch_windows,
 )
 from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
 from rivretrieve._internal.transport import HttpMethod, Transport, TransportRequest
@@ -71,7 +71,7 @@ class BaFhmzbihRequestPlanner:
                     HttpMethod.GET, _METADATA_URL, params=None, headers={"Accept": "application/json"}
                 ),
                 source_coordinates=SourceCoordinates(BaFhmzbihMetadataCoordinates()),
-                fetch_window=_merge_fetch_windows([need.fetch_window for need in needs]),
+                fetch_window=merge_fetch_windows([need.fetch_window for need in needs]),
                 window_in_identity=False,
                 emit_payload=True,
                 service_id="ba_fhmzbih.vodostaji",

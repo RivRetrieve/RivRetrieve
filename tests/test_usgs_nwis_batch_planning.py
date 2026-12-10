@@ -333,14 +333,26 @@ def test_batched_cross_page_duplicate_stops_and_marks_unsupported_and_unresolved
     page2 = _page(_feature("01010000", "alpha", "2020-01-01", "11.0"))
     acquired = execute_planned_acquisition(planner, needs, config(), _RecordingTransport(page1, page2))
     assert len(acquired.value) == 2
-    assert all(inv.completeness is InventoryCompleteness.INCOMPLETE for inv in acquired.inventories)
-    assert any("repeats" in (inv.reason or "") for inv in acquired.inventories)
-    assert all(ip.parsed.rows.is_empty() for ip in acquired.interpretations)
+    inv_by_station = {inv.scope.station_ids[0]: inv for inv in acquired.inventories}
+    assert inv_by_station["01010000"].completeness is InventoryCompleteness.INCOMPLETE
+    assert "repeats" in (inv_by_station["01010000"].reason or "")
+    assert inv_by_station["01020000"].completeness is InventoryCompleteness.COMPLETE
     alpha = _definition("01010000", "alpha")
     beta = _definition("01020000", "beta")
-    statuses = {o.series_id: o.status for o in acquired.outcomes}
+    rows_by_station = {
+        st: sum(
+            ip.parsed.rows.height
+            for ip in acquired.interpretations
+            if ip.context.station_products == ((st, DAILY_FLOW),)
+        )
+        for st in ("01010000", "01020000")
+    }
+    assert rows_by_station["01010000"] == 0
+    assert rows_by_station["01020000"] == 1
+    all_outcomes = (*acquired.outcomes, *(o for ip in acquired.interpretations for o in ip.parsed.outcomes))
+    statuses = {o.series_id: o.status for o in all_outcomes}
     assert statuses[alpha.series_id] is OutcomeStatus.UNSUPPORTED
-    assert statuses[beta.series_id] is OutcomeStatus.UNRESOLVED
+    assert statuses[beta.series_id] is OutcomeStatus.SUCCESS
 
 
 @pytest.mark.parametrize("late", ["fail-429", b"not json", _page(next_url="https://evil.example/items")])
@@ -484,3 +496,143 @@ def test_policy_overrides_control_batch_size_and_capped_page_size():
     # Check urlsplit unused import check avoided if used
     assert urlsplit(transport.requests[0].url).path.endswith("/daily/items")
     assert parse_qs(f"limit={transport.requests[0].params['limit']}")["limit"] == ["1000"]
+
+
+def _batch_next_url(cursor: str) -> str:
+    return (
+        "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items"
+        "?f=json&monitoring_location_id=USGS-01010000%2CUSGS-01020000"
+        "&parameter_code=00060&statistic_id=00003"
+        "&datetime=2020-01-01%2F2020-01-10"
+        f"&limit=50000&skipGeometry=true&cursor={cursor}"
+    )
+
+
+def test_cross_page_duplicate_isolates_offending_station_and_sanitizes_earlier_pages():
+    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+
+    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    needs = (_need("01010000"), _need("01020000"))
+    p1 = _page(
+        _feature("01010000", "ts-a", "2020-01-01", "1.0"),
+        _feature("01020000", "ts-b", "2020-01-01", "2.0"),
+        next_url=_batch_next_url("p2"),
+    )
+    p2 = _page(
+        _feature("01010000", "ts-a", "2020-01-01", "1.0"),
+        _feature("01020000", "ts-b", "2020-01-02", "2.5"),
+        next_url=_batch_next_url("p3"),
+    )
+    p3 = _page(
+        _feature("01020000", "ts-b", "2020-01-03", "3.0"),
+        next_url=None,
+    )
+    transport = _RecordingTransport(p1, p2, p3)
+    acquired = execute_planned_acquisition(planner, needs, config(), transport)
+
+    assert len(transport.requests) == 3
+    rows_by_station = {
+        st: sum(
+            ip.parsed.rows.height
+            for ip in acquired.interpretations
+            if ip.context.station_products == ((st, DAILY_FLOW),)
+        )
+        for st in ("01010000", "01020000")
+    }
+    assert rows_by_station["01020000"] == 3
+    assert rows_by_station["01010000"] == 0
+
+    all_outcomes = (*acquired.outcomes, *(o for ip in acquired.interpretations for o in ip.parsed.outcomes))
+    st1_outcomes = [o for o in all_outcomes if o.station_id == "01010000"]
+    st2_outcomes = [o for o in all_outcomes if o.station_id == "01020000"]
+    assert all(o.status is not OutcomeStatus.SUCCESS for o in st1_outcomes)
+    assert any(
+        o.status in (OutcomeStatus.UNSUPPORTED, OutcomeStatus.UNRESOLVED) and "repeats" in (o.reason or "")
+        for o in st1_outcomes
+    )
+    assert any(o.status is OutcomeStatus.SUCCESS for o in st2_outcomes)
+    inv_by_station = {inv.scope.station_ids[0]: inv for inv in acquired.inventories}
+    assert inv_by_station["01010000"].completeness is InventoryCompleteness.INCOMPLETE
+    assert inv_by_station["01020000"].completeness is InventoryCompleteness.COMPLETE
+
+
+def test_transport_failure_does_not_emit_duplicate_unresolved_alongside_failed():
+    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+
+    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    needs = (_need("01010000"), _need("01020000"))
+    p1 = _page(
+        _feature("01010000", "ts-a", "2020-01-01", "1.0"),
+        _feature("01020000", "ts-b", "2020-01-01", "2.0"),
+        next_url=_batch_next_url("p2"),
+    )
+    transport = _RecordingTransport(p1, "fail-429")
+    acquired = execute_planned_acquisition(planner, needs, config(), transport)
+
+    assert len(acquired.failed_requests) == 2
+    all_outcomes = (*acquired.outcomes, *(o for ip in acquired.interpretations for o in ip.parsed.outcomes))
+    assert not any(o.status is OutcomeStatus.UNRESOLVED for o in all_outcomes)
+    assert not any(o.status is OutcomeStatus.SUCCESS for o in all_outcomes)
+    assert all(ip.parsed.rows.is_empty() for ip in acquired.interpretations)
+    assert all(inv.completeness is InventoryCompleteness.INCOMPLETE for inv in acquired.inventories)
+
+
+def test_per_series_parse_error_avoids_duplicate_unresolved_and_sanitizes_earlier_page():
+    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+
+    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    needs = (_need("01010000"), _need("01020000"))
+    p1 = _page(
+        _feature("01010000", "ts-a", "2020-01-01", "1.0"),
+        _feature("01020000", "ts-b", "2020-01-01", "2.0"),
+        next_url=_batch_next_url("p2"),
+    )
+    p2 = _page(
+        _feature("01010000", "ts-a", "2020-01-02", "not-a-number"),
+        _feature("01020000", "ts-b", "2020-01-02", "2.5"),
+        next_url=None,
+    )
+    transport = _RecordingTransport(p1, p2)
+    acquired = execute_planned_acquisition(planner, needs, config(), transport)
+
+    rows_by_station = {
+        st: sum(
+            ip.parsed.rows.height
+            for ip in acquired.interpretations
+            if ip.context.station_products == ((st, DAILY_FLOW),)
+        )
+        for st in ("01010000", "01020000")
+    }
+    assert rows_by_station["01020000"] == 2
+    assert rows_by_station["01010000"] == 0
+
+    all_outcomes = (*acquired.outcomes, *(o for ip in acquired.interpretations for o in ip.parsed.outcomes))
+    st1_outcomes = [o for o in all_outcomes if o.station_id == "01010000"]
+    assert any(o.status is OutcomeStatus.UNSUPPORTED for o in st1_outcomes)
+    assert not any(o.status is OutcomeStatus.UNRESOLVED for o in st1_outcomes)
+    assert not any(o.status is OutcomeStatus.SUCCESS for o in st1_outcomes)
+
+
+def test_unattributable_error_stops_paging_and_sanitizes_all_partial_pages():
+    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+
+    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    needs = (_need("01010000"), _need("01020000"))
+    p1 = _page(
+        _feature("01010000", "ts-a", "2020-01-01", "1.0"),
+        _feature("01020000", "ts-b", "2020-01-01", "2.0"),
+        next_url=_batch_next_url("p2"),
+    )
+    p2 = _page(
+        _feature("99999999", "rogue", "2020-01-02", "9.9"),
+        next_url=_batch_next_url("p3"),
+    )
+    p3 = _page(_feature("01020000", "ts-b", "2020-01-03", "3.0"), next_url=None)
+    transport = _RecordingTransport(p1, p2, p3)
+    acquired = execute_planned_acquisition(planner, needs, config(), transport)
+
+    assert len(transport.requests) == 2
+    assert all(ip.parsed.rows.is_empty() for ip in acquired.interpretations)
+    all_outcomes = (*acquired.outcomes, *(o for ip in acquired.interpretations for o in ip.parsed.outcomes))
+    assert not any(o.status is OutcomeStatus.SUCCESS for o in all_outcomes)
+    assert all(inv.completeness is InventoryCompleteness.INCOMPLETE for inv in acquired.inventories)

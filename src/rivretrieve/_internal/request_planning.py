@@ -47,7 +47,7 @@ from rivretrieve._internal.source_acquisition import (
     attempt_request,
     http_response_meaning,
 )
-from rivretrieve._internal.source_annotations import AnnotationBundle
+from rivretrieve._internal.source_annotations import AnnotationBundle, filter_native_with_annotations_by_expr
 from rivretrieve._internal.source_series import (
     InventorySnapshot,
     OutcomeStatus,
@@ -271,6 +271,8 @@ class ChainFinalization:
     outcomes: tuple[RetrievalOutcome, ...] = ()
     issues: tuple[Issue, ...] = ()
     suppress_default_unresolved: bool = False
+    sanitize_pairs: frozenset[tuple[str, ProductId]] = frozenset()
+    sanitize_series_ids: frozenset[str] = frozenset()
 
 
 class PaginationStopPolicy(StrEnum):
@@ -477,9 +479,6 @@ def merge_fetch_windows(windows: Sequence[FetchWindow]) -> FetchWindow:
     return _make_fetch_window(start, end)
 
 
-_merge_fetch_windows = merge_fetch_windows
-
-
 def _merge_group_scope(consumers: Sequence[ConsumerNeed]) -> SeriesScope | None:
     if not consumers:
         return None
@@ -560,9 +559,6 @@ def failure_targets_for_consumers(
     return tuple(seen.values())
 
 
-_failure_targets_for_consumers = failure_targets_for_consumers
-
-
 def _validate_grouped_parsed(
     grouped: object,
     expected_keys: AbstractSet[tuple[str, ProductId]],
@@ -576,6 +572,80 @@ def _validate_grouped_parsed(
         if not isinstance(pair_parsed, ParsedSeries):
             raise FatalContractError(f"{label} values must be ParsedSeries")
     return cast("Mapping[tuple[str, ProductId], ParsedSeries]", grouped)
+
+
+def _sanitize_interpreted_payload(
+    ip: InterpretedPayload,
+    *,
+    sanitize_pairs: AbstractSet[tuple[str, ProductId]],
+    sanitize_series_ids: AbstractSet[str],
+) -> InterpretedPayload:
+    if len(ip.context.station_products) == 1 and ip.context.station_products[0] in sanitize_pairs:
+        return replace(
+            ip,
+            parsed=replace(
+                ip.parsed,
+                rows=pl.DataFrame(schema=RowsSchema.polars_schema),
+                annotations=AnnotationBundle.empty(),
+                inventories=(),
+                outcomes=tuple(
+                    o for o in ip.parsed.outcomes if o.status not in (OutcomeStatus.SUCCESS, OutcomeStatus.EMPTY)
+                ),
+            ),
+        )
+    if not sanitize_series_ids:
+        return ip
+    excluded = list(sanitize_series_ids)
+    has_excluded_rows = not ip.parsed.rows.is_empty() and bool(
+        ip.parsed.rows.select(pl.col("series_id").is_in(excluded).any()).item()
+    )
+    has_excluded_outcomes = any(
+        o.series_id in sanitize_series_ids and o.status in (OutcomeStatus.SUCCESS, OutcomeStatus.EMPTY)
+        for o in ip.parsed.outcomes
+    )
+    has_excluded_annotations = not ip.parsed.annotations.is_empty and (
+        any(
+            bool(table.rows.select(pl.col("series_id").is_in(excluded).any()).item())
+            for table in ip.parsed.annotations.observation_tables.values()
+        )
+        or any(
+            bool(table.rows.select(pl.col("series_id").is_in(excluded).any()).item())
+            for table in ip.parsed.annotations.series_tables.values()
+        )
+    )
+    if not (has_excluded_rows or has_excluded_outcomes or has_excluded_annotations):
+        return ip
+    filtered_rows, filtered_annotations = filter_native_with_annotations_by_expr(
+        ip.parsed.rows,
+        ip.parsed.annotations,
+        ~pl.col("series_id").is_in(excluded),
+    )
+    if filtered_annotations.series_tables:
+        narrowed_series_tables = {}
+        for schema_id, table in filtered_annotations.series_tables.items():
+            kept_ids = {sid for sid in table.rows["series_id"].to_list() if sid not in sanitize_series_ids}
+            if kept_ids:
+                narrowed = table.narrow(kept_ids)
+                if narrowed.row_count > 0:
+                    narrowed_series_tables[schema_id] = narrowed
+        filtered_annotations = AnnotationBundle(
+            observation_tables=filtered_annotations.observation_tables,
+            series_tables=narrowed_series_tables,
+        )
+    filtered_outcomes = tuple(
+        o
+        for o in ip.parsed.outcomes
+        if not (o.series_id in sanitize_series_ids and o.status in (OutcomeStatus.SUCCESS, OutcomeStatus.EMPTY))
+    )
+    return replace(
+        ip,
+        parsed=replace(
+            ip.parsed,
+            rows=filtered_rows,
+            annotations=filtered_annotations,
+            outcomes=filtered_outcomes,
+        ),
+    )
 
 
 def _execute_paginated_group(
@@ -701,6 +771,8 @@ def _execute_paginated_group(
     failed_requests.extend(page_acq.failed_requests)
     issues.extend(page_acq.issues)
     suppress_unresolved = spec.stop_policy is not PaginationStopPolicy.SANITIZE_AND_UNRESOLVED
+    sanitize_pairs: frozenset[tuple[str, ProductId]] = frozenset()
+    sanitize_series_ids: frozenset[str] = frozenset()
     if spec.finalize_chain is not None:
         finalized = spec.finalize_chain(chain_state, page_acq, consumers, config)
         if isinstance(finalized, ChainFinalization):
@@ -710,6 +782,8 @@ def _execute_paginated_group(
             issues.extend(finalized.issues)
             if finalized.suppress_default_unresolved:
                 suppress_unresolved = True
+            sanitize_pairs = finalized.sanitize_pairs
+            sanitize_series_ids = finalized.sanitize_series_ids
         else:
             chain_outcomes, chain_issues = finalized
             outcomes.extend(chain_outcomes)
@@ -778,10 +852,20 @@ def _execute_paginated_group(
                     )
         return
 
-    interpretations.extend(page_interpretations)
+    if sanitize_pairs or sanitize_series_ids:
+        interpretations.extend(
+            _sanitize_interpreted_payload(
+                ip,
+                sanitize_pairs=sanitize_pairs,
+                sanitize_series_ids=sanitize_series_ids,
+            )
+            for ip in page_interpretations
+        )
+    else:
+        interpretations.extend(page_interpretations)
     if spec.finalize_unseen_consumer is not None:
         for need in consumers:
-            if (need.station, need.product) in seen_pairs:
+            if (need.station, need.product) in seen_pairs or (need.station, need.product) in sanitize_pairs:
                 continue
             unseen_result = spec.finalize_unseen_consumer(need, page_acq.payloads, config)
             if isinstance(unseen_result, UnseenConsumerEvidence):

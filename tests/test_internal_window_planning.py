@@ -689,3 +689,52 @@ def test_n_year_chunk_year_rendering_covers_whole_calendar_years_and_leap_years(
     )
     with pytest.raises(ValueError, match="inclusive stop for year rendering"):
         window_planning.plan_windows(_fetch(datetime(2020, 1, 1), datetime(2024, 1, 1)), exclusive)
+
+
+def test_iso_instant_fixed_offset_and_millisecond_precision_rendering() -> None:
+    from rivretrieve._internal.providers.nl_rws.config import window_declarations as nl_windows
+
+    decl = next(iter(nl_windows().products.values()))
+    windows = window_planning.plan_windows(
+        _fetch(datetime(2025, 7, 1, 0, 0, 0), datetime(2025, 7, 2, 23, 59, 59, 999999)),
+        decl,
+    )
+    assert len(windows) == 1
+    assert windows[0].start == "2025-07-01T00:00:00.000+01:00"
+    assert windows[0].stop == "2025-07-02T23:59:59.999+01:00"
+
+
+def test_iso_instant_iana_zone_dst_fold_and_spring_forward_gap_rendering() -> None:
+    from rivretrieve._internal.primitives import ProductId
+    from rivretrieve._internal.providers.de_pegelonline.config import window_declarations as de_windows
+
+    decl = de_windows().products[ProductId("W")]
+    fallback = window_planning.plan_windows(
+        _fetch(datetime(2025, 10, 26, 2, 30, 0), datetime(2025, 10, 26, 2, 30, 0)),
+        decl,
+    )
+    assert _pairs(fallback) == (("2025-10-26T02:30:00+02:00", "2025-10-26T02:30:00+01:00"),)
+
+    spring_gap = window_planning.plan_windows(
+        _fetch(datetime(2025, 3, 30, 2, 30, 0), datetime(2025, 3, 30, 3, 15, 0)),
+        decl,
+    )
+    assert _pairs(spring_gap) == (("2025-03-30T03:00:00+02:00", "2025-03-30T03:15:00+02:00"),)
+
+
+def test_it_arpae_rt_data_declares_date_window_rendering() -> None:
+    from rivretrieve._internal.primitives import ProductId
+    from rivretrieve._internal.providers.it_arpae.config import window_declarations as arpae_windows
+
+    decls = arpae_windows().products
+    rt_decl = decls[ProductId("water_temperature_subdaily_realtime")]
+    assert rt_decl.granularity == engine.WindowGranularity("date")
+    assert rt_decl.rendering is engine.WindowRenderingVocabulary.DATE
+    assert rt_decl.stop_convention is engine.StopConvention.INCLUSIVE
+    windows = window_planning.plan_windows(
+        _fetch(datetime(2026, 11, 20), datetime(2026, 11, 25, 23, 59, 59)),
+        rt_decl,
+    )
+    assert _pairs(windows) == (("2026-11-20", "2026-11-25"),)
+    portata_decl = decls[ProductId("discharge_subdaily_realtime")]
+    assert portata_decl.granularity == engine.WindowGranularity("none")

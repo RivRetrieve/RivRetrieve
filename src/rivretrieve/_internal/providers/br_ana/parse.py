@@ -347,6 +347,7 @@ def _parse_pair_from_observations(
     else:
         selected = [(product, coordinates)]
 
+    observed_id_list: list[str] = []
     for emitted_product, native in selected:
         definition = describe_series(station, emitted_product, native, origin="response")
         definitions.append(definition)
@@ -397,6 +398,7 @@ def _parse_pair_from_observations(
                 )
             )
             continue
+        observed_id_list.append(definition.series_id)
         annotated_rows = decoded.rows.with_columns(
             pl.lit(definition.series_id).alias("series_id"),
             pl.lit(facts.facts_id).alias("facts_id"),
@@ -450,7 +452,7 @@ def _parse_pair_from_observations(
                 calls=calls,
             )
         )
-    observed_ids = tuple(item.series_id for item in definitions)
+    observed_ids = tuple(observed_id_list)
     if isinstance(coordinates, BrAnaDailySourceCoordinates) and coordinates.consistency not in present:
         default_candidate = describe_series(station, str(product), coordinates, origin="mapping")
         candidate = next(

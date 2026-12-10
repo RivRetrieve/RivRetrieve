@@ -286,8 +286,8 @@ def test_ba_fhmzbih_reuses_malformed_metadata_interpretation_and_enforces_fallba
     assert len(transport.calls) == 1
     assert json_calls == 1
     assert parse_calls == 0
-    assert any(o.status is OutcomeStatus.UNSUPPORTED for o in result.outcomes)
-    assert any(issue.code == "unsupported_source_structure" for issue in result.issues)
+    assert any(o.status is OutcomeStatus.FAILED for o in result.outcomes)
+    assert any(issue.code == "source.unsupported_structure" for issue in result.issues)
 
     class _BaselineStages:
         pass
@@ -318,7 +318,7 @@ def test_ba_fhmzbih_reuses_malformed_metadata_interpretation_and_enforces_fallba
 
     fallback_res = driver_module.drive(req, _FallbackStages(), provenance=_provenance(req))
     assert parse_calls == 1
-    assert any(o.status is OutcomeStatus.UNSUPPORTED for o in fallback_res.outcomes)
+    assert any(o.status is OutcomeStatus.FAILED for o in fallback_res.outcomes)
 
     # Undeclared product in metadata interpretation raises FatalContractError.
     bad_meta_payload = replace(

@@ -494,16 +494,17 @@ def parse_batch_group(
             raw_station = raw_obj.get("stationId")
             raw_param = raw_obj.get("parameter")
             raw_ver = raw_obj.get("serieVersionNo")
-            if isinstance(raw_station, str) and type(raw_param) is int and type(raw_ver) is int:
-                identity = (raw_station, raw_param, raw_ver)
-                if identity in pair_by_key:
-                    target_pair = (pair_by_key[identity][0], pair_by_key[identity][1])
-                    blocks_by_pair[target_pair].append(raw_obj)
-                    version_counts_by_key[identity] += 1
-                    blocks_by_key.setdefault(identity, []).append(raw_obj)
-                    continue
-                if identity in ignored_batch_keys:
-                    continue
+            if isinstance(raw_station, str) and type(raw_param) is int:
+                if type(raw_ver) is int:
+                    identity = (raw_station, raw_param, raw_ver)
+                    if identity in pair_by_key:
+                        target_pair = (pair_by_key[identity][0], pair_by_key[identity][1])
+                        blocks_by_pair[target_pair].append(raw_obj)
+                        version_counts_by_key[identity] += 1
+                        blocks_by_key.setdefault(identity, []).append(raw_obj)
+                        continue
+                    if identity in ignored_batch_keys:
+                        continue
                 if (raw_station, raw_param) in pairs_by_station_param:
                     for target_pair in pairs_by_station_param[(raw_station, raw_param)]:
                         blocks_by_pair[target_pair].append(raw_obj)

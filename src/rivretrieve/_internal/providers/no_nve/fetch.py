@@ -39,9 +39,9 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     ResolvedLookup,
-    _merge_fetch_windows,
     effective_service_policy,
     execute_planned_acquisition,
+    merge_fetch_windows,
 )
 from rivretrieve._internal.source_series import (
     PhysicalFacts,
@@ -311,7 +311,7 @@ class NoNveRequestPlanner:
                         replay_safety=ReplaySafety.SAFE,
                     ),
                     source_coordinates=SourceCoordinates(batch_coords),
-                    fetch_window=_merge_fetch_windows([item.need.fetch_window for item in batch]),
+                    fetch_window=merge_fetch_windows([item.need.fetch_window for item in batch]),
                     prerequisite_acquisition_ids=prereqs,
                     failure_targets=tuple(item.target for item in batch),
                     service_id="no_nve.hydapi",

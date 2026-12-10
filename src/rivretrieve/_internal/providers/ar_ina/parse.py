@@ -41,7 +41,6 @@ from rivretrieve._internal.source_series import (
     SeriesWindow,
     SourceSeries,
     stable_id,
-    validate_series_rows,
 )
 
 _PROVIDER_ID = ProviderId("ar_ina")
@@ -473,7 +472,6 @@ def _parse_observations(
             if window.start <= naive_time <= window.end
         ]
         frame = pl.DataFrame(clipped_records, schema=RowsSchema.polars_schema)
-        validate_series_rows(frame, (definition,))
 
         issues: list[Issue] = []
         if synthesized_null_times:

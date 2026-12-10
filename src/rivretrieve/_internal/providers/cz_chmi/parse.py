@@ -59,7 +59,7 @@ def _validate_chmi_payload(
         if coordinates.file_code != request_coordinates.file_code:
             raise FatalContractError("cz_chmi payload combines products from different annual files")
         requested[coordinates.ts_con_id] = product_id
-    if tuple(requested) != request_coordinates.ts_con_ids:
+    if not requested or not set(requested).issubset(request_coordinates.ts_con_ids):
         raise FatalContractError("cz_chmi payload request coordinates differ from its product tags")
 
     pair_targets: dict[tuple[str, ProductId], tuple[ProductId, str]] = {}

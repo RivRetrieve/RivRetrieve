@@ -452,6 +452,13 @@ def test_public_sibling_failure_isolation_and_local_cache_lifecycle(
             params = dict(request.params or {})
             if self.fail_all:
                 _raise_http_failure(request, 503)
+            if request.url == _SERIES_URL:
+                var_id = int(params["var_id"])
+                if var_id == 40:
+                    body = _series_lookup_bytes(station_id=8, product_id="discharge_daily_mean", series_ids=(26605,))
+                else:
+                    body = _series_lookup_bytes(station_id=8, product_id="stage_daily_mean", series_ids=(26250,))
+                return TransportResponse(body, 200, _RETRIEVED_AT, "application/json", request.url, params)
             if request.url.endswith("/26250/observaciones") and self.fail_stage:
                 _raise_http_failure(request, 503)
             body = q_body if request.url.endswith("/26605/observaciones") else h_body

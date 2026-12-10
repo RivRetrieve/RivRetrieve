@@ -30,10 +30,10 @@ def _bounds(start: datetime, end: datetime):
 
 
 def _window(start: datetime, end: datetime) -> RenderedWindow:
+    from rivretrieve._internal.window_planning import plan_windows
+
     bounds = _bounds(start, end)
-    # window.start/window.stop are deliberately nonsense: fetch.py reads
-    # window.bounds directly (the generic Z-rendering is never consulted).
-    return RenderedWindow("ignored-start", "ignored-stop", bounds)
+    return plan_windows(bounds, window_declarations().products[ProductId("W")])[0]
 
 
 class _FixedResponseTransport:

@@ -173,6 +173,9 @@ class CalendarLabelConvention(StrEnum):
     HOURS_1_TO_24 = "hours-1-to-24"
 
 
+_FIXED_OFFSET_RE = re.compile(r"^[+-](?:[01]\d|2[0-3]):[0-5]\d$")
+
+
 @dataclass(frozen=True, slots=True)
 class WindowDeclaration:
     """Source request rendering rules, independent of observation cadence.
@@ -204,6 +207,8 @@ class WindowDeclaration:
     stop_extension: timedelta | None = field(default=None, kw_only=True)
     year_start_month: int = field(default=1, kw_only=True)
     fetch_padding: timedelta | None = field(default=None, kw_only=True)
+    render_zone: str | None = field(default=None, kw_only=True)
+    millisecond_precision: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         if self.fetch_padding is not None:
@@ -233,6 +238,26 @@ class WindowDeclaration:
                 or self.stop_convention is not StopConvention.INCLUSIVE
             ):
                 raise ValueError("Stop extension requires positive inclusive ISO-instant bounds")
+        if self.render_zone is not None:
+            if not isinstance(self.render_zone, str) or not self.render_zone:
+                raise ValueError("window render_zone must be a non-empty fixed offset or IANA zone")
+            if (
+                self.granularity not in ("iso-instant", "capped-span")
+                or self.rendering is not WindowRenderingVocabulary.ISO_INSTANT
+            ):
+                raise ValueError("window render_zone requires ISO-instant rendering")
+            if not _FIXED_OFFSET_RE.match(self.render_zone):
+                try:
+                    ZoneInfo(self.render_zone)
+                except ZoneInfoNotFoundError as error:
+                    raise ValueError(f"unknown window render_zone {self.render_zone!r}") from error
+        if not isinstance(self.millisecond_precision, bool):
+            raise TypeError("window millisecond_precision must be a bool")
+        if self.millisecond_precision and (
+            self.granularity not in ("iso-instant", "capped-span")
+            or self.rendering is not WindowRenderingVocabulary.ISO_INSTANT
+        ):
+            raise ValueError("window millisecond_precision requires ISO-instant rendering")
         if not isinstance(self.calendar_labels, CalendarLabelConvention):
             raise TypeError("calendar labels must be CalendarLabelConvention")
         if self.calendar_labels is CalendarLabelConvention.HOURS_1_TO_24 and (

@@ -68,13 +68,13 @@ def _metadata_failure(
             start=datetime.fromisoformat(payload.fetch_window.start.isoformat()),
             end=datetime.fromisoformat(payload.fetch_window.end.isoformat()),
         ),
-        status=OutcomeStatus.UNSUPPORTED,
+        status=OutcomeStatus.FAILED,
         reason=reason,
         retrieved_at=payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None,
     )
     issue = Issue(
         severity="error",
-        code="unsupported_source_structure",
+        code="source.unsupported_structure",
         message=reason,
         provider_id=ProviderId("ba_fhmzbih"),
         details={"station_id": station, "product_id": product},

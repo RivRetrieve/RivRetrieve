@@ -45,7 +45,6 @@ from rivretrieve._internal.source_series import (
     SeriesWindow,
     SourceSeries,
     stable_id,
-    validate_series_rows,
 )
 
 _PROVIDER_ID = ProviderId("it_arpae")
@@ -352,8 +351,6 @@ def _finalize_parsed_series(
         ).sort("time")
     else:
         rows = pl.DataFrame(schema=RowsSchema.polars_schema)
-
-    validate_series_rows(rows, (definition,))
 
     window = _payload_window(payload)
     scope = payload.scope or SeriesScope(

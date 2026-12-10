@@ -97,7 +97,8 @@ class _ChainTarget:
     members: dict[str, SourceSeries] = field(default_factory=dict)
     observed_ids: set[str] = field(default_factory=set)
     target_errors: list[str] = field(default_factory=list)
-    source_failures: dict[str, RetrievalOutcome] = field(default_factory=dict)
+    failed_series_ids: set[str] = field(default_factory=set)
+    series_failure_reasons: list[str] = field(default_factory=list)
     unsupported_ids: set[str] = field(default_factory=set)
     seen_observations: set[tuple[str, datetime]] = field(default_factory=set)
 
@@ -457,16 +458,8 @@ class UsgsNwisRequestPlanner:
                                 "An observation page contains an unattributable or out-of-scope source failure"
                             )
                         else:
-                            # An identified malformed series cannot invalidate a
-                            # fully acquired, independently valid sibling.
-                            t.source_failures[outcome.outcome_id] = outcome.model_copy(
-                                update={
-                                    "outcome_id": uuid4().hex,
-                                    "status": OutcomeStatus.UNRESOLVED,
-                                    "reason": "Incomplete source-series parsing: "
-                                    + (outcome.reason or "unsupported source data"),
-                                }
-                            )
+                            t.failed_series_ids.add(outcome.series_id)
+                            t.series_failure_reasons.append(outcome.reason or "Identified source series is unsupported")
 
                 def _targets_issues(reason_text: str) -> tuple[Issue, ...]:
                     return tuple(
@@ -482,6 +475,16 @@ class UsgsNwisRequestPlanner:
                         issues=_targets_issues(document_error),
                     )
 
+                if unattributable_error:
+                    reason = "An observation page contains an unattributable source failure"
+                    return BatchPageStep(
+                        interpretations=interpretations,
+                        stop_reason=reason,
+                        issues=_targets_issues(reason),
+                    )
+
+                step_issues: list[Issue] = []
+                duplicate_reason = "USGS cursor chain repeats a logical series/time observation"
                 any_repeated = False
                 for pair_key, (_parsed, obs_keys) in pair_results.items():
                     t = target_by_pair[pair_key]
@@ -490,23 +493,25 @@ class UsgsNwisRequestPlanner:
                     if repeated:
                         any_repeated = True
                         t.unsupported_ids.update(repeated)
-                if any_repeated:
-                    reason = "USGS cursor chain repeats a logical series/time observation"
+                        t.target_errors.append(duplicate_reason)
+                        for failed_id in tuple(t.members) or (None,):
+                            step_issues.append(_issue(t.need.station, t.need.product, duplicate_reason, failed_id))
+                if any_repeated and all(t.target_errors for t in state_obj.targets):
                     return BatchPageStep(
                         interpretations=interpretations,
-                        stop_reason=reason,
-                        issues=_targets_issues(reason),
+                        stop_reason=duplicate_reason,
+                        issues=tuple(step_issues),
                     )
 
                 if links_error is not None:
                     return BatchPageStep(
                         interpretations=interpretations,
                         stop_reason=links_error,
-                        issues=_targets_issues(links_error),
+                        issues=(*step_issues, *_targets_issues(links_error)),
                     )
 
                 if next_href is None:
-                    return BatchPageStep(interpretations=interpretations)
+                    return BatchPageStep(interpretations=interpretations, issues=tuple(step_issues))
 
                 try:
                     next_request, cursor_key = _next_request_from_href(next_href, state_obj.initial)
@@ -515,12 +520,13 @@ class UsgsNwisRequestPlanner:
                     return BatchPageStep(
                         interpretations=interpretations,
                         stop_reason=reason,
-                        issues=_targets_issues(reason),
+                        issues=(*step_issues, *_targets_issues(reason)),
                     )
                 return BatchPageStep(
                     interpretations=interpretations,
                     next_request=next_request,
                     cursor_key=cursor_key,
+                    issues=tuple(step_issues),
                 )
 
             def _finalize_chain(
@@ -533,30 +539,39 @@ class UsgsNwisRequestPlanner:
                 assert isinstance(state_obj, _UsgsChainState)
                 chain_series: list[SourceSeries] = []
                 chain_outcomes: list[RetrievalOutcome] = []
+                sanitize_pairs: set[tuple[str, ProductId]] = set()
+                sanitize_series_ids: set[str] = set()
+                failed_pairs = {(fr.series.station_id, str(fr.series.product_id)) for fr in page_acq.failed_requests}
                 target_calls = page_acq.calls
                 retrieved_at = page_acq.retrieved_at
 
                 for t in state_obj.targets:
                     transaction_errors: list[str] = []
                     chain_series.extend(t.members.values())
+                    pair_failed = (t.need.station, str(t.need.product)) in failed_pairs
                     if page_acq.stop_reason is not None:
                         t.target_errors.append(page_acq.stop_reason)
-                    if t.selector is not None and not t.members and not t.target_errors:
+                    if t.selector is not None and not t.members and not t.target_errors and not pair_failed:
                         t.target_errors.append(
                             "An empty selected response does not establish the requested source identity"
                         )
-                    if t.source_failures:
-                        chain_outcomes.extend(t.source_failures.values())
-                        transaction_errors.extend(
-                            dict.fromkeys(
-                                item.reason or "Identified source series is unsupported"
-                                for item in t.source_failures.values()
-                            )
-                        )
-                    if t.target_errors:
+                    if t.failed_series_ids:
+                        sanitize_series_ids.update(t.failed_series_ids)
+                        transaction_errors.extend(dict.fromkeys(t.series_failure_reasons))
+                    if pair_failed:
+                        if t.target_errors:
+                            transaction_errors.append("; ".join(dict.fromkeys(t.target_errors)))
+                        elif page_acq.stop_reason is not None:
+                            transaction_errors.append(page_acq.stop_reason)
+                    elif t.target_errors:
+                        sanitize_pairs.add((t.need.station, t.need.product))
                         reason = "; ".join(dict.fromkeys(t.target_errors))
                         transaction_errors.append(reason)
                         for definition in t.members.values():
+                            if definition.series_id in t.failed_series_ids and (
+                                definition.identity.published_id not in t.unsupported_ids
+                            ):
+                                continue
                             chain_outcomes.append(
                                 _outcome(
                                     definition,
@@ -618,6 +633,8 @@ class UsgsNwisRequestPlanner:
                     series=tuple(chain_series),
                     outcomes=tuple(chain_outcomes),
                     suppress_default_unresolved=True,
+                    sanitize_pairs=frozenset(sanitize_pairs),
+                    sanitize_series_ids=frozenset(sanitize_series_ids),
                 )
 
             def _failure_targets(

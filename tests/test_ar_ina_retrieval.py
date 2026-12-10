@@ -976,3 +976,77 @@ def test_partial_second_chunk_failure_disappeared_catalogue_series_lookup_failur
             ),
             cfg,
         )
+
+
+def test_ar_ina_multi_consumer_lookup_dedup_per_consumer_windows_and_inventory_origin() -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.engine import RenderedWindow
+    from rivretrieve._internal.providers.ar_ina.fetch import ArInaRequestPlanner
+    from rivretrieve._internal.request_planning import ConsumerNeed
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, TimeAxis
+
+    planner = ArInaRequestPlanner()
+    cfg = config()
+    fw1 = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2024, 1, 5, 23, 59, 59)),
+    )
+    fw2 = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 2, 1)),
+        WindowEndpoint.from_datetime(datetime(2024, 2, 5, 23, 59, 59)),
+    )
+    need_a = ConsumerNeed(
+        station="52",
+        product=ProductId("stage_hourly"),
+        scope=SeriesScope(provider_ids=("ar_ina",), station_ids=("52",), product_ids=("stage_hourly",)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2024, 1, 1), datetime(2024, 1, 5), axis=TimeAxis.UTC),
+        window=SeriesWindow(start=datetime(2024, 1, 1), end=datetime(2024, 1, 5), axis=TimeAxis.UTC),
+        fetch_window=fw1,
+        rendered=(RenderedWindow("2024-01-01T00:00:00Z", "2024-01-05T23:59:59Z", bounds=fw1),),
+    )
+    need_b = ConsumerNeed(
+        station="52",
+        product=ProductId("stage_hourly"),
+        scope=SeriesScope(provider_ids=("ar_ina",), station_ids=("52",), product_ids=("stage_hourly",)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2024, 2, 1), datetime(2024, 2, 5), axis=TimeAxis.UTC),
+        window=SeriesWindow(start=datetime(2024, 2, 1), end=datetime(2024, 2, 5), axis=TimeAxis.UTC),
+        fetch_window=fw2,
+        rendered=(RenderedWindow("2024-02-01T00:00:00Z", "2024-02-05T23:59:59Z", bounds=fw2),),
+    )
+    lookups = planner.plan_lookups((need_a, need_b), cfg)
+    assert len(lookups) == 2
+    assert all(not lk.window_in_identity for lk in lookups)
+    assert lookups[0].identity == lookups[1].identity
+
+    known_52 = source_series("52", "stage_hourly", published_series_id=31605)
+    known_8 = source_series("8", "stage_hourly", published_series_id=39999)
+    need_known_1 = ConsumerNeed(
+        station="52",
+        product=ProductId("stage_hourly"),
+        scope=SeriesScope(provider_ids=("ar_ina",), station_ids=("52",), product_ids=("stage_hourly",)),
+        known_series=(known_52,),
+        interval=RequestedInterval(datetime(2024, 1, 1), datetime(2024, 1, 5), axis=TimeAxis.UTC),
+        window=SeriesWindow(start=datetime(2024, 1, 1), end=datetime(2024, 1, 5), axis=TimeAxis.UTC),
+        fetch_window=fw1,
+        rendered=(RenderedWindow("2024-01-01T00:00:00Z", "2024-01-05T23:59:59Z", bounds=fw1),),
+    )
+    need_known_2 = ConsumerNeed(
+        station="8",
+        product=ProductId("stage_hourly"),
+        scope=SeriesScope(provider_ids=("ar_ina",), station_ids=("8",), product_ids=("stage_hourly",)),
+        known_series=(known_8,),
+        interval=RequestedInterval(datetime(2024, 2, 1), datetime(2024, 2, 5), axis=TimeAxis.UTC),
+        window=SeriesWindow(start=datetime(2024, 2, 1), end=datetime(2024, 2, 5), axis=TimeAxis.UTC),
+        fetch_window=fw2,
+        rendered=(RenderedWindow("2024-02-01T00:00:00Z", "2024-02-05T23:59:59Z", bounds=fw2),),
+    )
+    plan = planner.plan_observations((need_known_1, need_known_2), {}, cfg)
+    inv_by_st = {inv.scope.station_ids[0]: inv for inv in plan.inventories}
+    assert inv_by_st["52"].window.start == datetime(2024, 1, 1)
+    assert inv_by_st["52"].window.end == datetime(2024, 1, 5, 23, 59, 59)
+    assert inv_by_st["8"].window.start == datetime(2024, 2, 1)
+    assert inv_by_st["8"].window.end == datetime(2024, 2, 5, 23, 59, 59)
+    assert inv_by_st["52"].origin == "catalogue"
+    assert inv_by_st["8"].origin == "catalogue"

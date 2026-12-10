@@ -439,3 +439,116 @@ def test_au_bom_single_station_differing_rendered_windows_across_uncached_produc
     assert set(params_by_ts) == {"801001", "801002", "801003", "801004", "801005", "801006"}
     assert params_by_ts["801001"]["to"] != params_by_ts["801002"]["to"]
     assert mixed.data.height == 4
+
+
+def test_au_bom_attributable_malformed_block_isolates_per_pair() -> None:
+    assert isinstance(declaration.observations, LiveStages)
+    stages = declaration.observations.stages
+
+    class _PartialMalformedTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            params = dict(request.params or {})
+            if params["request"] == "getTimeseriesList":
+                return TransportResponse(
+                    _list_json(
+                        [
+                            ("900001", "DMQaQc.Merged.DailyMean.24HR", "Water Course Discharge", "cumec", "410001"),
+                            ("900002", "DMQaQc.Merged.DailyMean.24HR", "Water Course Discharge", "cumec", "410002"),
+                        ]
+                    ),
+                    200,
+                    _RETRIEVED_AT,
+                    "application/json",
+                    request.url,
+                    params,
+                )
+            valid_block = json.loads(
+                _values_json([("900002", [("2026-09-01T00:00:00.000+10:00", 12.5, 10, "quality-A")])])
+            )[0]
+            blocks = [
+                {"ts_id": "900001", "columns": "Timestamp,Value"},
+                valid_block,
+            ]
+            return TransportResponse(
+                json.dumps(blocks).encode(),
+                200,
+                _RETRIEVED_AT,
+                "application/json",
+                request.url,
+                params,
+            )
+
+    res = driver_module.drive(
+        ObservationRequest(
+            ProviderId("au_bom"),
+            ("410001", "410002"),
+            (_DISCHARGE_24,),
+            RequestedWindow(
+                WindowEndpoint.from_datetime(datetime(2026, 9, 1)),
+                WindowEndpoint.from_datetime(datetime(2026, 9, 1, 23, 59, 59)),
+            ),
+        ),
+        stages,
+        provenance=ObservationProvenance(source="bom", provider_id=ProviderId("au_bom"), requested_at=_RETRIEVED_AT),
+        transport=_PartialMalformedTransport(),
+        cache="bypass",
+    )
+    assert res.canonical_rows["station_id"].to_list() == ["410002"]
+    assert res.canonical_rows["value"].to_list() == [12.5]
+    by_st = {o.station_id: o.status for o in res.outcomes}
+    assert by_st == {"410001": OutcomeStatus.FAILED, "410002": OutcomeStatus.SUCCESS}
+
+
+@pytest.mark.parametrize("bad_block", ["not-a-dict", {"columns": "Timestamp,Value", "data": []}])
+def test_au_bom_unattributable_malformed_block_fails_entire_batch(bad_block: object) -> None:
+    assert isinstance(declaration.observations, LiveStages)
+    stages = declaration.observations.stages
+
+    class _CorruptEnvelopeTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            params = dict(request.params or {})
+            if params["request"] == "getTimeseriesList":
+                return TransportResponse(
+                    _list_json(
+                        [
+                            ("900001", "DMQaQc.Merged.DailyMean.24HR", "Water Course Discharge", "cumec", "410001"),
+                            ("900002", "DMQaQc.Merged.DailyMean.24HR", "Water Course Discharge", "cumec", "410002"),
+                        ]
+                    ),
+                    200,
+                    _RETRIEVED_AT,
+                    "application/json",
+                    request.url,
+                    params,
+                )
+            valid_block = json.loads(
+                _values_json([("900002", [("2026-09-01T00:00:00.000+10:00", 12.5, 10, "quality-A")])])
+            )[0]
+            blocks = [bad_block, valid_block]
+            return TransportResponse(
+                json.dumps(blocks).encode(),
+                200,
+                _RETRIEVED_AT,
+                "application/json",
+                request.url,
+                params,
+            )
+
+    res = driver_module.drive(
+        ObservationRequest(
+            ProviderId("au_bom"),
+            ("410001", "410002"),
+            (_DISCHARGE_24,),
+            RequestedWindow(
+                WindowEndpoint.from_datetime(datetime(2026, 9, 1)),
+                WindowEndpoint.from_datetime(datetime(2026, 9, 1, 23, 59, 59)),
+            ),
+        ),
+        stages,
+        provenance=ObservationProvenance(source="bom", provider_id=ProviderId("au_bom"), requested_at=_RETRIEVED_AT),
+        transport=_CorruptEnvelopeTransport(),
+        cache="bypass",
+    )
+    assert res.canonical_rows.is_empty()
+    by_st = {o.station_id: o.status for o in res.outcomes}
+    assert by_st == {"410001": OutcomeStatus.FAILED, "410002": OutcomeStatus.FAILED}

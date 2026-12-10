@@ -46,6 +46,8 @@ class FrHubeauPageInterpretation:
     parsed: ParsedSeries
     next_url: str | None
     next_url_error: str | None = None
+    reported_count: int | None = None
+    raw_row_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +58,21 @@ class FrHubeauBatchPageInterpretation:
     next_url: str | None
     next_url_error: str | None = None
     stop_reason: str | None = None
+    reported_count: int | None = None
+    raw_row_count: int = 0
+    failed_pairs: frozenset[tuple[str, ProductId]] = frozenset()
+    partial_content: bool = False
+
+
+def _document_count(document: object) -> int | None:
+    if not isinstance(document, dict):
+        return None
+    raw_count = cast("dict[str, object]", document).get("count")
+    if raw_count is None:
+        return None
+    if isinstance(raw_count, bool) or not isinstance(raw_count, int) or raw_count < 0:
+        raise UnsupportedSourceStructureError("fr_hubeau response count must be a non-negative integer or null")
+    return raw_count
 
 
 def next_url_from_document(document: object) -> str | None:
@@ -280,13 +297,26 @@ def interpret_page(payload: Payload, provider_config: ProviderConfig) -> FrHubea
             next_url=None,
             next_url_error="fr_hubeau payload content is not valid JSON",
         )
+    raw_row_count = (
+        len(cast("list[object]", cast("dict[str, object]", document)["data"]))
+        if isinstance(document, dict) and isinstance(cast("dict[str, object]", document).get("data"), list)
+        else 0
+    )
+    reported_count: int | None = None
     try:
+        reported_count = _document_count(document)
         next_url = next_url_from_document(document)
         next_url_error = None
     except UnsupportedSourceStructureError as error:
         next_url = None
         next_url_error = str(error)
-    return FrHubeauPageInterpretation(parsed=parsed_result, next_url=next_url, next_url_error=next_url_error)
+    return FrHubeauPageInterpretation(
+        parsed=parsed_result,
+        next_url=next_url,
+        next_url_error=next_url_error,
+        reported_count=reported_count,
+        raw_row_count=raw_row_count,
+    )
 
 
 def interpret_batch_page(
@@ -297,6 +327,7 @@ def interpret_batch_page(
     """Decode one single-station or batched Hub'Eau response page once."""
     if not consumers:
         raise FatalContractError("fr_hubeau batch page interpretation requires at least one consumer")
+    empty_rows = pl.DataFrame(schema=RowsSchema.polars_schema)
     if len(consumers) == 1:
         need = consumers[0]
         single_payload = replace(
@@ -306,18 +337,34 @@ def interpret_batch_page(
             known_series=need.known_series or payload.known_series,
         )
         single = interpret_page(single_payload, provider_config)
-        if any(
+        has_failure = any(
             outcome.status in (OutcomeStatus.UNSUPPORTED, OutcomeStatus.UNRESOLVED, OutcomeStatus.FAILED)
             for outcome in single.parsed.outcomes
-        ):
+        )
+        if has_failure:
             stop_reason: str | None = "Hub Eau cursor chain contains an unsupported observation page"
+            parsed_single = single.parsed
+        elif single.parsed.rows.is_empty():
+            stop_reason = single.next_url_error
+            parsed_single = ParsedSeries(
+                empty_rows,
+                single.parsed.series,
+                (),
+                (),
+                single.parsed.issues,
+            )
         else:
             stop_reason = single.next_url_error
+            parsed_single = single.parsed
         return FrHubeauBatchPageInterpretation(
-            interpretations={(need.station, need.product): single.parsed},
+            interpretations={(need.station, need.product): parsed_single},
             next_url=single.next_url,
             next_url_error=single.next_url_error,
             stop_reason=stop_reason,
+            reported_count=single.reported_count,
+            raw_row_count=single.raw_row_count,
+            failed_pairs=frozenset({(need.station, need.product)}) if has_failure else frozenset(),
+            partial_content=payload.origin.status_code == 206,
         )
 
     coordinates = payload.source_coordinates.value
@@ -344,8 +391,11 @@ def interpret_batch_page(
     allowed_stations = {need.station for need in consumers}
     annotations_by_pair: dict[tuple[str, ProductId], list[dict[str, int | str | None]]] = {}
     page_error: UnsupportedSourceStructureError | None = None
+    station_errors: dict[str, UnsupportedSourceStructureError] = {}
     next_url: str | None = None
     next_url_error: str | None = None
+    reported_count: int | None = None
+    raw_row_count = 0
     by_station: dict[str, list[tuple[datetime, dict[str, object], dict[str, int | str | None]]]] = {
         st: [] for st in allowed_stations
     }
@@ -362,56 +412,118 @@ def interpret_batch_page(
             if not isinstance(raw_rows, list):
                 page_error = UnsupportedSourceStructureError("fr_hubeau payload has no observation data list")
             else:
-                try:
-                    for raw in raw_rows:
+                raw_row_count = len(raw_rows)
+                for raw in raw_rows:
+                    if not isinstance(raw, dict):
+                        page_error = UnsupportedSourceStructureError("fr_hubeau observation must be an object")
+                        break
+                    raw_station = cast("dict[str, object]", raw).get("code_station")
+                    if not isinstance(raw_station, str) or raw_station not in allowed_stations:
+                        page_error = UnsupportedSourceStructureError(
+                            f"fr_hubeau {coordinates.family} response contains an unexpected station identity"
+                        )
+                        break
+                    if raw_station in station_errors:
+                        continue
+                    try:
                         station, timestamp, row_dict, ann_fields = _extract_observation_entry(
                             raw, coordinates, product, allowed_stations
                         )
                         by_station[station].append((timestamp, row_dict, ann_fields))
-                except UnsupportedSourceStructureError as error:
-                    page_error = error
+                    except UnsupportedSourceStructureError as error:
+                        station_errors[raw_station] = error
             try:
+                reported_count = _document_count(document)
                 next_url = next_url_from_document(document)
             except UnsupportedSourceStructureError as error:
                 next_url = None
                 next_url_error = str(error)
 
-    def _native_batch(
-        _tagged: Payload,
-        matched: Mapping[tuple[str, ProductId], Payload],
-        _cfg: ProviderConfig,
-    ) -> Mapping[tuple[str, ProductId], WithIssues[Rows]]:
-        if page_error is not None:
-            raise page_error
-        out: dict[tuple[str, ProductId], WithIssues[Rows]] = {}
-        for pair_key in matched:
-            station, _ = pair_key
-            entries = sorted(by_station[station], key=lambda item: item[0])
-            annotations_by_pair[pair_key] = [item[2] for item in entries]
-            out[pair_key] = WithIssues(pl.DataFrame([item[1] for item in entries], schema=NATIVE_SCHEMA))
-        return out
+    grouped: dict[tuple[str, ProductId], ParsedSeries] = {}
+    if page_error is not None:
 
-    grouped = parse_mapped_group(
-        payload,
-        pair_payloads,
-        provider_config,
-        provider="fr_hubeau",
-        mappings=SERIES_MAPPINGS,
-        native_parse_group=_native_batch,
-        response_hash=resolved_hash,
-    )
-    empty_rows = pl.DataFrame(schema=RowsSchema.polars_schema)
+        def _raise_page_error(
+            _tagged: Payload,
+            _matched: Mapping[tuple[str, ProductId], Payload],
+            _cfg: ProviderConfig,
+        ) -> Mapping[tuple[str, ProductId], WithIssues[Rows]]:
+            assert page_error is not None
+            raise page_error
+
+        grouped.update(
+            parse_mapped_group(
+                payload,
+                pair_payloads,
+                provider_config,
+                provider="fr_hubeau",
+                mappings=SERIES_MAPPINGS,
+                native_parse_group=_raise_page_error,
+                response_hash=resolved_hash,
+            )
+        )
+    else:
+        healthy_payloads = {
+            pair_key: pair_payload
+            for pair_key, pair_payload in pair_payloads.items()
+            if pair_key[0] not in station_errors
+        }
+        if healthy_payloads:
+
+            def _native_batch(
+                _tagged: Payload,
+                matched: Mapping[tuple[str, ProductId], Payload],
+                _cfg: ProviderConfig,
+            ) -> Mapping[tuple[str, ProductId], WithIssues[Rows]]:
+                out: dict[tuple[str, ProductId], WithIssues[Rows]] = {}
+                for pair_key in matched:
+                    station, _ = pair_key
+                    entries = sorted(by_station[station], key=lambda item: item[0])
+                    annotations_by_pair[pair_key] = [item[2] for item in entries]
+                    out[pair_key] = WithIssues(pl.DataFrame([item[1] for item in entries], schema=NATIVE_SCHEMA))
+                return out
+
+            grouped.update(
+                parse_mapped_group(
+                    payload,
+                    healthy_payloads,
+                    provider_config,
+                    provider="fr_hubeau",
+                    mappings=SERIES_MAPPINGS,
+                    native_parse_group=_native_batch,
+                    response_hash=resolved_hash,
+                )
+            )
+        for pair_key, pair_payload in pair_payloads.items():
+            station_err = station_errors.get(pair_key[0])
+            if station_err is None:
+                continue
+
+            def _raise_station_error(
+                _tagged: Payload,
+                _cfg: ProviderConfig,
+                *,
+                _err: UnsupportedSourceStructureError = station_err,
+            ) -> WithIssues[Rows]:
+                raise _err
+
+            grouped[pair_key] = parse_mapped_series(
+                pair_payload,
+                provider_config,
+                provider="fr_hubeau",
+                mappings=SERIES_MAPPINGS,
+                native_parse=_raise_station_error,
+            )
+
     final_interpretations: dict[tuple[str, ProductId], ParsedSeries] = {}
-    has_unsupported = False
+    failed_pairs: set[tuple[str, ProductId]] = set()
     for pair_key, pair_parsed in grouped.items():
         if any(
             outcome.status in (OutcomeStatus.UNSUPPORTED, OutcomeStatus.UNRESOLVED, OutcomeStatus.FAILED)
             for outcome in pair_parsed.outcomes
         ):
-            has_unsupported = True
+            failed_pairs.add(pair_key)
             final_interpretations[pair_key] = replace(pair_parsed, annotations=AnnotationBundle.empty())
         elif pair_parsed.rows.is_empty():
-            # Unsettled station on an intermediate page: leave outcomes/inventories empty until chain completion.
             final_interpretations[pair_key] = ParsedSeries(
                 empty_rows,
                 pair_parsed.series,
@@ -423,19 +535,16 @@ def interpret_batch_page(
             bundle = _annotation_bundle(pair_parsed.rows, annotations_by_pair.get(pair_key, []), coordinates)
             final_interpretations[pair_key] = replace(pair_parsed, annotations=bundle)
 
-    if page_error is not None or has_unsupported:
-        stop_reason = (
-            str(page_error)
-            if page_error is not None
-            else "Hub Eau cursor chain contains an unsupported observation page"
-        )
-    else:
-        stop_reason = next_url_error
+    stop_reason = str(page_error) if page_error is not None else next_url_error
     return FrHubeauBatchPageInterpretation(
         interpretations=final_interpretations,
         next_url=next_url if stop_reason is None else None,
         next_url_error=next_url_error,
         stop_reason=stop_reason,
+        reported_count=reported_count,
+        raw_row_count=raw_row_count,
+        failed_pairs=frozenset(failed_pairs),
+        partial_content=payload.origin.status_code == 206,
     )
 
 

@@ -41,8 +41,8 @@ from rivretrieve._internal.request_planning import (
     ObservationPlan,
     PlannedLookup,
     PlannedObservationRequest,
-    _merge_fetch_windows,
     execute_planned_acquisition,
+    merge_fetch_windows,
 )
 from rivretrieve._internal.source_series import OutcomeStatus, SeriesScope, SeriesWindow, SourceSeries, TimeAxis
 from rivretrieve._internal.transport import HttpMethod, Transport, TransportRequest
@@ -173,7 +173,7 @@ def fetch(
             },
         )
     )
-    fetch_window = _merge_fetch_windows(all_bounds)
+    fetch_window = merge_fetch_windows(all_bounds)
     start = datetime.fromisoformat(fetch_window.start.isoformat())
     end = datetime.fromisoformat(fetch_window.end.isoformat())
     interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)

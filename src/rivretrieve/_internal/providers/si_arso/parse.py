@@ -54,7 +54,6 @@ from rivretrieve._internal.source_series import (
     SeriesWindow,
     SourceSeries,
     stable_id,
-    validate_series_rows,
 )
 
 _PROVIDER_ID = ProviderId("si_arso")
@@ -1024,7 +1023,6 @@ def _build_pair_parsed_series(
         },
         schema=RowsSchema.polars_schema,
     )
-    validate_series_rows(frame, (definition,))
 
     ann_schema = {**SERIES_STRUCTURAL_SCHEMA, **SI_ARSO_SERIES_SCHEMA.polars_schema()}
     ann_table = SeriesAnnotationTable.from_rows(
