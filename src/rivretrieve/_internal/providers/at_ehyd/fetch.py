@@ -36,10 +36,10 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     ResolvedLookup,
-    _merge_fetch_windows,
     execute_planned_acquisition,
+    failure_targets_for_consumers,
+    merge_fetch_windows,
 )
-from rivretrieve._internal.source_acquisition import SourceRequestTarget
 from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
 from rivretrieve._internal.transport import (
     HttpMethod,
@@ -103,7 +103,7 @@ class AtEhydRequestPlanner:
                     headers={"Accept": "application/json"},
                 ),
                 source_coordinates=SourceCoordinates(AtEhydInfoCoordinates()),
-                fetch_window=_merge_fetch_windows([item.fetch_window for item in station_needs]),
+                fetch_window=merge_fetch_windows([item.fetch_window for item in station_needs]),
                 window_in_identity=False,
                 emit_payload=True,
                 service_id="at_ehyd.ehyd",
@@ -139,7 +139,7 @@ class AtEhydRequestPlanner:
                         source_coordinates=config.products[need.product].coordinates,
                         fetch_window=need.fetch_window,
                         prerequisite_acquisition_ids=(resolution.acquisition_id,),
-                        failure_targets=(_request_target(station, need.product, need.known_series),),
+                        failure_targets=failure_targets_for_consumers((need,)),
                         service_id="at_ehyd.ehyd",
                     )
                 )
@@ -161,10 +161,8 @@ class AtEhydRequestPlanner:
                             headers={"Accept": "application/json"},
                         ),
                         source_coordinates=coordinates,
-                        fetch_window=_merge_fetch_windows([item.fetch_window for item in consumers]),
-                        failure_targets=tuple(
-                            _request_target(station, item.product, item.known_series) for item in consumers
-                        ),
+                        fetch_window=merge_fetch_windows([item.fetch_window for item in consumers]),
+                        failure_targets=failure_targets_for_consumers(consumers),
                         service_id="at_ehyd.ehyd",
                         interpret_group=parse_group if len(consumers) > 1 else None,
                     )
@@ -215,12 +213,3 @@ def fetch(
         for product in products
     )
     return execute_planned_acquisition(AtEhydRequestPlanner(), needs, config, transport)
-
-
-def _request_target(
-    station: str, product: ProductId, known_series: tuple[SourceSeries, ...]
-) -> SourceSeries | SourceRequestTarget:
-    matching = tuple(item for item in known_series if item.station_id == station and item.product_id == str(product))
-    if len(matching) == 1:
-        return matching[0]
-    return SourceRequestTarget(station, str(product))

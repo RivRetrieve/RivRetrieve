@@ -8,7 +8,8 @@ from typing import cast
 import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
-from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.issues import FatalContractError, Issue
+from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
 from rivretrieve._internal.providers.ch_foen.annotations import CH_FOEN_ARCHIVE_SCHEMA, CH_FOEN_RECENT_SCHEMA
 from rivretrieve._internal.providers.ch_foen.official_config import OfficialRoute
@@ -301,7 +302,14 @@ def _failed_parsed(payload: Payload, reason: str) -> ParsedSeries:
         status=OutcomeStatus.FAILED,
         reason=reason,
     )
-    return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,))
+    issue = Issue(
+        severity="error",
+        code="source.unsupported_structure",
+        message=reason,
+        provider_id=ProviderId("ch_foen"),
+        details={"station_id": station, "product_id": str(product)},
+    )
+    return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,), (issue,))
 
 
 def parse_records(payload: Payload, config: ProviderConfig, records: list[object]) -> ParsedSeries:

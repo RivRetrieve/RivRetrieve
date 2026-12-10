@@ -482,16 +482,35 @@ def parse_values_group(
         }
 
     blocks_by_ts: dict[str, list[object]] = {}
+    malformed_by_pair: dict[tuple[str, ProductId], str] = {}
     for block in blocks:
-        if not isinstance(block, dict) or "ts_id" not in block or "columns" not in block or "data" not in block:
+        if (
+            not isinstance(block, dict)
+            or "ts_id" not in block
+            or isinstance(block["ts_id"], bool)
+            or not isinstance(block["ts_id"], (str, int))
+            or not str(block["ts_id"]).strip()
+        ):
             del blocks, blocks_by_ts
             reason = "BoM getTimeseriesValues block lacks ts_id, columns or data"
             return {(st, pr): _failed_values(pp, st, pr, reason) for (st, pr), pp in pair_payloads.items()}
-        blocks_by_ts.setdefault(str(block["ts_id"]), []).append(block)
+        ts_id = str(block["ts_id"])
+        if "columns" not in block or "data" not in block:
+            owner = owner_by_ts.get(ts_id)
+            if owner is not None:
+                malformed_by_pair.setdefault(owner, "BoM getTimeseriesValues block lacks columns or data")
+                continue
+            del blocks, blocks_by_ts
+            reason = "BoM getTimeseriesValues block lacks ts_id, columns or data"
+            return {(st, pr): _failed_values(pp, st, pr, reason) for (st, pr), pp in pair_payloads.items()}
+        blocks_by_ts.setdefault(ts_id, []).append(block)
 
     results: dict[tuple[str, ProductId], ParsedSeries] = {}
     for pair_key, pair_payload in pair_payloads.items():
         station, product = pair_key
+        if pair_key in malformed_by_pair:
+            results[pair_key] = _failed_values(pair_payload, station, product, malformed_by_pair[pair_key])
+            continue
         expected_ts_ids = pair_targets[pair_key]
         missing = [ts_id for ts_id in expected_ts_ids if ts_id not in blocks_by_ts]
         if missing:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping
+from dataclasses import replace
 from datetime import datetime
 
 from rivretrieve._internal.coverage import RequestedInterval
@@ -31,9 +32,9 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     execute_planned_acquisition,
+    failure_targets_for_consumers,
     merge_fetch_windows,
 )
-from rivretrieve._internal.source_acquisition import SourceRequestTarget
 from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
 from rivretrieve._internal.transport import (
     HttpMethod,
@@ -55,15 +56,6 @@ def _validate_archive_year_pair(rendered: RenderedWindow) -> tuple[str, str]:
     if int(start_year) > int(stop_year):
         raise FatalContractError(f"si_arso archive start year exceeds stop year: {start_year}..{stop_year}")
     return start_year, stop_year
-
-
-def _request_target(
-    station: str, product: ProductId, known_series: tuple[SourceSeries, ...]
-) -> SourceSeries | SourceRequestTarget:
-    matching = tuple(item for item in known_series if item.station_id == station and item.product_id == str(product))
-    if len(matching) == 1:
-        return matching[0]
-    return SourceRequestTarget(station, str(product))
 
 
 def _build_request(station: str, route: SiArsoRouteCoordinates, years: tuple[str, str] | None) -> TransportRequest:
@@ -145,8 +137,16 @@ class SiArsoRequestPlanner:
                 entry = groups.get(key)
                 if entry is None:
                     groups[key] = (need.fetch_window, [need])
-                elif need not in entry[1]:
-                    entry[1].append(need)
+                else:
+                    merged_bounds = (
+                        merge_fetch_windows((entry[0], need.fetch_window))
+                        if entry[0] != need.fetch_window
+                        else entry[0]
+                    )
+                    if need not in entry[1]:
+                        entry[1].append(need)
+                    if merged_bounds != entry[0]:
+                        groups[key] = (merged_bounds, entry[1])
             else:
                 raise FatalContractError(f"si_arso product has invalid source coordinates: {need.product}")
 
@@ -160,9 +160,8 @@ class SiArsoRequestPlanner:
                     request=_build_request(station, route, years),
                     source_coordinates=SourceCoordinates(route),
                     fetch_window=bounds,
-                    failure_targets=tuple(
-                        _request_target(validate_station_id(need.station), need.product, need.known_series)
-                        for need in consumers
+                    failure_targets=failure_targets_for_consumers(
+                        tuple(replace(need, station=station) for need in consumers)
                     ),
                     service_id=svc_id,
                     interpret_group=parse_group if len(consumers) > 1 else None,

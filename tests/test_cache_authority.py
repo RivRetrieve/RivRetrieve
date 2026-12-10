@@ -359,8 +359,7 @@ def test_public_repeated_usgs_refresh_retains_only_current_acquisitions(tmp_path
             )
         )
     assert failure_counts == [failure_counts[0]] * 3
-    # Each failed span has its transport failure and unresolved membership diagnosis.
-    assert failure_counts[-1][0] == 6
+    assert failure_counts[-1][0] == 4
     assert failure_counts[-1][2:] == (4, 2)
     supporting = [item for item in document["outcomes"] if item["status"] == "success"]
     assert {item["retrieved_at"] for item in supporting} == {"2026-09-23T00:00:00Z"}

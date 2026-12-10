@@ -87,11 +87,10 @@ def _window(start: datetime, stop: datetime) -> FetchWindow:
 
 
 def _rendered(start: datetime, stop: datetime) -> RenderedWindow:
-    return RenderedWindow(
-        start=start.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
-        stop=stop.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
-        bounds=_window(start, stop),
-    )
+    from rivretrieve._internal.window_planning import plan_windows
+
+    decl = window_declarations().products[ProductId("discharge_m3s_gem24h")]
+    return plan_windows(_window(start, stop), decl)[0]
 
 
 def _sample_waarnemingen_json(*, include_nvt: bool = True, include_gem24h: bool = True) -> bytes:

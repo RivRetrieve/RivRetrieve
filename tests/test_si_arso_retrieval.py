@@ -989,3 +989,38 @@ def test_si_arso_rejects_non_ascii_digits_in_dates_timestamps_and_monthly_extrem
     parsed_eks = parse.parse(acq_eks.value[0], config._CONFIG)
     assert [o.status for o in parsed_eks.outcomes] == [OutcomeStatus.FAILED]
     assert [i.code for i in parsed_eks.issues] == ["source.unsupported_structure"]
+
+
+def test_si_arso_amp_planner_merges_differing_fetch_windows() -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.request_planning import ConsumerNeed
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow
+
+    fw1 = _make_fetch_window(WE(2026, 11, 20, 0, 0, 0, 0), WE(2026, 11, 22, 0, 0, 0, 0))
+    fw2 = _make_fetch_window(WE(2026, 11, 21, 0, 0, 0, 0), WE(2026, 11, 25, 0, 0, 0, 0))
+    need1 = ConsumerNeed(
+        station="1060",
+        product=primitives.ProductId("operational_stage_10min"),
+        scope=SeriesScope(provider_ids=("si_arso",), station_ids=("1060",), product_ids=("operational_stage_10min",)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2026, 11, 20), datetime(2026, 11, 22)),
+        window=SeriesWindow(start=datetime(2026, 11, 20), end=datetime(2026, 11, 22)),
+        fetch_window=fw1,
+        rendered=(),
+    )
+    need2 = ConsumerNeed(
+        station="1060",
+        product=primitives.ProductId("operational_discharge_10min"),
+        scope=SeriesScope(
+            provider_ids=("si_arso",), station_ids=("1060",), product_ids=("operational_discharge_10min",)
+        ),
+        known_series=(),
+        interval=RequestedInterval(datetime(2026, 11, 21), datetime(2026, 11, 25)),
+        window=SeriesWindow(start=datetime(2026, 11, 21), end=datetime(2026, 11, 25)),
+        fetch_window=fw2,
+        rendered=(),
+    )
+    plan = fetch.SiArsoRequestPlanner().plan_observations((need1, need2), {}, config._CONFIG)
+    assert len(plan.requests) == 1
+    assert plan.requests[0].fetch_window.start == fw1.start
+    assert plan.requests[0].fetch_window.end == fw2.end

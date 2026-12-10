@@ -32,8 +32,8 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     execute_planned_acquisition,
+    failure_targets_for_consumers,
 )
-from rivretrieve._internal.source_acquisition import SourceRequestTarget
 from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
 from rivretrieve._internal.transport import (
     HttpMethod,
@@ -77,7 +77,7 @@ class DkVandaRequestPlanner:
                     request=_request(need.station, coordinates, need.rendered[0]),
                     source_coordinates=config.products[need.product].coordinates,
                     fetch_window=need.fetch_window,
-                    failure_targets=(_request_target(need.station, need.product, need.known_series),),
+                    failure_targets=failure_targets_for_consumers((need,)),
                     service_id="dk_vanda.vanda",
                     response_meanings=None,
                 )
@@ -153,12 +153,3 @@ def _request(station: str, coordinates: DkVandaSourceCoordinates, rendered: Rend
         params=params,
         headers={"Accept": "application/json"},
     )
-
-
-def _request_target(
-    station: str, product: ProductId, known_series: tuple[SourceSeries, ...]
-) -> SourceSeries | SourceRequestTarget:
-    matching = tuple(item for item in known_series if item.station_id == station and item.product_id == str(product))
-    if len(matching) == 1:
-        return matching[0]
-    return SourceRequestTarget(station, str(product))

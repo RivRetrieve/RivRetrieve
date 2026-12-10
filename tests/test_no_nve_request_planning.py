@@ -857,3 +857,131 @@ def test_no_nve_duplicate_unsupported_entries_emit_unique_outcome_ids_without_cr
     assert len(unsupported) == 2
     assert len({o.outcome_id for o in unsupported}) == 2
     assert all(o.series_id is None for o in unsupported)
+
+
+def test_no_nve_attributable_malformed_version_isolates_per_pair() -> None:
+    assert isinstance(declaration.observations, LiveStages)
+    stages = declaration.observations.stages
+
+    class _PartialBadVersionTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/Series"):
+                params = dict(request.params or {})
+                station = str(params["StationId"])
+                data = [_series_meta_json(station, 1001, 1, [1440], "m³/s")]
+                return TransportResponse(
+                    url=request.url,
+                    request_parameters=params,
+                    status_code=200,
+                    retrieved_at=_utc(2026, 1, 2, 12),
+                    content_type="application/json",
+                    content=json.dumps({"itemCount": 1, "data": data}).encode(),
+                )
+            blocks = [
+                {
+                    "stationId": "1.200.0",
+                    "parameter": 1001,
+                    "serieVersionNo": "bad-version",
+                    "unit": "m³/s",
+                    "observations": [],
+                },
+                _obs_block(
+                    station="1.201.0",
+                    parameter=1001,
+                    version=1,
+                    unit="m³/s",
+                    observations=[{"time": "2024-01-02T11:00:00Z", "value": 9.5, "correction": 0, "quality": 3}],
+                ),
+            ]
+            return TransportResponse(
+                url=request.url,
+                request_parameters=dict(request.params or {}),
+                status_code=200,
+                retrieved_at=_utc(2026, 1, 2, 12),
+                content_type="application/json",
+                content=json.dumps({"data": blocks}).encode(),
+            )
+
+    res = driver_module.drive(
+        ObservationRequest(
+            ProviderId("no_nve"),
+            ("1.200.0", "1.201.0"),
+            (ProductId("discharge_daily_mean"),),
+            _window("2024-01-02", "2024-01-02"),
+        ),
+        stages,
+        provenance=ObservationProvenance(
+            source="nve", provider_id=ProviderId("no_nve"), requested_at=_utc(2026, 1, 2, 12)
+        ),
+        transport=_PartialBadVersionTransport(),
+        cache="bypass",
+    )
+    assert res.canonical_rows["station_id"].to_list() == ["1.201.0"]
+    assert res.canonical_rows["value"].to_list() == [9.5]
+    st_1200_statuses = {o.status for o in res.outcomes if o.station_id == "1.200.0"}
+    st_1201_statuses = {o.status for o in res.outcomes if o.station_id == "1.201.0"}
+    assert st_1201_statuses == {OutcomeStatus.SUCCESS}
+    assert OutcomeStatus.UNSUPPORTED in st_1200_statuses
+    assert OutcomeStatus.SUCCESS not in st_1200_statuses
+
+
+@pytest.mark.parametrize(
+    "bad_block",
+    [
+        "not-a-dict",
+        {"stationId": "9.999.9", "parameter": 1001, "serieVersionNo": 1, "unit": "m³/s", "observations": []},
+    ],
+)
+def test_no_nve_unattributable_block_fails_entire_batch(bad_block: object) -> None:
+    assert isinstance(declaration.observations, LiveStages)
+    stages = declaration.observations.stages
+
+    class _CorruptBatchTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/Series"):
+                params = dict(request.params or {})
+                station = str(params["StationId"])
+                data = [_series_meta_json(station, 1001, 1, [1440], "m³/s")]
+                return TransportResponse(
+                    url=request.url,
+                    request_parameters=params,
+                    status_code=200,
+                    retrieved_at=_utc(2026, 1, 2, 12),
+                    content_type="application/json",
+                    content=json.dumps({"itemCount": 1, "data": data}).encode(),
+                )
+            blocks = [
+                bad_block,
+                _obs_block(
+                    station="1.201.0",
+                    parameter=1001,
+                    version=1,
+                    unit="m³/s",
+                    observations=[{"time": "2024-01-02T11:00:00Z", "value": 9.5, "correction": 0, "quality": 3}],
+                ),
+            ]
+            return TransportResponse(
+                url=request.url,
+                request_parameters=dict(request.params or {}),
+                status_code=200,
+                retrieved_at=_utc(2026, 1, 2, 12),
+                content_type="application/json",
+                content=json.dumps({"data": blocks}).encode(),
+            )
+
+    res = driver_module.drive(
+        ObservationRequest(
+            ProviderId("no_nve"),
+            ("1.200.0", "1.201.0"),
+            (ProductId("discharge_daily_mean"),),
+            _window("2024-01-02", "2024-01-02"),
+        ),
+        stages,
+        provenance=ObservationProvenance(
+            source="nve", provider_id=ProviderId("no_nve"), requested_at=_utc(2026, 1, 2, 12)
+        ),
+        transport=_CorruptBatchTransport(),
+        cache="bypass",
+    )
+    assert res.canonical_rows.is_empty()
+    assert not any(o.status is OutcomeStatus.SUCCESS for o in res.outcomes)

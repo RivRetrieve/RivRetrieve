@@ -109,3 +109,44 @@ def test_malformed_rows_are_not_successful_empty():
         assert result.rows.is_empty()
         assert {o.status.value for o in result.outcomes} == {"failed"}
         assert all(o.reason for o in result.outcomes)
+
+
+def test_coalesced_monthly_products_emit_distinct_snapshot_ids():
+    from dataclasses import replace
+
+    from rivretrieve._internal.primitives import ProductId
+    from rivretrieve._internal.providers.pe_senamhi.config import MONTHLY_LEVEL_FIELDS, config
+    from rivretrieve._internal.providers.pe_senamhi.parse import parse_group
+
+    fields = sorted(MONTHLY_LEVEL_FIELDS)[:2]
+    p1 = ProductId(f"monthly_archive_{fields[0].lower()}")
+    p2 = ProductId(f"monthly_archive_{fields[1].lower()}")
+    shared = payload(
+        {
+            "columns": [
+                {"column": fields[0], "unit": "m"},
+                {"column": fields[1], "unit": "m"},
+            ],
+            "readings": [
+                {
+                    "date": "02/01/2024",
+                    "time": "06:00",
+                    "values": [
+                        {"column": fields[0], "value": 1.2},
+                        {"column": fields[1], "value": 2.5},
+                    ],
+                }
+            ],
+        },
+        SenamhiSourceCoordinates("monthly_archive", None, fields[0], "m"),
+        str(p1),
+    )
+    shared = replace(shared, station_products=(("A", p1), ("A", p2)))
+    pair_payloads = {
+        ("A", p1): replace(shared, station_products=(("A", p1),)),
+        ("A", p2): replace(shared, station_products=(("A", p2),)),
+    }
+    grouped = parse_group(shared, pair_payloads, config())
+    snap1 = grouped[("A", p1)].inventories[0].snapshot_id
+    snap2 = grouped[("A", p2)].inventories[0].snapshot_id
+    assert snap1 != snap2

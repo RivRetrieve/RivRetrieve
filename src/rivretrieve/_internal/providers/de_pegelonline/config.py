@@ -93,5 +93,6 @@ def window_declarations() -> ProductWindowDeclarations:
         WindowRenderingVocabulary.ISO_INSTANT,
         StopConvention.INCLUSIVE,
         fetch_padding=timedelta(0),
+        render_zone="Europe/Berlin",
     )
     return ProductWindowDeclarations(dict.fromkeys(config().products, declaration))

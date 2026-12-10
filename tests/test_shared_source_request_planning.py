@@ -1491,12 +1491,12 @@ def test_ba_fhmzbih_isolates_missing_station_in_metadata_index_from_present_stat
     assert len(transport.requests) == 4
     by_pair = {(o.station_id, o.product_id): o.status for o in assembled.outcomes}
     for pr in products:
-        assert by_pair[("4024", str(pr))] is OutcomeStatus.UNSUPPORTED
+        assert by_pair[("4024", str(pr))] is OutcomeStatus.FAILED
         assert by_pair[("4110", str(pr))] is OutcomeStatus.SUCCESS
     assert sorted(assembled.canonical_rows["station_id"].unique().to_list()) == ["4110"]
     assert assembled.canonical_rows.height == 3
     assert len(assembled.inventories) == 3
-    assert sum(1 for i in assembled.issues if i.code == "unsupported_source_structure") == 3
+    assert sum(1 for i in assembled.issues if i.code == "source.unsupported_structure") == 3
 
 
 def test_ba_fhmzbih_isolates_workbook_failure_and_corrupt_or_failed_metadata_index() -> None:
@@ -1613,7 +1613,7 @@ def test_ba_fhmzbih_isolates_workbook_failure_and_corrupt_or_failed_metadata_ind
     assert len(corrupt.receipts.entries) == 1
     assert corrupt.receipts.entries[0].content == b"{not-json"
     assert len(corrupt.outcomes) == 6
-    assert {o.status for o in corrupt.outcomes} == {OutcomeStatus.UNSUPPORTED}
+    assert {o.status for o in corrupt.outcomes} == {OutcomeStatus.FAILED}
 
     # Case C: Failed index.json (HTTP 503)
     class _FailedMetaTransport:
@@ -3720,8 +3720,6 @@ def test_public_merge_fetch_windows_and_failure_targets_for_consumers() -> None:
     from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
     from rivretrieve._internal.request_planning import (
         ConsumerNeed,
-        _failure_targets_for_consumers,
-        _merge_fetch_windows,
         failure_targets_for_consumers,
         merge_fetch_windows,
     )
@@ -3735,9 +3733,6 @@ def test_public_merge_fetch_windows_and_failure_targets_for_consumers() -> None:
         SourceSeries,
         known,
     )
-
-    assert _merge_fetch_windows is merge_fetch_windows
-    assert _failure_targets_for_consumers is failure_targets_for_consumers
 
     w1 = _make_fetch_window(
         WindowEndpoint.from_datetime(datetime(2024, 1, 5, 0, 0)),

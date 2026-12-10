@@ -43,9 +43,9 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     execute_planned_acquisition,
+    failure_targets_for_consumers,
     merge_fetch_windows,
 )
-from rivretrieve._internal.source_acquisition import SourceRequestTarget
 from rivretrieve._internal.source_series import (
     OutcomeStatus,
     ParsedSeries,
@@ -191,15 +191,6 @@ def _validate_need(need: ConsumerNeed, config: ProviderConfig) -> None:
         raise FatalContractError(f"uk_nrfa windowed product requires one bounded rendered window: {need.product}")
 
 
-def _request_target(
-    station: str, product: ProductId, known_series: tuple[SourceSeries, ...]
-) -> SourceSeries | SourceRequestTarget:
-    matching = tuple(item for item in known_series if item.station_id == station and item.product_id == str(product))
-    if len(matching) == 1:
-        return matching[0]
-    return SourceRequestTarget(station, str(product))
-
-
 class UkNrfaRequestPlanner:
     """Plan NRFA ``/time-series`` calls with one deduplicated ``/station-info`` peak lookup per station."""
 
@@ -295,7 +286,7 @@ class UkNrfaRequestPlanner:
                     ),
                     fetch_window=obs_fetch_window,
                     prerequisite_acquisition_ids=prerequisite_ids,
-                    failure_targets=(_request_target(need.station, need.product, need.known_series),),
+                    failure_targets=failure_targets_for_consumers((need,)),
                     service_id=UK_NRFA_SERVICE_ID,
                 )
             )

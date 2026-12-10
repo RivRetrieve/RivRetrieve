@@ -41,7 +41,6 @@ from rivretrieve._internal.source_series import (
     SeriesWindow,
     SourceSeries,
     stable_id,
-    validate_series_rows,
 )
 
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -393,7 +392,6 @@ def _finalize_accum(acc: _PairAccum) -> ParsedSeries:
             surviving_rows.append(item_row)
             surviving_ann.append(acc.ann_rows[row_key])
     frame = pl.DataFrame(surviving_rows, schema=RowsSchema.polars_schema)
-    validate_series_rows(frame, tuple(acc.definitions.values()))
     if surviving_ann:
         ann_frame = pl.DataFrame(
             surviving_ann,

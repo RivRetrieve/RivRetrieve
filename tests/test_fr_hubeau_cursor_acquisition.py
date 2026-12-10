@@ -491,3 +491,229 @@ def test_hubeau_refresh_retains_held_data_and_original_retrieved_at_on_late_fail
     assert len(refreshed.receipts.entries) == (1 if late_failure == "http_503" else 2) + 1
     assert refreshed.receipts.entries[0].authorship is ReceiptAuthorship.STORE_EXCERPT
     assert all(entry.authorship is ReceiptAuthorship.PUBLISHER_PAYLOAD for entry in refreshed.receipts.entries[1:])
+
+
+class StatusTransport:
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.requests = []
+
+    def send(self, request):
+        self.requests.append(request)
+        status, content = self.responses.pop(0)
+        return TransportResponse(
+            content,
+            status,
+            datetime(2026, 9, 28, tzinfo=UTC),
+            "application/json",
+            request.url,
+            request.params or {},
+        )
+
+
+def _daily_row(station: str, day: str, value: object = 12.0) -> dict[str, object]:
+    return {
+        "code_station": station,
+        "grandeur_hydro_elab": "QmnJ",
+        "date_obs_elab": day,
+        "resultat_obs_elab": value,
+    }
+
+
+def _fetch_window(start_day: tuple[int, int, int], end_day: tuple[int, int, int]) -> engine.FetchWindow:
+    return engine._make_fetch_window(
+        engine.WindowEndpoint.from_datetime(datetime(*start_day)),
+        engine.WindowEndpoint.from_datetime(datetime(*end_day, 23, 59, 59, 999999)),
+    )
+
+
+def test_hubeau_attributable_bad_row_isolates_per_station_and_sanitizes_earlier_page():
+    st1, st2 = "1011000101", "1011000102"
+    p1 = json.dumps(
+        {"data": [_daily_row(st1, "2000-01-01", 10.0), _daily_row(st2, "2000-01-01", 20.0)], "next": NEXT}
+    ).encode()
+    p2 = json.dumps(
+        {"data": [_daily_row(st1, "2000-01-02", "bad"), _daily_row(st2, "2000-01-02", 25.0)], "next": None}
+    ).encode()
+    bounds = _fetch_window((2000, 1, 1), (2000, 1, 2))
+    result = fetch(
+        (st1, st2),
+        (PRODUCT,),
+        {PRODUCT: (engine.RenderedWindow("2000-01-01", "2000-01-02"),)},
+        bounds,
+        config(),
+        Transport(p1, p2),
+    )
+
+    rows_by_station = {
+        st: sum(
+            ip.parsed.rows.height for ip in result.interpretations if ip.context.station_products == ((st, PRODUCT),)
+        )
+        for st in (st1, st2)
+    }
+    assert rows_by_station[st2] == 2
+    assert rows_by_station[st1] == 0
+    all_outcomes = (*result.outcomes, *(o for ip in result.interpretations for o in ip.parsed.outcomes))
+    st1_outcomes = [o for o in all_outcomes if o.station_id == st1]
+    st2_outcomes = [o for o in all_outcomes if o.station_id == st2]
+    assert any(o.status is OutcomeStatus.FAILED for o in st1_outcomes)
+    assert not any(o.status is OutcomeStatus.SUCCESS for o in st1_outcomes)
+    assert any(o.status is OutcomeStatus.SUCCESS for o in st2_outcomes)
+
+
+@pytest.mark.parametrize("bad_row", ["not-a-dict", _daily_row("ROGUE99999", "2000-01-02", 5.0)])
+def test_hubeau_unattributable_row_fails_entire_batch(bad_row):
+    st1, st2 = "1011000101", "1011000102"
+    p1 = json.dumps(
+        {"data": [_daily_row(st1, "2000-01-01", 10.0), _daily_row(st2, "2000-01-01", 20.0)], "next": NEXT}
+    ).encode()
+    p2 = json.dumps({"data": [bad_row, _daily_row(st2, "2000-01-02", 25.0)], "next": None}).encode()
+    bounds = _fetch_window((2000, 1, 1), (2000, 1, 2))
+    result = fetch(
+        (st1, st2),
+        (PRODUCT,),
+        {PRODUCT: (engine.RenderedWindow("2000-01-01", "2000-01-02"),)},
+        bounds,
+        config(),
+        Transport(p1, p2),
+    )
+
+    assert all(ip.parsed.rows.is_empty() for ip in result.interpretations)
+    all_outcomes = (*result.outcomes, *(o for ip in result.interpretations for o in ip.parsed.outcomes))
+    assert not any(o.status is OutcomeStatus.SUCCESS for o in all_outcomes)
+    assert {o.station_id for o in all_outcomes if o.status is OutcomeStatus.UNRESOLVED} == {st1, st2}
+
+
+def test_hubeau_single_station_empty_trailing_page_emits_success_only():
+    p1 = json.dumps({"data": [_daily_row(STATION, "2000-01-01", 12.0)], "next": NEXT}).encode()
+    p2 = json.dumps({"data": [], "next": None}).encode()
+    bounds = _fetch_window((2000, 1, 1), (2000, 1, 2))
+    result = fetch(
+        (STATION,),
+        (PRODUCT,),
+        {PRODUCT: (engine.RenderedWindow("2000-01-01", "2000-01-02"),)},
+        bounds,
+        config(),
+        Transport(p1, p2),
+    )
+
+    all_outcomes = (*result.outcomes, *(o for ip in result.interpretations for o in ip.parsed.outcomes))
+    statuses = {o.status for o in all_outcomes}
+    assert statuses == {OutcomeStatus.SUCCESS}
+    assert sum(ip.parsed.rows.height for ip in result.interpretations) == 1
+
+
+@pytest.mark.parametrize(
+    ("mode", "responses", "expected_requests"),
+    [
+        (
+            "http_206_without_next",
+            [(206, json.dumps({"count": 1, "data": [_daily_row(STATION, "2000-01-01", 12.0)], "next": None}).encode())],
+            1,
+        ),
+        (
+            "count_exceeds_20000",
+            [
+                (
+                    206,
+                    json.dumps(
+                        {"count": 20001, "data": [_daily_row(STATION, "2000-01-01", 12.0)], "next": NEXT}
+                    ).encode(),
+                )
+            ],
+            1,
+        ),
+        (
+            "short_count_at_chain_end",
+            [
+                (
+                    206,
+                    json.dumps({"count": 3, "data": [_daily_row(STATION, "2000-01-01", 12.0)], "next": NEXT}).encode(),
+                ),
+                (
+                    200,
+                    json.dumps({"count": 3, "data": [_daily_row(STATION, "2000-01-02", 14.0)], "next": None}).encode(),
+                ),
+            ],
+            2,
+        ),
+    ],
+)
+def test_hubeau_20000_row_truncation_guards(mode, responses, expected_requests):
+    del mode
+    transport = StatusTransport(*responses)
+    bounds = _fetch_window((2000, 1, 1), (2000, 1, 2))
+    result = fetch(
+        (STATION,),
+        (PRODUCT,),
+        {PRODUCT: (engine.RenderedWindow("2000-01-01", "2000-01-02"),)},
+        bounds,
+        config(),
+        transport,
+    )
+
+    assert len(transport.requests) == expected_requests
+    assert all(ip.parsed.rows.is_empty() for ip in result.interpretations)
+    all_outcomes = (*result.outcomes, *(o for ip in result.interpretations for o in ip.parsed.outcomes))
+    assert not any(o.status is OutcomeStatus.SUCCESS for o in all_outcomes)
+    assert any(o.status is OutcomeStatus.UNRESOLVED for o in all_outcomes)
+
+
+def test_hubeau_intermediate_http_206_with_matching_count_succeeds():
+    transport = StatusTransport(
+        (206, json.dumps({"count": 2, "data": [_daily_row(STATION, "2000-01-01", 12.0)], "next": NEXT}).encode()),
+        (200, json.dumps({"count": 2, "data": [_daily_row(STATION, "2000-01-02", 14.0)], "next": None}).encode()),
+    )
+    bounds = _fetch_window((2000, 1, 1), (2000, 1, 2))
+    result = fetch(
+        (STATION,),
+        (PRODUCT,),
+        {PRODUCT: (engine.RenderedWindow("2000-01-01", "2000-01-02"),)},
+        bounds,
+        config(),
+        transport,
+    )
+
+    assert sum(ip.parsed.rows.height for ip in result.interpretations) == 2
+    all_outcomes = (*result.outcomes, *(o for ip in result.interpretations for o in ip.parsed.outcomes))
+    assert {o.status for o in all_outcomes} == {OutcomeStatus.SUCCESS}
+
+
+def test_hubeau_daily_batch_size_budgeted_by_window_length():
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.request_planning import ConsumerNeed
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, TimeAxis
+
+    planner = FrHubeauRequestPlanner()
+    stations = tuple(f"101100{i:04d}" for i in range(50))
+
+    def _plan_for(start_day: tuple[int, int, int], end_day: tuple[int, int, int]):
+        fw = _fetch_window(start_day, end_day)
+        rw = engine.RenderedWindow(
+            f"{start_day[0]:04d}-{start_day[1]:02d}-{start_day[2]:02d}",
+            f"{end_day[0]:04d}-{end_day[1]:02d}-{end_day[2]:02d}",
+        )
+        start_dt = datetime(*start_day)
+        end_dt = datetime(*end_day, 23, 59, 59, 999999)
+        needs = tuple(
+            ConsumerNeed(
+                station=st,
+                product=PRODUCT,
+                scope=SeriesScope(provider_ids=("fr_hubeau",), station_ids=(st,), product_ids=(str(PRODUCT),)),
+                known_series=(),
+                interval=RequestedInterval(start_dt, end_dt, axis=TimeAxis.NATIVE),
+                window=SeriesWindow(start=start_dt, end=end_dt, axis=TimeAxis.NATIVE),
+                fetch_window=fw,
+                rendered=(rw,),
+            )
+            for st in stations
+        )
+        return planner.plan_observations(needs, {}, config())
+
+    short_plan = _plan_for((2020, 1, 1), (2020, 1, 10))
+    assert len(short_plan.requests) == 1
+    assert len(short_plan.requests[0].consumers) == 50
+
+    year_plan = _plan_for((2020, 1, 1), (2020, 12, 31))
+    assert len(year_plan.requests) >= 2
+    assert all(len(req.consumers) * 366 <= 10_000 for req in year_plan.requests)

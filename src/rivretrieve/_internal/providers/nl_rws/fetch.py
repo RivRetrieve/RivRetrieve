@@ -13,7 +13,6 @@ from rivretrieve._internal.engine import (
     RenderedWindow,
     SourceAcquisition,
     SourceCoordinates,
-    WindowEndpoint,
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
@@ -51,20 +50,12 @@ def _coordinates(product: ProductId, config: ProviderConfig) -> NlRwsProductCoor
     return value
 
 
-def _format_ddapi_instant(endpoint: WindowEndpoint) -> str:
-    return (
-        f"{endpoint.year:04d}-{endpoint.month:02d}-{endpoint.day:02d}"
-        f"T{endpoint.hour:02d}:{endpoint.minute:02d}:{endpoint.second:02d}"
-        f".{endpoint.microsecond // 1000:03d}+01:00"
-    )
-
-
 def _build_request(
     *,
     station: str,
     coords: NlRwsProductCoordinates,
-    start: WindowEndpoint,
-    stop: WindowEndpoint,
+    start: str,
+    stop: str,
     include_wbw: bool,
 ) -> TransportRequest:
     aquo_metadata: dict[str, object] = {
@@ -80,8 +71,8 @@ def _build_request(
         "Locatie": {"Code": station},
         "AquoPlusWaarnemingMetadata": {"AquoMetadata": aquo_metadata},
         "Periode": {
-            "Begindatumtijd": _format_ddapi_instant(start),
-            "Einddatumtijd": _format_ddapi_instant(stop),
+            "Begindatumtijd": start,
+            "Einddatumtijd": stop,
         },
     }
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -116,13 +107,14 @@ class NlRwsRequestPlanner:
         for need in needs:
             coords = _coordinates(need.product, config)
             for window in need.rendered:
-                if window.bounds is None:
-                    raise FatalContractError("nl_rws requires engine-established window bounds")
+                if window.bounds is None or window.stop is None:
+                    raise FatalContractError("nl_rws requires engine-established window bounds and stop")
                 groups.setdefault((need.station, coords.shared_group_key, window), []).append(need)
 
         requests: list[PlannedObservationRequest] = []
         for (station, _, window), group_needs in groups.items():
             assert window.bounds is not None
+            assert window.stop is not None
             consumers = tuple(group_needs)
             primary_coords = _coordinates(consumers[0].product, config)
             include_wbw = len(consumers) == 1
@@ -132,8 +124,8 @@ class NlRwsRequestPlanner:
                     request=_build_request(
                         station=station,
                         coords=primary_coords,
-                        start=window.bounds.start,
-                        stop=window.bounds.end,
+                        start=window.start,
+                        stop=window.stop,
                         include_wbw=include_wbw,
                     ),
                     source_coordinates=SourceCoordinates(primary_coords),

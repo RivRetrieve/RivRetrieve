@@ -30,8 +30,7 @@ transport wrapper and mapped to `OutcomeStatus.FAILED`.
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping
-from datetime import UTC, datetime, timedelta
-from typing import Literal
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from rivretrieve._internal.coverage import RequestedInterval
@@ -41,7 +40,6 @@ from rivretrieve._internal.engine import (
     RenderedWindow,
     SourceAcquisition,
     SourceCoordinates,
-    WindowEndpoint,
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
@@ -88,14 +86,14 @@ class PegelOnlineRequestPlanner:
             if not isinstance(coordinates, PegelOnlineTimeseries):
                 raise FatalContractError(f"de_pegelonline product has invalid source coordinates: {need.product}")
             for window in need.rendered:
-                if window.bounds is None:
-                    raise FatalContractError("de_pegelonline acquisition requires engine-rendered bounds")
+                if window.bounds is None or window.stop is None:
+                    raise FatalContractError("de_pegelonline acquisition requires engine-rendered bounds and stop")
                 request = TransportRequest(
                     HttpMethod.GET,
                     f"{_BASE_URL}/stations/{need.station}/{coordinates.shortname}/measurements.json",
                     params={
-                        "start": _local_offset_isoformat(window.bounds.start, fold=0),
-                        "end": _local_offset_isoformat(window.bounds.end, fold=1),
+                        "start": window.start,
+                        "end": window.stop,
                     },
                     headers={"Accept": "application/json"},
                     replay_safety=ReplaySafety.SAFE,
@@ -155,35 +153,3 @@ def fetch(
         for product in products
     )
     return execute_planned_acquisition(PegelOnlineRequestPlanner(), needs, config, transport)
-
-
-def _local_offset_isoformat(endpoint: WindowEndpoint, *, fold: Literal[0, 1]) -> str:
-    """Render a native `Europe/Berlin` wall-clock endpoint as an offset ISO-8601 instant.
-
-    Uses ``fold=0`` for interval starts and ``fold=1`` for interval ends across
-    autumn fall-back transitions, and advances nonexistent spring-forward gap
-    local times to the first valid post-gap local instant so ``start <= end``
-    always holds.
-
-    `requests` (the sender behind `Transport`) percent-encodes the literal `+`
-    in the rendered offset as `%2B` automatically when building the query
-    string from `TransportRequest.params`; no manual encoding is needed here.
-    """
-    naive = datetime.fromisoformat(endpoint.isoformat())
-    local = naive.replace(tzinfo=_ZONE, fold=fold)
-    roundtripped = local.astimezone(UTC).astimezone(_ZONE)
-    if roundtripped.replace(tzinfo=None) != naive:
-        low_utc = naive.replace(tzinfo=_ZONE, fold=1).astimezone(UTC)
-        high_utc = naive.replace(tzinfo=_ZONE, fold=0).astimezone(UTC)
-        post_offset = high_utc.astimezone(_ZONE).utcoffset()
-        span_us = (high_utc - low_utc) // timedelta(microseconds=1)
-        lo, hi = 0, span_us
-        while lo < hi:
-            mid = (lo + hi) // 2
-            candidate = low_utc + timedelta(microseconds=mid)
-            if candidate.astimezone(_ZONE).utcoffset() == post_offset:
-                hi = mid
-            else:
-                lo = mid + 1
-        return (low_utc + timedelta(microseconds=lo)).astimezone(_ZONE).isoformat()
-    return local.isoformat()

@@ -125,9 +125,15 @@ def test_late_failure_preserves_bytes_and_cannot_certify_complete(late):
     assert len(result.value) == (1 if late == "fail" else 2)
     assert result.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
     assert not any(o.status is OutcomeStatus.EMPTY for o in result.outcomes)
-    assert {o.series_id for o in result.outcomes} >= {definition("alpha").series_id, definition("ended").series_id}
     if late == "fail":
         assert result.failed_requests[0].failure.status_code == 429
+        assert {fr.series.series_id for fr in result.failed_requests} >= {
+            definition("alpha").series_id,
+            definition("ended").series_id,
+        }
+        assert not any(o.status is OutcomeStatus.UNRESOLVED for o in result.outcomes)
+    else:
+        assert {o.series_id for o in result.outcomes} >= {definition("alpha").series_id, definition("ended").series_id}
 
 
 @pytest.mark.parametrize(
@@ -276,8 +282,9 @@ def test_continuous_span_failure_does_not_block_independent_siblings(failed_span
     ]
     assert len(result.value) == 2
     expected = rendered[failed_span].bounds
-    assert result.outcomes[0].window.start == datetime.fromisoformat(expected.start.isoformat())
-    assert result.outcomes[0].window.end == datetime.fromisoformat(expected.end.isoformat())
+    assert result.failed_requests[0].window.start == datetime.fromisoformat(expected.start.isoformat())
+    assert result.failed_requests[0].window.end == datetime.fromisoformat(expected.end.isoformat())
+    assert not any(o.status is OutcomeStatus.UNRESOLVED for o in result.outcomes)
     assert [payload.fetch_window for payload in result.value] == [
         item.bounds for index, item in enumerate(rendered) if index != failed_span
     ]
@@ -828,8 +835,7 @@ def test_unknown_initial_failure_retains_request_evidence_without_series_identit
     assert failed.series.product_id == PRODUCT
     assert failed.failure.status_code == 429
     assert failed.request.url == BASE
-    assert result.outcomes[0].status is OutcomeStatus.UNRESOLVED
-    assert result.outcomes[0].series_id is None
+    assert not any(o.status is OutcomeStatus.UNRESOLVED for o in result.outcomes)
 
 
 @pytest.mark.parametrize("failed_span", [0, 1, 2])
@@ -910,11 +916,11 @@ def test_unknown_selector_failure_links_request_without_inventing_series():
     result = acquire(
         Transport("fail"), scope=SeriesScope(restriction=RestrictionKind.EXPLICIT, variants=("unestablished",))
     )
-    unresolved = next(item for item in result.outcomes if item.status is OutcomeStatus.UNRESOLVED)
-    assert unresolved.series_id is None
-    assert unresolved.requested_selector.value == "unestablished"
-    assert unresolved.calls == (result.failed_requests[0].call_id,)
+    assert not result.series
+    assert len(result.failed_requests) == 1
+    assert result.failed_requests[0].series.series_id is None
     assert result.failed_requests[0].request.params["time_series_id"] == "unestablished"
+    assert not any(item.status is OutcomeStatus.UNRESOLVED for item in result.outcomes)
 
 
 def test_incomplete_cursor_links_actual_http_retry_attempts():
@@ -930,9 +936,11 @@ def test_incomplete_cursor_links_actual_http_retry_attempts():
     expected = tuple(item.attempt_id for item in result.value[0].attempt_traces) + tuple(
         item.attempt_id for item in result.failed_requests[0].failure.attempt_traces
     )
-    unresolved = next(item for item in result.outcomes if item.status is OutcomeStatus.UNRESOLVED)
-    assert unresolved.calls == expected
+    assert len(result.value[0].attempt_traces) == 1
+    assert len(result.failed_requests) == 1
+    assert len(result.failed_requests[0].failure.attempt_traces) == 3
     assert len(expected) == 4
+    assert not any(item.status is OutcomeStatus.UNRESOLVED for item in result.outcomes)
 
 
 def test_colliding_public_ids_route_to_distinct_source_locations(tmp_path):

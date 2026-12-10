@@ -36,8 +36,9 @@ from rivretrieve._internal.request_planning import (
     ObservationPlan,
     PlannedLookup,
     PlannedObservationRequest,
-    _merge_fetch_windows,
     execute_planned_acquisition,
+    failure_targets_for_consumers,
+    merge_fetch_windows,
 )
 from rivretrieve._internal.source_acquisition import SourceRequestTarget
 from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
@@ -67,16 +68,25 @@ def complete_zip_url(
     return f"{OPW_STATIONS_BASE_URL}/{station}/{parameter}/{spec.route}"
 
 
-def _request_target(
-    station: str, product: ProductId, known_series: tuple[SourceSeries, ...]
-) -> SourceSeries | SourceRequestTarget:
-    matching = tuple(item for item in known_series if item.station_id == station and item.product_id == str(product))
-    if len(matching) == 1:
-        return matching[0]
-    try:
-        return reused_series(source_series(station, str(product), origin="mapping"), known_series)
-    except FatalContractError:
-        return SourceRequestTarget(station, str(product))
+def _ie_opw_failure_targets(consumers: tuple[ConsumerNeed, ...]) -> tuple[SourceSeries | SourceRequestTarget, ...]:
+    resolved: list[SourceSeries | SourceRequestTarget] = []
+    for target in failure_targets_for_consumers(consumers):
+        if isinstance(target, SourceSeries):
+            resolved.append(target)
+        else:
+            known = tuple(
+                item
+                for need in consumers
+                if need.station == target.station_id and str(need.product) == target.product_id
+                for item in need.known_series
+            )
+            try:
+                resolved.append(
+                    reused_series(source_series(target.station_id, target.product_id, origin="mapping"), known)
+                )
+            except FatalContractError:
+                resolved.append(target)
+    return tuple(resolved)
 
 
 def _validated_coordinates(
@@ -153,10 +163,8 @@ class IeOpwRequestPlanner:
                             url=daily_year_json_url(station, param),
                         ),
                         source_coordinates=coords_box,
-                        fetch_window=_merge_fetch_windows([need.fetch_window for need in consumers]),
-                        failure_targets=tuple(
-                            _request_target(station, need.product, need.known_series) for need in consumers
-                        ),
+                        fetch_window=merge_fetch_windows([need.fetch_window for need in consumers]),
+                        failure_targets=_ie_opw_failure_targets(consumers),
                         service_id="ie_opw.hydro_data",
                         interpret_group=parse_group if len(consumers) > 1 else None,
                     )
@@ -172,7 +180,7 @@ class IeOpwRequestPlanner:
                         ),
                         source_coordinates=config.products[need.product].coordinates,
                         fetch_window=need.fetch_window,
-                        failure_targets=(_request_target(station, need.product, need.known_series),),
+                        failure_targets=_ie_opw_failure_targets((need,)),
                         service_id="ie_opw.hydro_data",
                     )
                 )

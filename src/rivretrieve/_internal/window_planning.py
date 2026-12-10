@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from calendar import monthrange
 from collections.abc import Callable
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
+from typing import Literal
+from zoneinfo import ZoneInfo
 
 from rivretrieve._internal.engine import (
     CalendarLabelConvention,
@@ -44,8 +47,67 @@ def _closed_bounds(start: datetime, stop: datetime) -> FetchWindow:
     return _make_fetch_window(WindowEndpoint.from_datetime(start), WindowEndpoint.from_datetime(stop))
 
 
+_FIXED_OFFSET_RE = re.compile(r"^[+-](?:[01]\d|2[0-3]):[0-5]\d$")
+
+
 def _iso_z(value: datetime) -> str:
     return f"{value.isoformat()}Z"
+
+
+def _format_millisecond_naive(value: datetime) -> str:
+    return (
+        f"{value.year:04d}-{value.month:02d}-{value.day:02d}"
+        f"T{value.hour:02d}:{value.minute:02d}:{value.second:02d}"
+        f".{value.microsecond // 1000:03d}"
+    )
+
+
+def _iana_offset_isoformat(
+    value: datetime,
+    zone: ZoneInfo,
+    *,
+    fold: Literal[0, 1],
+    millisecond_precision: bool,
+) -> str:
+    local = value.replace(tzinfo=zone, fold=fold)
+    roundtripped = local.astimezone(UTC).astimezone(zone)
+    if roundtripped.replace(tzinfo=None) != value:
+        low_utc = value.replace(tzinfo=zone, fold=1).astimezone(UTC)
+        high_utc = value.replace(tzinfo=zone, fold=0).astimezone(UTC)
+        post_offset = high_utc.astimezone(zone).utcoffset()
+        span_us = (high_utc - low_utc) // timedelta(microseconds=1)
+        lo, hi = 0, span_us
+        while lo < hi:
+            mid = (lo + hi) // 2
+            candidate = low_utc + timedelta(microseconds=mid)
+            if candidate.astimezone(zone).utcoffset() == post_offset:
+                hi = mid
+            else:
+                lo = mid + 1
+        resolved = (low_utc + timedelta(microseconds=lo)).astimezone(zone)
+    else:
+        resolved = local
+    if millisecond_precision:
+        return resolved.isoformat(timespec="milliseconds")
+    return resolved.isoformat()
+
+
+def _render_iso_instant(value: datetime, declaration: WindowDeclaration, *, fold: Literal[0, 1]) -> str:
+    zone = declaration.render_zone
+    if zone is None:
+        if declaration.millisecond_precision:
+            return f"{_format_millisecond_naive(value)}Z"
+        return _iso_z(value)
+    if _FIXED_OFFSET_RE.match(zone):
+        if declaration.millisecond_precision:
+            return f"{_format_millisecond_naive(value)}{zone}"
+        return f"{value.isoformat()}{zone}"
+    return _iana_offset_isoformat(
+        value,
+        ZoneInfo(zone),
+        fold=fold,
+        millisecond_precision=declaration.millisecond_precision,
+    )
 
 
 def _render_date_stop(value: datetime, convention: StopConvention) -> str:
@@ -72,7 +134,13 @@ def _plan_iso_instant(fetch_window: FetchWindow, declaration: WindowDeclaration)
         stop = epoch + (steps + bool(remainder)) * precision
         fetch_window = _closed_bounds(start, stop - timedelta(microseconds=1))
     rendered_stop = stop + declaration.stop_extension if declaration.stop_extension is not None else stop
-    return (RenderedWindow(_iso_z(start), _iso_z(rendered_stop), fetch_window),)
+    return (
+        RenderedWindow(
+            _render_iso_instant(start, declaration, fold=0),
+            _render_iso_instant(rendered_stop, declaration, fold=1),
+            fetch_window,
+        ),
+    )
 
 
 def _plan_date(fetch_window: FetchWindow, declaration: WindowDeclaration) -> tuple[RenderedWindow, ...]:
@@ -219,7 +287,13 @@ def _plan_capped_span(fetch_window: FetchWindow, declaration: WindowDeclaration)
         tick = timedelta(microseconds=1)
         while cursor <= final:
             stop = min(cursor + timedelta(days=size) - tick, final)
-            windows.append(RenderedWindow(_iso_z(cursor), _iso_z(stop + extension), _closed_bounds(cursor, stop)))
+            windows.append(
+                RenderedWindow(
+                    _render_iso_instant(cursor, declaration, fold=0),
+                    _render_iso_instant(stop + extension, declaration, fold=1),
+                    _closed_bounds(cursor, stop),
+                )
+            )
             cursor = stop + tick
         return tuple(windows)
     cursor = _datetime_from_endpoint(fetch_window, "start").replace(hour=0, minute=0, second=0, microsecond=0)
@@ -230,7 +304,13 @@ def _plan_capped_span(fetch_window: FetchWindow, declaration: WindowDeclaration)
         rendered_stop = stop + timedelta(days=1) if declaration.stop_convention is StopConvention.EXCLUSIVE else stop
         bounds = _closed_bounds(cursor, datetime.combine(stop.date(), time.max))
         if declaration.rendering is WindowRenderingVocabulary.ISO_INSTANT:
-            windows.append(RenderedWindow(_iso_z(cursor), _iso_z(rendered_stop), bounds))
+            windows.append(
+                RenderedWindow(
+                    _render_iso_instant(cursor, declaration, fold=0),
+                    _render_iso_instant(rendered_stop, declaration, fold=1),
+                    bounds,
+                )
+            )
         elif declaration.rendering is WindowRenderingVocabulary.DATE_DMY:
             windows.append(RenderedWindow(cursor.strftime("%d/%m/%Y"), rendered_stop.strftime("%d/%m/%Y"), bounds))
         else:

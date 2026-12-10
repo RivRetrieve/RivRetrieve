@@ -482,6 +482,7 @@ def test_malformed_archive_unit_keeps_valid_sibling_payload(tmp_path):
     assert len(failures) == 1
     assert failures[0].window.start == datetime(2025, 1, 1, 12)
     assert "unit" in failures[0].reason
+    assert any(issue.severity == "error" and issue.code == "source.unsupported_structure" for issue in result.issues)
 
 
 def test_ch_foen_planner_overflow_subdivision_parent_prereqs_and_sibling_outcomes():

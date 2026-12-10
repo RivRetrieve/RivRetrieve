@@ -45,8 +45,8 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     execute_planned_acquisition,
+    failure_targets_for_consumers,
 )
-from rivretrieve._internal.source_acquisition import SourceRequestTarget
 from rivretrieve._internal.source_series import RestrictionKind, SeriesScope, SeriesWindow, SourceSeries, TimeAxis
 from rivretrieve._internal.transport import HttpMethod, Transport, TransportRequest
 
@@ -66,15 +66,6 @@ def format_rfc1123_gmt(dt: datetime) -> str:
     weekday = _RFC1123_WEEKDAYS[dt.weekday()]
     month = _RFC1123_MONTHS[dt.month - 1]
     return f"{weekday}, {dt.day:02d} {month} {dt.year:04d} {dt.hour:02d}:{dt.minute:02d}:{dt.second:02d} GMT"
-
-
-def _request_target(
-    station: str, product: ProductId, known_series: tuple[SourceSeries, ...]
-) -> SourceSeries | SourceRequestTarget:
-    matching = tuple(item for item in known_series if item.station_id == station and item.product_id == str(product))
-    if len(matching) == 1:
-        return matching[0]
-    return SourceRequestTarget(station, str(product))
 
 
 def _endpoint_to_datetime(ep: WindowEndpoint | datetime) -> datetime:
@@ -273,7 +264,7 @@ class ItArpaeRequestPlanner:
         for portata_window, portata_consumers in portata_by_window.items():
             consumers = tuple(portata_consumers)
             known = tuple(series for need in consumers for series in need.known_series)
-            targets = tuple(_request_target(need.station, need.product, need.known_series) for need in consumers)
+            targets = failure_targets_for_consumers(consumers)
             station_codes = self._station_codes
             requests.append(
                 PlannedObservationRequest(
@@ -316,7 +307,7 @@ class ItArpaeRequestPlanner:
             source_coordinates=SourceCoordinates(coords),
             fetch_window=bounds,
             acquisition_axis=TimeAxis.NATIVE,
-            failure_targets=(_request_target(station_id, need.product, need.known_series),),
+            failure_targets=failure_targets_for_consumers((need,)),
             service_id="it_arpae.eve_rest",
             pagination=self._eve_pagination,
         )
@@ -339,9 +330,10 @@ class ItArpaeRequestPlanner:
         else:
             raise FatalContractError(f"it_arpae rt_data route lacks packaged DB-All.e station code for {station_id!r}")
 
-        start_date = _endpoint_to_datetime(need.fetch_window.start).strftime("%Y-%m-%d")
-        end_date = _endpoint_to_datetime(need.fetch_window.end).strftime("%Y-%m-%d")
-        url = f"{RT_DATA_TIMESERIES_BASE_URL}/{dballe_id}/{coords.variable_path}/{start_date}/{end_date}"
+        if len(need.rendered) != 1 or need.rendered[0].stop is None:
+            raise FatalContractError("it_arpae rt_data route requires one inclusive rendered date window")
+        rendered = need.rendered[0]
+        url = f"{RT_DATA_TIMESERIES_BASE_URL}/{dballe_id}/{coords.variable_path}/{rendered.start}/{rendered.stop}"
         return PlannedObservationRequest(
             consumers=(need,),
             request=TransportRequest(
@@ -352,7 +344,7 @@ class ItArpaeRequestPlanner:
             source_coordinates=SourceCoordinates(coords),
             fetch_window=need.fetch_window,
             acquisition_axis=TimeAxis.NATIVE,
-            failure_targets=(_request_target(station_id, need.product, need.known_series),),
+            failure_targets=failure_targets_for_consumers((need,)),
             service_id="it_arpae.rt_data",
         )
 
