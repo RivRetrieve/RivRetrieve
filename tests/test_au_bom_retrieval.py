@@ -460,3 +460,60 @@ def test_assembled_drive_shares_one_list_call_and_converts_units() -> None:
     assert discharge_rows.select("value", "unit").rows() == [(12.5, "m3/s")]
     stage_rows = result.canonical_rows.filter(result.canonical_rows["product_id"] == str(_STAGE_DAILY))
     assert stage_rows.select("value", "unit").rows() == [(0.745, "m")]
+
+
+def test_parse_duplicate_ts_id_blocks_fail_closed_isolated_to_pair() -> None:
+    station = "410730"
+    list_bytes = _list_json(
+        station,
+        [
+            ("1573010", "DMQaQc.Merged.DailyMean.24HR", "Water Course Discharge", "cumec"),
+            ("1598010", "DMQaQc.Merged.DailyMean.24HR", "Water Course Level", "m"),
+        ],
+    )
+    duplicated_values = _values_json(
+        [
+            ("1573010", [("2026-09-01T00:00:00.000+10:00", 12.5, 10, "quality-A")]),
+            ("1573010", [("2026-09-01T00:00:00.000+10:00", 13.5, 10, "quality-A")]),
+            ("1598010", [("2026-09-01T00:00:00.000+10:00", 0.745, 10, "quality-A")]),
+        ]
+    )
+    stage_values = _values_json([("1598010", [("2026-09-01T00:00:00.000+10:00", 0.745, 10, "quality-A")])])
+
+    class _Transport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            params = dict(request.params or {})
+            if params["request"] == "getTimeseriesList":
+                return TransportResponse(list_bytes, 200, _RETRIEVED_AT, "application/json", request.url, params)
+            if params["ts_id"] == "1598010":
+                return TransportResponse(stage_values, 200, _RETRIEVED_AT, "application/json", request.url, params)
+            return TransportResponse(duplicated_values, 200, _RETRIEVED_AT, "application/json", request.url, params)
+
+    req = ObservationRequest(
+        provider_id=ProviderId("au_bom"),
+        stations=(station,),
+        products=(_DISCHARGE_DAILY, _STAGE_DAILY),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2026, 9, 1)), WindowEndpoint.from_datetime(datetime(2026, 9, 1))
+        ),
+    )
+    from tests.test_internal_driver import _provenance
+
+    assert isinstance(declaration.observations, LiveStages)
+    result = drive(
+        req,
+        declaration.observations.stages,
+        provenance=_provenance(req),
+        transport=_Transport(),
+        receipts=ReceiptMode.OMIT,
+    )
+
+    outcomes_by_product = {o.product_id: o for o in result.outcomes}
+    assert outcomes_by_product[str(_DISCHARGE_DAILY)].status is OutcomeStatus.FAILED
+    assert outcomes_by_product[str(_STAGE_DAILY)].status is OutcomeStatus.SUCCESS
+    assert any(
+        issue.code == "source.unsupported_structure" and issue.details.get("product_id") == str(_DISCHARGE_DAILY)
+        for issue in result.issues
+    )
+    stage_rows = result.canonical_rows.filter(result.canonical_rows["product_id"] == str(_STAGE_DAILY))
+    assert stage_rows.select("value", "unit").rows() == [(0.745, "m")]

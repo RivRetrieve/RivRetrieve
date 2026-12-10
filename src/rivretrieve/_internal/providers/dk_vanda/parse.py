@@ -194,6 +194,8 @@ def _parse_stage(payload: Payload, station: str, coordinates: object) -> ParsedS
     outcomes: list[RetrievalOutcome] = []
     inventories: list[InventorySnapshot] = []
     issues: list[Issue] = []
+    complete_members: list[str] = []
+    complete_member_facts: list[tuple[str, tuple[str, ...]]] = []
 
     for field in STAGE_FIELDS:
         identity = stage_identity(field)
@@ -203,6 +205,7 @@ def _parse_stage(payload: Payload, station: str, coordinates: object) -> ParsedS
             provider_id="dk_vanda",
             station_id=station,
             product_id="stage",
+            variant=field,
             identity=identity,
             facts=(facts,),
         )
@@ -254,12 +257,16 @@ def _parse_stage(payload: Payload, station: str, coordinates: object) -> ParsedS
                 coverage="interval",
             )
         )
+        complete_members.append(series.series_id)
+        complete_member_facts.append((series.series_id, (facts.facts_id,)))
+
+    if complete_members:
         inventories.append(
             InventorySnapshot(
-                snapshot_id=stable_id(payload.acquisition_id, series.series_id, "stage-inventory"),
+                snapshot_id=stable_id(payload.acquisition_id, station, "stage", "stage-inventory"),
                 scope=scope,
-                members=(series.series_id,),
-                member_facts=((series.series_id, (facts.facts_id,)),),
+                members=tuple(complete_members),
+                member_facts=tuple(complete_member_facts),
                 completeness=InventoryCompleteness.COMPLETE,
                 access="water-levels",
                 origin="response",

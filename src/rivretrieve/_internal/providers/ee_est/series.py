@@ -295,9 +295,11 @@ def parse_jaam_kood(kood_str: object) -> tuple[int, ...]:
         token = part.strip()
         if not token:
             continue
-        if not token.isdigit():
+        if not token.isascii() or not token.isdigit():
             raise FatalContractError(f"Unexpected non-numeric kood token {token!r} in f_seirejaamad")
         code = int(token)
+        if code <= 0:
+            raise FatalContractError(f"Unexpected non-positive kood token {token!r} in f_seirejaamad")
         if code not in codes:
             codes.append(code)
     return tuple(codes)

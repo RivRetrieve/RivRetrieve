@@ -28,6 +28,7 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 from rivretrieve._internal.issues import FatalContractError
@@ -201,19 +202,7 @@ def catalogue_tables(
     for code in sorted(set(associations["examination_type_sc"].to_list())):
         product = EXAMINATION_PRODUCTS[code]
         mapping = next(iter(series_mappings(code).values()))
-        rows.append(
-            {
-                "provider_id": "dk_vanda",
-                "product_id": product,
-                "observed_property": mapping.quantity,
-                "frequency": "unknown",
-                "statistic": "unknown",
-                "period_type": "unknown",
-                "period_anchor": "unknown",
-                "unit": mapping.source_unit,
-                "native_id": str(code),
-            }
-        )
+        rows.append(product_row("dk_vanda", product, str(code), mapping.physical_facts()))
     products = pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
     observed = {
         (station, EXAMINATION_PRODUCTS[code])

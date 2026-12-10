@@ -142,6 +142,40 @@ def test_stage_converts_cm_to_m_through_shared_engine_for_both_fields():
     assert rows == {"stage:0.243", "stage:0.82"}
 
 
+def test_stage_cache_reuse_preserves_both_raw_and_elevation_corrected_series(tmp_path):
+    from rivretrieve._internal.store import StoreRoot
+
+    body = _envelope("19000468", [_result_row(25, "2020-01-01T00:00:00.00Z", 24.3, corrected=82.0)])
+    request = _request("19000468", "stage", datetime(2020, 1, 1), datetime(2020, 1, 1, 23, 59, 59))
+    store = StoreRoot(tmp_path / "cache")
+
+    first_transport = _UrlRoutedTransport({"water-levels": body})
+    first = driver_module.drive(
+        request,
+        _Stages(),
+        provenance=_provenance(),
+        transport=first_transport,
+        receipts=ReceiptMode.OMIT,
+        cache="reuse",
+        store=store,
+    )
+    assert len(first_transport.requests) == 1
+    assert {round(row["value"], 6) for row in first.canonical_rows.to_dicts()} == {0.243, 0.82}
+
+    second_transport = _UrlRoutedTransport({})
+    second = driver_module.drive(
+        request,
+        _Stages(),
+        provenance=_provenance(),
+        transport=second_transport,
+        receipts=ReceiptMode.OMIT,
+        cache="reuse",
+        store=store,
+    )
+    assert second_transport.requests == []
+    assert {round(row["value"], 6) for row in second.canonical_rows.to_dicts()} == {0.243, 0.82}
+
+
 def test_temperature_quantity_is_admitted_not_a_fatal_contract_error():
     """Regression guard: `series.py`'s temperature `SeriesMapping` quantity must be
     the literal "temperature" admission-table key (`source_series.py`'s

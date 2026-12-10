@@ -14,11 +14,12 @@ from rivretrieve._internal.engine import (
     RenderedWindow,
     SourceAcquisition,
 )
-from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProductId
+from rivretrieve._internal.issues import FatalContractError, Issue
+from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
 from rivretrieve._internal.providers.fi_syke.config import FiSykeSourceCoordinates
 from rivretrieve._internal.providers.fi_syke.parse import interpret_page
+from rivretrieve._internal.providers.fi_syke.series import describe_series
 from rivretrieve._internal.request_planning import (
     BatchPageStep,
     BatchPaginationSpec,
@@ -83,6 +84,16 @@ def _next_request_from_link(
     return request, identity
 
 
+def _structure_issue(station: str, product: ProductId, message: str) -> Issue:
+    return Issue(
+        severity="error",
+        code="source.unsupported_structure",
+        message=message,
+        details={"station_id": station, "product_id": str(product)},
+        provider_id=ProviderId("fi_syke"),
+    )
+
+
 def _step_batch_page(
     payload: Payload,
     consumers: tuple[ConsumerNeed, ...],
@@ -94,15 +105,23 @@ def _step_batch_page(
         raise FatalContractError(f"fi_syke payload has invalid source coordinates: {need.product}")
     initial = _request(coords.native_table, need.station, need.rendered[0])
     interpreted = interpret_page(payload, config)
-    interpretations = {(need.station, need.product): interpreted.parsed} if interpreted.parsed is not None else {}
+    if interpreted.parsed is None:
+        reason = interpreted.error or "fi_syke malformed observation page"
+        return BatchPageStep(
+            interpretations={},
+            stop_reason=reason,
+            issues=(_structure_issue(need.station, need.product, reason),),
+            extra_series=(describe_series(need.station, str(need.product)),),
+        )
+    interpretations = {(need.station, need.product): interpreted.parsed}
     try:
         next_request, cursor_key = _next_request_from_link(interpreted.next_link, initial)
-    except UnsupportedSourceStructureError:
-        # Parse independently classifies this payload's own content;
-        # a malformed nextLink stops paging without discarding it.
+    except UnsupportedSourceStructureError as error:
+        reason = str(error)
         return BatchPageStep(
             interpretations=interpretations,
-            stop_reason="fi_syke invalid odata.nextLink",
+            stop_reason=reason,
+            issues=(_structure_issue(need.station, need.product, reason),),
         )
     return BatchPageStep(
         interpretations=interpretations,
@@ -111,9 +130,24 @@ def _step_batch_page(
     )
 
 
+def _on_batch_cycle(consumers: tuple[ConsumerNeed, ...]) -> tuple[str, tuple[Issue, ...]]:
+    reason = "fi_syke pagination cursor cycle"
+    issues = tuple(
+        Issue(
+            severity="error",
+            code="source.acquisition_incomplete",
+            message=reason,
+            details={"station_id": need.station, "product_id": str(need.product)},
+            provider_id=ProviderId("fi_syke"),
+        )
+        for need in consumers
+    )
+    return (reason, issues)
+
+
 _PAGINATION_SPEC = BatchPaginationSpec(
     step_page=_step_batch_page,
-    on_cycle=None,
+    on_cycle=_on_batch_cycle,
 )
 
 

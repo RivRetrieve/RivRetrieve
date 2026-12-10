@@ -1254,11 +1254,10 @@ def test_fi_syke_late_page_failure_cycle_and_bad_nextlink_parity(monkeypatch: py
     _assert_driver_results_identical(impl_multi, base_multi)
 
 
-def test_fi_syke_malformed_page_and_row_preserve_fetch_contract_and_followup_paging() -> None:
+def test_fi_syke_malformed_page_and_row_stop_paging_and_emit_structured_failure() -> None:
     from types import MappingProxyType
 
-    from rivretrieve._internal.engine import InterpretationContext, RenderedWindow, _make_fetch_window
-    from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
+    from rivretrieve._internal.engine import RenderedWindow, _make_fetch_window
     from rivretrieve._internal.providers.fi_syke.config import config, window_declarations
     from rivretrieve._internal.providers.fi_syke.fetch import FiSykeRequestPlanner, fetch
     from rivretrieve._internal.providers.fi_syke.parse import parse
@@ -1272,7 +1271,6 @@ def test_fi_syke_malformed_page_and_row_preserve_fetch_contract_and_followup_pag
         {ProductId("discharge_reported"): (RenderedWindow(fw.start.isoformat() + "Z", fw.end.isoformat() + "Z", fw),)}
     )
 
-    # Subcase A: Malformed JSON stops paging and omits interpretation without crashing fetch; parse raises.
     class _BadJsonTransport:
         def send(self, request):
             return TransportResponse(
@@ -1286,11 +1284,13 @@ def test_fi_syke_malformed_page_and_row_preserve_fetch_contract_and_followup_pag
 
     acq_bad_json = fetch(("894",), (ProductId("discharge_reported"),), rendered, fw, config(), _BadJsonTransport())
     assert len(acq_bad_json.value) == 1
-    assert acq_bad_json.interpretations == ()
-    with pytest.raises(UnsupportedSourceStructureError):
-        parse(acq_bad_json.value[0], config())
+    assert all(item.parsed.rows.is_empty() and item.parsed.outcomes == () for item in acq_bad_json.interpretations)
+    assert [o.status for o in acq_bad_json.outcomes] == [OutcomeStatus.UNRESOLVED]
+    assert [i.code for i in acq_bad_json.issues] == ["source.unsupported_structure"]
+    parsed_bad_json = parse(acq_bad_json.value[0], config())
+    assert [o.status for o in parsed_bad_json.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in parsed_bad_json.issues] == ["source.unsupported_structure"]
 
-    # Subcase A2: Non-list "value" also omits interpretation and stops paging even if odata.nextLink is present.
     class _NonListValueTransport:
         def __init__(self) -> None:
             self.calls = 0
@@ -1316,11 +1316,13 @@ def test_fi_syke_malformed_page_and_row_preserve_fetch_contract_and_followup_pag
     acq_non_list = fetch(("894",), (ProductId("discharge_reported"),), rendered, fw, config(), non_list_transport)
     assert non_list_transport.calls == 1
     assert len(acq_non_list.value) == 1
-    assert acq_non_list.interpretations == ()
-    with pytest.raises(UnsupportedSourceStructureError):
-        parse(acq_non_list.value[0], config())
+    assert all(item.parsed.rows.is_empty() and item.parsed.outcomes == () for item in acq_non_list.interpretations)
+    assert [o.status for o in acq_non_list.outcomes] == [OutcomeStatus.UNRESOLVED]
+    assert [i.code for i in acq_non_list.issues] == ["source.unsupported_structure"]
+    parsed_non_list = parse(acq_non_list.value[0], config())
+    assert [o.status for o in parsed_non_list.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in parsed_non_list.issues] == ["source.unsupported_structure"]
 
-    # Subcase B: Valid JSON envelope with malformed row still follows valid odata.nextLink to page 2!
     class _BadRowPagedTransport:
         def __init__(self) -> None:
             self.n = 0
@@ -1329,7 +1331,7 @@ def test_fi_syke_malformed_page_and_row_preserve_fetch_contract_and_followup_pag
             self.n += 1
             if self.n == 1:
                 doc = {
-                    "value": [{"Paikka_Id": 894, "Arvo": 1.0, "Lippu_id": None}],  # missing Aika
+                    "value": [{"Paikka_Id": 894, "Arvo": 1.0, "Lippu_id": None}],
                     "odata.nextLink": (
                         f"{request.url}?$filter={request.params['$filter'].replace(' ', '%20')}"
                         "&$orderby=Aika%20asc&$skip=1"
@@ -1348,15 +1350,17 @@ def test_fi_syke_malformed_page_and_row_preserve_fetch_contract_and_followup_pag
                 dict(request.params or {}),
             )
 
-    acq_bad_row = fetch(("894",), (ProductId("discharge_reported"),), rendered, fw, config(), _BadRowPagedTransport())
-    assert len(acq_bad_row.value) == 2
-    assert len(acq_bad_row.interpretations) == 1
-    assert acq_bad_row.interpretations[0].context == InterpretationContext.from_payload(acq_bad_row.value[1])
-    assert acq_bad_row.interpretations[0].parsed.rows["value"].to_list() == [2.0]
-    with pytest.raises(UnsupportedSourceStructureError):
-        parse(acq_bad_row.value[0], config())
+    bad_row_transport = _BadRowPagedTransport()
+    acq_bad_row = fetch(("894",), (ProductId("discharge_reported"),), rendered, fw, config(), bad_row_transport)
+    assert bad_row_transport.n == 1
+    assert len(acq_bad_row.value) == 1
+    assert all(item.parsed.rows.is_empty() and item.parsed.outcomes == () for item in acq_bad_row.interpretations)
+    assert [o.status for o in acq_bad_row.outcomes] == [OutcomeStatus.UNRESOLVED]
+    assert [i.code for i in acq_bad_row.issues] == ["source.unsupported_structure"]
+    parsed_bad_row = parse(acq_bad_row.value[0], config())
+    assert [o.status for o in parsed_bad_row.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in parsed_bad_row.issues] == ["source.unsupported_structure"]
 
-    # And through driver, malformed page still raises UnsupportedSourceStructureError.
     req = ObservationRequest(
         provider_id=ProviderId("fi_syke"),
         stations=("894",),
@@ -1375,8 +1379,11 @@ def test_fi_syke_malformed_page_and_row_preserve_fetch_contract_and_followup_pag
     _Stages.window_declarations = window_declarations()
     _Stages.request_planner = FiSykeRequestPlanner()
     _Stages.parse = staticmethod(parse)
-    with pytest.raises(UnsupportedSourceStructureError):
-        driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=_BadRowPagedTransport())
+    driven_transport = _BadRowPagedTransport()
+    driven = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=driven_transport)
+    assert driven_transport.n == 1
+    assert [o.status for o in driven.outcomes] == [OutcomeStatus.UNRESOLVED]
+    assert [i.code for i in driven.issues] == ["source.unsupported_structure"]
 
 
 def test_fi_syke_context_mismatch_falls_back_to_parse() -> None:

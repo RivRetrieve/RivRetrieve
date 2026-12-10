@@ -31,6 +31,7 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     execute_planned_acquisition,
+    merge_fetch_windows,
 )
 from rivretrieve._internal.source_acquisition import SourceRequestTarget
 from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
@@ -133,10 +134,11 @@ class SiArsoRequestPlanner:
                     if entry is None:
                         groups[key] = (bounds, [need])
                     else:
-                        if entry[0] != bounds:
-                            raise FatalContractError("si_arso shared archive route received differing fetch bounds")
+                        merged_bounds = merge_fetch_windows((entry[0], bounds)) if entry[0] != bounds else entry[0]
                         if need not in entry[1]:
                             entry[1].append(need)
+                        if merged_bounds != entry[0]:
+                            groups[key] = (merged_bounds, entry[1])
             elif isinstance(coords, SiArsoAmpCoordinates):
                 route = SiArsoRouteCoordinates(stream="amp", amp_cadence=coords.amp_cadence)
                 key = (clean_station, route, None)

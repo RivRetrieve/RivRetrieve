@@ -542,12 +542,17 @@ def _parse_rejected_periods(raw: object, station_id: str) -> list[str] | None:
     return list(rejected)
 
 
-def build_peak_rejection_annotations(
-    station_row: Mapping[str, object],
-    *,
-    series: Sequence[SourceSeries],
-) -> dict[str, SeriesAnnotationTable]:
-    """Attach station peak-flow rejection lists strictly to applicable NRFA peak series."""
+@dataclass(frozen=True, slots=True)
+class UkNrfaPeakRejectionMetadata:
+    """Parsed per-station NRFA peak-flow rejection lists from ``/station-info``."""
+
+    station_id: str
+    rejected_amax_years: tuple[int, ...] | None
+    rejected_periods: tuple[str, ...] | None
+
+
+def parse_peak_rejection_metadata(station_row: Mapping[str, object]) -> UkNrfaPeakRejectionMetadata:
+    """Validate and extract compact peak-flow rejection lists from one ``/station-info`` row."""
     if not isinstance(station_row, Mapping):
         raise UnsupportedSourceStructureError("NRFA station_row must be a mapping")
     raw_station_id = station_row.get("id")
@@ -556,13 +561,24 @@ def build_peak_rejection_annotations(
     station_id = str(raw_station_id)
     if "peak-flow-rejected-amax-years" not in station_row or "peak-flow-rejected-periods" not in station_row:
         raise UnsupportedSourceStructureError(f"NRFA station_row for {station_id} lacks peak-flow rejection fields")
-
     excluded_years = _parse_rejected_amax_years(station_row["peak-flow-rejected-amax-years"], station_id)
     rejected_periods = _parse_rejected_periods(station_row["peak-flow-rejected-periods"], station_id)
+    return UkNrfaPeakRejectionMetadata(
+        station_id=station_id,
+        rejected_amax_years=tuple(excluded_years) if excluded_years is not None else None,
+        rejected_periods=tuple(rejected_periods) if rejected_periods is not None else None,
+    )
 
+
+def build_peak_rejection_annotations_from_metadata(
+    metadata: UkNrfaPeakRejectionMetadata,
+    *,
+    series: Sequence[SourceSeries],
+) -> dict[str, SeriesAnnotationTable]:
+    """Attach parsed peak-flow rejection lists strictly to applicable NRFA peak series."""
     seen_series: dict[str, SourceSeries] = {}
     for item in series:
-        if item.provider_id != "uk_nrfa" or item.station_id != station_id:
+        if item.provider_id != "uk_nrfa" or item.station_id != metadata.station_id:
             continue
         previous = seen_series.get(item.series_id)
         if previous is not None and previous != item:
@@ -573,6 +589,7 @@ def build_peak_rejection_annotations(
     unique_series = list(seen_series.values())
     tables: dict[str, SeriesAnnotationTable] = {}
 
+    excluded_years = list(metadata.rejected_amax_years) if metadata.rejected_amax_years is not None else None
     amax_series = [item for item in unique_series if item.product_id in AMAX_PRODUCTS]
     if amax_series:
         tables[UK_NRFA_AMAX_REJECTION_SCHEMA.schema_id] = SeriesAnnotationTable.from_rows(
@@ -586,6 +603,7 @@ def build_peak_rejection_annotations(
             ),
         )
 
+    rejected_periods = list(metadata.rejected_periods) if metadata.rejected_periods is not None else None
     peak_series = [item for item in unique_series if item.product_id in PEAK_REJECTED_PERIOD_PRODUCTS]
     if peak_series:
         tables[UK_NRFA_PEAK_REJECTED_PERIODS_SCHEMA.schema_id] = SeriesAnnotationTable.from_rows(
@@ -602,6 +620,16 @@ def build_peak_rejection_annotations(
     return tables
 
 
+def build_peak_rejection_annotations(
+    station_row: Mapping[str, object],
+    *,
+    series: Sequence[SourceSeries],
+) -> dict[str, SeriesAnnotationTable]:
+    """Attach station peak-flow rejection lists strictly to applicable NRFA peak series."""
+    metadata = parse_peak_rejection_metadata(station_row)
+    return build_peak_rejection_annotations_from_metadata(metadata, series=series)
+
+
 __all__ = (
     "AMAX_DOC_URL",
     "AMAX_PRODUCTS",
@@ -616,8 +644,11 @@ __all__ = (
     "POT_DOC_URL",
     "PRODUCT_IDS",
     "RATINGS_DATUMS_URL",
+    "UkNrfaPeakRejectionMetadata",
     "build_peak_rejection_annotations",
+    "build_peak_rejection_annotations_from_metadata",
     "decode_time_series_response",
+    "parse_peak_rejection_metadata",
     "product_facts",
     "series_identity",
     "source_series",

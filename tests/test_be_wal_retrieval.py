@@ -940,3 +940,84 @@ def test_gettimeserieslist_context_change_falls_back_to_parse(tmp_path: Path, mu
     if mutation == "known_series":
         assert res.source_series[0].identity.origin == "catalogue"
     assert [o.status for o in res.outcomes] == [OutcomeStatus.NO_MATCH]
+
+
+def test_gettimeserieslist_invalid_ts_id_fails_as_unsupported_structure(tmp_path: Path) -> None:
+    list_body = [
+        ["ts_id", "ts_name", "station_no", "stationparameter_name", "parametertype_name", "ts_unitsymbol"],
+        ["not-a-ts-id", "20-Debit.Jour.Moyen", "9434", "Débit", "Q", "m³/s"],
+    ]
+    list_params = {
+        "service": "kisters",
+        "type": "queryServices",
+        "datasource": "0",
+        "request": "getTimeseriesList",
+        "station_no": "9434",
+        "ts_name": "20-Debit.Jour.Moyen",
+        "format": "json",
+        "returnfields": "ts_id,ts_name,station_no,stationparameter_name,parametertype_name,ts_unitsymbol",
+    }
+    transport = ReplayTransport([_envelope(list_params, list_body)])
+    req = ObservationRequest(
+        provider_id=ProviderId("be_wal"),
+        stations=("9434",),
+        products=(ProductId("discharge_daily_mean"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2024, 7, 1)),
+            WindowEndpoint.from_datetime(datetime(2024, 7, 2)),
+        ),
+    )
+    res = drive(
+        req,
+        _BeWalStages(),
+        provenance=_provenance(req),
+        receipts=ReceiptMode.OMIT,
+        transport=transport,
+        cache="bypass",
+        store=StoreRoot(tmp_path / "store-invalid-ts-id"),
+    )
+    assert [o.status for o in res.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in res.issues] == ["source.unsupported_structure"]
+
+
+def test_fetch_does_not_emit_premature_complete_inventory(tmp_path: Path) -> None:
+    from rivretrieve._internal.source_series import InventoryCompleteness
+
+    values_params = _values_params("302414010", "2024-06-29T00:00:00Z", "2024-07-04T23:59:59.999999Z")
+    transport = ReplayTransport([_envelope(values_params, {"type": "error", "code": "bad", "message": "boom"})])
+    captured_inventories: list[Any] = []
+
+    def capture_acq(acq: Any) -> Any:
+        captured_inventories.extend(acq.inventories)
+        return acq
+
+    @dataclass(frozen=True)
+    class _CapturingStages:
+        config: ProviderConfig = config()
+        window_declarations: ProductWindowDeclarations = window_declarations()
+        request_planner: WrappingPlanner = WrappingPlanner(BeWalRequestPlanner(), capture_acq)
+        parse = staticmethod(parse)
+
+    known = (source_series("9434", "discharge_daily_mean", ts_id="302414010", origin="catalogue"),)
+    req = ObservationRequest(
+        provider_id=ProviderId("be_wal"),
+        stations=("9434",),
+        products=(ProductId("discharge_daily_mean"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2024, 7, 1)),
+            WindowEndpoint.from_datetime(datetime(2024, 7, 2)),
+        ),
+        known_series=known,
+    )
+    res = drive(
+        req,
+        _CapturingStages(),
+        provenance=_provenance(req),
+        receipts=ReceiptMode.OMIT,
+        transport=transport,
+        cache="bypass",
+        store=StoreRoot(tmp_path / "store-no-premature-complete"),
+    )
+    assert [inv for inv in captured_inventories if inv.completeness is InventoryCompleteness.COMPLETE] == []
+    assert [o.status for o in res.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in res.issues] == ["source.unsupported_structure"]

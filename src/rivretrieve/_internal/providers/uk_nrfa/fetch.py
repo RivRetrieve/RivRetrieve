@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import calendar
 import json
 from collections.abc import Hashable, Mapping
-from datetime import datetime, time
+from datetime import datetime
 from typing import cast
+
+import polars as pl
 
 from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
@@ -14,21 +15,25 @@ from rivretrieve._internal.engine import (
     Payload,
     ProviderConfig,
     RenderedWindow,
+    RowsSchema,
     SourceAcquisition,
     SourceCoordinates,
-    WindowEndpoint,
-    _make_fetch_window,
+    StopConvention,
+    WindowDeclaration,
+    WindowGranularity,
+    WindowRenderingVocabulary,
 )
-from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProductId
+from rivretrieve._internal.issues import FatalContractError, Issue
+from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
 from rivretrieve._internal.providers.uk_nrfa.config import (
     UkNrfaPeakMetadataCoordinates,
+    UkNrfaPeakRejectionMetadata,
     UkNrfaSourceCoordinates,
 )
 from rivretrieve._internal.providers.uk_nrfa.series import (
     PEAK_REJECTED_PERIOD_PRODUCTS,
-    build_peak_rejection_annotations,
+    parse_peak_rejection_metadata,
 )
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
@@ -38,19 +43,36 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     execute_planned_acquisition,
+    merge_fetch_windows,
 )
 from rivretrieve._internal.source_acquisition import SourceRequestTarget
-from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries
+from rivretrieve._internal.source_series import (
+    OutcomeStatus,
+    ParsedSeries,
+    RetrievalOutcome,
+    SeriesScope,
+    SeriesWindow,
+    SourceSeries,
+    stable_id,
+)
 from rivretrieve._internal.time_axis import TimeAxis
 from rivretrieve._internal.transport import (
     HttpMethod,
     Transport,
     TransportRequest,
 )
+from rivretrieve._internal.window_planning import plan_windows
 
 _BASE_URL = "https://nrfaapps.ceh.ac.uk/nrfa/ws"
 _MONTHLY_PRODUCTS: frozenset[str] = frozenset({"gmf", "nmf"})
 _PEAK_METADATA_LOOKUP_KEY = "uk_nrfa_peak_metadata"
+_PROVIDER_ID = ProviderId("uk_nrfa")
+_MONTHLY_BOUNDS_DECLARATION = WindowDeclaration(
+    WindowGranularity("capped-month-span"),
+    WindowRenderingVocabulary.DATE,
+    StopConvention.INCLUSIVE,
+    size=12000,
+)
 UK_NRFA_SERVICE_ID = "uk_nrfa.ws"
 
 
@@ -77,8 +99,73 @@ def extract_peak_metadata_row(content: bytes, station: str) -> Mapping[str, obje
         raise UnsupportedSourceStructureError(
             f"NRFA station-info row id {raw_id!r} differs from requested station {station!r}"
         )
-    build_peak_rejection_annotations(row, series=())
+    parse_peak_rejection_metadata(row)
     return row
+
+
+def _resolve_peak_metadata_lookup(
+    payload: Payload,
+    pair_payloads: Mapping[tuple[str, ProductId], Payload],
+    config: ProviderConfig,
+) -> tuple[UkNrfaPeakRejectionMetadata | None, Mapping[tuple[str, ProductId], ParsedSeries]]:
+    del config
+    stations = {station for station, _ in pair_payloads}
+    if len(stations) != 1:
+        raise FatalContractError("uk_nrfa peak-metadata lookup must target exactly one station")
+    station = next(iter(stations))
+    try:
+        row = extract_peak_metadata_row(payload.content, station)
+        metadata = parse_peak_rejection_metadata(row)
+    except UnsupportedSourceStructureError as error:
+        reason = str(error)
+        retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
+        failed_by_pair: dict[tuple[str, ProductId], ParsedSeries] = {}
+        for pair_key, pair_payload in pair_payloads.items():
+            pair_station, pair_product = pair_key
+            window = SeriesWindow(
+                start=datetime.fromisoformat(pair_payload.fetch_window.start.isoformat()),
+                end=datetime.fromisoformat(pair_payload.fetch_window.end.isoformat()),
+                axis=pair_payload.acquisition_axis,
+            )
+            outcome = RetrievalOutcome(
+                outcome_id=stable_id(pair_payload.acquisition_id, pair_station, str(pair_product), "failed"),
+                series_id=None,
+                station_id=pair_station,
+                product_id=str(pair_product),
+                window=window,
+                status=OutcomeStatus.FAILED,
+                reason=reason,
+                retrieved_at=retrieved,
+            )
+            issue = Issue(
+                severity="error",
+                code="source.unsupported_structure",
+                message=reason,
+                details={
+                    "station_id": pair_station,
+                    "product_id": str(pair_product),
+                    "outcome_id": outcome.outcome_id,
+                },
+                provider_id=_PROVIDER_ID,
+            )
+            failed_by_pair[pair_key] = ParsedSeries(
+                pl.DataFrame(schema=RowsSchema.polars_schema),
+                (),
+                (),
+                (outcome,),
+                (issue,),
+            )
+        return None, failed_by_pair
+    empty = ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), ())
+    return metadata, dict.fromkeys(pair_payloads, empty)
+
+
+def _full_month_fetch_window(fetch_window: FetchWindow) -> FetchWindow:
+    month_windows = plan_windows(fetch_window, _MONTHLY_BOUNDS_DECLARATION)
+    bounds = [window.bounds for window in month_windows if window.bounds is not None]
+    if not bounds:
+        raise FatalContractError("uk_nrfa monthly window planning produced no bounded windows")
+    return merge_fetch_windows(bounds)
 
 
 def _validate_need(need: ConsumerNeed, config: ProviderConfig) -> None:
@@ -91,7 +178,7 @@ def _validate_need(need: ConsumerNeed, config: ProviderConfig) -> None:
     if (
         not isinstance(coords, UkNrfaSourceCoordinates)
         or coords.data_type != str(need.product)
-        or coords.peak_metadata_content is not None
+        or coords.peak_metadata is not None
     ):
         raise FatalContractError(f"uk_nrfa product has invalid configured source coordinates: {need.product}")
     if str(need.product) in _MONTHLY_PRODUCTS:
@@ -140,10 +227,11 @@ class UkNrfaRequestPlanner:
                         headers={"Accept": "application/json"},
                     ),
                     source_coordinates=SourceCoordinates(UkNrfaPeakMetadataCoordinates()),
-                    fetch_window=consumers[0].fetch_window,
+                    fetch_window=merge_fetch_windows([need.fetch_window for need in consumers]),
                     emit_payload=True,
                     record_auxiliary_call=False,
                     service_id=UK_NRFA_SERVICE_ID,
+                    resolve_payload=_resolve_peak_metadata_lookup,
                 )
             )
         return tuple(lookups)
@@ -157,33 +245,19 @@ class UkNrfaRequestPlanner:
         for need in needs:
             _validate_need(need, config)
 
-        validated_peak_by_station: dict[str, bytes | None] = {}
         requests: list[PlannedObservationRequest] = []
         for need in needs:
             if str(need.product) in PEAK_REJECTED_PERIOD_PRODUCTS:
                 resolved = lookups.get((_PEAK_METADATA_LOOKUP_KEY, need.station, need.product))
                 if resolved is None or isinstance(resolved, LookupFailureResult):
                     continue
-                if isinstance(resolved.value, Payload):
-                    raw_peak = resolved.value.content
-                elif isinstance(resolved.value, bytes):
-                    raw_peak = resolved.value
-                else:
+                if not isinstance(resolved.value, UkNrfaPeakRejectionMetadata):
                     continue
-                if need.station not in validated_peak_by_station:
-                    try:
-                        extract_peak_metadata_row(raw_peak, need.station)
-                    except UnsupportedSourceStructureError:
-                        validated_peak_by_station[need.station] = None
-                    else:
-                        validated_peak_by_station[need.station] = raw_peak
-                peak_metadata_content = validated_peak_by_station[need.station]
-                if peak_metadata_content is None:
-                    continue
+                peak_metadata: UkNrfaPeakRejectionMetadata | None = resolved.value
                 prerequisite_ids: tuple[str, ...] = (resolved.acquisition_id,)
             else:
                 prerequisite_ids = ()
-                peak_metadata_content = None
+                peak_metadata = None
 
             params: dict[str, str] = {
                 "station": need.station,
@@ -199,13 +273,7 @@ class UkNrfaRequestPlanner:
                 params["start-date"] = window_item.start
                 params["end-date"] = window_item.stop
             else:
-                fw_start = datetime.fromisoformat(need.fetch_window.start.isoformat())
-                fw_end = datetime.fromisoformat(need.fetch_window.end.isoformat())
-                last_day = calendar.monthrange(fw_end.year, fw_end.month)[1]
-                obs_fetch_window = _make_fetch_window(
-                    WindowEndpoint.from_datetime(datetime.combine(fw_start.date().replace(day=1), time.min)),
-                    WindowEndpoint.from_datetime(datetime.combine(fw_end.date().replace(day=last_day), time.max)),
-                )
+                obs_fetch_window = _full_month_fetch_window(need.fetch_window)
 
             requests.append(
                 PlannedObservationRequest(
@@ -219,7 +287,7 @@ class UkNrfaRequestPlanner:
                     source_coordinates=SourceCoordinates(
                         UkNrfaSourceCoordinates(
                             data_type=str(need.product),
-                            peak_metadata_content=peak_metadata_content,
+                            peak_metadata=peak_metadata,
                         )
                     ),
                     fetch_window=obs_fetch_window,

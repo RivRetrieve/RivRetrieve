@@ -24,7 +24,11 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.uk_nrfa.series import PEAK_REJECTED_PERIOD_PRODUCTS, PRODUCT_IDS
+from rivretrieve._internal.providers.uk_nrfa.series import (
+    PEAK_REJECTED_PERIOD_PRODUCTS,
+    PRODUCT_IDS,
+    UkNrfaPeakRejectionMetadata,
+)
 
 _STAGE_PRODUCTS: frozenset[str] = frozenset({"gauging-stage", "amax-stage", "pot-stage"})
 _DAILY_PRODUCTS: frozenset[str] = frozenset({"gdf", "ndf"})
@@ -41,16 +45,17 @@ class UkNrfaSourceCoordinates:
     """NRFA ``/time-series`` route coordinates for one advertised data type."""
 
     data_type: str
-    peak_metadata_content: bytes | None = None
+    peak_metadata: UkNrfaPeakRejectionMetadata | None = None
 
     def __post_init__(self) -> None:
         if self.data_type not in PRODUCT_IDS:
             raise FatalContractError(f"Unsupported uk_nrfa data-type: {self.data_type!r}")
-        if self.peak_metadata_content is not None and (
-            self.data_type not in PEAK_REJECTED_PERIOD_PRODUCTS or not isinstance(self.peak_metadata_content, bytes)
+        if self.peak_metadata is not None and (
+            self.data_type not in PEAK_REJECTED_PERIOD_PRODUCTS
+            or not isinstance(self.peak_metadata, UkNrfaPeakRejectionMetadata)
         ):
             raise FatalContractError(
-                f"uk_nrfa peak_metadata_content is only valid for peak products with bytes: {self.data_type!r}"
+                f"uk_nrfa peak_metadata is only valid for peak products with UkNrfaPeakRejectionMetadata: {self.data_type!r}"
             )
 
 
@@ -105,6 +110,7 @@ def window_declarations() -> ProductWindowDeclarations:
 
 __all__ = (
     "UkNrfaPeakMetadataCoordinates",
+    "UkNrfaPeakRejectionMetadata",
     "UkNrfaSourceCoordinates",
     "config",
     "window_declarations",

@@ -896,3 +896,96 @@ def test_si_arso_request_planner_partial_cache_reuse_shared_failure_and_multista
     assert len(acq.failed_requests) == 3
     assert len({item.call_id for item in acq.failed_requests}) == 1
     assert sorted(item.series.product_id for item in acq.failed_requests) == sorted(str(p) for p in oddo_prods)
+
+
+def test_si_arso_archive_planner_merges_differing_fetch_windows() -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.request_planning import ConsumerNeed
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow
+
+    fw1 = _make_fetch_window(WE(2024, 1, 1, 0, 0, 0, 0), WE(2024, 6, 30, 0, 0, 0, 0))
+    fw2 = _make_fetch_window(WE(2024, 3, 1, 0, 0, 0, 0), WE(2024, 12, 31, 0, 0, 0, 0))
+    rw1 = RW("2024-01-01", "2024-12-31", bounds=fw1)
+    rw2 = RW("2024-01-01", "2024-12-31", bounds=fw2)
+    need1 = ConsumerNeed(
+        station="1060",
+        product=primitives.ProductId("archive_stage_daily"),
+        scope=SeriesScope(provider_ids=("si_arso",), station_ids=("1060",), product_ids=("archive_stage_daily",)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2024, 1, 1), datetime(2024, 6, 30)),
+        window=SeriesWindow(start=datetime(2024, 1, 1), end=datetime(2024, 6, 30)),
+        fetch_window=fw1,
+        rendered=(rw1,),
+    )
+    need2 = ConsumerNeed(
+        station="1060",
+        product=primitives.ProductId("archive_discharge_daily"),
+        scope=SeriesScope(provider_ids=("si_arso",), station_ids=("1060",), product_ids=("archive_discharge_daily",)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2024, 3, 1), datetime(2024, 12, 31)),
+        window=SeriesWindow(start=datetime(2024, 3, 1), end=datetime(2024, 12, 31)),
+        fetch_window=fw2,
+        rendered=(rw2,),
+    )
+    plan = fetch.SiArsoRequestPlanner().plan_observations((need1, need2), {}, config._CONFIG)
+    assert len(plan.requests) == 1
+    assert plan.requests[0].fetch_window.start == fw1.start
+    assert plan.requests[0].fetch_window.end == fw2.end
+
+
+def test_si_arso_archive_csv_errors_isolated_as_unsupported_structure() -> None:
+    fw = _make_fetch_window(WE(2024, 1, 1, 0, 0, 0, 0), WE(2024, 1, 3, 0, 0, 0, 0))
+    rw = RW("2024-01-01", "2024-01-03")
+    oversized_daily = ("Datum;vodostaj (cm)\n01.01.2024;" + ("9" * 140_000) + "\n").encode()
+    acq_daily = fetch.fetch(
+        ("1060",),
+        (primitives.ProductId("archive_stage_daily"),),
+        {primitives.ProductId("archive_stage_daily"): (rw,)},
+        fw,
+        config._CONFIG,
+        _MemoryTransport(oversized_daily),
+    )
+    parsed_daily = parse.parse(acq_daily.value[0], config._CONFIG)
+    assert [o.status for o in parsed_daily.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in parsed_daily.issues] == ["source.unsupported_structure"]
+
+    oversized_eks = (
+        "Leto;Mesec;pretok_max_datum;pretok_max_vrednost\n2024;1;01.01.2024;" + ("9" * 140_000) + "\n"
+    ).encode()
+    acq_eks = fetch.fetch(
+        ("1060",),
+        (primitives.ProductId("archive_discharge_monthly_max"),),
+        {primitives.ProductId("archive_discharge_monthly_max"): (rw,)},
+        fw,
+        config._CONFIG,
+        _MemoryTransport(oversized_eks),
+    )
+    parsed_eks = parse.parse(acq_eks.value[0], config._CONFIG)
+    assert [o.status for o in parsed_eks.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in parsed_eks.issues] == ["source.unsupported_structure"]
+
+
+def test_si_arso_rejects_non_ascii_digits_in_dates_timestamps_and_monthly_extremes() -> None:
+    with pytest.raises(UnsupportedSourceStructureError):
+        parse._parse_dmy_date("0².01.2024", 2)
+    with pytest.raises(UnsupportedSourceStructureError):
+        parse._parse_dmy_date("01.01.٢٠٢٤", 2)
+    with pytest.raises(UnsupportedSourceStructureError):
+        parse._parse_dmy_hm("01.01.2024 1²:00", 2, "amp")
+    with pytest.raises(UnsupportedSourceStructureError):
+        parse._parse_dmy_hm("01.01.٢٠٢٤ 12:00", 2, "amp")
+
+    fw = _make_fetch_window(WE(2024, 1, 1, 0, 0, 0, 0), WE(2024, 1, 31, 0, 0, 0, 0))
+    rw = RW("2024-01-01", "2024-01-31")
+    non_ascii_eks = "Leto;Mesec;pretok_max_datum;pretok_max_vrednost\n٢٠٢٤;²;01.01.2024;10.0\n".encode()
+    acq_eks = fetch.fetch(
+        ("1060",),
+        (primitives.ProductId("archive_discharge_monthly_max"),),
+        {primitives.ProductId("archive_discharge_monthly_max"): (rw,)},
+        fw,
+        config._CONFIG,
+        _MemoryTransport(non_ascii_eks),
+    )
+    parsed_eks = parse.parse(acq_eks.value[0], config._CONFIG)
+    assert [o.status for o in parsed_eks.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in parsed_eks.issues] == ["source.unsupported_structure"]

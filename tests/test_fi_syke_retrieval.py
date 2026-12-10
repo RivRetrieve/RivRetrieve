@@ -12,13 +12,17 @@ import pytest
 from rivretrieve._internal.catalogues.source_series import catalogue_series
 from rivretrieve._internal.engine import (
     FetchWindow,
+    Payload,
     RenderedWindow,
+    SourceCallOrigin,
     WindowEndpoint,
     _make_fetch_window,
 )
+from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.fi_syke.config import config
 from rivretrieve._internal.providers.fi_syke.fetch import fetch
+from rivretrieve._internal.providers.fi_syke.generate_catalogue import station_native_table
 from rivretrieve._internal.providers.fi_syke.parse import parse
 from rivretrieve._internal.providers.fi_syke.series import describe_series
 from rivretrieve._internal.source_series import OutcomeStatus, SeriesScope, admission, stable_id
@@ -131,6 +135,128 @@ def test_fetch_never_follows_a_nextlink_to_a_different_entity_set() -> None:
     # a nextLink that changes the entity set.
     assert len(result.value) == 1
     assert len(transport.requests) == 1
+    assert any(issue.severity == "error" and issue.code == "source.unsupported_structure" for issue in result.issues)
+    assert [outcome.status for outcome in result.outcomes] == [OutcomeStatus.UNRESOLVED]
+    assert all(ip.parsed.rows.is_empty() for ip in result.interpretations)
+    assert all(ip.parsed.inventories == () for ip in result.interpretations)
+
+
+def _payload(content: bytes, *, product: ProductId = _DISCHARGE) -> Payload:
+    fetch_window = _window(datetime(1959, 1, 1), datetime(1959, 1, 10))
+    response = TransportResponse(
+        content,
+        200,
+        _RETRIEVED_AT,
+        "application/json",
+        "https://rajapinnat.ymparisto.fi/api/Hydrologiarajapinta/1.1/odata/Virtaama",
+        {},
+    )
+    return Payload(
+        source_coordinates=config().products[product].coordinates,
+        station_products=(("894", product),),
+        fetch_window=fetch_window,
+        content=content,
+        origin=SourceCallOrigin.from_response(response),
+        prerequisite_calls=(),
+    )
+
+
+def test_parse_malformed_payload_emits_failed_outcome_and_unsupported_structure_issue() -> None:
+    parsed = parse(_payload(b"{not-valid-json"), config())
+    assert parsed.rows.is_empty()
+    assert parsed.inventories == ()
+    assert [outcome.status for outcome in parsed.outcomes] == [OutcomeStatus.FAILED]
+    assert len(parsed.issues) == 1
+    assert parsed.issues[0].severity == "error"
+    assert parsed.issues[0].code == "source.unsupported_structure"
+
+
+def test_fetch_stops_immediately_on_malformed_page_and_sanitizes_prior_pages() -> None:
+    malformed_page = json.dumps(
+        {
+            "odata.metadata": "x",
+            "value": [{"Paikka_Id": 894, "Aika": "not-a-timestamp", "Arvo": "1.0", "Lippu_id": None}],
+            "odata.nextLink": (
+                "https://rajapinnat.ymparisto.fi/api/Hydrologiarajapinta/1.1/odata/Virtaama"
+                "?$filter=Paikka_Id%20eq%20894%20and%20Aika%20ge%20datetime%271959-01-01T00%3A00%3A00Z%27"
+                "%20and%20Aika%20le%20datetime%271959-01-10T00%3A00%3A00Z%27&$orderby=Aika%20asc&$skip=10"
+            ),
+        }
+    ).encode()
+    pages = [
+        _page([_row(894, 1, "1.0")], next_skip=5),
+        malformed_page,
+        _page([_row(894, 2, "2.0")]),
+    ]
+    transport = _PagedTransport(pages)
+    fetch_window = _window(datetime(1959, 1, 1), datetime(1959, 1, 10))
+    result = fetch(("894",), (_DISCHARGE,), _rendered(_DISCHARGE, fetch_window), fetch_window, config(), transport)
+
+    assert len(transport.requests) == 2
+    assert len(result.value) == 2
+    assert all(ip.parsed.rows.is_empty() for ip in result.interpretations)
+    assert all(ip.parsed.inventories == () for ip in result.interpretations)
+    all_outcomes = [*result.outcomes, *(o for ip in result.interpretations for o in ip.parsed.outcomes)]
+    assert [outcome.status for outcome in all_outcomes] == [OutcomeStatus.UNRESOLVED]
+    structure_issues = [issue for issue in result.issues if issue.code == "source.unsupported_structure"]
+    assert len(structure_issues) == 1
+    assert structure_issues[0].severity == "error"
+
+
+def test_fetch_cursor_cycle_stops_with_error_issue_and_unresolved_outcome() -> None:
+    pages = [
+        _page([_row(894, 1, "1.0")], next_skip=5),
+        _page([_row(894, 2, "2.0")], next_skip=5),
+    ]
+    transport = _PagedTransport(pages)
+    fetch_window = _window(datetime(1959, 1, 1), datetime(1959, 1, 10))
+    result = fetch(("894",), (_DISCHARGE,), _rendered(_DISCHARGE, fetch_window), fetch_window, config(), transport)
+
+    assert len(transport.requests) == 2
+    assert all(ip.parsed.rows.is_empty() for ip in result.interpretations)
+    assert [outcome.status for outcome in result.outcomes] == [OutcomeStatus.UNRESOLVED]
+    assert len(result.issues) == 1
+    assert result.issues[0].severity == "error"
+    assert result.issues[0].code == "source.acquisition_incomplete"
+
+
+@pytest.mark.parametrize("bad_value", [True, False])
+def test_parse_rejects_boolean_arvo(bad_value: bool) -> None:
+    parsed = parse(_payload(_page([_row(894, 1, bad_value)])), config())
+    assert parsed.rows.is_empty()
+    assert [outcome.status for outcome in parsed.outcomes] == [OutcomeStatus.FAILED]
+    assert len(parsed.issues) == 1
+    assert parsed.issues[0].code == "source.unsupported_structure"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"Paikka_Id": True},
+        {"Suure_Id": True},
+        {"KoordErTmIta": True},
+        {"KoordErTmPohj": False},
+    ],
+)
+def test_station_native_table_rejects_boolean_integer_fields(overrides: dict[str, object]) -> None:
+    row: dict[str, object] = {
+        "Paikka_Id": 894,
+        "Suure_Id": 1,
+        "Nro": "1234",
+        "Nimi": "Test",
+        "KuntaNimi": "Test",
+        "VesalNimi": "Test",
+        "PaaVesalNimi": "Test",
+        "KoordErTmIta": 385000,
+        "KoordErTmPohj": 6670000,
+        "KoordYkIta": 3385000,
+        "KoordYkPohj": 6670000,
+        "KoordLat": "60.1",
+        "KoordLong": "24.9",
+        **overrides,
+    }
+    with pytest.raises(FatalContractError):
+        station_native_table([row], retrieved_at=_RETRIEVED_AT)
 
 
 def test_fetch_reports_a_transport_failure_without_crashing() -> None:

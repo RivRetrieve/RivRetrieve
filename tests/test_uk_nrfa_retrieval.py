@@ -69,6 +69,7 @@ from rivretrieve._internal.transport import (
 def test_uk_nrfa_config_and_window_declarations() -> None:
     from rivretrieve._internal.providers.uk_nrfa.config import (
         UkNrfaPeakMetadataCoordinates,
+        UkNrfaPeakRejectionMetadata,
         UkNrfaSourceCoordinates,
         config,
         window_declarations,
@@ -111,7 +112,14 @@ def test_uk_nrfa_config_and_window_declarations() -> None:
     with pytest.raises(FatalContractError):
         UkNrfaSourceCoordinates(data_type="unsupported")
     with pytest.raises(FatalContractError):
-        UkNrfaSourceCoordinates(data_type="gdf", peak_metadata_content=b"{}")
+        UkNrfaSourceCoordinates(
+            data_type="gdf",
+            peak_metadata=UkNrfaPeakRejectionMetadata(
+                station_id="39001",
+                rejected_amax_years=None,
+                rejected_periods=None,
+            ),
+        )
 
 
 def test_uk_nrfa_declaration_wires_live_stages() -> None:
@@ -313,6 +321,7 @@ def test_fetch_contract_validation_errors() -> None:
 def test_fetch_requests_routes_params_deduplicates_station_info_and_isolates_failures() -> None:
     from rivretrieve._internal.providers.uk_nrfa.config import (
         UkNrfaPeakMetadataCoordinates,
+        UkNrfaPeakRejectionMetadata,
         UkNrfaSourceCoordinates,
         config,
     )
@@ -411,7 +420,11 @@ def test_fetch_requests_routes_params_deduplicates_station_info_and_isolates_fai
     amax_39001 = next(p for p in acquired.value if p.station_products == (("39001", ProductId("amax-flow")),))
     assert amax_39001.prerequisite_acquisition_ids == (meta_39001.acquisition_id,)
     assert isinstance(amax_39001.source_coordinates.value, UkNrfaSourceCoordinates)
-    assert amax_39001.source_coordinates.value.peak_metadata_content == meta_39001.content
+    assert amax_39001.source_coordinates.value.peak_metadata == UkNrfaPeakRejectionMetadata(
+        station_id="39001",
+        rejected_amax_years=(1987,),
+        rejected_periods=None,
+    )
 
     gdf_39001 = next(p for p in acquired.value if p.station_products == (("39001", ProductId("gdf")),))
     assert gdf_39001.prerequisite_acquisition_ids == ()
@@ -567,12 +580,20 @@ def test_parse_handles_malformed_and_reversed_date_empty_bytes_as_failed_outcome
 
 
 def test_parse_preserves_annotations_complete_inventory_and_scope_narrowing() -> None:
-    from rivretrieve._internal.providers.uk_nrfa.config import UkNrfaSourceCoordinates, config
+    from rivretrieve._internal.providers.uk_nrfa.config import (
+        UkNrfaPeakRejectionMetadata,
+        UkNrfaSourceCoordinates,
+        config,
+    )
     from rivretrieve._internal.providers.uk_nrfa.parse import parse
 
     cfg = config()
     fw = _fetch_window(datetime(1962, 1, 1), datetime(1964, 12, 31, 23, 59, 59))
-    meta_bytes = _station_info_bytes(82001, excluded_years=[1962], rejected_periods=["1963-09-05/1982-05-31"])
+    peak_metadata = UkNrfaPeakRejectionMetadata(
+        station_id="82001",
+        rejected_amax_years=(1962,),
+        rejected_periods=("1963-09-05/1982-05-31",),
+    )
     amax_bytes = _ts_bytes(
         "amax-flow",
         ["1962-01-11T12:00:00", 50.0, "1963-11-12T00:00:00", [80.0, "E"]],
@@ -580,7 +601,7 @@ def test_parse_preserves_annotations_complete_inventory_and_scope_narrowing() ->
     )
     payload = Payload(
         source_coordinates=SourceCoordinates(
-            UkNrfaSourceCoordinates(data_type="amax-flow", peak_metadata_content=meta_bytes)
+            UkNrfaSourceCoordinates(data_type="amax-flow", peak_metadata=peak_metadata)
         ),
         station_products=(("82001", ProductId("amax-flow")),),
         fetch_window=fw,
@@ -693,6 +714,110 @@ def test_drive_monthly_partial_window_and_microsecond_event_bounds_preserve_obse
         transport=transport,
     )
     assert gauge_out.canonical_rows["value"].to_list() == [15.5]
+
+
+def test_plan_lookups_merges_peak_consumer_fetch_windows() -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.providers.uk_nrfa.config import config
+    from rivretrieve._internal.providers.uk_nrfa.fetch import UkNrfaRequestPlanner
+    from rivretrieve._internal.request_planning import ConsumerNeed, merge_fetch_windows
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow
+
+    cfg = config()
+    fw_early = _fetch_window(datetime(2020, 1, 1), datetime(2020, 1, 31, 23, 59, 59))
+    fw_late = _fetch_window(datetime(2020, 2, 1), datetime(2020, 3, 31, 23, 59, 59))
+    need_amax = ConsumerNeed(
+        station="39001",
+        product=ProductId("amax-flow"),
+        scope=SeriesScope(provider_ids=("uk_nrfa",), station_ids=("39001",), product_ids=("amax-flow",)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2020, 1, 1), datetime(2020, 1, 31, 23, 59, 59)),
+        window=SeriesWindow(start=datetime(2020, 1, 1), end=datetime(2020, 1, 31, 23, 59, 59)),
+        fetch_window=fw_early,
+        rendered=(RenderedWindow("2020-01-01", "2020-01-31", fw_early),),
+    )
+    need_pot = ConsumerNeed(
+        station="39001",
+        product=ProductId("pot-stage"),
+        scope=SeriesScope(provider_ids=("uk_nrfa",), station_ids=("39001",), product_ids=("pot-stage",)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2020, 2, 1), datetime(2020, 3, 31, 23, 59, 59)),
+        window=SeriesWindow(start=datetime(2020, 2, 1), end=datetime(2020, 3, 31, 23, 59, 59)),
+        fetch_window=fw_late,
+        rendered=(RenderedWindow("2020-02-01", "2020-03-31", fw_late),),
+    )
+
+    lookups = UkNrfaRequestPlanner().plan_lookups((need_amax, need_pot), cfg)
+    assert len(lookups) == 1
+    assert lookups[0].fetch_window == merge_fetch_windows([fw_early, fw_late])
+    assert lookups[0].resolve_payload is not None
+
+
+def test_peak_lookup_wipes_bytes_when_retain_bytes_false_and_avoids_raw_byte_embedding() -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.providers.uk_nrfa.config import (
+        UkNrfaPeakMetadataCoordinates,
+        UkNrfaSourceCoordinates,
+        config,
+    )
+    from rivretrieve._internal.providers.uk_nrfa.fetch import UkNrfaRequestPlanner
+    from rivretrieve._internal.request_planning import ConsumerNeed, execute_planned_acquisition
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow
+
+    cfg = config()
+    fw = _fetch_window(datetime(2020, 1, 1), datetime(2020, 1, 31, 23, 59, 59))
+    rendered = (RenderedWindow("2020-01-01", "2020-01-31", fw),)
+    needs = tuple(
+        ConsumerNeed(
+            station="82001",
+            product=ProductId(pid),
+            scope=SeriesScope(provider_ids=("uk_nrfa",), station_ids=("82001",), product_ids=(pid,)),
+            known_series=(),
+            interval=RequestedInterval(datetime(2020, 1, 1), datetime(2020, 1, 31, 23, 59, 59)),
+            window=SeriesWindow(start=datetime(2020, 1, 1), end=datetime(2020, 1, 31, 23, 59, 59)),
+            fetch_window=fw,
+            rendered=rendered,
+        )
+        for pid in ("amax-flow", "pot-stage")
+    )
+
+    def handler(req: TransportRequest) -> TransportResponse:
+        if req.url.endswith("/station-info"):
+            return _ok_response(
+                req,
+                _station_info_bytes(82001, excluded_years=[1980], rejected_periods=["1963-09-05/1982-05-31"]),
+            )
+        product = str((req.params or {})["data-type"])
+        return _ok_response(req, _ts_bytes(product, ["2020-01-15T12:00:00", 42.0], station_id=82001))
+
+    acquired = execute_planned_acquisition(
+        UkNrfaRequestPlanner(),
+        needs,
+        cfg,
+        _StubTransport(handler),
+        retain_bytes=False,
+    )
+    lookup_payload = next(
+        p for p in acquired.value if isinstance(p.source_coordinates.value, UkNrfaPeakMetadataCoordinates)
+    )
+    assert lookup_payload.content == b""
+
+    obs_payloads = [p for p in acquired.value if isinstance(p.source_coordinates.value, UkNrfaSourceCoordinates)]
+    assert len(obs_payloads) == 2
+    for obs in obs_payloads:
+        coords = obs.source_coordinates.value
+        assert isinstance(coords, UkNrfaSourceCoordinates)
+        assert not hasattr(coords, "peak_metadata_content")
+        assert coords.peak_metadata is not None
+        assert coords.peak_metadata.station_id == "82001"
+        assert coords.peak_metadata.rejected_amax_years == (1980,)
+        assert coords.peak_metadata.rejected_periods == ("1963-09-05/1982-05-31",)
+
+
+def test_uk_nrfa_fetch_does_not_import_private_make_fetch_window() -> None:
+    import rivretrieve._internal.providers.uk_nrfa.fetch as uk_fetch
+
+    assert not hasattr(uk_fetch, "_make_fetch_window")
 
 
 def test_drive_shared_peak_prerequisite_receipts_partial_failures_and_store_reuse(tmp_path: Path) -> None:

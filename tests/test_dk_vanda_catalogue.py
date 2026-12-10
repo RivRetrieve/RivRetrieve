@@ -86,13 +86,32 @@ def test_catalogue_keeps_unknown_pairs_and_projects_coordinates_into_denmark():
     lon, lat = stations.filter(pl.col("station_id") == "A").select("longitude", "latitude").row(0)
     assert 7.5 <= lon <= 15.5
     assert 54.4 <= lat <= 57.9
-    assert products.select("product_id", "unit", "frequency").rows() == [("discharge", "l/s", "unknown")]
+    assert products.select("product_id", "unit", "frequency").rows() == [("discharge", "m3/s", "unknown")]
     assert pairs.select("station_id", "product_id", "availability").rows() == [
         ("A", "discharge", "available"),
         ("B", "discharge", "unknown"),
     ]
     assert pairs["published_record_start_date"].null_count() == pairs.height
     assert pairs["published_record_end_date"].null_count() == pairs.height
+
+
+def test_catalogue_products_advertise_canonical_target_units_and_observed_properties():
+    native = station_native_table([station("A")], retrieved_at=RetrievedAt(datetime(2026, 11, 9, tzinfo=UTC)))
+    associations = pl.DataFrame(
+        [
+            ("A", 27, "Vandføring", "l/s"),
+            ("A", 25, "Vandstand", "cm"),
+            ("A", 29, "Vandtemperatur", "degC"),
+        ],
+        schema=ASSOCIATION_SCHEMA,
+        orient="row",
+    )
+    products, _, _ = catalogue_tables(native, associations, checked_on=date(2026, 11, 9))
+    assert products.select("product_id", "observed_property", "unit", "native_id").rows() == [
+        ("discharge", "discharge", "m3/s", "27"),
+        ("stage", "stage", "m", "25"),
+        ("temperature", "water_temperature", "degC", "29"),
+    ]
 
 
 def test_source_descriptions_preserve_unknown_frequency_and_statistic():
