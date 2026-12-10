@@ -22,6 +22,8 @@ from rivretrieve._internal.providers.pe_senamhi.fetch import (
     SenamhiSourceCoordinates,
     window_declaration,
 )
+from rivretrieve._internal.request_planning import merge_fetch_windows
+from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
 from tests._planner_helpers import execute_planner_fetch
@@ -115,20 +117,34 @@ def test_retained_acquisition_preserves_exact_request_and_response(
             )
         },
     )
+    fetch_window = merge_fetch_windows([win.bounds for win in planned if win.bounds is not None])
     result = execute_planner_fetch(
         PeSenamhiRequestPlanner(),
         "pe_senamhi",
         (station,),
         (product,),
         {product: planned},
-        _make_fetch_window(endpoint, endpoint),
+        fetch_window,
         cfg,
         Replay(),
     )
     assert len(calls) == 1
     assert receipt["http_status"] == status
     if status == 200:
+        failed_outcomes = tuple(
+            outcome
+            for item in result.interpretations
+            for outcome in item.parsed.outcomes
+            if outcome.status is OutcomeStatus.FAILED
+        )
+        failed_issues = tuple(
+            issue
+            for item in result.interpretations
+            for issue in item.parsed.issues
+            if issue.code == "source.response_failed"
+        )
         assert not result.failed_requests and not result.outcomes and not result.issues
+        assert not failed_outcomes and not failed_issues
         assert len(result.value) == 1
         unchanged = result.value[0].content == content
         assert unchanged, "Original bytes changed"
