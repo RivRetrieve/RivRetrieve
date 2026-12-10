@@ -7,7 +7,8 @@ This work is part of [Program #1239](https://github.com/RivRetrieve/RivRetrieve/
 ## Settled domain and failure-isolation decisions
 
 1. **`usgs_nwis` cross-page duplicate observations — isolate per station/series:**
-   - When `(series_id, time)` repeats across pages in a multi-station cursor chain while cursor URLs are advancing normally, isolate the failure to the offending station/series so independent sibling stations in the 50-station batch can continue paging and return results.
+   - When `(series_id, time)` repeats across pages in a multi-station cursor chain while cursor URLs are advancing normally, isolate the failure to the offending station/series (`OutcomeStatus.UNRESOLVED`) so independent sibling stations in the 50-station batch can continue paging and return results.
+   - Any isolated page-2+ failure in a paginated chain (`usgs_nwis` or `fr_hubeau`) must sanitize or exclude earlier partial pages for the offending station/series so it never leaks partial rows or a `SUCCESS` outcome alongside its failure outcome, while preserving sibling stations' pages.
    - Keep exact cursor-URL cycles (`_on_cycle`) and unattributable errors as whole-batch stops.
 2. **`fr_hubeau` 20,000-row hard cap — truncation guard plus daily batch-size budgeting:**
    - Never return truncated data as `SUCCESS`. Detect Hub'Eau's 20,000-row cap (HTTP 206 with `next is None`, `count > 20_000`, or accumulated rows `< count` at chain end) and stop/sanitize as `UNRESOLVED`.
@@ -17,7 +18,7 @@ This work is part of [Program #1239](https://github.com/RivRetrieve/RivRetrieve/
      - `fr_hubeau`: row with a known requested `code_station` that fails validation.
      - `au_bom`: block dict with a known `ts_id` belonging to a single pair that lacks `columns` or `data`.
      - `no_nve`: block dict with a known requested `(stationId, parameter)` whose `serieVersionNo` is malformed.
-   - Fail the whole batch/chain on **unattributable** envelope corruption (non-object rows/blocks, missing station/`ts_id`, or unexpected unrequested stations/parameters not explicitly ignored), because a corrupted envelope cannot be trusted for sibling stations.
+   - Fail the whole batch/chain on **unattributable** envelope corruption (non-object rows/blocks, missing station/`ts_id`, or unexpected unrequested stations/parameters not explicitly ignored, preserving `au_bom`'s existing ignoring of unrequested `ts_id` blocks and `no_nve`'s `ignored_batch_keys`), because a corrupted envelope cannot be trusted for sibling stations.
 
 ## Required changes and repository facts (`main` at `1aa14b95`)
 
@@ -53,7 +54,7 @@ This work is part of [Program #1239](https://github.com/RivRetrieve/RivRetrieve/
   - `de_pegelonline` (`src/rivretrieve/_internal/providers/de_pegelonline/fetch.py:90-99, 160-189`, `config.py`): preserve documented PEGELONLINE REST v2 DST-aware `Europe/Berlin` offsets (`fold=0` start, `fold=1` end, spring-forward gap advancement) without silently bypassing `window_planning` / declared rendering.
   - `it_arpae` (`src/rivretrieve/_internal/providers/it_arpae/fetch.py:342-344`, `config.py:109-114, 138-141`): align `rt_data`'s window declaration (`WindowGranularity("none")` vs. `/{start_date}/{end_date}` path formatting) so `fetch.py` consumes rendered windows cleanly and cache/padding behavior remains faithful for the ~15-day rolling feed.
 - **Multi-consumer bugs:**
-  - `ar_ina` (`src/rivretrieve/_internal/providers/ar_ina/fetch.py:180, 215, 232-236, 359-385`): set `window_in_identity=False` on windowless lookups so consumers with different windows deduplicate; stamp each consumer's own window (not a merged batch window) onto `pair_inventory.window` and `NO_MATCH`/`UNRESOLVED` outcomes; set `pair_inventory.origin` faithfully when `lookup_acq_id is None` instead of hardcoding `"response"`.
+  - `ar_ina` (`src/rivretrieve/_internal/providers/ar_ina/fetch.py:180, 215, 232-236, 359-385`): set `window_in_identity=False` on windowless lookups so consumers with different windows deduplicate; stamp each consumer's own window (not a merged batch window, dropping the `_merge_fetch_windows` use) onto `pair_inventory.window` and `NO_MATCH`/`UNRESOLVED` outcomes; set `pair_inventory.origin` faithfully when `lookup_acq_id is None` (`"catalogue"` when established from `coords.published_series_id`, or derived from `pair_known`) instead of hardcoding `"response"`.
   - `si_arso` (`src/rivretrieve/_internal/providers/si_arso/fetch.py:142-149`): merge consumer windows via `merge_fetch_windows` for `SiArsoAmpCoordinates` (matching archive coalescing fixed in #1253) instead of clamping sibling consumers to consumer 1's window.
   - `pe_senamhi` (`src/rivretrieve/_internal/providers/pe_senamhi/parse.py:67-85, 217`): disambiguate `snapshot_id` across coalesced monthly products sharing one `acquisition_id`.
   - `cz_chmi` (`src/rivretrieve/_internal/providers/cz_chmi/parse.py:62-63`): allow narrowed single-pair payloads when `tuple(requested)` is a valid subset of `request_coordinates.ts_con_ids` rather than raising `FatalContractError`.
@@ -64,12 +65,12 @@ This work is part of [Program #1239](https://github.com/RivRetrieve/RivRetrieve/
   - Update `ba_fhmzbih` (`src/rivretrieve/_internal/providers/ba_fhmzbih/parse.py:59-82`, `_metadata_failure`), which currently emits `OutcomeStatus.UNSUPPORTED` + `code="unsupported_source_structure"`.
   - Update `ch_foen` (`src/rivretrieve/_internal/providers/ch_foen/official_parse.py:289-304`, `_failed_parsed`), which currently emits `OutcomeStatus.FAILED` with no `Issue`.
 - **Public planning helpers (`src/rivretrieve/_internal/request_planning.py`):**
-  - Migrate the 7 remaining private `_merge_fetch_windows` imports (`ar_ina`, `at_ehyd`, `au_bom`, `ba_fhmzbih`, `ie_opw`, `no_nve`, `pe_senamhi`) to public `merge_fetch_windows`.
-  - Migrate the 9 local `_request_target` helpers (`at_ehyd`, `au_bom`, `co_ideam`, `dk_vanda`, `fi_syke`, `ie_opw`, `it_arpae`, `si_arso`, `uk_nrfa`) to public `failure_targets_for_consumers`.
+  - Migrate the remaining 6 private `_merge_fetch_windows` imports (`at_ehyd`, `au_bom`, `ba_fhmzbih`, `ie_opw`, `no_nve`, `pe_senamhi`) to public `merge_fetch_windows` (`ar_ina` drops its `_merge_fetch_windows` use under Section 3).
+  - Migrate the 9 local `_request_target` helpers (`at_ehyd`, `au_bom`, `co_ideam`, `dk_vanda`, `fi_syke`, `ie_opw`, `it_arpae`, `si_arso`, `uk_nrfa`) to public `failure_targets_for_consumers` (note `si_arso/fetch.py:164` currently normalizes via `validate_station_id(need.station)`—verify whether normalization is already guaranteed or must be preserved).
 
 ## Scope boundaries and exclusions
 
-- **In scope:** The live-provider fixes, window-rendering alignment, #1240 outcome-contract and helper call-site migrations listed above, plus focused logic-only tests and directly affected docstrings.
+- **In scope:** The live-provider fixes, window-rendering alignment, #1240 outcome-contract and helper call-site migrations listed above, any minimal `request_planning.py` support needed for per-consumer/per-series partial-page sanitization in paginated chains, plus focused logic-only tests and directly affected docstrings.
 - **Out of scope:** Legacy live-runtime scaffolding retirement ([#1245](https://github.com/RivRetrieve/RivRetrieve/issues/1245)), `BulkStore` consolidation ([#1246](https://github.com/RivRetrieve/RivRetrieve/issues/1246)), shared live-runtime helpers and memoization ([#1247](https://github.com/RivRetrieve/RivRetrieve/issues/1247)), offline catalogue tooling ([#1241](https://github.com/RivRetrieve/RivRetrieve/issues/1241), [#1242](https://github.com/RivRetrieve/RivRetrieve/issues/1242)), columnar parsing optimization ([#1248](https://github.com/RivRetrieve/RivRetrieve/issues/1248)), broad maintainer doc refreshes ([#1249](https://github.com/RivRetrieve/RivRetrieve/issues/1249)), and [#1236](https://github.com/RivRetrieve/RivRetrieve/issues/1236).
 
 ## Externally observable evidence of success
@@ -91,7 +92,8 @@ This work is part of [Program #1239](https://github.com/RivRetrieve/RivRetrieve/
 
 ## Left to implementation
 
-- Whether `src/rivretrieve/_internal/window_planning.py` gains optional timezone/offset rendering support vs. keeping offset formatting explicit and cleanly declared for `nl_rws` and `de_pegelonline`.
+- Mechanism for sanitizing earlier partial pages of an isolated failing station/series in paginated chains (`usgs_nwis`, `fr_hubeau`) while preserving sibling pages (e.g., per-consumer/per-series sanitization in `request_planning.py` `ChainFinalization` vs. provider-side buffering).
+- Whether `src/rivretrieve/_internal/window_planning.py` gains optional timezone/offset rendering support so `nl_rws` and `de_pegelonline` consume `window.start`/`window.stop` directly vs. declaring an explicit offset-rendering vocabulary/contract rather than silently overriding `ISO_INSTANT`.
 - Exact daily row-budget formula/constants in `fr_hubeau/fetch.py` (following `_temperature_batch_limit`'s pattern).
 - Exact `it_arpae` `rt_data` window-declaration configuration (e.g., `WindowGranularity("date")` + `DATE` + padding) so cache and rolling-feed behavior remain faithful.
 - Whether to remove the temporary `_merge_fetch_windows` and `_failure_targets_for_consumers` private aliases in `request_planning.py` once all provider call sites migrate.
