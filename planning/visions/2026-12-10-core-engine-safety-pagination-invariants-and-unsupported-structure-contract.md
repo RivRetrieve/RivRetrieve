@@ -7,7 +7,7 @@ Fix shared engine safety defects and settle the core contracts that downstream e
 1. **Canonical `UnsupportedSourceStructureError` contract (`src/rivretrieve/_internal/provider_series.py:140-152`)**
    - Malformed or structurally unexpected source payloads map to `OutcomeStatus.FAILED` with `Issue(severity="error", code="source.unsupported_structure", ...)`.
    - `OutcomeStatus.UNSUPPORTED` remains reserved for validly parsed source series whose physical facts (quantity, unit, datum, or admission) are not supported.
-   - Update `provider_series.py` (which backs the 7 mapped providers `ba_fhmzbih`, `cz_chmi`, `fr_hubeau`, `fr_hydroportail`, `lt_lhmt`, `pe_senamhi`, `th_thaiwater`, plus `dk_vanda` temperature) to emit `OutcomeStatus.FAILED` + `source.unsupported_structure`. Update directly impacted mapped-provider tests and core documentation (`docs/architecture.md` / relevant docstrings) to reflect the settled contract.
+   - Update `provider_series.py` (which backs the 7 mapped providers `ba_fhmzbih`, `cz_chmi`, `fr_hubeau`, `fr_hydroportail`, `lt_lhmt`, `pe_senamhi`, `th_thaiwater`, plus `dk_vanda` `discharge` and `temperature`) to emit `OutcomeStatus.FAILED` + `source.unsupported_structure`. Update directly impacted mapped-provider tests and core documentation (`docs/architecture.md` / relevant docstrings) to reflect the settled contract.
 
 2. **Premature `COMPLETE` inventories (`src/rivretrieve/_internal/driver.py:3159-3163`)**
    - `_record_inventories(fetched.inventories, fresh=True)` currently runs before per-payload `parse()` (`driver.py:3480-3510`), allowing windowed `COMPLETE` snapshots from `fetched.inventories` to survive overlapping post-parse failures and poison cache/authority checks.
@@ -21,7 +21,7 @@ Fix shared engine safety defects and settle the core contracts that downstream e
 4. **Explicit `BatchPaginationSpec` stop policy (`src/rivretrieve/_internal/request_planning.py:276-307`)**
    - Replace the two interacting booleans (`sanitize_on_stop`, `emit_unresolved_on_stop`) with an explicit stop-policy enum or literal (default: sanitize partial pages and emit default `UNRESOLVED` for non-failed consumers; non-default modes such as sanitize-only or preserve-partial require `finalize_chain is not None`).
    - Update the 4 existing paginated providers (`fr_hubeau`, `it_arpae`, `usgs_nwis`, `fi_syke`) and scheduler tests (`tests/test_shared_execution_scheduler.py:912-947`) as required by the new signature.
-   - Note: `fi_syke` currently sets `sanitize_on_stop=False, emit_unresolved_on_stop=False` with `finalize_chain=None`, which becomes invalid under the new contract and must move off silent-stop here (full `fi_syke` parse, cycle, and boolean-coercion fixes remain in #1243). `usgs_nwis` already provides `finalize_chain` returning `ChainFinalization(suppress_default_unresolved=True)`.
+   - Note: `fi_syke` currently sets `sanitize_on_stop=False, emit_unresolved_on_stop=False` with `finalize_chain=None`, which becomes invalid under the new contract; move `fi_syke` onto the default stop policy here (do not add a temporary `finalize_chain` to preserve silent-stop) and update its directly impacted silent-stop test expectations in `tests/test_provider_interpretation_adoption.py` (full `fi_syke` parse, cycle, and boolean-coercion fixes remain in #1243). `usgs_nwis` already provides `finalize_chain` returning `ChainFinalization(suppress_default_unresolved=True)`.
 
 5. **Stopped paginated pages with empty `interpretations={}` (`src/rivretrieve/_internal/request_planning.py:632-643`)**
    - When `step.stop_reason is not None` and `not step.interpretations`, emit empty `InterpretedPayload` entries for all consumers so `driver.py:3480-3486` does not fall back to `provider.parse()` and emit conflicting outcomes or duplicate issues (the `it_arpae` Eve page-2+ hazard).
@@ -29,7 +29,7 @@ Fix shared engine safety defects and settle the core contracts that downstream e
 
 6. **Deduplication equality for `pagination` / `subdivision` specs (`src/rivretrieve/_internal/request_planning.py:1347-1359`)**
    - Keep strict value-equality checks on `pagination` and `subdivision` so per-request closures that capture a single consumer cannot silently merge and drop sibling consumers (the `ch_foen` hazard).
-   - Improve mismatch diagnostics and/or provide clean stateless or value-comparable support where useful without relaxing equality; provider-local refactors for `ch_foen`, `usgs_nwis`, and `it_arpae` remain in #1243 and #1244.
+   - Improve mismatch diagnostics (naming the mismatched `pagination` / `subdivision` spec and closure-dedup hazard) without relaxing equality; provider-local refactors and any stateless spec helpers for `ch_foen`, `usgs_nwis`, and `it_arpae` remain in #1243 and #1244.
 
 7. **Safe `retain_bytes=False` byte wiping (`src/rivretrieve/_internal/page_acquisition.py:134-135`)**
    - Wipe `content=b""` only when `not retain_bytes` **and** the page actually produced an interpretation.
