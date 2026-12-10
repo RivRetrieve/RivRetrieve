@@ -28,7 +28,6 @@ from rivretrieve._internal.providers.usgs_nwis.annotations import (
 from rivretrieve._internal.providers.usgs_nwis.config import UsgsNwisBatchCoordinates, UsgsNwisSourceCoordinates
 from rivretrieve._internal.providers.usgs_nwis.metadata import NAMESPACE, source_series
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     AnnotationSchema,
     ObservationAnnotationTable,
@@ -307,13 +306,6 @@ def _decode_feature_into_accum(
             "source_unit": current_facts.source_unit.value,
         }
         ann_row: dict[str, object] = {
-            "series_id": sid,
-            "facts_id": current_facts.facts_id,
-            "station_id": acc.station,
-            "product_id": str(acc.product),
-            "time": stamp,
-            "time_zone": zone,
-            "measured": True,
             "approval_status": approval,
             "qualifier": norm_qualifier,
         }
@@ -393,14 +385,10 @@ def _finalize_accum(acc: _PairAccum) -> ParsedSeries:
             surviving_ann.append(acc.ann_rows[row_key])
     frame = pl.DataFrame(surviving_rows, schema=RowsSchema.polars_schema)
     if surviving_ann:
-        ann_frame = pl.DataFrame(
-            surviving_ann,
-            schema={**OBSERVATION_STRUCTURAL_SCHEMA, **acc.schema.polars_schema()},
-        )
-        ann_table = ObservationAnnotationTable.from_rows(
+        ann_table = ObservationAnnotationTable.from_measured_rows(
             schema=acc.schema,
-            rows=ann_frame,
-            measurement_indices=list(range(frame.height)),
+            rows=frame,
+            columns=pl.DataFrame(surviving_ann, schema=acc.schema.polars_schema()),
         )
         annotations = AnnotationBundle(observation_tables={acc.schema.schema_id: ann_table})
     else:

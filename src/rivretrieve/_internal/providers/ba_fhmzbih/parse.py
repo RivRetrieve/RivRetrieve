@@ -5,7 +5,6 @@ Contributed by: Thiago von Däniken
 
 import json
 from collections.abc import Mapping
-from dataclasses import replace
 from datetime import datetime
 from io import BytesIO
 from math import isfinite
@@ -218,11 +217,11 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
                 outcomes.append(outcome)
                 issues.append(issue)
         return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), tuple(outcomes), tuple(issues))
-    parsed = parse_mapped_series(
-        payload, provider_config, provider="ba_fhmzbih", mappings=SERIES_MAPPINGS, native_parse=_parse_native
-    )
-    # A rolling workbook establishes its published rows, not complete temporal coverage.
-    return replace(
-        parsed,
-        outcomes=tuple(outcome.model_copy(update={"coverage": "observations"}) for outcome in parsed.outcomes),
+    return parse_mapped_series(
+        payload,
+        provider_config,
+        provider="ba_fhmzbih",
+        mappings=SERIES_MAPPINGS,
+        native_parse=_parse_native,
+        coverage="observations",
     )

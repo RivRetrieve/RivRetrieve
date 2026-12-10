@@ -26,6 +26,7 @@ incompatible, reproducing the exact incident recorded in
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Literal
 
 from rivretrieve._internal.frequency import canonicalize_frequency
@@ -137,6 +138,7 @@ def _frequency_fact(product_id: str, equidistance: int | None) -> EvidenceFact:
     return known(canonical, EQUIDISTANCE_EVIDENCE)
 
 
+@lru_cache(maxsize=256)
 def _build_facts(
     product_id: str,
     *,

@@ -27,7 +27,6 @@ from rivretrieve._internal.providers.be_wal.series import (
     KIWIS_URL,
     PRODUCT_BY_ID,
     ProductSpec,
-    reused_series,
     source_series,
     validate_station_id,
     validate_ts_id,
@@ -49,6 +48,7 @@ from rivretrieve._internal.source_series import (
     SeriesScope,
     SeriesWindow,
     SourceSeries,
+    reuse_known_series,
     stable_id,
 )
 from rivretrieve._internal.time_axis import TimeAxis
@@ -286,7 +286,7 @@ class BeWalRequestPlanner:
             target = (
                 resolved_series
                 if resolved_series is not None
-                else reused_series(
+                else reuse_known_series(
                     source_series(need.station, str(need.product), ts_id=ts_id, origin="mapping"),
                     need.known_series,
                 )

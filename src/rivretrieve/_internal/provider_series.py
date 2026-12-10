@@ -1,9 +1,11 @@
 """Attach explicit provider mapping evidence at native parser boundaries."""
 
 import hashlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from functools import lru_cache
+from typing import Literal
 
 import polars as pl
 
@@ -11,6 +13,11 @@ from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, Wi
 from rivretrieve._internal.frequency import DAILY, canonicalize_frequency
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.source_annotations import (
+    AnnotationBundle,
+    AnnotationSchema,
+    ObservationAnnotationTable,
+)
 from rivretrieve._internal.source_series import (
     ClippingAxis,
     EvidenceFact,
@@ -40,6 +47,26 @@ class UnsupportedSourceStructureError(ValueError):
     """
 
 
+@dataclass(frozen=True, slots=True)
+class MappedAnnotationColumns:
+    """Provider-specific observation annotation columns aligned 1:1 with a native frame."""
+
+    schema: AnnotationSchema
+    columns: Mapping[str, pl.Series | Sequence[object]] | pl.DataFrame
+
+
+@dataclass(frozen=True, slots=True)
+class MappedNativeSeries:
+    """Native observation rows plus optional 1:1 observation annotations."""
+
+    rows: pl.DataFrame
+    annotations: MappedAnnotationColumns | None = None
+
+
+type MappedNativeValue = pl.DataFrame | MappedNativeSeries
+type MappedNativeResult = WithIssues[pl.DataFrame] | WithIssues[MappedNativeSeries] | WithIssues[MappedNativeValue]
+
+
 @dataclass(frozen=True)
 class SeriesMapping:
     """Published access identity and independently established physical facts."""
@@ -62,49 +89,11 @@ class SeriesMapping:
     vertical_datum: str | None = field(default=None, kw_only=True)
     label_time: str | None = field(default=None, kw_only=True)
     clipping_axis: ClippingAxis | None = field(default=None, kw_only=True)
+    variant: str | None = field(default=None, kw_only=True)
 
     def physical_facts(self) -> PhysicalFacts:
         """Use the same publisher-backed facts in discovery and observation parsing."""
-        if not self.evidence or any(not value for value in self.evidence):
-            raise FatalContractError(f"Source mapping {self.namespace!r} requires publisher evidence")
-
-        def fact(value: str | None) -> EvidenceFact:
-            return (
-                EvidenceFact(value=value, state=EvidenceState.KNOWN, evidence=self.evidence)
-                if value is not None
-                else EvidenceFact()
-            )
-
-        canonical_frequency = canonicalize_frequency(self.frequency) if self.frequency is not None else None
-        unit_evidence = () if self.source_unit_definition is None else self.source_unit_definition.evidence
-        facts = PhysicalFacts(
-            facts_id="unidentified",
-            quantity=fact(self.quantity),
-            source_unit=EvidenceFact(
-                value=self.source_unit, state=EvidenceState.KNOWN, evidence=(*self.evidence, *unit_evidence)
-            ),
-            normalized_unit=self.normalized_unit,
-            source_unit_definition=self.source_unit_definition,
-            frequency=fact(canonical_frequency),
-            statistic=fact(self.statistic),
-            temporal_support=fact(self.temporal_support),
-            day_definition=fact(self.day_definition),
-            timestamp_anchor=fact(self.timestamp_anchor),
-            time_zone=fact(self.time_zone),
-            vertical_reference=fact(self.vertical_reference),
-            vertical_datum=fact(self.vertical_datum),
-            clipping_axis=(
-                self.clipping_axis
-                if self.clipping_axis is not None
-                else (
-                    ClippingAxis.CALENDAR_DATE
-                    if canonical_frequency == DAILY.canonical
-                    else ClippingAxis.SOURCE_TIMESTAMP
-                )
-            ),
-            label_time=self.label_time,
-        )
-        return facts.model_copy(update={"facts_id": stable_id(facts.model_dump_json(exclude={"facts_id"}))})
+        return _cached_physical_facts(self)
 
     def source_series(self, provider: str, station: str, product: str) -> SourceSeries:
         """Resolve a mapped source identity without requiring observation bytes."""
@@ -114,17 +103,65 @@ class SeriesMapping:
             station_id=station,
             product_id=product,
             identity=self.identity(),
+            variant=self.variant,
             facts=(self.physical_facts(),),
         )
 
     def identity(self) -> SourceIdentity:
         """Describe the published selector without manufacturing a variant label."""
-        return SourceIdentity(
-            namespace=self.namespace,
-            published_id=self.published_id,
-            origin="mapping",
-            evidence=self.identity_evidence or self.evidence,
+        return _cached_identity(self)
+
+
+@lru_cache(maxsize=1024)
+def _cached_physical_facts(mapping: SeriesMapping) -> PhysicalFacts:
+    if not mapping.evidence or any(not value for value in mapping.evidence):
+        raise FatalContractError(f"Source mapping {mapping.namespace!r} requires publisher evidence")
+
+    def fact(value: str | None) -> EvidenceFact:
+        return (
+            EvidenceFact(value=value, state=EvidenceState.KNOWN, evidence=mapping.evidence)
+            if value is not None
+            else EvidenceFact()
         )
+
+    canonical_frequency = canonicalize_frequency(mapping.frequency) if mapping.frequency is not None else None
+    unit_evidence = () if mapping.source_unit_definition is None else mapping.source_unit_definition.evidence
+    facts = PhysicalFacts(
+        facts_id="unidentified",
+        quantity=fact(mapping.quantity),
+        source_unit=EvidenceFact(
+            value=mapping.source_unit, state=EvidenceState.KNOWN, evidence=(*mapping.evidence, *unit_evidence)
+        ),
+        normalized_unit=mapping.normalized_unit,
+        source_unit_definition=mapping.source_unit_definition,
+        frequency=fact(canonical_frequency),
+        statistic=fact(mapping.statistic),
+        temporal_support=fact(mapping.temporal_support),
+        day_definition=fact(mapping.day_definition),
+        timestamp_anchor=fact(mapping.timestamp_anchor),
+        time_zone=fact(mapping.time_zone),
+        vertical_reference=fact(mapping.vertical_reference),
+        vertical_datum=fact(mapping.vertical_datum),
+        clipping_axis=(
+            mapping.clipping_axis
+            if mapping.clipping_axis is not None
+            else (
+                ClippingAxis.CALENDAR_DATE if canonical_frequency == DAILY.canonical else ClippingAxis.SOURCE_TIMESTAMP
+            )
+        ),
+        label_time=mapping.label_time,
+    )
+    return facts.model_copy(update={"facts_id": stable_id(facts.model_dump_json(exclude={"facts_id"}))})
+
+
+@lru_cache(maxsize=1024)
+def _cached_identity(mapping: SeriesMapping) -> SourceIdentity:
+    return SourceIdentity(
+        namespace=mapping.namespace,
+        published_id=mapping.published_id,
+        origin="mapping",
+        evidence=mapping.identity_evidence or mapping.evidence,
+    )
 
 
 def _mapped_pair_outcome_and_rows(
@@ -139,8 +176,10 @@ def _mapped_pair_outcome_and_rows(
     window: SeriesWindow,
     acquired: datetime | None,
     response_hash: str,
-    result: WithIssues[pl.DataFrame] | UnsupportedSourceStructureError,
-) -> tuple[pl.DataFrame | None, RetrievalOutcome, tuple[Issue, ...]]:
+    result: MappedNativeResult | UnsupportedSourceStructureError,
+    coverage: Literal["interval", "observations"] = "interval",
+) -> tuple[pl.DataFrame | None, RetrievalOutcome, tuple[Issue, ...], AnnotationBundle]:
+    annotations = AnnotationBundle.empty()
     if isinstance(result, UnsupportedSourceStructureError):
         status = OutcomeStatus.FAILED
         reason: str | None = str(result)
@@ -156,19 +195,32 @@ def _mapped_pair_outcome_and_rows(
         )
     else:
         pair_issues = tuple(result.issues)
+        if isinstance(result.value, MappedNativeSeries):
+            native_frame = result.value.rows
+            native_annotations = result.value.annotations
+        else:
+            native_frame = result.value
+            native_annotations = None
         failures = [item for item in result.issues if item.severity == "error"]
         if failures:
             status = OutcomeStatus.FAILED
             reason = "; ".join(item.message for item in failures)
             row_frame = None
         else:
-            status = OutcomeStatus.EMPTY if result.value.is_empty() else OutcomeStatus.SUCCESS
+            status = OutcomeStatus.EMPTY if native_frame.is_empty() else OutcomeStatus.SUCCESS
             reason = None
-            row_frame = result.value.with_columns(
+            row_frame = native_frame.with_columns(
                 pl.lit(series.series_id).alias("series_id"),
                 pl.lit(fact_id).alias("facts_id"),
                 pl.lit(mapping.source_unit).alias("source_unit"),
             )
+            if native_annotations is not None and not row_frame.is_empty():
+                ann_table = ObservationAnnotationTable.from_measured_rows(
+                    schema=native_annotations.schema,
+                    rows=row_frame,
+                    columns=native_annotations.columns,
+                )
+                annotations = AnnotationBundle(observation_tables={native_annotations.schema.schema_id: ann_table})
     outcome = RetrievalOutcome(
         outcome_id=stable_id(
             payload.acquisition_id,
@@ -187,8 +239,9 @@ def _mapped_pair_outcome_and_rows(
         reason=reason,
         retrieved_at=acquired,
         calls=tuple(item.attempt_id for item in payload.attempt_traces) or (payload.acquisition_id,),
+        coverage=coverage,
     )
-    return row_frame, outcome, pair_issues
+    return row_frame, outcome, pair_issues, annotations
 
 
 def _mapped_inventory(
@@ -228,10 +281,10 @@ def _run_native_group(
     config: ProviderConfig,
     native_parse_group: Callable[
         [Payload, Mapping[tuple[str, ProductId], Payload], ProviderConfig],
-        Mapping[tuple[str, ProductId], WithIssues[pl.DataFrame] | UnsupportedSourceStructureError],
+        Mapping[tuple[str, ProductId], MappedNativeResult | UnsupportedSourceStructureError],
     ],
 ) -> tuple[
-    Mapping[tuple[str, ProductId], WithIssues[pl.DataFrame] | UnsupportedSourceStructureError],
+    Mapping[tuple[str, ProductId], MappedNativeResult | UnsupportedSourceStructureError],
     UnsupportedSourceStructureError | None,
 ]:
     if not matched_payloads:
@@ -246,10 +299,11 @@ def _run_native_group(
         raise FatalContractError("Mapped native_parse_group keys must match its matched pair payloads")
     for item in native_results.values():
         if not isinstance(item, UnsupportedSourceStructureError) and not (
-            isinstance(item, WithIssues) and isinstance(item.value, pl.DataFrame)
+            isinstance(item, WithIssues) and isinstance(item.value, (pl.DataFrame, MappedNativeSeries))
         ):
             raise FatalContractError(
-                "Mapped native_parse_group values must be WithIssues[DataFrame] or UnsupportedSourceStructureError"
+                "Mapped native_parse_group values must be WithIssues[DataFrame | MappedNativeSeries] "
+                "or UnsupportedSourceStructureError"
             )
     return native_results, None
 
@@ -260,14 +314,15 @@ def parse_mapped_series(
     *,
     provider: str,
     mappings: Mapping[str, SeriesMapping],
-    native_parse: Callable[[Payload, ProviderConfig], WithIssues[pl.DataFrame]] | None = None,
+    native_parse: Callable[[Payload, ProviderConfig], MappedNativeResult] | None = None,
     narrow_payload: Callable[[Payload, str], Payload] | None = None,
     native_parse_group: Callable[
         [Payload, Mapping[tuple[str, ProductId], Payload], ProviderConfig],
-        Mapping[tuple[str, ProductId], WithIssues[pl.DataFrame] | UnsupportedSourceStructureError],
+        Mapping[tuple[str, ProductId], MappedNativeResult | UnsupportedSourceStructureError],
     ]
     | None = None,
     response_hash: str | None = None,
+    coverage: Literal["interval", "observations"] = "interval",
 ) -> ParsedSeries:
     if not payload.station_products or len({s for s, _ in payload.station_products}) != 1:
         raise FatalContractError("Mapped payload must identify one station and at least one product")
@@ -278,6 +333,9 @@ def parse_mapped_series(
     definitions: list[SourceSeries] = []
     outcomes: list[RetrievalOutcome] = []
     issues: list[Issue] = []
+    part_bundles: list[AnnotationBundle] = []
+    row_offsets: list[int] = []
+    running_rows = 0
     window = SeriesWindow(
         start=datetime.fromisoformat(payload.fetch_window.start.isoformat()),
         end=datetime.fromisoformat(payload.fetch_window.end.isoformat()),
@@ -304,7 +362,7 @@ def parse_mapped_series(
             tagged = narrow_payload(tagged, product)
         matched_items.append(((station, product), mapping, series, fact_id, tagged))
 
-    native_results: Mapping[tuple[str, ProductId], WithIssues[pl.DataFrame] | UnsupportedSourceStructureError] = {}
+    native_results: Mapping[tuple[str, ProductId], MappedNativeResult | UnsupportedSourceStructureError] = {}
     shared_error: UnsupportedSourceStructureError | None = None
     if native_parse_group is not None and matched_items:
         matched_payloads = {key: tagged for key, _, _, _, tagged in matched_items}
@@ -319,7 +377,7 @@ def parse_mapped_series(
                 native_result = native_parse(tagged, config)
             except UnsupportedSourceStructureError as error:
                 native_result = error
-        row_frame, outcome, pair_issues = _mapped_pair_outcome_and_rows(
+        row_frame, outcome, pair_issues, pair_annotations = _mapped_pair_outcome_and_rows(
             payload,
             provider=provider,
             station=station,
@@ -331,8 +389,13 @@ def parse_mapped_series(
             acquired=acquired,
             response_hash=resolved_hash,
             result=native_result,
+            coverage=coverage,
         )
         if row_frame is not None:
+            if not pair_annotations.is_empty:
+                part_bundles.append(pair_annotations)
+                row_offsets.append(running_rows)
+            running_rows += row_frame.height
             rows.append(row_frame)
         outcomes.append(outcome)
         issues.extend(pair_issues)
@@ -345,12 +408,23 @@ def parse_mapped_series(
         acquired=acquired,
         response_hash=resolved_hash,
     )
+    if not part_bundles:
+        annotations = AnnotationBundle.empty()
+    elif len(part_bundles) == 1 and row_offsets[0] == 0:
+        annotations = part_bundles[0]
+    else:
+        annotations = AnnotationBundle.merge_sorted(
+            part_bundles,
+            row_offsets=row_offsets,
+            old_to_new={index: index for index in range(running_rows)},
+        )
     return ParsedSeries(
         pl.concat(rows) if rows else pl.DataFrame(schema=RowsSchema.polars_schema),
         tuple(definitions),
         (inventory,),
         tuple(outcomes),
         tuple(issues),
+        annotations=annotations,
     )
 
 
@@ -363,9 +437,10 @@ def parse_mapped_group(
     mappings: Mapping[str, SeriesMapping],
     native_parse_group: Callable[
         [Payload, Mapping[tuple[str, ProductId], Payload], ProviderConfig],
-        Mapping[tuple[str, ProductId], WithIssues[pl.DataFrame] | UnsupportedSourceStructureError],
+        Mapping[tuple[str, ProductId], MappedNativeResult | UnsupportedSourceStructureError],
     ],
     response_hash: str | None = None,
+    coverage: Literal["interval", "observations"] = "interval",
 ) -> dict[tuple[str, ProductId], ParsedSeries]:
     """Build per-pair ``ParsedSeries`` results from one shared mapped response decode.
 
@@ -454,7 +529,7 @@ def parse_mapped_group(
             results[key] = ParsedSeries(empty_rows, (series,), (inventory,), (), ())
             continue
         native_result = shared_error if shared_error is not None else native_results[key]
-        row_frame, outcome, pair_issues = _mapped_pair_outcome_and_rows(
+        row_frame, outcome, pair_issues, pair_annotations = _mapped_pair_outcome_and_rows(
             pair_payload,
             provider=provider,
             station=station,
@@ -466,6 +541,7 @@ def parse_mapped_group(
             acquired=acquired,
             response_hash=resolved_hash,
             result=native_result,
+            coverage=coverage,
         )
         results[key] = ParsedSeries(
             row_frame if row_frame is not None else empty_rows,
@@ -473,5 +549,6 @@ def parse_mapped_group(
             (inventory,),
             (outcome,),
             pair_issues,
+            annotations=pair_annotations,
         )
     return results

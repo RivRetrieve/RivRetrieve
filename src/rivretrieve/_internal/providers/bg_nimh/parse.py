@@ -28,7 +28,6 @@ from rivretrieve._internal.providers.bg_nimh.series import (
     source_series,
 )
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
     SeriesAnnotationTable,
@@ -279,26 +278,21 @@ def _build_pair_parsed_series(
         return _failed_parsed_series(pair_payload, station, product, error)
     measured = value is not None
 
-    ann_schema = {**OBSERVATION_STRUCTURAL_SCHEMA, **BG_NIMH_OBSERVATION_SCHEMA.polars_schema()}
-    ann_frame = pl.DataFrame(
-        {
-            "series_id": [definition.series_id],
-            "facts_id": [fact.facts_id],
-            "station_id": [station],
-            "product_id": [str(product)],
-            "time": [obs_time],
-            "time_zone": ["Europe/Sofia"],
-            "measured": [measured],
+    obs_table = ObservationAnnotationTable.from_slot_rows(
+        schema=BG_NIMH_OBSERVATION_SCHEMA,
+        series_id=definition.series_id,
+        facts_id=fact.facts_id,
+        station_id=station,
+        product_id=str(product),
+        times=[obs_time],
+        time_zone="Europe/Sofia",
+        measured=[measured],
+        measurement_indices=[0] if measured else [None],
+        columns={
             "delta_h_cm": [delta_h_cm],
             "flow_threshold_code": [station_row.flow_threshold_code],
             "stage_trend_code": [station_row.stage_trend_code],
         },
-        schema=ann_schema,
-    )
-    obs_table = ObservationAnnotationTable.from_rows(
-        schema=BG_NIMH_OBSERVATION_SCHEMA,
-        rows=ann_frame,
-        measurement_indices=[0] if measured else [None],
     )
     annotations = AnnotationBundle(
         observation_tables={BG_NIMH_OBSERVATION_SCHEMA.schema_id: obs_table},

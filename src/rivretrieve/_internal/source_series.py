@@ -697,3 +697,46 @@ def validate_rows_against_definitions(
 def validate_series_rows(rows: pl.DataFrame, series: tuple[SourceSeries, ...]) -> None:
     definitions, series_facts = validate_series_definitions(series)
     validate_rows_against_definitions(rows, definitions, series_facts)
+
+
+_IDENTITY_ORIGIN_RANK: dict[str, int] = {"mapping": 0, "catalogue": 1, "response": 2}
+
+
+def _physical_fact_signature(fact: PhysicalFacts) -> tuple[object, ...]:
+    return (
+        (fact.quantity.value, fact.quantity.state),
+        (fact.source_unit.value, fact.source_unit.state),
+        fact.normalized_unit,
+        fact.source_unit_definition,
+        (fact.frequency.value, fact.frequency.state),
+        (fact.statistic.value, fact.statistic.state),
+        (fact.temporal_support.value, fact.temporal_support.state),
+        (fact.day_definition.value, fact.day_definition.state),
+        (fact.timestamp_anchor.value, fact.timestamp_anchor.state),
+        (fact.time_zone.value, fact.time_zone.state),
+        (fact.vertical_reference.value, fact.vertical_reference.state),
+        (fact.vertical_datum.value, fact.vertical_datum.state),
+        fact.clipping_axis,
+        fact.label_time,
+    )
+
+
+def reuse_known_series(definition: SourceSeries, known_series: tuple[SourceSeries, ...]) -> SourceSeries:
+    """Preserve prior matching fact IDs and select the higher-ranked source identity and variant."""
+    candidate = next((item for item in known_series if item.series_id == definition.series_id), None)
+    if candidate is None:
+        return definition
+    candidate_rank = _IDENTITY_ORIGIN_RANK.get(candidate.identity.origin, -1)
+    definition_rank = _IDENTITY_ORIGIN_RANK.get(definition.identity.origin, -1)
+    if candidate_rank >= definition_rank:
+        preferred, fallback = candidate, definition
+    else:
+        preferred, fallback = definition, candidate
+    retained = {_physical_fact_signature(fact): fact for fact in candidate.facts}
+    return definition.model_copy(
+        update={
+            "identity": preferred.identity,
+            "variant": preferred.variant if preferred.variant is not None else fallback.variant,
+            "facts": tuple(retained.get(_physical_fact_signature(fact), fact) for fact in definition.facts),
+        }
+    )

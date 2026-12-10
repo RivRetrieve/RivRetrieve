@@ -717,7 +717,7 @@ def test_si_arso_parse_group_pair_context_isolation_and_parse_parity() -> None:
             "identity": SourceIdentity(
                 namespace="si_arso-custom",
                 published_id="custom-q-1060",
-                origin="catalogue",
+                origin="response",
                 evidence=("per-pair test",),
             )
         }

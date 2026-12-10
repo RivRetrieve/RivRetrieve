@@ -16,13 +16,13 @@ from rivretrieve._internal.provider_series import UnsupportedSourceStructureErro
 from rivretrieve._internal.providers.nl_rws.annotations import NL_RWS_OBSERVATION_SCHEMA
 from rivretrieve._internal.providers.nl_rws.series import (
     PROVIDER_ID,
+    extract_response_variant,
     is_missing_observation_value,
     match_admitted_product_id,
     parse_tijdstip_offset,
     resolve_response_series,
 )
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
 )
@@ -159,15 +159,14 @@ def _parse_decoded_for_product(
             continue
 
         try:
-            probe = resolve_response_series(
+            variant = extract_response_variant(
                 station_id=station,
+                product_id=product_str,
                 aquo_metadata=aquo_meta,
-                offsets=(),
             )
         except UnsupportedSourceStructureError as error:
             malformed_reasons.append(str(error))
             continue
-        assert probe is not None
 
         raw_metingen = entry.get("MetingenLijst")
         if raw_metingen is None:
@@ -175,10 +174,10 @@ def _parse_decoded_for_product(
         if not isinstance(raw_metingen, list):
             raise UnsupportedSourceStructureError("nl_rws MetingenLijst must be a JSON array")
 
-        bucket = grouped_entries.get(probe.series_id)
+        bucket = grouped_entries.get(variant)
         if bucket is None:
             bucket = (aquo_meta, [], [])
-            grouped_entries[probe.series_id] = bucket
+            grouped_entries[variant] = bucket
         _, parsed_items, offsets = bucket
 
         for raw_m in raw_metingen:
@@ -317,13 +316,6 @@ def _parse_decoded_for_product(
                 )
                 ann_rows.append(
                     {
-                        "series_id": resolved.series_id,
-                        "facts_id": fact.facts_id,
-                        "station_id": station,
-                        "product_id": product_str,
-                        "time": native_time,
-                        "time_zone": offset_str,
-                        "measured": True,
                         "statuswaarde": statuswaarde,
                         "kwaliteitswaardecode": qcode,
                     }
@@ -443,22 +435,19 @@ def _parse_decoded_for_product(
         evidence=(evidence,),
         reason=incomplete_reason,
     )
+    rows_frame = pl.DataFrame(rows, schema=RowsSchema.polars_schema)
     if ann_rows:
-        ann_frame = pl.DataFrame(
-            ann_rows,
-            schema={**OBSERVATION_STRUCTURAL_SCHEMA, **NL_RWS_OBSERVATION_SCHEMA.polars_schema()},
-        )
-        ann_table = ObservationAnnotationTable.from_rows(
+        ann_table = ObservationAnnotationTable.from_measured_rows(
             schema=NL_RWS_OBSERVATION_SCHEMA,
-            rows=ann_frame,
-            measurement_indices=list(range(len(rows))),
+            rows=rows_frame,
+            columns=pl.DataFrame(ann_rows, schema=NL_RWS_OBSERVATION_SCHEMA.polars_schema()),
         )
         annotations = AnnotationBundle(observation_tables={NL_RWS_OBSERVATION_SCHEMA.schema_id: ann_table})
     else:
         annotations = AnnotationBundle.empty()
 
     return ParsedSeries(
-        pl.DataFrame(rows, schema=RowsSchema.polars_schema),
+        rows_frame,
         tuple(series_list),
         (inventory,),
         tuple(outcomes),

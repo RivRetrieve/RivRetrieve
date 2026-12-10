@@ -39,11 +39,11 @@ from rivretrieve._internal.source_series import (
     InventorySnapshot,
     OutcomeStatus,
     ParsedSeries,
-    PhysicalFacts,
     RetrievalOutcome,
     SeriesScope,
     SeriesWindow,
     SourceSeries,
+    reuse_known_series,
     stable_id,
 )
 
@@ -63,38 +63,6 @@ class ItArpaeStationCodeEntry:
     river_gauge_datum_m: float | None = None
     portata_istantanea_network: str | None = None
     water_temperature_dballe_id: str | None = None
-
-
-def _fact_signature(fact: PhysicalFacts) -> tuple[object, ...]:
-    return (
-        fact.quantity.value,
-        fact.source_unit.value,
-        fact.normalized_unit,
-        fact.frequency.value,
-        fact.statistic.value,
-        fact.temporal_support.value,
-        fact.day_definition.value,
-        fact.timestamp_anchor.value,
-        fact.time_zone.value,
-        fact.vertical_reference.value,
-        fact.vertical_datum.value,
-        fact.clipping_axis,
-        fact.label_time,
-    )
-
-
-def _reuse_series(definition: SourceSeries, known_series: tuple[SourceSeries, ...]) -> SourceSeries:
-    candidate = next((item for item in known_series if item.series_id == definition.series_id), None)
-    if candidate is None:
-        return definition
-    retained = {_fact_signature(fact): fact for fact in candidate.facts}
-    return definition.model_copy(
-        update={
-            "identity": candidate.identity,
-            "variant": candidate.variant,
-            "facts": tuple(retained.get(_fact_signature(fact), fact) for fact in definition.facts),
-        }
-    )
 
 
 def _parse_rfc1123_utc(raw: object) -> datetime:
@@ -205,7 +173,7 @@ def _unresolved_parse_result(
     reason: str,
 ) -> ParsedSeries:
     all_known = (*known_series, *payload.known_series)
-    definition = _reuse_series(source_series(station_id, str(product_id), origin="response"), all_known)
+    definition = reuse_known_series(source_series(station_id, str(product_id), origin="response"), all_known)
     facts = definition.facts[0]
     window = _payload_window(payload)
     retrieved = _retrieved_at(payload)
@@ -325,7 +293,7 @@ def _finalize_parsed_series(
     completeness: InventoryCompleteness,
 ) -> ParsedSeries:
     all_known = (*known_series, *payload.known_series)
-    definition = _reuse_series(
+    definition = reuse_known_series(
         source_series(station_id, str(product_id), origin="response"),
         all_known,
     )

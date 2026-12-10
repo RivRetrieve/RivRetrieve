@@ -10,7 +10,7 @@ import pytest
 
 import rivretrieve as rr
 from rivretrieve._internal.discovery import _finalize_provider_result
-from rivretrieve._internal.engine import SourceCallOrigin, UnknownOriginFact
+from rivretrieve._internal.engine import RowsSchema, SourceCallOrigin, UnknownOriginFact
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.observations import (
     ObservationDataSchema,
@@ -22,6 +22,7 @@ from rivretrieve._internal.observations import (
 )
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.source_annotations import (
+    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     AnnotationField,
     AnnotationSchema,
@@ -2066,3 +2067,121 @@ def test_filter_mask_anti_join_sort_validation_and_projection_preserve_duplicate
     projected = aligned_bundle.project_observation_columns(2, True)
     assert len(projected) == 1
     assert projected[0].to_list() == ["t0", "t1"]
+
+
+def test_observation_annotation_from_measured_rows_one_to_one_and_sparse() -> None:
+    schema = AnnotationSchema(
+        schema_id="provider_a.obs_measured",
+        provider_id="provider_a",
+        scope=AnnotationScope.OBSERVATION,
+        fields=(
+            AnnotationField(name="quality_code", dtype="Int64", description="Numeric quality code."),
+            AnnotationField(name="flag", dtype="String", description="Textual quality flag."),
+        ),
+    )
+    rows = pl.DataFrame(
+        {
+            "station_id": ["s1", "s1", "s1"],
+            "product_id": ["discharge_daily_mean"] * 3,
+            "time": [datetime(2026, 1, 1), datetime(2026, 1, 2), datetime(2026, 1, 3)],
+            "value": [1.0, 2.0, 3.0],
+            "time_zone": ["+00:00"] * 3,
+            "series_id": ["ser-1"] * 3,
+            "facts_id": ["fac-1"] * 3,
+            "source_unit": ["m3/s"] * 3,
+        },
+        schema=RowsSchema.polars_schema,
+    )
+
+    table = ObservationAnnotationTable.from_measured_rows(
+        schema=schema,
+        rows=rows,
+        columns={"quality_code": [10, None, 30], "flag": pl.Series("ignored_name", ["A", "B", None], dtype=pl.String)},
+    )
+    assert table.measurement_indices == (0, 1, 2)
+    assert table.rows.columns == [*OBSERVATION_STRUCTURAL_SCHEMA, "quality_code", "flag"]
+    assert table.rows["measured"].to_list() == [True, True, True]
+    assert table.rows["quality_code"].to_list() == [10, None, 30]
+    assert table.rows["flag"].to_list() == ["A", "B", None]
+
+    sparse = ObservationAnnotationTable.from_measured_rows(
+        schema=schema,
+        rows=rows,
+        columns=pl.DataFrame(
+            {"quality_code": [10, 30], "flag": ["A", "C"]},
+            schema=schema.polars_schema(),
+        ),
+        measurement_indices=[0, 2],
+    )
+    assert sparse.measurement_indices == (0, 2)
+    assert sparse.rows["time"].to_list() == [datetime(2026, 1, 1), datetime(2026, 1, 3)]
+    assert sparse.rows["quality_code"].to_list() == [10, 30]
+    assert sparse.rows["flag"].to_list() == ["A", "C"]
+
+    empty = ObservationAnnotationTable.from_measured_rows(
+        schema=schema,
+        rows=rows.head(0),
+        columns={"quality_code": [], "flag": []},
+    )
+    assert empty.row_count == 0
+    assert empty.measurement_indices == ()
+
+    with pytest.raises(FatalContractError, match="out of bounds"):
+        ObservationAnnotationTable.from_measured_rows(
+            schema=schema,
+            rows=rows,
+            columns={"quality_code": [10], "flag": ["A"]},
+            measurement_indices=[3],
+        )
+
+    with pytest.raises(FatalContractError, match="columns mismatch"):
+        ObservationAnnotationTable.from_measured_rows(
+            schema=schema,
+            rows=rows,
+            columns={"quality_code": [10, 20, 30]},
+        )
+
+
+def test_observation_annotation_from_rows_and_slots_accept_polars_series_measurement_indices() -> None:
+    schema = AnnotationSchema(
+        schema_id="provider_a.obs_slots",
+        provider_id="provider_a",
+        scope=AnnotationScope.OBSERVATION,
+        fields=(AnnotationField(name="quality_code", dtype="Int64", description="Slot quality code."),),
+    )
+    times = pl.Series(
+        "time", [datetime(2026, 1, 1), datetime(2026, 1, 2), datetime(2026, 1, 3)], dtype=pl.Datetime("us")
+    )
+    measured = pl.Series("measured", [True, False, True], dtype=pl.Boolean)
+    meas_indices = pl.Series("_mi", [0, None, 1], dtype=pl.Int64)
+
+    table = ObservationAnnotationTable.from_slot_rows(
+        schema=schema,
+        series_id="ser-1",
+        facts_id="fac-1",
+        station_id="s1",
+        product_id="discharge_daily_mean",
+        times=times,
+        time_zone="+00:00",
+        measured=measured,
+        measurement_indices=meas_indices,
+        columns={"quality_code": pl.Series("quality_code", [1, 255, 2], dtype=pl.Int64)},
+    )
+    assert table.measurement_indices == (0, None, 1)
+    assert table.unmeasured_count == 1
+    assert table.rows["time_zone"].to_list() == ["+00:00", "+00:00", "+00:00"]
+    assert table.rows["quality_code"].to_list() == [1, 255, 2]
+
+    direct = ObservationAnnotationTable.from_rows(
+        schema=schema,
+        rows=table.rows,
+        measurement_indices=meas_indices,
+    )
+    assert direct.measurement_indices == (0, None, 1)
+
+    with pytest.raises(FatalContractError, match="integer"):
+        ObservationAnnotationTable.from_rows(
+            schema=schema,
+            rows=table.rows,
+            measurement_indices=pl.Series("_mi", ["0", None, "1"], dtype=pl.String),
+        )

@@ -15,11 +15,13 @@ from typing import TYPE_CHECKING, cast
 
 import polars as pl
 
-from rivretrieve._internal.engine import Payload, ProviderConfig, Rows, RowsSchema, WithIssues
+from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, WithIssues
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import (
     NATIVE_SCHEMA,
+    MappedAnnotationColumns,
+    MappedNativeSeries,
     UnsupportedSourceStructureError,
     parse_mapped_group,
     parse_mapped_series,
@@ -29,7 +31,6 @@ from rivretrieve._internal.providers.fr_hubeau.annotations import (
     FR_HUBEAU_TEMPERATURE_SCHEMA,
 )
 from rivretrieve._internal.providers.fr_hubeau.config import SERIES_MAPPINGS, FrHubeauSourceCoordinates
-from rivretrieve._internal.source_annotations import AnnotationBundle, ObservationAnnotationTable
 from rivretrieve._internal.source_series import OutcomeStatus, ParsedSeries
 
 if TYPE_CHECKING:
@@ -169,13 +170,22 @@ def _extract_observation_entry(
     )
 
 
+def _mapped_annotations(
+    entries: list[tuple[datetime, dict[str, object], dict[str, int | str | None]]],
+    coordinates: FrHubeauSourceCoordinates,
+) -> MappedAnnotationColumns:
+    schema = FR_HUBEAU_OBS_ELAB_SCHEMA if coordinates.family == "daily" else FR_HUBEAU_TEMPERATURE_SCHEMA
+    return MappedAnnotationColumns(
+        schema=schema,
+        columns={field.name: [item[2][field.name] for item in entries] for field in schema.fields},
+    )
+
+
 def _parse_native_document(
     payload: Payload,
     provider_config: ProviderConfig,
     document: object,
-    *,
-    annotations_out: list[dict[str, int | str | None]] | None = None,
-) -> WithIssues[Rows]:
+) -> WithIssues[MappedNativeSeries]:
     if len(payload.station_products) != 1:
         raise FatalContractError("fr_hubeau payload must contain one station-product pair")
     station, product = payload.station_products[0]
@@ -195,35 +205,7 @@ def _parse_native_document(
         entries.append((timestamp, row_dict, ann_fields))
     entries.sort(key=lambda item: item[0])
     frame = pl.DataFrame([item[1] for item in entries], schema=NATIVE_SCHEMA)
-    if annotations_out is not None:
-        annotations_out.extend(item[2] for item in entries)
-    return WithIssues(frame)
-
-
-def _annotation_bundle(
-    rows: pl.DataFrame,
-    captured_annotations: list[dict[str, int | str | None]],
-    coordinates: FrHubeauSourceCoordinates,
-) -> AnnotationBundle:
-    if rows.is_empty():
-        return AnnotationBundle.empty()
-    if len(captured_annotations) != rows.height:
-        raise FatalContractError("fr_hubeau parsed rows and observation annotations count mismatch")
-    schema = FR_HUBEAU_OBS_ELAB_SCHEMA if coordinates.family == "daily" else FR_HUBEAU_TEMPERATURE_SCHEMA
-    dtypes = {"Int64": pl.Int64(), "String": pl.String()}
-    ann_frame = rows.select("series_id", "facts_id", "station_id", "product_id", "time", "time_zone").with_columns(
-        pl.lit(True).cast(pl.Boolean()).alias("measured"),
-        *(
-            pl.Series(field.name, [item[field.name] for item in captured_annotations], dtype=dtypes[field.dtype])
-            for field in schema.fields
-        ),
-    )
-    ann_table = ObservationAnnotationTable.from_rows(
-        schema=schema,
-        rows=ann_frame,
-        measurement_indices=list(range(rows.height)),
-    )
-    return AnnotationBundle(observation_tables={schema.schema_id: ann_table})
+    return WithIssues(MappedNativeSeries(rows=frame, annotations=_mapped_annotations(entries, coordinates)))
 
 
 def _naive(value: object) -> datetime:
@@ -272,24 +254,20 @@ def interpret_page(payload: Payload, provider_config: ProviderConfig) -> FrHubea
     def _native_from_decoded(
         tagged: Payload,
         cfg: ProviderConfig,
-        *,
-        annotations_out: list[dict[str, int | str | None]],
-    ) -> WithIssues[Rows]:
+    ) -> WithIssues[MappedNativeSeries]:
         if decode_error is not None:
             raise UnsupportedSourceStructureError("fr_hubeau payload content is not valid JSON") from decode_error
-        return _parse_native_document(tagged, cfg, document, annotations_out=annotations_out)
+        return _parse_native_document(tagged, cfg, document)
 
-    captured_annotations: list[dict[str, int | str | None]] = []
-    parsed = parse_mapped_series(
+    parsed_result = parse_mapped_series(
         payload,
         provider_config,
         provider="fr_hubeau",
         mappings={
             **SERIES_MAPPINGS,
         },
-        native_parse=lambda tagged, cfg: _native_from_decoded(tagged, cfg, annotations_out=captured_annotations),
+        native_parse=_native_from_decoded,
     )
-    parsed_result = replace(parsed, annotations=_annotation_bundle(parsed.rows, captured_annotations, coordinates))
 
     if decode_error is not None:
         return FrHubeauPageInterpretation(
@@ -389,7 +367,6 @@ def interpret_batch_page(
         for need in consumers
     }
     allowed_stations = {need.station for need in consumers}
-    annotations_by_pair: dict[tuple[str, ProductId], list[dict[str, int | str | None]]] = {}
     page_error: UnsupportedSourceStructureError | None = None
     station_errors: dict[str, UnsupportedSourceStructureError] = {}
     next_url: str | None = None
@@ -446,7 +423,7 @@ def interpret_batch_page(
             _tagged: Payload,
             _matched: Mapping[tuple[str, ProductId], Payload],
             _cfg: ProviderConfig,
-        ) -> Mapping[tuple[str, ProductId], WithIssues[Rows]]:
+        ) -> Mapping[tuple[str, ProductId], WithIssues[MappedNativeSeries]]:
             assert page_error is not None
             raise page_error
 
@@ -473,13 +450,15 @@ def interpret_batch_page(
                 _tagged: Payload,
                 matched: Mapping[tuple[str, ProductId], Payload],
                 _cfg: ProviderConfig,
-            ) -> Mapping[tuple[str, ProductId], WithIssues[Rows]]:
-                out: dict[tuple[str, ProductId], WithIssues[Rows]] = {}
+            ) -> Mapping[tuple[str, ProductId], WithIssues[MappedNativeSeries]]:
+                out: dict[tuple[str, ProductId], WithIssues[MappedNativeSeries]] = {}
                 for pair_key in matched:
                     station, _ = pair_key
                     entries = sorted(by_station[station], key=lambda item: item[0])
-                    annotations_by_pair[pair_key] = [item[2] for item in entries]
-                    out[pair_key] = WithIssues(pl.DataFrame([item[1] for item in entries], schema=NATIVE_SCHEMA))
+                    frame = pl.DataFrame([item[1] for item in entries], schema=NATIVE_SCHEMA)
+                    out[pair_key] = WithIssues(
+                        MappedNativeSeries(rows=frame, annotations=_mapped_annotations(entries, coordinates))
+                    )
                 return out
 
             grouped.update(
@@ -503,7 +482,7 @@ def interpret_batch_page(
                 _cfg: ProviderConfig,
                 *,
                 _err: UnsupportedSourceStructureError = station_err,
-            ) -> WithIssues[Rows]:
+            ) -> WithIssues[MappedNativeSeries]:
                 raise _err
 
             grouped[pair_key] = parse_mapped_series(
@@ -522,7 +501,7 @@ def interpret_batch_page(
             for outcome in pair_parsed.outcomes
         ):
             failed_pairs.add(pair_key)
-            final_interpretations[pair_key] = replace(pair_parsed, annotations=AnnotationBundle.empty())
+            final_interpretations[pair_key] = pair_parsed
         elif pair_parsed.rows.is_empty():
             final_interpretations[pair_key] = ParsedSeries(
                 empty_rows,
@@ -532,8 +511,7 @@ def interpret_batch_page(
                 pair_parsed.issues,
             )
         else:
-            bundle = _annotation_bundle(pair_parsed.rows, annotations_by_pair.get(pair_key, []), coordinates)
-            final_interpretations[pair_key] = replace(pair_parsed, annotations=bundle)
+            final_interpretations[pair_key] = pair_parsed
 
     stop_reason = str(page_error) if page_error is not None else next_url_error
     return FrHubeauBatchPageInterpretation(

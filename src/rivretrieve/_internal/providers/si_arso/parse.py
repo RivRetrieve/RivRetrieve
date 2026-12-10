@@ -47,50 +47,18 @@ from rivretrieve._internal.source_series import (
     InventorySnapshot,
     OutcomeStatus,
     ParsedSeries,
-    PhysicalFacts,
     RestrictionKind,
     RetrievalOutcome,
     SeriesScope,
     SeriesWindow,
     SourceSeries,
+    reuse_known_series,
     stable_id,
 )
 
 _PROVIDER_ID = ProviderId("si_arso")
 _ONE_US = timedelta(microseconds=1)
 _AMP_ZONE = "+01:00"
-
-
-def _fact_signature(fact: PhysicalFacts) -> tuple[object, ...]:
-    return (
-        fact.quantity.value,
-        fact.source_unit.value,
-        fact.normalized_unit,
-        fact.frequency.value,
-        fact.statistic.value,
-        fact.temporal_support.value,
-        fact.day_definition.value,
-        fact.timestamp_anchor.value,
-        fact.time_zone.value,
-        fact.vertical_reference.value,
-        fact.vertical_datum.value,
-        fact.clipping_axis,
-        fact.label_time,
-    )
-
-
-def reused_series(definition: SourceSeries, known_series: tuple[SourceSeries, ...]) -> SourceSeries:
-    """Preserve prior established identity and matching fact IDs when available."""
-    candidate = next((item for item in known_series if item.series_id == definition.series_id), None)
-    if candidate is None:
-        return definition
-    retained = {_fact_signature(fact): fact for fact in candidate.facts}
-    return definition.model_copy(
-        update={
-            "identity": candidate.identity,
-            "facts": tuple(retained.get(_fact_signature(fact), fact) for fact in definition.facts),
-        }
-    )
 
 
 def _parse_dmy_date(token: str, row_num: int) -> date:
@@ -739,7 +707,7 @@ def _failed_payload_result(
         definition = (
             series_by_product[product]
             if series_by_product is not None and product in series_by_product
-            else reused_series(
+            else reuse_known_series(
                 source_series(station, str(product), origin="response", identity_evidence=(evidence,)),
                 payload.known_series,
             )
@@ -1091,7 +1059,7 @@ def parse_group(
         if base_def is None:
             base_def = source_series(station, str(product), origin="response", identity_evidence=(evidence,))
             base_series_cache[base_key] = base_def
-        definitions_by_pair[key] = reused_series(base_def, pair_payload.known_series)
+        definitions_by_pair[key] = reuse_known_series(base_def, pair_payload.known_series)
 
         window = SeriesWindow(
             start=datetime.fromisoformat(pair_payload.fetch_window.start.isoformat()),

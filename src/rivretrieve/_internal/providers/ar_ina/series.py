@@ -10,6 +10,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Literal, cast
 
 from rivretrieve._internal.issues import FatalContractError
@@ -363,6 +364,7 @@ def _normalize_series_id(published_series_id: int | str) -> str:
     raise FatalContractError(f"Unsupported INA published series_id type: {type(published_series_id).__name__}")
 
 
+@lru_cache(maxsize=256)
 def product_physical_facts(
     product_id: str,
     *,

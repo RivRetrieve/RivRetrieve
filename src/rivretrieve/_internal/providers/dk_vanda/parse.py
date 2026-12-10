@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import replace
 from datetime import datetime
 from math import isfinite
 from typing import cast
@@ -40,11 +39,17 @@ import polars as pl
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.provider_series import NATIVE_SCHEMA, UnsupportedSourceStructureError, parse_mapped_series
+from rivretrieve._internal.provider_series import (
+    NATIVE_SCHEMA,
+    MappedAnnotationColumns,
+    MappedNativeSeries,
+    MappedNativeValue,
+    UnsupportedSourceStructureError,
+    parse_mapped_series,
+)
 from rivretrieve._internal.providers.dk_vanda.annotations import DK_VANDA_TEMPERATURE_SCHEMA
 from rivretrieve._internal.providers.dk_vanda.config import DkVandaSourceCoordinates, series_mapping
 from rivretrieve._internal.providers.dk_vanda.series import STAGE_FIELDS, stage_facts, stage_identity
-from rivretrieve._internal.source_annotations import AnnotationBundle, ObservationAnnotationTable
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
     InventorySnapshot,
@@ -79,31 +84,19 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
 
     if product == "stage":
         return _parse_stage(payload, station, coordinates)
-    if product != "temperature":
-        return parse_mapped_series(
-            payload,
-            provider_config,
-            provider="dk_vanda",
-            mappings={product: series_mapping(product)},
-            native_parse=_native_parse_single_field,
-        )
-    captured_annotations: list[dict[str, int | str | None]] = []
-    parsed = parse_mapped_series(
+    return parse_mapped_series(
         payload,
         provider_config,
         provider="dk_vanda",
         mappings={product: series_mapping(product)},
-        native_parse=lambda tagged, cfg: _native_parse_single_field(tagged, cfg, annotations_out=captured_annotations),
+        native_parse=_native_parse_single_field,
     )
-    return _attach_temperature_annotations(parsed, captured_annotations)
 
 
 def _native_parse_single_field(
     payload: Payload,
     provider_config: ProviderConfig,
-    *,
-    annotations_out: list[dict[str, int | str | None]] | None = None,
-) -> WithIssues[pl.DataFrame]:
+) -> WithIssues[MappedNativeValue]:
     del provider_config
     if len(payload.station_products) != 1:
         raise FatalContractError("dk_vanda mapped payload must identify exactly one station-product pair")
@@ -113,7 +106,9 @@ def _native_parse_single_field(
         raise FatalContractError("dk_vanda payload requires source coordinates")
 
     raw_rows = _station_results(payload.content, station)
+    include_annotations = product == "temperature"
     rows: list[dict[str, object]] = []
+    captured_annotations: list[dict[str, int | str | None]] = []
     for index, raw_row in enumerate(raw_rows):
         timestamp, number = _validated_result_row(raw_row, coordinates.examination_type_sc, "result", index)
         if number is None:
@@ -127,31 +122,23 @@ def _native_parse_single_field(
                 "time_zone": "+00:00",
             }
         )
-        if annotations_out is not None:
-            annotations_out.append(_reason_annotation(raw_row, index))
+        if include_annotations:
+            captured_annotations.append(_reason_annotation(raw_row, index))
     frame = pl.DataFrame(rows, schema=NATIVE_SCHEMA) if rows else pl.DataFrame(schema=NATIVE_SCHEMA)
-    return WithIssues(frame)
-
-
-def _attach_temperature_annotations(parsed: ParsedSeries, captured: list[dict[str, int | str | None]]) -> ParsedSeries:
-    if parsed.rows.is_empty():
-        return replace(parsed, annotations=AnnotationBundle.empty())
-    if len(captured) != parsed.rows.height:
-        raise FatalContractError("dk_vanda parsed rows and observation annotations count mismatch")
-    schema = DK_VANDA_TEMPERATURE_SCHEMA
-    ann_frame = parsed.rows.select(
-        "series_id", "facts_id", "station_id", "product_id", "time", "time_zone"
-    ).with_columns(
-        pl.lit(True).cast(pl.Boolean()).alias("measured"),
-        pl.Series("reasonSc", [item["reasonSc"] for item in captured], dtype=pl.Int64()),
-        pl.Series("reason", [item["reason"] for item in captured], dtype=pl.String()),
+    if not include_annotations:
+        return WithIssues(frame)
+    return WithIssues(
+        MappedNativeSeries(
+            rows=frame,
+            annotations=MappedAnnotationColumns(
+                schema=DK_VANDA_TEMPERATURE_SCHEMA,
+                columns={
+                    "reasonSc": [item["reasonSc"] for item in captured_annotations],
+                    "reason": [item["reason"] for item in captured_annotations],
+                },
+            ),
+        )
     )
-    ann_table = ObservationAnnotationTable.from_rows(
-        schema=schema,
-        rows=ann_frame,
-        measurement_indices=list(range(parsed.rows.height)),
-    )
-    return replace(parsed, annotations=AnnotationBundle(observation_tables={schema.schema_id: ann_table}))
 
 
 def _parse_stage(payload: Payload, station: str, coordinates: object) -> ParsedSeries:

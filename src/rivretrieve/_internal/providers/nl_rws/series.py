@@ -9,6 +9,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from typing import cast
 
 from rivretrieve._internal.issues import FatalContractError
@@ -243,6 +244,7 @@ def is_missing_observation_value(
     return alphanumeric_value is not None and alphanumeric_value.strip().upper() == MISSING_ALPHANUMERIC_SENTINEL
 
 
+@lru_cache(maxsize=256)
 def build_physical_facts(
     definition: ProductDefinition,
     *,
@@ -312,6 +314,21 @@ def match_admitted_product_id(aquo_metadata: Mapping[str, object]) -> str | None
     return ADMITTED_PRODUCT_KEY_TO_ID.get(key)
 
 
+def extract_response_variant(
+    *,
+    station_id: str,
+    product_id: str,
+    aquo_metadata: Mapping[str, object],
+) -> str:
+    """Extract and validate ``WaardeBepalingsMethode.Code`` for an admitted nl_rws series."""
+    variant = _nested_code(aquo_metadata, "WaardeBepalingsMethode").strip()
+    if not variant:
+        raise UnsupportedSourceStructureError(
+            f"nl_rws admitted response series for {station_id!r}/{product_id!r} is missing WaardeBepalingsMethode.Code"
+        )
+    return variant
+
+
 def resolve_response_series(
     *,
     station_id: str,
@@ -329,11 +346,11 @@ def resolve_response_series(
     if product_id is None:
         return None
 
-    variant = _nested_code(aquo_metadata, "WaardeBepalingsMethode").strip()
-    if not variant:
-        raise UnsupportedSourceStructureError(
-            f"nl_rws admitted response series for {station_id!r}/{product_id!r} is missing WaardeBepalingsMethode.Code"
-        )
+    variant = extract_response_variant(
+        station_id=station_id,
+        product_id=product_id,
+        aquo_metadata=aquo_metadata,
+    )
 
     definition = PRODUCT_BY_ID[product_id]
     unique_offsets = tuple(dict.fromkeys(offsets))

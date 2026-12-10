@@ -22,7 +22,6 @@ from rivretrieve._internal.providers.ie_opw.config import (
 from rivretrieve._internal.providers.ie_opw.parse import parse_group
 from rivretrieve._internal.providers.ie_opw.series import (
     COMPLETE_ZIP_BY_PARAM,
-    reused_series,
     source_series,
 )
 from rivretrieve._internal.request_planning import (
@@ -35,7 +34,7 @@ from rivretrieve._internal.request_planning import (
     merge_fetch_windows,
 )
 from rivretrieve._internal.source_acquisition import SourceRequestTarget
-from rivretrieve._internal.source_series import SourceSeries
+from rivretrieve._internal.source_series import SourceSeries, reuse_known_series
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
 OPW_STATIONS_BASE_URL = "https://waterlevel.ie/hydro-data/data/internet/stations/0"
@@ -76,7 +75,7 @@ def _ie_opw_failure_targets(consumers: tuple[ConsumerNeed, ...]) -> tuple[Source
             )
             try:
                 resolved.append(
-                    reused_series(source_series(target.station_id, target.product_id, origin="mapping"), known)
+                    reuse_known_series(source_series(target.station_id, target.product_id, origin="mapping"), known)
                 )
             except FatalContractError:
                 resolved.append(target)
