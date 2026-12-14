@@ -768,3 +768,259 @@ def test_quota_wait_notices_threshold_debounce_muting_and_cancellation(
     cancel_now.set()
     with pytest.raises(KeyboardInterrupt):
         coord.acquire(long_policy, budget=long_budget, sleeper=sleeper, cancel_event=cancel_now)
+
+
+def test_release_unused_rolls_back_in_flight_rolling_quota_and_phantom_pacing() -> None:
+    from rivretrieve._internal.quota import (
+        LeaseGrant,
+        release_pregranted_lease,
+        take_pregranted_lease,
+        use_pregranted_lease,
+    )
+
+    clock = FakeClock(10.0)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    rule = QuotaRule(
+        rule_id="one_per_minute",
+        dimension=QuotaDimension.IP,
+        max_attempts=1,
+        period_seconds=60.0,
+        accounting=QuotaAccountingKind.ROLLING_WINDOW,
+        basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        reason="1 req / 60s.",
+    )
+    policy = _rolling_policy(
+        service_id="unused.rollback",
+        quotas=(rule,),
+        minimum_interval_seconds=0.5,
+        max_in_flight=1,
+    )
+    budget = CumulativeWaitBudget(limit_seconds=30.0, clock=clock)
+
+    grant = coord.try_acquire(policy, budget=budget)
+    assert isinstance(grant, LeaseGrant)
+    assert coord._service_state("unused.rollback").in_flight == 1
+
+    with use_pregranted_lease(grant, coordinator=coord) as holder:
+        assert release_pregranted_lease() is True
+        assert holder.consumed is True
+        assert release_pregranted_lease() is False
+        assert take_pregranted_lease("unused.rollback") is None
+
+    svc = coord._service_state("unused.rollback")
+    assert svc.in_flight == 0
+    assert svc.last_started_at is None
+    bucket = coord._buckets[("unused.rollback", "one_per_minute", "shared")]
+    assert list(bucket.timestamps) == []
+
+    second = coord.try_acquire(policy, budget=budget)
+    assert isinstance(second, LeaseGrant)
+    coord.release(second)
+
+
+def test_release_unused_preserves_prior_pacing_and_handles_out_of_order_rollbacks() -> None:
+    from rivretrieve._internal.quota import LeaseGrant
+
+    clock = FakeClock(10.0)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    policy = _rolling_policy(
+        service_id="unused.pacing",
+        quotas=(),
+        minimum_interval_seconds=1.0,
+        max_in_flight=3,
+    )
+    budget = CumulativeWaitBudget(limit_seconds=30.0, clock=clock)
+
+    g1 = coord.try_acquire(policy, budget=budget)
+    assert isinstance(g1, LeaseGrant)
+    coord.release(g1)
+
+    clock.advance(1.0)
+    g2 = coord.try_acquire(policy, budget=budget)
+    assert isinstance(g2, LeaseGrant)
+
+    clock.advance(1.0)
+    g3 = coord.try_acquire(policy, budget=budget)
+    assert isinstance(g3, LeaseGrant)
+
+    coord.release_unused(g2)
+    assert coord._service_state("unused.pacing").last_started_at == pytest.approx(12.0)
+
+    coord.release_unused(g3)
+    assert coord._service_state("unused.pacing").last_started_at == pytest.approx(10.0)
+    assert coord._service_state("unused.pacing").in_flight == 0
+
+    clock_inflight = FakeClock(10.0)
+    coord_inflight = ProcessQuotaCoordinator(clock=clock_inflight)
+    strict_policy = _rolling_policy(
+        service_id="unused.pacing.inflight",
+        quotas=(),
+        minimum_interval_seconds=1.5,
+        max_in_flight=3,
+    )
+    budget_inflight = CumulativeWaitBudget(limit_seconds=30.0, clock=clock_inflight)
+
+    active_real = coord_inflight.try_acquire(strict_policy, budget=budget_inflight)
+    assert isinstance(active_real, LeaseGrant)
+    clock_inflight.advance(1.5)
+    abandoned = coord_inflight.try_acquire(strict_policy, budget=budget_inflight)
+    assert isinstance(abandoned, LeaseGrant)
+    coord_inflight.release_unused(abandoned)
+    assert coord_inflight._service_state("unused.pacing.inflight").last_started_at == pytest.approx(10.0)
+
+    clock_inflight.now = 11.0
+    pacing_wait = coord_inflight.try_acquire(strict_policy, budget=budget_inflight)
+    assert isinstance(pacing_wait, WaitDirective)
+    assert pacing_wait.kind == WaitDecisionKind.PACING
+    assert pacing_wait.delay_seconds == pytest.approx(0.5)
+    coord_inflight.release(active_real)
+
+
+def test_release_unused_rolls_back_server_header_guided_starts_since_snapshot() -> None:
+    from rivretrieve._internal.quota import LeaseGrant
+
+    clock = FakeClock(0.0)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    feedback = RateLimitFeedbackSpec(
+        auth_tiers=(AuthTier.KEYED,),
+        remaining_header="X-RateLimit-Remaining",
+        limit_header="X-RateLimit-Limit",
+        reset_timing_known=True,
+        edge_tolerance=0,
+    )
+    rule = QuotaRule(
+        rule_id="header_quota",
+        dimension=QuotaDimension.ACCOUNT,
+        max_attempts=None,
+        period_seconds=None,
+        accounting=QuotaAccountingKind.SERVER_HEADER_GUIDED,
+        basis=ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION,
+        reason="Header-guided quota.",
+    )
+    policy = _rolling_policy(service_id="unused.header", quotas=(rule,), max_in_flight=4, feedback=feedback)
+    budget = CumulativeWaitBudget(limit_seconds=30.0, clock=clock)
+
+    g1 = coord.try_acquire(policy, budget=budget, account_key="acct-1")
+    assert isinstance(g1, LeaseGrant)
+    coord.record_attempt_completed(
+        g1,
+        status_code=200,
+        rate_limit_headers={"X-RateLimit-Remaining": "2", "X-RateLimit-Limit": "10"},
+    )
+    coord.release(g1)
+
+    g2 = coord.try_acquire(policy, budget=budget, account_key="acct-1")
+    assert isinstance(g2, LeaseGrant)
+    g3 = coord.try_acquire(policy, budget=budget, account_key="acct-1")
+    assert isinstance(g3, LeaseGrant)
+
+    blocked = coord.try_acquire(policy, budget=budget, account_key="acct-1")
+    assert isinstance(blocked, WaitDirective)
+    assert blocked.kind == WaitDecisionKind.CONCURRENCY
+
+    coord.release_unused(g3)
+    bucket = coord._buckets[("unused.header", "header_quota", f"acct:{g3.account_slot}")]
+    assert g3.rule_seqs["header_quota"] not in bucket.in_flight_seqs
+    assert bucket.starts_since_snapshot == 1
+
+    g4 = coord.try_acquire(policy, budget=budget, account_key="acct-1")
+    assert isinstance(g4, LeaseGrant)
+    coord.release(g2)
+    coord.release(g4)
+
+
+def test_release_pregranted_lease_no_double_release_and_custom_coordinator_fallback() -> None:
+    from rivretrieve._internal.execution import RequestScheduler, ScheduledTask
+    from rivretrieve._internal.quota import LeaseGrant, release_pregranted_lease
+
+    clock = FakeClock(0.0)
+    coord = ProcessQuotaCoordinator(clock=clock)
+    policy = _rolling_policy(service_id="unused.sched", quotas=(), max_in_flight=1)
+    budget = CumulativeWaitBudget(limit_seconds=30.0, clock=clock)
+
+    scheduler = RequestScheduler(
+        service_policies={"unused.sched": policy},
+        default_policy=policy,
+        coordinator=coord,
+        wait_budget=budget,
+        clock=clock,
+    )
+
+    def drop_lease() -> bool:
+        return release_pregranted_lease()
+
+    outcomes = scheduler.run([ScheduledTask(task_id="t1", service_id="unused.sched", order_key=(0,), run=drop_lease)])
+    assert outcomes[0].value is True
+    assert outcomes[0].error is None
+    assert coord._active_grants == {}
+    assert coord._service_state("unused.sched").in_flight == 0
+
+    class _MinimalCoordinator:
+        def __init__(self) -> None:
+            self.release_calls: list[str] = []
+            self.completed_calls: list[str] = []
+
+        def try_acquire(
+            self,
+            policy: object,
+            *,
+            budget: CumulativeWaitBudget,
+            account_key: str | None = None,
+            now: float | None = None,
+        ) -> LeaseGrant:
+            return LeaseGrant(
+                grant_id="custom-1",
+                service_id="unused.custom",
+                started_at=0.0 if now is None else now,
+                rule_seqs={},
+                account_slot="anonymous",
+            )
+
+        def acquire(
+            self,
+            policy: object,
+            *,
+            budget: CumulativeWaitBudget,
+            account_key: str | None = None,
+            sleeper: object | None = None,
+            cancel_event: threading.Event | None = None,
+        ) -> LeaseGrant:
+            return self.try_acquire(policy, budget=budget, account_key=account_key)
+
+        def record_attempt_completed(
+            self,
+            grant: LeaseGrant,
+            *,
+            status_code: int | None,
+            rate_limit_headers: object = {},
+            retry_after_seconds: float | None = None,
+            redirect_hops: int = 0,
+            policy: object | None = None,
+            now: float | None = None,
+        ) -> None:
+            self.completed_calls.append(grant.grant_id)
+
+        def release(self, grant: LeaseGrant) -> None:
+            self.release_calls.append(grant.grant_id)
+
+        def clear(self) -> None:
+            self.release_calls.clear()
+            self.completed_calls.clear()
+
+    custom = _MinimalCoordinator()
+    assert isinstance(custom, QuotaCoordinator)
+    custom_policy = _rolling_policy(service_id="unused.custom", quotas=(), max_in_flight=1)
+    custom_scheduler = RequestScheduler(
+        service_policies={"unused.custom": custom_policy},
+        default_policy=custom_policy,
+        coordinator=custom,
+        wait_budget=CumulativeWaitBudget(limit_seconds=30.0, clock=clock),
+        clock=clock,
+    )
+    custom_outcomes = custom_scheduler.run(
+        [ScheduledTask(task_id="c1", service_id="unused.custom", order_key=(0,), run=drop_lease)]
+    )
+    assert custom_outcomes[0].value is True
+    assert custom_outcomes[0].error is None
+    assert custom.release_calls == ["custom-1"]
+    assert custom.completed_calls == []
