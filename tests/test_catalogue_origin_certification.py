@@ -30,6 +30,8 @@ from rivretrieve._internal.catalogue_origins import (
     Authored,
     AuthoredValue,
     CatalogueOrigin,
+    ConstantCrsConversion,
+    ConversionName,
     Documented,
     DocumentedValue,
     Evidence,
@@ -37,8 +39,11 @@ from rivretrieve._internal.catalogue_origins import (
     FieldConversion,
     FloatConversion,
     IdentityConversion,
+    MappedCrsConversion,
     NativeColumn,
     NotPublished,
+    NullableFloatConversion,
+    PyprojCrsConversion,
     StructMemberConversion,
     Withheld,
 )
@@ -47,14 +52,8 @@ from rivretrieve._internal.catalogues.schemas import STATION_CATALOG_SCHEMA, Sta
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.cl_dga.origins import ChileUnsignedDmsConversion
-from rivretrieve._internal.providers.dk_vanda.origins import Utm32EtrsToWgs84Conversion
-from rivretrieve._internal.providers.ee_est.origins import EstonianLest97ToWgs84Conversion
-from rivretrieve._internal.providers.fi_syke.origins import ConstantCrsConversion
 from rivretrieve._internal.providers.fr_hubeau.generate_catalogue import decode_availability
 from rivretrieve._internal.providers.fr_hubeau.origins import HydrometryCoordinateConversion
-from rivretrieve._internal.providers.nl_rws.origins import Etrs89CrsConversion
-from rivretrieve._internal.providers.pe_senamhi.origins import CoordinateConversion
-from rivretrieve._internal.providers.si_arso.origins import D48GkCrsConversion, D48GkToWgs84Conversion
 from rivretrieve._internal.providers.th_thaiwater.generate_catalogue import GraphAvailabilityEvidence
 
 ROOT = Path(__file__).parents[1]
@@ -580,8 +579,62 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
     def withheld() -> Withheld:
         return Withheld()
 
-    from rivretrieve._internal.providers.au_bom.origins import GeorefsystemToEpsgConversion
-    from rivretrieve._internal.providers.de_pegelonline.origins import CrsFromCoordinatePresenceConversion
+    from rivretrieve._internal.providers.au_bom.origins import _GEOREFSYSTEM_TO_EPSG
+
+    au_bom_crs = MappedCrsConversion(
+        ConversionName("au_bom.georefsystem_to_epsg"),
+        mapping=_GEOREFSYSTEM_TO_EPSG,
+        prefix_mapping=(("MGA Zone", "EPSG:4283"), ("AMG Zone", "EPSG:4202")),
+        allow_none=True,
+        on_unmapped="unknown",
+    )
+    pe_senamhi_coord = NullableFloatConversion(ConversionName("float"), allow_none=True, allow_blank=False)
+    de_pegelonline_crs = ConstantCrsConversion(
+        ConversionName("pegelonline_crs_from_coordinate_presence"),
+        crs="EPSG:4326",
+        on_missing="unknown",
+    )
+    fi_syke_crs = ConstantCrsConversion(
+        ConversionName("fi_syke.ertm_to_etrs89_crs"),
+        crs="EPSG:4258",
+        on_missing="error",
+    )
+    nl_rws_crs = MappedCrsConversion(
+        ConversionName("nl_rws.etrs89_to_epsg4258"),
+        mapping={"ETRS89": "EPSG:4258"},
+        on_unmapped="error",
+    )
+    dk_vanda_proj = PyprojCrsConversion(
+        ConversionName("utm32n_etrs89_to_wgs84"),
+        source_crs="EPSG:25832",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("x"),
+        y_column=NativeColumn("y"),
+    )
+    ee_est_proj = PyprojCrsConversion(
+        ConversionName("lest97_epsg3301_to_wgs84"),
+        source_crs="EPSG:3301",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("kesk_x"),
+        y_column=NativeColumn("kesk_y"),
+    )
+    si_arso_proj = PyprojCrsConversion(
+        ConversionName("d48gk_epsg3912_to_wgs84"),
+        source_crs="EPSG:3912",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("gky"),
+        y_column=NativeColumn("gkx"),
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    si_arso_crs = ConstantCrsConversion(
+        ConversionName("d48gk_to_wgs84_crs"),
+        crs="EPSG:4326",
+        coordinate_columns=(NativeColumn("gky"), NativeColumn("gkx")),
+        on_missing="unknown",
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
 
     return {
         (ProviderId("ar_ina"), "stations"): {
@@ -605,7 +658,7 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "station_id": field("station_no"),
             "latitude": field("station_latitude"),
             "longitude": field("station_longitude"),
-            "crs": field("station_georefsystem", GeorefsystemToEpsgConversion()),
+            "crs": field("station_georefsystem", au_bom_crs),
         },
         (ProviderId("br_ana"), "stations"): {
             "provider_id": authored("br_ana"),
@@ -649,8 +702,8 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         (ProviderId("pe_senamhi"), "stations"): {
             "provider_id": authored("pe_senamhi"),
             "station_id": field("stationId"),
-            "latitude": field("latitude", CoordinateConversion()),
-            "longitude": field("longitude", CoordinateConversion()),
+            "latitude": field("latitude", pe_senamhi_coord),
+            "longitude": field("longitude", pe_senamhi_coord),
             "crs": withheld(),
         },
         (ProviderId("ch_foen"), "stations"): {
@@ -686,14 +739,14 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "station_id": field("uuid"),
             "latitude": field("latitude"),
             "longitude": field("longitude"),
-            "crs": field("latitude", CrsFromCoordinatePresenceConversion()),
+            "crs": field("latitude", de_pegelonline_crs),
         },
         (ProviderId("fi_syke"), "stations"): {
             "provider_id": authored("fi_syke"),
             "station_id": field("Paikka_Id"),
             "latitude": field("latitude_etrs89"),
             "longitude": field("longitude_etrs89"),
-            "crs": field("KoordErTmIta", ConstantCrsConversion()),
+            "crs": field("KoordErTmIta", fi_syke_crs),
         },
         (ProviderId("fr_hubeau"), "hydrometrie/referentiel/stations"): {
             "provider_id": authored("fr_hubeau"),
@@ -737,7 +790,7 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "station_id": field("Code"),
             "latitude": field("Lat"),
             "longitude": field("Lon"),
-            "crs": field("Coordinatenstelsel", Etrs89CrsConversion()),
+            "crs": field("Coordinatenstelsel", nl_rws_crs),
         },
         (ProviderId("uk_nrfa"), "stations"): {
             "provider_id": authored("uk_nrfa"),
@@ -758,15 +811,15 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         (ProviderId("dk_vanda"), "stations"): {
             "provider_id": authored("dk_vanda"),
             "station_id": field("stationId"),
-            "latitude": field("y", Utm32EtrsToWgs84Conversion()),
-            "longitude": field("x", Utm32EtrsToWgs84Conversion()),
+            "latitude": field("y", dk_vanda_proj),
+            "longitude": field("x", dk_vanda_proj),
             "crs": documented("https://vandah.miljoeportal.dk/api/stations"),
         },
         (ProviderId("ee_est"), "stations"): {
             "provider_id": authored("ee_est"),
             "station_id": field("kkr_kood"),
-            "latitude": field("kesk_y", EstonianLest97ToWgs84Conversion()),
-            "longitude": field("kesk_x", EstonianLest97ToWgs84Conversion()),
+            "latitude": field("kesk_y", ee_est_proj),
+            "longitude": field("kesk_x", ee_est_proj),
             "crs": documented("https://keskkonnaandmed.envir.ee/f_seirejaamad"),
         },
         (ProviderId("it_arpae"), "stations"): {
@@ -786,9 +839,9 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         (ProviderId("si_arso"), "stations"): {
             "provider_id": authored("si_arso"),
             "station_id": field("sifra"),
-            "latitude": field("gkx", D48GkToWgs84Conversion()),
-            "longitude": field("gky", D48GkToWgs84Conversion()),
-            "crs": field("gky", D48GkCrsConversion()),
+            "latitude": field("gkx", si_arso_proj),
+            "longitude": field("gky", si_arso_proj),
+            "crs": field("gky", si_arso_crs),
         },
         (ProviderId("th_thaiwater"), "stations"): {
             "provider_id": authored("th_thaiwater"),

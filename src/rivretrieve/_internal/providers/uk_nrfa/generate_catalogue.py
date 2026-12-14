@@ -8,9 +8,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import polars as pl
+
+if TYPE_CHECKING:
+    from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
+    from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
@@ -29,7 +33,7 @@ from rivretrieve._internal.catalogues.schemas import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.uk_nrfa.catalogue_series import PRODUCT_IDS
+from rivretrieve._internal.providers.uk_nrfa.series import PRODUCT_IDS, product_facts, series_identity
 
 
 def build_stations(native_table: NativeTable) -> StationCatalog:
@@ -153,7 +157,6 @@ def _same_source_value(original: object, retained: object) -> bool:
 def build_products() -> ProductCatalog:
     from rivretrieve._internal.catalogues.products import product_row
     from rivretrieve._internal.catalogues.schemas import PRODUCT_CATALOG_SCHEMA
-    from rivretrieve._internal.providers.uk_nrfa.catalogue_series import product_facts
 
     return pl.DataFrame(
         [product_row("uk_nrfa", product, product, facts) for product, facts in product_facts().items()],
@@ -211,6 +214,29 @@ def build_catalogue(native_table: NativeTable, origins: OriginDeclarations) -> G
     return GeneratedNrfaCatalogue(provider_info, products, stations, station_products, provenance)
 
 
+def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
+    """Build explicit source-series descriptions for packaged uk_nrfa products."""
+    from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
+
+    facts = product_facts()
+    return SourceDescriptions(
+        provider_id="uk_nrfa",
+        descriptions=tuple(
+            SourceDescription(
+                product_id=product,
+                native_coordinate=product,
+                identity=series_identity(
+                    product,
+                    origin="mapping",
+                    description="NRFA API data-type; station associations are advertised in data-summary",
+                ),
+                facts=(facts[product],),
+            )
+            for product in artifact.products["product_id"]
+        ),
+    )
+
+
 def write_catalogue(
     catalogue: GeneratedNrfaCatalogue,
     out_dir: Path | str,
@@ -219,7 +245,6 @@ def write_catalogue(
     native_table: NativeTable,
 ) -> None:
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.uk_nrfa.catalogue_series import describe_catalogue
     from rivretrieve._internal.providers.uk_nrfa.origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,

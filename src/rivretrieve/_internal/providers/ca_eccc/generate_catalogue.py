@@ -10,9 +10,13 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import polars as pl
+
+if TYPE_CHECKING:
+    from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
+    from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
@@ -537,6 +541,17 @@ def _validate(
     )
 
 
+def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
+    """Build explicit source-series descriptions for packaged ca_eccc products."""
+    from rivretrieve._internal.catalogues.source_series import SourceDescriptions
+    from rivretrieve._internal.providers.ca_eccc.series import source_description
+
+    return SourceDescriptions(
+        provider_id="ca_eccc",
+        descriptions=tuple(source_description(product) for product in artifact.products["product_id"]),
+    )
+
+
 def write_catalogue(
     catalogue: GeneratedCaEcccCatalogue,
     out_dir: Path | str,
@@ -546,7 +561,6 @@ def write_catalogue(
 ) -> None:
     """Write a catalogue using adopted build inputs and its verified native table."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.ca_eccc.catalogue_series import describe_catalogue
     from rivretrieve._internal.providers.ca_eccc.config import config as source_config
     from rivretrieve._internal.providers.ca_eccc.origins import (
         STATION_CATALOGUE_ORIGINS,

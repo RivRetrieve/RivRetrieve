@@ -103,9 +103,6 @@ _NORMALIZED_NATIVE_UNIT: dict[str, str] = {
     "water_temperature_reported": "degC",
 }
 
-# Same retained-evidence pointers catalogue_series.py uses -- fi_syke is
-# CatalogueOnly during #756; no fetch.py-origin recording exists yet to cite
-# instead.
 _TAULUKUVAUS_EVIDENCE = "maintenance/catalogue/fi_syke/official/web/taulukuvaus.body"
 _PAIKKA_EVIDENCE = "maintenance/catalogue/fi_syke/official/web/paikka-page-01.body"
 # Step 3 (#755): VedenkTasoTieto and a server-sorted Vedenkorkeus extremes
@@ -113,10 +110,11 @@ _PAIKKA_EVIDENCE = "maintenance/catalogue/fi_syke/official/web/paikka-page-01.bo
 # research/fi-syke-series-identity.md (verification-evidence).
 _VEDENKTASOTIETO_EVIDENCE = "maintenance/catalogue/fi_syke/official/web/vedenktasotieto-page-01.body"
 _VEDENKORKEUS_EXTREMES_EVIDENCE = "maintenance/catalogue/fi_syke/official/web/vedenkorkeus-extremes-desc.body"
+CATALOGUE_IDENTITY_EVIDENCE = (_TAULUKUVAUS_EVIDENCE, _PAIKKA_EVIDENCE)
 
 
 @cache
-def _physical_facts(product_id: str) -> PhysicalFacts:
+def physical_facts(product_id: str) -> PhysicalFacts:
     definition = _BY_PRODUCT_ID[product_id]
     if product_id == "stage_reported":
         vertical_reference = EvidenceFact(
@@ -169,5 +167,5 @@ def describe_series(
         station_id=station_id,
         product_id=product_id,
         identity=identity,
-        facts=(_physical_facts(product_id),),
+        facts=(physical_facts(product_id),),
     )

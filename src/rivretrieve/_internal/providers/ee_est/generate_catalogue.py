@@ -29,7 +29,7 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.ee_est.origins import EstonianLest97ToWgs84Conversion
+from rivretrieve._internal.providers.ee_est.origins import LEST97_TO_WGS84_CONVERSION
 from rivretrieve._internal.providers.ee_est.series import (
     EM_KEY_TO_PRODUCT,
     FH_AEGRIDA_TO_PRODUCT,
@@ -265,7 +265,7 @@ def catalogue_tables(
     checked_on: date,
 ) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     """Derive canonical `products`, `stations`, and `station_products` tables."""
-    projection = EstonianLest97ToWgs84Conversion()
+    projection = LEST97_TO_WGS84_CONVERSION
     station_rows: list[dict[str, object]] = []
     for row in native.data.sort("kkr_kood").to_dicts():
         lat = projection.apply("latitude", NativeColumn("kesk_y"), row)

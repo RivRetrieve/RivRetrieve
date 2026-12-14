@@ -703,7 +703,7 @@ def station_native_table(
 def _project_to_wgs84(gky: pl.Series, gkx: pl.Series) -> tuple[pl.Series, pl.Series]:
     """Re-project D48/GK (EPSG:3912) coordinates to WGS 84 (EPSG:4326).
 
-    Independent of ``origins.D48GkToWgs84Conversion``, which re-verifies this
+    Independent of ``origins.STATION_CATALOGUE_ORIGINS``, which re-verifies this
     projection inside the shared origin gate.
     """
     from pyproj import Transformer

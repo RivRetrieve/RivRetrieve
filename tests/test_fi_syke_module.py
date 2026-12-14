@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from tests._catalogue import catalogue_reader
 
 
@@ -54,7 +56,7 @@ def test_fi_syke_stage_vertical_reference_is_above_sea_level() -> None:
 
 def test_fi_syke_catalogue_descriptions_admit_all_three_quantities() -> None:
     from rivretrieve._internal.catalogues.source_descriptions import content_identified_descriptions
-    from rivretrieve._internal.providers.fi_syke.catalogue_series import describe_catalogue
+    from rivretrieve._internal.providers.fi_syke.generate_catalogue import describe_catalogue
     from rivretrieve._internal.source_series import admission
 
     artifact = catalogue_reader("fi_syke").artifact
@@ -71,3 +73,26 @@ def test_fi_syke_catalogue_descriptions_admit_all_three_quantities() -> None:
         "stage_reported": "m",
         "water_temperature_reported": "degC",
     }
+
+
+def test_ertm_to_etrs89_reuses_cached_pyproj_transformer(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pyproj
+
+    from rivretrieve._internal.providers.fi_syke import generate_catalogue
+
+    calls = 0
+    real_from_crs = pyproj.Transformer.from_crs
+
+    def counting_from_crs(*args: object, **kwargs: object) -> pyproj.Transformer:
+        nonlocal calls
+        calls += 1
+        return real_from_crs(*args, **kwargs)
+
+    monkeypatch.setattr(pyproj.Transformer, "from_crs", counting_from_crs)
+    if hasattr(generate_catalogue, "_ertm_to_etrs89_transformer"):
+        generate_catalogue._ertm_to_etrs89_transformer.cache_clear()
+
+    first = generate_catalogue._ertm_to_etrs89(385000, 6672000)
+    second = generate_catalogue._ertm_to_etrs89(400000, 6700000)
+    assert first != second
+    assert calls == 1

@@ -9,7 +9,6 @@ native table (`native.parquet`), matching the retained-input-receipt provenance
 pattern.
 """
 
-from collections.abc import Mapping
 from datetime import datetime
 
 from rivretrieve._internal.acquisition_provenance import (
@@ -28,12 +27,13 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import (
     Authored,
     AuthoredValue,
+    ConstantCrsConversion,
     ConversionName,
     Field,
-    FieldConversion,
     NativeColumn,
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
+from rivretrieve._internal.catalogues.selected_provenance import complete_carrier_fact_groups
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 
 STATIONS_URL = (
@@ -42,28 +42,11 @@ STATIONS_URL = (
 )
 TERMS_URL = "https://pegelonline.wsv.de/gast/nutzungsbedingungen"
 
-
-class CrsFromCoordinatePresenceConversion(FieldConversion):
-    """Resolve `crs` from whether a station published coordinates at all.
-
-    53 of 764 hydrological stations publish no `latitude`/`longitude`. Those
-    stations keep `latitude`/`longitude = null` and `crs = "unknown"`; every other
-    station is WGS84, the API's native and only coordinate system. `crs` cannot be
-    a single `Documented` constant because its value genuinely depends on another
-    native field's presence, not on a fixed publisher statement.
-    """
-
-    __slots__ = ()
-
-    @property
-    def name(self) -> ConversionName:
-        return ConversionName("pegelonline_crs_from_coordinate_presence")
-
-    def apply(self, canonical_column: str, native_column: NativeColumn, native_row: Mapping[str, object]) -> object:
-        if canonical_column != "crs":
-            raise ValueError("CrsFromCoordinatePresenceConversion applies only to crs")
-        value = native_row[str(native_column)]
-        return "unknown" if value is None else "EPSG:4326"
+_CRS_FROM_COORDINATE_PRESENCE = ConstantCrsConversion(
+    ConversionName("pegelonline_crs_from_coordinate_presence"),
+    crs="EPSG:4326",
+    on_missing="unknown",
+)
 
 
 STATION_CATALOGUE_ORIGINS = {
@@ -71,7 +54,7 @@ STATION_CATALOGUE_ORIGINS = {
     "station_id": Field(NativeColumn("uuid")),
     "latitude": Field(NativeColumn("latitude")),
     "longitude": Field(NativeColumn("longitude")),
-    "crs": Field(NativeColumn("latitude"), CrsFromCoordinatePresenceConversion()),
+    "crs": Field(NativeColumn("latitude"), _CRS_FROM_COORDINATE_PRESENCE),
 }
 
 # `source_scope`/`source_facts` are left at their defaults: these fields are
@@ -253,16 +236,13 @@ def build_acquisition_provenance(
         fact_bindings=source_bindings,
         fact_universe=fact_universe,
     )
-    for carrier, facts in _CATALOGUE_SOURCE_FACTS.items():
-        provenance = complete_transformed_fact_universe(
-            provenance,
-            tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith(carrier + ".")),
-            transformation=Transformation(
-                name=f"PEGELONLINE source facts to canonical {carrier}; statistic and periods remain unknown",
-                external_inputs=tuple(ExternalFactReference(source_id="de_pegelonline", fact=fact) for fact in facts),
-            ),
-            fact_group=f"canonical_de_pegelonline_{carrier}",
-        )
+    provenance = complete_carrier_fact_groups(
+        provenance,
+        source_id="de_pegelonline",
+        carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
+        transformation_name_template="PEGELONLINE source facts to canonical {carrier}; statistic and periods remain unknown",
+        fact_group_prefix="canonical_de_pegelonline",
+    )
     provenance = complete_transformed_fact_universe(
         provenance,
         ("provider.license", "provider.citation"),

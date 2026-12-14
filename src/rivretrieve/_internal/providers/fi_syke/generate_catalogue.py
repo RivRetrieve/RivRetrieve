@@ -5,9 +5,17 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import polars as pl
+
+if TYPE_CHECKING:
+    from pyproj import Transformer
+
+    from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
+    from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
@@ -134,6 +142,13 @@ def _ertm_to_etrs89_longitude(easting: object, northing: object) -> float:
     return _ertm_to_etrs89(easting, northing)[0]
 
 
+@cache
+def _ertm_to_etrs89_transformer() -> Transformer:
+    from pyproj import Transformer
+
+    return Transformer.from_crs("EPSG:3067", "EPSG:4258", always_xy=True)
+
+
 def _ertm_to_etrs89(easting: object, northing: object) -> tuple[float, float]:
     """Inverse-project ETRS-TM35FIN (EPSG:3067) to geographic ETRS89 (EPSG:4258).
 
@@ -142,8 +157,6 @@ def _ertm_to_etrs89(easting: object, northing: object) -> tuple[float, float]:
     legacy KKJ-family coordinates, see origins.py's module docstring and the
     station catalogue vision.
     """
-    from pyproj import Transformer
-
     if (
         isinstance(easting, bool)
         or not isinstance(easting, int)
@@ -151,8 +164,7 @@ def _ertm_to_etrs89(easting: object, northing: object) -> tuple[float, float]:
         or not isinstance(northing, int)
     ):
         raise FatalContractError("fi_syke ETRS-TM35FIN coordinates must be integers")
-    transformer = Transformer.from_crs("EPSG:3067", "EPSG:4258", always_xy=True)
-    longitude, latitude = transformer.transform(easting, northing)
+    longitude, latitude = _ertm_to_etrs89_transformer().transform(easting, northing)
     return float(longitude), float(latitude)
 
 
@@ -269,6 +281,32 @@ def build_catalogue(
     return GeneratedFiSykeCatalogue(provider_info, products, stations, station_products, provenance)
 
 
+def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
+    """Build explicit source-series descriptions for packaged fi_syke products."""
+    from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
+    from rivretrieve._internal.providers.fi_syke.series import CATALOGUE_IDENTITY_EVIDENCE, physical_facts
+    from rivretrieve._internal.source_series import SourceIdentity
+
+    descriptions = [
+        SourceDescription(
+            product_id=row["product_id"],
+            native_coordinate=row["native_id"],
+            identity=SourceIdentity(
+                namespace=f"fi_syke/{row['product_id']}",
+                origin="catalogue",
+                description=(
+                    "SYKE Hydrologiarajapinta entity set; per-station series identity is resolved by "
+                    "station_id (Paikka_Id), which witnesses exactly one product per row"
+                ),
+                evidence=CATALOGUE_IDENTITY_EVIDENCE,
+            ),
+            facts=(physical_facts(row["product_id"]),),
+        )
+        for row in artifact.products.iter_rows(named=True)
+    ]
+    return SourceDescriptions(provider_id="fi_syke", descriptions=tuple(descriptions))
+
+
 def write_catalogue(
     catalogue: GeneratedFiSykeCatalogue,
     out_dir: Path | str,
@@ -278,7 +316,6 @@ def write_catalogue(
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.fi_syke.catalogue_series import describe_catalogue
     from rivretrieve._internal.providers.fi_syke.origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,

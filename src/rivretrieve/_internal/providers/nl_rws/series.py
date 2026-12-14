@@ -1,6 +1,6 @@
 """Rijkswaterstaat DDAPI 2.0 runtime series identity, physical facts, and missing-value rules.
 
-Runtime-safe module shared with catalogue_series.py (never imports generate_catalogue.py).
+Runtime-safe product and series definitions (never imports generate_catalogue.py).
 """
 
 from __future__ import annotations

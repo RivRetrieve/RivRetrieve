@@ -9,25 +9,18 @@ numerically (`research/ee-est-source-access.md`, 2026-11-23).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from functools import cache
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from pyproj import Transformer
+    pass
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     AcquisitionRecord,
-    EvidenceReference,
-    ExternalFactReference,
     FactBinding,
     NativeTableIdentity,
     RecordingReference,
-    SourceRecord,
     SourceStatement,
-    Transformation,
-    complete_transformed_fact_universe,
 )
 from rivretrieve._internal.catalogue_origins import (
     Authored,
@@ -37,51 +30,30 @@ from rivretrieve._internal.catalogue_origins import (
     DocumentedValue,
     Evidence,
     Field,
-    FieldConversion,
     NativeColumn,
+    PyprojCrsConversion,
 )
-from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
+from rivretrieve._internal.catalogues.selected_provenance import (
+    SelectedAcquisitionProvenanceSpec,
+    build_selected_acquisition_provenance,
+)
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 
-
-@cache
-def _lest97_to_wgs84_transformer() -> Transformer:
-    from pyproj import Transformer
-
-    return Transformer.from_crs("EPSG:3301", "EPSG:4326", always_xy=True)
-
-
-class EstonianLest97ToWgs84Conversion(FieldConversion):
-    """Re-project native L-EST97 (EPSG:3301) station coordinates to EPSG:4326.
-
-    Reads both `kesk_x` (Easting) and `kesk_y` (Northing) from the native row
-    regardless of which one `native_column` names.
-    """
-
-    __slots__ = ()
-
-    @property
-    def name(self) -> ConversionName:
-        return ConversionName("lest97_epsg3301_to_wgs84")
-
-    def apply(self, canonical_column: str, native_column: NativeColumn, native_row: Mapping[str, object]) -> object:
-        del native_column
-        if canonical_column not in {"latitude", "longitude"}:
-            raise ValueError("EstonianLest97ToWgs84Conversion applies only to latitude or longitude")
-        x, y = native_row["kesk_x"], native_row["kesk_y"]
-        if x is None or y is None:
-            return None
-        lon, lat = _lest97_to_wgs84_transformer().transform(x, y)
-        return lon if canonical_column == "longitude" else lat
-
+LEST97_TO_WGS84_CONVERSION = PyprojCrsConversion(
+    ConversionName("lest97_epsg3301_to_wgs84"),
+    source_crs="EPSG:3301",
+    target_crs="EPSG:4326",
+    x_column=NativeColumn("kesk_x"),
+    y_column=NativeColumn("kesk_y"),
+)
 
 _CRS_EVIDENCE = Evidence("https://keskkonnaandmed.envir.ee/f_seirejaamad")
 
 STATION_CATALOGUE_ORIGINS = {
     "provider_id": Authored(AuthoredValue("ee_est")),
     "station_id": Field(NativeColumn("kkr_kood")),
-    "latitude": Field(NativeColumn("kesk_y"), EstonianLest97ToWgs84Conversion()),
-    "longitude": Field(NativeColumn("kesk_x"), EstonianLest97ToWgs84Conversion()),
+    "latitude": Field(NativeColumn("kesk_y"), LEST97_TO_WGS84_CONVERSION),
+    "longitude": Field(NativeColumn("kesk_x"), LEST97_TO_WGS84_CONVERSION),
     "crs": Documented(DocumentedValue("EPSG:4326"), _CRS_EVIDENCE),
 }
 
@@ -129,6 +101,25 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 
+_PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
+    provider_id="ee_est",
+    issuer="Estonian Environment Agency (Keskkonnaagentuur)",
+    evidence_description="Selected Keskkonnaagentuur catalogue source",
+    carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
+    extra_required_facts=(
+        "source.station.drainage_area",
+        "source.station.drainage_area_unit",
+        "source.provider.terms",
+        "source.provider.attribution",
+        "source.series.annotations",
+    ),
+    carrier_transformation_name="Keskkonnaagentuur source facts to canonical {carrier}",
+    terms_transformation_name="Selected Keskkonnaagentuur CC BY 4.0 terms and attribution",
+    terms_source_facts=("source.provider.terms", "source.provider.attribution"),
+    provider_transformation_name="RivRetrieve ee_est identity and live observation capabilities",
+)
+
+
 def build_acquisition_provenance(
     native_identity: NativeTableIdentity,
     recordings: tuple[RecordingReference, ...],
@@ -138,75 +129,13 @@ def build_acquisition_provenance(
     statements: tuple[SourceStatement, ...] = (),
 ) -> AcquisitionProvenance:
     """Bind Keskkonnaagentuur originals and derived native table to catalogue facts."""
-    if any(binding.source_id != "ee_est" or binding.transformation is not None for binding in source_bindings):
-        raise ValueError("Estonia source bindings must directly identify selected acquisitions")
-    facts = tuple(fact for binding in source_bindings for fact in binding.facts)
-    required = {fact for group in _CATALOGUE_SOURCE_FACTS.values() for fact in group}
-    required.update(
-        (
-            "source.station.drainage_area",
-            "source.station.drainage_area_unit",
-            "source.provider.terms",
-            "source.provider.attribution",
-            "source.series.annotations",
-        )
-    )
-    if missing := required - set(facts):
-        raise ValueError(f"Missing Estonia source facts: {sorted(missing)!r}")
-    provenance = AcquisitionProvenance(
-        schema_version=2,
-        provider_id="ee_est",
-        native_table=native_identity,
-        source_records=(
-            SourceRecord(
-                source_id="ee_est",
-                issuer="Estonian Environment Agency (Keskkonnaagentuur)",
-                acquisitions=acquisitions,
-                evidence=tuple(
-                    EvidenceReference(
-                        evidence_id=item.recording_id,
-                        description="Selected Keskkonnaagentuur catalogue source",
-                        recording=item,
-                    )
-                    for item in recordings
-                ),
-                statements=statements,
-            ),
-        ),
-        fact_bindings=source_bindings,
-        fact_universe=facts,
-    )
-    for carrier, source_facts in _CATALOGUE_SOURCE_FACTS.items():
-        provenance = complete_transformed_fact_universe(
-            provenance,
-            tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith(carrier + ".")),
-            transformation=Transformation(
-                name=f"Keskkonnaagentuur source facts to canonical {carrier}",
-                external_inputs=tuple(ExternalFactReference(source_id="ee_est", fact=fact) for fact in source_facts),
-            ),
-            fact_group=f"canonical_ee_est_{carrier}",
-        )
-    provenance = complete_transformed_fact_universe(
-        provenance,
-        ("provider.license", "provider.citation"),
-        transformation=Transformation(
-            name="Selected Keskkonnaagentuur CC BY 4.0 terms and attribution",
-            external_inputs=(
-                ExternalFactReference(source_id="ee_est", fact="source.provider.terms"),
-                ExternalFactReference(source_id="ee_est", fact="source.provider.attribution"),
-            ),
-        ),
-        fact_group="canonical_ee_est_terms",
-    )
-    return complete_transformed_fact_universe(
-        provenance,
-        tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith("provider.")),
-        transformation=Transformation(
-            name="RivRetrieve ee_est identity and catalogue-only capabilities",
-            kind="authored_constant",
-            external_inputs=(),
-        ),
-        fact_group="canonical_ee_est_provider",
+    return build_selected_acquisition_provenance(
+        _PROVENANCE_SPEC,
+        native_identity,
+        recordings,
+        acquisitions=acquisitions,
+        source_bindings=source_bindings,
+        statements=statements,
     )
 
 

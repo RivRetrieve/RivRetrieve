@@ -1,29 +1,26 @@
 """Australia BoM source declarations for offline river station discovery."""
 
-from collections.abc import Mapping
-
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     AcquisitionRecord,
-    EvidenceReference,
-    ExternalFactReference,
     FactBinding,
     NativeTableIdentity,
     RecordingReference,
-    SourceRecord,
     SourceStatement,
-    Transformation,
-    complete_transformed_fact_universe,
 )
 from rivretrieve._internal.catalogue_origins import (
     Authored,
     AuthoredValue,
     ConversionName,
     Field,
-    FieldConversion,
+    MappedCrsConversion,
     NativeColumn,
 )
-from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
+from rivretrieve._internal.catalogues.selected_provenance import (
+    SelectedAcquisitionProvenanceSpec,
+    StatementRequirement,
+    build_selected_acquisition_provenance,
+)
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 
 # BoM's station_georefsystem names each station's own survey datum. Geographic
@@ -54,31 +51,13 @@ def _epsg_for_georefsystem(value: str) -> str:
     return "unknown"
 
 
-class GeorefsystemToEpsgConversion(FieldConversion):
-    """Map each station's own station_georefsystem label to its EPSG code."""
-
-    __slots__ = ()
-
-    @property
-    def name(self) -> ConversionName:
-        return ConversionName("au_bom.georefsystem_to_epsg")
-
-    def apply(
-        self,
-        canonical_column: str,
-        native_column: NativeColumn,
-        native_row: Mapping[str, object],
-    ) -> object:
-        if canonical_column != "crs":
-            raise ValueError("au_bom georefsystem conversion is only defined for crs")
-        value = native_row[str(native_column)]
-        if value is None:
-            # Matches build_stations()'s own falsy guard: a missing station_georefsystem
-            # is "unknown", not a malformed row -- only a genuinely wrong type is an error.
-            return "unknown"
-        if not isinstance(value, str):
-            raise ValueError("station_georefsystem must be a string")
-        return _epsg_for_georefsystem(value) if value else "unknown"
+GEOREFSYSTEM_TO_EPSG_CONVERSION = MappedCrsConversion(
+    ConversionName("au_bom.georefsystem_to_epsg"),
+    mapping=_GEOREFSYSTEM_TO_EPSG,
+    prefix_mapping=(("MGA Zone", "EPSG:4283"), ("AMG Zone", "EPSG:4202")),
+    allow_none=True,
+    on_unmapped="unknown",
+)
 
 
 STATION_CATALOGUE_ORIGINS = {
@@ -86,7 +65,7 @@ STATION_CATALOGUE_ORIGINS = {
     "station_id": Field(NativeColumn("station_no")),
     "latitude": Field(NativeColumn("station_latitude")),
     "longitude": Field(NativeColumn("station_longitude")),
-    "crs": Field(NativeColumn("station_georefsystem"), GeorefsystemToEpsgConversion()),
+    "crs": Field(NativeColumn("station_georefsystem"), GEOREFSYSTEM_TO_EPSG_CONVERSION),
 }
 
 STATION_METADATA_NOTICE = (
@@ -119,6 +98,23 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 
+_PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
+    provider_id="au_bom",
+    issuer="Bureau of Meteorology (Commonwealth of Australia)",
+    operator="Water Data Online, KiWIS web service",
+    evidence_description="Selected official BoM Water Data Online catalogue source",
+    carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
+    extra_required_facts=("source.provider.license", "source.provider.citation"),
+    required_statements=(
+        StatementRequirement("license", require_fact=True),
+        StatementRequirement("citation", require_fact=True),
+    ),
+    carrier_transformation_name="BoM source facts to canonical {carrier}; unestablished facts remain unknown",
+    terms_transformation_name="Selected BoM Water Data Online licence and attribution statements",
+    provider_transformation_name="RivRetrieve Australia BoM identity and capabilities",
+)
+
+
 def build_acquisition_provenance(
     native_identity: NativeTableIdentity,
     recordings: tuple[RecordingReference, ...],
@@ -134,70 +130,13 @@ def build_acquisition_provenance(
     codes carry a redistribution implication; these remain unknown in canonical
     catalogue products rather than being inferred here.
     """
-    if any(binding.source_id != "au_bom" or binding.transformation is not None for binding in source_bindings):
-        raise ValueError("BoM source bindings must directly identify selected acquisitions")
-    facts = tuple(fact for binding in source_bindings for fact in binding.facts)
-    required = {fact for group in _CATALOGUE_SOURCE_FACTS.values() for fact in group}
-    required.update(("source.provider.license", "source.provider.citation"))
-    if missing := required - set(facts):
-        raise ValueError(f"Missing BoM source facts: {sorted(missing)!r}")
-    if not any(statement.kind == "license" and statement.fact is not None for statement in statements):
-        raise ValueError("au_bom catalogue requires selected license evidence")
-    if not any(statement.kind == "citation" and statement.fact is not None for statement in statements):
-        raise ValueError("au_bom catalogue requires selected citation evidence")
-    provenance = AcquisitionProvenance(
-        schema_version=2,
-        provider_id="au_bom",
-        native_table=native_identity,
-        source_records=(
-            SourceRecord(
-                source_id="au_bom",
-                issuer="Bureau of Meteorology (Commonwealth of Australia)",
-                operator="Water Data Online, KiWIS web service",
-                acquisitions=acquisitions,
-                evidence=tuple(
-                    EvidenceReference(
-                        evidence_id=item.recording_id,
-                        description="Selected official BoM Water Data Online catalogue source",
-                        recording=item,
-                    )
-                    for item in recordings
-                ),
-                statements=statements,
-            ),
-        ),
-        fact_bindings=source_bindings,
-        fact_universe=facts,
-    )
-    for carrier, source_facts in _CATALOGUE_SOURCE_FACTS.items():
-        provenance = complete_transformed_fact_universe(
-            provenance,
-            tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith(carrier + ".")),
-            transformation=Transformation(
-                name=f"BoM source facts to canonical {carrier}; unestablished facts remain unknown",
-                external_inputs=tuple(ExternalFactReference(source_id="au_bom", fact=fact) for fact in source_facts),
-            ),
-            fact_group=f"canonical_au_bom_{carrier}",
-        )
-    term_facts = tuple(statement.fact for statement in statements if statement.fact is not None)
-    provenance = complete_transformed_fact_universe(
-        provenance,
-        ("provider.license", "provider.citation"),
-        transformation=Transformation(
-            name="Selected BoM Water Data Online licence and attribution statements",
-            external_inputs=tuple(ExternalFactReference(source_id="au_bom", fact=fact) for fact in term_facts),
-        ),
-        fact_group="canonical_au_bom_terms",
-    )
-    return complete_transformed_fact_universe(
-        provenance,
-        tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith("provider.")),
-        transformation=Transformation(
-            name="RivRetrieve Australia BoM identity and capabilities",
-            kind="authored_constant",
-            external_inputs=(),
-        ),
-        fact_group="canonical_au_bom_provider",
+    return build_selected_acquisition_provenance(
+        _PROVENANCE_SPEC,
+        native_identity,
+        recordings,
+        acquisitions=acquisitions,
+        source_bindings=source_bindings,
+        statements=statements,
     )
 
 
