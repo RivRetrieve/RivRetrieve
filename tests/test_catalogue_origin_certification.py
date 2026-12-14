@@ -1839,13 +1839,17 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
 
     rebuilt_claims = claims(output)
     committed_claims = claims(catalogue_dir)
+    rebuilt_native = rebuilt_claims.get("native_table")
+    committed_native = committed_claims.get("native_table")
     if (
         catalogue_input_receipt is not None
-        and rebuilt_claims["native_table"]["location_kind"] == "retained"
-        and committed_claims["native_table"]["location_kind"] == "retained"
-        and rebuilt_claims["native_table"]["revision"] == catalogue_input_receipt.archive_code_revision
+        and isinstance(rebuilt_native, dict)
+        and isinstance(committed_native, dict)
+        and rebuilt_native.get("location_kind") == "retained"
+        and committed_native.get("location_kind") == "retained"
+        and rebuilt_native.get("revision") == catalogue_input_receipt.archive_code_revision
     ):
-        rebuilt_claims["native_table"]["revision"] = committed_claims["native_table"]["revision"]
+        rebuilt_native["revision"] = committed_native["revision"]
     assert rebuilt_claims == committed_claims
     assert_frame_equal(
         pl.read_parquet(output / "station_metadata.parquet"),
