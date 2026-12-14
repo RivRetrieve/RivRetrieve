@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from math import isfinite
 from typing import TYPE_CHECKING, cast
@@ -23,6 +23,7 @@ from rivretrieve._internal.provider_series import (
     MappedAnnotationColumns,
     MappedNativeSeries,
     UnsupportedSourceStructureError,
+    build_native_frame,
     parse_mapped_group,
     parse_mapped_series,
 )
@@ -108,35 +109,53 @@ def _optional_str(row: dict[str, object], field: str) -> str | None:
     return value
 
 
-def _extract_observation_entry(
-    raw: object,
+@dataclass(slots=True)
+class _StationColumns:
+    times: list[datetime] = field(default_factory=list)
+    values: list[float | None] = field(default_factory=list)
+    code_statut: list[int | None] = field(default_factory=list)
+    libelle_statut: list[str | None] = field(default_factory=list)
+    code_qualification_int: list[int | None] = field(default_factory=list)
+    code_qualification_str: list[str | None] = field(default_factory=list)
+    libelle_qualification: list[str | None] = field(default_factory=list)
+    code_methode: list[int | None] = field(default_factory=list)
+    libelle_methode: list[str | None] = field(default_factory=list)
+
+
+def _append_validated_fields(
+    row: dict[str, object],
     coordinates: FrHubeauSourceCoordinates,
-    product: ProductId,
-    allowed_stations: set[str],
-) -> tuple[str, datetime, dict[str, object], dict[str, int | str | None]]:
-    if not isinstance(raw, dict):
-        raise UnsupportedSourceStructureError("fr_hubeau observation must be an object")
-    row = cast("dict[str, object]", raw)
-    raw_station = row.get("code_station")
-    station = raw_station if isinstance(raw_station, str) and raw_station in allowed_stations else None
+    cols: _StationColumns,
+    *,
+    allowed_stations: set[str] | None = None,
+) -> None:
     if coordinates.family == "daily":
-        if station is None:
-            raise UnsupportedSourceStructureError("fr_hubeau daily response contains an unexpected station identity")
+        if allowed_stations is not None:
+            raw_station = row.get("code_station")
+            if not isinstance(raw_station, str) or raw_station not in allowed_stations:
+                raise UnsupportedSourceStructureError(
+                    "fr_hubeau daily response contains an unexpected station identity"
+                )
         if row.get("grandeur_hydro_elab") != coordinates.field:
             raise UnsupportedSourceStructureError("fr_hubeau daily response contains an unexpected grandeur_hydro_elab")
         timestamp = _naive(row.get("date_obs_elab"))
         if any((timestamp.hour, timestamp.minute, timestamp.second, timestamp.microsecond)):
             raise UnsupportedSourceStructureError("fr_hubeau daily observation timestamp must label midnight")
         value = _value(row, "resultat_obs_elab")
-        zone = "unknown"
-        ann_fields: dict[str, int | str | None] = {
-            "code_statut": _optional_int64(row, "code_statut"),
-            "libelle_statut": _optional_str(row, "libelle_statut"),
-            "code_qualification": _optional_int64(row, "code_qualification"),
-            "libelle_qualification": _optional_str(row, "libelle_qualification"),
-            "code_methode": _optional_int64(row, "code_methode"),
-            "libelle_methode": _optional_str(row, "libelle_methode"),
-        }
+        code_statut = _optional_int64(row, "code_statut")
+        libelle_statut = _optional_str(row, "libelle_statut")
+        code_qualification = _optional_int64(row, "code_qualification")
+        libelle_qualification = _optional_str(row, "libelle_qualification")
+        code_methode = _optional_int64(row, "code_methode")
+        libelle_methode = _optional_str(row, "libelle_methode")
+        cols.times.append(timestamp)
+        cols.values.append(value)
+        cols.code_statut.append(code_statut)
+        cols.libelle_statut.append(libelle_statut)
+        cols.code_qualification_int.append(code_qualification)
+        cols.libelle_qualification.append(libelle_qualification)
+        cols.code_methode.append(code_methode)
+        cols.libelle_methode.append(libelle_methode)
     elif coordinates.family == "temperature":
         if row.get("symbole_unite") != "°C" or row.get("code_unite") != "27":
             raise UnsupportedSourceStructureError(
@@ -144,40 +163,90 @@ def _extract_observation_entry(
             )
         if row.get("code_parametre") != "1301":
             raise UnsupportedSourceStructureError("fr_hubeau temperature parameter is not 1301")
-        if station is None:
-            raise UnsupportedSourceStructureError(
-                "fr_hubeau temperature response contains an unexpected station identity"
-            )
+        if allowed_stations is not None:
+            raw_station = row.get("code_station")
+            if not isinstance(raw_station, str) or raw_station not in allowed_stations:
+                raise UnsupportedSourceStructureError(
+                    "fr_hubeau temperature response contains an unexpected station identity"
+                )
         date_part = row.get("date_mesure_temp")
         clock = row.get("heure_mesure_temp")
         if not isinstance(date_part, str) or not isinstance(clock, str):
             raise UnsupportedSourceStructureError("fr_hubeau temperature timestamp fields must be strings")
         timestamp = _naive(f"{date_part}T{clock}")
         value = _value(row, "resultat")
-        zone = "unknown"
-        temp_fields: dict[str, int | str | None] = {
-            "code_qualification": _optional_str(row, "code_qualification"),
-            "libelle_qualification": _optional_str(row, "libelle_qualification"),
-        }
-        ann_fields = temp_fields
+        code_qualification_str = _optional_str(row, "code_qualification")
+        libelle_qualification = _optional_str(row, "libelle_qualification")
+        cols.times.append(timestamp)
+        cols.values.append(value)
+        cols.code_qualification_str.append(code_qualification_str)
+        cols.libelle_qualification.append(libelle_qualification)
     else:
         raise UnsupportedSourceStructureError(f"Unsupported fr_hubeau family: {coordinates.family}")
-    return (
-        station,
-        timestamp,
-        {"station_id": station, "product_id": product, "time": timestamp, "value": value, "time_zone": zone},
-        ann_fields,
-    )
 
 
-def _mapped_annotations(
-    entries: list[tuple[datetime, dict[str, object], dict[str, int | str | None]]],
+def _build_native_series(
+    station: str,
+    product: ProductId,
     coordinates: FrHubeauSourceCoordinates,
-) -> MappedAnnotationColumns:
+    cols: _StationColumns,
+) -> MappedNativeSeries:
     schema = FR_HUBEAU_OBS_ELAB_SCHEMA if coordinates.family == "daily" else FR_HUBEAU_TEMPERATURE_SCHEMA
-    return MappedAnnotationColumns(
-        schema=schema,
-        columns={field.name: [item[2][field.name] for item in entries] for field in schema.fields},
+    if not cols.times:
+        return MappedNativeSeries(
+            rows=pl.DataFrame(schema=NATIVE_SCHEMA),
+            annotations=MappedAnnotationColumns(
+                schema=schema,
+                columns={field.name: pl.Series(field.name, [], dtype=field.polars_dtype) for field in schema.fields},
+            ),
+        )
+    if coordinates.family == "daily":
+        combined = pl.DataFrame(
+            {
+                "time": pl.Series("time", cols.times, dtype=pl.Datetime("us")),
+                "value": pl.Series("value", cols.values, dtype=pl.Float64),
+                "code_statut": pl.Series("code_statut", cols.code_statut, dtype=pl.Int64),
+                "libelle_statut": pl.Series("libelle_statut", cols.libelle_statut, dtype=pl.String),
+                "code_qualification": pl.Series("code_qualification", cols.code_qualification_int, dtype=pl.Int64),
+                "libelle_qualification": pl.Series(
+                    "libelle_qualification", cols.libelle_qualification, dtype=pl.String
+                ),
+                "code_methode": pl.Series("code_methode", cols.code_methode, dtype=pl.Int64),
+                "libelle_methode": pl.Series("libelle_methode", cols.libelle_methode, dtype=pl.String),
+            }
+        )
+        ann_names = (
+            "code_statut",
+            "libelle_statut",
+            "code_qualification",
+            "libelle_qualification",
+            "code_methode",
+            "libelle_methode",
+        )
+    else:
+        combined = pl.DataFrame(
+            {
+                "time": pl.Series("time", cols.times, dtype=pl.Datetime("us")),
+                "value": pl.Series("value", cols.values, dtype=pl.Float64),
+                "code_qualification": pl.Series("code_qualification", cols.code_qualification_str, dtype=pl.String),
+                "libelle_qualification": pl.Series(
+                    "libelle_qualification", cols.libelle_qualification, dtype=pl.String
+                ),
+            }
+        )
+        ann_names = ("code_qualification", "libelle_qualification")
+    if not combined["time"].is_sorted():
+        combined = combined.sort("time", maintain_order=True)
+    frame = build_native_frame(
+        station_id=station,
+        product_id=product,
+        times=combined["time"],
+        values=combined["value"],
+        time_zone="unknown",
+    )
+    return MappedNativeSeries(
+        rows=frame,
+        annotations=MappedAnnotationColumns(schema=schema, columns=combined.select(ann_names)),
     )
 
 
@@ -198,14 +267,13 @@ def _parse_native_document(
     raw_rows = root.get("data")
     if not isinstance(raw_rows, list):
         raise UnsupportedSourceStructureError("fr_hubeau payload has no observation data list")
-    entries: list[tuple[datetime, dict[str, object], dict[str, int | str | None]]] = []
+    cols = _StationColumns()
     allowed = {station}
     for raw in raw_rows:
-        _, timestamp, row_dict, ann_fields = _extract_observation_entry(raw, coordinates, product, allowed)
-        entries.append((timestamp, row_dict, ann_fields))
-    entries.sort(key=lambda item: item[0])
-    frame = pl.DataFrame([item[1] for item in entries], schema=NATIVE_SCHEMA)
-    return WithIssues(MappedNativeSeries(rows=frame, annotations=_mapped_annotations(entries, coordinates)))
+        if not isinstance(raw, dict):
+            raise UnsupportedSourceStructureError("fr_hubeau observation must be an object")
+        _append_validated_fields(cast("dict[str, object]", raw), coordinates, cols, allowed_stations=allowed)
+    return WithIssues(_build_native_series(station, product, coordinates, cols))
 
 
 def _naive(value: object) -> datetime:
@@ -373,9 +441,7 @@ def interpret_batch_page(
     next_url_error: str | None = None
     reported_count: int | None = None
     raw_row_count = 0
-    by_station: dict[str, list[tuple[datetime, dict[str, object], dict[str, int | str | None]]]] = {
-        st: [] for st in allowed_stations
-    }
+    by_station: dict[str, _StationColumns] = {st: _StationColumns() for st in allowed_stations}
     try:
         document = json.loads(payload.content)
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -394,7 +460,8 @@ def interpret_batch_page(
                     if not isinstance(raw, dict):
                         page_error = UnsupportedSourceStructureError("fr_hubeau observation must be an object")
                         break
-                    raw_station = cast("dict[str, object]", raw).get("code_station")
+                    row = cast("dict[str, object]", raw)
+                    raw_station = row.get("code_station")
                     if not isinstance(raw_station, str) or raw_station not in allowed_stations:
                         page_error = UnsupportedSourceStructureError(
                             f"fr_hubeau {coordinates.family} response contains an unexpected station identity"
@@ -403,10 +470,7 @@ def interpret_batch_page(
                     if raw_station in station_errors:
                         continue
                     try:
-                        station, timestamp, row_dict, ann_fields = _extract_observation_entry(
-                            raw, coordinates, product, allowed_stations
-                        )
-                        by_station[station].append((timestamp, row_dict, ann_fields))
+                        _append_validated_fields(row, coordinates, by_station[raw_station])
                     except UnsupportedSourceStructureError as error:
                         station_errors[raw_station] = error
             try:
@@ -450,16 +514,15 @@ def interpret_batch_page(
                 _tagged: Payload,
                 matched: Mapping[tuple[str, ProductId], Payload],
                 _cfg: ProviderConfig,
+                *,
+                _coords: FrHubeauSourceCoordinates = coordinates,
             ) -> Mapping[tuple[str, ProductId], WithIssues[MappedNativeSeries]]:
-                out: dict[tuple[str, ProductId], WithIssues[MappedNativeSeries]] = {}
-                for pair_key in matched:
-                    station, _ = pair_key
-                    entries = sorted(by_station[station], key=lambda item: item[0])
-                    frame = pl.DataFrame([item[1] for item in entries], schema=NATIVE_SCHEMA)
-                    out[pair_key] = WithIssues(
-                        MappedNativeSeries(rows=frame, annotations=_mapped_annotations(entries, coordinates))
+                return {
+                    pair_key: WithIssues(
+                        _build_native_series(pair_key[0], pair_key[1], _coords, by_station[pair_key[0]])
                     )
-                return out
+                    for pair_key in matched
+                }
 
             grouped.update(
                 parse_mapped_group(

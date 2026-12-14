@@ -11,7 +11,7 @@ import polars as pl
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
+from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
 from rivretrieve._internal.providers.ar_ina.annotations import AR_INA_SERIES_SCHEMA
 from rivretrieve._internal.providers.ar_ina.config import (
     ArInaSeriesLookupCoordinates,
@@ -93,7 +93,8 @@ def resolve_series_lookup(
             )
 
     resolved: list[SourceSeries] = []
-    availability_rows: list[dict[str, object]] = []
+    avail_series_ids: list[str] = []
+    avail_codes: list[str] = []
     seen_ids: set[int] = set()
     for index, entry in enumerate(raw_rows):
         if not isinstance(entry, dict):
@@ -154,12 +155,16 @@ def resolve_series_lookup(
 
         resolved.append(reuse_known_series(definition, known_series))
         if data_availability is not None:
-            availability_rows.append({"series_id": definition.series_id, "data_availability": data_availability})
+            avail_series_ids.append(definition.series_id)
+            avail_codes.append(data_availability)
 
     ordered = tuple(sorted(resolved, key=lambda item: int(item.identity.published_id or "0")))
-    if availability_rows:
+    if avail_series_ids:
         availability_frame = pl.DataFrame(
-            availability_rows,
+            {
+                "series_id": pl.Series("series_id", avail_series_ids, dtype=pl.String),
+                "data_availability": pl.Series("data_availability", avail_codes, dtype=pl.String),
+            },
             schema={**SERIES_STRUCTURAL_SCHEMA, **AR_INA_SERIES_SCHEMA.polars_schema()},
         )
         annotations = SeriesAnnotationTable.from_rows(schema=AR_INA_SERIES_SCHEMA, rows=availability_frame)
@@ -373,8 +378,8 @@ def _parse_observations(
                 f"INA /observaciones response for series {coords.published_series_id} must be a JSON array"
             )
 
-        deduped_rows: dict[datetime, tuple[datetime, float | None, dict[str, object]]] = {}
-        synthesized_null_times: list[str] = []
+        deduped_rows: dict[datetime, tuple[datetime, float | None]] = {}
+        synthesized_null_count = 0
 
         for index, raw_entry in enumerate(cast("list[object]", raw_document)):
             if not isinstance(raw_entry, dict):
@@ -403,8 +408,7 @@ def _parse_observations(
                         f"INA observation row on series {coords.published_series_id} at {start_utc.isoformat()} "
                         "carries a numeric value without a stored observation id"
                     )
-                # Omit server-synthesized generateRegularSeries grid-padding slots (id: null, valor: null).
-                synthesized_null_times.append(start_utc.isoformat())
+                synthesized_null_count += 1
                 continue
             if type(raw_id) is not int or raw_id <= 0:
                 raise UnsupportedSourceStructureError(
@@ -412,50 +416,50 @@ def _parse_observations(
                 )
 
             naive_time = start_utc.replace(tzinfo=None)
-            row_dict: dict[str, object] = {
-                "station_id": station,
-                "product_id": str(product),
-                "time": naive_time,
-                "value": numeric_value,
-                "time_zone": _SOURCE_ZONE,
-                "series_id": definition.series_id,
-                "facts_id": fact.facts_id,
-                "source_unit": source_unit,
-            }
             existing = deduped_rows.get(naive_time)
             if existing is not None:
-                prev_end, prev_val, _ = existing
+                prev_end, prev_val = existing
                 if prev_end != end_utc or prev_val != numeric_value:
                     raise UnsupportedSourceStructureError(
                         f"INA series {coords.published_series_id} publishes conflicting observations at {start_utc.isoformat()}"
                     )
                 continue
-            deduped_rows[naive_time] = (end_utc, numeric_value, row_dict)
+            deduped_rows[naive_time] = (end_utc, numeric_value)
 
-        # Clip validated rows to the chunk's partition bounds so stop_extension lookahead
-        # across adjacent chunks never emits cross-chunk duplicates.
-        clipped_records = [
-            record
-            for naive_time, (_, _, record) in sorted(deduped_rows.items(), key=lambda item: item[0])
-            if window.start <= naive_time <= window.end
-        ]
-        frame = pl.DataFrame(clipped_records, schema=RowsSchema.polars_schema)
+        clipped_items = sorted(
+            (
+                (naive_time, val)
+                for naive_time, (_, val) in deduped_rows.items()
+                if window.start <= naive_time <= window.end
+            ),
+            key=lambda item: item[0],
+        )
+        frame = build_rows_frame(
+            station_id=station,
+            product_id=str(product),
+            times=[t for t, _ in clipped_items],
+            values=[v for _, v in clipped_items],
+            time_zone=_SOURCE_ZONE,
+            series_id=definition.series_id,
+            facts_id=fact.facts_id,
+            source_unit=source_unit,
+        )
 
         issues: list[Issue] = []
-        if synthesized_null_times:
+        if synthesized_null_count:
             issues.append(
                 Issue(
                     severity="info",
                     code="source.synthesized_grid_null",
                     message=(
-                        f"Omitted {len(synthesized_null_times)} unstored INA generateRegularSeries "
+                        f"Omitted {synthesized_null_count} unstored INA generateRegularSeries "
                         f"grid-padding null slot(s) on series {coords.published_series_id}"
                     ),
                     details={
                         "station_id": station,
                         "product_id": str(product),
                         "series_id": definition.series_id,
-                        "count": len(synthesized_null_times),
+                        "count": synthesized_null_count,
                     },
                     provider_id=_PROVIDER_ID,
                 )

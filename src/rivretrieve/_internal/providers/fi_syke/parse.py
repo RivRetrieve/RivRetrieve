@@ -12,7 +12,7 @@ import polars as pl
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
+from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
 from rivretrieve._internal.providers.fi_syke.annotations import FI_SYKE_OBSERVATIONS_SCHEMA
 from rivretrieve._internal.providers.fi_syke.series import describe_series
 from rivretrieve._internal.source_annotations import (
@@ -135,7 +135,10 @@ def _parse_rows(payload: Payload, provider_config: ProviderConfig, rows: list[ob
             (),
         )
 
-    numeric_rows: list[dict[str, object]] = []
+    product_str = str(product)
+    collect_annotations = product_str in _ANNOTATION_PRODUCTS
+    times: list[datetime] = []
+    values: list[float | None] = []
     flag_values: list[int | None] = []
     for raw_row in rows:
         if not isinstance(raw_row, dict) or "Aika" not in raw_row or "Arvo" not in raw_row:
@@ -145,8 +148,6 @@ def _parse_rows(payload: Payload, provider_config: ProviderConfig, rows: list[ob
         if not isinstance(label, str):
             raise UnsupportedSourceStructureError("fi_syke observation timestamp is not a string")
         try:
-            # Aika carries no offset (confirmed live, #755); treated as a plain
-            # naive wall-clock label, time_zone stays an unestablished fact.
             naive_time = datetime.fromisoformat(label).replace(tzinfo=None)
         except ValueError as error:
             raise UnsupportedSourceStructureError(f"fi_syke malformed observation timestamp {label!r}") from error
@@ -157,19 +158,9 @@ def _parse_rows(payload: Payload, provider_config: ProviderConfig, rows: list[ob
             numeric_value = float(value) if value is not None else None
         except ValueError as error:
             raise UnsupportedSourceStructureError(f"fi_syke observation value {value!r} is not numeric") from error
-        numeric_rows.append(
-            {
-                "station_id": station,
-                "product_id": str(product),
-                "time": naive_time,
-                "value": numeric_value,
-                "time_zone": "unknown",
-                "series_id": series.series_id,
-                "facts_id": fact.facts_id,
-                "source_unit": fact.source_unit.value,
-            }
-        )
-        if str(product) in _ANNOTATION_PRODUCTS:
+        times.append(naive_time)
+        values.append(numeric_value)
+        if collect_annotations:
             if "Lippu_id" not in row:
                 raise UnsupportedSourceStructureError("fi_syke observation row lacks Lippu_id")
             flag_code = row["Lippu_id"]
@@ -181,18 +172,23 @@ def _parse_rows(payload: Payload, provider_config: ProviderConfig, rows: list[ob
                 raise UnsupportedSourceStructureError("fi_syke Lippu_id must be a signed 64-bit integer or null")
             flag_values.append(flag_code)
 
-    combined = (
-        pl.DataFrame(numeric_rows, schema=RowsSchema.polars_schema)
-        if numeric_rows
-        else pl.DataFrame(schema=RowsSchema.polars_schema)
+    combined = build_rows_frame(
+        station_id=station,
+        product_id=product_str,
+        times=times,
+        values=values,
+        time_zone="unknown",
+        series_id=series.series_id,
+        facts_id=fact.facts_id,
+        source_unit=fact.source_unit.value,
     )
     outcome = RetrievalOutcome(
         outcome_id=stable_id(payload.acquisition_id, series.series_id, fact.facts_id, "interval"),
         series_id=series.series_id,
         station_id=station,
-        product_id=str(product),
+        product_id=product_str,
         window=window,
-        status=OutcomeStatus.SUCCESS if numeric_rows else OutcomeStatus.EMPTY,
+        status=OutcomeStatus.SUCCESS if times else OutcomeStatus.EMPTY,
         facts_ids=(fact.facts_id,),
         retrieved_at=retrieved,
         coverage="interval",
@@ -209,11 +205,11 @@ def _parse_rows(payload: Payload, provider_config: ProviderConfig, rows: list[ob
         window=window,
         evidence=(evidence,),
     )
-    if numeric_rows and str(product) in _ANNOTATION_PRODUCTS:
+    if times and collect_annotations:
         ann_table = ObservationAnnotationTable.from_measured_rows(
             schema=FI_SYKE_OBSERVATIONS_SCHEMA,
             rows=combined,
-            columns={"Lippu_id": flag_values},
+            columns={"Lippu_id": pl.Series("Lippu_id", flag_values, dtype=pl.Int64)},
         )
         annotations = AnnotationBundle(observation_tables={FI_SYKE_OBSERVATIONS_SCHEMA.schema_id: ann_table})
     else:

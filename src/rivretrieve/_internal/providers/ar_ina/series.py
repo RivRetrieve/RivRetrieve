@@ -596,7 +596,7 @@ def _parse_utc_instant(raw: object, field_name: str, *, series_id: int) -> datet
             f"INA series {series_id} observation {field_name} must be an explicit UTC (...Z) string"
         )
     try:
-        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(raw)
     except ValueError as exc:
         raise FatalContractError(
             f"INA series {series_id} observation {field_name} is invalid ISO-8601: {raw!r}"

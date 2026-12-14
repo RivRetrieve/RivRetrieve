@@ -18,6 +18,7 @@ import polars as pl
 from rivretrieve._internal.engine import Payload, ProviderConfig, Rows, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.provider_series import NATIVE_SCHEMA, build_native_frame
 from rivretrieve._internal.providers.br_ana.annotations import (
     BR_ANA_DAILY_COTAS_SCHEMA,
     BR_ANA_DAILY_VAZAO_SCHEMA,
@@ -31,7 +32,7 @@ from rivretrieve._internal.providers.br_ana.config import (
     BrAnaSourceCoordinates,
 )
 from rivretrieve._internal.providers.br_ana.series import _DAILY_EVIDENCE, _TELEMETRY_EVIDENCE, describe_series
-from rivretrieve._internal.source_annotations import AnnotationBundle, ObservationAnnotationTable
+from rivretrieve._internal.source_annotations import AnnotationBundle, AnnotationSchema, ObservationAnnotationTable
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
     InventorySnapshot,
@@ -46,6 +47,10 @@ from rivretrieve._internal.source_series import (
 _PROVIDER = ProviderId("br_ana")
 _TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?")
 _NUMBER = re.compile(r"[+-]?[0-9]+(?:\.[0-9]+)?")
+_DAILY_SLOT_FIELDS: dict[str, tuple[tuple[int, str, str], ...]] = {
+    prefix: tuple((day, f"{prefix}_{day:02d}", f"{prefix}_{day:02d}_Status") for day in range(1, 32))
+    for prefix in ("Cota", "Vazao")
+}
 
 
 class SourceStructureError(ValueError):
@@ -56,7 +61,7 @@ class SourceStructureError(ValueError):
 class _DecodedObservations:
     rows: Rows
     issues: tuple[Issue, ...]
-    annotations: tuple[dict[str, str | None], ...]
+    annotation_columns: pl.DataFrame | None
 
 
 def _telemetry_rows(
@@ -65,7 +70,9 @@ def _telemetry_rows(
     product: ProductId,
     coordinates: BrAnaSourceCoordinates,
 ) -> _DecodedObservations:
-    entries: list[tuple[dict[str, object], dict[str, str | None]]] = []
+    times: list[datetime] = []
+    values: list[float | None] = []
+    statuses: list[str | None] = []
     status_field = f"{coordinates.field}_Status"
     for index, observation in enumerate(observations):
         if observation.get("codigoestacao") != station:
@@ -76,29 +83,9 @@ def _telemetry_rows(
         status = observation[status_field]
         if status is not None and not isinstance(status, str):
             raise SourceStructureError(f"ANA observation {index} adopted status must be a source string or null")
-        entries.append(
-            (
-                {
-                    "station_id": station,
-                    "product_id": product,
-                    "time": label,
-                    "value": _value(observation[coordinates.field], index),
-                    "time_zone": "unknown",
-                },
-                {status_field: status},
-            )
-        )
-    # Unordered source arrays are not chronology. Retain duplicate multiplicity and
-    # differing values: neither the status nor the update label authorizes selection.
-    entries.sort(key=lambda item: cast(datetime, item[0]["time"]))
-    frame = pl.DataFrame(
-        [row for row, _ in entries],
-        schema={
-            key: value
-            for key, value in RowsSchema.polars_schema.items()
-            if key not in {"series_id", "facts_id", "source_unit"}
-        },
-    )
+        times.append(label)
+        values.append(_value(observation[coordinates.field], index))
+        statuses.append(status)
     issues: tuple[Issue, ...] = ()
     if not observations:
         issues = (
@@ -110,7 +97,24 @@ def _telemetry_rows(
                 provider_id=_PROVIDER,
             ),
         )
-    return _DecodedObservations(frame, issues, tuple(annotation for _, annotation in entries))
+        return _DecodedObservations(pl.DataFrame(schema=NATIVE_SCHEMA), issues, None)
+    combined = pl.DataFrame(
+        {
+            "time": pl.Series("time", times, dtype=pl.Datetime("us")),
+            "value": pl.Series("value", values, dtype=pl.Float64),
+            status_field: pl.Series(status_field, statuses, dtype=pl.String),
+        }
+    )
+    if not combined["time"].is_sorted():
+        combined = combined.sort("time", maintain_order=True)
+    frame = build_native_frame(
+        station_id=station,
+        product_id=product,
+        times=combined["time"],
+        values=combined["value"],
+        time_zone="unknown",
+    )
+    return _DecodedObservations(frame, issues, combined.select(status_field))
 
 
 def _daily_rows(
@@ -120,9 +124,14 @@ def _daily_rows(
     coordinates: BrAnaDailySourceCoordinates,
 ) -> _DecodedObservations:
     """Decode monthly source day slots for one exact mean/consistency variant."""
-    entries: list[tuple[dict[str, object], dict[str, str | None]]] = []
+    times: list[datetime] = []
+    values: list[float | None] = []
+    statuses: list[str | None] = []
+    methods: list[str | None] = []
     consistency_field = "nivelconsistencia" if coordinates.field_prefix == "Cota" else "Nivel_Consistencia"
     method_field = "Tipo_Medicao_Cotas" if coordinates.field_prefix == "Cota" else "Metodo_Obtencao_Vazoes"
+    status_col_name = f"{coordinates.field_prefix}_Status"
+    slot_fields = _DAILY_SLOT_FIELDS[coordinates.field_prefix]
     for index, observation in enumerate(observations):
         if observation.get("codigoestacao") != station:
             raise SourceStructureError(f"ANA observation {index} station differs from the requested station")
@@ -130,8 +139,6 @@ def _daily_rows(
         consistency = observation.get(consistency_field)
         if mean not in ("0", "1") or consistency not in ("1", "2"):
             raise SourceStructureError(f"ANA observation {index} has an invalid mean or consistency code")
-        # Flag0 headers legitimately carry07:00/17:00. They are outside this
-        # mean product, not malformed daily means and never averaging inputs.
         if mean != "1" or consistency != coordinates.consistency:
             continue
         header = _time(observation.get("Data_Hora_Dado"), index)
@@ -143,9 +150,9 @@ def _daily_rows(
         if method_value is not None and not isinstance(method_value, str):
             raise SourceStructureError(f"ANA observation {index} daily method field must be a source string or null")
         last_day = monthrange(header.year, header.month)[1]
-        for day in range(1, 32):
-            field = f"{coordinates.field_prefix}_{day:02d}"
-            status_field = f"{field}_Status"
+        year = header.year
+        month = header.month
+        for day, field, status_field in slot_fields:
             if field not in observation or status_field not in observation:
                 raise SourceStructureError(f"ANA observation {index} is missing a daily value or status field")
             raw = observation[field]
@@ -153,38 +160,15 @@ def _daily_rows(
             if status is not None and not isinstance(status, str):
                 raise SourceStructureError(f"ANA observation {index} daily status must be a source string or null")
             if day > last_day:
-                # Hidro1.4 explicitly names status0 BRANCO. It is not a
-                # numeric-value sentinel: a finite value outside the month fails.
                 if raw not in (None, "") or status not in (None, "", "0"):
                     raise SourceStructureError(f"ANA observation {index} has a nonempty invalid calendar slot {field}")
                 continue
-            entries.append(
-                (
-                    {
-                        "station_id": station,
-                        "product_id": product,
-                        "time": datetime(header.year, header.month, day),
-                        "value": None if raw == "" else _value(raw, index),
-                        "time_zone": "unknown",
-                    },
-                    {
-                        f"{coordinates.field_prefix}_Status": status,
-                        method_field: method_value,
-                    },
-                )
-            )
-    # Source duplicates are observations, not authorization to choose a winner.
-    entries.sort(key=lambda item: cast(datetime, item[0]["time"]))
-    frame = pl.DataFrame(
-        [row for row, _ in entries],
-        schema={
-            key: value
-            for key, value in RowsSchema.polars_schema.items()
-            if key not in {"series_id", "facts_id", "source_unit"}
-        },
-    )
+            times.append(datetime(year, month, day))
+            values.append(None if raw == "" else _value(raw, index))
+            statuses.append(status)
+            methods.append(method_value)
     issues: tuple[Issue, ...] = ()
-    if not entries:
+    if not times:
         issues = (
             Issue(
                 severity="warning",
@@ -194,7 +178,25 @@ def _daily_rows(
                 provider_id=_PROVIDER,
             ),
         )
-    return _DecodedObservations(frame, issues, tuple(annotation for _, annotation in entries))
+        return _DecodedObservations(pl.DataFrame(schema=NATIVE_SCHEMA), issues, None)
+    combined = pl.DataFrame(
+        {
+            "time": pl.Series("time", times, dtype=pl.Datetime("us")),
+            "value": pl.Series("value", values, dtype=pl.Float64),
+            status_col_name: pl.Series(status_col_name, statuses, dtype=pl.String),
+            method_field: pl.Series(method_field, methods, dtype=pl.String),
+        }
+    )
+    if not combined["time"].is_sorted():
+        combined = combined.sort("time", maintain_order=True)
+    frame = build_native_frame(
+        station_id=station,
+        product_id=product,
+        times=combined["time"],
+        values=combined["value"],
+        time_zone="unknown",
+    )
+    return _DecodedObservations(frame, issues, combined.select(status_col_name, method_field))
 
 
 def _observations(content: bytes) -> list[dict[str, object]]:
@@ -276,10 +278,9 @@ def _parse_pair_from_observations(
     include_sibling_daily: bool,
 ) -> ParsedSeries:
     definitions = []
-    frames = []
-    part_bundles: list[AnnotationBundle] = []
-    row_offsets: list[int] = []
-    running_rows = 0
+    frames: list[pl.DataFrame] = []
+    ann_frames: list[pl.DataFrame] = []
+    ann_schema: AnnotationSchema | None = None
     outcomes = []
     issues = []
     window = SeriesWindow(
@@ -411,16 +412,10 @@ def _parse_pair_from_observations(
                 schema = (
                     BR_ANA_TELEMETRY_COTA_SCHEMA if native.field == "Cota_Adotada" else BR_ANA_TELEMETRY_VAZAO_SCHEMA
                 )
-            if len(decoded.annotations) != annotated_rows.height:
+            if decoded.annotation_columns is None or decoded.annotation_columns.height != annotated_rows.height:
                 raise FatalContractError("ANA parsed rows and observation annotations count mismatch")
-            ann_table = ObservationAnnotationTable.from_measured_rows(
-                schema=schema,
-                rows=annotated_rows,
-                columns={field.name: [item[field.name] for item in decoded.annotations] for field in schema.fields},
-            )
-            part_bundles.append(AnnotationBundle(observation_tables={schema.schema_id: ann_table}))
-            row_offsets.append(running_rows)
-            running_rows += annotated_rows.height
+            ann_schema = schema
+            ann_frames.append(decoded.annotation_columns)
         issues.extend(decoded.issues)
         outcomes.append(
             RetrievalOutcome(
@@ -542,16 +537,23 @@ def _parse_pair_from_observations(
         evidence=(_DAILY_EVIDENCE if isinstance(coordinates, BrAnaDailySourceCoordinates) else _TELEMETRY_EVIDENCE,),
         reason=reason,
     )
-    rows = pl.concat(frames) if frames else pl.DataFrame(schema=RowsSchema.polars_schema)
-    bundle = (
-        AnnotationBundle.merge_sorted(
-            part_bundles,
-            row_offsets=row_offsets,
-            old_to_new={index: index for index in range(rows.height)},
-        )
-        if part_bundles
-        else AnnotationBundle.empty()
+    rows = (
+        frames[0]
+        if len(frames) == 1
+        else (pl.concat(frames) if frames else pl.DataFrame(schema=RowsSchema.polars_schema))
     )
+    if ann_frames and ann_schema is not None:
+        combined_ann = ann_frames[0] if len(ann_frames) == 1 else pl.concat(ann_frames)
+        if combined_ann.height != rows.height:
+            raise FatalContractError("ANA parsed rows and observation annotations count mismatch")
+        ann_table = ObservationAnnotationTable.from_measured_rows(
+            schema=ann_schema,
+            rows=rows,
+            columns=combined_ann,
+        )
+        bundle = AnnotationBundle(observation_tables={ann_schema.schema_id: ann_table}).canonicalize_for_sorted_rows()
+    else:
+        bundle = AnnotationBundle.empty()
     return ParsedSeries(
         rows.select(list(RowsSchema.polars_schema)),
         tuple(definitions),

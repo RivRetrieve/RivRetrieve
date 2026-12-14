@@ -15,7 +15,7 @@ import polars as pl
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
+from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
 from rivretrieve._internal.providers.at_ehyd.annotations import AT_EHYD_SERIES_SCHEMA
 from rivretrieve._internal.providers.at_ehyd.config import (
     AtEhydInfoCoordinates,
@@ -664,7 +664,8 @@ def _parse_owf_csv(
     if not non_empty:
         raise UnsupportedSourceStructureError("eHYD owf CSV lacks observation or Lücke lines after Werte:")
 
-    numeric_rows: list[dict[str, object]] = []
+    times: list[datetime] = []
+    values: list[float] = []
     gap_labels: list[str] = []
 
     if len(non_empty) == 1 and _OWF_INVALID_BODY_RE.fullmatch(non_empty[0]) is not None:
@@ -682,7 +683,14 @@ def _parse_owf_csv(
                     f"Malformed eHYD owf observation timestamp {ts_label!r} on line {index}"
                 )
             try:
-                timestamp = datetime.strptime(ts_label, "%d.%m.%Y %H:%M:%S")
+                timestamp = datetime(
+                    int(ts_label[6:10]),
+                    int(ts_label[3:5]),
+                    int(ts_label[0:2]),
+                    int(ts_label[11:13]),
+                    int(ts_label[14:16]),
+                    int(ts_label[17:19]),
+                )
             except ValueError as error:
                 raise UnsupportedSourceStructureError(
                     f"Invalid eHYD owf calendar timestamp {ts_label!r} on line {index}"
@@ -713,18 +721,8 @@ def _parse_owf_csv(
             value = float(val_token.replace(",", "."))
             if not isfinite(value):
                 raise UnsupportedSourceStructureError(f"Non-finite eHYD owf observation value at {ts_label}")
-            numeric_rows.append(
-                {
-                    "station_id": station,
-                    "product_id": str(product),
-                    "time": timestamp,
-                    "value": value,
-                    "time_zone": "unknown",
-                    "series_id": definition.series_id,
-                    "facts_id": fact.facts_id,
-                    "source_unit": fact.source_unit.value,
-                }
-            )
+            times.append(timestamp)
+            values.append(value)
             prev_was_gap = False
 
     issues: list[Issue] = []
@@ -733,8 +731,8 @@ def _parse_owf_csv(
     covered_bounds: tuple[datetime, datetime] | None = None
     if finite_bounds is not None:
         t_start, raw_t_end = finite_bounds
-        first_time = cast("datetime", numeric_rows[0]["time"]) if numeric_rows else None
-        last_time = cast("datetime", numeric_rows[-1]["time"]) if numeric_rows else None
+        first_time = times[0] if times else None
+        last_time = times[-1] if times else None
         cand_start = min(t_start, first_time) if first_time is not None else t_start
         cand_end = (
             raw_t_end if (last_time is not None and last_time >= raw_t_end) else raw_t_end - timedelta(microseconds=1)
@@ -751,7 +749,7 @@ def _parse_owf_csv(
             station_id=station,
             product_id=str(product),
             window=covered_window,
-            status=OutcomeStatus.SUCCESS if numeric_rows else OutcomeStatus.EMPTY,
+            status=OutcomeStatus.SUCCESS if times else OutcomeStatus.EMPTY,
             facts_ids=(fact.facts_id,),
             retrieved_at=retrieved,
             coverage="interval",
@@ -785,12 +783,10 @@ def _parse_owf_csv(
         )
         primary_outcome_id: str | None = positive_outcome.outcome_id
     else:
-        if numeric_rows:
-            active_start = cast("datetime", numeric_rows[0]["time"])
-            active_end = cast("datetime", numeric_rows[-1]["time"])
-            obs_keys = tuple(
-                dict.fromkeys((fact.facts_id, cast("datetime", row["time"]), "unknown") for row in numeric_rows)
-            )
+        if times:
+            active_start = times[0]
+            active_end = times[-1]
+            obs_keys = tuple(dict.fromkeys((fact.facts_id, ts, "unknown") for ts in times))
             obs_outcome = RetrievalOutcome(
                 outcome_id=stable_id(payload.acquisition_id, definition.series_id, fact.facts_id, "observations"),
                 series_id=definition.series_id,
@@ -868,7 +864,16 @@ def _parse_owf_csv(
         )
 
     return ParsedSeries(
-        pl.DataFrame(numeric_rows, schema=RowsSchema.polars_schema),
+        build_rows_frame(
+            station_id=station,
+            product_id=str(product),
+            times=times,
+            values=values,
+            time_zone="unknown",
+            series_id=definition.series_id,
+            facts_id=fact.facts_id,
+            source_unit=fact.source_unit.value,
+        ),
         (definition,),
         (inventory,),
         tuple(outcomes),
@@ -1091,13 +1096,14 @@ def _parse_pegel_bgis_rows(
             reason="Empty rolling pegelBgis buffer does not establish retention or empty interval coverage",
         )
 
-    rows: list[dict[str, object]] = []
+    times: list[datetime] = []
+    values: list[float | None] = []
     prev_ts: datetime | None = None
     for index, (raw_ts, raw_val) in enumerate(zip(categories, data, strict=True)):
         if not isinstance(raw_ts, str) or _PEGEL_BGIS_TIME_RE.fullmatch(raw_ts) is None:
             raise UnsupportedSourceStructureError(f"Malformed eHYD pegelBgis timestamp at index {index}: {raw_ts!r}")
         try:
-            timestamp = datetime.strptime(raw_ts, "%Y-%m-%d %H:%M:%S")
+            timestamp = datetime.fromisoformat(raw_ts)
         except ValueError as error:
             raise UnsupportedSourceStructureError(
                 f"Invalid eHYD pegelBgis calendar timestamp at index {index}: {raw_ts!r}"
@@ -1106,22 +1112,12 @@ def _parse_pegel_bgis_rows(
             raise UnsupportedSourceStructureError("Out-of-order eHYD pegelBgis timestamp sequence")
         prev_ts = timestamp
         number = _validated_json_number(raw_val, context=f"pegelBgis[{index}]")
-        rows.append(
-            {
-                "station_id": station,
-                "product_id": str(product),
-                "time": timestamp,
-                "value": number,
-                "time_zone": "+01:00",
-                "series_id": definition.series_id,
-                "facts_id": fact.facts_id,
-                "source_unit": fact.source_unit.value,
-            }
-        )
+        times.append(timestamp)
+        values.append(number)
 
-    active_start = cast("datetime", rows[0]["time"])
-    active_end = cast("datetime", rows[-1]["time"])
-    obs_keys = tuple(dict.fromkeys((fact.facts_id, cast("datetime", row["time"]), "+01:00") for row in rows))
+    active_start = times[0]
+    active_end = times[-1]
+    obs_keys = tuple(dict.fromkeys((fact.facts_id, ts, "+01:00") for ts in times))
     outcomes: list[RetrievalOutcome] = [
         RetrievalOutcome(
             outcome_id=stable_id(payload.acquisition_id, definition.series_id, fact.facts_id, "bgis-observations"),
@@ -1164,7 +1160,16 @@ def _parse_pegel_bgis_rows(
         reason="Rolling pegelBgis snapshot does not establish exhaustive historical coverage",
     )
     return ParsedSeries(
-        pl.DataFrame(rows, schema=RowsSchema.polars_schema),
+        build_rows_frame(
+            station_id=station,
+            product_id=str(product),
+            times=times,
+            values=values,
+            time_zone="+01:00",
+            series_id=definition.series_id,
+            facts_id=fact.facts_id,
+            source_unit=fact.source_unit.value,
+        ),
         (definition,),
         (inventory,),
         tuple(outcomes),
@@ -1196,7 +1201,8 @@ def _parse_pegel_longterm_rows(
             "eHYD pegelLongterm points_in_time and current_value must be non-empty equal-length arrays"
         )
 
-    parsed_pairs: list[tuple[datetime, float | None]] = []
+    times: list[datetime] = []
+    values: list[float | None] = []
     last_non_null_index: int | None = None
     prev_ts: datetime | None = None
     for index, (raw_date, raw_val) in enumerate(zip(points_in_time, current_value, strict=True)):
@@ -1205,7 +1211,7 @@ def _parse_pegel_longterm_rows(
                 f"Malformed eHYD pegelLongterm points_in_time entry at index {index}: {raw_date!r}"
             )
         try:
-            timestamp = datetime.strptime(raw_date, "%Y-%m-%d")
+            timestamp = datetime.fromisoformat(raw_date)
         except ValueError as error:
             raise UnsupportedSourceStructureError(
                 f"Invalid eHYD pegelLongterm calendar date at index {index}: {raw_date!r}"
@@ -1216,7 +1222,8 @@ def _parse_pegel_longterm_rows(
         number = _validated_json_number(raw_val, context=f"pegelLongterm[{index}]")
         if number is not None:
             last_non_null_index = index
-        parsed_pairs.append((timestamp, number))
+        times.append(timestamp)
+        values.append(number)
 
     if last_non_null_index is None:
         return _unresolved_telemetry_result(
@@ -1232,23 +1239,11 @@ def _parse_pegel_longterm_rows(
             reason="All-null current_value telemetry series does not establish empty interval coverage",
         )
 
-    active_pairs = parsed_pairs[: last_non_null_index + 1]
-    rows = [
-        {
-            "station_id": station,
-            "product_id": str(product),
-            "time": timestamp,
-            "value": number,
-            "time_zone": "unknown",
-            "series_id": definition.series_id,
-            "facts_id": fact.facts_id,
-            "source_unit": fact.source_unit.value,
-        }
-        for timestamp, number in active_pairs
-    ]
-    active_start = active_pairs[0][0]
-    active_end = active_pairs[-1][0] + timedelta(days=1) - timedelta(microseconds=1)
-    obs_keys = tuple(dict.fromkeys((fact.facts_id, timestamp, "unknown") for timestamp, _ in active_pairs))
+    active_times = times[: last_non_null_index + 1]
+    active_values = values[: last_non_null_index + 1]
+    active_start = active_times[0]
+    active_end = active_times[-1] + timedelta(days=1) - timedelta(microseconds=1)
+    obs_keys = tuple(dict.fromkeys((fact.facts_id, ts, "unknown") for ts in active_times))
     outcomes: list[RetrievalOutcome] = [
         RetrievalOutcome(
             outcome_id=stable_id(payload.acquisition_id, definition.series_id, fact.facts_id, "longterm-observations"),
@@ -1291,7 +1286,16 @@ def _parse_pegel_longterm_rows(
         reason="Current-year pegelLongterm telemetry snapshot does not establish exhaustive historical coverage",
     )
     return ParsedSeries(
-        pl.DataFrame(rows, schema=RowsSchema.polars_schema),
+        build_rows_frame(
+            station_id=station,
+            product_id=str(product),
+            times=active_times,
+            values=active_values,
+            time_zone="unknown",
+            series_id=definition.series_id,
+            facts_id=fact.facts_id,
+            source_unit=fact.source_unit.value,
+        ),
         (definition,),
         (inventory,),
         tuple(outcomes),

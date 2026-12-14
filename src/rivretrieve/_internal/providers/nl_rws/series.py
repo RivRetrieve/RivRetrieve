@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import cast
 
@@ -208,17 +208,47 @@ def _nested_code(mapping: Mapping[str, object], key: str) -> str:
     return ""
 
 
-def parse_tijdstip_offset(tijdstip: str) -> tuple[datetime, str]:
-    """Parse an ISO-8601 DDAPI 2.0 ``Tijdstip`` into a naive wall-clock datetime and explicit offset string."""
+_COMMON_OFFSETS: dict[timedelta, str] = {
+    timedelta(hours=1): "+01:00",
+    timedelta(hours=2): "+02:00",
+    timedelta(0): "+00:00",
+}
+
+
+def parse_tijdstip(tijdstip: str) -> tuple[datetime, str, datetime]:
+    """Parse an ISO-8601 DDAPI 2.0 ``Tijdstip`` once into naive wall-clock time, offset string, and UTC instant."""
     parsed = datetime.fromisoformat(tijdstip)
     offset = parsed.utcoffset()
     if offset is None:
         raise FatalContractError(f"nl_rws Tijdstip is missing an explicit UTC offset: {tijdstip!r}")
-    total_minutes = int(offset.total_seconds() // 60)
-    sign = "+" if total_minutes >= 0 else "-"
-    hours, minutes = divmod(abs(total_minutes), 60)
-    offset_str = f"{sign}{hours:02d}:{minutes:02d}"
-    return parsed.replace(tzinfo=None), offset_str
+    offset_str = _COMMON_OFFSETS.get(offset)
+    if offset_str is None:
+        total_minutes = int(offset.total_seconds() // 60)
+        sign = "+" if total_minutes >= 0 else "-"
+        hours, minutes = divmod(abs(total_minutes), 60)
+        offset_str = f"{sign}{hours:02d}:{minutes:02d}"
+    return parsed.replace(tzinfo=None), offset_str, parsed.astimezone(UTC)
+
+
+def parse_tijdstip_offset(tijdstip: str) -> tuple[datetime, str]:
+    """Parse an ISO-8601 DDAPI 2.0 ``Tijdstip`` into a naive wall-clock datetime and explicit offset string."""
+    native_time, offset_str, _ = parse_tijdstip(tijdstip)
+    return native_time, offset_str
+
+
+def clean_observation_value(
+    numeric_value: float | int | None,
+    alphanumeric_value: str | None,
+) -> float | None:
+    """Return finite float reading or ``None`` when the observation slot carries a missing or sentinel value."""
+    if numeric_value is None or isinstance(numeric_value, bool):
+        return None
+    val = float(numeric_value)
+    if not math.isfinite(val) or abs(val) >= MISSING_SENTINEL_THRESHOLD:
+        return None
+    if alphanumeric_value is not None and alphanumeric_value.strip().upper() == MISSING_ALPHANUMERIC_SENTINEL:
+        return None
+    return val
 
 
 def is_missing_observation_value(
@@ -234,14 +264,7 @@ def is_missing_observation_value(
     a finite numeric reading. Valid ``0.0`` and negative readings return False.
     """
     del quality_code
-    if numeric_value is None:
-        return True
-    if isinstance(numeric_value, bool):
-        return True
-    val = float(numeric_value)
-    if not math.isfinite(val) or abs(val) >= MISSING_SENTINEL_THRESHOLD:
-        return True
-    return alphanumeric_value is not None and alphanumeric_value.strip().upper() == MISSING_ALPHANUMERIC_SENTINEL
+    return clean_observation_value(numeric_value, alphanumeric_value) is None
 
 
 @lru_cache(maxsize=256)

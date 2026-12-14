@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from types import MappingProxyType
 
 import polars as pl
+import polars.testing as pl_testing
 import pytest
 
 from rivretrieve._internal.engine import (
@@ -11,6 +12,7 @@ from rivretrieve._internal.engine import (
     Payload,
     ProductConfig,
     ProviderConfig,
+    RowsSchema,
     SourceCallOrigin,
     SourceCoordinates,
     Unit,
@@ -29,6 +31,8 @@ from rivretrieve._internal.provider_series import (
     MappedNativeSeries,
     SeriesMapping,
     UnsupportedSourceStructureError,
+    build_native_frame,
+    build_rows_frame,
     parse_mapped_group,
     parse_mapped_series,
 )
@@ -306,3 +310,104 @@ def test_parse_mapped_series_merges_annotations_across_multiple_products_with_of
     table = parsed.annotations.observation_tables[schema.schema_id]
     assert table.measurement_indices == (2,)
     assert table.rows["flag"].to_list() == ["stage_ok"]
+
+
+def test_build_native_frame_empty_scalar_and_columnar_inputs() -> None:
+    empty = build_native_frame(
+        station_id="s1",
+        product_id=ProductId("discharge"),
+        times=[],
+        values=[],
+        time_zone="+00:00",
+    )
+    pl_testing.assert_frame_equal(empty, pl.DataFrame(schema=NATIVE_SCHEMA))
+
+    t1 = datetime(2026, 1, 1, 0, 0)
+    t2 = datetime(2026, 1, 1, 1, 0)
+    scalar_meta = build_native_frame(
+        station_id="s1",
+        product_id=ProductId("discharge"),
+        times=[t1, t2],
+        values=[1.5, None],
+        time_zone="unknown",
+    )
+    expected = pl.DataFrame(
+        {
+            "station_id": ["s1", "s1"],
+            "product_id": ["discharge", "discharge"],
+            "time": [t1, t2],
+            "value": [1.5, None],
+            "time_zone": ["unknown", "unknown"],
+        },
+        schema=NATIVE_SCHEMA,
+    )
+    pl_testing.assert_frame_equal(scalar_meta, expected)
+
+    series_meta = build_native_frame(
+        station_id=pl.Series("station_id", ["s1", "s2"], dtype=pl.String),
+        product_id=["discharge", "stage"],
+        times=pl.Series("time", [t1, t2], dtype=pl.Datetime("us")),
+        values=pl.Series("value", [1.5, 2.5], dtype=pl.Float64),
+        time_zone=["+01:00", "+02:00"],
+    )
+    expected_series = pl.DataFrame(
+        {
+            "station_id": ["s1", "s2"],
+            "product_id": ["discharge", "stage"],
+            "time": [t1, t2],
+            "value": [1.5, 2.5],
+            "time_zone": ["+01:00", "+02:00"],
+        },
+        schema=NATIVE_SCHEMA,
+    )
+    pl_testing.assert_frame_equal(series_meta, expected_series)
+
+    with pytest.raises(pl.exceptions.ShapeError):
+        build_native_frame(
+            station_id="s1",
+            product_id="discharge",
+            times=[t1, t2],
+            values=[1.5],
+            time_zone="+00:00",
+        )
+
+
+def test_build_rows_frame_empty_scalar_and_nullable_source_unit() -> None:
+    empty = build_rows_frame(
+        station_id="s1",
+        product_id="discharge",
+        times=[],
+        values=[],
+        time_zone="+00:00",
+        series_id="ser1",
+        facts_id="f1",
+        source_unit="m3/s",
+    )
+    pl_testing.assert_frame_equal(empty, pl.DataFrame(schema=RowsSchema.polars_schema))
+
+    t1 = datetime(2026, 1, 1, 0, 0)
+    t2 = datetime(2026, 1, 1, 1, 0)
+    frame = build_rows_frame(
+        station_id="s1",
+        product_id=ProductId("discharge"),
+        times=[t1, t2],
+        values=[None, 3.25],
+        time_zone=["+01:00", "+02:00"],
+        series_id="ser1",
+        facts_id=["f1", "f2"],
+        source_unit=None,
+    )
+    expected = pl.DataFrame(
+        {
+            "station_id": ["s1", "s1"],
+            "product_id": ["discharge", "discharge"],
+            "time": [t1, t2],
+            "value": [None, 3.25],
+            "time_zone": ["+01:00", "+02:00"],
+            "series_id": ["ser1", "ser1"],
+            "facts_id": ["f1", "f2"],
+            "source_unit": [None, None],
+        },
+        schema=RowsSchema.polars_schema,
+    )
+    pl_testing.assert_frame_equal(frame, expected)

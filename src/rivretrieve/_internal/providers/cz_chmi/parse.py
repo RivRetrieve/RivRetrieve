@@ -9,14 +9,12 @@ from datetime import datetime
 from math import isfinite
 from typing import cast
 
-import polars as pl
-
 from rivretrieve._internal.engine import Payload, ProviderConfig, Rows, Unit, WithIssues
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import (
-    NATIVE_SCHEMA,
     UnsupportedSourceStructureError,
+    build_native_frame,
     parse_mapped_group,
     parse_mapped_series,
 )
@@ -121,7 +119,8 @@ def _extract_native_group(
             if raw_series.get("unit") != _NATIVE_UNITS[product.unit]:
                 raise UnsupportedSourceStructureError(f"cz_chmi native unit differs from config for {product_id}")
             values = _values(raw_series)
-            records: list[dict[str, object]] = []
+            times: list[datetime] = []
+            parsed_values: list[float | None] = []
             for row_number, raw_row in enumerate(values, start=1):
                 if not isinstance(raw_row, list) or len(raw_row) != 2:
                     raise UnsupportedSourceStructureError(
@@ -147,16 +146,16 @@ def _extract_native_group(
                     ) from error
                 if number is not None and not isfinite(number):
                     raise UnsupportedSourceStructureError(f"cz_chmi {ts_con_id} row {row_number} value must be finite")
-                records.append(
-                    {
-                        "station_id": station_id,
-                        "product_id": product_id,
-                        "time": wall_clock,
-                        "value": number,
-                        "time_zone": "+00:00",
-                    }
-                )
-            results[pair_key] = WithIssues(value=pl.DataFrame(records, schema=NATIVE_SCHEMA), issues=())
+                times.append(wall_clock)
+                parsed_values.append(number)
+            frame = build_native_frame(
+                station_id=station_id,
+                product_id=product_id,
+                times=times,
+                values=parsed_values,
+                time_zone="+00:00",
+            )
+            results[pair_key] = WithIssues(value=frame, issues=())
         except UnsupportedSourceStructureError as error:
             results[pair_key] = error
 
