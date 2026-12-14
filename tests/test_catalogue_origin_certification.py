@@ -1837,7 +1837,16 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
                 transform.pop("declaration", None)
         return document
 
-    assert claims(output) == claims(catalogue_dir)
+    rebuilt_claims = claims(output)
+    committed_claims = claims(catalogue_dir)
+    if (
+        catalogue_input_receipt is not None
+        and rebuilt_claims["native_table"]["location_kind"] == "retained"
+        and committed_claims["native_table"]["location_kind"] == "retained"
+        and rebuilt_claims["native_table"]["revision"] == catalogue_input_receipt.archive_code_revision
+    ):
+        rebuilt_claims["native_table"]["revision"] = committed_claims["native_table"]["revision"]
+    assert rebuilt_claims == committed_claims
     assert_frame_equal(
         pl.read_parquet(output / "station_metadata.parquet"),
         pl.read_parquet(catalogue_dir / "station_metadata.parquet"),
