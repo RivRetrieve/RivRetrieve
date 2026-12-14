@@ -18,7 +18,7 @@ With #1247 already merged on `main`, `ObservationAnnotationTable.from_measured_r
 
 Convert all 14 remaining row-dict live providers rather than a partial subset. The 5 non-high-volume providers (`at_ehyd`, `ba_fhmzbih`, `cz_chmi`, `fi_syke`, `fr_hydroportail`) are the simplest 5 in the set; converting all 14 eliminates every remaining row-dict anti-pattern ahead of the maintainer documentation refresh in [#1249](https://github.com/RivRetrieve/RivRetrieve/issues/1249) and leaves all 26 live providers uniformly columnar.
 
-Follow the established columnar idiom in `src/rivretrieve/_internal/providers/de_pegelonline/parse.py:83-165` and `src/rivretrieve/_internal/source_annotations.py:488, 528`:
+Follow the established columnar idiom in `src/rivretrieve/_internal/providers/de_pegelonline/parse.py:83-165` and `src/rivretrieve/_internal/source_annotations.py:488, 520, 533-536`:
 - Short-circuit empty inputs (`n == 0`) with `pl.DataFrame(schema=RowsSchema.polars_schema)` or `pl.DataFrame(schema=NATIVE_SCHEMA)`.
 - Accumulate varying columns into parallel typed Python lists (`times`, `values`, and any varying metadata/annotation columns) rather than per-row dicts.
 - Build constant metadata columns with `pl.repeat(value, n, dtype=pl.String, eager=True)` (or `pl.lit(...).alias(...)` when extending an existing frame), avoiding Python `[const] * n` pointer lists and `list[dict]` frame construction.
@@ -88,8 +88,8 @@ All 14 providers below were verified on `main` (`e2330123`). While converting ea
 
 Following the established pattern in `tests/benchmarks/catalogue_discovery.py` and [#1213](https://github.com/RivRetrieve/RivRetrieve/issues/1213):
 - Add a standalone benchmark script `tests/benchmarks/live_parsing.py` (run manually via `uv run --frozen python tests/benchmarks/live_parsing.py` and optionally `--baseline-repo /path/to/main`; not executed as a flaky timing gate inside `pytest --logic-only`).
-- Use deterministic synthetic payloads matching real provider response shapes (no network access, no controlled evidence), covering the high-volume/multi-pass parsers (`usgs_nwis`, `nl_rws`, `ch_foen`, `fr_hubeau`, `br_ana`, `au_bom`, `dk_vanda`, `no_nve`, `ar_ina`) plus representative mapped/smaller parsers (such as `fr_hydroportail` and `cz_chmi`).
-- Measure median wall-clock latency (ms) and peak Python heap (`tracemalloc` peak MiB) on identical inputs before and after the change.
+- Use deterministic synthetic payloads matching real provider response shapes (no network access, no controlled evidence), invoked through stable provider stage entrypoints (`parse` / `parse_group` / `interpret_page`) so `--baseline-repo` compares cleanly across revisions. Cover the high-volume/multi-pass parsers (`usgs_nwis`, `nl_rws`, `ch_foen`, `fr_hubeau`, `br_ana`, `au_bom`, `dk_vanda`, `no_nve`, `ar_ina`) plus representative mapped/smaller parsers (such as `fr_hydroportail` and `cz_chmi`).
+- Measure median wall-clock latency (ms) on uninstrumented runs and peak Python heap (`tracemalloc` peak MiB) in a separate pass (so allocation hooks do not skew wall-clock latency) on identical inputs before and after the change.
 - Verify exact output equivalence (`rows`, `AnnotationBundle`, `SourceSeries`, `RetrievalOutcome`, and `Issue` equality) separately from timing. Use the #1214 measurements as reference points rather than rigid pass/fail speedup thresholds, and report before/after numbers and any memory trade-offs in the PR / completion summary.
 
 ## Scope boundaries and exclusions
