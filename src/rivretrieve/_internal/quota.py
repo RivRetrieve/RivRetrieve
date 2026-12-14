@@ -9,7 +9,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
@@ -263,6 +263,8 @@ class QuotaCoordinator(Protocol):
 class _ServiceRuntimeState:
     in_flight: int = 0
     last_started_at: float | None = None
+    last_committed_started_at: float | None = None
+    active_grant_starts: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -316,13 +318,28 @@ class ProcessQuotaCoordinator:
         self._services: dict[str, _ServiceRuntimeState] = {}
         self._buckets: dict[tuple[str, str, str], _RuleBucketState] = {}
         self._active_grants: dict[str, LeaseGrant] = {}
+        self._completed_grant_ids: set[str] = set()
 
     def clear(self) -> None:
         with self._cond:
             self._services.clear()
             self._buckets.clear()
             self._active_grants.clear()
+            self._completed_grant_ids.clear()
             self._cond.notify_all()
+
+    @staticmethod
+    def _recompute_last_started_at(svc: _ServiceRuntimeState) -> None:
+        latest = svc.last_committed_started_at
+        for started_at in svc.active_grant_starts.values():
+            if latest is None or started_at > latest:
+                latest = started_at
+        svc.last_started_at = latest
+
+    @staticmethod
+    def _remove_timestamp(timestamps: deque[float], target: float) -> None:
+        with suppress(ValueError):
+            timestamps.remove(target)
 
     def _service_state(self, service_id: str) -> _ServiceRuntimeState:
         state = self._services.get(service_id)
@@ -506,8 +523,11 @@ class ProcessQuotaCoordinator:
                 return WaitDirective(kind=WaitDecisionKind.PACING, delay_seconds=remaining_pace)
 
         # 5. Reserve slot and quota timestamps atomically.
+        grant_id = uuid4().hex
         svc.in_flight += 1
-        svc.last_started_at = now
+        svc.active_grant_starts[grant_id] = now
+        if svc.last_started_at is None or now > svc.last_started_at:
+            svc.last_started_at = now
         rule_seqs: dict[str, int] = {}
         for rule in policy.quotas:
             bkey = self._bucket_key(policy.service_id, rule, account_slot)
@@ -526,7 +546,7 @@ class ProcessQuotaCoordinator:
                 self._bucket(bkey).edge_tolerance = policy.rate_limit_feedback.edge_tolerance
 
         grant = LeaseGrant(
-            grant_id=uuid4().hex,
+            grant_id=grant_id,
             service_id=policy.service_id,
             started_at=now,
             rule_seqs=rule_seqs,
@@ -619,6 +639,8 @@ class ProcessQuotaCoordinator:
     ) -> None:
         resolved_policy = policy if policy is not None else grant.policy
         with self._cond:
+            if grant.grant_id in self._active_grants:
+                self._completed_grant_ids.add(grant.grant_id)
             current = self._clock.monotonic() if now is None else now
             if resolved_policy is not None:
                 feedback = resolved_policy.rate_limit_feedback
@@ -663,23 +685,47 @@ class ProcessQuotaCoordinator:
                             b.server_exhausted = True
                             b.server_exhausted_reason = "Publisher returned HTTP 429 without Retry-After or reset time."
 
+    def _release_locked(self, grant: LeaseGrant, *, rollback_unused: bool) -> None:
+        completed = grant.grant_id in self._completed_grant_ids
+        if self._active_grants.pop(grant.grant_id, None) is None:
+            return
+        self._completed_grant_ids.discard(grant.grant_id)
+        should_rollback = rollback_unused and not completed
+        svc = self._services.get(grant.service_id)
+        if svc is not None:
+            if svc.in_flight > 0:
+                svc.in_flight -= 1
+            started = svc.active_grant_starts.pop(grant.grant_id, None)
+            if (
+                not should_rollback
+                and started is not None
+                and (svc.last_committed_started_at is None or started > svc.last_committed_started_at)
+            ):
+                svc.last_committed_started_at = started
+            self._recompute_last_started_at(svc)
+        for rule_id, seq in grant.rule_seqs.items():
+            for prefix in ("shared", f"acct:{grant.account_slot}"):
+                bucket = self._buckets.get((grant.service_id, rule_id, prefix))
+                if bucket is None:
+                    continue
+                was_in_flight = seq in bucket.in_flight_seqs
+                bucket.in_flight_seqs.discard(seq)
+                if should_rollback and was_in_flight:
+                    self._remove_timestamp(bucket.timestamps, grant.started_at)
+                if bucket.snapshot_seq > 0:
+                    bucket.starts_since_snapshot = sum(
+                        1 for active_seq in bucket.in_flight_seqs if active_seq > bucket.snapshot_seq
+                    )
+        self._cond.notify_all()
+
     def release(self, grant: LeaseGrant) -> None:
         with self._cond:
-            if self._active_grants.pop(grant.grant_id, None) is None:
-                return
-            svc = self._services.get(grant.service_id)
-            if svc is not None and svc.in_flight > 0:
-                svc.in_flight -= 1
-            for rule_id, seq in grant.rule_seqs.items():
-                for prefix in ("shared", f"acct:{grant.account_slot}"):
-                    bucket = self._buckets.get((grant.service_id, rule_id, prefix))
-                    if bucket is not None:
-                        bucket.in_flight_seqs.discard(seq)
-                        if bucket.snapshot_seq > 0:
-                            bucket.starts_since_snapshot = sum(
-                                1 for active_seq in bucket.in_flight_seqs if active_seq > bucket.snapshot_seq
-                            )
-            self._cond.notify_all()
+            self._release_locked(grant, rollback_unused=False)
+
+    def release_unused(self, grant: LeaseGrant) -> None:
+        """Release an unused lease and undo its attempt, sequence, and pacing reservations."""
+        with self._cond:
+            self._release_locked(grant, rollback_unused=True)
 
 
 _PROCESS_QUOTA_COORDINATOR = ProcessQuotaCoordinator()
@@ -700,6 +746,7 @@ class _PregrantedLeaseHolder:
     """Single-use thread-local handoff box for a scheduler-granted attempt lease."""
 
     grant: LeaseGrant
+    coordinator: QuotaCoordinator | None = None
     consumed: bool = False
 
 
@@ -707,10 +754,14 @@ _PREGRANTED_LOCAL = threading.local()
 
 
 @contextmanager
-def use_pregranted_lease(grant: LeaseGrant) -> Generator[_PregrantedLeaseHolder]:
+def use_pregranted_lease(
+    grant: LeaseGrant,
+    *,
+    coordinator: QuotaCoordinator | None = None,
+) -> Generator[_PregrantedLeaseHolder]:
     """Bind one scheduler-acquired ``LeaseGrant`` to the current worker thread for one attempt."""
     previous = getattr(_PREGRANTED_LOCAL, "holder", None)
-    holder = _PregrantedLeaseHolder(grant=grant)
+    holder = _PregrantedLeaseHolder(grant=grant, coordinator=coordinator)
     _PREGRANTED_LOCAL.holder = holder
     try:
         yield holder
@@ -725,3 +776,23 @@ def take_pregranted_lease(service_id: str) -> LeaseGrant | None:
         return None
     holder.consumed = True
     return holder.grant
+
+
+def release_pregranted_lease() -> bool:
+    """Release any unconsumed pre-granted lease bound to the current worker thread."""
+    holder = getattr(_PREGRANTED_LOCAL, "holder", None)
+    if holder is None or holder.consumed:
+        return False
+    holder.consumed = True
+    coordinator = holder.coordinator
+    if coordinator is None:
+        return True
+    if isinstance(coordinator, ProcessQuotaCoordinator):
+        coordinator.release_unused(holder.grant)
+    else:
+        release_unused = getattr(coordinator, "release_unused", None)
+        if callable(release_unused):
+            release_unused(holder.grant)
+        else:
+            coordinator.release(holder.grant)
+    return True

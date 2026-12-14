@@ -234,7 +234,7 @@ class RequestScheduler:
         if self._cancel_event.is_set():
             raise KeyboardInterrupt
         if grant is not None and self._coordinator is not None:
-            with use_pregranted_lease(grant) as holder:
+            with use_pregranted_lease(grant, coordinator=self._coordinator) as holder:
                 try:
                     return task.run()
                 finally:

@@ -13,7 +13,7 @@ from typing import cast
 from urllib.parse import urlsplit  # noqa: TID251 - URL parsing only; no network access
 
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.quota import QuotaDiagnostics
+from rivretrieve._internal.quota import QuotaDiagnostics, release_pregranted_lease
 from rivretrieve._internal.transport import (
     Clock,
     CredentialHeader,
@@ -287,6 +287,11 @@ class CredentialExchangeTransport:
         return _request_origin(url) == self.spec.allowed_data_origin
 
     def _acquire_or_checkout(self) -> tuple[_Acquired, bool] | _Failure | _FatalContractViolation:
+        now = self.clock.monotonic()
+        cached = self._cache.checkout(self._cache_key, now)
+        if cached is not None:
+            return cached, True
+        release_pregranted_lease()
         with self._cache.lock_for(self._cache_key):
             now = self.clock.monotonic()
             cached = self._cache.checkout(self._cache_key, now)
