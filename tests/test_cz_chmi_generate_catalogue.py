@@ -410,12 +410,14 @@ def test_refresh_live_transport_seam_uses_shared_publisher_transport(monkeypatch
             )
 
     stub = _StubTransport()
+    from rivretrieve._internal import transport as shared_transport
+
     monkeypatch.setattr(
-        generate_catalogue,
+        shared_transport,
         "build_publisher_transport",
         lambda policy: (built.append(policy.service_id), stub)[1],
     )
-    monkeypatch.setattr(generate_catalogue, "close_transport", closed.append)
+    monkeypatch.setattr(shared_transport, "close_transport", closed.append)
     outcome = generate_catalogue.refresh_native_table_from_live(retrieved_at=ATTESTED_RETRIEVED_AT)
 
     assert built == ["cz_chmi.opendata"]
@@ -743,8 +745,10 @@ def test_read_live_json_rejects_non_2xx_response(monkeypatch: pytest.MonkeyPatch
         def send(self, _request: object) -> TransportResponse:
             return TransportResponse(b'{"error": "missing"}', 404, ATTESTED_DATETIME, "application/json", "", {})
 
-    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", lambda _policy: _StubTransport())
-    monkeypatch.setattr(generate_catalogue, "close_transport", lambda _transport: None)
+    from rivretrieve._internal import transport as shared_transport
+
+    monkeypatch.setattr(shared_transport, "build_publisher_transport", lambda _policy: _StubTransport())
+    monkeypatch.setattr(shared_transport, "close_transport", lambda _transport: None)
 
     with pytest.raises(FatalContractError, match="HTTP 404"):
         generate_catalogue._read_live_json("https://opendata.chmi.cz/missing.json")

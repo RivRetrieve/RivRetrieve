@@ -201,6 +201,5 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/co_ideam/origins.py", "STATION_METADATA_NOTICE"),
     ("src/rivretrieve/_internal/providers/co_ideam/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/co_ideam/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/co_ideam/station_metadata.py", "project_station_metadata"),
     ("src/rivretrieve/_internal/providers/co_ideam/series.py", "source_series"),
 )

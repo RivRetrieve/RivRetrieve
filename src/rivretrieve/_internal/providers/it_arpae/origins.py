@@ -202,7 +202,6 @@ CATALOGUE_BUILD_DECLARATIONS: tuple[tuple[str, str | None], ...] = (
     ("src/rivretrieve/_internal/providers/it_arpae/series.py", "build_source_descriptions"),
     ("src/rivretrieve/_internal/providers/it_arpae/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/it_arpae/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/it_arpae/station_metadata.py", "project_station_metadata"),
 )
 
 __all__ = [

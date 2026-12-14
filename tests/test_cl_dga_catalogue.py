@@ -325,8 +325,10 @@ def test_cl_dga_station_metadata_projection_withholds_altitud_zero() -> None:
 
     import polars as pl
 
+    from rivretrieve._internal.catalogue_origins import Field, NativeColumn
     from rivretrieve._internal.catalogues.native import RetrievedAt, stamp_native_table
-    from rivretrieve._internal.providers.cl_dga.station_metadata import project_station_metadata
+    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+    from rivretrieve._internal.providers.cl_dga.origins import STATION_METADATA_FIELDS
 
     native = stamp_native_table(
         pl.DataFrame(
@@ -346,7 +348,9 @@ def test_cl_dga_station_metadata_projection_withholds_altitud_zero() -> None:
         RetrievedAt(datetime(2026, 11, 18, 12, 0, tzinfo=UTC)),
     )
     stations = pl.DataFrame({"provider_id": ["cl_dga", "cl_dga"], "station_id": ["01001002", "01001005"]})
-    projected = project_station_metadata(native, stations)
+    projected = build_station_metadata(
+        "cl_dga", native, stations, Field(NativeColumn("CODIGO ESTACION")), STATION_METADATA_FIELDS
+    )
     rows = {(row["station_id"], row["attribute_role"]): row for row in projected.iter_rows(named=True)}
     assert rows[("01001002", "elevation")]["state"] == "source_null"
     assert rows[("01001002", "elevation")]["source_value"] is None
@@ -645,8 +649,6 @@ def test_reconcile_station_code_and_check_digit_inventory() -> None:
 def test_generate_catalogue_excludes_non_zip_stations_and_enforces_conflicts() -> None:
     from datetime import UTC, date, datetime
 
-    import polars as pl
-
     from rivretrieve._internal.acquisition_provenance import (
         AcquisitionRecord,
         FactBinding,
@@ -670,7 +672,6 @@ def test_generate_catalogue_excludes_non_zip_stations_and_enforces_conflicts() -
         STATION_CATALOGUE_ORIGINS,
         build_acquisition_provenance,
     )
-    from rivretrieve._internal.providers.cl_dga.station_metadata import project_station_metadata
 
     daily_bytes = _make_zip_bytes(
         "caudal_diario_historico.txt",
@@ -906,10 +907,6 @@ def test_generate_catalogue_excludes_non_zip_stations_and_enforces_conflicts() -
         STATION_CATALOGUE_ORIGINS,
         checked_on=date(2026, 11, 18),
         provenance=prov,
-        station_metadata=project_station_metadata(
-            native,
-            pl.DataFrame({"provider_id": ["cl_dga", "cl_dga"], "station_id": ["01001002", "02112007"]}),
-        ),
     )
     assert cat.provider_info["license"] is None
     assert str(cat.provider_info["bulk_observations"]).startswith("true:")

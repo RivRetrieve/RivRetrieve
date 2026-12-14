@@ -27,6 +27,7 @@ from rivretrieve._internal.catalogue_origins import (
     validate_catalogue_origins,
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt, write_native_table
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.ie_opw.generate_catalogue import (
@@ -39,10 +40,10 @@ from rivretrieve._internal.providers.ie_opw.generate_catalogue import (
 )
 from rivretrieve._internal.providers.ie_opw.origins import (
     STATION_CATALOGUE_ORIGINS,
+    STATION_METADATA_FIELDS,
     build_acquisition_provenance,
 )
 from rivretrieve._internal.providers.ie_opw.series import PRODUCT_SPECS, describe_associations
-from rivretrieve._internal.providers.ie_opw.station_metadata import project_station_metadata
 from rivretrieve._internal.source_series import admission
 
 
@@ -251,7 +252,9 @@ def test_catalogue_projects_metadata_nulls_inline_units_and_witnesses() -> None:
             stations,
         )
 
-    meta = project_station_metadata(native, stations)
+    meta = build_station_metadata(
+        "ie_opw", native, stations, Field(NativeColumn("station_no")), STATION_METADATA_FIELDS
+    )
     areas = meta.filter(pl.col("attribute_role") == "drainage_area").sort("station_id")
     assert areas["state"].to_list() == ["value", "source_null"]
     assert areas["source_unit"].to_list() == ["km²", None]

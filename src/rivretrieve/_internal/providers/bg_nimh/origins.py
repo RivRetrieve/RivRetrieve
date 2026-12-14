@@ -189,7 +189,6 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/bg_nimh/generate_catalogue.py", "read_catalogue_sources"),
     ("src/rivretrieve/_internal/providers/bg_nimh/annotations.py", "BG_NIMH_OBSERVATION_SCHEMA"),
     ("src/rivretrieve/_internal/providers/bg_nimh/annotations.py", "BG_NIMH_SERIES_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/bg_nimh/station_metadata.py", "project_station_metadata"),
     ("src/rivretrieve/_internal/providers/bg_nimh/series.py", "PRODUCT_SPECS"),
     ("src/rivretrieve/_internal/providers/bg_nimh/series.py", "physical_facts"),
     ("src/rivretrieve/_internal/providers/bg_nimh/series.py", "source_series"),

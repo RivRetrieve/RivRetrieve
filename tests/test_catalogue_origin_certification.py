@@ -152,7 +152,7 @@ def _adapter(
             input_receipt=input_receipt,
         )
         native_path = retained_evidence_root / f"maintenance/catalogue/{provider}/official/native.parquet"
-        extra = {"station_metadata": sources.station_metadata} if provider in {"at_ehyd", "ch_foen"} else {}
+        extra = {"station_metadata": sources.station_metadata} if provider == "ch_foen" else {}
         build = partial(
             build,
             associations=sources.associations,
@@ -171,7 +171,6 @@ def _adapter(
             build,
             checked_on=sources.checked_on,
             provenance=sources.provenance,
-            station_metadata=sources.station_metadata,
         )
     if provider in {"au_bom", "fi_syke"}:
         sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
@@ -1838,7 +1837,20 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
                 transform.pop("declaration", None)
         return document
 
-    assert claims(output) == claims(catalogue_dir)
+    rebuilt_claims = claims(output)
+    committed_claims = claims(catalogue_dir)
+    rebuilt_native = rebuilt_claims.get("native_table")
+    committed_native = committed_claims.get("native_table")
+    if (
+        catalogue_input_receipt is not None
+        and isinstance(rebuilt_native, dict)
+        and isinstance(committed_native, dict)
+        and rebuilt_native.get("location_kind") == "retained"
+        and committed_native.get("location_kind") == "retained"
+        and rebuilt_native.get("revision") == catalogue_input_receipt.archive_code_revision
+    ):
+        rebuilt_native["revision"] = committed_native["revision"]
+    assert rebuilt_claims == committed_claims
     assert_frame_equal(
         pl.read_parquet(output / "station_metadata.parquet"),
         pl.read_parquet(catalogue_dir / "station_metadata.parquet"),

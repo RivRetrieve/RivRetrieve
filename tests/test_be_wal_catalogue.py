@@ -22,6 +22,7 @@ from rivretrieve._internal.catalogue_origins import (
     validate_catalogue_origins,
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.be_wal.generate_catalogue import (
@@ -34,6 +35,7 @@ from rivretrieve._internal.providers.be_wal.generate_catalogue import (
 )
 from rivretrieve._internal.providers.be_wal.origins import (
     STATION_CATALOGUE_ORIGINS,
+    STATION_METADATA_FIELDS,
     build_acquisition_provenance,
 )
 from rivretrieve._internal.providers.be_wal.series import (
@@ -42,7 +44,6 @@ from rivretrieve._internal.providers.be_wal.series import (
     PRODUCT_SPECS,
     describe_associations,
 )
-from rivretrieve._internal.providers.be_wal.station_metadata import project_station_metadata
 
 STATION_HEADER = [
     "station_no",
@@ -274,7 +275,9 @@ def test_catalogue_projects_62_products_wgs84_origins_and_metadata() -> None:
     descs = describe_associations(assocs)
     assert len(descs.descriptions) == 2
     assert {d.identity.namespace for d in descs.descriptions} == {KIWIS_NAMESPACE}
-    meta = project_station_metadata(native, stations)
+    meta = build_station_metadata(
+        "be_wal", native, stations, Field(NativeColumn("station_no")), STATION_METADATA_FIELDS
+    )
     areas = meta.filter(pl.col("attribute_role") == "drainage_area").sort("station_id")
     assert areas["state"].to_list() == ["value", "source_null"]
     assert areas["source_dtype"].to_list() == ["Float64", "Float64"]

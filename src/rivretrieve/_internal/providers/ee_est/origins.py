@@ -227,5 +227,4 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/ee_est/series.py", "catalogue_product_rows"),
     ("src/rivretrieve/_internal/providers/ee_est/series.py", "describe_associations"),
     ("src/rivretrieve/_internal/providers/ee_est/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/ee_est/station_metadata.py", "project_station_metadata"),
 )

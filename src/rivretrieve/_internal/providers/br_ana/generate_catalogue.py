@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -22,15 +21,13 @@ from rivretrieve._internal.catalogues.artifact import (
     packaged_catalogue_artifact_from_components,
 )
 from rivretrieve._internal.catalogues.native import NativeTable
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
-    PROVIDER_INFO_CATALOG_SCHEMA,
-    STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
@@ -99,17 +96,17 @@ def build_products(daily: ConventionalDailyEvidence | None = None) -> ProductCat
             raise FatalContractError("ANA catalogue source coordinates are unsupported")
         daily_product = isinstance(coordinates, BrAnaDailySourceCoordinates)
         rows.append(
-            {
-                "provider_id": PROVIDER_ID,
-                "product_id": product,
-                "observed_property": "stage" if stage else "discharge",
-                "frequency": "P1D" if daily_product else "unknown",
-                "statistic": "mean" if daily_product else "unknown",
-                "period_type": "daily" if daily_product else "unknown",
-                "period_anchor": "unknown",
-                "unit": "m" if stage else "m3/s",
-                "native_id": native_id,
-            }
+            product_row(
+                PROVIDER_ID,
+                product,
+                native_id,
+                observed_property="stage" if stage else "discharge",
+                frequency="P1D" if daily_product else "unknown",
+                statistic="mean" if daily_product else "unknown",
+                period_type="daily" if daily_product else "unknown",
+                period_anchor="unknown",
+                unit="m" if stage else "m3/s",
+            )
         )
     return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
 
@@ -200,16 +197,6 @@ def build_catalogue(
     if telemetry is not None:
         products = build_products(daily)
         station_products = build_station_products(projected, telemetry, daily)
-    for frame, schema in (
-        (
-            pl.DataFrame([provider_info], schema=PROVIDER_INFO_CATALOG_SCHEMA.polars_schema),
-            PROVIDER_INFO_CATALOG_SCHEMA,
-        ),
-        (stations, STATION_CATALOG_SCHEMA),
-        (products, PRODUCT_CATALOG_SCHEMA),
-        (station_products, STATION_PRODUCT_CATALOG_SCHEMA),
-    ):
-        validate_catalogue(frame, schema, on_issue="raise")
     artifact = packaged_catalogue_artifact_from_components(
         provider_info, products, stations, station_products, acquisition_provenance=provenance, on_issue="raise"
     )
@@ -236,8 +223,7 @@ def write_catalogue(
     """Write a catalogue using adopted build inputs and its verified native table."""
     from functools import partial
 
-    from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.br_ana.catalogue_series import describe_catalogue
     from rivretrieve._internal.providers.br_ana.config import config as source_config
     from rivretrieve._internal.providers.br_ana.origins import STATION_METADATA_FIELDS, STATION_METADATA_NOTICE
@@ -245,27 +231,22 @@ def write_catalogue(
     if build_inputs is None or native_table is None:
         raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
 
-    out_dir.mkdir(parents=True, exist_ok=True)
     artifact = catalogue.public_artifact
-    (out_dir / "provider.json").write_text(
-        json.dumps(artifact.provider_info, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8"
-    )
-    artifact.products.write_parquet(out_dir / "products.parquet")
-    artifact.stations.write_parquet(out_dir / "stations.parquet")
-    artifact.station_products.write_parquet(out_dir / "station_products.parquet")
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (catalogue.origins,),
-        {name: (out_dir / name).read_bytes() for name in REQUIRED_ARTIFACT_FILES},
-        source_config=source_config(),
-        source_describer=partial(describe_catalogue, config=source_config()),
+    publish_catalogue_dir(
+        out_dir,
+        provider_info=artifact.provider_info,
+        products=artifact.products,
+        stations=artifact.stations,
+        station_products=artifact.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(catalogue.origins,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
         station_metadata_notice=STATION_METADATA_NOTICE,
+        source_config=source_config(),
+        source_describer=partial(describe_catalogue, config=source_config()),
     )
-    for name, content in metadata.items():
-        (out_dir / name).write_bytes(content)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

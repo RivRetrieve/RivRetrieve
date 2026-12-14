@@ -11,7 +11,6 @@ import argparse
 import csv
 import hashlib
 import io
-import json
 import re
 from collections.abc import Sequence
 from dataclasses import InitVar, dataclass, field
@@ -33,6 +32,11 @@ from rivretrieve._internal.catalogues.artifact import (
     PackagedCatalogArtifact,
     packaged_catalogue_artifact_from_components,
 )
+from rivretrieve._internal.catalogues.inputs import (
+    native_table_content_digest,
+    read_fixture_json,
+    read_live_json,
+)
 from rivretrieve._internal.catalogues.native import (
     NativeTable,
     RetrievedAt,
@@ -43,14 +47,12 @@ from rivretrieve._internal.catalogues.native import (
 from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
-    PROVIDER_INFO_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
     AvailabilityDtype,
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError
@@ -58,14 +60,6 @@ from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.th_thaiwater.config import SERIES_MAPPINGS, ThThaiWaterSourceCoordinates
 from rivretrieve._internal.providers.th_thaiwater.config import config as source_config
 from rivretrieve._internal.providers.th_thaiwater.declaration import _THAIWATER_POLICY
-from rivretrieve._internal.request_policy import resolve_service_policy
-from rivretrieve._internal.transport import (
-    HttpMethod,
-    TransportFailure,
-    TransportRequest,
-    build_publisher_transport,
-    close_transport,
-)
 
 PROVIDER_ID = ProviderId("th_thaiwater")
 PROVIDER_NAME = "ThaiWater public API / Hydro-Informatics Institute (HII)"
@@ -330,20 +324,7 @@ def native_table_content_sha256(table: NativeTable) -> str:
     """Hash the exact native table as canonical aligned JSON values."""
     if table.data.schema != NATIVE_SCHEMA:
         raise FatalContractError("ThaiWater native table does not have the exact required schema")
-    rows = [
-        [
-            value.isoformat(timespec="microseconds").replace("+00:00", "Z") if isinstance(value, datetime) else value
-            for value in row
-        ]
-        for row in table.data.sort("station.id").iter_rows()
-    ]
-    canonical = json.dumps(
-        {"columns": table.data.columns, "rows": rows},
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    ).encode("utf-8")
-    return hashlib.sha256(canonical).hexdigest()
+    return native_table_content_digest(table, sort_by="station.id", datetime_format="iso_us", allow_nan=False)
 
 
 def _validate_required_objects(row: dict[str, object], index: int) -> None:
@@ -566,11 +547,6 @@ def validate_generated_catalogue(
     station_products: StationProductCatalog,
     acquisition_provenance: AcquisitionProvenance,
 ) -> PackagedCatalogArtifact:
-    provider_info_df = pl.DataFrame([provider_info], schema=PROVIDER_INFO_CATALOG_SCHEMA.polars_schema)
-    validate_catalogue(provider_info_df, PROVIDER_INFO_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(products, PRODUCT_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(stations, STATION_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(station_products, STATION_PRODUCT_CATALOG_SCHEMA, on_issue="raise")
     return packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -590,66 +566,41 @@ def write_catalogue(
     native_table: NativeTable | None = None,
 ) -> None:
     """Write a catalogue using adopted build inputs and its verified native table."""
-    from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.th_thaiwater.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
 
     if build_inputs is None or native_table is None:
         raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
 
-    output_path = Path(out_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
-    with (output_path / "provider.json").open("w", encoding="utf-8") as f:
-        json.dump(catalogue.public_artifact.provider_info, f, sort_keys=True, separators=(",", ":"))
-        f.write("\n")
-    catalogue.public_artifact.products.write_parquet(output_path / "products.parquet")
-    catalogue.public_artifact.stations.write_parquet(output_path / "stations.parquet")
-    catalogue.public_artifact.station_products.write_parquet(output_path / "station_products.parquet")
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        {name: (output_path / name).read_bytes() for name in REQUIRED_ARTIFACT_FILES},
+    artifact = catalogue.public_artifact
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=artifact.provider_info,
+        products=artifact.products,
+        stations=artifact.stations,
+        station_products=artifact.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         source_config=source_config(),
         source_mappings=SERIES_MAPPINGS,
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
     )
-    for name, content in metadata.items():
-        (output_path / name).write_bytes(content)
 
 
 def _read_fixture_json(path: Path) -> dict[str, object]:
-    try:
-        with path.open(encoding="utf-8") as f:
-            value = json.load(f)
-    except OSError as exc:
-        raise FatalContractError(f"Unable to read ThaiWater metadata fixture: {path}") from exc
-    except json.JSONDecodeError as exc:
-        raise FatalContractError(f"ThaiWater metadata fixture is not valid JSON: {path}") from exc
-    if not isinstance(value, dict):
-        raise FatalContractError("ThaiWater metadata fixture must contain a JSON object")
-    return cast("dict[str, object]", value)
+    return read_fixture_json(path, expected_type=dict, label="ThaiWater metadata")
 
 
 def _read_live_json(url: str) -> dict[str, object]:
-    transport = build_publisher_transport(resolve_service_policy(_THAIWATER_POLICY, provider_ids=(str(PROVIDER_ID),)))
-    try:
-        response = transport.send(TransportRequest(method=HttpMethod.GET, url=url))
-        if response.status_code < 200 or response.status_code >= 300:
-            raise FatalContractError(f"ThaiWater metadata live request failed with HTTP {response.status_code}")
-        value = json.loads(response.content.decode("utf-8"))
-    except TransportFailure as exc:
-        if exc.status_code is not None:
-            raise FatalContractError(f"ThaiWater metadata live request failed with HTTP {exc.status_code}") from exc
-        raise FatalContractError("ThaiWater metadata live request failed") from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise FatalContractError("ThaiWater metadata live response is not valid JSON") from exc
-    finally:
-        close_transport(transport)
-    if not isinstance(value, dict):
-        raise FatalContractError("ThaiWater metadata live response must contain a JSON object")
-    return cast("dict[str, object]", value)
+    return read_live_json(
+        url,
+        policy=_THAIWATER_POLICY,
+        provider_id=str(PROVIDER_ID),
+        expected_type=dict,
+        label="ThaiWater metadata",
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from io import BytesIO
 from pathlib import Path
 from typing import cast
 
@@ -19,7 +17,13 @@ from rivretrieve._internal.acquisition_provenance import (
     CatalogueBuildInputs,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, validate_catalogue_origins
+from rivretrieve._internal.catalogues.inputs import (
+    guard_catalogue_output_dir,
+    read_verified_input_bytes,
+    verify_retained_input_files,
+)
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
@@ -28,7 +32,6 @@ from rivretrieve._internal.catalogues.schemas import (
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
@@ -36,6 +39,7 @@ from rivretrieve._internal.providers.nl_rws.catalogue_series import (
     ADMITTED_PRODUCT_KEY_TO_ID,
     PRODUCT_DEFINITIONS,
 )
+from rivretrieve._internal.providers.nl_rws.series import build_physical_facts
 
 PROVIDER_ID = ProviderId("nl_rws")
 PROVIDER_NAME = "Rijkswaterstaat"
@@ -930,17 +934,12 @@ def station_native_table(
 
 def build_products() -> ProductCatalog:
     rows = [
-        {
-            "provider_id": PROVIDER_ID,
-            "product_id": d.product_id,
-            "observed_property": d.observed_property,
-            "frequency": d.frequency,
-            "statistic": d.statistic,
-            "period_type": "unknown",
-            "period_anchor": "unknown",
-            "unit": d.canonical_unit,
-            "native_id": d.native_id,
-        }
+        product_row(
+            PROVIDER_ID,
+            d.product_id,
+            d.native_id,
+            build_physical_facts(d, time_zone_offset=None),
+        )
         for d in PRODUCT_DEFINITIONS
     ]
     return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
@@ -1030,12 +1029,6 @@ def build_catalogue(
         associations=associations,
         catalogue_date=checked_on,
     )
-    for frame, schema in (
-        (products, PRODUCT_CATALOG_SCHEMA),
-        (stations, STATION_CATALOG_SCHEMA),
-        (station_products, STATION_PRODUCT_CATALOG_SCHEMA),
-    ):
-        validate_catalogue(frame, schema, on_issue="raise")
     if provenance is None or provenance.provider_id != "nl_rws":
         raise FatalContractError("Official nl_rws catalogue requires its selected acquisition provenance")
     statements = {
@@ -1067,7 +1060,7 @@ def write_catalogue(
     native_table: NativeTable,
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.nl_rws.catalogue_series import describe_catalogue
     from rivretrieve._internal.providers.nl_rws.origins import (
         STATION_CATALOGUE_ORIGINS,
@@ -1075,31 +1068,20 @@ def write_catalogue(
         STATION_METADATA_NOTICE,
     )
 
-    files = {
-        "provider.json": (json.dumps(catalogue.provider_info, sort_keys=True, separators=(",", ":")) + "\n").encode()
-    }
-    for name, frame in (
-        ("products", catalogue.products),
-        ("stations", catalogue.stations),
-        ("station_products", catalogue.station_products),
-    ):
-        buffer = BytesIO()
-        frame.write_parquet(buffer)
-        files[f"{name}.parquet"] = buffer.getvalue()
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        files,
-        source_describer=describe_catalogue,
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
         station_metadata_notice=STATION_METADATA_NOTICE,
+        source_describer=describe_catalogue,
     )
-    output = Path(out_dir)
-    output.mkdir(parents=True, exist_ok=True)
-    for name, content in {**files, **metadata}.items():
-        (output / name).write_bytes(content)
 
 
 @dataclass(frozen=True)
@@ -1122,24 +1104,6 @@ def _parse_utc_timestamp(value: object, label: str) -> datetime:
     return parsed
 
 
-def _read_verified_input_bytes(
-    evidence_root: Path,
-    selected: Mapping[str, object],
-    rel_path: str,
-) -> tuple[bytes, str, int]:
-    from rivretrieve._internal.acquisition_provenance import RetainedInputReference
-
-    member = selected.get(rel_path)
-    if not isinstance(member, RetainedInputReference):
-        raise FatalContractError(f"nl_rws build requires retained input {rel_path!r} in input receipt")
-    raw = (evidence_root / rel_path).read_bytes()
-    sha256 = hashlib.sha256(raw).hexdigest()
-    byte_size = len(raw)
-    if sha256 != member.sha256 or byte_size != member.byte_size:
-        raise FatalContractError(f"nl_rws retained input {rel_path!r} sha256/byte_size disagrees with input receipt")
-    return raw, sha256, byte_size
-
-
 def read_catalogue_sources(
     evidence_root: Path,
     *,
@@ -1154,7 +1118,6 @@ def read_catalogue_sources(
         RetainedInputReceipt,
         SourceStatement,
     )
-    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
     from rivretrieve._internal.catalogues.native import read_native_table
     from rivretrieve._internal.providers.nl_rws import origins
 
@@ -1180,10 +1143,15 @@ def read_catalogue_sources(
     native_sha = native_member.sha256
     native_size = native_member.byte_size
 
-    catalogus_bytes, catalogus_sha256, catalogus_size = _read_verified_input_bytes(
-        evidence_root, selected, catalogus_rel
+    catalogus_bytes = read_verified_input_bytes(
+        evidence_root, catalogus_rel, input_receipt=input_receipt, label="nl_rws retained input"
     )
-    receipts_bytes, receipts_sha256, _ = _read_verified_input_bytes(evidence_root, selected, receipts_rel)
+    receipts_bytes = read_verified_input_bytes(
+        evidence_root, receipts_rel, input_receipt=input_receipt, label="nl_rws retained input"
+    )
+    catalogus_sha256 = selected[catalogus_rel].sha256
+    catalogus_size = len(catalogus_bytes)
+    receipts_sha256 = selected[receipts_rel].sha256
 
     try:
         catalogus_doc = json.loads(catalogus_bytes)
@@ -1340,16 +1308,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--build-inputs", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
-    output = args.out.resolve()
     evidence_root = args.evidence_root.resolve(strict=True)
-    if (
-        (output.exists() and any(output.iterdir()))
-        or output.is_relative_to(evidence_root)
-        or evidence_root.is_relative_to(output)
-    ):
-        raise FatalContractError("nl_rws catalogue output must be a new path separate from retained inputs")
-    if any((parent / ".git").exists() for parent in (output, *output.parents)):
-        raise FatalContractError("nl_rws catalogue output must stay outside source checkouts")
+    output = guard_catalogue_output_dir(args.out, evidence_root, allow_empty_existing=True)
     receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
     sources = read_catalogue_sources(evidence_root, input_receipt=receipt)
     catalogue = build_catalogue(
