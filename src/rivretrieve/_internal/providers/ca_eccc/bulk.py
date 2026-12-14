@@ -11,13 +11,11 @@ Contributed by: Thiago von Däniken
 from __future__ import annotations
 
 import calendar
-import hashlib
 import math
 import sqlite3
 import tempfile
 import zipfile
-from collections.abc import Callable, Generator, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -38,11 +36,10 @@ from rivretrieve._internal.source_annotations import (
 )
 from rivretrieve._internal.source_series import SourceSeries
 from rivretrieve._internal.store import (
-    ArtifactChecksum,
+    ENGINE_COLUMN_TYPES,
     Disposition,
     NativeObservationBatch,
     ObservationBatchStream,
-    PublisherArtifact,
     SourceColumn,
     SourceColumnDisposition,
     SourceUnitContribution,
@@ -50,10 +47,12 @@ from rivretrieve._internal.store import (
     StoreCompileRequest,
     StoreRoot,
     ValidatedStore,
+    ValueState,
     certify_store_batches,
     source_unit_inventory_fingerprint,
 )
-from rivretrieve._internal.store.certification import compilation_transaction
+from rivretrieve._internal.store.bulk_io import SpillClosingIterator
+from rivretrieve._internal.store.certification import compilation_transaction, verify_publisher_artifact
 from rivretrieve._internal.store.lifecycle import StoreTransaction
 from rivretrieve._internal.store.resources import (
     CompilationPhase,
@@ -198,12 +197,25 @@ def download_hydat(
         ]
         with ThreadPoolExecutor(max_workers=len(wave)) as executor:
             futures = [(vintage, url, executor.submit(probe, url)) for vintage, url in wave]
-            statuses = [(vintage, url, future.result()) for vintage, url, future in futures]
-        for vintage, url, status in statuses:
-            if 200 <= status < 300:
-                return _accept_and_transfer(vintage, url)
-            if status != 404:
-                raise OSError(f"HYDAT release probe returned HTTP {status}: {url}")
+            matched: tuple[date, str] | None = None
+            try:
+                for idx, (vintage, url, future) in enumerate(futures):
+                    status = future.result()
+                    if 200 <= status < 300:
+                        matched = (vintage, url)
+                        for _v, _u, remaining in futures[idx + 1 :]:
+                            remaining.cancel()
+                        break
+                    if status != 404:
+                        for _v, _u, remaining in futures[idx + 1 :]:
+                            remaining.cancel()
+                        raise OSError(f"HYDAT release probe returned HTTP {status}: {url}")
+            except BaseException:
+                for _v, _u, remaining in futures:
+                    remaining.cancel()
+                raise
+        if matched is not None:
+            return _accept_and_transfer(*matched)
         offset = end
     raise FileNotFoundError(f"no HYDAT release found within {max_back_days} days of {today.isoformat()}")
 
@@ -248,16 +260,14 @@ def compile_hydat(request: HydatCompileRequest) -> ValidatedStore:
     with compilation_transaction(request.destination, request.transaction) as transaction:
         artifact = Path(request.publisher_artifact)
         schema = _declared_schema()
+        verified = verify_publisher_artifact(artifact, request.publisher_url, transaction.root)
         compile_request = StoreCompileRequest(
             destination=request.destination,
             provider_id=PROVIDER_ID,
             compiler_version=request.compiler_version,
             built_at=request.built_at,
             source_vintage=request.source_vintage,
-            publisher_artifact=PublisherArtifact(
-                url=request.publisher_url,
-                sha256=_sha256(artifact),
-            ),
+            publisher_artifact=verified.provenance,
             source_columns=schema.source_columns,
             source_column_dispositions=schema.dispositions,
         )
@@ -270,15 +280,36 @@ def compile_hydat(request: HydatCompileRequest) -> ValidatedStore:
             lambda path: decode_hydat_batches(
                 _require_single_path(path), schema, workspace=transaction.workspace, resources=resources
             ),
-            replay_decode=lambda path: decode_hydat_batches(
-                _require_single_path(path),
-                schema,
-                workspace=transaction.workspace,
-                resources=resources,
-                phase=CompilationPhase.REPLAY,
-            ),
             transaction=transaction,
+            verified_artifacts=(verified,),
         )
+
+
+def _extract_sqlite_once(
+    artifact: Path,
+    *,
+    workspace: Path | None,
+    resources: CompilationResources | None,
+) -> tuple[Path, int, Callable[[], None]]:
+    if not zipfile.is_zipfile(artifact):
+        return artifact, artifact.stat().st_size, lambda: None
+    with zipfile.ZipFile(artifact) as archive:
+        members = [name for name in archive.namelist() if Path(name).suffix.lower() == ".sqlite3"]
+        if len(members) != 1:
+            raise ValueError(f"HYDAT ZIP must contain exactly one SQLite member; found {members!r}")
+        expanded = archive.getinfo(members[0]).file_size
+        if resources is not None:
+            resources.check(CompilationSpaceEstimate(CompilationPhase.EXTRACTION, expanded))
+        temp_dir = tempfile.TemporaryDirectory(prefix="rivretrieve-hydat-", dir=workspace or artifact.parent)
+        try:
+            destination = Path(temp_dir.name) / "Hydat.sqlite3"
+            with archive.open(members[0]) as source, destination.open("wb") as target:
+                while chunk := source.read(1024 * 1024):
+                    target.write(chunk)
+        except BaseException:
+            temp_dir.cleanup()
+            raise
+        return destination, expanded, temp_dir.cleanup
 
 
 def decode_hydat_batches(
@@ -287,81 +318,84 @@ def decode_hydat_batches(
     *,
     workspace: Path | None = None,
     resources: CompilationResources | None = None,
-    phase: CompilationPhase = CompilationPhase.COMPILE,
 ) -> ObservationBatchStream:
     """decode_hydat_batches : HYDATSQLite → ObservationBatchStream."""
     artifact = Path(path)
     schema = declared_schema or _declared_schema()
+    batch_schema = _hydat_batch_schema(schema)
+    sqlite_path, expanded, cleanup = _extract_sqlite_once(artifact, workspace=workspace, resources=resources)
+    try:
+        expected_records, expected_rows, inventory_sha256 = _expected_hydat_inventory(sqlite_path, schema)
+        if resources is not None:
+            output = max(24 * expected_rows, (expanded + 1) // 2)
+            growth = compiled_store_growth(CompilationPhase.COMPILE, expected_records, output)
+            sorting = (3 * expanded + 1) // 2
+            resources.check(CompilationSpaceEstimate(CompilationPhase.COMPILE, growth, sorting))
+    except BaseException:
+        cleanup()
+        raise
 
     def batches() -> Iterator[NativeObservationBatch]:
-        with _sqlite_payload(artifact, workspace=workspace, resources=resources) as sqlite_path:
-            observed = _inspect_schema(sqlite_path)
-            if observed.source_columns != schema.source_columns:
-                raise ValueError("HYDAT source schema changed between declaration and decoding")
-            connection = _open_read_only(sqlite_path)
-            try:
-                for table in HYDAT_TABLES:
-                    quoted = _quote_identifier(table.table_name)
-                    rows: list[dict[str, object]] = []
-                    units: list[SourceUnitCount] = []
-                    contributions: list[SourceUnitContribution] = []
-                    for source_row in _iter_hydat_source_rows(connection, quoted):
-                        native = dict(source_row)
-                        rowid = native.pop("__rivretrieve_rowid")
-                        expected = calendar.monthrange(native["YEAR"], native["MONTH"])[1]
-                        before = len(rows)
-                        _unpivot_month(table, native, schema, rows)
-                        actual = len(rows) - before
-                        source_unit = f"{table.table_name}:rowid={rowid:012d}"
-                        units.append(SourceUnitCount(source_unit, 1, expected))
-                        contributions.append(SourceUnitContribution(source_unit, actual))
-                        if len(units) == HYDAT_MONTHS_PER_BATCH:
-                            frame = _hydat_frame(rows, schema)
-                            yield NativeObservationBatch(
-                                frame,
-                                tuple(units),
-                                tuple(contributions),
-                                _batch_series(rows),
-                                annotations=_hydat_annotation_bundle(table, frame, rows),
-                            )
-                            rows = []
-                            units = []
-                            contributions = []
-                    if rows:
-                        frame = _hydat_frame(rows, schema)
+        observed = _inspect_schema(sqlite_path)
+        if observed.source_columns != schema.source_columns:
+            raise ValueError("HYDAT source schema changed between declaration and decoding")
+        connection = _open_read_only(sqlite_path)
+        try:
+            for table in HYDAT_TABLES:
+                quoted = _quote_identifier(table.table_name)
+                columns = _new_hydat_columns(batch_schema)
+                symbols: list[str | None] = []
+                precision_codes: list[int | None] | None = [] if table.table_name == "DLY_LEVELS" else None
+                seen_stations: set[str] = set()
+                series_cache: dict[str, SourceSeries] = {}
+                units: list[SourceUnitCount] = []
+                contributions: list[SourceUnitContribution] = []
+                for source_row in _iter_hydat_source_rows(connection, quoted):
+                    native = dict(source_row)
+                    rowid = native.pop("__rivretrieve_rowid")
+                    expected = calendar.monthrange(native["YEAR"], native["MONTH"])[1]
+                    before = len(columns["station_id"])
+                    _unpivot_month(
+                        table, native, schema, columns, symbols, precision_codes, seen_stations, series_cache
+                    )
+                    actual = len(columns["station_id"]) - before
+                    source_unit = f"{table.table_name}:rowid={rowid:012d}"
+                    units.append(SourceUnitCount(source_unit, 1, expected))
+                    contributions.append(SourceUnitContribution(source_unit, actual))
+                    if len(units) == HYDAT_MONTHS_PER_BATCH:
+                        frame = pl.DataFrame(columns, schema=batch_schema)
                         yield NativeObservationBatch(
                             frame,
                             tuple(units),
                             tuple(contributions),
-                            _batch_series(rows),
-                            annotations=_hydat_annotation_bundle(table, frame, rows),
+                            tuple(series_cache[station] for station in sorted(seen_stations)),
+                            annotations=_hydat_annotation_bundle(table, frame, symbols, precision_codes),
                         )
-            finally:
-                connection.close()
+                        columns = _new_hydat_columns(batch_schema)
+                        symbols = []
+                        precision_codes = [] if table.table_name == "DLY_LEVELS" else None
+                        seen_stations = set()
+                        units = []
+                        contributions = []
+                if columns["station_id"]:
+                    frame = pl.DataFrame(columns, schema=batch_schema)
+                    yield NativeObservationBatch(
+                        frame,
+                        tuple(units),
+                        tuple(contributions),
+                        tuple(series_cache[station] for station in sorted(seen_stations)),
+                        annotations=_hydat_annotation_bundle(table, frame, symbols, precision_codes),
+                    )
+        finally:
+            connection.close()
 
-    expected_records, expected_rows, inventory_sha256 = _expected_hydat_inventory(
-        artifact, schema, workspace=workspace, resources=resources
+    return ObservationBatchStream(
+        schema.source_columns,
+        SpillClosingIterator(batches(), cleanup),
+        expected_records,
+        expected_rows,
+        inventory_sha256,
     )
-    if resources is not None:
-        if zipfile.is_zipfile(artifact):
-            with zipfile.ZipFile(artifact) as archive:
-                expanded = next(
-                    item.file_size for item in archive.infolist() if Path(item.filename).suffix.lower() == ".sqlite3"
-                )
-            extraction = expanded
-        else:
-            expanded = artifact.stat().st_size
-            extraction = 0
-        # The whole SQLite size is a coarse width proxy, including unrelated
-        # tables. Neither this allowance nor the row term bounds the entropy of
-        # repeated monthly cells; native-input acceptance must measure the result.
-        output = max(24 * expected_rows, (expanded + 1) // 2)
-        growth = compiled_store_growth(phase, expected_records, output)
-        # The publisher's ORDER BY can use native SQLite temp files. The coarse
-        # expanded-database allowance is provisional, not a measured spill bound.
-        sorting = (3 * expanded + 1) // 2
-        resources.check(CompilationSpaceEstimate(phase, extraction + growth, sorting))
-    return ObservationBatchStream(schema.source_columns, batches(), expected_records, expected_rows, inventory_sha256)
 
 
 def _iter_hydat_source_rows(connection: sqlite3.Connection, quoted_table: str):
@@ -370,40 +404,33 @@ def _iter_hydat_source_rows(connection: sqlite3.Connection, quoted_table: str):
     )
 
 
-def _expected_hydat_inventory(
-    artifact: Path,
-    schema: _HydatSchema,
-    *,
-    workspace: Path | None = None,
-    resources: CompilationResources | None = None,
-) -> tuple[int, int, str]:
+def _expected_hydat_inventory(sqlite_path: Path, schema: _HydatSchema) -> tuple[int, int, str]:
     """Inventory exact monthly row identities independently from emission."""
     records = 0
     rows = 0
-    with _sqlite_payload(artifact, workspace=workspace, resources=resources) as sqlite_path:
-        observed = _inspect_schema(sqlite_path)
-        if observed.source_columns != schema.source_columns:
-            raise ValueError("HYDAT source schema changed before expected-cell census")
-        connection = _open_read_only(sqlite_path)
-        try:
+    observed = _inspect_schema(sqlite_path)
+    if observed.source_columns != schema.source_columns:
+        raise ValueError("HYDAT source schema changed before expected-cell census")
+    connection = _open_read_only(sqlite_path)
+    try:
 
-            def units():
-                nonlocal records, rows
-                for table in HYDAT_TABLES:
-                    quoted = _quote_identifier(table.table_name)
-                    query = f"SELECT rowid, YEAR, MONTH FROM {quoted} ORDER BY rowid"
-                    for rowid, year, month in connection.execute(query):
-                        try:
-                            expected = calendar.monthrange(year, month)[1]
-                        except (TypeError, ValueError, OverflowError) as error:
-                            raise ValueError(f"{table.table_name} has an invalid year/month") from error
-                        records += 1
-                        rows += expected
-                        yield f"{table.table_name}:rowid={rowid:012d}", 1, expected
+        def units():
+            nonlocal records, rows
+            for table in HYDAT_TABLES:
+                quoted = _quote_identifier(table.table_name)
+                query = f"SELECT rowid, YEAR, MONTH FROM {quoted} ORDER BY rowid"
+                for rowid, year, month in connection.execute(query):
+                    try:
+                        expected = calendar.monthrange(year, month)[1]
+                    except (TypeError, ValueError, OverflowError) as error:
+                        raise ValueError(f"{table.table_name} has an invalid year/month") from error
+                    records += 1
+                    rows += expected
+                    yield f"{table.table_name}:rowid={rowid:012d}", 1, expected
 
-            inventory_sha256 = source_unit_inventory_fingerprint(units())
-        finally:
-            connection.close()
+        inventory_sha256 = source_unit_inventory_fingerprint(units())
+    finally:
+        connection.close()
     return records, rows, inventory_sha256
 
 
@@ -413,43 +440,29 @@ def _require_single_path(path: Path | tuple[Path, ...]) -> Path:
     return path
 
 
-def _hydat_frame(rows: list[dict[str, object]], schema: _HydatSchema) -> pl.DataFrame:
-    return (
-        pl.DataFrame(rows, infer_schema_length=None)
-        .select(
-            "product",
-            "station_id",
-            "time",
-            "time_zone",
-            "value",
-            "value_state",
-            "series_id",
-            "facts_id",
-            "source_unit",
-            *schema.retained_names,
-        )
-        .with_columns(
-            pl.col("product", "station_id", "time_zone", "value_state", "series_id", "facts_id", "source_unit").cast(
-                pl.String
-            ),
-            pl.col("time").cast(pl.Datetime("us")),
-            pl.col("value").cast(pl.Float64),
-            *(
-                pl.col(column.name).cast(_polars_source_type(column.type))
-                for column in schema.source_columns
-                if column.name in schema.retained_names
-            ),
-        )
-    )
+def _hydat_batch_schema(schema: _HydatSchema) -> dict[str, pl.DataType]:
+    retained_set = set(schema.retained_names)
+    return {
+        **ENGINE_COLUMN_TYPES,
+        **{
+            column.name: _polars_source_type(column.type)
+            for column in schema.source_columns
+            if column.name in retained_set
+        },
+    }
 
 
-def _polars_source_type(declared: str) -> type[pl.DataType]:
+def _new_hydat_columns(batch_schema: dict[str, pl.DataType]) -> dict[str, list[object]]:
+    return {name: [] for name in batch_schema}
+
+
+def _polars_source_type(declared: str) -> pl.DataType:
     if declared == "TEXT":
-        return pl.String
+        return pl.String()
     if declared == "INTEGER":
-        return pl.Int64
+        return pl.Int64()
     if declared == "DOUBLE":
-        return pl.Float64
+        return pl.Float64()
     raise ValueError(f"unsupported HYDAT SQLite type: {declared}")
 
 
@@ -457,7 +470,11 @@ def _unpivot_month(
     table: HydatTable,
     source: dict[str, object],
     schema: _HydatSchema,
-    output: list[dict[str, object]],
+    columns: dict[str, list[object]],
+    symbols: list[str | None],
+    precision_codes: list[int | None] | None,
+    seen_stations: set[str],
+    series_cache: dict[str, SourceSeries],
 ) -> int:
     station = source["STATION_NUMBER"]
     year = source["YEAR"]
@@ -486,22 +503,26 @@ def _unpivot_month(
                 f"{table.table_name} has a non-null value/symbol cell after the calendar month at day {day}"
             )
 
-    retained = dict.fromkeys(schema.retained_names)
-    for column in schema.columns_by_table[table.table_name]:
-        qualified = f"{table.table_name}.{column}"
-        if qualified in retained:
-            retained[qualified] = source[column]
-
-    definition = source_series(station, str(table.product_id))
+    product_str = str(table.product_id)
+    definition = series_cache.get(station)
+    if definition is None:
+        definition = source_series(station, product_str)
+        series_cache[station] = definition
+    seen_stations.add(station)
     facts = definition.facts[0]
+
+    day_times: list[datetime] = []
+    day_values: list[float | None] = []
+    day_states: list[str] = []
+    day_symbols: list[str | None] = []
     for day in range(1, valid_days + 1):
         raw_value = source[f"{table.value_prefix}{day}"]
         if raw_value is None:
-            value = None
-            value_state = "published_null"
+            value: float | None = None
+            value_state = ValueState.PUBLISHED_NULL.value
         elif isinstance(raw_value, str) and raw_value == "":
             value = None
-            value_state = "published_blank"
+            value_state = ValueState.PUBLISHED_BLANK.value
         elif isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
             raise TypeError(f"{table.table_name}.{table.value_prefix}{day} is not numeric, null, or blank")
         else:
@@ -511,38 +532,48 @@ def _unpivot_month(
                     f"{table.table_name}.{table.value_prefix}{day} has a non-finite numeric observation "
                     f"for station {station!r}, year {year}, month {month}"
                 )
-            value_state = "published_value"
+            value_state = ValueState.PUBLISHED_VALUE.value
         raw_symbol = source[f"{table.symbol_prefix}{day}"]
         if raw_symbol is not None and not isinstance(raw_symbol, str):
             raise TypeError(f"{table.table_name}.{table.symbol_prefix}{day} must be SQLite text or null")
-        row_record: dict[str, object] = {
-            "product": str(table.product_id),
-            "station_id": station,
-            "time": datetime(year, month, day),
-            "time_zone": "unknown",
-            "value": value,
-            "value_state": value_state,
-            "series_id": definition.series_id,
-            "facts_id": facts.facts_id,
-            "source_unit": facts.source_unit.value,
-            **retained,
-            "__symbol": raw_symbol,
-        }
-        if table.table_name == "DLY_LEVELS":
-            row_record["__precision_code"] = precision_code
-        output.append(row_record)
+        day_times.append(datetime(year, month, day))
+        day_values.append(value)
+        day_states.append(value_state)
+        day_symbols.append(raw_symbol)
+
+    columns["product"].extend([product_str] * valid_days)
+    columns["station_id"].extend([station] * valid_days)
+    columns["time"].extend(day_times)
+    columns["time_zone"].extend(["unknown"] * valid_days)
+    columns["value"].extend(day_values)
+    columns["value_state"].extend(day_states)
+    columns["series_id"].extend([definition.series_id] * valid_days)
+    columns["facts_id"].extend([facts.facts_id] * valid_days)
+    columns["source_unit"].extend([facts.source_unit.value] * valid_days)
+
+    prefix = f"{table.table_name}."
+    for qualified in schema.retained_names:
+        if qualified.startswith(prefix):
+            columns[qualified].extend([source[qualified[len(prefix) :]]] * valid_days)
+        else:
+            columns[qualified].extend([None] * valid_days)
+
+    symbols.extend(day_symbols)
+    if precision_codes is not None:
+        precision_codes.extend([precision_code] * valid_days)
     return valid_days
 
 
 def _hydat_annotation_bundle(
     table: HydatTable,
     frame: pl.DataFrame,
-    rows: list[dict[str, object]],
+    symbols: list[str | None],
+    precision_codes: list[int | None] | None,
 ) -> AnnotationBundle:
     ann_schema = table.annotation_schema
-    columns: dict[str, list[object]] = {"symbol": [row["__symbol"] for row in rows]}
-    if table.table_name == "DLY_LEVELS":
-        columns["precision_code"] = [row["__precision_code"] for row in rows]
+    columns: dict[str, list[object]] = {"symbol": list(symbols)}
+    if precision_codes is not None:
+        columns["precision_code"] = list(precision_codes)
     obs_table = ObservationAnnotationTable.from_measured_rows(
         schema=ann_schema,
         rows=frame.rename({"product": "product_id"}),
@@ -607,33 +638,6 @@ def _declared_schema() -> _HydatSchema:
     return _HydatSchema(tuple(source_columns), tuple(dispositions), tuple(retained), by_table)
 
 
-@contextmanager
-def _sqlite_payload(
-    artifact: Path,
-    *,
-    workspace: Path | None = None,
-    resources: CompilationResources | None = None,
-) -> Generator[Path]:
-    """Yield SQLite directly or the sole SQLite member of a complete HYDAT ZIP."""
-    if not zipfile.is_zipfile(artifact):
-        yield artifact
-        return
-    with zipfile.ZipFile(artifact) as archive:
-        members = [name for name in archive.namelist() if Path(name).suffix.lower() == ".sqlite3"]
-        if len(members) != 1:
-            raise ValueError(f"HYDAT ZIP must contain exactly one SQLite member; found {members!r}")
-        if resources is not None:
-            resources.check(
-                CompilationSpaceEstimate(CompilationPhase.EXTRACTION, archive.getinfo(members[0]).file_size)
-            )
-        with tempfile.TemporaryDirectory(prefix="rivretrieve-hydat-", dir=workspace or artifact.parent) as directory:
-            destination = Path(directory) / "Hydat.sqlite3"
-            with archive.open(members[0]) as source, destination.open("wb") as target:
-                while chunk := source.read(1024 * 1024):
-                    target.write(chunk)
-            yield destination
-
-
 def _inspect_schema(path: Path) -> _HydatSchema:
     declared = _declared_schema()
     connection = _open_read_only(path)
@@ -667,18 +671,5 @@ def _open_read_only(path: Path) -> sqlite3.Connection:
     return connection
 
 
-def _sha256(path: Path) -> ArtifactChecksum:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return ArtifactChecksum(f"sha256:{digest.hexdigest()}")
-
-
 def _quote_identifier(value: str) -> str:
     return '"' + value.replace('"', '""') + '"'
-
-
-def _batch_series(rows: list[dict[str, object]]) -> tuple[SourceSeries, ...]:
-    pairs = {(str(row["station_id"]), str(row["product"])) for row in rows}
-    return tuple(source_series(station, product) for station, product in sorted(pairs))

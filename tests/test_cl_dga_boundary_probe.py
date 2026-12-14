@@ -30,7 +30,6 @@ from rivretrieve._internal.discovery import EmptySelectionError
 from rivretrieve._internal.observations import ReceiptAuthorship, StoreExcerptReceipt
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.cl_dga.bulk import (
-    CL_DGA_COMPILER_VERSION,
     CL_DGA_DAILY_FILENAME,
     CL_DGA_DAILY_MEMBER,
     CL_DGA_DAILY_URL,
@@ -230,7 +229,7 @@ def genuine_cl_dga_store(
             ),
             destination=store_root,
             built_at=datetime(2026, 11, 19, 17, 0, tzinfo=UTC),
-            compiler_version=CL_DGA_COMPILER_VERSION,
+            compiler_version="1",
         )
     )
     assert compiled.manifest.source_vintage is None

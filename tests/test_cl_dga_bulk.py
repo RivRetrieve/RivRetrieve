@@ -810,7 +810,7 @@ def test_decode_cl_dga_abandoned_unsorted_sort_closes_sqlite_before_cleanup(
             events.append("spill_cleanup")
         real_cleanup(self)
 
-    monkeypatch.setattr(bulk_mod.sqlite3, "connect", tracked_connect)
+    monkeypatch.setattr(sqlite3, "connect", tracked_connect)
     monkeypatch.setattr(tempfile.TemporaryDirectory, "cleanup", tracked_cleanup)
 
     workspace = tmp_path / "work"
@@ -824,3 +824,38 @@ def test_decode_cl_dga_abandoned_unsorted_sort_closes_sqlite_before_cleanup(
 
     assert events == ["sqlite_close", "spill_cleanup"]
     assert not list(workspace.glob(".cl-dga-spill-*"))
+
+
+def test_compile_cl_dga_hashes_each_artifact_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import rivretrieve._internal.store.certification as certification
+    from rivretrieve._internal.providers.cl_dga.bulk import (
+        CL_DGA_DAILY_URL,
+        CL_DGA_MONTHLY_URL,
+        ClDgaCompileRequest,
+        compile_cl_dga,
+    )
+    from rivretrieve._internal.providers.registration import DownloadedBulkArtifact
+    from rivretrieve._internal.store import StoreRoot
+
+    daily = _daily_zip(tmp_path / "caudal_diario_historico.zip", [("01001002", "01/01/2020", "1.5")])
+    monthly = _monthly_zip(tmp_path / "caudal_medio_mensual_historico.zip", [("01001002", "2020", "1", "1.5")])
+    hash_calls: list[Path] = []
+    real_sha256 = certification.file_sha256
+
+    def spy_sha256(path: Path):
+        hash_calls.append(path)
+        return real_sha256(path)
+
+    monkeypatch.setattr(certification, "file_sha256", spy_sha256)
+    compile_cl_dga(
+        ClDgaCompileRequest(
+            publisher_artifacts=(
+                DownloadedBulkArtifact(daily, CL_DGA_DAILY_URL, None),
+                DownloadedBulkArtifact(monthly, CL_DGA_MONTHLY_URL, None),
+            ),
+            destination=StoreRoot(tmp_path / "store"),
+            built_at=datetime(2026, 11, 19, 12, 0, tzinfo=UTC),
+            compiler_version="1",
+        )
+    )
+    assert len(hash_calls) == 2

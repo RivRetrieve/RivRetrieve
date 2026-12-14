@@ -5,15 +5,13 @@ from __future__ import annotations
 import csv
 import hashlib
 import math
-import sqlite3
 import tempfile
 import zipfile
-from collections import OrderedDict
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
-from typing import IO, Final
+from typing import Final
 
 import polars as pl
 
@@ -27,11 +25,10 @@ from rivretrieve._internal.providers.registration import (
 )
 from rivretrieve._internal.source_series import SourceSeries
 from rivretrieve._internal.store import (
-    ArtifactChecksum,
+    ENGINE_COLUMN_TYPES,
     Disposition,
     NativeObservationBatch,
     ObservationBatchStream,
-    PublisherArtifact,
     SourceColumn,
     SourceColumnDisposition,
     SourceUnitContribution,
@@ -43,7 +40,13 @@ from rivretrieve._internal.store import (
     certify_store_batches,
     source_unit_inventory_fingerprint,
 )
-from rivretrieve._internal.store.certification import compilation_transaction
+from rivretrieve._internal.store.bulk_io import (
+    SpillClosingIterator,
+    SpillHandlePool,
+    iter_station_sorted_lines,
+    transfer_artifacts_parallel,
+)
+from rivretrieve._internal.store.certification import compilation_transaction, verify_publisher_artifacts
 from rivretrieve._internal.store.lifecycle import StoreTransaction
 from rivretrieve._internal.store.resources import (
     CompilationPhase,
@@ -52,11 +55,9 @@ from rivretrieve._internal.store.resources import (
     FreeSpaceProbe,
     available_bytes,
     compiled_store_growth,
-    resolve_sqlite_temp_directory,
 )
 
 PROVIDER_ID: Final[ProviderId] = ProviderId("cl_dga")
-CL_DGA_COMPILER_VERSION: Final[str] = "1"
 CL_DGA_DAILY_FILENAME: Final[str] = "caudal_diario_historico.zip"
 CL_DGA_MONTHLY_FILENAME: Final[str] = "caudal_medio_mensual_historico.zip"
 CL_DGA_DAILY_URL: Final[str] = f"https://mapas2.mop.gob.cl/{CL_DGA_DAILY_FILENAME}"
@@ -135,19 +136,8 @@ CL_DGA_SOURCE_COLUMNS: Final[tuple[SourceColumn, ...]] = _DAILY_COLS + _MONTHLY_
 CL_DGA_SOURCE_DISPOSITIONS: Final[tuple[SourceColumnDisposition, ...]] = _DAILY_DISPS + _MONTHLY_DISPS
 CL_DGA_RETAINED_COLUMNS: Final[tuple[str, ...]] = _DAILY_RETAINED_COLUMNS + _MONTHLY_RETAINED_COLUMNS
 
-_ENGINE_COLUMN_TYPES: Final[dict[str, pl.DataType]] = {
-    "product": pl.String(),
-    "station_id": pl.String(),
-    "time": pl.Datetime("us"),
-    "time_zone": pl.String(),
-    "value": pl.Float64(),
-    "value_state": pl.String(),
-    "series_id": pl.String(),
-    "facts_id": pl.String(),
-    "source_unit": pl.String(),
-}
 _BATCH_SCHEMA: Final[dict[str, pl.DataType]] = {
-    **_ENGINE_COLUMN_TYPES,
+    **ENGINE_COLUMN_TYPES,
     **dict.fromkeys(CL_DGA_RETAINED_COLUMNS, pl.String()),
 }
 
@@ -186,30 +176,7 @@ def download_dga_history(
             raise
         return DownloadedBulkArtifact(path=target, url=url, source_vintage=None)
 
-    if max_in_flight == 1 or len(targets) <= 1:
-        downloaded: list[DownloadedBulkArtifact] = []
-        try:
-            for target, url in targets:
-                downloaded.append(_transfer_one(target, url))
-        except BaseException:
-            for item in downloaded:
-                item.path.unlink(missing_ok=True)
-            raise
-        return tuple(downloaded)
-
-    from concurrent.futures import ThreadPoolExecutor
-
-    results: list[DownloadedBulkArtifact | None] = [None] * len(targets)
-    try:
-        with ThreadPoolExecutor(max_workers=min(max_in_flight, len(targets))) as executor:
-            futures = [(idx, executor.submit(_transfer_one, target, url)) for idx, (target, url) in enumerate(targets)]
-            for idx, future in futures:
-                results[idx] = future.result()
-    except BaseException:
-        for target, _url in targets:
-            target.unlink(missing_ok=True)
-        raise
-    return tuple(item for item in results if item is not None)
+    return transfer_artifacts_parallel(targets, _transfer_one, max_in_flight=max_in_flight)
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,24 +210,15 @@ class ClDgaCompileRequest:
             raise ValueError("Duplicate Chile DGA publisher artifact path")
 
 
-def _sha256(path: Path) -> ArtifactChecksum:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        while chunk := handle.read(1024 * 1024):
-            digest.update(chunk)
-    return ArtifactChecksum(f"sha256:{digest.hexdigest()}")
-
-
 def compile_cl_dga(request: ClDgaCompileRequest) -> ValidatedStore:
-    """Certify and publish the daily and monthly Chile DGA historical ZIPs into one store.
-
-    When unsorted input triggers external SQLite sorting, disk estimates require
-    ``SQLITE_TMPDIR``/``TMPDIR`` to be set before Python starts and left unchanged
-    for the process lifetime.
-    """
+    """Certify and publish the daily and monthly Chile DGA historical ZIPs into one store."""
     with compilation_transaction(request.destination, request.transaction) as transaction:
         artifacts = tuple(Path(item.path) for item in request.publisher_artifacts)
-        provenance = tuple(PublisherArtifact(item.url, _sha256(item.path)) for item in request.publisher_artifacts)
+        verified = verify_publisher_artifacts(
+            tuple((item.path, item.url) for item in request.publisher_artifacts),
+            transaction.root,
+        )
+        provenance = tuple(item.provenance for item in verified)
         compile_request = StoreCompileRequest(
             destination=request.destination,
             provider_id=PROVIDER_ID,
@@ -277,26 +235,25 @@ def compile_cl_dga(request: ClDgaCompileRequest) -> ValidatedStore:
             compile_request,
             artifacts,
             lambda paths: decode_cl_dga_batches(paths, workspace=transaction.workspace, resources=resources),
-            replay_decode=lambda paths: decode_cl_dga_batches(
-                paths,
-                workspace=transaction.workspace,
-                resources=resources,
-                phase=CompilationPhase.REPLAY,
-            ),
             transaction=transaction,
+            verified_artifacts=verified,
         )
+
+
+def _validate_zip_archive_member(archive: zipfile.ZipFile, expected_member: str, label: str) -> zipfile.ZipInfo:
+    infos = archive.infolist()
+    if len(infos) != 1 or infos[0].filename != expected_member or infos[0].is_dir():
+        names = [info.filename for info in infos]
+        raise ValueError(f"Expected single {label} ZIP member {expected_member!r}, found {names!r}")
+    mode = (infos[0].external_attr >> 16) & _POSIX_IFMT_MASK
+    if mode == _POSIX_IFLNK:
+        raise ValueError(f"Refused symlink member {expected_member!r} in {label} ZIP")
+    return infos[0]
 
 
 def _validate_single_zip_member(path: Path, expected_member: str, label: str) -> zipfile.ZipInfo:
     with zipfile.ZipFile(path) as archive:
-        infos = archive.infolist()
-        if len(infos) != 1 or infos[0].filename != expected_member or infos[0].is_dir():
-            names = [info.filename for info in infos]
-            raise ValueError(f"Expected single {label} ZIP member {expected_member!r}, found {names!r}")
-        mode = (infos[0].external_attr >> 16) & _POSIX_IFMT_MASK
-        if mode == _POSIX_IFLNK:
-            raise ValueError(f"Refused symlink member {expected_member!r} in {label} ZIP")
-        return infos[0]
+        return _validate_zip_archive_member(archive, expected_member, label)
 
 
 def _parse_csv_row(line: str) -> list[str]:
@@ -385,31 +342,6 @@ class _YearSpillState:
     unit_name: str = ""
 
 
-class _SpillHandlePool:
-    """Bounded LRU file-handle pool so arbitrary multi-decade spans stay under fd limits."""
-
-    def __init__(self, max_open: int = CL_DGA_MAX_OPEN_SPILLS) -> None:
-        self._max_open = max_open
-        self._handles: OrderedDict[Path, IO[str]] = OrderedDict()
-
-    def append_line(self, path: Path, line: str) -> None:
-        handle = self._handles.get(path)
-        if handle is None:
-            if len(self._handles) >= self._max_open:
-                _old_path, old_handle = self._handles.popitem(last=False)
-                old_handle.close()
-            handle = path.open("a", encoding="utf-8", newline="")
-            self._handles[path] = handle
-        else:
-            self._handles.move_to_end(path)
-        handle.write(line)
-
-    def close_all(self) -> None:
-        while self._handles:
-            _path, handle = self._handles.popitem(last=False)
-            handle.close()
-
-
 def _decode_utf8_lf_line(raw_line: bytes, *, is_header: bool) -> str:
     if is_header and raw_line.startswith(b"\xef\xbb\xbf"):
         raise ValueError("UTF-8 BOM is not permitted in Chile DGA CSVs")
@@ -429,12 +361,12 @@ def _spill_product_archive(
     product_id: str,
     expected_header: tuple[str, ...],
     spill_dir: Path,
-    pool: _SpillHandlePool,
+    pool: SpillHandlePool,
+    daily_date_cache: dict[str, tuple[int, datetime]],
+    monthly_ym_cache: dict[tuple[str, str], tuple[int, datetime]],
 ) -> dict[int, _YearSpillState]:
     expected_cols = len(expected_header)
     years: dict[int, _YearSpillState] = {}
-    daily_date_cache: dict[str, tuple[int, datetime]] = {}
-    monthly_ym_cache: dict[tuple[str, str], tuple[int, datetime]] = {}
 
     with zipfile.ZipFile(archive_path) as archive, archive.open(member) as raw_stream:
         header_bytes = raw_stream.readline()
@@ -487,39 +419,21 @@ def _spill_product_archive(
     return years
 
 
-def _iter_partition_lines(state: _YearSpillState, sort_dir: Path) -> Iterator[str]:
-    if state.sorted_by_station:
-        with state.path.open("r", encoding="utf-8", newline="") as handle:
-            for line in handle:
-                yield line.rstrip("\n")
-        return
+def _extract_station_key(line: str) -> bytes:
+    if len(line) > 8 and line[8] == ",":
+        return line[:8].encode("ascii")
+    return _parse_csv_row(line)[0].encode("utf-8")
 
-    sort_db = sort_dir / f"{state.path.stem}.sort.sqlite"
-    connection = sqlite3.connect(sort_db)
-    try:
-        connection.execute("PRAGMA journal_mode = OFF")
-        connection.execute("PRAGMA synchronous = OFF")
-        connection.execute("PRAGMA temp_store = FILE")
-        connection.execute("CREATE TABLE rows (station_key BLOB NOT NULL, seq INTEGER PRIMARY KEY, line TEXT NOT NULL)")
-        batch: list[tuple[bytes, str]] = []
-        with state.path.open("r", encoding="utf-8", newline="") as handle:
-            for raw_line in handle:
-                line = raw_line.rstrip("\n")
-                fields = _parse_csv_row(line)
-                batch.append((fields[0].encode("utf-8"), line))
-                if len(batch) >= CL_DGA_SORT_ROWS_PER_FETCH:
-                    connection.executemany("INSERT INTO rows (station_key, line) VALUES (?, ?)", batch)
-                    batch.clear()
-            if batch:
-                connection.executemany("INSERT INTO rows (station_key, line) VALUES (?, ?)", batch)
-                batch.clear()
-        cursor = connection.execute("SELECT line FROM rows ORDER BY station_key, seq")
-        while fetched := cursor.fetchmany(CL_DGA_SORT_ROWS_PER_FETCH):
-            for (line,) in fetched:
-                yield line
-    finally:
-        connection.close()
-        sort_db.unlink(missing_ok=True)
+
+def _iter_partition_lines(state: _YearSpillState, sort_dir: Path) -> Iterator[str]:
+    return iter_station_sorted_lines(
+        state.path,
+        sorted_by_station=state.sorted_by_station,
+        sort_dir=sort_dir,
+        extract_station_key=_extract_station_key,
+        batch_size=CL_DGA_SORT_ROWS_PER_FETCH,
+        fetch_size=CL_DGA_SORT_ROWS_PER_FETCH,
+    )
 
 
 def _build_batch_frame(columns: dict[str, list[object]]) -> pl.DataFrame:
@@ -527,43 +441,7 @@ def _build_batch_frame(columns: dict[str, list[object]]) -> pl.DataFrame:
 
 
 def _new_empty_batch_columns() -> dict[str, list[object]]:
-    columns: dict[str, list[object]] = {name: [] for name in _ENGINE_COLUMN_TYPES}
-    for name in CL_DGA_RETAINED_COLUMNS:
-        columns[name] = []
-    return columns
-
-
-class _SpillClosingIterator:
-    """Ensure the inner generator (and any open SQLite sort handle) closes before spill cleanup."""
-
-    def __init__(self, inner: Iterator[NativeObservationBatch], cleanup: Callable[[], None]) -> None:
-        self._inner = inner
-        self._cleanup = cleanup
-        self._closed = False
-
-    def __iter__(self) -> Iterator[NativeObservationBatch]:
-        return self
-
-    def __next__(self) -> NativeObservationBatch:
-        try:
-            return next(self._inner)
-        except BaseException:
-            self.close()
-            raise
-
-    def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        try:
-            close_fn = getattr(self._inner, "close", None)
-            if close_fn is not None:
-                close_fn()
-        finally:
-            self._cleanup()
-
-    def __del__(self) -> None:
-        self.close()
+    return {name: [] for name in _BATCH_SCHEMA}
 
 
 def decode_cl_dga_batches(
@@ -571,7 +449,6 @@ def decode_cl_dga_batches(
     *,
     workspace: Path | None = None,
     resources: CompilationResources | None = None,
-    phase: CompilationPhase = CompilationPhase.COMPILE,
 ) -> ObservationBatchStream:
     """Stream-validate and decode the daily and monthly Chile DGA ZIPs into sorted batches."""
     ordered = paths if isinstance(paths, tuple) else (paths,)
@@ -584,12 +461,13 @@ def decode_cl_dga_batches(
 
     parent_dir = workspace or daily_path.parent
     if resources is not None:
-        pre_phase = CompilationPhase.EXTRACTION if phase is CompilationPhase.COMPILE else CompilationPhase.REPLAY
-        resources.check(CompilationSpaceEstimate(pre_phase, uncompressed_bytes))
+        resources.check(CompilationSpaceEstimate(CompilationPhase.EXTRACTION, uncompressed_bytes))
 
     spill_dir = tempfile.TemporaryDirectory(prefix=".cl-dga-spill-", dir=parent_dir)
     spill_root = Path(spill_dir.name)
-    pool = _SpillHandlePool()
+    daily_date_cache: dict[str, tuple[int, datetime]] = {}
+    monthly_ym_cache: dict[tuple[str, str], tuple[int, datetime]] = {}
+    pool = SpillHandlePool(CL_DGA_MAX_OPEN_SPILLS)
     try:
         daily_years = _spill_product_archive(
             daily_path,
@@ -598,6 +476,8 @@ def decode_cl_dga_batches(
             expected_header=DAILY_HEADER,
             spill_dir=spill_root,
             pool=pool,
+            daily_date_cache=daily_date_cache,
+            monthly_ym_cache=monthly_ym_cache,
         )
         monthly_years = _spill_product_archive(
             monthly_path,
@@ -606,6 +486,8 @@ def decode_cl_dga_batches(
             expected_header=MONTHLY_HEADER,
             spill_dir=spill_root,
             pool=pool,
+            daily_date_cache=daily_date_cache,
+            monthly_ym_cache=monthly_ym_cache,
         )
     except BaseException:
         pool.close_all()
@@ -627,29 +509,13 @@ def decode_cl_dga_batches(
             )
             sort_workspace = (3 * max_unsorted_bytes + 1) // 2
             output_bytes = max(24 * total_rows, uncompressed_bytes // 2)
-            growth = compiled_store_growth(phase, len(sorted_units), output_bytes)
-            if sort_workspace > 0:
-                sqlite_temp = (
-                    resources.sqlite_temp if resources.sqlite_temp is not None else resolve_sqlite_temp_directory()
-                )
-                sort_resources = CompilationResources(
-                    resources.provider_id,
-                    resources.workspace,
-                    resources.free_space_probe,
-                    sqlite_temp=sqlite_temp,
-                )
-                sort_resources.check(
-                    CompilationSpaceEstimate(phase, growth + sort_workspace, sqlite_temp_bytes=sort_workspace)
-                )
-            else:
-                resources.check(CompilationSpaceEstimate(phase, growth))
+            growth = compiled_store_growth(CompilationPhase.COMPILE, len(sorted_units), output_bytes)
+            resources.check(CompilationSpaceEstimate(CompilationPhase.COMPILE, growth + sort_workspace))
     except BaseException:
         spill_dir.cleanup()
         raise
 
     def batches() -> Iterator[NativeObservationBatch]:
-        daily_date_cache: dict[str, tuple[int, datetime]] = {}
-        monthly_ym_cache: dict[tuple[str, str], tuple[int, datetime]] = {}
         for product_id, year_map in (
             ("discharge_daily", daily_years),
             ("discharge_monthly_mean", monthly_years),
@@ -733,7 +599,7 @@ def decode_cl_dga_batches(
 
     return ObservationBatchStream(
         observed_source_columns=CL_DGA_SOURCE_COLUMNS,
-        batches=_SpillClosingIterator(batches(), spill_dir.cleanup),
+        batches=SpillClosingIterator(batches(), spill_dir.cleanup),
         expected_publisher_records=total_rows,
         expected_emitted_rows=total_rows,
         expected_inventory_sha256=inventory_sha256,

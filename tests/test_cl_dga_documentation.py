@@ -19,7 +19,6 @@ import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.cl_dga.bulk import (
-    CL_DGA_COMPILER_VERSION,
     CL_DGA_DAILY_FILENAME,
     CL_DGA_DAILY_URL,
     CL_DGA_MONTHLY_FILENAME,
@@ -232,7 +231,7 @@ def test_cl_dga_page_examples_replay_retained_archives(
             ),
             destination=StoreRoot(cache_root / "cl_dga" / "store"),
             built_at=datetime(2026, 11, 20, 15, 45, tzinfo=UTC),
-            compiler_version=CL_DGA_COMPILER_VERSION,
+            compiler_version="1",
         )
     )
 

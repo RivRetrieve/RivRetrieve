@@ -950,7 +950,6 @@ def test_streamed_compilation_clears_finished_partition_ordinal_state(
     import gc
 
     from rivretrieve._internal import source_annotations as sa
-    from rivretrieve._internal.store import certification as cert_mod
     from rivretrieve._internal.store import compiler as comp_mod
 
     series = fixture_series()
@@ -1018,7 +1017,6 @@ def test_streamed_compilation_clears_finished_partition_ordinal_state(
         return _spy
 
     monkeypatch.setattr(comp_mod, "advance_partition_key_ordinals", _make_spy("compiler"))
-    monkeypatch.setattr(cert_mod, "advance_partition_key_ordinals", _make_spy("certification"))
 
     artifact, req = artifact_and_request(tmp_path)
     batches = (
@@ -1038,7 +1036,7 @@ def test_streamed_compilation_clears_finished_partition_ordinal_state(
         ),
     )
 
-    assert retained_after_transition == {"compiler": False, "certification": False}
+    assert retained_after_transition == {"compiler": False}
     ann_1998 = pl.read_parquet(
         req.destination / "product=discharge/year=1998/annotations=fixture_bulk.obs/rows.parquet"
     )

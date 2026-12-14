@@ -478,7 +478,6 @@ def test_public_exact_archive_compiles_blank_calendar_cell_without_losing_source
     ["missing-hydro-month", "conflicting-month", "noninteger-month", "invalid-day", "period", "certification"],
 )
 def test_public_date_failure_preserves_existing_store_and_exact_recovery_bytes(public_imgw, monkeypatch, failure):
-    from dataclasses import replace
 
     from rivretrieve._internal.store.certification import StoreCertificationError
 
@@ -502,25 +501,20 @@ def test_public_date_failure_preserves_existing_store_and_exact_recovery_bytes(p
         archive_file.writestr("codz_2023.csv", ";".join(cells) + "\r\n")
     responses[f"{ROOT}2023/codz_2023.zip"] = content.getvalue()
     if failure == "certification":
-        original_decode = bulk.decode_imgw_batches
-        calls = 0
+        from rivretrieve._internal.store import certification
+        from rivretrieve._internal.store.integrity import seal_store
 
-        def corrupt_second_decode(paths, *, workspace, **resource_inputs):
-            nonlocal calls
-            calls += 1
-            stream = original_decode(paths, workspace=workspace, **resource_inputs)
-            if calls == 1:
-                return stream
+        original_compile = certification.compile_store_batches
 
-            def changed():
-                for batch in stream.batches:
-                    # A verifier must detect filling the retained source blank,
-                    # even though the correctly derived timestamp stays unchanged.
-                    yield replace(batch, rows=batch.rows.with_columns(pl.lit("11").alias("IMGW_DAILY.calendar_month")))
+        def corrupt_staged_retained_blank(staged_request, stream):
+            evidence = original_compile(staged_request, stream)
+            part = Path(staged_request.destination) / "product=discharge_daily" / "year=2022" / "part-0.parquet"
+            mutated = pl.read_parquet(part).with_columns(pl.lit("11").alias("IMGW_DAILY.calendar_month"))
+            mutated.write_parquet(part)
+            seal_store(staged_request.destination, staged_request.provider_id)
+            return evidence
 
-            return replace(stream, batches=changed())
-
-        monkeypatch.setattr(bulk, "decode_imgw_batches", corrupt_second_decode)
+        monkeypatch.setattr(certification, "compile_store_batches", corrupt_staged_retained_blank)
     reasons = {
         "missing-hydro-month": "month_indicator",
         "conflicting-month": "inconsistent month",

@@ -22,8 +22,63 @@ from rivretrieve._internal.source_series import (
 )
 
 if TYPE_CHECKING:
+    from rivretrieve._internal.acquisition_provenance import AcquisitionProvenance
     from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
+    from rivretrieve._internal.catalogues.evidence import CatalogueEvidence
     from rivretrieve._internal.engine import ProviderConfig
+
+
+def _withheld_fact_names(provenance: AcquisitionProvenance | CatalogueEvidence | None) -> set[str]:
+    if provenance is None:
+        return set()
+    from rivretrieve._internal.acquisition_provenance import AcquisitionProvenance
+
+    groups = (
+        provenance.withheld_facts if isinstance(provenance, AcquisitionProvenance) else provenance.header.withheld_facts
+    )
+    return {name for group in groups for name in group.facts}
+
+
+def _check_mapping_withheld_facts(product: str, mapping: SeriesMapping, withheld: set[str]) -> None:
+    declared_facts = {
+        "product.observed_property": mapping.quantity,
+        "product.unit": mapping.source_unit,
+        "product.frequency": mapping.frequency,
+        "product.statistic": mapping.statistic,
+        "product.period_type": mapping.temporal_support,
+        "product.period_anchor": mapping.timestamp_anchor,
+        "product.native_id": mapping.published_id,
+    }
+    contradicted = {name for name, value in declared_facts.items() if value is not None and name in withheld}
+    if contradicted:
+        raise FatalContractError(f"Source mapping {product!r} reinstates withheld facts: {sorted(contradicted)}")
+
+
+def describe_mapped_products(
+    provider_id: str,
+    products: pl.DataFrame,
+    mappings: Mapping[str, SeriesMapping],
+    *,
+    acquisition_provenance: AcquisitionProvenance | CatalogueEvidence | None = None,
+) -> SourceDescriptions:
+    """Build mapped source descriptions while enforcing explicit withheld-fact checks."""
+    withheld = _withheld_fact_names(acquisition_provenance)
+    result = []
+    for row in products.iter_rows(named=True):
+        product = row["product_id"]
+        mapping = mappings.get(product)
+        if mapping is None:
+            raise FatalContractError(f"Product {product!r} has no explicit source mapping")
+        _check_mapping_withheld_facts(product, mapping, withheld)
+        result.append(
+            SourceDescription(
+                product_id=product,
+                native_coordinate=row["native_id"],
+                identity=mapping.identity(),
+                facts=(mapping.physical_facts(),),
+            )
+        )
+    return SourceDescriptions(provider_id=provider_id, descriptions=tuple(result))
 
 
 def generic_source_descriptions(
@@ -37,7 +92,7 @@ def generic_source_descriptions(
 
     provider = str(artifact.provider_info["provider_id"])
     evidence = artifact.acquisition_provenance
-    withheld = set() if evidence is None else {name for group in evidence.header.withheld_facts for name in group.facts}
+    withheld = _withheld_fact_names(evidence)
     absent = set()
     if evidence is not None:
         for index, transform in enumerate(evidence.header.transformations):
@@ -65,22 +120,7 @@ def generic_source_descriptions(
         if mappings is not None and mapping is None:
             raise FatalContractError(f"Product {product!r} has no explicit source mapping")
         if mapping is not None:
-            # Independent publisher definitions can resolve an old unknown, but an
-            # explicit withholding must be repaired at its acquisition boundary.
-            declared_facts = {
-                "product.observed_property": mapping.quantity,
-                "product.unit": mapping.source_unit,
-                "product.frequency": mapping.frequency,
-                "product.statistic": mapping.statistic,
-                "product.period_type": mapping.temporal_support,
-                "product.period_anchor": mapping.timestamp_anchor,
-                "product.native_id": mapping.published_id,
-            }
-            contradicted = {name for name, value in declared_facts.items() if value is not None and name in withheld}
-            if contradicted:
-                raise FatalContractError(
-                    f"Source mapping {product!r} reinstates withheld facts: {sorted(contradicted)}"
-                )
+            _check_mapping_withheld_facts(product, mapping, withheld)
             result.append(
                 SourceDescription(
                     product_id=product,
