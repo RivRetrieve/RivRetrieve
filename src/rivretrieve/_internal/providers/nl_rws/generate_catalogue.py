@@ -8,15 +8,19 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import polars as pl
+
+if TYPE_CHECKING:
+    from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
+    from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
 )
-from rivretrieve._internal.catalogue_origins import OriginDeclarations, validate_catalogue_origins
+from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.inputs import (
     guard_catalogue_output_dir,
     read_verified_input_bytes,
@@ -35,11 +39,13 @@ from rivretrieve._internal.catalogues.schemas import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.nl_rws.catalogue_series import (
+from rivretrieve._internal.providers.nl_rws.series import (
     ADMITTED_PRODUCT_KEY_TO_ID,
+    CATALOGUS_EVIDENCE,
+    PRODUCT_BY_ID,
     PRODUCT_DEFINITIONS,
+    build_physical_facts,
 )
-from rivretrieve._internal.providers.nl_rws.series import build_physical_facts
 
 PROVIDER_ID = ProviderId("nl_rws")
 PROVIDER_NAME = "Rijkswaterstaat"
@@ -1021,9 +1027,7 @@ def build_catalogue(
         raise FatalContractError("nl_rws native table must not be empty")
     products = build_products()
     stations = build_stations(native_table)
-    origin_issues = validate_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
-    if origin_issues:
-        raise FatalContractError(origin_issues[0].message, issues=origin_issues)
+    enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
     station_products = build_station_products(
         station_ids=stations["station_id"].to_list(),
         associations=associations,
@@ -1052,6 +1056,43 @@ def build_catalogue(
     return GeneratedNlRwsCatalogue(provider_info, products, stations, station_products, provenance)
 
 
+def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
+    """Build catalogue-tier source descriptions for nl_rws offline discovery.
+
+    Catalogue metadata carries no ``Tijdstip`` offsets, so ``time_zone`` stays
+    ``not_established`` here; runtime responses establish explicit offsets in
+    ``series.py``. Unestablished product semantics (NVT cadence/statistic,
+    GEM24H day anchor, and PLAATSLR vertical-reference category) remain
+    ``not_established``.
+    """
+    from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
+    from rivretrieve._internal.source_series import SourceIdentity
+
+    descriptions: list[SourceDescription] = []
+    for row in artifact.products.iter_rows(named=True):
+        product_id = str(row["product_id"])
+        definition = PRODUCT_BY_ID[product_id]
+        facts = build_physical_facts(definition, time_zone_offset=None, facts_id=product_id)
+        descriptions.append(
+            SourceDescription(
+                product_id=product_id,
+                native_coordinate=row["native_id"],
+                identity=SourceIdentity(
+                    namespace=f"nl_rws/{product_id}",
+                    origin="response",
+                    description=(
+                        "Rijkswaterstaat DDAPI 2.0 AquoMetadata physical/aggregation product "
+                        "(Compartiment=OW, ProcesType=meting, Groepering=''); distinct "
+                        "WaardeBepalingsMethode series are separated at retrieval/parse time"
+                    ),
+                    evidence=(CATALOGUS_EVIDENCE,),
+                ),
+                facts=(facts,),
+            )
+        )
+    return SourceDescriptions(provider_id="nl_rws", descriptions=tuple(descriptions))
+
+
 def write_catalogue(
     catalogue: GeneratedNlRwsCatalogue,
     out_dir: Path | str,
@@ -1061,7 +1102,6 @@ def write_catalogue(
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.nl_rws.catalogue_series import describe_catalogue
     from rivretrieve._internal.providers.nl_rws.origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,

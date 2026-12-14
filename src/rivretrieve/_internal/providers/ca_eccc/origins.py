@@ -409,7 +409,7 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/ca_eccc/bulk.py", "_unpivot_month"),
     ("src/rivretrieve/_internal/providers/ca_eccc/origins.py", "TRANSFORMATION_IMPLEMENTATIONS"),
     ("src/rivretrieve/_internal/providers/ca_eccc/config.py", "config"),
-    ("src/rivretrieve/_internal/providers/ca_eccc/catalogue_series.py", "describe_catalogue"),
+    ("src/rivretrieve/_internal/providers/ca_eccc/generate_catalogue.py", "describe_catalogue"),
 )
 
 

@@ -157,7 +157,7 @@ def station_product_associations(payload: object, *, station_ids: set[str]) -> p
 def _project_to_wgs84(x: pl.Series, y: pl.Series) -> tuple[pl.Series, pl.Series]:
     """Re-project native ETRS89/UTM32N coordinates to EPSG:4326 longitude/latitude.
 
-    Independent of ``origins.Utm32EtrsToWgs84Conversion``, which exists only
+    Independent of ``origins.STATION_CATALOGUE_ORIGINS``, which exists only
     so the shared origin gate can recompute and verify this same projection
     from the native table, not to perform it here.
     """

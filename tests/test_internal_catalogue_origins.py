@@ -52,7 +52,7 @@ from rivretrieve._internal.providers.th_thaiwater.origins import (
 from rivretrieve._internal.providers.th_thaiwater.origins import (
     STATION_CATALOGUE_ORIGINS as THAI_STATION_ORIGINS,
 )
-from rivretrieve._internal.providers.usgs_nwis.origins import DatumToCrsConversion
+from rivretrieve._internal.providers.usgs_nwis.origins import DATUM_TO_CRS_CONVERSION
 
 NATIVE_PATH = Path("src/rivretrieve/_internal/providers/lt_lhmt/catalogue/native.parquet")
 CANADA_NATIVE_PATH = Path("src/rivretrieve/_internal/providers/ca_eccc/catalogue/native.parquet")
@@ -122,7 +122,7 @@ def test_field_conversion_is_named_immutable_and_structurally_hashable() -> None
     ("conversion", "equivalent"),
     [
         (HydrometryCoordinateConversion(), HydrometryCoordinateConversion()),
-        (DatumToCrsConversion(), DatumToCrsConversion()),
+        (DATUM_TO_CRS_CONVERSION, DATUM_TO_CRS_CONVERSION),
         (ChileUnsignedDmsConversion(), ChileUnsignedDmsConversion()),
     ],
 )
@@ -137,7 +137,7 @@ def test_provider_owned_conversions_have_structural_equality_and_hash(
     ("conversion", "canonical_column", "wrong_native_column"),
     [
         (HydrometryCoordinateConversion(), "latitude", NativeColumn("longitude_station")),
-        (DatumToCrsConversion(), "crs", NativeColumn("coord_datum_cd")),
+        (DATUM_TO_CRS_CONVERSION, "crs", NativeColumn("coord_datum_cd")),
         (ChileUnsignedDmsConversion(), "latitude", NativeColumn("LONG")),
     ],
 )
@@ -626,3 +626,218 @@ def test_hydroportail_native_station_origins_pass_gate(retained_evidence_root: P
     assert tuple(STATION_CATALOGUE_ORIGINS) == tuple(column.name for column in STATION_CATALOG_SCHEMA.columns)
     assert validate_catalogue_origins(ProviderId("fr_hydroportail"), STATION_CATALOGUE_ORIGINS, native, stations) == []
     enforce_catalogue_origins(ProviderId("fr_hydroportail"), STATION_CATALOGUE_ORIGINS, native, stations)
+
+
+def test_parameterized_field_conversions_distinguish_config_in_eq_hash_and_repr() -> None:
+    from rivretrieve._internal.catalogue_origins import (
+        ConstantCrsConversion,
+        ConversionName,
+        MappedCrsConversion,
+        NullableFloatConversion,
+        PyprojCrsConversion,
+    )
+
+    assert repr(IdentityConversion()) == "IdentityConversion()"
+    assert repr(FloatConversion()) == "FloatConversion()"
+
+    first_proj = PyprojCrsConversion(
+        ConversionName("proj_a"),
+        source_crs="EPSG:25832",
+        x_column=NativeColumn("x"),
+        y_column=NativeColumn("y"),
+    )
+    same_proj = PyprojCrsConversion(
+        ConversionName("proj_a"),
+        source_crs="EPSG:25832",
+        x_column=NativeColumn("x"),
+        y_column=NativeColumn("y"),
+    )
+    diff_crs_proj = PyprojCrsConversion(
+        ConversionName("proj_a"),
+        source_crs="EPSG:3301",
+        x_column=NativeColumn("x"),
+        y_column=NativeColumn("y"),
+    )
+    assert first_proj == same_proj
+    assert hash(first_proj) == hash(same_proj)
+    assert first_proj != diff_crs_proj
+    assert hash(first_proj) != hash(diff_crs_proj)
+    assert repr(first_proj) != repr(diff_crs_proj)
+    assert "EPSG:25832" in repr(first_proj)
+    assert "EPSG:3301" in repr(diff_crs_proj)
+
+    nullable_none = NullableFloatConversion(ConversionName("float"), allow_none=True, allow_blank=False)
+    nullable_blank = NullableFloatConversion(ConversionName("float"), allow_none=False, allow_blank=True)
+    assert nullable_none != nullable_blank
+    assert hash(nullable_none) != hash(nullable_blank)
+    assert repr(nullable_none) != repr(nullable_blank)
+
+    const_a = ConstantCrsConversion(ConversionName("crs_a"), crs="EPSG:4326", on_missing="unknown")
+    const_b = ConstantCrsConversion(ConversionName("crs_a"), crs="EPSG:4258", on_missing="unknown")
+    assert const_a != const_b
+    assert hash(const_a) != hash(const_b)
+    assert repr(const_a) != repr(const_b)
+
+    map_a = MappedCrsConversion(ConversionName("map_a"), mapping={"WGS84": "EPSG:4326"}, on_unmapped="unknown")
+    map_b = MappedCrsConversion(ConversionName("map_a"), mapping={"ETRS89": "EPSG:4258"}, on_unmapped="unknown")
+    assert map_a != map_b
+    assert hash(map_a) != hash(map_b)
+    assert repr(map_a) != repr(map_b)
+
+
+def test_pyproj_crs_conversion_transforms_validates_and_caches_transformer(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pyproj
+
+    from rivretrieve._internal import catalogue_origins
+    from rivretrieve._internal.catalogue_origins import ConversionName, PyprojCrsConversion
+
+    catalogue_origins._pyproj_transformer.cache_clear()
+    calls = 0
+    real_from_crs = pyproj.Transformer.from_crs
+
+    def counting_from_crs(*args: object, **kwargs: object) -> pyproj.Transformer:
+        nonlocal calls
+        calls += 1
+        return real_from_crs(*args, **kwargs)
+
+    monkeypatch.setattr(pyproj.Transformer, "from_crs", counting_from_crs)
+
+    conversion = PyprojCrsConversion(
+        ConversionName("utm32n_etrs89_to_wgs84"),
+        source_crs="EPSG:25832",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("x"),
+        y_column=NativeColumn("y"),
+    )
+    assert conversion.name == "utm32n_etrs89_to_wgs84"
+    lon = conversion.apply("longitude", NativeColumn("x"), {"x": 500000.0, "y": 6200000.0})
+    lat = conversion.apply("latitude", NativeColumn("y"), {"x": 500000.0, "y": 6200000.0})
+    assert lon == pytest.approx(9.0, abs=1e-4)
+    assert lat == pytest.approx(55.945375, abs=1e-4)
+    assert calls == 1
+    assert conversion.apply("latitude", NativeColumn("y"), {"x": None, "y": 6200000.0}) is None
+
+    with pytest.raises(ValueError, match="latitude or longitude"):
+        conversion.apply("crs", NativeColumn("x"), {"x": 500000.0, "y": 6200000.0})
+
+    strict = PyprojCrsConversion(
+        ConversionName("d48gk_epsg3912_to_wgs84"),
+        source_crs="EPSG:3912",
+        x_column=NativeColumn("gky"),
+        y_column=NativeColumn("gkx"),
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    assert strict.apply("latitude", NativeColumn("gkx"), {"gky": None, "gkx": None}) is None
+    with pytest.raises(ValueError, match="both"):
+        strict.apply("latitude", NativeColumn("gkx"), {"gky": 462000.0, "gkx": None})
+    with pytest.raises(ValueError, match="numeric"):
+        strict.apply("latitude", NativeColumn("gkx"), {"gky": True, "gkx": 100000.0})
+    with pytest.raises(ValueError, match="numeric"):
+        strict.apply("latitude", NativeColumn("gkx"), {"gky": "462000", "gkx": 100000.0})
+
+
+def test_nullable_float_conversion_preserves_name_and_null_or_blank_semantics() -> None:
+    from rivretrieve._internal.catalogue_origins import ConversionName, NullableFloatConversion
+
+    allow_none = NullableFloatConversion(ConversionName("float"), allow_none=True, allow_blank=False)
+    assert allow_none.name == "float"
+    assert allow_none.apply("latitude", NativeColumn("lat"), {"lat": None}) is None
+    assert allow_none.apply("latitude", NativeColumn("lat"), {"lat": "-12.5"}) == -12.5
+    with pytest.raises(ValueError):
+        allow_none.apply("latitude", NativeColumn("lat"), {"lat": ""})
+    with pytest.raises(ValueError):
+        allow_none.apply("latitude", NativeColumn("lat"), {"lat": True})
+
+    allow_blank = NullableFloatConversion(
+        ConversionName("usgs_nwis.optional_coordinate"),
+        allow_none=False,
+        allow_blank=True,
+    )
+    assert allow_blank.name == "usgs_nwis.optional_coordinate"
+    assert allow_blank.apply("latitude", NativeColumn("dec_lat_va"), {"dec_lat_va": "   "}) is None
+    assert allow_blank.apply("latitude", NativeColumn("dec_lat_va"), {"dec_lat_va": "40.25"}) == 40.25
+    with pytest.raises(ValueError, match="numeric field is absent"):
+        allow_blank.apply("latitude", NativeColumn("dec_lat_va"), {"dec_lat_va": None})
+
+
+def test_constant_crs_conversion_handles_presence_errors_and_strict_pairs() -> None:
+    from rivretrieve._internal.catalogue_origins import ConstantCrsConversion, ConversionName
+
+    presence = ConstantCrsConversion(
+        ConversionName("pegelonline_crs_from_coordinate_presence"),
+        crs="EPSG:4326",
+        on_missing="unknown",
+    )
+    assert presence.apply("crs", NativeColumn("latitude"), {"latitude": 52.5}) == "EPSG:4326"
+    assert presence.apply("crs", NativeColumn("latitude"), {"latitude": None}) == "unknown"
+    with pytest.raises(ValueError, match="only defined for crs"):
+        presence.apply("latitude", NativeColumn("latitude"), {"latitude": 52.5})
+
+    required = ConstantCrsConversion(
+        ConversionName("fi_syke.ertm_to_etrs89_crs"),
+        crs="EPSG:4258",
+        on_missing="error",
+    )
+    assert required.apply("crs", NativeColumn("KoordErTmIta"), {"KoordErTmIta": 385000}) == "EPSG:4258"
+    with pytest.raises(ValueError, match="missing"):
+        required.apply("crs", NativeColumn("KoordErTmIta"), {"KoordErTmIta": None})
+
+    paired = ConstantCrsConversion(
+        ConversionName("d48gk_to_wgs84_crs"),
+        crs="EPSG:4326",
+        coordinate_columns=(NativeColumn("gky"), NativeColumn("gkx")),
+        on_missing="unknown",
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    assert paired.apply("crs", NativeColumn("gky"), {"gky": 462000.0, "gkx": 100000.0}) == "EPSG:4326"
+    assert paired.apply("crs", NativeColumn("gky"), {"gky": None, "gkx": None}) == "unknown"
+    with pytest.raises(ValueError, match="both"):
+        paired.apply("crs", NativeColumn("gky"), {"gky": 462000.0, "gkx": None})
+    with pytest.raises(ValueError, match="numeric"):
+        paired.apply("crs", NativeColumn("gky"), {"gky": False, "gkx": 100000.0})
+
+
+def test_mapped_crs_conversion_enforces_column_mapping_prefixes_and_unmapped_policy() -> None:
+    from rivretrieve._internal.catalogue_origins import ConversionName, MappedCrsConversion
+
+    strict_map = MappedCrsConversion(
+        ConversionName("nl_rws.etrs89_to_epsg4258"),
+        mapping={"ETRS89": "EPSG:4258"},
+        on_unmapped="error",
+    )
+    assert strict_map.apply("crs", NativeColumn("Coordinatenstelsel"), {"Coordinatenstelsel": "ETRS89"}) == "EPSG:4258"
+    with pytest.raises(ValueError, match="unexpected"):
+        strict_map.apply("crs", NativeColumn("Coordinatenstelsel"), {"Coordinatenstelsel": "WGS84"})
+    with pytest.raises(ValueError, match="only defined for crs"):
+        strict_map.apply("latitude", NativeColumn("Coordinatenstelsel"), {"Coordinatenstelsel": "ETRS89"})
+
+    column_checked = MappedCrsConversion(
+        ConversionName("usgs_nwis.datum_to_crs"),
+        mapping={"NAD83": "EPSG:4269"},
+        expected_native_column=NativeColumn("dec_coord_datum_cd"),
+        on_unmapped="unknown",
+    )
+    assert (
+        column_checked.apply("crs", NativeColumn("dec_coord_datum_cd"), {"dec_coord_datum_cd": "NAD83"}) == "EPSG:4269"
+    )
+    assert column_checked.apply("crs", NativeColumn("dec_coord_datum_cd"), {"dec_coord_datum_cd": "OTHER"}) == "unknown"
+    with pytest.raises(ValueError, match="requires native field 'dec_coord_datum_cd'"):
+        column_checked.apply("crs", NativeColumn("wrong_col"), {"wrong_col": "NAD83"})
+    with pytest.raises(ValueError):
+        column_checked.apply("crs", NativeColumn("dec_coord_datum_cd"), {"dec_coord_datum_cd": None})
+
+    prefixed = MappedCrsConversion(
+        ConversionName("au_bom.georefsystem_to_epsg"),
+        mapping={"WGS84": "EPSG:4326"},
+        prefix_mapping=(("MGA Zone", "EPSG:4283"), ("AMG Zone", "EPSG:4202")),
+        allow_none=True,
+        on_unmapped="unknown",
+    )
+    assert prefixed.apply("crs", NativeColumn("s"), {"s": "MGA Zone 55"}) == "EPSG:4283"
+    assert prefixed.apply("crs", NativeColumn("s"), {"s": "AMG Zone 56"}) == "EPSG:4202"
+    assert prefixed.apply("crs", NativeColumn("s"), {"s": None}) == "unknown"
+    assert prefixed.apply("crs", NativeColumn("s"), {"s": ""}) == "unknown"
+    with pytest.raises(ValueError):
+        prefixed.apply("crs", NativeColumn("s"), {"s": 123})

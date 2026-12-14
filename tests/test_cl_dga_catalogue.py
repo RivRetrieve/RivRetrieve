@@ -203,8 +203,7 @@ def test_cl_dga_origins_and_provenance_preserve_withheld_crs_and_unlicensed_term
 def test_cl_dga_series_mappings_and_catalogue_descriptions() -> None:
     import polars as pl
 
-    from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
-    from rivretrieve._internal.providers.cl_dga.catalogue_series import describe_catalogue
+    from rivretrieve._internal.providers.cl_dga.generate_catalogue import describe_products
     from rivretrieve._internal.providers.cl_dga.series import SERIES_MAPPINGS
     from rivretrieve._internal.source_series import ClippingAxis, EvidenceState
 
@@ -236,18 +235,13 @@ def test_cl_dga_series_mappings_and_catalogue_descriptions() -> None:
     assert monthly_facts.clipping_axis is ClippingAxis.CALENDAR_MONTH
     assert monthly.published_id == "Caudal_Medio_mensual"
 
-    artifact = PackagedCatalogArtifact(
-        provider_info={"provider_id": "cl_dga"},
-        products=pl.DataFrame(
-            [
-                {"product_id": "discharge_daily", "native_id": "Caudal_diario"},
-                {"product_id": "discharge_monthly_mean", "native_id": "Caudal_Medio_mensual"},
-            ]
-        ),
-        stations=pl.DataFrame({"provider_id": ["cl_dga"], "station_id": ["01001002"]}),
-        station_products=pl.DataFrame(),
+    products = pl.DataFrame(
+        [
+            {"product_id": "discharge_daily", "native_id": "Caudal_diario"},
+            {"product_id": "discharge_monthly_mean", "native_id": "Caudal_Medio_mensual"},
+        ]
     )
-    described = describe_catalogue(artifact)
+    described = describe_products(products)
     assert described.provider_id == "cl_dga"
     assert [item.product_id for item in described.descriptions] == ["discharge_daily", "discharge_monthly_mean"]
     assert [item.native_coordinate for item in described.descriptions] == ["Caudal_diario", "Caudal_Medio_mensual"]
@@ -383,10 +377,8 @@ def test_cl_dga_catalogue_descriptions_enforce_withheld_fact_checks() -> None:
     import polars as pl
 
     from rivretrieve._internal.acquisition_provenance import WithheldFact
-    from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
     from rivretrieve._internal.catalogues.evidence import normalize_provenance
     from rivretrieve._internal.issues import FatalContractError
-    from rivretrieve._internal.providers.cl_dga.catalogue_series import describe_catalogue
     from rivretrieve._internal.providers.cl_dga.generate_catalogue import describe_products
     from rivretrieve._internal.providers.cl_dga.origins import MOP_TERMS_TEXT, build_acquisition_provenance
 
@@ -499,16 +491,9 @@ def test_cl_dga_catalogue_descriptions_enforce_withheld_fact_checks() -> None:
         {"provider_id": ["cl_dga"], "station_id": ["01001002"], "product_id": ["discharge_daily"]}
     )
     evidence = normalize_provenance(withheld_prov, stations=stations, station_products=station_products)
-    artifact = PackagedCatalogArtifact(
-        provider_info={"provider_id": "cl_dga"},
-        products=products,
-        stations=stations,
-        station_products=station_products,
-        acquisition_provenance=evidence,
-    )
 
     with pytest.raises(FatalContractError, match="reinstates withheld facts"):
-        describe_catalogue(artifact)
+        describe_products(products, acquisition_provenance=evidence)
 
     with pytest.raises(FatalContractError, match="reinstates withheld facts"):
         describe_products(products, acquisition_provenance=withheld_prov)

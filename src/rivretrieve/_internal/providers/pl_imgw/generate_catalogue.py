@@ -27,9 +27,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Never, TypedDict
+from typing import TYPE_CHECKING, Never, TypedDict
 
 import polars as pl
+
+if TYPE_CHECKING:
+    from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
+    from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
@@ -450,6 +454,17 @@ def build_provider_info(catalogue_date: date) -> dict[str, object]:
     }
 
 
+def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
+    """Build explicit source-series descriptions for packaged pl_imgw products."""
+    from rivretrieve._internal.catalogues.source_series import SourceDescriptions
+    from rivretrieve._internal.providers.pl_imgw.series import describe_product
+
+    return SourceDescriptions(
+        provider_id="pl_imgw",
+        descriptions=tuple(describe_product(product) for product in artifact.products["product_id"]),
+    )
+
+
 def write_catalogue(
     catalogue: GeneratedPlImgwCatalogue,
     out_dir: Path | str,
@@ -460,7 +475,6 @@ def write_catalogue(
 ) -> None:
     """Write a catalogue using the verified native table and workbook elevations."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.pl_imgw.catalogue_series import describe_catalogue
     from rivretrieve._internal.providers.pl_imgw.config import config as source_config
     from rivretrieve._internal.providers.pl_imgw.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
 

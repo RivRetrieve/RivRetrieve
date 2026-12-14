@@ -530,7 +530,7 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/pl_imgw/station_metadata.py", "build_station_metadata"),
     ("src/rivretrieve/_internal/assembly.py", "assemble"),
     ("src/rivretrieve/_internal/providers/pl_imgw/config.py", "config"),
-    ("src/rivretrieve/_internal/providers/pl_imgw/catalogue_series.py", "describe_catalogue"),
+    ("src/rivretrieve/_internal/providers/pl_imgw/generate_catalogue.py", "describe_catalogue"),
 )
 
 

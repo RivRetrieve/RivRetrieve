@@ -28,11 +28,11 @@ from rivretrieve._internal.catalogues.native import RetrievedAt, write_native_ta
 from rivretrieve._internal.catalogues.source_series import materialize_series
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.nl_rws import generate_catalogue
-from rivretrieve._internal.providers.nl_rws.catalogue_series import PRODUCT_DEFINITIONS
 from rivretrieve._internal.providers.nl_rws.origins import (
     STATION_CATALOGUE_ORIGINS,
     build_acquisition_provenance,
 )
+from rivretrieve._internal.providers.nl_rws.series import PRODUCT_DEFINITIONS
 
 RETRIEVED_AT = RetrievedAt(datetime(2026, 11, 25, 13, 45, 25, tzinfo=UTC))
 CHECKED_ON = date(2026, 11, 25)
@@ -454,7 +454,7 @@ def test_write_and_load_packaged_catalogue_round_trip(tmp_path: Path) -> None:
             CodeReference(**code_id, repository_path=prefix + "origins.py", symbol="build_acquisition_provenance"),
             CodeReference(**code_id, repository_path=prefix + "origins.py", symbol="STATION_METADATA_FIELDS"),
             CodeReference(**code_id, repository_path=prefix + "origins.py", symbol="STATION_METADATA_NOTICE"),
-            CodeReference(**code_id, repository_path=prefix + "catalogue_series.py", symbol="describe_catalogue"),
+            CodeReference(**code_id, repository_path=prefix + "generate_catalogue.py", symbol="describe_catalogue"),
         ),
         inputs=(
             RetainedInputUse(

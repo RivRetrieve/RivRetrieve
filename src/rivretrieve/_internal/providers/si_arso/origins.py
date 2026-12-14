@@ -6,7 +6,7 @@ explicitly labelled ``GKY (D48)`` / ``GKX (D48)`` in ARSO's statutory ZDMHS
 ``Register-infrastrukture-ARSO.pdf`` and ``Spisek vodomernih postaj_okt2019.xlsx``).
 Pre-computed ``LON``/``LAT`` columns in ``Spisek`` and ``Program_2021`` carry a
 systematic ~370–440 m eastward datum-shift error and are never used; instead,
-``D48GkToWgs84Conversion`` transforms ``(gky, gkx)`` via ``EPSG:3912 -> EPSG:4326``
+``PyprojCrsConversion`` transforms ``(gky, gkx)`` via ``EPSG:3912 -> EPSG:4326``
 (verified against ARSO's real-time ``hidro_podatki_zadnji.xml`` ``wgs84_*`` tags
 to < 0.7 m). Seven legacy archive gauges without published coordinates in any
 ARSO inventory keep ``latitude=None``, ``longitude=None``, and ``crs="unknown"``.
@@ -14,98 +14,55 @@ ARSO inventory keep ``latitude=None``, ``longitude=None``, and ``crs="unknown"``
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from functools import lru_cache
-
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     AcquisitionRecord,
-    EvidenceReference,
-    ExternalFactReference,
     FactBinding,
     NativeTableIdentity,
     RecordingReference,
-    SourceRecord,
     SourceStatement,
-    Transformation,
-    complete_transformed_fact_universe,
 )
 from rivretrieve._internal.catalogue_origins import (
     Authored,
     AuthoredValue,
+    ConstantCrsConversion,
     ConversionName,
     Field,
-    FieldConversion,
     NativeColumn,
+    PyprojCrsConversion,
 )
-from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
+from rivretrieve._internal.catalogues.selected_provenance import (
+    SelectedAcquisitionProvenanceSpec,
+    StatementRequirement,
+    build_selected_acquisition_provenance,
+)
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 
-
-@lru_cache(maxsize=1)
-def _d48_transformer():
-    from pyproj import Transformer
-
-    return Transformer.from_crs("EPSG:3912", "EPSG:4326", always_xy=True)
-
-
-def _coerce_gk_coord(value: object, *, name: str) -> float | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"si_arso {name} must be a numeric D48/GK coordinate or null")
-    return float(value)
-
-
-class D48GkToWgs84Conversion(FieldConversion):
-    """Re-project native Slovene D48/GK (``EPSG:3912``) ``(gky, gkx)`` to ``EPSG:4326``."""
-
-    __slots__ = ()
-
-    @property
-    def name(self) -> ConversionName:
-        return ConversionName("d48gk_epsg3912_to_wgs84")
-
-    def apply(self, canonical_column: str, native_column: NativeColumn, native_row: Mapping[str, object]) -> object:
-        del native_column
-        if canonical_column not in {"latitude", "longitude"}:
-            raise ValueError("D48GkToWgs84Conversion applies only to latitude or longitude")
-        gky = _coerce_gk_coord(native_row["gky"], name="gky")
-        gkx = _coerce_gk_coord(native_row["gkx"], name="gkx")
-        if (gky is None) != (gkx is None):
-            raise ValueError("si_arso native row must supply both gky and gkx or neither")
-        if gky is None or gkx is None:
-            return None
-        lon, lat = _d48_transformer().transform(gky, gkx)
-        return float(lon) if canonical_column == "longitude" else float(lat)
-
-
-class D48GkCrsConversion(FieldConversion):
-    """Emit ``EPSG:4326`` where ``D48/GK`` coordinates are present and ``unknown`` where absent."""
-
-    __slots__ = ()
-
-    @property
-    def name(self) -> ConversionName:
-        return ConversionName("d48gk_to_wgs84_crs")
-
-    def apply(self, canonical_column: str, native_column: NativeColumn, native_row: Mapping[str, object]) -> object:
-        del native_column
-        if canonical_column != "crs":
-            raise ValueError("D48GkCrsConversion applies only to crs")
-        gky = _coerce_gk_coord(native_row["gky"], name="gky")
-        gkx = _coerce_gk_coord(native_row["gkx"], name="gkx")
-        if (gky is None) != (gkx is None):
-            raise ValueError("si_arso native row must supply both gky and gkx or neither")
-        return "unknown" if gky is None else "EPSG:4326"
+_D48GK_TO_WGS84 = PyprojCrsConversion(
+    ConversionName("d48gk_epsg3912_to_wgs84"),
+    source_crs="EPSG:3912",
+    target_crs="EPSG:4326",
+    x_column=NativeColumn("gky"),
+    y_column=NativeColumn("gkx"),
+    require_complete_pair=True,
+    strict_numeric=True,
+)
+_D48GK_CRS = ConstantCrsConversion(
+    ConversionName("d48gk_to_wgs84_crs"),
+    crs="EPSG:4326",
+    coordinate_columns=(NativeColumn("gky"), NativeColumn("gkx")),
+    on_missing="unknown",
+    require_complete_pair=True,
+    strict_numeric=True,
+)
 
 
 STATION_CATALOGUE_ORIGINS = {
     "provider_id": Authored(AuthoredValue("si_arso")),
     "station_id": Field(NativeColumn("sifra")),
-    "latitude": Field(NativeColumn("gkx"), D48GkToWgs84Conversion()),
-    "longitude": Field(NativeColumn("gky"), D48GkToWgs84Conversion()),
-    "crs": Field(NativeColumn("gky"), D48GkCrsConversion()),
+    "latitude": Field(NativeColumn("gkx"), _D48GK_TO_WGS84),
+    "longitude": Field(NativeColumn("gky"), _D48GK_TO_WGS84),
+    "crs": Field(NativeColumn("gky"), _D48GK_CRS),
 }
 
 STATION_METADATA_NOTICE = (
@@ -226,6 +183,23 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 
+_PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
+    provider_id="si_arso",
+    issuer="Agencija Republike Slovenije za okolje (ARSO)",
+    operator="Urad za meteorologijo, hidrologijo in oceanografijo (ZDMHS)",
+    evidence_description="Selected official Slovenia ARSO catalogue source",
+    carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
+    extra_required_facts=("source.provider.license", "source.provider.citation"),
+    required_statements=(
+        StatementRequirement("license", require_fact=True),
+        StatementRequirement("citation", require_fact=True),
+    ),
+    carrier_transformation_name="ARSO source facts to canonical {carrier}; unestablished temporal/datum meanings remain unknown",
+    terms_transformation_name="Selected OPSI CC BY 4.0 license and ARSO attribution terms",
+    provider_transformation_name="RivRetrieve si_arso identity and live observation capabilities",
+)
+
+
 def build_acquisition_provenance(
     native_identity: NativeTableIdentity,
     recordings: tuple[RecordingReference, ...],
@@ -235,70 +209,13 @@ def build_acquisition_provenance(
     statements: tuple[SourceStatement, ...] = (),
 ) -> AcquisitionProvenance:
     """Bind selected official ARSO source evidence and derived native table to catalogue facts."""
-    if any(binding.source_id != "si_arso" or binding.transformation is not None for binding in source_bindings):
-        raise ValueError("ARSO source bindings must directly identify selected acquisitions")
-    facts = tuple(fact for binding in source_bindings for fact in binding.facts)
-    required = {fact for group in _CATALOGUE_SOURCE_FACTS.values() for fact in group}
-    required.update(("source.provider.license", "source.provider.citation"))
-    if missing := required - set(facts):
-        raise ValueError(f"Missing ARSO source facts: {sorted(missing)!r}")
-    if not any(statement.kind == "license" and statement.fact is not None for statement in statements):
-        raise ValueError("si_arso catalogue requires selected license evidence")
-    if not any(statement.kind == "citation" and statement.fact is not None for statement in statements):
-        raise ValueError("si_arso catalogue requires selected citation evidence")
-    provenance = AcquisitionProvenance(
-        schema_version=2,
-        provider_id="si_arso",
-        native_table=native_identity,
-        source_records=(
-            SourceRecord(
-                source_id="si_arso",
-                issuer="Agencija Republike Slovenije za okolje (ARSO)",
-                operator="Urad za meteorologijo, hidrologijo in oceanografijo (ZDMHS)",
-                acquisitions=acquisitions,
-                evidence=tuple(
-                    EvidenceReference(
-                        evidence_id=item.recording_id,
-                        description="Selected official Slovenia ARSO catalogue source",
-                        recording=item,
-                    )
-                    for item in recordings
-                ),
-                statements=statements,
-            ),
-        ),
-        fact_bindings=source_bindings,
-        fact_universe=facts,
-    )
-    for carrier, source_facts in _CATALOGUE_SOURCE_FACTS.items():
-        provenance = complete_transformed_fact_universe(
-            provenance,
-            tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith(carrier + ".")),
-            transformation=Transformation(
-                name=f"ARSO source facts to canonical {carrier}; unestablished temporal/datum meanings remain unknown",
-                external_inputs=tuple(ExternalFactReference(source_id="si_arso", fact=fact) for fact in source_facts),
-            ),
-            fact_group=f"canonical_si_arso_{carrier}",
-        )
-    term_facts = tuple(statement.fact for statement in statements if statement.fact is not None)
-    provenance = complete_transformed_fact_universe(
-        provenance,
-        ("provider.license", "provider.citation"),
-        transformation=Transformation(
-            name="Selected OPSI CC BY 4.0 license and ARSO attribution terms",
-            external_inputs=tuple(ExternalFactReference(source_id="si_arso", fact=fact) for fact in term_facts),
-        ),
-        fact_group="canonical_si_arso_terms",
-    )
-    return complete_transformed_fact_universe(
-        provenance,
-        tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith("provider.")),
-        transformation=Transformation(
-            name="RivRetrieve si_arso identity and live observation capabilities",
-            kind="authored_constant",
-            external_inputs=(),
-        ),
-        fact_group="canonical_si_arso_provider",
+    return build_selected_acquisition_provenance(
+        _PROVENANCE_SPEC,
+        native_identity,
+        recordings,
+        acquisitions=acquisitions,
+        source_bindings=source_bindings,
+        statements=statements,
     )
 
 

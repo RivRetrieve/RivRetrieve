@@ -67,48 +67,25 @@ def crs_from_datum(value: object) -> str:
     return _DATUM_TO_CRS.get(value, "unknown")
 
 
-class DatumToCrsConversion(catalogue_origins.FieldConversion):
-    """Map a USGS datum code to the canonical CRS vocabulary."""
-
-    __slots__ = ()
-
-    @property
-    def name(self) -> catalogue_origins.ConversionName:
-        return catalogue_origins.ConversionName("usgs_nwis.datum_to_crs")
-
-    def apply(
-        self,
-        canonical_column: str,
-        native_column: catalogue_origins.NativeColumn,
-        native_row: Mapping[str, object],
-    ) -> object:
-        if canonical_column != "crs":
-            raise ValueError("USGS datum conversion is only defined for CRS")
-        if native_column != "dec_coord_datum_cd":
-            raise ValueError("USGS datum conversion requires native field 'dec_coord_datum_cd'")
-        return crs_from_datum(native_row[str(native_column)])
-
-
-class OptionalCoordinateConversion(catalogue_origins.FloatConversion):
-    """Preserve blank publisher coordinates as unknown, without inventing a location."""
-
-    @property
-    def name(self) -> catalogue_origins.ConversionName:
-        return catalogue_origins.ConversionName("usgs_nwis.optional_coordinate")
-
-    def apply(self, canonical_column, native_column, native_row):
-        value = native_row[str(native_column)]
-        if isinstance(value, str) and not value.strip():
-            return None
-        return super().apply(canonical_column, native_column, native_row)
+DATUM_TO_CRS_CONVERSION = catalogue_origins.MappedCrsConversion(
+    catalogue_origins.ConversionName("usgs_nwis.datum_to_crs"),
+    mapping=_DATUM_TO_CRS,
+    expected_native_column=catalogue_origins.NativeColumn("dec_coord_datum_cd"),
+    on_unmapped="unknown",
+)
+_OPTIONAL_COORDINATE = catalogue_origins.NullableFloatConversion(
+    catalogue_origins.ConversionName("usgs_nwis.optional_coordinate"),
+    allow_none=False,
+    allow_blank=True,
+)
 
 
 STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] = {
     "provider_id": catalogue_origins.Authored(catalogue_origins.AuthoredValue("usgs_nwis")),
     "station_id": catalogue_origins.Field(catalogue_origins.NativeColumn("site_no")),
-    "latitude": catalogue_origins.Field(catalogue_origins.NativeColumn("dec_lat_va"), OptionalCoordinateConversion()),
-    "longitude": catalogue_origins.Field(catalogue_origins.NativeColumn("dec_long_va"), OptionalCoordinateConversion()),
-    "crs": catalogue_origins.Field(catalogue_origins.NativeColumn("dec_coord_datum_cd"), DatumToCrsConversion()),
+    "latitude": catalogue_origins.Field(catalogue_origins.NativeColumn("dec_lat_va"), _OPTIONAL_COORDINATE),
+    "longitude": catalogue_origins.Field(catalogue_origins.NativeColumn("dec_long_va"), _OPTIONAL_COORDINATE),
+    "crs": catalogue_origins.Field(catalogue_origins.NativeColumn("dec_coord_datum_cd"), DATUM_TO_CRS_CONVERSION),
 }
 MODERN_STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] = {
     "provider_id": catalogue_origins.Authored(catalogue_origins.AuthoredValue("usgs_nwis")),
