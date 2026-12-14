@@ -1,4 +1,4 @@
-"""Additional disk-growth estimates for compilation and source replay.
+"""Additional disk-growth estimates for source extraction and compilation.
 
 Admission compares estimates with current free space; it reserves nothing. Native
 SQLite routing is reconstructed only for the default OS VFS with SQLITE_TMPDIR and
@@ -36,7 +36,6 @@ def available_bytes(path: Path) -> int:
 class CompilationPhase(StrEnum):
     EXTRACTION = "source extraction"
     COMPILE = "compilation"
-    REPLAY = "certification replay"
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,10 +102,8 @@ class CompilationResources:
 def compiled_store_growth(phase: CompilationPhase, records: int, output_bytes: int) -> int:
     """Estimate future journal, provider-estimated output and metadata bytes."""
     metadata = 64 * 1024**2
-    if phase is CompilationPhase.REPLAY:
-        return metadata
     if phase is not CompilationPhase.COMPILE:
-        raise ValueError("Store-growth estimates require compilation or replay phase")
+        raise ValueError("Store-growth estimates require compilation phase")
     journal = 160 * records
     return journal + output_bytes + metadata
 

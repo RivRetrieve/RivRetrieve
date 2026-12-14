@@ -171,8 +171,7 @@ def test_public_hydat_transport_failure_keeps_retry_identity(public_hydat):
     assert calls == [("HEAD", current)]
 
 
-@pytest.mark.parametrize("refusal_phase", ["compilation", "certification replay"])
-def test_public_post_transfer_admission_uses_resolved_probe(public_hydat, monkeypatch, refusal_phase) -> None:
+def test_public_post_transfer_admission_uses_resolved_probe(public_hydat, monkeypatch) -> None:
     from datetime import date
 
     import rivretrieve as rr
@@ -190,9 +189,7 @@ def test_public_post_transfer_admission_uses_resolved_probe(public_hydat, monkey
 
     def free(path):
         probed.append(path)
-        # Source and native temp share this test filesystem: one check per phase.
-        allowed = 1 if refusal_phase == "compilation" else 2
-        return 10**12 if len(probed) <= allowed else 0
+        return 10**12 if len(probed) <= 1 else 0
 
     monkeypatch.setattr(bulk, "_available_bytes", free)
     from rivretrieve._internal.providers.ca_eccc import bulk as hydat_bulk
@@ -202,10 +199,80 @@ def test_public_post_transfer_admission_uses_resolved_probe(public_hydat, monkey
         rr.download("ca_eccc")
     error = caught.value.original if isinstance(caught.value, StoreTransactionError) else caught.value
     assert isinstance(error, InsufficientPreparationSpaceError)
-    assert error.phase is CompilationPhase(refusal_phase)
+    assert error.phase is CompilationPhase.COMPILE
     assert "No download was started" not in str(error)
     assert calls == [("HEAD", publisher), ("GET", publisher)]
-    assert len(probed) == (2 if refusal_phase == "compilation" else 3)
+    assert len(probed) == 2
     assert probed[-1].name.startswith(".store.workspace-")
     assert store_bytes(root) == before
     assert artifact.exists()
+
+
+def test_hydat_wave_probe_ignores_older_date_exception_when_newer_date_returns_200(tmp_path: Path) -> None:
+    from rivretrieve._internal.providers.ca_eccc.bulk import download_hydat
+
+    today = date(2026, 9, 22)
+    day_0 = url(date(2026, 9, 22))
+    day_1 = url(date(2026, 9, 21))
+    day_2 = url(date(2026, 9, 20))
+    day_3 = url(date(2026, 9, 19))
+
+    def probe_newer_ok(target_url: str) -> int:
+        if target_url == day_0:
+            return 404
+        if target_url == day_1:
+            return 200
+        if target_url == day_2:
+            raise OSError("transient older date failure")
+        return 404
+
+    transferred: list[str] = []
+
+    def transfer(target_url: str, destination: Path) -> None:
+        transferred.append(target_url)
+        destination.write_bytes(b"hydat-bytes")
+
+    result = download_hydat(
+        tmp_path / "hydat-ok.zip",
+        today=today,
+        probe=probe_newer_ok,
+        transfer=transfer,
+        max_back_days=3,
+        max_in_flight=4,
+    )
+    assert result.source_vintage == date(2026, 9, 21)
+    assert transferred == [day_1]
+
+    def probe_newer_fails(target_url: str) -> int:
+        if target_url == day_0:
+            raise OSError("newer date failure")
+        if target_url == day_1:
+            return 200
+        return 404
+
+    with pytest.raises(OSError, match="newer date failure"):
+        download_hydat(
+            tmp_path / "hydat-fail.zip",
+            today=today,
+            probe=probe_newer_fails,
+            transfer=transfer,
+            max_back_days=3,
+            max_in_flight=4,
+        )
+
+    def probe_newer_500(target_url: str) -> int:
+        if target_url == day_0:
+            return 500
+        if target_url == day_3:
+            return 200
+        return 404
+
+    with pytest.raises(OSError, match="HTTP 500"):
+        download_hydat(
+            tmp_path / "hydat-500.zip",
+            today=today,
+            probe=probe_newer_500,
+            transfer=transfer,
+            max_back_days=3,
+            max_in_flight=4,
+        )

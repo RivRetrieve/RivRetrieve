@@ -368,11 +368,210 @@ def _make_zip_bytes(filename: str, fieldnames: list[str], rows: list[dict[str, s
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         s = io.StringIO()
-        writer = csv.DictWriter(s, fieldnames=fieldnames)
+        writer = csv.DictWriter(s, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
-        zf.writestr(filename, s.getvalue().encode("utf-8-sig"))
+        zf.writestr(filename, s.getvalue().encode("utf-8"))
     return buf.getvalue()
+
+
+def test_cl_dga_catalogue_descriptions_enforce_withheld_fact_checks() -> None:
+    import polars as pl
+
+    from rivretrieve._internal.acquisition_provenance import WithheldFact
+    from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
+    from rivretrieve._internal.catalogues.evidence import normalize_provenance
+    from rivretrieve._internal.issues import FatalContractError
+    from rivretrieve._internal.providers.cl_dga.catalogue_series import describe_catalogue
+    from rivretrieve._internal.providers.cl_dga.generate_catalogue import describe_products
+    from rivretrieve._internal.providers.cl_dga.origins import MOP_TERMS_TEXT, build_acquisition_provenance
+
+    ts = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
+    native_identity = NativeTableIdentity(
+        location_kind="retained",
+        repository_path="maintenance/catalogue/cl_dga/official/native.parquet",
+        revision="a" * 40,
+        sha256="b" * 64,
+        byte_size=1234,
+    )
+    recordings = (
+        RecordingReference(
+            recording_id="rec-zip",
+            repository_path="maintenance/catalogue/cl_dga/official/web/daily.zip",
+            source_url="https://mapas2.mop.gob.cl/caudal_diario_historico.zip",
+            retrieved_at=ts,
+            media_type="application/zip",
+            sha256="c" * 64,
+        ),
+        RecordingReference(
+            recording_id="rec-terms",
+            repository_path="maintenance/catalogue/cl_dga/official/web/terms.body",
+            source_url="https://www.mop.gob.cl/condiciones-de-uso/",
+            retrieved_at=ts,
+            media_type="text/html; charset=UTF-8",
+            sha256="d" * 64,
+        ),
+    )
+    acquisitions = (
+        AcquisitionRecord(
+            acquisition_id="acq-zip",
+            method="http_request",
+            instant_type="retrieval",
+            description="Historical ZIP",
+            requested_from=("https://mapas2.mop.gob.cl/caudal_diario_historico.zip",),
+            retrieved_at_start=ts,
+            recording_ids=("rec-zip",),
+        ),
+        AcquisitionRecord(
+            acquisition_id="acq-terms",
+            method="http_request",
+            instant_type="retrieval",
+            description="MOP terms",
+            requested_from=("https://www.mop.gob.cl/condiciones-de-uso/",),
+            retrieved_at_start=ts,
+            recording_ids=("rec-terms",),
+        ),
+    )
+    bindings = (
+        FactBinding(
+            fact_group="zip_meta",
+            facts=(
+                "source.station.zip_metadata",
+                "source.station.supporting_reconciliation",
+                "source.station.altitud_unit",
+                "source.product.daily_discharge_zip",
+                "source.product.monthly_discharge_zip",
+            ),
+            source_id="cl_dga",
+            acquisition_id="acq-zip",
+        ),
+        FactBinding(
+            fact_group="terms",
+            facts=("source.provider.terms", "source.provider.attribution"),
+            source_id="cl_dga",
+            acquisition_id="acq-terms",
+        ),
+    )
+    prov = build_acquisition_provenance(
+        native_identity,
+        recordings,
+        acquisitions=acquisitions,
+        source_bindings=bindings,
+        statements=(
+            SourceStatement(
+                kind="terms",
+                exact_text=MOP_TERMS_TEXT,
+                recording_id="rec-terms",
+                fact="source.provider.terms",
+            ),
+        ),
+    )
+    filtered_bindings = tuple(
+        binding.model_copy(update={"facts": tuple(f for f in binding.facts if f != "product.unit")})
+        for binding in prov.fact_bindings
+        if any(f != "product.unit" for f in binding.facts)
+    )
+    withheld_prov = prov.model_copy(
+        update={
+            "fact_bindings": filtered_bindings,
+            "withheld_facts": (
+                *prov.withheld_facts,
+                WithheldFact(
+                    fact_group="test_unit",
+                    facts=("product.unit",),
+                    reason="no_acquisition_record_established",
+                ),
+            ),
+        }
+    )
+    products = pl.DataFrame(
+        [
+            {"product_id": "discharge_daily", "native_id": "Caudal_diario"},
+            {"product_id": "discharge_monthly_mean", "native_id": "Caudal_Medio_mensual"},
+        ]
+    )
+    stations = pl.DataFrame({"provider_id": ["cl_dga"], "station_id": ["01001002"]})
+    station_products = pl.DataFrame(
+        {"provider_id": ["cl_dga"], "station_id": ["01001002"], "product_id": ["discharge_daily"]}
+    )
+    evidence = normalize_provenance(withheld_prov, stations=stations, station_products=station_products)
+    artifact = PackagedCatalogArtifact(
+        provider_info={"provider_id": "cl_dga"},
+        products=products,
+        stations=stations,
+        station_products=station_products,
+        acquisition_provenance=evidence,
+    )
+
+    with pytest.raises(FatalContractError, match="reinstates withheld facts"):
+        describe_catalogue(artifact)
+
+    with pytest.raises(FatalContractError, match="reinstates withheld facts"):
+        describe_products(products, acquisition_provenance=withheld_prov)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "symlink",
+        "utf8_bom",
+        "crlf",
+        "cr",
+        "padded_station_leading",
+        "padded_station_trailing",
+        "padded_unit",
+    ],
+)
+def test_parse_historical_zip_metadata_rejects_symlinks_bom_crlf_and_padded_keys(case: str) -> None:
+    import io
+    import zipfile
+
+    from rivretrieve._internal.issues import FatalContractError
+    from rivretrieve._internal.providers.cl_dga.generate_catalogue import (
+        DAILY_HEADER,
+        parse_historical_zip_metadata,
+    )
+
+    station = (
+        " 01001002"
+        if case == "padded_station_leading"
+        else ("01001002 " if case == "padded_station_trailing" else "01001002")
+    )
+    unit = " m3/s " if case == "padded_unit" else "m3/s"
+    row = (
+        station,
+        "RIO CAQUENA",
+        "15",
+        "ARICA",
+        "PUTRE",
+        "0175952 ",
+        "0691525 ",
+        "472792",
+        "8010036",
+        "4400",
+        "01/01/2020",
+        "1.0",
+        unit,
+    )
+    text = ",".join(DAILY_HEADER) + "\n" + ",".join(row) + "\n"
+    if case == "crlf":
+        payload = text.replace("\n", "\r\n").encode("utf-8")
+    elif case == "cr":
+        payload = text.replace("\n", "\r").encode("utf-8")
+    elif case == "utf8_bom":
+        payload = b"\xef\xbb\xbf" + text.encode("utf-8")
+    else:
+        payload = text.encode("utf-8")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        info = zipfile.ZipInfo("caudal_diario_historico.txt")
+        if case == "symlink":
+            info.external_attr = 0o120777 << 16
+        zf.writestr(info, payload)
+
+    with pytest.raises(FatalContractError):
+        parse_historical_zip_metadata(buf.getvalue(), kind="daily")
 
 
 def _make_informe_xlsx_bytes(rows: list[list[object]]) -> bytes:

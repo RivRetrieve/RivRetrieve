@@ -136,7 +136,7 @@ A large publisher source is consumed as an ordered `ObservationBatchStream`. Eve
 
 Source-unit names are checked for global uniqueness with a temporary disk-backed journal. Accepted and emitted counts must agree in each batch and globally. The journal is not part of the published store.
 
-Certification performs a second bounded decode of the unchanged publisher artifacts and compares every physical field exactly with the staged Parquet row groups. Manifest validation also scans required physical fields in bounded Arrow batches. Only simultaneous complete source and store exhaustion permits atomic publication and artifact deletion.
+During the single bounded compile pass, the writer records each written physical and annotation row group's exact content digest and row count. After sealing the staged store, certification verifies every sealed file digest and reads back every staged physical and annotation Parquet row group to prove exact equality with the compiled batches, alongside manifest row counts and series annotations. Manifest validation also scans required physical fields in bounded Arrow batches. Only complete source reconciliation and passing read-back and integrity verification permit atomic publication and artifact deletion.
 
 ## Native representation and the read boundary
 
@@ -306,11 +306,7 @@ contract: their rows are compiled into the one file for that product/year partit
 
 ### IMGW partition finalisation
 
-Revision `12` compilation of an ordered IMGW archive set uses two passes. The first pass establishes
-every archive contribution and the final row count for each calendar `product`/`year` partition. The
-second pass streams contributing rows into the single file for that partition. A compiler MUST NOT
-finalise a partition file or its manifest count while an unread adjacent archive can still contribute.
-The partition remains a calendar product/year partition.
+Revision `12` compilation scans each ordered IMGW archive once, validates every record, computes each source-unit identity once, and spills raw records per calendar year while tracking station order. Unsorted calendar years are sorted once using the shared external station sorter before emitting partitions in strictly increasing `product`/`year` order. A compiler MUST NOT finalise a partition file or its manifest count while an unread adjacent archive can still contribute. The partition remains a calendar product/year partition.
 
 ### Accumulated-store format revision 11
 
@@ -541,12 +537,11 @@ and preserved-download namespaces participate in lifecycle inspection and deleti
 Workspace locations are resolved before source decoding. National preparation
 keeps the configured free-space minimum before acquisition. After transfer, it
 estimates additional growth from source counts and expanded source sizes before
-compilation and replay. It checks each filesystem that receives this growth.
+compilation. It checks each filesystem that receives this growth.
 Existing inputs, the previous store and an existing candidate already reduce free
-space and MUST NOT be charged again. Sequential compilation and replay workspaces
-MUST NOT be added as if they coexist.
+space and MUST NOT be charged again.
 
-Poland keeps its ordering index in the managed workspace. Canada's source query
+Poland keeps its spill files and ordering index in the managed workspace. Canada's source query
 can use native SQLite temporary files. Its admission check reconstructs default
 SQLite VFS routing only when `SQLITE_TMPDIR` and `TMPDIR` were set before process
 startup and remain unchanged for the process lifetime. SQLite can cache its

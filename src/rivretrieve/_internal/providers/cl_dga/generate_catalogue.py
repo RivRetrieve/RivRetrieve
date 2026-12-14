@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import io
 import json
 import re
@@ -23,6 +22,7 @@ from rivretrieve._internal.acquisition_provenance import (
     RetainedInputReceipt,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
+from rivretrieve._internal.catalogues.evidence import CatalogueEvidence
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
@@ -131,29 +131,50 @@ def parse_historical_zip_metadata(
     kind: Literal["daily", "monthly"],
 ) -> dict[str, dict[str, str]]:
     """Stream station metadata from a national DGA historical discharge ZIP archive."""
+    from rivretrieve._internal.providers.cl_dga.bulk import (
+        _decode_utf8_lf_line,
+        _parse_csv_row,
+        _validate_station_code,
+        _validate_unit,
+        _validate_zip_archive_member,
+    )
+
     expected_header = DAILY_HEADER if kind == "daily" else MONTHLY_HEADER
     expected_inner = "caudal_diario_historico.txt" if kind == "daily" else "caudal_medio_mensual_historico.txt"
+    expected_cols = len(expected_header)
+    meta_indices = tuple((col, expected_header.index(col)) for col in _STATION_METADATA_COLUMNS)
     zip_arg: Path | io.BytesIO = source if isinstance(source, Path) else io.BytesIO(source)
     stations: dict[str, dict[str, str]] = {}
     with zipfile.ZipFile(zip_arg) as archive:
-        members = [name for name in archive.namelist() if not name.endswith("/")]
-        if members != [expected_inner]:
-            raise FatalContractError(f"DGA {kind} ZIP must contain {expected_inner!r}, found {members!r}")
+        try:
+            _validate_zip_archive_member(archive, expected_inner, kind)
+        except ValueError as error:
+            raise FatalContractError(str(error)) from error
         with archive.open(expected_inner) as raw_stream:
-            text_stream = io.TextIOWrapper(raw_stream, encoding="utf-8-sig", newline="")
-            reader = csv.DictReader(text_stream)
-            if reader.fieldnames is None or tuple(reader.fieldnames) != expected_header:
-                raise FatalContractError(f"DGA {kind} CSV header mismatch: {reader.fieldnames!r}")
-            for row in reader:
-                if None in row or any(value is None for value in row.values()):
+            header_bytes = raw_stream.readline()
+            if not header_bytes:
+                raise FatalContractError(f"DGA {kind} CSV member {expected_inner!r} is empty")
+            try:
+                header = _parse_csv_row(_decode_utf8_lf_line(header_bytes, is_header=True))
+            except ValueError as error:
+                raise FatalContractError(str(error)) from error
+            if tuple(header) != expected_header:
+                raise FatalContractError(f"DGA {kind} CSV header mismatch: {header!r}")
+            for raw_line in raw_stream:
+                try:
+                    fields = _parse_csv_row(_decode_utf8_lf_line(raw_line, is_header=False))
+                except ValueError as error:
+                    raise FatalContractError(str(error)) from error
+                if len(fields) != expected_cols:
                     raise FatalContractError(f"DGA {kind} CSV row has malformed column count")
-                unit = row["Unidad"].strip()
-                if unit != "m3/s":
-                    raise FatalContractError(f"DGA {kind} CSV has unexpected Unidad {unit!r}")
-                code = row["CODIGO ESTACION"].strip()
-                if _STATION_CODE_RE.fullmatch(code) is None:
-                    raise FatalContractError(f"DGA {kind} CSV has invalid 8-digit station code {code!r}")
-                meta = {col: row[col].strip() for col in _STATION_METADATA_COLUMNS}
+                code = fields[0]
+                unit = fields[-1]
+                try:
+                    _validate_unit(unit)
+                    _validate_station_code(code)
+                except ValueError as error:
+                    raise FatalContractError(str(error)) from error
+                meta = {col: fields[idx].strip() for col, idx in meta_indices}
                 existing = stations.get(code)
                 if existing is None:
                     unsigned_dms_coordinate(meta["LAT"], "latitude")
@@ -400,24 +421,25 @@ def catalogue_tables(
     return products, stations, pairs
 
 
-def describe_products(products: pl.DataFrame) -> SourceDescriptions:
+def describe_products(
+    products: pl.DataFrame,
+    *,
+    acquisition_provenance: AcquisitionProvenance | CatalogueEvidence | None = None,
+) -> SourceDescriptions:
     """Build explicit source-series descriptions from shared mappings."""
-    from rivretrieve._internal.catalogues.source_descriptions import content_identified_descriptions
-    from rivretrieve._internal.catalogues.source_series import SourceDescription
+    from rivretrieve._internal.catalogues.source_descriptions import (
+        content_identified_descriptions,
+        describe_mapped_products,
+    )
 
-    descriptions = []
-    for row in products.sort("product_id").iter_rows(named=True):
-        product_id = row["product_id"]
-        mapping = SERIES_MAPPINGS[product_id]
-        descriptions.append(
-            SourceDescription(
-                product_id=product_id,
-                native_coordinate=row["native_id"],
-                identity=mapping.identity(),
-                facts=(mapping.physical_facts(),),
-            )
+    return content_identified_descriptions(
+        describe_mapped_products(
+            "cl_dga",
+            products.sort("product_id"),
+            SERIES_MAPPINGS,
+            acquisition_provenance=acquisition_provenance,
         )
-    return content_identified_descriptions(SourceDescriptions(provider_id="cl_dga", descriptions=tuple(descriptions)))
+    )
 
 
 @dataclass(frozen=True)
@@ -470,7 +492,7 @@ def build_catalogue(
         stations,
         pairs,
         provenance,
-        describe_products(products),
+        describe_products(products, acquisition_provenance=provenance),
         station_metadata,
     )
 

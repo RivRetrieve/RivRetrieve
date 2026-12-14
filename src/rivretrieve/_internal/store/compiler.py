@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import NewType, cast
+from typing import Final, NewType, cast
 
 import polars as pl
 import pyarrow.parquet as pq
@@ -55,7 +55,7 @@ from rivretrieve._internal.store.validation import (
 
 NativeStoreRows = NewType("NativeStoreRows", pl.DataFrame)
 _PRODUCT_ID = re.compile(r"[^/=]+")
-_ENGINE_INPUT_COLUMNS = (
+ENGINE_INPUT_COLUMNS: Final[tuple[str, ...]] = (
     "product",
     "station_id",
     "time",
@@ -66,7 +66,21 @@ _ENGINE_INPUT_COLUMNS = (
     "facts_id",
     "source_unit",
 )
-_ENGINE_PHYSICAL_COLUMNS = _ENGINE_INPUT_COLUMNS[1:]
+_ENGINE_INPUT_COLUMNS = ENGINE_INPUT_COLUMNS
+_ENGINE_PHYSICAL_COLUMNS = ENGINE_INPUT_COLUMNS[1:]
+ENGINE_COLUMN_TYPES: Final[Mapping[str, pl.DataType]] = MappingProxyType(
+    {
+        "product": pl.String(),
+        "station_id": pl.String(),
+        "time": pl.Datetime("us"),
+        "time_zone": pl.String(),
+        "value": pl.Float64(),
+        "value_state": pl.String(),
+        "series_id": pl.String(),
+        "facts_id": pl.String(),
+        "source_unit": pl.String(),
+    }
+)
 
 
 class ValueState(StrEnum):
@@ -492,15 +506,73 @@ def _remove_new_store(root: Path) -> None:
     root.rmdir()
 
 
-def source_unit_inventory_fingerprint(units: Iterable[tuple[str, int, int]]) -> str:
-    """Hash exact ordered source-unit identities and their one-to-many cardinalities."""
-    digest = hashlib.sha256()
-    for name, publisher_records, expected_rows in units:
+class SourceUnitInventoryHasher:
+    """Incrementally hash ordered source-unit identities and cardinalities."""
+
+    def __init__(self) -> None:
+        self._digest = hashlib.sha256()
+
+    def update(self, name: str, publisher_records: int, expected_rows: int) -> None:
         encoded = json.dumps(
             [name, publisher_records, expected_rows], separators=(",", ":"), ensure_ascii=False
         ).encode("utf-8")
-        digest.update(len(encoded).to_bytes(8, "big"))
-        digest.update(encoded)
+        self._digest.update(len(encoded).to_bytes(8, "big"))
+        self._digest.update(encoded)
+
+    def hexdigest(self) -> str:
+        return f"sha256:{self._digest.hexdigest()}"
+
+
+def source_unit_inventory_fingerprint(units: Iterable[tuple[str, int, int]]) -> str:
+    """Hash exact ordered source-unit identities and their one-to-many cardinalities."""
+    hasher = SourceUnitInventoryHasher()
+    for name, publisher_records, expected_rows in units:
+        hasher.update(name, publisher_records, expected_rows)
+    return hasher.hexdigest()
+
+
+def row_group_digest(frame: pl.DataFrame) -> str:
+    """Compute a deterministic SHA-256 digest of a DataFrame's schema, nulls, and values."""
+    digest = hashlib.sha256()
+    digest.update(frame.height.to_bytes(8, "big"))
+    digest.update(len(frame.columns).to_bytes(8, "big"))
+    for name, dtype in frame.schema.items():
+        name_bytes = name.encode("utf-8")
+        dtype_bytes = repr(dtype).encode("utf-8")
+        digest.update(len(name_bytes).to_bytes(8, "big"))
+        digest.update(name_bytes)
+        digest.update(len(dtype_bytes).to_bytes(8, "big"))
+        digest.update(dtype_bytes)
+        if frame.height == 0:
+            continue
+        series = frame.get_column(name)
+        if series.null_count() == 0:
+            digest.update(b"\x00")
+        else:
+            digest.update(b"\x01")
+            digest.update(series.is_null().to_numpy().tobytes())
+        if dtype == pl.String:
+            filled = series.fill_null("")
+            digest.update(filled.str.len_bytes().cast(pl.UInt64).to_numpy().tobytes())
+            digest.update(filled.str.join("").item().encode("utf-8"))
+        elif dtype == pl.Boolean:
+            digest.update(series.fill_null(False).to_numpy().tobytes())
+        elif dtype.is_integer() or dtype.is_float():
+            fill_val = 0.0 if dtype.is_float() else 0
+            digest.update(series.fill_null(fill_val).to_numpy().tobytes())
+        elif dtype in (pl.Date, pl.Time) or isinstance(dtype, (pl.Datetime, pl.Duration)):
+            digest.update(series.to_physical().fill_null(0).to_numpy().tobytes())
+        elif dtype == pl.Binary:
+            filled_bin = series.fill_null(b"")
+            digest.update(filled_bin.bin.size("b").cast(pl.UInt64).to_numpy().tobytes())
+            for item in filled_bin.to_list():
+                digest.update(item)
+        else:
+            encoded = json.dumps(series.to_list(), separators=(",", ":"), ensure_ascii=False, default=repr).encode(
+                "utf-8"
+            )
+            digest.update(len(encoded).to_bytes(8, "big"))
+            digest.update(encoded)
     return f"sha256:{digest.hexdigest()}"
 
 
@@ -537,14 +609,19 @@ class ObservationBatchStream:
 
 @dataclass(frozen=True, slots=True)
 class StreamingCompileEvidence:
-    """Bounded writer evidence used for complete staged read-back certification."""
+    """Bounded writer evidence used for single-pass staged read-back certification."""
 
     partition_row_counts: Mapping[str, int]
     partition_row_group_rows: Mapping[str, tuple[int, ...]]
+    partition_row_group_digests: Mapping[str, tuple[str, ...]] = field(default_factory=lambda: MappingProxyType({}))
     annotation_partition_row_counts: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
     annotation_partition_row_group_rows: Mapping[str, tuple[int, ...]] = field(
         default_factory=lambda: MappingProxyType({})
     )
+    annotation_partition_row_group_digests: Mapping[str, tuple[str, ...]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    series_annotations: Mapping[str, SeriesAnnotationTable] = field(default_factory=lambda: MappingProxyType({}))
 
 
 def _close_batch_stream(batches: object, batch_iter: object | None = None) -> None:
@@ -594,8 +671,10 @@ def compile_store_batches(request: StoreCompileRequest, stream: ObservationBatch
     ann_writers: dict[str, pq.ParquetWriter] = {}
     counts: dict[str, int] = {}
     row_groups: dict[str, list[int]] = {}
+    row_group_digests: dict[str, list[str]] = {}
     ann_counts: dict[str, int] = {}
     ann_row_groups: dict[str, list[int]] = {}
+    ann_row_group_digests: dict[str, list[str]] = {}
     last_station: dict[str, bytes] = {}
     last_ann_station: dict[str, bytes] = {}
     partition_key_counts: dict[str, dict[tuple[str, str, datetime, str], int]] = {}
@@ -678,6 +757,7 @@ def compile_store_batches(request: StoreCompileRequest, stream: ObservationBatch
                         writer.write_table(table, row_group_size=table.num_rows)
                         counts[identifier] = counts.get(identifier, 0) + physical.height
                         row_groups.setdefault(identifier, []).append(physical.height)
+                        row_group_digests.setdefault(identifier, []).append(row_group_digest(physical))
                     row_ordinals = (
                         advance_partition_key_ordinals(physical, partition_key_counts.setdefault(identifier, {}))
                         if not physical.is_empty()
@@ -712,6 +792,7 @@ def compile_store_batches(request: StoreCompileRequest, stream: ObservationBatch
                         ann_writer.write_table(ann_arrow, row_group_size=ann_arrow.num_rows)
                         ann_counts[ann_identifier] = ann_counts.get(ann_identifier, 0) + encoded.height
                         ann_row_groups.setdefault(ann_identifier, []).append(encoded.height)
+                        ann_row_group_digests.setdefault(ann_identifier, []).append(row_group_digest(encoded))
         finally:
             _close_once()
         if emitted_total == 0:
@@ -776,8 +857,11 @@ def compile_store_batches(request: StoreCompileRequest, stream: ObservationBatch
         return StreamingCompileEvidence(
             MappingProxyType(dict(counts)),
             MappingProxyType({key: tuple(value) for key, value in row_groups.items()}),
+            MappingProxyType({key: tuple(value) for key, value in row_group_digests.items()}),
             MappingProxyType(dict(ann_counts)),
             MappingProxyType({key: tuple(value) for key, value in ann_row_groups.items()}),
+            MappingProxyType({key: tuple(value) for key, value in ann_row_group_digests.items()}),
+            MappingProxyType(dict(series_annotations)),
         )
     except BaseException as original:
         close_resources: list[Callable[[], object]] = [writer.close for writer in writers.values()]
