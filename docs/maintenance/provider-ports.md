@@ -177,15 +177,49 @@ Check whether a field describes a station, sensor or series. Do not infer observ
 availability from a station listing or turn unknown coverage into a promise.
 
 Use the [catalogue schemas](../../src/rivretrieve/_internal/catalogues/schemas.py)
-and [publication path](../../src/rivretrieve/_internal/catalogues/publication.py).
-The [Lithuania builder](../../src/rivretrieve/_internal/providers/lt_lhmt/generate_catalogue.py)
-illustrates provider, product, station, series and physical-fact tables. The
-publication path writes format version 3 (`format.json` with `provenance_sha256`),
-columnar discovery and series Parquets (`products.parquet`, `stations.parquet`,
-`station_products.parquet`, `source_series.parquet`, `physical_facts.parquet`,
-`series_claims.parquet`), `provider.json`, `provenance.json`, the five
-`provenance_*.parquet` relation tables, and `croissant.json`. Descriptive station
-metadata and its supporting evidence are also published through the shared path.
+and the shared catalogue publication helpers:
+
+- **Publication and verification:** `publish_catalogue_dir` and
+  `build_catalogue_metadata(..., extra_files=...)` in
+  [`publication.py`](../../src/rivretrieve/_internal/catalogues/publication.py) write
+  format version 3 (`format.json` with `provenance_sha256`), columnar discovery and
+  series Parquets (`products.parquet`, `stations.parquet`, `station_products.parquet`,
+  `source_series.parquet`, `physical_facts.parquet`, `series_claims.parquet`),
+  `provider.json`, `provenance.json`, the five `provenance_*.parquet` relation tables,
+  and `croissant.json`. Use `load_verified_catalogue_json` in
+  [`verified_json.py`](../../src/rivretrieve/_internal/catalogues/verified_json.py) to
+  read extra packaged JSON files verified against `croissant.json`.
+- **Products and input/output guards:** use `product_row` in
+  [`products.py`](../../src/rivretrieve/_internal/catalogues/products.py) to project
+  admitted `PhysicalFacts` or explicit fields into `products.parquet` rows, and use
+  [`inputs.py`](../../src/rivretrieve/_internal/catalogues/inputs.py)
+  (`guard_catalogue_output_dir`, `read_selection_document`, `read_original_recording`,
+  `read_verified_input_bytes`, `selected_supporting_inputs_from_captures`,
+  `verify_terminal_http_receipt`, `read_fixture_json`, and `read_live_json`) for
+  verified archive inputs and guarded output directories.
+- **Station metadata:** omit pass-through `station_metadata.py` wrappers when every
+  `MetadataField` column already exists on `native_table`, because
+  `build_catalogue_metadata` builds station metadata automatically. Use
+  `merge_scoped_metadata` in
+  [`station_metadata.py`](../../src/rivretrieve/_internal/catalogues/station_metadata.py)
+  for multi-scope or multi-source metadata partitions.
+- **Origins, provenance, and catalogue series:** use
+  `SelectedAcquisitionProvenanceSpec` and `build_selected_acquisition_provenance` in
+  [`selected_provenance.py`](../../src/rivretrieve/_internal/catalogues/selected_provenance.py)
+  for selection-driven `origins.py` modules, and reuse parameterized `FieldConversion`
+  subclasses in [`catalogue_origins.py`](../../src/rivretrieve/_internal/catalogue_origins.py)
+  (`PyprojCrsConversion`, `NullableFloatConversion`, `ConstantCrsConversion`, and
+  `MappedCrsConversion`). Omit thin pass-through `catalogue_series.py` wrappers when
+  `build_catalogue_metadata(..., source_config=..., source_mappings=...)`
+  ([`publication.py`](../../src/rivretrieve/_internal/catalogues/publication.py)) or
+  `describe_mapped_products`, `build_source_descriptions`, or
+  `generic_source_descriptions` in
+  [`source_descriptions.py`](../../src/rivretrieve/_internal/catalogues/source_descriptions.py)
+  suffice.
+
+The [Denmark VandA catalogue builder](../../src/rivretrieve/_internal/providers/dk_vanda/generate_catalogue.py)
+and [origins module](../../src/rivretrieve/_internal/providers/dk_vanda/origins.py)
+demonstrate the selection-driven catalogue and provenance stack end to end.
 
 Follow the [catalogue provenance rules](../catalogue-provenance.md#provider-maintenance)
 for `provider.json`. Record custom licence clauses verbatim as `kind="terms"`. If the
@@ -210,10 +244,24 @@ Look for parallel series and real exceptions to proposed mappings. Do not interp
 quality codes as a ranking or infer a daily mean from cadence or a field name alone.
 
 [`SourceIdentity`, `PhysicalFacts` and admission](../../src/rivretrieve/_internal/source_series.py)
-keep identity and physical interpretation separate.
-[`SeriesMapping`](../../src/rivretrieve/_internal/provider_series.py)
-can share supported mappings between catalogue publication and parsing; it is not
-a substitute for response-specific identities when the source requires them.
+keep identity and physical interpretation separate. Reuse `reuse_known_series` in
+[`source_series.py`](../../src/rivretrieve/_internal/source_series.py) instead of
+hand-rolling `_fact_signature` or ad-hoc series-reuse helpers.
+[`SeriesMapping`](../../src/rivretrieve/_internal/provider_series.py) shares supported
+mappings between catalogue publication and parsing, provides value-memoized
+`physical_facts()` and `identity()`, supports opt-in `variant`, and carries an opt-in
+observation annotation channel (`MappedAnnotationColumns`, `MappedNativeSeries`). Dynamic
+1:N providers that establish response-specific identities remain explicit parsers built
+from standalone composable helpers.
+
+When a response is malformed or structurally unexpected, raise
+`UnsupportedSourceStructureError`
+([`provider_series.py`](../../src/rivretrieve/_internal/provider_series.py)) or map it
+to `OutcomeStatus.FAILED`
+([`source_series.py`](../../src/rivretrieve/_internal/source_series.py)) with an error
+issue carrying code `source.unsupported_structure`. Reserve `OutcomeStatus.UNSUPPORTED`
+for validly parsed series whose physical facts, unit, datum, or admission rules are not
+supported.
 
 Do not generalize provider-wide temporal facts (`time_zone`, `label_time`,
 `day_definition`, DST behavior) from a single station or region. For providers
@@ -229,8 +277,13 @@ Preserve observation qualifiers, approval statuses, method notes, unmeasured sou
 slots, and non-identity series attributes through declared
 [`AnnotationSchema`](../../src/rivretrieve/_internal/source_annotations.py) definitions
 with plain Polars types, verified descriptions (never placeholders such as
-`"unknown"`), and official `http` or `https` `reference_url` links. Do not alter
-`ObservationResult.data`, create stream variants solely for annotation changes, or
+`"unknown"`), and official `http` or `https` `reference_url` links. Build columnar
+annotation tables with `ObservationAnnotationTable.from_measured_rows` (for 1:1
+measured rows, or sparse measured rows via `measurement_indices`) and
+`ObservationAnnotationTable.from_slot_rows` (for single-series mixed measured and
+unmeasured slots) in
+[`source_annotations.py`](../../src/rivretrieve/_internal/source_annotations.py). Do not
+alter `ObservationResult.data`, create stream variants solely for annotation changes, or
 emit per-row informational quality-code issues when annotations carry those source
 fields.
 
@@ -253,26 +306,67 @@ successful response actually supports the claimed coverage. Preserve differences
 between published nulls, absent rows, empty answers and failed requests.
 
 Providers declare windows through [engine types](../../src/rivretrieve/_internal/engine.py).
-The [shared planner](../../src/rivretrieve/_internal/window_planning.py)
-prepares bounds; providers consume those bounds without shifting them.
+The [shared planner](../../src/rivretrieve/_internal/window_planning.py) prepares
+bounds; providers consume those bounds without shifting them.
 [Provider stages](../../src/rivretrieve/_internal/driver.py) exchange bytes,
-source-call origins, rows, identities, inventories, outcomes and issues.
-Use the shared [cursor pagination helper](../../src/rivretrieve/_internal/page_acquisition.py)
-(`acquire_pages`) for cursor-paginated endpoints. When acquisition inspects a response
-to follow pagination links, check completeness, validate a response envelope, or
-resolve a prerequisite lookup, it narrows each consumer context with
-`narrow_payload_for_pair`, attaches context-bound `InterpretedPayload` entries on
-`SourceAcquisition.interpretations`, and releases decoded source structures before
-returning. The driver reuses the `ParsedSeries` when effective inputs match and falls
-back to shared or per-pair parsing whenever context inputs change. The
-[Peru SENAMHI fetcher](../../src/rivretrieve/_internal/providers/pe_senamhi/fetch.py),
-[Austria eHYD fetcher](../../src/rivretrieve/_internal/providers/at_ehyd/fetch.py),
-[Hub'Eau fetcher](../../src/rivretrieve/_internal/providers/fr_hubeau/fetch.py),
-[USGS fetcher](../../src/rivretrieve/_internal/providers/usgs_nwis/fetch.py), and
-[Argentina INA fetcher](../../src/rivretrieve/_internal/providers/ar_ina/fetch.py)
-show these inspection and handoff patterns, while the
-[Lithuania fetcher](../../src/rivretrieve/_internal/providers/lt_lhmt/fetch.py)
-fetches shared bytes without decoding during acquisition.
+source-call origins, rows, identities, inventories, outcomes, and issues, and defer
+windowed `COMPLETE` inventory finalization until after per-payload parsing completes
+(downgrading overlapping snapshots to `INCOMPLETE` on post-parse failure, unsupported,
+or unresolved outcomes).
+
+Implement acquisition planning through
+[`request_planning.py`](../../src/rivretrieve/_internal/request_planning.py), using
+`SourceRequestPlanner`, `PlannedLookup`, `PlannedObservationRequest`, `ObservationPlan`,
+`BatchSelector`, `merge_fetch_windows`, `failure_targets_for_consumers`,
+`BatchPaginationSpec`, and `WindowSubdivisionSpec` / `SubdivisionStep`.
+`request_planning.py` drives `acquire_pages`
+([`page_acquisition.py`](../../src/rivretrieve/_internal/page_acquisition.py)) internally
+and narrows consumer payloads automatically for `interpret_group`, `resolve_payload`, and
+`BatchPaginationSpec`, attaching context-bound `InterpretedPayload` entries on
+`SourceAcquisition.interpretations` and releasing decoded source structures before
+returning. `narrow_payload_for_pair`
+([`engine.py`](../../src/rivretrieve/_internal/engine.py)) remains public for parsers
+that explicitly need per-pair narrowing.
+
+Follow these `BatchPaginationSpec` and subdivision safety invariants:
+
+- `PaginationStopPolicy.SANITIZE_AND_UNRESOLVED` is the default stop policy. When a
+  chain stops early, it sanitizes partial page rows, annotations, inventories, and
+  success-or-empty outcomes, and emits `UNRESOLVED` for non-failed consumers (suppressing
+  duplicate `UNRESOLVED` when `failed_requests` already covers a consumer).
+- `PaginationStopPolicy.SANITIZE_ONLY` and `PaginationStopPolicy.PRESERVE_PARTIAL`
+  require `finalize_chain` (enforced at construction) and can return `ChainFinalization`
+  for selective sanitization.
+- Handle pagination cycles through `on_cycle`.
+- Return failed `ParsedSeries` (and rely on empty `InterpretedPayload` emission on
+  stopped pages) rather than leaving stopped pages unparsed for `provider.parse()`
+  fallback.
+- Avoid per-request closures on `BatchPaginationSpec` or `WindowSubdivisionSpec` when
+  requests can deduplicate by `SourceRequestIdentity`: the planner enforces value
+  equality and raises `FatalContractError` on mismatch. Use module-level specs or frozen
+  dataclass handlers.
+
+Current fetcher exemplars on `main`:
+
+- **Paginated acquisition (`BatchPaginationSpec`):**
+  [`fr_hubeau/fetch.py`](../../src/rivretrieve/_internal/providers/fr_hubeau/fetch.py)
+  (default `PaginationStopPolicy.SANITIZE_AND_UNRESOLVED` and `BatchSelector`) and
+  [`usgs_nwis/fetch.py`](../../src/rivretrieve/_internal/providers/usgs_nwis/fetch.py)
+  (`PaginationStopPolicy.SANITIZE_ONLY`, `ChainFinalization`, and
+  `ObservationPlan.finalize`).
+- **Window subdivision (`WindowSubdivisionSpec`):**
+  [`ch_foen/official_fetch.py`](../../src/rivretrieve/_internal/providers/ch_foen/official_fetch.py)
+  (frozen dataclass handler).
+- **Prerequisite lookup decode:**
+  [`at_ehyd/fetch.py`](../../src/rivretrieve/_internal/providers/at_ehyd/fetch.py)
+  (`PlannedLookup(..., resolve_payload=...)` and `interpret_group=parse_group`) and
+  [`ar_ina/fetch.py`](../../src/rivretrieve/_internal/providers/ar_ina/fetch.py)
+  (`PlannedLookup(..., interpret_payload=parse)`).
+- **Multi-consumer shared parsing:**
+  [`pe_senamhi/fetch.py`](../../src/rivretrieve/_internal/providers/pe_senamhi/fetch.py)
+  and [`lt_lhmt/fetch.py`](../../src/rivretrieve/_internal/providers/lt_lhmt/fetch.py)
+  (which wires `interpret_group=parse_group` for multi-consumer batches while leaving
+  single-product payloads to `parse`).
 
 **Outcome:** a defensible acquisition contract, including failure and completeness
 limits. Identify necessary shared-engine changes rather than hiding them in source code.
@@ -297,24 +391,65 @@ and [manifest](../../src/rivretrieve/_internal/provider_manifest.py) show
 registration. Keep `declaration.py` free of eager `fetch`, `parse`, `bulk`,
 `config`, or `stage` imports by passing lazy callables through
 `LiveStages(stages_loader=...)` or `BulkStore(config_loader=...)` so discovery
-commands load only catalogues and headers. The [Lithuania parser](../../src/rivretrieve/_internal/providers/lt_lhmt/parse.py),
-[Peru SENAMHI parser](../../src/rivretrieve/_internal/providers/pe_senamhi/parse.py),
-[Austria eHYD parser](../../src/rivretrieve/_internal/providers/at_ehyd/parse.py),
-[Hub'Eau parser](../../src/rivretrieve/_internal/providers/fr_hubeau/parse.py),
-[USGS parser](../../src/rivretrieve/_internal/providers/usgs_nwis/parse.py), and
-[Argentina INA parser](../../src/rivretrieve/_internal/providers/ar_ina/parse.py)
-show native parsing connected to source-series mappings, single-pass shared response
-decoding, and per-page memoization of repeated series and physical fact definitions
-without retaining mutable state across pages. When multiple co-acquired products share
-an undecoded response, implement `SharedParseProvider` (`parse_group`) from
-[provider stages](../../src/rivretrieve/_internal/driver.py). Mapped providers can
-delegate to `parse_mapped_group` in the
-[mapped series helper](../../src/rivretrieve/_internal/provider_series.py) inside
-`parse_group`. Both paths decode source bytes once into independent per-product
-`ParsedSeries` results and drop intermediate decoded structures immediately after
-parsing, keeping only per-product tables in memory.
-[Canada's declaration](../../src/rivretrieve/_internal/providers/ca_eccc/declaration.py)
-shows the bulk alternative. Reuse shared conversion, clipping, assembly and storage.
+commands load only catalogues and headers. Legacy module-level `fetch(...)` wrappers and
+per-provider `issue_codes.py` modules are retired: planners expose `SourceRequestPlanner`
+directly and emit canonical string issue codes.
+
+Write live parsers using the columnar Polars pattern:
+
+- Build frames with `build_native_frame` and `build_rows_frame` in
+  [`provider_series.py`](../../src/rivretrieve/_internal/provider_series.py), using
+  empty-input short-circuits and parallel typed column lists instead of `list[dict]`.
+- Construct observation annotations column-wise with
+  `ObservationAnnotationTable.from_measured_rows`,
+  `ObservationAnnotationTable.from_slot_rows`, or `MappedAnnotationColumns`.
+- `SeriesMapping` memoizes `physical_facts()` and `identity()` automatically, and static
+  `series.py` constructors use bounded `@lru_cache`, so parsers do not need custom
+  per-page memoization caches.
+- Check live-parser throughput with
+  [`tests/benchmarks/live_parsing.py`](../../tests/benchmarks/live_parsing.py).
+
+Choose the parser dispatch path that matches the source structure:
+
+- **Mapped providers:** use `parse_mapped_series` and `parse_mapped_group` in
+  [`provider_series.py`](../../src/rivretrieve/_internal/provider_series.py), including
+  opt-in `coverage="observations"` when a response establishes only observed rows (for
+  example [`ba_fhmzbih/parse.py`](../../src/rivretrieve/_internal/providers/ba_fhmzbih/parse.py)).
+- **Dynamic 1:N providers:** implement explicit `parse(...)` (for example
+  [`de_pegelonline/parse.py`](../../src/rivretrieve/_internal/providers/de_pegelonline/parse.py),
+  [`usgs_nwis/parse.py`](../../src/rivretrieve/_internal/providers/usgs_nwis/parse.py),
+  and [`ar_ina/parse.py`](../../src/rivretrieve/_internal/providers/ar_ina/parse.py)).
+- **Shared multi-consumer payloads outside `parse_mapped_group`:** implement
+  `SharedParseProvider` (`parse_group`) from
+  [`driver.py`](../../src/rivretrieve/_internal/driver.py), as in
+  [`nl_rws/parse.py`](../../src/rivretrieve/_internal/providers/nl_rws/parse.py) (dynamic
+  1:N) or [`at_ehyd/parse.py`](../../src/rivretrieve/_internal/providers/at_ehyd/parse.py)
+  and [`pe_senamhi/parse.py`](../../src/rivretrieve/_internal/providers/pe_senamhi/parse.py)
+  (multi-product shared decoding).
+
+Both `parse_mapped_group` and `parse_group` decode source bytes once into independent
+per-product `ParsedSeries` results and drop intermediate decoded structures immediately
+after parsing, keeping only per-product tables in memory.
+
+For bulk providers, register lazily with `BulkStore(config_loader=...)` and compile
+through the shared streaming store pipeline: `compile_store_batches`
+([`compiler.py`](../../src/rivretrieve/_internal/store/compiler.py)) and
+`certify_store_batches`
+([`certification.py`](../../src/rivretrieve/_internal/store/certification.py)), both
+re-exported from [`src/rivretrieve/_internal/store/`](../../src/rivretrieve/_internal/store/__init__.py).
+Use `compilation_transaction`, `verify_publisher_artifact`, and
+`verify_publisher_artifacts` in
+[`certification.py`](../../src/rivretrieve/_internal/store/certification.py) for
+single-pass certification, and reuse shared bulk I/O helpers in
+[`bulk_io.py`](../../src/rivretrieve/_internal/store/bulk_io.py) (`file_sha256`,
+`transfer_artifacts_parallel`, `SpillHandlePool`, `SpillClosingIterator`, and
+`iter_station_sorted_lines`). See
+[`ca_eccc/declaration.py`](../../src/rivretrieve/_internal/providers/ca_eccc/declaration.py)
+and [`ca_eccc/bulk.py`](../../src/rivretrieve/_internal/providers/ca_eccc/bulk.py) for a
+single-artifact bulk provider, and
+[`cl_dga/declaration.py`](../../src/rivretrieve/_internal/providers/cl_dga/declaration.py)
+and [`cl_dga/bulk.py`](../../src/rivretrieve/_internal/providers/cl_dga/bulk.py) for a
+multi-artifact bulk provider. Reuse shared conversion, clipping, assembly, and storage.
 
 **Outcome:** working provider behavior, including supported source failures alongside
 independent successful results. Registration alone is not a completed provider.
