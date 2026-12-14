@@ -19,14 +19,13 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import io
 import json
 import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Never, TypedDict
 
@@ -39,6 +38,7 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
+from rivretrieve._internal.catalogues.inputs import native_table_content_digest
 from rivretrieve._internal.catalogues.native import (
     NativeTable,
     RetrievedAt,
@@ -46,16 +46,15 @@ from rivretrieve._internal.catalogues.native import (
     stamp_native_table,
     write_native_table,
 )
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
-    PROVIDER_INFO_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
     AvailabilityDtype,
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError
@@ -198,23 +197,7 @@ def refresh_native_table_from_files(
 
 def native_table_content_sha256(table: NativeTable) -> str:
     """Hash the canonical semantic content of a Poland native table."""
-    frame = table.data.sort("gauge_id")
-    columns = frame.columns
-    rows: list[list[object]] = []
-    for row in frame.iter_rows(named=False):
-        rendered = list(row)
-        retrieved_at = rendered[-1]
-        if not isinstance(retrieved_at, datetime):
-            raise FatalContractError("pl_imgw native retrieved_at is not a datetime")
-        rendered[-1] = retrieved_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-        rows.append(rendered)
-    canonical = json.dumps(
-        {"columns": columns, "rows": rows},
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    ).encode("utf-8")
-    return hashlib.sha256(canonical).hexdigest()
+    return native_table_content_digest(table, sort_by="gauge_id", datetime_format="utc_strftime", allow_nan=True)
 
 
 def _parse_utc_instant(value: str, *, option: str) -> RetrievedAt:
@@ -366,17 +349,17 @@ def build_catalogue(
 
 def build_products() -> ProductCatalog:
     rows = [
-        {
-            "provider_id": PROVIDER_ID,
-            "product_id": defn.product_id,
-            "observed_property": defn.observed_property,
-            "frequency": defn.frequency,
-            "statistic": defn.statistic,
-            "period_type": defn.period_type,
-            "period_anchor": defn.period_anchor,
-            "unit": defn.canonical_unit,
-            "native_id": defn.native_column,
-        }
+        product_row(
+            PROVIDER_ID,
+            defn.product_id,
+            defn.native_column,
+            observed_property=defn.observed_property,
+            unit=defn.canonical_unit,
+            frequency=defn.frequency,
+            statistic=defn.statistic,
+            period_type=defn.period_type,
+            period_anchor=defn.period_anchor,
+        )
         for defn in PRODUCT_DEFINITIONS
     ]
     return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
@@ -476,8 +459,7 @@ def write_catalogue(
     elevations: tuple[GaugeZeroElevation, ...] | None = None,
 ) -> None:
     """Write a catalogue using the verified native table and workbook elevations."""
-    from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.pl_imgw.catalogue_series import describe_catalogue
     from rivretrieve._internal.providers.pl_imgw.config import config as source_config
     from rivretrieve._internal.providers.pl_imgw.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
@@ -487,18 +469,14 @@ def write_catalogue(
     from rivretrieve._internal.providers.pl_imgw.station_metadata import build_station_metadata
 
     station_metadata = build_station_metadata(native_table, catalogue.stations, elevations)
-    output_path = Path(out_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
-    with (output_path / "provider.json").open("w", encoding="utf-8") as fh:
-        json.dump(catalogue.provider_info, fh, sort_keys=True, separators=(",", ":"))
-        fh.write("\n")
-    catalogue.products.write_parquet(output_path / "products.parquet")
-    catalogue.stations.write_parquet(output_path / "stations.parquet")
-    catalogue.station_products.write_parquet(output_path / "station_products.parquet")
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        {name: (output_path / name).read_bytes() for name in REQUIRED_ARTIFACT_FILES},
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         source_config=source_config,
         source_describer=describe_catalogue,
         build_inputs=build_inputs,
@@ -510,13 +488,6 @@ def write_catalogue(
             "build_station_metadata",
         ),
     )
-    for name, content in metadata.items():
-        (output_path / name).write_bytes(content)
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
 
 
 def _meta_json(value: Mapping[str, object]) -> str:
@@ -530,11 +501,6 @@ def _validate(
     station_products: StationProductCatalog,
     acquisition_provenance: AcquisitionProvenance,
 ) -> None:
-    provider_info_df = pl.DataFrame([provider_info], schema=PROVIDER_INFO_CATALOG_SCHEMA.polars_schema)
-    validate_catalogue(provider_info_df, PROVIDER_INFO_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(products, PRODUCT_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(stations, STATION_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(station_products, STATION_PRODUCT_CATALOG_SCHEMA, on_issue="raise")
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,

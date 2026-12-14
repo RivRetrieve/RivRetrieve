@@ -552,12 +552,14 @@ def test_read_live_json_routes_through_shared_publisher_transport(monkeypatch: p
             )
 
     stub = _StubTransport()
+    from rivretrieve._internal import transport as shared_transport
+
     monkeypatch.setattr(
-        generate_catalogue,
+        shared_transport,
         "build_publisher_transport",
         lambda policy: (built.append(policy.service_id), stub)[1],
     )
-    monkeypatch.setattr(generate_catalogue, "close_transport", closed.append)
+    monkeypatch.setattr(shared_transport, "close_transport", closed.append)
 
     assert generate_catalogue._read_live_json(generate_catalogue.METADATA_URL) == {"result": "OK"}
     assert built == ["th_thaiwater.api_v3"]
@@ -594,8 +596,10 @@ def test_live_native_cli_uses_exact_transport_seam(
 
         return type("_BoundTransport", (), {"send": staticmethod(_send)})()
 
-    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", build)
-    monkeypatch.setattr(generate_catalogue, "close_transport", closed.append)
+    from rivretrieve._internal import transport as shared_transport
+
+    monkeypatch.setattr(shared_transport, "build_publisher_transport", build)
+    monkeypatch.setattr(shared_transport, "close_transport", closed.append)
     output_path = tmp_path / "native.parquet"
     result = generate_catalogue.main(
         [
@@ -936,8 +940,10 @@ def test_read_live_json_rejects_non_2xx_response(monkeypatch: pytest.MonkeyPatch
         def send(self, _request: object) -> TransportResponse:
             return TransportResponse(b'{"result": "error"}', 403, datetime(2026, 8, 2, tzinfo=UTC), None, "", {})
 
-    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", lambda _policy: _StubTransport())
-    monkeypatch.setattr(generate_catalogue, "close_transport", lambda _transport: None)
+    from rivretrieve._internal import transport as shared_transport
+
+    monkeypatch.setattr(shared_transport, "build_publisher_transport", lambda _policy: _StubTransport())
+    monkeypatch.setattr(shared_transport, "close_transport", lambda _transport: None)
 
     with pytest.raises(FatalContractError, match="HTTP 403"):
         generate_catalogue._read_live_json("https://api-v3.thaiwater.net/api/v1/thaiwater3d/provinces")

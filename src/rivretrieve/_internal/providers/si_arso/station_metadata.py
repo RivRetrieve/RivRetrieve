@@ -6,14 +6,13 @@ import polars as pl
 
 from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.native import NativeTable
-from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata, merge_scoped_metadata
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.si_arso.origins import (
     DROPDOWN_METADATA_FIELDS,
     Q_STATS_METADATA_FIELDS,
     SPISEK_METADATA_FIELDS,
 )
-from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA, source_metadata_frame
 
 
 def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> pl.DataFrame:
@@ -63,9 +62,4 @@ def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> pl.
         if part_stations.height:
             frames.append(build_station_metadata("si_arso", native, part_stations, origin, fields))
 
-    combined = pl.concat(frames) if frames else pl.DataFrame(schema=SOURCE_METADATA_SCHEMA)
-    keys = pl.DataFrame(
-        {"provider_id": ["si_arso"] * len(identities), "station_id": identities},
-        schema={"provider_id": pl.String, "station_id": pl.String},
-    )
-    return source_metadata_frame(keys, combined)
+    return merge_scoped_metadata("si_arso", stations, frames)

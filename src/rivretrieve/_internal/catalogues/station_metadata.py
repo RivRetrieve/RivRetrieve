@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -210,3 +211,53 @@ def validate_metadata_fields(metadata: pl.DataFrame, fields: tuple[MetadataField
             or (field.datum_field is None and row["source_datum"] != field.datum)
         ):
             raise FatalContractError("Station metadata values or associations conflict with their declaration")
+
+
+def merge_scoped_metadata(
+    provider_id: str,
+    stations: pl.DataFrame,
+    frames: Sequence[pl.DataFrame],
+) -> pl.DataFrame:
+    """Merge exposed rows from scoped metadata partitions and backfill ``no_metadata`` rows."""
+    if not provider_id or stations.schema.get("station_id") != pl.String:
+        raise FatalContractError("Station metadata requires string provider and station identities")
+    identities = stations["station_id"].to_list()
+    if any(not identity for identity in identities) or len(set(identities)) != len(identities):
+        raise FatalContractError("Station metadata has invalid or duplicate canonical identities")
+    keys = pl.DataFrame(
+        {"provider_id": [provider_id] * len(identities), "station_id": identities},
+        schema={"provider_id": pl.String, "station_id": pl.String},
+    )
+    exposed_parts = [frame.filter(pl.col("state") != "no_metadata") for frame in frames if frame.height]
+    exposed = pl.concat(exposed_parts, how="vertical") if exposed_parts else pl.DataFrame(schema=SOURCE_METADATA_SCHEMA)
+    if exposed.height and not set(exposed["station_id"].to_list()) <= set(identities):
+        raise FatalContractError("Station metadata contains identities outside the canonical catalogue")
+    role_grid = keys.join(
+        pl.DataFrame(
+            {"attribute_role": list(ATTRIBUTE_ROLES)},
+            schema={"attribute_role": SOURCE_METADATA_SCHEMA["attribute_role"]},
+        ),
+        how="cross",
+    )
+    missing_roles = role_grid.join(
+        exposed.select("provider_id", "station_id", "attribute_role").unique(),
+        on=["provider_id", "station_id", "attribute_role"],
+        how="anti",
+    )
+    if missing_roles.height:
+        backfill = pl.DataFrame(
+            [
+                {
+                    "provider_id": row["provider_id"],
+                    "station_id": row["station_id"],
+                    "attribute_role": row["attribute_role"],
+                    "state": "no_metadata",
+                }
+                for row in missing_roles.iter_rows(named=True)
+            ],
+            schema=SOURCE_METADATA_SCHEMA,
+        )
+        combined = pl.concat([exposed, backfill], how="vertical") if exposed.height else backfill
+    else:
+        combined = exposed
+    return source_metadata_frame(keys, combined)

@@ -194,7 +194,6 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/be_wal/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/be_wal/annotations.py", "BE_WAL_QUALITY_SCHEMA"),
     ("src/rivretrieve/_internal/providers/be_wal/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/be_wal/station_metadata.py", "project_station_metadata"),
     ("src/rivretrieve/_internal/providers/be_wal/series.py", "PRODUCT_SPECS"),
     ("src/rivretrieve/_internal/providers/be_wal/series.py", "catalogue_product_rows"),
     ("src/rivretrieve/_internal/providers/be_wal/series.py", "describe_associations"),

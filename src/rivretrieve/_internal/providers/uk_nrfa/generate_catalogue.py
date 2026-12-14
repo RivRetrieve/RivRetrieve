@@ -218,8 +218,7 @@ def write_catalogue(
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
 ) -> None:
-    from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.uk_nrfa.catalogue_series import describe_catalogue
     from rivretrieve._internal.providers.uk_nrfa.origins import (
         STATION_CATALOGUE_ORIGINS,
@@ -227,24 +226,21 @@ def write_catalogue(
         STATION_METADATA_NOTICE,
     )
 
-    output = Path(out_dir)
-    output.mkdir(parents=True, exist_ok=True)
-    (output / "provider.json").write_text(json.dumps(catalogue.provider_info, sort_keys=True) + "\n")
-    catalogue.products.write_parquet(output / "products.parquet")
-    catalogue.stations.write_parquet(output / "stations.parquet")
-    catalogue.station_products.write_parquet(output / "station_products.parquet")
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        {name: (output / name).read_bytes() for name in REQUIRED_ARTIFACT_FILES},
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_describer=describe_catalogue,
+        provider_json_bytes=(json.dumps(catalogue.provider_info, sort_keys=True) + "\n").encode("utf-8"),
     )
-    for name, content in metadata.items():
-        (output / name).write_bytes(content)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

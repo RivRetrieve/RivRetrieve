@@ -192,5 +192,4 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/ie_opw/series.py", "catalogue_product_rows"),
     ("src/rivretrieve/_internal/providers/ie_opw/series.py", "describe_associations"),
     ("src/rivretrieve/_internal/providers/ie_opw/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/ie_opw/station_metadata.py", "project_station_metadata"),
 )

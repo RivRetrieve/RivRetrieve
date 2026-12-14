@@ -21,6 +21,7 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogue_origins import Field, OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
+from rivretrieve._internal.catalogues.inputs import native_table_content_digest, read_fixture_json
 from rivretrieve._internal.catalogues.native import (
     NativeTable,
     RetrievedAt,
@@ -28,15 +29,13 @@ from rivretrieve._internal.catalogues.native import (
     stamp_native_table,
     write_native_table,
 )
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
-    PROVIDER_INFO_CATALOG_SCHEMA,
-    STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.engine import WithIssues
@@ -261,19 +260,7 @@ def native_table_content_sha256(table: NativeTable) -> str:
     """Return the SHA-256 of the compact canonical JSON table in schema and row order."""
     if table.data.schema != NATIVE_SCHEMA:
         raise FatalContractError("USGS native table does not have the exact required schema")
-
-    digest = hashlib.sha256()
-    digest.update(b"[")
-    for index, row in enumerate(table.data.iter_rows()):
-        if index:
-            digest.update(b",")
-        values = [
-            value.isoformat(timespec="microseconds").replace("+00:00", "Z") if isinstance(value, datetime) else value
-            for value in row
-        ]
-        digest.update(json.dumps(values, separators=(",", ":"), ensure_ascii=False).encode())
-    digest.update(b"]")
-    return digest.hexdigest()
+    return native_table_content_digest(table, wrap_columns=False, datetime_format="iso_us", allow_nan=False)
 
 
 @dataclass(frozen=True)
@@ -1035,17 +1022,17 @@ def build_modern_stations(
 
 def build_products() -> ProductCatalog:
     rows = [
-        {
-            "provider_id": PROVIDER_ID,
-            "product_id": defn.product_id,
-            "observed_property": defn.observed_property,
-            "frequency": defn.frequency,
-            "statistic": defn.statistic,
-            "period_type": defn.period_type,
-            "period_anchor": defn.period_anchor,
-            "unit": defn.canonical_unit,
-            "native_id": (f"{defn.param_code}:{defn.stat_code}" if defn.stat_code else defn.param_code),
-        }
+        product_row(
+            PROVIDER_ID,
+            defn.product_id,
+            f"{defn.param_code}:{defn.stat_code}" if defn.stat_code else defn.param_code,
+            observed_property=defn.observed_property,
+            unit=defn.canonical_unit,
+            frequency=defn.frequency,
+            statistic=defn.statistic,
+            period_type=defn.period_type,
+            period_anchor=defn.period_anchor,
+        )
         for defn in PRODUCT_DEFINITIONS
     ]
     return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
@@ -1082,11 +1069,6 @@ def validate_generated_catalogue(
     stations: StationCatalog,
     station_products: StationProductCatalog,
 ) -> None:
-    provider_info_df = pl.DataFrame([provider_info], schema=PROVIDER_INFO_CATALOG_SCHEMA.polars_schema)
-    validate_catalogue(provider_info_df, PROVIDER_INFO_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(products, PRODUCT_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(stations, STATION_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(station_products, STATION_PRODUCT_CATALOG_SCHEMA, on_issue="raise")
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -1109,8 +1091,10 @@ def write_catalogue(
     legacy_table: NativeTable | None = None,
 ) -> None:
     """Write a catalogue from explicit adopted inputs, native table and acquisition provenance."""
-    from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.acquisition_provenance import verified_provider_terms
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
+    from rivretrieve._internal.catalogues.source_series import decode_source_descriptions_parquet
+    from rivretrieve._internal.providers.usgs_nwis.catalogue_series import catalogue_claims
     from rivretrieve._internal.providers.usgs_nwis.origins import (
         MODERN_STATION_CATALOGUE_ORIGINS as STATION_CATALOGUE_ORIGINS,
     )
@@ -1120,6 +1104,10 @@ def write_catalogue(
         bind_legacy_metadata_conflicts,
         selected_role_inputs,
         selected_station_metadata_fields,
+    )
+    from rivretrieve._internal.providers.usgs_nwis.station_metadata import (
+        legacy_metadata_conflicts,
+        project_modern_station_metadata,
     )
 
     if catalogue.source_descriptions is None:
@@ -1136,9 +1124,6 @@ def write_catalogue(
         selected_role_inputs(acquisition_provenance, "retained_historical_metadata")
     if legacy_table is None:
         raise FatalContractError("Modern publication requires explicit legacy enrichment and claims input")
-    output_path = Path(out_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
-    from rivretrieve._internal.acquisition_provenance import verified_provider_terms
 
     prov_terms = verified_provider_terms(
         acquisition_provenance.source_records,
@@ -1150,21 +1135,9 @@ def write_catalogue(
         "license": prov_terms.get("license"),
         "citation": prov_terms.get("citation"),
     }
-    with (output_path / "provider.json").open("w", encoding="utf-8") as file:
-        json.dump(provider_info_doc, file, sort_keys=True, separators=(",", ":"))
-        file.write("\n")
-    catalogue.products.write_parquet(output_path / "products.parquet")
-    catalogue.stations.write_parquet(output_path / "stations.parquet")
-    catalogue.station_products.write_parquet(output_path / "station_products.parquet")
-    files = {name: (output_path / name).read_bytes() for name in REQUIRED_ARTIFACT_FILES}
     locations = dict(catalogue.source_native.select("station_id", "monitoring_location_id").iter_rows())
     descriptions = catalogue.source_descriptions
     provenance = acquisition_provenance
-    from rivretrieve._internal.providers.usgs_nwis.catalogue_series import catalogue_claims
-    from rivretrieve._internal.providers.usgs_nwis.station_metadata import (
-        legacy_metadata_conflicts,
-        project_modern_station_metadata,
-    )
 
     station_origin = STATION_CATALOGUE_ORIGINS["station_id"]
     if not isinstance(station_origin, Field):
@@ -1176,10 +1149,25 @@ def write_catalogue(
     exposed_fields = set(station_metadata["source_field"].drop_nulls())
     metadata_fields = tuple(field for field in metadata_fields if field.source_field in exposed_fields)
 
-    metadata = build_catalogue_metadata(
-        provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        files,
+    def _verify_source_descriptions(metadata: Mapping[str, bytes]) -> None:
+        if (
+            decode_source_descriptions_parquet(
+                metadata["physical_facts.parquet"],
+                metadata["source_series.parquet"],
+                provider_id=descriptions.provider_id,
+            )
+            != descriptions
+        ):
+            raise FatalContractError("Source-description encoding changed source definitions")
+
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=provider_info_doc,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         source_descriptions=descriptions,
         catalogue_claims=catalogue_claims(
             legacy_table.data,
@@ -1214,58 +1202,15 @@ def write_catalogue(
                 for station, field in conflicts
             },
         },
+        extra_files={
+            "monitoring_locations.json": (json.dumps(locations, sort_keys=True, separators=(",", ":")) + "\n").encode()
+        },
+        verify_metadata=_verify_source_descriptions,
     )
-    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
-    from rivretrieve._internal.catalogues.evidence import EvidenceHeader
-    from rivretrieve._internal.catalogues.evidence_encoding import EVIDENCE_FILENAMES, parse_catalogue_evidence
-    from rivretrieve._internal.catalogues.source_series import decode_source_descriptions_parquet
-
-    if (
-        decode_source_descriptions_parquet(
-            metadata["physical_facts.parquet"],
-            metadata["source_series.parquet"],
-            provider_id=descriptions.provider_id,
-        )
-        != descriptions
-    ):
-        raise FatalContractError("Source-description encoding changed source definitions")
-
-    evidence = parse_catalogue_evidence(
-        EvidenceHeader.model_validate_json(metadata["provenance.json"]),
-        {filename: metadata[filename] for filename in EVIDENCE_FILENAMES.values()},
-    )
-    metadata["monitoring_locations.json"] = (
-        json.dumps(locations, sort_keys=True, separators=(",", ":")) + "\n"
-    ).encode()
-    metadata.pop("croissant.json")
-    metadata["croissant.json"] = (
-        json.dumps(
-            build_catalogue_descriptor(
-                evidence,
-                (STATION_CATALOGUE_ORIGINS,),
-                {**files, **metadata},
-                station_metadata_notice=STATION_METADATA_NOTICE,
-            ),
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n"
-    ).encode()
-    for name, content in metadata.items():
-        (output_path / name).write_bytes(content)
 
 
 def _read_fixture_json(path: Path) -> list[object]:
-    try:
-        with path.open(encoding="utf-8") as file:
-            value = json.load(file)
-    except OSError as exc:
-        raise FatalContractError(f"Unable to read USGS NWIS sites fixture: {path}") from exc
-    except json.JSONDecodeError as exc:
-        raise FatalContractError(f"USGS NWIS sites fixture is not valid JSON: {path}") from exc
-    if not isinstance(value, list):
-        raise FatalContractError("USGS NWIS sites fixture must contain a JSON array")
-    return cast("list[object]", value)
+    return read_fixture_json(path, expected_type=list, label="USGS NWIS sites")
 
 
 def _required_native_string(value: object, column: str) -> str:

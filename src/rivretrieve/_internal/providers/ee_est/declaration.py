@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
 
+from rivretrieve._internal.catalogues.verified_json import load_verified_catalogue_json
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
 from rivretrieve._internal.request_policy import ConstraintBasis, OperatingRecommendation, PublisherServicePolicy
@@ -15,36 +14,7 @@ from rivretrieve._internal.request_policy import ConstraintBasis, OperatingRecom
 
 def _load_station_codes(catalogue: Path) -> Mapping[str, tuple[int, ...]]:
     """Verify and load packaged station_codes.json against croissant.json digest."""
-    try:
-        descriptor = json.loads((catalogue / "croissant.json").read_bytes())
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise FatalContractError(f"ee_est catalogue descriptor unreadable: {exc}") from exc
-    if not isinstance(descriptor, dict) or not isinstance(distribution := descriptor.get("distribution"), list):
-        raise FatalContractError("ee_est catalogue descriptor lacks distribution list")
-    entries = {
-        entry["contentUrl"]: entry
-        for entry in distribution
-        if isinstance(entry, dict) and isinstance(entry.get("contentUrl"), str)
-    }
-    file_entry = entries.get("station_codes.json")
-    expected_digest = file_entry.get("sha256") if file_entry is not None else None
-    if not isinstance(expected_digest, str) or not expected_digest:
-        raise FatalContractError("ee_est catalogue descriptor lacks station_codes.json digest")
-    try:
-        payload = (catalogue / "station_codes.json").read_bytes()
-    except OSError as exc:
-        raise FatalContractError(f"ee_est station_codes.json unreadable: {exc}") from exc
-    actual_digest = hashlib.sha256(payload).hexdigest()
-    if actual_digest != expected_digest:
-        raise FatalContractError(
-            f"ee_est station_codes.json checksum mismatch: expected {expected_digest}, got {actual_digest}"
-        )
-    try:
-        decoded = json.loads(payload)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise FatalContractError(f"ee_est station_codes.json invalid JSON: {exc}") from exc
-    if not isinstance(decoded, dict) or not decoded:
-        raise FatalContractError("ee_est station_codes.json must decode to a non-empty JSON object")
+    decoded = load_verified_catalogue_json(catalogue, "station_codes.json", label="ee_est")
     codes: dict[str, tuple[int, ...]] = {}
     for station_id, raw_codes in decoded.items():
         if not isinstance(station_id, str) or not station_id or station_id.strip() != station_id:

@@ -273,8 +273,7 @@ def write_catalogue(
     native_table: NativeTable | None = None,
 ) -> None:
     """Write a catalogue using adopted build inputs and its verified native table."""
-    from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
     from rivretrieve._internal.providers.fr_hydroportail.config import VARIANTS, series_mapping
     from rivretrieve._internal.providers.fr_hydroportail.origins import STATION_METADATA_FIELDS
@@ -282,15 +281,15 @@ def write_catalogue(
     if build_inputs is None or native_table is None:
         raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
 
-    out.mkdir(parents=True, exist_ok=True)
     artifact = catalogue.public_artifact
-    (out / "provider.json").write_text(json.dumps(artifact.provider_info, ensure_ascii=False) + "\n")
-    for name in ("stations", "products", "station_products"):
-        getattr(artifact, name).write_parquet(out / f"{name}.parquet")
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (catalogue.origins,),
-        {name: (out / name).read_bytes() for name in REQUIRED_ARTIFACT_FILES},
+    publish_catalogue_dir(
+        out,
+        provider_info=artifact.provider_info,
+        products=artifact.products,
+        stations=artifact.stations,
+        station_products=artifact.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(catalogue.origins,),
         source_descriptions=SourceDescriptions(
             provider_id=PROVIDER_ID,
             descriptions=tuple(
@@ -308,9 +307,8 @@ def write_catalogue(
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
+        provider_json_bytes=(json.dumps(artifact.provider_info, ensure_ascii=False) + "\n").encode("utf-8"),
     )
-    for name, content in metadata.items():
-        (out / name).write_bytes(content)
 
 
 def main(argv: list[str] | None = None) -> int:

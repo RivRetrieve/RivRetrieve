@@ -901,28 +901,20 @@ def write_catalogue(
     metadata_fields: tuple[MetadataField, ...] = (),
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.si_arso.origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_NOTICE,
     )
 
-    files = {
-        "provider.json": (json.dumps(catalogue.provider_info, sort_keys=True, separators=(",", ":")) + "\n").encode()
-    }
-    for name, frame in (
-        ("products", catalogue.products),
-        ("stations", catalogue.stations),
-        ("station_products", catalogue.station_products),
-    ):
-        buffer = BytesIO()
-        frame.write_parquet(buffer)
-        files[f"{name}.parquet"] = buffer.getvalue()
-
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        files,
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=metadata_fields,
@@ -934,10 +926,6 @@ def write_catalogue(
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
     )
-    output = Path(out_dir)
-    output.mkdir(parents=True, exist_ok=True)
-    for name, content in {**files, **metadata}.items():
-        (output / name).write_bytes(content)
 
 
 def read_original(
@@ -947,19 +935,9 @@ def read_original(
     input_receipt: RetainedInputReceipt,
 ) -> bytes:
     """Verify one explicitly selected publisher body before parsing it."""
-    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
+    from rivretrieve._internal.catalogues.inputs import read_original_recording
 
-    selected = {item.consumer_path: item for item in input_receipt.inputs}
-    member = selected.get(reference.repository_path)
-    if member is None:
-        raise FatalContractError(f"ARSO original {reference.repository_path!r} is absent from selected retained inputs")
-    if member.sha256 != reference.sha256:
-        raise FatalContractError(f"ARSO original {reference.repository_path!r} differs from selected recording sha256")
-    verify_retained_input_files(
-        input_receipt.model_copy(update={"inputs": (member,), "declaration_inputs": (), "support_inputs": ()}),
-        evidence_root,
-    )
-    return (evidence_root / reference.repository_path).read_bytes()
+    return read_original_recording(evidence_root, reference, input_receipt=input_receipt, label="ARSO original")
 
 
 def _validate_doc_or_probe(kind: str, raw: bytes, path: str) -> None:
@@ -988,14 +966,11 @@ def _read_selection_and_originals(
     input_receipt: RetainedInputReceipt,
     include_associations: bool,
 ) -> tuple[dict[str, object], tuple[RecordingReference, ...], NativeTable, pl.DataFrame]:
-    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
+    from rivretrieve._internal.catalogues.inputs import read_selection_document
 
-    if selection_path not in {item.consumer_path for item in input_receipt.declaration_inputs}:
-        raise FatalContractError("ARSO selection requires a selected authored declaration")
-    verify_retained_input_files(input_receipt, evidence_root)
-    selection = json.loads((evidence_root / selection_path).read_bytes())
-    if not isinstance(selection, dict) or not isinstance(selection.get("captures"), list):
-        raise FatalContractError("ARSO selection requires explicit captures")
+    selection = read_selection_document(
+        evidence_root, selection_path, input_receipt=input_receipt, label="ARSO selection"
+    )
 
     selected_inputs = {item.consumer_path: item for item in input_receipt.inputs}
     recordings: list[RecordingReference] = []
@@ -1232,33 +1207,16 @@ def read_catalogue_sources(
 
 def selected_supporting_inputs(provenance: AcquisitionProvenance, selection: dict) -> dict[str, tuple[str, ...]]:
     """Associate selected ARSO acquisition receipts with the facts of their original bodies."""
-    receipt_by_body = {capture["body"]: capture["receipt"] for capture in selection["captures"] if "receipt" in capture}
-    facts_by_acquisition = {
-        (source.source_id, acquisition.acquisition_id): tuple(
-            fact
-            for binding in provenance.fact_bindings
-            if binding.source_id == source.source_id and binding.acquisition_id == acquisition.acquisition_id
-            for fact in binding.facts
-        )
-        for source in provenance.source_records
-        for acquisition in source.acquisitions
-    }
-    result: dict[str, tuple[str, ...]] = {}
-    for source in provenance.source_records:
-        paths = {item.recording.recording_id: item.recording.repository_path for item in source.evidence}
-        for acquisition in source.acquisitions:
-            facts = facts_by_acquisition[(source.source_id, acquisition.acquisition_id)]
-            for recording_id in acquisition.recording_ids:
-                path = paths[recording_id]
-                if path in receipt_by_body and facts:
-                    result[receipt_by_body[path]] = facts
-    return result
+    from rivretrieve._internal.catalogues.inputs import selected_supporting_inputs_from_captures
+
+    return selected_supporting_inputs_from_captures(provenance, selection["captures"], require_receipt=False)
 
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or runtime ARSO catalogue outside source checkouts."""
     import argparse
 
+    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
     from rivretrieve._internal.catalogues.native import write_native_table
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1270,12 +1228,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
 
-    output = args.out.resolve()
+    output = guard_catalogue_output_dir(args.out, args.evidence_root)
     evidence_root = args.evidence_root.resolve(strict=True)
-    if output.exists() or output.is_relative_to(evidence_root) or evidence_root.is_relative_to(output):
-        raise FatalContractError("ARSO catalogue output must be a new path separate from retained inputs")
-    if any((parent / ".git").exists() for parent in (output, *output.parents)):
-        raise FatalContractError("ARSO catalogue output must stay outside source checkouts")
 
     receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
     if args.native_only:

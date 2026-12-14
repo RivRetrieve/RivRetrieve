@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from functools import lru_cache
-from hashlib import sha256
 from math import isfinite
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+from rivretrieve._internal.catalogues.verified_json import load_verified_catalogue_json
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
@@ -61,37 +60,7 @@ def _load_station_codes(catalogue: Path) -> Mapping[str, ItArpaeStationCodeEntry
     """Verify and load packaged ``station_codes.json`` against ``croissant.json`` digest."""
     from rivretrieve._internal.providers.it_arpae.parse import ItArpaeStationCodeEntry
 
-    descriptor_path = catalogue / "croissant.json"
-    try:
-        descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise FatalContractError(f"it_arpae croissant.json unreadable: {exc}") from exc
-    if not isinstance(descriptor, dict) or not isinstance(descriptor.get("distribution"), list):
-        raise FatalContractError("it_arpae croissant.json must decode to an object with a 'distribution' list")
-    entries = {
-        item.get("contentUrl"): item
-        for item in descriptor["distribution"]
-        if isinstance(item, dict) and isinstance(item.get("contentUrl"), str)
-    }
-    file_entry = entries.get("station_codes.json")
-    if file_entry is None or not isinstance(file_entry.get("sha256"), str):
-        raise FatalContractError("it_arpae catalogue descriptor lacks station_codes.json digest")
-    try:
-        payload = (catalogue / "station_codes.json").read_bytes()
-    except OSError as exc:
-        raise FatalContractError(f"it_arpae station_codes.json unreadable: {exc}") from exc
-    actual_digest = sha256(payload).hexdigest()
-    expected_digest = file_entry["sha256"]
-    if actual_digest != expected_digest:
-        raise FatalContractError(
-            f"it_arpae station_codes.json checksum mismatch: expected {expected_digest}, got {actual_digest}"
-        )
-    try:
-        raw = json.loads(payload.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise FatalContractError(f"it_arpae station_codes.json invalid JSON: {exc}") from exc
-    if not isinstance(raw, dict) or not raw:
-        raise FatalContractError("it_arpae station_codes.json must decode to a non-empty JSON object")
+    raw = load_verified_catalogue_json(catalogue, "station_codes.json", label="it_arpae")
 
     parsed: dict[str, ItArpaeStationCodeEntry] = {}
     for station_id, item in raw.items():

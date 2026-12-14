@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from hashlib import sha256
 from io import BytesIO
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -58,6 +59,7 @@ def build_catalogue_metadata(
     source_describer: Callable[[PackagedCatalogArtifact], SourceDescriptions] | None = None,
     source_mappings: Mapping[str, SeriesMapping] | None = None,
     catalogue_claims: pl.DataFrame | None = None,
+    extra_files: Mapping[str, bytes] | None = None,
 ) -> dict[str, bytes]:
     """Encode catalogue evidence, metadata and the descriptor from explicit inputs.
 
@@ -71,12 +73,16 @@ def build_catalogue_metadata(
     source exposure; each alternative source uses ``MetadataField.source_facts``.
     An explicit projection requires ``metadata_implementation``, the exact
     (repository path, symbol) of its producer in ``build_inputs.declarations``.
-    Without this projection, fields are built from ``native_table`` by the
-    shared implementation; an alternate implementation cannot be supplied.
+    Without this projection, fields whose columns exist on ``native_table`` and
+    whose ``source_facts`` resolve within the adopted native-table facts are built
+    by the shared implementation; an alternate implementation cannot be supplied.
     ``transformation_implementations`` maps exact non-catalogue fact groups to
     declared code locations. It records operation responsibility without running
     those observation operations. ``station_metadata_notice`` is retained verbatim
     on the descriptor's station-metadata record set, separate from source terms.
+    ``extra_files`` supplies additional packaged files to include in ``croissant.json``
+    in a single pass; collisions with core or generated metadata files raise
+    ``FatalContractError``. Returned bytes include only generated metadata files.
     Missing inputs, unresolved responsibilities or
     ambiguous station identity declarations raise ``FatalContractError`` before
     publication.
@@ -97,8 +103,19 @@ def build_catalogue_metadata(
     if station_metadata is None:
         if metadata_implementation is not None:
             raise FatalContractError("A metadata implementation requires an explicit station metadata projection")
-        if any(field.source_facts for field in metadata_fields):
-            raise FatalContractError("Alternate metadata sources require an explicit station metadata projection")
+        native_uses = tuple(item for item in build_inputs.inputs if item.usage == "native_table")
+        native_fact_set = set(native_uses[0].facts) if len(native_uses) == 1 else set()
+        for field in metadata_fields:
+            if any(
+                name not in native_table.data.columns
+                for name in (field.source_field, field.datum_field)
+                if name is not None
+            ):
+                raise FatalContractError(
+                    "Metadata fields outside the native table require an explicit station metadata projection"
+                )
+            if field.source_facts and not set(field.source_facts) <= native_fact_set:
+                raise FatalContractError("Alternate metadata sources require an explicit station metadata projection")
         station_metadata = build_station_metadata(provider_id, native_table, stations, station_origin, metadata_fields)
     else:
         if metadata_implementation is None:
@@ -190,10 +207,86 @@ def build_catalogue_metadata(
     buffer = BytesIO()
     claims.write_parquet(buffer, compression="zstd", statistics=True)
     metadata["series_claims.parquet"] = buffer.getvalue()
+    descriptor_files = {**files, **metadata}
+    if extra_files:
+        reserved = set(descriptor_files) | {"croissant.json"}
+        collision = sorted(set(extra_files) & reserved)
+        if collision:
+            raise FatalContractError(f"Extra catalogue files collide with reserved files: {', '.join(collision)}")
+        descriptor_files.update(extra_files)
     descriptor = build_catalogue_descriptor(
-        evidence, origins, {**files, **metadata}, station_metadata_notice=station_metadata_notice
+        evidence, origins, descriptor_files, station_metadata_notice=station_metadata_notice
     )
     metadata["croissant.json"] = (json.dumps(descriptor, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    return metadata
+
+
+def publish_catalogue_dir(
+    out_dir: Path,
+    *,
+    provider_info: Mapping[str, object],
+    products: pl.DataFrame,
+    stations: pl.DataFrame,
+    station_products: pl.DataFrame,
+    provenance: AcquisitionProvenance | CatalogueEvidence,
+    origins: Sequence[OriginDeclarations],
+    build_inputs: CatalogueBuildInputs | None,
+    native_table: NativeTable | None,
+    metadata_fields: tuple[MetadataField, ...] | None,
+    station_metadata: pl.DataFrame | None = None,
+    metadata_implementation: tuple[str, str] | None = None,
+    station_metadata_notice: str | None = None,
+    transformation_implementations: Mapping[str, tuple[str, str]] | None = None,
+    source_descriptions: SourceDescriptions | None = None,
+    source_config: ProviderConfig | None = None,
+    source_describer: Callable[[PackagedCatalogArtifact], SourceDescriptions] | None = None,
+    source_mappings: Mapping[str, SeriesMapping] | None = None,
+    catalogue_claims: pl.DataFrame | None = None,
+    extra_files: Mapping[str, bytes] | None = None,
+    provider_json_bytes: bytes | None = None,
+    products_parquet_statistics: bool = True,
+    verify_metadata: Callable[[Mapping[str, bytes]], None] | None = None,
+) -> dict[str, bytes]:
+    """Serialize core catalogue tables, build metadata, and write all files to ``out_dir``."""
+    products_buf = BytesIO()
+    products.write_parquet(products_buf, statistics=products_parquet_statistics)
+    stations_buf = BytesIO()
+    stations.write_parquet(stations_buf)
+    pairs_buf = BytesIO()
+    station_products.write_parquet(pairs_buf)
+    files: dict[str, bytes] = {
+        "provider.json": (
+            provider_json_bytes
+            if provider_json_bytes is not None
+            else (json.dumps(provider_info, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+        ),
+        "products.parquet": products_buf.getvalue(),
+        "stations.parquet": stations_buf.getvalue(),
+        "station_products.parquet": pairs_buf.getvalue(),
+    }
+    metadata = build_catalogue_metadata(
+        provenance,
+        origins,
+        files,
+        build_inputs=build_inputs,
+        native_table=native_table,
+        metadata_fields=metadata_fields,
+        station_metadata=station_metadata,
+        metadata_implementation=metadata_implementation,
+        station_metadata_notice=station_metadata_notice,
+        transformation_implementations=transformation_implementations,
+        source_descriptions=source_descriptions,
+        source_config=source_config,
+        source_describer=source_describer,
+        source_mappings=source_mappings,
+        catalogue_claims=catalogue_claims,
+        extra_files=extra_files,
+    )
+    if verify_metadata is not None:
+        verify_metadata(metadata)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name, content in {**files, **metadata, **(extra_files or {})}.items():
+        (out_dir / name).write_bytes(content)
     return metadata
 
 

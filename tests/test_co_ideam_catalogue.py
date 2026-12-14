@@ -6,7 +6,6 @@ import csv
 import hashlib
 import io
 import json
-from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -292,7 +291,9 @@ def test_variables_and_s3_prefix_listings_enforce_pagination_and_integrity():
 
 
 def test_metadata_projection_and_source_descriptions_preserve_units_and_null_corriente():
-    from rivretrieve._internal.providers.co_ideam.station_metadata import project_station_metadata
+    from rivretrieve._internal.catalogue_origins import Field, NativeColumn
+    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+    from rivretrieve._internal.providers.co_ideam.origins import STATION_METADATA_FIELDS
     from rivretrieve._internal.source_series import admission
 
     rows = [
@@ -316,7 +317,9 @@ def test_metadata_projection_and_source_descriptions_preserve_units_and_null_cor
     assert pairs.filter(pl.col("availability") == "available").height == 21
     assert pairs.filter(pl.col("availability") == "unavailable").height == 19
 
-    metadata = project_station_metadata(native, stations)
+    metadata = build_station_metadata(
+        "co_ideam", native, stations, Field(NativeColumn("Codigo")), STATION_METADATA_FIELDS
+    )
     wb_doctrina = metadata.filter(
         (pl.col("station_id") == "0013085010") & (pl.col("attribute_role") == "water_body_name")
     )
@@ -381,7 +384,6 @@ def test_provenance_offline_publication_and_cli_checkout_guard(tmp_path: Path):
         STATION_METADATA_NOTICE,
         build_acquisition_provenance,
     )
-    from rivretrieve._internal.providers.co_ideam.station_metadata import project_station_metadata
 
     body = b'{"licenseId":"CC_40_BY_SA"}'
     body_path = tmp_path / "hp9r-jxuu.body"
@@ -491,7 +493,6 @@ def test_provenance_offline_publication_and_cli_checkout_guard(tmp_path: Path):
         checked_on=date(2026, 11, 6),
         provenance=provenance,
     )
-    catalogue = replace(catalogue, station_metadata=project_station_metadata(native, catalogue.stations))
     assert catalogue.provider_info["license"] == license_text
     assert catalogue.provider_info["citation"] == citation_text
 
@@ -522,7 +523,6 @@ def test_provenance_offline_publication_and_cli_checkout_guard(tmp_path: Path):
             code(prefix + "origins.py", "STATION_METADATA_NOTICE"),
             code(prefix + "generate_catalogue.py", "build_catalogue"),
             code(prefix + "generate_catalogue.py", "read_catalogue_sources"),
-            code(prefix + "station_metadata.py", "project_station_metadata"),
             code(prefix + "series.py", "source_series"),
         ),
         inputs=(RetainedInputUse(reference=member, usage="native_table", facts=facts),),

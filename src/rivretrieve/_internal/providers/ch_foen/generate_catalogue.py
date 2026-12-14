@@ -170,6 +170,7 @@ def catalogue_tables(
     Unknown pairs carry incomplete inventory, never fabricated source series.
     Sample timestamps never populate published record boundaries.
     """
+    from rivretrieve._internal.catalogues.products import product_row
     from rivretrieve._internal.catalogues.schemas import (
         PRODUCT_CATALOG_SCHEMA,
         STATION_CATALOG_SCHEMA,
@@ -186,17 +187,13 @@ def catalogue_tables(
     ).sort("station_id")
     products = pl.DataFrame(
         [
-            {
-                "provider_id": "ch_foen",
-                "product_id": product_id(route, parameter),
-                "observed_property": quantity,
-                "frequency": "unknown",
-                "statistic": "unknown",
-                "period_type": "unknown",
-                "period_anchor": "unknown",
-                "unit": {"Q": "m3/s", "W": "m", "WT": "degC"}[parameter],
-                "native_id": f"{route}:{parameter}",
-            }
+            product_row(
+                "ch_foen",
+                product_id(route, parameter),
+                f"{route}:{parameter}",
+                observed_property=quantity,
+                unit={"Q": "m3/s", "W": "m", "WT": "degC"}[parameter],
+            )
             for route in (*ARCHIVE_ROUTES, "data_live")
             for parameter, (quantity, _) in PARAMETERS.items()
         ],
@@ -281,19 +278,11 @@ def read_original(evidence_root: Path, reference: RecordingReference, *, input_r
     final page URL checks. This boundary checks the selected member bytes and
     declared recording identity; it does not discover files or make requests.
     """
-    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
+    from rivretrieve._internal.catalogues.inputs import read_original_recording
 
-    selected = {item.consumer_path: item for item in input_receipt.inputs}
-    member = selected.get(reference.repository_path)
-    if member is None:
-        raise FatalContractError("Swiss original is absent from selected retained inputs")
-    if member.sha256 != reference.sha256:
-        raise FatalContractError("Swiss original differs from its selected recording identity")
-    verify_retained_input_files(
-        input_receipt.model_copy(update={"inputs": (member,), "declaration_inputs": (), "support_inputs": ()}),
-        evidence_root,
+    return read_original_recording(
+        evidence_root, reference, input_receipt=input_receipt, label="Swiss selected original"
     )
-    return (evidence_root / reference.repository_path).read_bytes()
 
 
 @dataclass(frozen=True)
@@ -368,30 +357,20 @@ def write_catalogue(
     candidate products, never source bodies or restricted acquisition receipts.
     It does not authorize disclosure or replace genuine-input verification.
     """
-    import json
-    from io import BytesIO
-
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.ch_foen.origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_NOTICE,
     )
 
-    files = {
-        "provider.json": (json.dumps(catalogue.provider_info, sort_keys=True, separators=(",", ":")) + "\n").encode()
-    }
-    for name, frame in (
-        ("products", catalogue.products),
-        ("stations", catalogue.stations),
-        ("station_products", catalogue.station_products),
-    ):
-        buffer = BytesIO()
-        frame.write_parquet(buffer)
-        files[f"{name}.parquet"] = buffer.getvalue()
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        files,
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=metadata_fields,
@@ -405,10 +384,6 @@ def write_catalogue(
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
     )
-    output = Path(out_dir)
-    output.mkdir(parents=True, exist_ok=True)
-    for name, content in {**files, **metadata}.items():
-        (output / name).write_bytes(content)
 
 
 @dataclass(frozen=True)
@@ -522,7 +497,10 @@ def read_catalogue_sources(
     )
     provenance = origins.with_station_metadata_sources(provenance, baseline.page_recordings)
     checked_on = date.fromisoformat(selection["checked_on"])
-    _, stations, _ = catalogue_tables(native, observed, checked_on=checked_on)
+    stations = native.data.select(
+        pl.lit("ch_foen").alias("provider_id"),
+        pl.col("no").alias("station_id"),
+    ).sort("station_id")
     supplementary = project_station_metadata(
         stations,
         baseline.directory_body,
@@ -539,34 +517,19 @@ def selected_supporting_inputs(provenance: AcquisitionProvenance, selection: dic
     ``selection`` must be the digest-verified authored declaration used for the
     build. Only receipts of recordings adopted in provenance enter build support.
     """
-    captures = [*selection["captures"], selection["prior_live"], *selection["prior_support"]]
-    receipt_by_body = {capture["body"]: capture["receipt"] for capture in captures}
-    facts_by_acquisition = {
-        (source.source_id, acquisition.acquisition_id): tuple(
-            fact
-            for binding in provenance.fact_bindings
-            if binding.source_id == source.source_id and binding.acquisition_id == acquisition.acquisition_id
-            for fact in binding.facts
-        )
-        for source in provenance.source_records
-        for acquisition in source.acquisitions
-    }
-    result = {}
-    for source in provenance.source_records:
-        paths = {item.recording.recording_id: item.recording.repository_path for item in source.evidence}
-        for acquisition in source.acquisitions:
-            facts = facts_by_acquisition[(source.source_id, acquisition.acquisition_id)]
-            for recording_id in acquisition.recording_ids:
-                path = paths[recording_id]
-                if path in receipt_by_body and facts:
-                    result[receipt_by_body[path]] = facts
-    return result
+    from rivretrieve._internal.catalogues.inputs import selected_supporting_inputs_from_captures
+
+    return selected_supporting_inputs_from_captures(
+        provenance,
+        [*selection["captures"], selection["prior_live"], *selection["prior_support"]],
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a selected, offline official catalogue candidate outside source checkouts."""
     import argparse
 
+    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
     from rivretrieve._internal.providers.ch_foen.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -576,12 +539,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--build-inputs", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
-    output = args.out.resolve()
+    output = guard_catalogue_output_dir(args.out, args.evidence_root)
     evidence_root = args.evidence_root.resolve(strict=True)
-    if output.exists() or output.is_relative_to(evidence_root) or evidence_root.is_relative_to(output):
-        raise FatalContractError("Swiss catalogue output must be a new path separate from retained inputs")
-    if any((parent / ".git").exists() for parent in (output, *output.parents)):
-        raise FatalContractError("Swiss catalogue output must stay outside source checkouts")
     receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
     sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
     catalogue = build_catalogue(

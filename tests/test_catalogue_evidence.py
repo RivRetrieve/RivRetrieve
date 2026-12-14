@@ -226,11 +226,16 @@ def test_selected_metadata_publication_has_declared_source_lineage(provider: str
         assert transform.name == "project_station_metadata"
         assert transform.kind == "derived_value" and transform.marker_value is None
         assert transform.declaration == declaration
+        expected_exec_path, expected_exec_symbol = (
+            (prefix + "station_metadata.py", "project_station_metadata")
+            if provider in {"at_ehyd", "pe_senamhi"}
+            else ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata")
+        )
         assert transform.executable == CodeReference(
             repository=build.build.repository,
             revision=build.build.revision,
-            repository_path=prefix + "station_metadata.py",
-            symbol="project_station_metadata",
+            repository_path=expected_exec_path,
+            symbol=expected_exec_symbol,
         )
         support = (*field.source_facts, *field.support_facts)
         assert set(support) <= adopted
