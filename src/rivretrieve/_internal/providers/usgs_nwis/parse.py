@@ -18,9 +18,10 @@ from typing import Any
 import polars as pl
 from pydantic import ValidationError
 
-from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, ZoneValue
+from rivretrieve._internal.engine import Payload, ProviderConfig, ZoneValue
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.provider_series import build_rows_frame
 from rivretrieve._internal.providers.usgs_nwis.annotations import (
     USGS_NWIS_CONTINUOUS_SCHEMA,
     USGS_NWIS_DAILY_SCHEMA,
@@ -142,8 +143,16 @@ class _PairAccum:
     known: dict[str, SourceSeries]
     identity_scope: Any
     definitions: dict[str, SourceSeries] = field(default_factory=dict)
-    rows: dict[tuple[str, datetime], dict[str, object]] = field(default_factory=dict)
-    ann_rows: dict[tuple[str, datetime], dict[str, object]] = field(default_factory=dict)
+    key_to_index: dict[tuple[str, datetime], int] = field(default_factory=dict)
+    times: list[datetime] = field(default_factory=list)
+    values: list[float | None] = field(default_factory=list)
+    time_zones: list[str] = field(default_factory=list)
+    series_ids: list[str] = field(default_factory=list)
+    facts_ids: list[str] = field(default_factory=list)
+    source_units: list[str | None] = field(default_factory=list)
+    approvals: list[str | None] = field(default_factory=list)
+    qualifiers: list[list[str] | None] = field(default_factory=list)
+    method_categories: list[str | None] = field(default_factory=list)
     failures: dict[str | None, list[str]] = field(default_factory=dict)
     raw_id_to_sid: dict[str, str] = field(default_factory=dict)
     series_cache: dict[tuple[object, ...], SourceSeries] = field(default_factory=dict)
@@ -284,38 +293,46 @@ def _decode_feature_into_accum(
         elif isinstance(qualifier, str):
             norm_qualifier = [qualifier]
         elif isinstance(qualifier, list) and all(isinstance(item, str) for item in qualifier):
-            norm_qualifier = list(qualifier)
+            norm_qualifier = qualifier
         else:
             raise ValueError("Qualifier must be a source string, string array or null")
         approval = properties.get("approval_status")
         if approval is not None and not isinstance(approval, str):
             raise ValueError("Approval status must be a source string or null")
-        method_category: object = None
+        method_category: str | None = None
         if not acc.daily:
-            method_category = properties.get("method_category")
-            if method_category is not None and not isinstance(method_category, str):
+            raw_method = properties.get("method_category")
+            if raw_method is not None and not isinstance(raw_method, str):
                 raise ValueError("Method category must be a source string or null")
-        row: dict[str, object] = {
-            "station_id": acc.station,
-            "product_id": acc.product,
-            "time": stamp,
-            "value": number,
-            "time_zone": zone,
-            "series_id": sid,
-            "facts_id": current_facts.facts_id,
-            "source_unit": current_facts.source_unit.value,
-        }
-        ann_row: dict[str, object] = {
-            "approval_status": approval,
-            "qualifier": norm_qualifier,
-        }
-        if not acc.daily:
-            ann_row["method_category"] = method_category
+            method_category = raw_method
+        facts_id = current_facts.facts_id
+        source_unit = current_facts.source_unit.value
         key = (sid, identity_time)
-        if key in acc.rows and (acc.rows[key] != row or acc.ann_rows[key] != ann_row):
-            raise ValueError("Conflicting observations for the same series and time")
-        acc.rows[key] = row
-        acc.ann_rows[key] = ann_row
+        existing_idx = acc.key_to_index.get(key)
+        if existing_idx is not None:
+            if (
+                acc.times[existing_idx] != stamp
+                or acc.values[existing_idx] != number
+                or acc.time_zones[existing_idx] != zone
+                or acc.facts_ids[existing_idx] != facts_id
+                or acc.source_units[existing_idx] != source_unit
+                or acc.approvals[existing_idx] != approval
+                or acc.qualifiers[existing_idx] != norm_qualifier
+                or (not acc.daily and acc.method_categories[existing_idx] != method_category)
+            ):
+                raise ValueError("Conflicting observations for the same series and time")
+        else:
+            acc.key_to_index[key] = len(acc.times)
+            acc.times.append(stamp)
+            acc.values.append(number)
+            acc.time_zones.append(zone)
+            acc.series_ids.append(sid)
+            acc.facts_ids.append(facts_id)
+            acc.source_units.append(source_unit)
+            acc.approvals.append(approval)
+            acc.qualifiers.append(norm_qualifier)
+            if not acc.daily:
+                acc.method_categories.append(method_category)
     except ValidationError as error:
         raise FatalContractError("Invalid internal USGS source-series definition") from error
     except (KeyError, TypeError, ValueError) as error:
@@ -376,19 +393,49 @@ def _finalize_accum(acc: _PairAccum) -> ParsedSeries:
                     details={"station_id": acc.station, "product_id": acc.product, "series_id": sid},
                 )
             )
-    # Invalid rows cannot establish success for that concrete series. Valid siblings survive.
-    surviving_rows: list[dict[str, object]] = []
-    surviving_ann: list[dict[str, object]] = []
-    for row_key, item_row in acc.rows.items():
-        if row_key[0] not in acc.failures:
-            surviving_rows.append(item_row)
-            surviving_ann.append(acc.ann_rows[row_key])
-    frame = pl.DataFrame(surviving_rows, schema=RowsSchema.polars_schema)
-    if surviving_ann:
+    failed_sids = {k for k in acc.failures if k is not None}
+    if not failed_sids:
+        times = acc.times
+        values = acc.values
+        time_zones: str | list[str] = "unknown" if acc.daily else acc.time_zones
+        series_ids = acc.series_ids
+        facts_ids = acc.facts_ids
+        source_units = acc.source_units
+        approvals = acc.approvals
+        qualifiers = acc.qualifiers
+        method_categories = acc.method_categories
+    else:
+        keep = [i for i, sid in enumerate(acc.series_ids) if sid not in failed_sids]
+        times = [acc.times[i] for i in keep]
+        values = [acc.values[i] for i in keep]
+        time_zones = "unknown" if acc.daily else [acc.time_zones[i] for i in keep]
+        series_ids = [acc.series_ids[i] for i in keep]
+        facts_ids = [acc.facts_ids[i] for i in keep]
+        source_units = [acc.source_units[i] for i in keep]
+        approvals = [acc.approvals[i] for i in keep]
+        qualifiers = [acc.qualifiers[i] for i in keep]
+        method_categories = [acc.method_categories[i] for i in keep] if not acc.daily else []
+    frame = build_rows_frame(
+        station_id=acc.station,
+        product_id=acc.product,
+        times=times,
+        values=values,
+        time_zone=time_zones,
+        series_id=series_ids,
+        facts_id=facts_ids,
+        source_unit=source_units,
+    )
+    if frame.height > 0:
+        ann_columns: dict[str, pl.Series] = {
+            "approval_status": pl.Series("approval_status", approvals, dtype=pl.String),
+            "qualifier": pl.Series("qualifier", qualifiers, dtype=pl.List(pl.String)),
+        }
+        if not acc.daily:
+            ann_columns["method_category"] = pl.Series("method_category", method_categories, dtype=pl.String)
         ann_table = ObservationAnnotationTable.from_measured_rows(
             schema=acc.schema,
             rows=frame,
-            columns=pl.DataFrame(surviving_ann, schema=acc.schema.polars_schema()),
+            columns=ann_columns,
         )
         annotations = AnnotationBundle(observation_tables={acc.schema.schema_id: ann_table})
     else:

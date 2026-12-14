@@ -1,7 +1,7 @@
 """Normalize official response rows without selecting preferred source variants."""
 
 import json
-from datetime import UTC, datetime
+from datetime import datetime, timedelta
 from math import isfinite
 from typing import cast
 
@@ -10,7 +10,7 @@ import polars as pl
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
+from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
 from rivretrieve._internal.providers.ch_foen.annotations import CH_FOEN_ARCHIVE_SCHEMA, CH_FOEN_RECENT_SCHEMA
 from rivretrieve._internal.providers.ch_foen.official_config import OfficialRoute
 from rivretrieve._internal.providers.ch_foen.official_series import source_series
@@ -32,31 +32,19 @@ from rivretrieve._internal.source_series import (
 
 _INT64_MIN = -(2**63)
 _INT64_MAX = 2**63
+_ZERO_OFFSET = timedelta(0)
 
 
-def _has_consistent_annotation_field(records: list[dict[str, object]], field_name: str) -> bool:
-    if not records:
-        return False
-    present_count = sum(field_name in record for record in records)
-    if present_count == 0:
-        return False
-    if present_count != len(records):
-        raise UnsupportedSourceStructureError(
-            f"Official Swiss observation payload mixes present and missing {field_name} fields"
-        )
-    return True
-
-
-def _validate_annotation_value(value: object, *, recent: bool) -> str | int | None:
+def _annotation_value_error(value: object, *, recent: bool) -> str | None:
     if value is None:
         return None
     if recent:
         if type(value) is not int or not (_INT64_MIN <= value < _INT64_MAX):
-            raise UnsupportedSourceStructureError("Official Swiss releaseStatus must be a 64-bit integer or null")
-        return value
+            return "Official Swiss releaseStatus must be a 64-bit integer or null"
+        return None
     if not isinstance(value, str):
-        raise UnsupportedSourceStructureError("Official Swiss releaseState must be a string or null")
-    return value
+        return "Official Swiss releaseState must be a string or null"
+    return None
 
 
 def _validated_route_coordinates(payload: Payload, config: ProviderConfig) -> tuple[OfficialRoute, str, str]:
@@ -77,7 +65,10 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
     ann_schema = CH_FOEN_RECENT_SCHEMA if recent else CH_FOEN_ARCHIVE_SCHEMA
     ann_field = ann_schema.fields[0].name
     evidence = f"source-call:{payload.acquisition_id}"
-    groups = {}
+    recent_groups: dict[str | None, list[dict[str, object]]] = {}
+    archive_groups: dict[str | None, dict[str | None, list[dict[str, object]]]] = {}
+    ann_present_count = 0
+    first_ann_error: str | None = None
     for item in records:
         if not isinstance(item, dict):
             raise UnsupportedSourceStructureError("Official Swiss observation must be an object")
@@ -91,18 +82,29 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
             observed_station = cast("dict[str, object]", station_record).get("no")
         if observed_station != station or record.get("parameterName") != coordinates.parameter:
             raise UnsupportedSourceStructureError("Official Swiss observation contradicts requested coordinates")
-        name = None if recent else record.get("tsName")
-        if not recent and (not isinstance(name, str) or not name):
-            raise UnsupportedSourceStructureError("Official Swiss archive observation lacks its source name")
-        groups.setdefault(name, []).append(record)
-    typed_records = cast("list[dict[str, object]]", records)
-    include_annotations = _has_consistent_annotation_field(typed_records, ann_field)
-    if include_annotations:
-        for typed_record in typed_records:
-            _validate_annotation_value(typed_record[ann_field], recent=recent)
+        if recent:
+            recent_groups.setdefault(None, []).append(record)
+        else:
+            name = record.get("tsName")
+            if not isinstance(name, str) or not name:
+                raise UnsupportedSourceStructureError("Official Swiss archive observation lacks its source name")
+            raw_unit = record.get("unitSymbol")
+            unit_key = raw_unit if isinstance(raw_unit, str) and raw_unit else None
+            archive_groups.setdefault(name, {}).setdefault(unit_key, []).append(record)
+        if ann_field in record:
+            ann_present_count += 1
+            if first_ann_error is None:
+                first_ann_error = _annotation_value_error(record[ann_field], recent=recent)
+    if records and 0 < ann_present_count < len(records):
+        raise UnsupportedSourceStructureError(
+            f"Official Swiss observation payload mixes present and missing {ann_field} fields"
+        )
+    include_annotations = bool(records) and ann_present_count > 0
+    if include_annotations and first_ann_error is not None:
+        raise UnsupportedSourceStructureError(first_ann_error)
     definitions = []
-    rows = []
-    ann_rows = []
+    frames: list[pl.DataFrame] = []
+    all_ann_values: list[str | int | None] = []
     outcomes = []
     window = SeriesWindow(
         start=datetime.fromisoformat(payload.fetch_window.start.isoformat()),
@@ -112,22 +114,25 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
     known = {
         item.variant: item for item in payload.known_series if item.station_id == station and item.product_id == product
     }
-    for name in dict.fromkeys((*groups, *known)):
-        entries = groups.get(name, [])
+    group_names = recent_groups if recent else archive_groups
+    for name in dict.fromkeys((*group_names, *known)):
+        unit_buckets: dict[str | None, list[dict[str, object]]] = {}
         if recent:
             candidate = known.get(name)
             units = tuple(dict.fromkeys(fact.source_unit.value for fact in candidate.facts)) if candidate else (None,)
             if len(units) != 1:
                 raise UnsupportedSourceStructureError("Recent source unit binding is ambiguous")
+            recent_entries = recent_groups.get(name, [])
         else:
-            raw_units = tuple(entry.get("unitSymbol") for entry in entries)
-            if any(not isinstance(unit, str) or not unit for unit in raw_units):
+            unit_buckets = archive_groups.get(name, {})
+            if None in unit_buckets:
                 raise UnsupportedSourceStructureError("Official Swiss archive observation lacks a unit")
-            units = tuple(dict.fromkeys(raw_units))
+            units = tuple(unit_buckets.keys())
             if not units and name in known:
                 units = tuple(fact.source_unit.value for fact in known[name].facts)
             if any(not isinstance(unit, str) or not unit for unit in units):
                 raise UnsupportedSourceStructureError("Official Swiss archive observation lacks a unit")
+            recent_entries = []
         definition = source_series(
             station,
             coordinates.route,
@@ -149,12 +154,10 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
         definitions.append(definition)
         for fact in definition.facts:
             decision = admission(fact)
-            selected = (
-                entries if recent else [entry for entry in entries if entry["unitSymbol"] == fact.source_unit.value]
-            )
-            native = []
-            native_times: list[datetime] = []
-            native_ann = []
+            selected = recent_entries if recent else unit_buckets.get(fact.source_unit.value, [])
+            fact_times: list[datetime] = []
+            fact_values: list[float | None] = []
+            fact_ann: list[str | int | None] = []
             if decision.status == "supported":
                 for entry in selected:
                     label = entry.get("timestamp")
@@ -164,44 +167,49 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
                         timestamp = datetime.fromisoformat(label)
                     except ValueError as error:
                         raise UnsupportedSourceStructureError("Official Swiss timestamp is invalid") from error
-                    if timestamp.tzinfo is None or timestamp.utcoffset() != UTC.utcoffset(timestamp):
+                    if timestamp.utcoffset() != _ZERO_OFFSET:
                         raise UnsupportedSourceStructureError("Official Swiss timestamp must be explicit UTC")
                     timestamp = timestamp.replace(tzinfo=None)
                     value = entry.get("value")
                     if "value" not in entry or (value is not None and type(value) not in (int, float)):
                         raise UnsupportedSourceStructureError("Official Swiss observation must be numeric or null")
                     try:
-                        numeric = None if value is None else float(value)
+                        numeric = None if value is None else float(cast("int | float", value))
                     except OverflowError as error:
                         raise UnsupportedSourceStructureError(
                             "Official Swiss observation must be numeric or null"
                         ) from error
                     if numeric is not None and not isfinite(numeric):
                         raise UnsupportedSourceStructureError("Official Swiss observation must be numeric or null")
-                    native.append(
-                        {
-                            "station_id": station,
-                            "product_id": product,
-                            "time": timestamp,
-                            "value": numeric,
-                            "time_zone": "+00:00",
-                            "series_id": definition.series_id,
-                            "facts_id": fact.facts_id,
-                            "source_unit": fact.source_unit.value,
-                        }
-                    )
-                    native_times.append(timestamp)
+                    fact_times.append(timestamp)
+                    fact_values.append(numeric)
                     if include_annotations:
-                        native_ann.append({ann_field: entry[ann_field]})
-                rows.extend(native)
-                ann_rows.extend(native_ann)
+                        fact_ann.append(cast("str | int | None", entry[ann_field]))
+                if fact_times:
+                    frames.append(
+                        build_rows_frame(
+                            station_id=station,
+                            product_id=product,
+                            times=fact_times,
+                            values=fact_values,
+                            time_zone="+00:00",
+                            series_id=definition.series_id,
+                            facts_id=fact.facts_id,
+                            source_unit=fact.source_unit.value,
+                        )
+                    )
+                    if include_annotations:
+                        if not all_ann_values:
+                            all_ann_values = fact_ann
+                        else:
+                            all_ann_values.extend(fact_ann)
             status = (
                 OutcomeStatus.UNSUPPORTED
                 if decision.status != "supported"
                 else OutcomeStatus.UNRESOLVED
-                if recent and not native
+                if recent and not fact_times
                 else OutcomeStatus.SUCCESS
-                if native
+                if fact_times
                 else OutcomeStatus.EMPTY
             )
             outcomes.append(
@@ -221,7 +229,7 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
                     retrieved_at=retrieved,
                     coverage="observations" if recent else "interval",
                     observation_keys=tuple(
-                        dict.fromkeys((fact.facts_id, timestamp, "+00:00") for timestamp in native_times)
+                        dict.fromkeys((fact.facts_id, timestamp, "+00:00") for timestamp in fact_times)
                     )
                     if recent
                     else (),
@@ -253,12 +261,17 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
         evidence=(evidence,),
         reason="Returned series establish this response, not an exhaustive historical inventory",
     )
-    rows_frame = pl.DataFrame(rows, schema=RowsSchema.polars_schema)
-    if ann_rows:
+    rows_frame = (
+        frames[0]
+        if len(frames) == 1
+        else (pl.concat(frames) if frames else pl.DataFrame(schema=RowsSchema.polars_schema))
+    )
+    if include_annotations and rows_frame.height > 0:
+        ann_dtype = pl.Int64 if recent else pl.String
         ann_table = ObservationAnnotationTable.from_measured_rows(
             schema=ann_schema,
             rows=rows_frame,
-            columns=pl.DataFrame(ann_rows, schema=ann_schema.polars_schema()),
+            columns={ann_field: pl.Series(ann_field, all_ann_values, dtype=ann_dtype)},
         )
         annotations = AnnotationBundle(observation_tables={ann_schema.schema_id: ann_table})
     else:

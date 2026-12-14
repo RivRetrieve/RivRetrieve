@@ -39,6 +39,74 @@ from rivretrieve._internal.source_series import (
 NATIVE_SCHEMA = {k: v for k, v in RowsSchema.polars_schema.items() if k not in ("series_id", "facts_id", "source_unit")}
 
 
+def _string_column(name: str, value: str | None | Sequence[str | None] | pl.Series, n: int) -> pl.Series:
+    if value is None or isinstance(value, str):
+        return pl.repeat(value, n, dtype=pl.String, eager=True).alias(name)
+    if isinstance(value, pl.Series):
+        return (value if value.dtype == pl.String else value.cast(pl.String)).alias(name)
+    return pl.Series(name, value, dtype=pl.String)
+
+
+def build_native_frame(
+    *,
+    station_id: str | Sequence[str] | pl.Series,
+    product_id: str | Sequence[str] | pl.Series,
+    times: Sequence[datetime] | pl.Series,
+    values: Sequence[float | None] | pl.Series,
+    time_zone: str | Sequence[str] | pl.Series,
+) -> pl.DataFrame:
+    n = times.len() if isinstance(times, pl.Series) else len(times)
+    if n == 0:
+        return pl.DataFrame(schema=NATIVE_SCHEMA)
+    time_col = (
+        times.alias("time") if isinstance(times, pl.Series) else pl.Series("time", times, dtype=pl.Datetime("us"))
+    )
+    val_col = values.alias("value") if isinstance(values, pl.Series) else pl.Series("value", values, dtype=pl.Float64)
+    return pl.DataFrame(
+        {
+            "station_id": _string_column("station_id", station_id, n),
+            "product_id": _string_column("product_id", product_id, n),
+            "time": time_col,
+            "value": val_col,
+            "time_zone": _string_column("time_zone", time_zone, n),
+        },
+        schema=NATIVE_SCHEMA,
+    )
+
+
+def build_rows_frame(
+    *,
+    station_id: str | Sequence[str] | pl.Series,
+    product_id: str | Sequence[str] | pl.Series,
+    times: Sequence[datetime] | pl.Series,
+    values: Sequence[float | None] | pl.Series,
+    time_zone: str | Sequence[str] | pl.Series,
+    series_id: str | Sequence[str] | pl.Series,
+    facts_id: str | Sequence[str] | pl.Series,
+    source_unit: str | None | Sequence[str | None] | pl.Series,
+) -> pl.DataFrame:
+    n = times.len() if isinstance(times, pl.Series) else len(times)
+    if n == 0:
+        return pl.DataFrame(schema=RowsSchema.polars_schema)
+    time_col = (
+        times.alias("time") if isinstance(times, pl.Series) else pl.Series("time", times, dtype=pl.Datetime("us"))
+    )
+    val_col = values.alias("value") if isinstance(values, pl.Series) else pl.Series("value", values, dtype=pl.Float64)
+    return pl.DataFrame(
+        {
+            "station_id": _string_column("station_id", station_id, n),
+            "product_id": _string_column("product_id", product_id, n),
+            "time": time_col,
+            "value": val_col,
+            "time_zone": _string_column("time_zone", time_zone, n),
+            "series_id": _string_column("series_id", series_id, n),
+            "facts_id": _string_column("facts_id", facts_id, n),
+            "source_unit": _string_column("source_unit", source_unit, n),
+        },
+        schema=RowsSchema.polars_schema,
+    )
+
+
 class UnsupportedSourceStructureError(ValueError):
     """Publisher bytes do not satisfy the supported source structure.
 

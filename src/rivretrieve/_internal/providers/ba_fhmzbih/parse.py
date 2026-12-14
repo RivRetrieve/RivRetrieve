@@ -15,7 +15,11 @@ import polars as pl
 from rivretrieve._internal.engine import Payload, ProviderConfig, Rows, RowsSchema, WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.provider_series import NATIVE_SCHEMA, UnsupportedSourceStructureError, parse_mapped_series
+from rivretrieve._internal.provider_series import (
+    UnsupportedSourceStructureError,
+    build_native_frame,
+    parse_mapped_series,
+)
 from rivretrieve._internal.providers.ba_fhmzbih.config import (
     SERIES_MAPPINGS,
     BaFhmzbihMetadataCoordinates,
@@ -146,7 +150,8 @@ def _parse_native(payload: Payload, provider_config: ProviderConfig) -> WithIssu
                 or not float(headers[5][1]).is_integer()
             ):
                 raise UnsupportedSourceStructureError("ba_fhmzbih workbook headers differ from the source contract")
-            rows = []
+            times: list[datetime] = []
+            values: list[float | None] = []
             invalid_count = 0
             for timestamp, value, *_ in sheet.iter_rows(min_row=9, values_only=True):
                 if not isinstance(timestamp, datetime):
@@ -165,29 +170,30 @@ def _parse_native(payload: Payload, provider_config: ProviderConfig) -> WithIssu
                     continue
                 if native_value is not None and not isfinite(native_value):
                     raise UnsupportedSourceStructureError("ba_fhmzbih workbook observation value must be finite")
-                rows.append(
-                    {
-                        "station_id": station,
-                        "product_id": product,
-                        "time": timestamp,
-                        "value": native_value,
-                        "time_zone": "unknown",
-                    }
-                )
+                times.append(timestamp)
+                values.append(native_value)
         finally:
             workbook.close()
     except (FatalContractError, UnsupportedSourceStructureError):
         raise
     except Exception as error:
         raise UnsupportedSourceStructureError("ba_fhmzbih payload is not a readable workbook") from error
-    if len(rows) + invalid_count != headers[5][1]:
+    if len(times) + invalid_count != headers[5][1]:
         raise UnsupportedSourceStructureError("ba_fhmzbih workbook declared row count differs from its data rows")
-    frame = pl.DataFrame(rows, schema=NATIVE_SCHEMA).sort("time")
-    issues = []
     if invalid_count:
         raise UnsupportedSourceStructureError(
             f"ba_fhmzbih workbook has {invalid_count} rows with unrepresentable timestamps or values; complete interval coverage is not established"
         )
+    frame = build_native_frame(
+        station_id=station,
+        product_id=product,
+        times=times,
+        values=values,
+        time_zone="unknown",
+    )
+    if not frame.is_empty() and not frame["time"].is_sorted():
+        frame = frame.sort("time", maintain_order=True)
+    issues = []
     if frame.is_empty():
         issues.append(_issue("missing_data", "Workbook contains no observation rows", station, 0))
     return WithIssues(frame, tuple(issues))
