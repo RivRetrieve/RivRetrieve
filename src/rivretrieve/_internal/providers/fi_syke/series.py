@@ -39,11 +39,6 @@ class ProductDefinition:
     quantity: str
 
 
-# Step 1 (#753) confirmed each of the three admitted quantities has exactly one
-# frequency and row shape (no sub-daily or monthly variant). Step 1 also found no
-# table states whether Arvo is a daily mean, so statistic stays unknown rather than
-# guessed; the "_reported" suffix follows ba_fhmzbih's convention for exactly this
-# situation.
 PRODUCT_DEFINITIONS: tuple[ProductDefinition, ...] = (
     ProductDefinition(
         product_id="discharge_reported",
@@ -66,7 +61,7 @@ PRODUCT_DEFINITIONS: tuple[ProductDefinition, ...] = (
     ProductDefinition(
         product_id="water_temperature_reported",
         observed_property="water_temperature",
-        frequency="P1D",
+        frequency="unknown",
         statistic="unknown",
         canonical_unit="degC",
         native_id="LampoPintavesi",
@@ -124,20 +119,27 @@ def physical_facts(product_id: str) -> PhysicalFacts:
         )
     else:
         vertical_reference = EvidenceFact(state=EvidenceState.NOT_ESTABLISHED)
+    if definition.frequency == "unknown":
+        frequency = EvidenceFact(state=EvidenceState.SOURCE_SILENT)
+        clipping_axis = ClippingAxis.SOURCE_TIMESTAMP
+        label_time = None
+    else:
+        frequency = known(definition.frequency, _PAIKKA_EVIDENCE)
+        clipping_axis = ClippingAxis.CALENDAR_DATE
+        label_time = "00:00:00"
     facts = PhysicalFacts(
         facts_id=product_id,
         quantity=known(definition.quantity, _TAULUKUVAUS_EVIDENCE),
         source_unit=known(_NATIVE_UNIT[product_id], _TAULUKUVAUS_EVIDENCE),
         normalized_unit=_NORMALIZED_NATIVE_UNIT[product_id],
-        frequency=known(definition.frequency, _PAIKKA_EVIDENCE),
+        frequency=frequency,
         statistic=EvidenceFact(state=EvidenceState.SOURCE_SILENT),
         temporal_support=EvidenceFact(state=EvidenceState.SOURCE_SILENT),
         timestamp_anchor=EvidenceFact(state=EvidenceState.SOURCE_SILENT),
         time_zone=EvidenceFact(state=EvidenceState.SOURCE_SILENT),
         vertical_reference=vertical_reference,
-        # Daily frequency is established (step 1), so calendar-date clipping is valid.
-        clipping_axis=ClippingAxis.CALENDAR_DATE,
-        label_time="00:00:00",
+        clipping_axis=clipping_axis,
+        label_time=label_time,
     )
     return facts.model_copy(update={"facts_id": stable_id(facts.model_dump_json(exclude={"facts_id"}))})
 
