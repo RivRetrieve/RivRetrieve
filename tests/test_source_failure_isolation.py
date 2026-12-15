@@ -366,7 +366,7 @@ def test_authenticated_interruption_category_survives_caller_issue_and_independe
 
 def test_exchange_retry_diagnostics_survive_caller_issue():
     from rivretrieve._internal.authentication import AuthenticationFailureReason, CredentialExchangeError
-    from rivretrieve._internal.driver import _source_failure_issue
+    from rivretrieve._internal.driver.provenance import _source_failure_issue
     from rivretrieve._internal.transport import TransportFailureCategory
 
     failure = CredentialExchangeError(

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from rivretrieve._internal.driver import _reusable_snapshot
+from rivretrieve._internal.driver.reuse import _reusable_snapshot
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.source_series import InventoryCompleteness, InventorySnapshot, SeriesScope
 from rivretrieve._internal.store import StoreRoot

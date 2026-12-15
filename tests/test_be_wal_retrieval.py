@@ -688,7 +688,7 @@ def test_gettimeserieslist_interpretation_handoff_single_decode_byte_release_and
 ) -> None:
     from dataclasses import replace
 
-    import rivretrieve._internal.driver as driver_module
+    import rivretrieve._internal.driver.acquisition as driver_acquisition
     from rivretrieve._internal.engine import SourceAcquisition
     from rivretrieve._internal.providers.be_wal.parse import interpret_timeseries_list_payload
     from rivretrieve._internal.source_series import PhysicalPredicate
@@ -777,7 +777,7 @@ def test_gettimeserieslist_interpretation_handoff_single_decode_byte_release_and
 
     captured: list[SourceAcquisition] = []
     acquired_list_slot_contents: list[bytes] = []
-    real_acquire_group = driver_module._acquire_group
+    real_acquire_group = driver_acquisition._acquire_group
 
     def spied_acquire_group(*args: Any, **kwargs: Any) -> Any:
         group_state = real_acquire_group(*args, **kwargs)
@@ -792,7 +792,7 @@ def test_gettimeserieslist_interpretation_handoff_single_decode_byte_release_and
         return acq
 
     monkeypatch.setattr(json, "loads", counted_loads)
-    monkeypatch.setattr(driver_module, "_acquire_group", spied_acquire_group)
+    monkeypatch.setattr(driver_acquisition, "_acquire_group", spied_acquire_group)
 
     @dataclass(frozen=True)
     class _SpiedStages:

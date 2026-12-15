@@ -16,7 +16,7 @@ import rivretrieve as rr
 from rivretrieve._internal import discovery, record_observations
 from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
-from rivretrieve._internal.driver import _source_failure_issue
+from rivretrieve._internal.driver.provenance import _source_failure_issue
 from rivretrieve._internal.engine import (
     Daily,
     DailyLabelTime,

@@ -220,7 +220,7 @@ def test_wrong_anchor_fails_exact_replay(retained_evidence_root) -> None:
 def _payload(retained_evidence_root, product: ProductId, anchor: str = "2024-01-02"):
     # Capture payload from real fetch, preserving its exact source tags and origin.
     from rivretrieve._internal.coverage import RequestedInterval
-    from rivretrieve._internal.driver import _padded_interval
+    from rivretrieve._internal.driver.windows import _padded_interval
     from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner
     from rivretrieve._internal.window_planning import plan_windows
     from tests._planner_helpers import execute_planner_fetch

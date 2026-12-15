@@ -353,9 +353,9 @@ def test_si_arso_shared_parse_provider_single_pass_and_receipt_modes(
 ) -> None:
     import polars.testing as pl_testing
 
-    from rivretrieve._internal import driver as driver_module
     from rivretrieve._internal.coverage import RequestedInterval
     from rivretrieve._internal.driver import SharedParseProvider
+    from rivretrieve._internal.driver import acquisition as driver_acquisition
     from rivretrieve._internal.engine import (
         InterpretedPayload,
         SourceAcquisition,
@@ -514,7 +514,7 @@ def test_si_arso_shared_parse_provider_single_pass_and_receipt_modes(
     grouped = parse.parse_group(shared_payload, pair_payloads, config._CONFIG)
     interps = tuple(InterpretedPayload.from_payload(pair_payloads[k], grouped[k]) for k in pair_payloads)
     plans = tuple(
-        driver_module._PairRetrieval(
+        driver_acquisition._PairRetrieval(
             station="1060",
             product=prod,
             scope=SeriesScope(provider_ids=("si_arso",), station_ids=("1060",), product_ids=(str(prod),)),
@@ -528,8 +528,8 @@ def test_si_arso_shared_parse_provider_single_pass_and_receipt_modes(
         for prod in oddo_prods
     )
     acq_with_interps = SourceAcquisition(value=(shared_payload,), interpretations=interps)
-    slot_omit = driver_module._acquire_group(acq_with_interps, plans, retain_bytes=False)
-    slot_include = driver_module._acquire_group(acq_with_interps, plans, retain_bytes=True)
+    slot_omit = driver_acquisition._acquire_group(acq_with_interps, plans, retain_bytes=False)
+    slot_include = driver_acquisition._acquire_group(acq_with_interps, plans, retain_bytes=True)
     assert slot_omit.payload_slots[0] is not None and slot_omit.payload_slots[0].content == b""
     assert slot_include.payload_slots[0] is not None and slot_include.payload_slots[0].content == oddo_body
 
