@@ -10,11 +10,17 @@ import polars as pl
 import pytest
 
 from rivretrieve._internal.catalogues.source_series import catalogue_series
+from rivretrieve._internal.conversion import convert, validate_native_rows
 from rivretrieve._internal.engine import (
+    Daily,
+    DailyLabelTime,
+    DayDefinition,
     FetchWindow,
     Payload,
     RenderedWindow,
+    RequestedWindow,
     SourceCallOrigin,
+    UnknownTemporalSupport,
     WindowEndpoint,
     _make_fetch_window,
 )
@@ -25,7 +31,14 @@ from rivretrieve._internal.providers.fi_syke.fetch import FiSykeRequestPlanner
 from rivretrieve._internal.providers.fi_syke.generate_catalogue import station_native_table
 from rivretrieve._internal.providers.fi_syke.parse import parse
 from rivretrieve._internal.providers.fi_syke.series import describe_series
-from rivretrieve._internal.source_series import OutcomeStatus, SeriesScope, admission, stable_id
+from rivretrieve._internal.source_series import (
+    ClippingAxis,
+    EvidenceState,
+    OutcomeStatus,
+    SeriesScope,
+    admission,
+    stable_id,
+)
 from rivretrieve._internal.transport import (
     TransportFailure,
     TransportFailureCategory,
@@ -395,3 +408,85 @@ def test_describe_series_matches_packaged_catalogue_series_id_and_facts(station_
     assert parsed_series.facts == cat_series.facts
     assert parsed_series.facts[0].facts_id == cat_series.facts[0].facts_id
     assert parsed_series.facts[0].facts_id == stable_id(parsed_series.facts[0].model_dump_json(exclude={"facts_id"}))
+
+
+def test_water_temperature_facts_and_semantics_allow_non_midnight_timestamps() -> None:
+    temp_fact = describe_series("1664", str(_TEMPERATURE)).facts[0]
+    assert temp_fact.frequency.state is EvidenceState.SOURCE_SILENT
+    assert temp_fact.frequency.value is None
+    assert temp_fact.clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+    assert temp_fact.label_time is None
+    assert config().products[_TEMPERATURE].semantics == UnknownTemporalSupport()
+
+    for product in (_DISCHARGE, _STAGE):
+        fact = describe_series("894", str(product)).facts[0]
+        assert fact.frequency.state is EvidenceState.KNOWN
+        assert fact.frequency.value == "P1D"
+        assert fact.clipping_axis is ClippingAxis.CALENDAR_DATE
+        assert fact.label_time == "00:00:00"
+        assert config().products[product].semantics == Daily(DayDefinition("unknown"), DailyLabelTime("00:00:00"))
+
+
+def test_parse_and_convert_preserve_mixed_non_midnight_water_temperature_rows() -> None:
+    rows = [
+        {"Paikka_Id": 1664, "Aika": "2014-10-25T00:00:00", "Arvo": "4.4"},
+        {"Paikka_Id": 1664, "Aika": "2014-10-26T00:00:00", "Arvo": "2.5"},
+        {"Paikka_Id": 1664, "Aika": "2014-10-26T07:00:00", "Arvo": "2.6"},
+        {"Paikka_Id": 1664, "Aika": "2014-10-26T08:00:00", "Arvo": "2.4"},
+        {"Paikka_Id": 1664, "Aika": "2014-10-27T07:00:00", "Arvo": "5.0"},
+        {"Paikka_Id": 1664, "Aika": "2014-10-27T08:00:00", "Arvo": "5.1"},
+    ]
+    fetch_window = _window(datetime(2014, 10, 23, 0, 0), datetime(2014, 10, 29, 23, 59, 59, 999999))
+    response = TransportResponse(
+        _page(rows),
+        200,
+        _RETRIEVED_AT,
+        "application/json",
+        "https://rajapinnat.ymparisto.fi/api/Hydrologiarajapinta/1.1/odata/LampoPintavesi",
+        {},
+    )
+    payload = Payload(
+        source_coordinates=config().products[_TEMPERATURE].coordinates,
+        station_products=(("1664", _TEMPERATURE),),
+        fetch_window=fetch_window,
+        content=response.content,
+        origin=SourceCallOrigin.from_response(response),
+        prerequisite_calls=(),
+    )
+    parsed = parse(payload, config())
+    assert parsed.issues == ()
+    validate_native_rows(parsed.rows, config().products, series=parsed.series)
+
+    requested = RequestedWindow(
+        WindowEndpoint.from_datetime(datetime(2014, 10, 25, 0, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2014, 10, 27, 23, 59, 59, 999999)),
+    )
+    converted = convert(parsed.rows, config(), requested, series=parsed.series)
+    assert converted.issues == ()
+    sorted_rows = converted.value.sort("time")
+    assert sorted_rows["unit"].unique().to_list() == ["degC"]
+    assert sorted_rows["time_zone"].unique().to_list() == ["unknown"]
+    assert list(zip(sorted_rows["time"].to_list(), sorted_rows["value"].to_list(), strict=True)) == [
+        (datetime(2014, 10, 25, 0, 0), 4.4),
+        (datetime(2014, 10, 26, 0, 0), 2.5),
+        (datetime(2014, 10, 26, 7, 0), 2.6),
+        (datetime(2014, 10, 26, 8, 0), 2.4),
+        (datetime(2014, 10, 27, 7, 0), 5.0),
+        (datetime(2014, 10, 27, 8, 0), 5.1),
+    ]
+
+
+@pytest.mark.parametrize("product", [_DISCHARGE, _STAGE])
+def test_validate_native_rows_still_rejects_non_midnight_discharge_and_stage(product: ProductId) -> None:
+    row = {
+        "Paikka_Id": 894,
+        "Aika": "2014-10-26T07:00:00",
+        "Arvo": "12.0",
+        "ArvoMin": None,
+        "ArvoMax": None,
+        "Lippu_id": None,
+        "huomautus": None,
+    }
+    parsed = parse(_payload(_page([row]), product=product), config())
+    with pytest.raises(FatalContractError, match="timestamp anchor 00:00:00"):
+        validate_native_rows(parsed.rows, config().products, series=parsed.series)
