@@ -17,10 +17,10 @@ from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
 from rivretrieve._internal.catalogues.store import CatalogueStore, MemoryCatalogueStore
 from rivretrieve._internal.driver import (
     PlannedAcquisitionProvider,
-    _finite_selector_assessments,
     drive,
     drive_store,
 )
+from rivretrieve._internal.driver.reuse import _finite_selector_assessments
 from rivretrieve._internal.engine import CanonicalRowsSchema, ProductWindowDeclarations, ProviderConfig, RequestedWindow
 from rivretrieve._internal.engine import ObservationRequest as EngineObservationRequest
 from rivretrieve._internal.issues import (

@@ -7,7 +7,7 @@ import pytest
 
 import rivretrieve as rr
 from rivretrieve._internal import discovery
-from rivretrieve._internal.driver import _reusable_snapshot
+from rivretrieve._internal.driver.reuse import _reusable_snapshot
 from rivretrieve._internal.issues import Issue
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.source_series import (

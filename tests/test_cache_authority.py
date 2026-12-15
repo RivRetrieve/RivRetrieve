@@ -638,7 +638,7 @@ def test_partial_recovery_keeps_inventory_acquisition_dependency_separate_from_a
     assert all(not item.window.start <= datetime(2020, 1, 15) <= item.window.end for item in failures)
     assert inventory in result.inventories
 
-    from rivretrieve._internal.driver import _issue_in_scope, _reusable_snapshot
+    from rivretrieve._internal.driver.reuse import _issue_in_scope, _reusable_snapshot
     from rivretrieve._internal.issues import apply_on_issue
     from rivretrieve._internal.store.integrity import inspect_integrity
 

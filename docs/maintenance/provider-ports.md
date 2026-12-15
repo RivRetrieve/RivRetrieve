@@ -308,7 +308,7 @@ between published nulls, absent rows, empty answers and failed requests.
 Providers declare windows through [engine types](../../src/rivretrieve/_internal/engine.py).
 The [shared planner](../../src/rivretrieve/_internal/window_planning.py) prepares
 bounds; providers consume those bounds without shifting them.
-[Provider stages](../../src/rivretrieve/_internal/driver.py) exchange bytes,
+[Provider stages](../../src/rivretrieve/_internal/driver/__init__.py) exchange bytes,
 source-call origins, rows, identities, inventories, outcomes, and issues, and defer
 windowed `COMPLETE` inventory finalization until after per-payload parsing completes
 (downgrading overlapping snapshots to `INCOMPLETE` on post-parse failure, unsupported,
@@ -421,7 +421,7 @@ Choose the parser dispatch path that matches the source structure:
   and [`ar_ina/parse.py`](../../src/rivretrieve/_internal/providers/ar_ina/parse.py)).
 - **Shared multi-consumer payloads outside `parse_mapped_group`:** implement
   `SharedParseProvider` (`parse_group`) from
-  [`driver.py`](../../src/rivretrieve/_internal/driver.py), as in
+  [`driver/protocols.py`](../../src/rivretrieve/_internal/driver/protocols.py), as in
   [`nl_rws/parse.py`](../../src/rivretrieve/_internal/providers/nl_rws/parse.py) (dynamic
   1:N) or [`at_ehyd/parse.py`](../../src/rivretrieve/_internal/providers/at_ehyd/parse.py)
   and [`pe_senamhi/parse.py`](../../src/rivretrieve/_internal/providers/pe_senamhi/parse.py)

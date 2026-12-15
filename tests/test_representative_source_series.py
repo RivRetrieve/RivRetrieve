@@ -243,7 +243,7 @@ def test_swiss_stage_reference_is_not_inferred_from_variant_name():
     "tests/test_data/no_nve_109.42.0_1001_1440_version-99999_2024-01-01_2024-01-03.recording.json",
 )
 def test_nve_one_failed_explicit_version_does_not_discard_successful_sibling(retained_evidence_root: Path):
-    from rivretrieve._internal.driver import _SourceResponseTransport
+    from rivretrieve._internal.driver.provenance import _SourceResponseTransport
     from rivretrieve._internal.engine import RenderedWindow
     from rivretrieve._internal.providers.no_nve.fetch import NoNveRequestPlanner
     from rivretrieve._internal.recordings import ReplayTransport

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-import rivretrieve._internal.driver as driver_module
+import rivretrieve._internal.driver.orchestration as driver_orchestration
 from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact, load_packaged_catalogue_artifact
 from rivretrieve._internal.catalogues.store import MemoryCatalogueStore
 from rivretrieve._internal.engine import (
@@ -565,7 +565,7 @@ def test_registry_observations_converter_leak_raises_fatal_contract_error(
             )
         )
 
-    monkeypatch.setattr(driver_module, "convert", faulty_convert)
+    monkeypatch.setattr(driver_orchestration, "convert", faulty_convert)
 
     with pytest.raises(FatalContractError) as exc_info:
         _registry.get("test_provider").observations(

@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 import polars.testing as pt
 import pytest
 
-from rivretrieve._internal.driver import _bind_acquisition_evidence, drive
+from rivretrieve._internal.driver import drive
+from rivretrieve._internal.driver.reuse import _bind_acquisition_evidence
 from rivretrieve._internal.engine import SourceCoordinates, WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.source_series import OutcomeStatus

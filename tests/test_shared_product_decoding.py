@@ -14,6 +14,8 @@ import polars.testing as pl_testing
 import pytest
 
 import rivretrieve._internal.driver as driver_module
+import rivretrieve._internal.driver.acquisition as driver_acquisition
+import rivretrieve._internal.driver.pair_execution as driver_pair_execution
 from rivretrieve._internal.engine import (
     Daily,
     DailyLabelTime,
@@ -578,7 +580,7 @@ def test_shared_parse_group_enforces_fatal_contracts_and_partial_handoff_interac
 
     # Partial interpretation handoff: 1st pair reuses handed-off InterpretedPayload; 2nd falls back to parse(), not parse_group().
     fallback_parse_calls = 0
-    orig_exec = driver_module.execute_planned_acquisition
+    orig_exec = driver_pair_execution.execute_planned_acquisition
 
     def _partial_exec(planner, needs, cfg_arg, tr_arg):
         acq = orig_exec(planner, needs, cfg_arg, tr_arg)
@@ -596,7 +598,7 @@ def test_shared_parse_group_enforces_fatal_contracts_and_partial_handoff_interac
             fallback_parse_calls += 1
             return _parsed_for_pair(payload, values=[(datetime(2025, 1, 1), 50.0)])
 
-    monkeypatch.setattr(driver_module, "execute_planned_acquisition", _partial_exec)
+    monkeypatch.setattr(driver_pair_execution, "execute_planned_acquisition", _partial_exec)
     partial_res = driver_module.drive(
         req, _PartialHandoff(), provenance=_provenance(req), receipts=ReceiptMode.OMIT, transport=_BytesTransport()
     )
@@ -728,7 +730,7 @@ def test_acquire_group_strips_bytes_under_omit_only_when_all_consumers_match_con
         WindowEndpoint.from_datetime(datetime(2025, 1, 1)),
     )
     plans = tuple(
-        driver_module._PairRetrieval(
+        driver_acquisition._PairRetrieval(
             station="s1",
             product=prod,
             scope=SeriesScope(provider_ids=("throwaway",), station_ids=("s1",), product_ids=(str(prod),)),
@@ -759,16 +761,16 @@ def test_acquire_group_strips_bytes_under_omit_only_when_all_consumers_match_con
         for prod in products
     )
     acq_full = SourceAcquisition(value=(shared,), interpretations=interps)
-    acquired_omit = driver_module._acquire_group(acq_full, plans, retain_bytes=False)
+    acquired_omit = driver_acquisition._acquire_group(acq_full, plans, retain_bytes=False)
     assert acquired_omit.payload_slots[0] is not None
     assert acquired_omit.payload_slots[0].content == b""
 
-    acquired_include = driver_module._acquire_group(acq_full, plans, retain_bytes=True)
+    acquired_include = driver_acquisition._acquire_group(acq_full, plans, retain_bytes=True)
     assert acquired_include.payload_slots[0] is not None
     assert acquired_include.payload_slots[0].content == shared.content
 
     acq_partial = SourceAcquisition(value=(shared,), interpretations=(interps[0],))
-    acquired_partial = driver_module._acquire_group(acq_partial, plans, retain_bytes=False)
+    acquired_partial = driver_acquisition._acquire_group(acq_partial, plans, retain_bytes=False)
     assert acquired_partial.payload_slots[0] is not None
     assert acquired_partial.payload_slots[0].content == shared.content
 
@@ -1196,11 +1198,9 @@ def test_pe_senamhi_shared_and_phisis_responses_decode_once(monkeypatch: pytest.
     assert res_ph.data.height == 2
 
     # 6. Context-change fallback (strip interpretations=()) -> fallback parse_group decodes once (total = 2).
-    import rivretrieve._internal.driver as driver_module
-
-    orig_pe_exec = driver_module.execute_planned_acquisition
+    orig_pe_exec = driver_pair_execution.execute_planned_acquisition
     monkeypatch.setattr(
-        driver_module,
+        driver_pair_execution,
         "execute_planned_acquisition",
         lambda *args, **kwargs: replace(orig_pe_exec(*args, **kwargs), interpretations=()),
     )
@@ -1533,11 +1533,9 @@ def test_at_ehyd_shared_responses_decode_once(monkeypatch: pytest.MonkeyPatch, t
         assert {o.status for o in res_lt.outcomes} == expected_statuses
 
     # 4. Context-change fallback on Messstellen/info (strip interpretations=()) -> 1 fallback parse_group decode.
-    import rivretrieve._internal.driver as driver_module
-
-    orig_at_exec = driver_module.execute_planned_acquisition
+    orig_at_exec = driver_pair_execution.execute_planned_acquisition
     monkeypatch.setattr(
-        driver_module,
+        driver_pair_execution,
         "execute_planned_acquisition",
         lambda *args, **kwargs: replace(orig_at_exec(*args, **kwargs), interpretations=()),
     )

@@ -19,7 +19,8 @@ from rivretrieve._internal.boundary_probes import (
     WallClockExpectation,
 )
 from rivretrieve._internal.coverage import RequestedInterval
-from rivretrieve._internal.driver import _padded_interval, drive
+from rivretrieve._internal.driver import drive
+from rivretrieve._internal.driver.windows import _padded_interval
 from rivretrieve._internal.engine import (
     Daily,
     ObservationRequest,

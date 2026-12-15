@@ -11,6 +11,7 @@ import pytest
 
 import rivretrieve._internal.discovery as discovery_module
 import rivretrieve._internal.driver as driver_module
+from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
     Daily,
     DailyLabelTime,
@@ -35,6 +36,7 @@ from rivretrieve._internal.engine import (
     WindowGranularity,
     WindowRenderingVocabulary,
     ZoneValue,
+    _make_fetch_window,
 )
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptAuthorship, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
@@ -3145,9 +3147,9 @@ def test_request_planning_contract_hardening_and_memory_release() -> None:
         product=ProductId("flow"),
         scope=SeriesScope(provider_ids=("test",), station_ids=("S1",), product_ids=("flow",)),
         known_series=(),
-        interval=driver_module.RequestedInterval(datetime(2024, 6, 1), datetime(2024, 6, 1)),
+        interval=RequestedInterval(datetime(2024, 6, 1), datetime(2024, 6, 1)),
         window=SeriesWindow(start=datetime(2024, 6, 1), end=datetime(2024, 6, 1)),
-        fetch_window=driver_module._make_fetch_window(
+        fetch_window=_make_fetch_window(
             WindowEndpoint.from_datetime(datetime(2024, 6, 1)),
             WindowEndpoint.from_datetime(datetime(2024, 6, 1)),
         ),

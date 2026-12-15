@@ -12,7 +12,13 @@ import pytest
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
 import rivretrieve._internal.driver as driver_module
-from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
+from rivretrieve._internal.engine import (
+    ObservationRequest,
+    RenderedWindow,
+    RequestedWindow,
+    WindowEndpoint,
+    _make_fetch_window,
+)
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.no_nve import parse as no_nve_parse
@@ -449,14 +455,10 @@ def test_no_nve_compatibility_fetch_with_scope_and_missing_resolution_safety() -
         ("1.200.0",),
         (ProductId("discharge_daily_mean"), ProductId("discharge_hourly_mean")),
         {
-            ProductId("discharge_daily_mean"): (
-                driver_module.RenderedWindow("2024-01-02T00:00:00Z", "2024-01-02T23:59:59Z"),
-            ),
-            ProductId("discharge_hourly_mean"): (
-                driver_module.RenderedWindow("2024-01-02T00:00:00Z", "2024-01-02T23:59:59Z"),
-            ),
+            ProductId("discharge_daily_mean"): (RenderedWindow("2024-01-02T00:00:00Z", "2024-01-02T23:59:59Z"),),
+            ProductId("discharge_hourly_mean"): (RenderedWindow("2024-01-02T00:00:00Z", "2024-01-02T23:59:59Z"),),
         },
-        driver_module._make_fetch_window(
+        _make_fetch_window(
             WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
             WindowEndpoint.from_datetime(datetime(2024, 1, 2, 23, 59, 59)),
         ),
@@ -723,11 +725,9 @@ def test_no_nve_malformed_series_member_preserves_valid_sibling_versions() -> No
         ("109.42.0",),
         (ProductId("discharge_daily_mean"),),
         {
-            ProductId("discharge_daily_mean"): (
-                driver_module.RenderedWindow("2024-01-02T00:00:00Z", "2024-01-02T23:59:59Z"),
-            ),
+            ProductId("discharge_daily_mean"): (RenderedWindow("2024-01-02T00:00:00Z", "2024-01-02T23:59:59Z"),),
         },
-        driver_module._make_fetch_window(
+        _make_fetch_window(
             WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
             WindowEndpoint.from_datetime(datetime(2024, 1, 2, 23, 59, 59)),
         ),
@@ -751,7 +751,7 @@ def test_no_nve_parse_accepts_single_pair_batch_coordinates() -> None:
 
     assert isinstance(declaration.observations, LiveStages)
     stages = declaration.observations.stages
-    fw = driver_module._make_fetch_window(
+    fw = _make_fetch_window(
         WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
         WindowEndpoint.from_datetime(datetime(2024, 1, 2, 23, 59, 59)),
     )

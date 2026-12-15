@@ -157,7 +157,7 @@ def test_public_multi_window_reuse_and_refresh_preserve_complete_requested_cover
 
 def test_declared_source_cap_splits_engine_padding_across_the_leap_date() -> None:
     """Arithmetic only: complete private leap-null capture certifies the first source span."""
-    from rivretrieve._internal.driver import _padded_interval
+    from rivretrieve._internal.driver.windows import _padded_interval
     from rivretrieve._internal.providers.th_thaiwater.config import window_declarations
     from rivretrieve._internal.window_planning import plan_windows
 

@@ -1945,7 +1945,7 @@ def _fetch_provider_series(
     station_products = tuple(dict.fromkeys(pair for station in stations for pair in pairs_by_station[station]))
     if handle.public_archive_access is not None:
         from rivretrieve._internal.coverage import RequestedInterval
-        from rivretrieve._internal.driver import _padded_interval
+        from rivretrieve._internal.driver.windows import _padded_interval
 
         archive_window = _padded_interval(RequestedInterval(start, end))
         archive_now = _SystemClock().utcnow()
@@ -2055,7 +2055,7 @@ def _finalize_provider_result(
     series: tuple[SourceSeries, ...],
 ) -> ObservationResult:
     """Finalize one whole-provider result in canonical observation order."""
-    from rivretrieve._internal.driver import _unique_calls
+    from rivretrieve._internal.driver.provenance import _unique_calls
 
     request = first.provenance.request
     if request is None or "start" not in request or "end" not in request:
