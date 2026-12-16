@@ -47,24 +47,24 @@ Prepare RivRetrieve for a clean `0.2.1` patch release on top of the post-`0.2.0`
 1. **USGS continuous zero fetch padding (`#931`):**
    - Set `fetch_padding=timedelta(0)` on `_CONTINUOUS_WINDOW` in `src/rivretrieve/_internal/providers/usgs_nwis/config.py` (safe because USGS continuous queries use `ISO_INSTANT` UTC timestamps).
    - Update `tests/test_usgs_continuous_cache_axis.py` (including `test_public_yearly_acquisition_bounds_include_padding_and_leap_day` and any other affected tests) and ensure explicit regression coverage that a 365-day continuous USGS request stays in a single HTTP window (no `±2d` padding split) while multi-year leap-day partitioning and cache reuse remain verified.
-   - Close `#931` with a concise summary once merged to `main`.
+   - Mark `#931` as closed with a concise summary once merged to `main`.
 2. **Station-metadata table drift guard (`#872`):**
    - Add a `--check` mode to `docs/scripts/metadata_fields.py` (mutually exclusive with `--write`) that compares the generated table against the committed section between `<!-- fields-by-provider:start -->` and `<!-- fields-by-provider:end -->` in `docs/station-metadata.md`, exiting `0` when in sync and non-zero with a clear diagnostic on drift (or missing markers).
    - Wire `subprocess.run([sys.executable, str(REPO_ROOT / "docs/scripts/metadata_fields.py"), "--check"], check=True)` into `docs/hooks.py::on_pre_build` right next to `scripts/generate_reference.py --check`.
    - Add focused test coverage (e.g., in `tests/test_documentation.py`) exercising both clean and drifted `--check` runs.
-   - Close `#872` with a concise summary once merged to `main`.
+   - Mark `#872` as closed with a concise summary once merged to `main`.
 
 ### Workstream B — GitHub Issue Housekeeping
 
 - Close clearly-resolved/superseded issues with concise factual comments: `#263`, `#334`, `#347`, `#355`, `#874`, `#570` (plus `#931` and `#872` once Workstream A merges).
-- **Relabel `#926` (`jp_mlit`)** with `provider:port` and keep it **open** as a parked/blocked port lead (add a concise comment noting `jp_mlit` was removed from `main` in `bc87e613` and this issue remains open as a blocked re-port lead). Do **not** close `#926`.
+- **Relabel `#926` (`jp_mlit`)** with `provider:port` and keep it **open** as a parked/blocked port lead (add a concise comment noting `jp_mlit` was removed from `main` in `bc87e613` and this issue remains open as a blocked re-port lead). Leave `#926` open.
 - **Refresh `#870` (Provider ports tracker):** Fetch the latest `#870` issue body immediately before editing so concurrent updates are preserved. Update the "Implemented providers on `main`" section from 19 to all **29** providers in `BUILTIN_PROVIDER_IDS` (removing `jp_mlit` from implemented; moving `au_bom`, `be_wal`, `bg_nimh`, `cl_dga`, `de_pegelonline`, `ee_est`, `ie_opw`, `it_arpae`, `nl_rws`, `si_arso`, and `uk_nrfa` to implemented), and park `jp_mlit` (`#926`) under Group 5 (externally blocked).
 
 ### Workstream C — Prepare `0.2.1` Release PR and Draft Release Notes (Hard Stop Before Merge/Publish)
 
 - Branch from updated `main` (after Workstream A merges), bump `version = "0.2.0"` to `"0.2.1"` in `pyproject.toml`, and update `uv.lock` (preserving public PyPI URLs).
 - Run every local release verification gate listed below.
-- Open PR `release: prepare version 0.2.1` against `main` containing only `pyproject.toml` and `uv.lock` (matching `#1196`), and wait for PR CI checks (`check-lockfile`, etc.) to pass.
+- Open PR `release: prepare version 0.2.1` against `main` containing only `pyproject.toml` and `uv.lock` (matching `#1196`), and wait for the `check-lockfile` PR CI check to pass.
 - Draft concise, accurate `v0.2.1` GitHub Release notes covering user-facing core-engine improvements, bug fixes, and documentation/tooling updates since `v0.2.0` (`v0.2.0..HEAD` plus `#931` and `#872`, matching the tone and structure of the `v0.2.0` release notes).
 - **HARD STOP GATE:** Present the green `release: prepare version 0.2.1` PR and drafted `v0.2.1` release notes to the maintainer for explicit approval. Do **not** merge the release PR, push tag `v0.2.1`, or create/publish the `v0.2.1` GitHub Release during implementation.
 
