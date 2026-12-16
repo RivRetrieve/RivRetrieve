@@ -1154,7 +1154,7 @@ def test_generate_catalogue_relative_cutoff_deterministic_ties_and_offline_cli(t
             "portata_istantanea",
         ),
         "maintenance/catalogue/it_arpae/inputs/note_legali.html": (
-            b"<html>CC BY 4.0</html>",
+            f"<html><body><p>{origins.VERIFIED_LICENSE}</p><p>{origins.VERIFIED_CITATION}</p></body></html>".encode(),
             origins.LICENSE_URL,
             "text/html",
             "terms",
@@ -1378,6 +1378,23 @@ def test_generate_catalogue_relative_cutoff_deterministic_ties_and_offline_cli(t
     assert read_nt.data.equals(nt_a.data)
 
     sources = read_catalogue_sources(ev_root, selection_path=selection_rel, input_receipt=receipt)
+
+    bad_selection = json.loads(sel_bytes)
+    bad_selection["statements"][1]["exact_text"] = "Paraphrased ARPAE citation"
+    bad_sel_bytes = json.dumps(bad_selection).encode("utf-8")
+    (ev_root / selection_rel).write_bytes(bad_sel_bytes)
+    bad_receipt = receipt.model_copy(
+        update={
+            "declaration_inputs": (
+                receipt.declaration_inputs[0].model_copy(
+                    update={"sha256": sha256(bad_sel_bytes).hexdigest(), "byte_size": len(bad_sel_bytes)}
+                ),
+            )
+        }
+    )
+    with pytest.raises(FatalContractError, match="quotation is absent from recorded bytes"):
+        read_catalogue_sources(ev_root, selection_path=selection_rel, input_receipt=bad_receipt)
+    (ev_root / selection_rel).write_bytes(sel_bytes)
     # 11255 gets discharge_daily_mean (Eve) + discharge_daily_mean_realtime (2027-06-10 active in Jun 2027);
     # 3028 gets stage_subdaily_telemetry (Eve) + discharge_subdaily_realtime + water_temperature_subdaily_realtime.
     assert sorted(

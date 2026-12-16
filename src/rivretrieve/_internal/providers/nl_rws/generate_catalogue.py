@@ -19,12 +19,14 @@ if TYPE_CHECKING:
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.inputs import (
     guard_catalogue_output_dir,
     read_verified_input_bytes,
     verify_retained_input_files,
+    verify_terminal_http_receipt,
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.products import product_row
@@ -1169,6 +1171,8 @@ def read_catalogue_sources(
 
     catalogus_rel = "maintenance/catalogue/nl_rws/official/access/01b_catalogus_extended.json"
     receipts_rel = "maintenance/catalogue/nl_rws/official/access/acquisition-receipts.json"
+    copyright_rel = "maintenance/catalogue/nl_rws/official/access/copyright.body"
+    copyright_receipt_rel = "maintenance/catalogue/nl_rws/official/access/copyright.receipt.json"
     native_rel = "maintenance/catalogue/nl_rws/official/native.parquet"
 
     native_member = selected.get(native_rel)
@@ -1189,9 +1193,23 @@ def read_catalogue_sources(
     receipts_bytes = read_verified_input_bytes(
         evidence_root, receipts_rel, input_receipt=input_receipt, label="nl_rws retained input"
     )
+    copyright_bytes = read_verified_input_bytes(
+        evidence_root, copyright_rel, input_receipt=input_receipt, label="nl_rws retained input"
+    )
+    copyright_receipt_bytes = read_verified_input_bytes(
+        evidence_root, copyright_receipt_rel, input_receipt=input_receipt, label="nl_rws retained input"
+    )
     catalogus_sha256 = selected[catalogus_rel].sha256
     catalogus_size = len(catalogus_bytes)
-    receipts_sha256 = selected[receipts_rel].sha256
+    copyright_sha256 = selected[copyright_rel].sha256
+    _, copyright_retrieved_at, copyright_media_type = verify_terminal_http_receipt(
+        copyright_receipt_bytes,
+        copyright_bytes,
+        source_url=origins.COPYRIGHT_URL,
+        media_type_exact="text/html",
+        expected_body_file="copyright.body",
+        error_message="nl_rws retained copyright receipt violates its acquisition identity",
+    )
 
     try:
         catalogus_doc = json.loads(catalogus_bytes)
@@ -1233,21 +1251,6 @@ def read_catalogue_sources(
         raise FatalContractError("nl_rws 01b_catalogus_extended.json entry missing url in acquisition-receipts.json")
     catalogus_retrieved_at = _parse_utc_timestamp(cat_entry.get("utc"), "01b_catalogus_extended.json")
 
-    all_request_utcs = [
-        _parse_utc_timestamp(entry.get("utc"), str(entry.get("file", "request"))) for entry in request_entries
-    ]
-    terms_entry = next(
-        (
-            entry
-            for entry in request_entries
-            if isinstance(entry.get("url"), str) and "rijkswaterstaat.nl/copyright" in str(entry.get("url"))
-        ),
-        None,
-    )
-    terms_retrieved_at = (
-        _parse_utc_timestamp(terms_entry.get("utc"), "terms") if terms_entry is not None else max(all_request_utcs)
-    )
-
     native, associations = station_native_table(catalogus_doc, retrieved_at=RetrievedAt(catalogus_retrieved_at))
     if not native.data.equals(retained_native.data):
         raise FatalContractError("nl_rws recomputed native table differs from its separately retained identity")
@@ -1270,12 +1273,12 @@ def read_catalogue_sources(
                 sha256=catalogus_sha256,
             ),
             RecordingReference(
-                recording_id="nl_rws_terms_receipt",
-                repository_path=receipts_rel,
-                source_url="https://www.rijkswaterstaat.nl/copyright",
-                retrieved_at=terms_retrieved_at,
-                media_type="application/json",
-                sha256=receipts_sha256,
+                recording_id="nl_rws_copyright_html",
+                repository_path=copyright_rel,
+                source_url=origins.COPYRIGHT_URL,
+                retrieved_at=copyright_retrieved_at,
+                media_type=copyright_media_type,
+                sha256=copyright_sha256,
             ),
         ),
         acquisitions=(
@@ -1289,13 +1292,13 @@ def read_catalogue_sources(
                 recording_ids=("nl_rws_catalogus_extended",),
             ),
             AcquisitionRecord(
-                acquisition_id="nl_rws_terms_2026_11_25",
+                acquisition_id="nl_rws_terms_2026_12_16",
                 method="http_request",
                 instant_type="retrieval",
-                description="Rijkswaterstaat open data licence (Public Domain Mark 1.0 / CC0 1.0) and recommended attribution",
-                requested_from=("https://www.rijkswaterstaat.nl/copyright",),
-                retrieved_at_start=terms_retrieved_at,
-                recording_ids=("nl_rws_terms_receipt",),
+                description="Rijkswaterstaat copyright page CC0 notice (nl_rws-copyright-2026-12-16-v1)",
+                requested_from=(origins.COPYRIGHT_URL,),
+                retrieved_at_start=copyright_retrieved_at,
+                recording_ids=("nl_rws_copyright_html",),
             ),
         ),
         source_bindings=(
@@ -1312,26 +1315,21 @@ def read_catalogue_sources(
             ),
             FactBinding(
                 fact_group="nl_rws_terms_source",
-                facts=("source.provider.license", "source.provider.citation"),
+                facts=("source.provider.license",),
                 source_id="nl_rws",
-                acquisition_id="nl_rws_terms_2026_11_25",
+                acquisition_id="nl_rws_terms_2026_12_16",
             ),
         ),
         statements=(
             SourceStatement(
                 kind="license",
-                exact_text="CC0-1.0",
-                recording_id="nl_rws_terms_receipt",
+                exact_text=origins.VERIFIED_LICENSE,
+                recording_id="nl_rws_copyright_html",
                 fact="source.provider.license",
-            ),
-            SourceStatement(
-                kind="citation",
-                exact_text="Bron: Rijkswaterstaat – Waterwebservices",
-                recording_id="nl_rws_terms_receipt",
-                fact="source.provider.citation",
             ),
         ),
     )
+    verify_provenance_statement_recordings(provenance, evidence_root)
     return CatalogueSources(native, associations, checked_on, provenance)
 
 

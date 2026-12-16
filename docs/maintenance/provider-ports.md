@@ -227,7 +227,9 @@ publisher gives no short licence identifier, leave `license` as `null`. For `cit
 record the publisher's prescribed citation or its exact instruction about whom to
 credit as `kind="citation"`. If neither exists, leave `citation` as `null`. Each
 populated field must match `verified_catalogue_terms` verbatim. Never invent a
-source statement to make the fields match.
+source statement to make the fields match. `verified_public_recording` `exact_text`
+parity against retained recordings is enforced automatically during catalogue builds
+and origin certification.
 
 **Outcome:** supported field mappings, catalogue coverage limits and original inputs
 needed to reproduce and verify the build. Missing optional metadata need not block
@@ -459,7 +461,9 @@ independent successful results. Registration alone is not a completed provider.
 **Build toward:** evidence that both the code behavior and the adopted source meanings
 are correct within the stated scope.
 
-Extend shared contracts and the [all-provider catalogue rebuild](../../tests/test_catalogue_origin_certification.py).
+Extend shared contracts and the [all-provider catalogue rebuild](../../tests/test_catalogue_origin_certification.py),
+which automatically verifies `verified_public_recording` `exact_text` parity against
+retained recordings across every enrolled provider.
 Verify genuine retained responses for distinct supported routes and independently
 established expected results. Check identities, timestamps and values together.
 Verify relevant cache/store behavior, catalogue lineage, lazy declaration imports,

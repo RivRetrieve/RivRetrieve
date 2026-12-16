@@ -14,6 +14,7 @@ from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
     verified_provider_terms,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import (
@@ -348,6 +349,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     provenance = with_observation_products(
         build_acquisition_provenance(capture), capture, project_stations(native).data, telemetry, daily
     )
+    verify_provenance_statement_recordings(provenance, args.evidence_root)
     catalogue = build_catalogue(native, STATION_CATALOGUE_ORIGINS, provenance, telemetry, daily)
     write_catalogue(catalogue, args.out, build_inputs=build_inputs, native_table=native)
     return 0

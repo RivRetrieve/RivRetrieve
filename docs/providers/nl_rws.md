@@ -199,8 +199,16 @@ remains an issue alongside any successful records; check
 
 ## Terms of use and attribution
 
-Rijkswaterstaat publishes Waterwebservices data under Public Domain Mark 1.0 /
-CC0 1.0. Recommended attribution is `"Bron: Rijkswaterstaat – Waterwebservices"`.
+Rijkswaterstaat publishes Waterwebservices data under its Creative Commons Zero
+(CC0) notice ([rijkswaterstaat.nl/copyright](https://www.rijkswaterstaat.nl/copyright))
+without a mandatory attribution clause, so `rr.describe("nl_rws")` and
+`result.provenance` expose Rijkswaterstaat's verbatim Dutch CC0 statement as
+`license` and leave `citation` unset (`None`).
+
+Suggested citation (RivRetrieve recommendation, not a publisher requirement):
+
+> Bron: Rijkswaterstaat – Waterwebservices
+
 See [Rijkswaterstaat Waterdata](https://rijkswaterstaatdata.nl/onze-data/waterdata/)
 for current service terms, and `rr.policy("nl_rws")` for request pacing details.
 

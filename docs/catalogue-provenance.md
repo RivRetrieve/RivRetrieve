@@ -107,7 +107,9 @@ single combined licence or citation.
 
 Runtime `license` and `citation` scalars in `provider.json` match
 `verified_catalogue_terms` verbatim; CI and `rr.provenance(provider)` verify this
-exact parity. Explicit withholding and absence markers remain in force; the runtime
+exact parity, and catalogue builds plus origin certification automatically verify
+that every `verified_public_recording` `exact_text` occurs verbatim in its cited
+retained recording bytes. Explicit withholding and absence markers remain in force; the runtime
 does not select an unrelated contributor's words to fill a scalar. Full per-source
 statements remain available in `rr.provenance(provider)` and in the descriptor.
 

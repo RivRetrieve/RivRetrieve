@@ -22,9 +22,7 @@ private archive receipt.
 from __future__ import annotations
 
 import argparse
-import html
 import json
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -39,6 +37,7 @@ from rivretrieve._internal.acquisition_provenance import (
     NativeTableIdentity,
     RecordingReference,
     RetainedInputReceipt,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
@@ -579,7 +578,7 @@ def read_catalogue_sources(
     stations_bytes = read_verified_input_bytes(
         evidence_root, stations_rel, input_receipt=input_receipt, label="de_pegelonline retained input"
     )
-    terms_bytes = read_verified_input_bytes(
+    read_verified_input_bytes(
         evidence_root, terms_rel, input_receipt=input_receipt, label="de_pegelonline retained input"
     )
     stations_sha256 = selected[stations_rel].sha256
@@ -598,14 +597,6 @@ def read_catalogue_sources(
     )
     if not recomputed_native.data.equals(retained_native.data):
         raise FatalContractError("de_pegelonline recomputed native table differs from retained native.parquet")
-
-    try:
-        terms_text = html.unescape(re.sub(r"<[^>]+>", " ", terms_bytes.decode("utf-8")))
-    except UnicodeDecodeError as error:
-        raise FatalContractError("de_pegelonline retained terms.html must be UTF-8 encoded") from error
-    normalized_terms = " ".join(terms_text.split())
-    if ATTESTED_LICENSE_TEXT not in normalized_terms:
-        raise FatalContractError("de_pegelonline retained terms.html is missing the expected DL-DE->Zero-2.0 statement")
 
     if retained_native.data.is_empty():
         raise FatalContractError("de_pegelonline native table must not be empty")
@@ -643,6 +634,7 @@ def read_catalogue_sources(
         license_exact_text=ATTESTED_LICENSE_TEXT,
         stations_recording=stations_recording,
     )
+    verify_provenance_statement_recordings(provenance, evidence_root)
     return CatalogueSources(native_table=retained_native, checked_on=checked_on, provenance=provenance)
 
 
