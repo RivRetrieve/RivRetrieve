@@ -28,6 +28,7 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA
 from tests._catalogue_inputs import Fingerprint, _detach_evidence, _fingerprint
+from tests._provenance import BOUNDED_EVIDENCE_EXTRACTION_LIMIT, extract_evidence_relation
 
 ROOT = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers"
 SC = Namespace("https://schema.org/")
@@ -585,43 +586,103 @@ def test_descriptor_preserves_exact_bounded_contents(provider: str):
     assert "lineage/" not in serialized and "acquisition/" not in serialized
 
 
-@pytest.mark.parametrize("provider", ("br_ana", "pl_imgw", "fr_hubeau", "ba_fhmzbih", "th_thaiwater"))
-def test_reference_loader_extracts_all_five_evidence_relations(provider, monkeypatch):
-    import pyarrow as pa
+def test_extract_evidence_relation_bounds_iteration_and_handles_empty_relations():
+    class _ArrayLike:
+        def __init__(self, values: list[bytes]) -> None:
+            self._values = values
 
+        def tolist(self) -> list[bytes]:
+            return list(self._values)
+
+    class _BoundedStubDataset:
+        def records(self, prefix: str):
+            assert prefix == "provenance_acquisitions"
+            for idx in range(BOUNDED_EVIDENCE_EXTRACTION_LIMIT):
+                yield {
+                    "provenance_acquisitions/acquisition_key": idx,
+                    "provenance_acquisitions/source_ordinal": 0,
+                    "provenance_acquisitions/acquisition_ordinal": idx,
+                    "provenance_acquisitions/acquisition_id": f"acq_{idx}".encode(),
+                    "provenance_acquisitions/method": b"http_get",
+                    "provenance_acquisitions/instant_type": b"point",
+                    "provenance_acquisitions/description_id": 0,
+                    "provenance_acquisitions/requested_from": _ArrayLike([f"https://example.org/{idx}".encode()])
+                    if idx % 2 == 0
+                    else [],
+                    "provenance_acquisitions/retrieved_at_start": b"2026-01-01T00:00:00Z" if idx == 0 else None,
+                    "provenance_acquisitions/retrieved_at_end": None,
+                    "provenance_acquisitions/recording_ids": [f"rec_{idx}".encode()],
+                    "provenance_acquisitions/material_filename": None,
+                    "provenance_acquisitions/material_sha256": None,
+                    "provenance_acquisitions/material_byte_count": idx * 10 if idx % 2 == 0 else None,
+                }
+            raise AssertionError("Iterator advanced past bounded limit")
+
+    class _EmptyStubDataset:
+        def records(self, prefix: str):
+            return iter(())
+
+    actual = extract_evidence_relation(
+        _BoundedStubDataset(),
+        "acquisitions",
+        EVIDENCE_SCHEMAS["acquisitions"],
+        limit=BOUNDED_EVIDENCE_EXTRACTION_LIMIT,
+    )
+    expected = pl.DataFrame(
+        {
+            "acquisition_key": list(range(BOUNDED_EVIDENCE_EXTRACTION_LIMIT)),
+            "source_ordinal": [0] * BOUNDED_EVIDENCE_EXTRACTION_LIMIT,
+            "acquisition_ordinal": list(range(BOUNDED_EVIDENCE_EXTRACTION_LIMIT)),
+            "acquisition_id": [f"acq_{idx}" for idx in range(BOUNDED_EVIDENCE_EXTRACTION_LIMIT)],
+            "method": ["http_get"] * BOUNDED_EVIDENCE_EXTRACTION_LIMIT,
+            "instant_type": ["point"] * BOUNDED_EVIDENCE_EXTRACTION_LIMIT,
+            "description_id": [0] * BOUNDED_EVIDENCE_EXTRACTION_LIMIT,
+            "requested_from": [
+                [f"https://example.org/{idx}"] if idx % 2 == 0 else []
+                for idx in range(BOUNDED_EVIDENCE_EXTRACTION_LIMIT)
+            ],
+            "retrieved_at_start": [
+                "2026-01-01T00:00:00Z" if idx == 0 else None for idx in range(BOUNDED_EVIDENCE_EXTRACTION_LIMIT)
+            ],
+            "retrieved_at_end": [None] * BOUNDED_EVIDENCE_EXTRACTION_LIMIT,
+            "recording_ids": [[f"rec_{idx}"] for idx in range(BOUNDED_EVIDENCE_EXTRACTION_LIMIT)],
+            "material_filename": [None] * BOUNDED_EVIDENCE_EXTRACTION_LIMIT,
+            "material_sha256": [None] * BOUNDED_EVIDENCE_EXTRACTION_LIMIT,
+            "material_byte_count": [
+                idx * 10 if idx % 2 == 0 else None for idx in range(BOUNDED_EVIDENCE_EXTRACTION_LIMIT)
+            ],
+        },
+        schema=EVIDENCE_SCHEMAS["acquisitions"],
+    )
+    pl_testing.assert_frame_equal(actual, expected)
+
+    for relation in ("acquisitions", "external_inputs"):
+        schema = EVIDENCE_SCHEMAS[relation]
+        empty_expected = pl.DataFrame(schema=schema)
+        for limit in (BOUNDED_EVIDENCE_EXTRACTION_LIMIT, None):
+            empty_actual = extract_evidence_relation(_EmptyStubDataset(), relation, schema, limit=limit)
+            pl_testing.assert_frame_equal(empty_actual, empty_expected)
+
+
+@pytest.mark.parametrize("provider", ("ba_fhmzbih", "pl_imgw"))
+def test_reference_loader_extracts_all_five_evidence_relations(provider, monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", _deny_network)
     dataset = mlc.Dataset(_path(provider) / "croissant.json")
-    pa_str_list = pa.list_(pa.string())
-    bytes_cls = bytes
     for relation, schema in EVIDENCE_SCHEMAS.items():
-        prefix = f"provenance_{relation}"
-        columns: dict[str, list[object]] = {col: [] for col in schema}
-        col_specs = [
-            (columns[col].append, f"{prefix}/{col}", dtype == pl.String, isinstance(dtype, pl.List))
-            for col, dtype in schema.items()
-        ]
-        expected_len = len(col_specs)
-        for row in dataset.records(prefix):
-            assert len(row) == expected_len
-            for append_fn, full_key, is_str, is_list in col_specs:
-                val = row[full_key]
-                if val is None:
-                    append_fn(None)
-                elif is_str:
-                    append_fn(val.decode() if isinstance(val, bytes_cls) else val)
-                elif is_list:
-                    seq = val.tolist() if hasattr(val, "tolist") else val
-                    append_fn([item.decode() if isinstance(item, bytes_cls) else item for item in seq])
-                else:
-                    append_fn(val)
-        series_list = [
-            pl.from_arrow(pa.array(columns[col], type=pa_str_list)).rename(col)
-            if isinstance(dtype, pl.List)
-            else pl.Series(col, columns[col], dtype=dtype)
-            for col, dtype in schema.items()
-        ]
-        actual = pl.DataFrame(series_list)
+        actual = extract_evidence_relation(dataset, relation, schema)
         expected = pl.read_parquet(_path(provider) / EVIDENCE_FILENAMES[relation])
+        pl_testing.assert_frame_equal(actual, expected)
+
+
+@pytest.mark.parametrize("provider", ("br_ana", "fr_hubeau", "fr_hydroportail", "th_thaiwater"))
+def test_reference_loader_extracts_bounded_evidence_relations(provider, monkeypatch):
+    monkeypatch.setattr(socket.socket, "connect", _deny_network)
+    dataset = mlc.Dataset(_path(provider) / "croissant.json")
+    for relation, schema in EVIDENCE_SCHEMAS.items():
+        actual = extract_evidence_relation(dataset, relation, schema, limit=BOUNDED_EVIDENCE_EXTRACTION_LIMIT)
+        expected = pl.read_parquet(_path(provider) / EVIDENCE_FILENAMES[relation]).head(
+            BOUNDED_EVIDENCE_EXTRACTION_LIMIT
+        )
         pl_testing.assert_frame_equal(actual, expected)
 
 

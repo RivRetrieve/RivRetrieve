@@ -467,3 +467,50 @@ def historical_recording_locations(document, evidence):
         }
         node["contentUrl"] = path
     return document
+
+
+BOUNDED_EVIDENCE_EXTRACTION_LIMIT = 5
+
+
+def extract_evidence_relation(dataset, relation, schema, *, limit=None):
+    """Extract a full or leading-slice provenance relation from an mlcroissant Dataset.
+
+    Self-contained so the installed-wheel proof can inject it via inspect.getsource.
+    """
+    from itertools import islice
+
+    import polars as pl
+    import pyarrow as pa
+
+    prefix = f"provenance_{relation}"
+    columns = {col: [] for col in schema}
+    col_specs = [
+        (columns[col].append, f"{prefix}/{col}", dtype == pl.String, isinstance(dtype, pl.List))
+        for col, dtype in schema.items()
+    ]
+    expected_len = len(col_specs)
+    records = dataset.records(prefix)
+    if limit is not None:
+        records = islice(records, limit)
+    for row in records:
+        assert len(row) == expected_len
+        for append_fn, full_key, is_str, is_list in col_specs:
+            val = row[full_key]
+            if val is None:
+                append_fn(None)
+            elif is_str:
+                append_fn(val.decode() if isinstance(val, bytes) else val)
+            elif is_list:
+                seq = val.tolist() if hasattr(val, "tolist") else val
+                append_fn([item.decode() if isinstance(item, bytes) else item for item in seq])
+            else:
+                append_fn(val)
+    pa_str_list = pa.list_(pa.string())
+    return pl.DataFrame(
+        [
+            pl.from_arrow(pa.array(columns[col], type=pa_str_list)).rename(col)
+            if isinstance(dtype, pl.List)
+            else pl.Series(col, columns[col], dtype=dtype)
+            for col, dtype in schema.items()
+        ]
+    )
