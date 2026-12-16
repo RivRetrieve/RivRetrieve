@@ -27,6 +27,7 @@ def on_pre_build(config: dict) -> None:
     """Invoked before building the docs site."""
     # Check committed factual tables before any build preparation writes files.
     subprocess.run([sys.executable, str(REPO_ROOT / "scripts/generate_reference.py"), "--check"], check=True)
+    subprocess.run([sys.executable, str(REPO_ROOT / "docs/scripts/metadata_fields.py"), "--check"], check=True)
 
     app = DOCS_DIR / "assets" / "station-explorer"
     missing = [name for name in ("index.html", "catalogue.json") if not (app / name).is_file()]
