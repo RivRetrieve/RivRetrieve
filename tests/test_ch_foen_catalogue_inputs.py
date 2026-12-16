@@ -75,7 +75,7 @@ def selected_sources(tmp_path, monkeypatch):
             repository_path=path,
             source_url=url,
             retrieved_at=instant,
-            media_type="application/octet-stream",
+            media_type="text/plain" if name == "terms" else "application/octet-stream",
             sha256=hashlib.sha256(body).hexdigest(),
         )
         captures[name] = {"body": path, "recording": reference.model_dump(mode="json")}

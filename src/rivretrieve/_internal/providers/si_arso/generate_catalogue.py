@@ -29,6 +29,7 @@ from rivretrieve._internal.acquisition_provenance import (
     CatalogueBuildInputs,
     RecordingReference,
     RetainedInputReceipt,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
@@ -1197,6 +1198,7 @@ def read_catalogue_sources(
             SourceStatement.model_validate(item) for item in cast("list[object]", selection["statements"])
         ),
     )
+    verify_provenance_statement_recordings(provenance, evidence_root)
     return SiArsoCatalogueSources(
         native_table=retained_native,
         associations=associations,

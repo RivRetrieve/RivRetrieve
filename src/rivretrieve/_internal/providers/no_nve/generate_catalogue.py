@@ -20,6 +20,7 @@ from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
     verified_provider_terms,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import (
@@ -1027,9 +1028,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         table = read_native_table(
             args.native, expected_sha256=NATIVE_TABLE_SHA256, expected_byte_size=NATIVE_TABLE_BYTE_SIZE
         )
-        write_catalogue(
-            build_catalogue(table, STATION_CATALOGUE_ORIGINS), args.out, build_inputs=build_inputs, native_table=table
-        )
+        catalogue = build_catalogue(table, STATION_CATALOGUE_ORIGINS)
+        if args.evidence_root is not None:
+            verify_provenance_statement_recordings(catalogue.acquisition_provenance, args.evidence_root)
+        write_catalogue(catalogue, args.out, build_inputs=build_inputs, native_table=table)
         return 0
     raise AssertionError("unreachable catalogue mode")
 

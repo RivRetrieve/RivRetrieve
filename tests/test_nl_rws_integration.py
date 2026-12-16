@@ -140,7 +140,8 @@ def test_public_discovery_exposes_nl_rws_catalogue_and_descriptor() -> None:
 
     descriptor = rr.describe("nl_rws")
     assert descriptor["name"] == "rivretrieve-nl_rws-catalogue"
-    assert "CC0-1.0" in json.dumps(descriptor)
+    assert "Creative Commons zero verklaring (CC0)" in json.dumps(descriptor)
+    assert descriptor.get("citation") is None
 
 
 def test_fetch_converts_stage_cm_and_temperature_oc(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -32,6 +32,13 @@ _ETRS89_CRS = MappedCrsConversion(
 )
 
 
+COPYRIGHT_URL = "https://www.rijkswaterstaat.nl/copyright"
+VERIFIED_LICENSE = (
+    "Op de inhoud van deze website is de Creative Commons zero verklaring (CC0) van toepassing. "
+    "Dit houdt in dat hergebruik van de inhoud van deze site is toegestaan, tenzij bij een bepaald "
+    "onderdeel staat aangegeven dat een auteursrechtelijke uitzondering van toepassing is."
+)
+
 STATION_CATALOGUE_ORIGINS = {
     "provider_id": Authored(AuthoredValue("nl_rws")),
     "station_id": Field(NativeColumn("Code")),
@@ -62,7 +69,9 @@ CATALOGUE_BUILD_DECLARATIONS = (
 
 NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("nl_rws_catalogus_2026_11_25",)
 
-CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
+CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {
+    "maintenance/catalogue/nl_rws/official/access/copyright.receipt.json": ("source.provider.license",),
+}
 
 _CATALOGUE_SOURCE_FACTS = {
     "station": (
@@ -80,13 +89,11 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     operator="Rijkswaterstaat Waterwebservices DDAPI 2.0",
     evidence_description="Selected official Rijkswaterstaat catalogue source",
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
-    extra_required_facts=("source.provider.license", "source.provider.citation"),
-    required_statements=(
-        StatementRequirement("license", require_fact=True),
-        StatementRequirement("citation", require_fact=True),
-    ),
+    extra_required_facts=("source.provider.license",),
+    required_statements=(StatementRequirement("license", require_fact=True),),
+    forbidden_statement_kinds=("citation",),
     carrier_transformation_name="nl_rws DDAPI 2.0 source facts to canonical {carrier}; unestablished facts remain unknown",
-    terms_transformation_name="Selected Rijkswaterstaat Public Domain Mark 1.0 / CC0 1.0 terms and attribution",
+    terms_transformation_name="Selected Rijkswaterstaat CC0 copyright terms",
     provider_transformation_name="RivRetrieve Netherlands Rijkswaterstaat identity and offline catalogue capabilities",
 )
 

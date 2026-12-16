@@ -316,8 +316,10 @@ def test_read_catalogue_sources_handles_verified_404_receipts_and_partial_year_j
         }
     ).encode("utf-8")
 
+    terms_bytes = b"<html><body><p>CC BY 4.0</p><p>Office of Public Works (http://waterlevel.ie)</p></body></html>"
     files = {
         "maintenance/catalogue/ie_opw/official/web/stations.body": stations_bytes,
+        "maintenance/catalogue/ie_opw/official/web/terms.body": terms_bytes,
         "maintenance/catalogue/ie_opw/official/web/geojson.body": geojson_bytes,
         "maintenance/catalogue/ie_opw/official/web/q-year.body": partial_year_bytes,
         "maintenance/catalogue/ie_opw/official/web/twater-404.body": not_found_body,
@@ -371,6 +373,18 @@ def test_read_catalogue_sources_handles_verified_404_receipts_and_partial_year_j
                     "retrieved_at": ts.isoformat(),
                     "media_type": "application/json",
                     "sha256": hashlib.sha256(stations_bytes).hexdigest(),
+                },
+            },
+            {
+                "kind": "terms",
+                "body": "maintenance/catalogue/ie_opw/official/web/terms.body",
+                "recording": {
+                    "recording_id": "opw-terms-html",
+                    "repository_path": "maintenance/catalogue/ie_opw/official/web/terms.body",
+                    "source_url": "https://waterlevel.ie/page/api/",
+                    "retrieved_at": ts.isoformat(),
+                    "media_type": "text/html",
+                    "sha256": hashlib.sha256(terms_bytes).hexdigest(),
                 },
             },
             {
@@ -430,6 +444,15 @@ def test_read_catalogue_sources_handles_verified_404_receipts_and_partial_year_j
                 "recording_ids": ["opw-hydro-stations-json"],
             },
             {
+                "acquisition_id": "opw-terms-html",
+                "method": "http_request",
+                "instant_type": "retrieval",
+                "description": "Synthetic OPW terms page",
+                "requested_from": ["https://waterlevel.ie/page/api/"],
+                "retrieved_at_start": ts.isoformat(),
+                "recording_ids": ["opw-terms-html"],
+            },
+            {
                 "acquisition_id": "opw-all",
                 "method": "http_campaign",
                 "instant_type": "retrieval_interval",
@@ -450,15 +473,22 @@ def test_read_catalogue_sources_handles_verified_404_receipts_and_partial_year_j
         ],
         "source_bindings": [
             {
-                "fact_group": "terms_and_registry",
+                "fact_group": "registry",
                 "facts": [
                     "source.station.registry",
                     "source.station.catchment_size_unit",
+                ],
+                "source_id": "ie_opw",
+                "acquisition_id": "opw-hydro-stations-json",
+            },
+            {
+                "fact_group": "terms",
+                "facts": [
                     "source.provider.terms",
                     "source.provider.attribution",
                 ],
                 "source_id": "ie_opw",
-                "acquisition_id": "opw-hydro-stations-json",
+                "acquisition_id": "opw-terms-html",
             },
             {
                 "fact_group": "all",
@@ -481,14 +511,14 @@ def test_read_catalogue_sources_handles_verified_404_receipts_and_partial_year_j
             {
                 "kind": "license",
                 "exact_text": "CC BY 4.0",
-                "recording_id": "opw-hydro-stations-json",
+                "recording_id": "opw-terms-html",
                 "fact": "source.provider.terms",
                 "verification_status": "verified_public_recording",
             },
             {
                 "kind": "citation",
                 "exact_text": "Office of Public Works (http://waterlevel.ie)",
-                "recording_id": "opw-hydro-stations-json",
+                "recording_id": "opw-terms-html",
                 "fact": "source.provider.attribution",
                 "verification_status": "verified_public_recording",
             },

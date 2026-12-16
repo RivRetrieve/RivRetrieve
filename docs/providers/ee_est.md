@@ -12,7 +12,7 @@
 | Stations in the catalogue | 60 inland river gauges. Availability depends on station, quantity, series, and period |
 | Station metadata | Station name, water-body name, and catchment drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
-| Licence stated by Keskkonnaagentuur | Creative Commons Attribution 4.0 International (CC BY 4.0); statutory citation required under Section 13(4) of the Environmental Monitoring Act (*Keskkonnaseire seadus*) |
+| Licence stated by Keskkonnaagentuur | `CC-BY 4.0` (Creative Commons Attribution 4.0 International); statutory citation required under Section 13(4) of the Environmental Monitoring Act (*Keskkonnaseire seadus*) |
 | Agency documentation | [Keskkonnaportaal open data](https://keskkonnaportaal.ee/et/avaandmed), [Hydrological monitoring dataset](https://keskkonnaportaal.ee/et/avaandmed/hudroloogilise-seire-andmestik), [EstModel API](https://estmodel.envir.ee/), [Keskkonnaagentuur citation guide](https://keskkonnaagentuur.ee/asutus-uudised-ja-kontakt/organisatsioon/visuaalne-visiitkaart-viitamine) |
 
 Retrieve one week of daily mean discharge at station `SJA8821000`, `Ahja HJ` on
@@ -269,15 +269,15 @@ Both annotation outputs were checked live on 2026-11-23.
 ## Terms and citation
 
 *Keskkonnaagentuur* publishes Estonia's hydrological High-Value Datasets under
-the [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)
+the [Creative Commons Attribution 4.0 International (CC-BY 4.0)](https://creativecommons.org/licenses/by/4.0/)
 licence. Under Section 13(4) of the Estonian Environmental Monitoring Act
 (*Keskkonnaseire seadus* § 13(4)) and *Keskkonnaportaal* open-data guidance,
 reusers must cite *Keskkonnaagentuur* as the data source:
 
-> Estonian Environment Agency (Keskkonnaagentuur)
+> Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile.
 
-Both `rr.describe("ee_est")` and `result.provenance` expose `license="CC BY 4.0"`
-and `citation="Estonian Environment Agency (Keskkonnaagentuur)"`. For scientific
+Both `rr.describe("ee_est")` and `result.provenance` expose `license="CC-BY 4.0"`
+and that verbatim statutory citation clause. For scientific
 reproducibility, also record the station code (`SJA*`/`SJB*`), native series
 identifier, requested period, and retrieval date.
 

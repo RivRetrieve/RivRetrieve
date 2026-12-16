@@ -13,6 +13,7 @@ from rivretrieve._internal.acquisition_provenance import (
     CatalogueBuildInputs,
     RecordingReference,
     RetainedInputReceipt,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
@@ -515,6 +516,7 @@ def read_catalogue_sources(
         source_bindings=tuple(FactBinding.model_validate(item) for item in selection["source_bindings"]),
         statements=tuple(SourceStatement.model_validate(item) for item in selection["statements"]),
     )
+    verify_provenance_statement_recordings(provenance, evidence_root)
     checked_on = date.fromisoformat(selection["checked_on"])
     return CatalogueSources(native, observed, provenance, checked_on)
 

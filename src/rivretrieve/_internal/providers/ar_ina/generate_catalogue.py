@@ -17,6 +17,7 @@ from rivretrieve._internal.acquisition_provenance import (
     CatalogueBuildInputs,
     RecordingReference,
     RetainedInputReceipt,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
@@ -716,6 +717,7 @@ def read_catalogue_sources(
         ),
     )
     checked_on = date.fromisoformat(checked_on_raw)
+    verify_provenance_statement_recordings(provenance, evidence_root)
     return CatalogueSources(
         native_table=retained_native,
         associations=associations,

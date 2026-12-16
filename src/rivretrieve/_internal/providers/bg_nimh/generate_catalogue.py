@@ -26,6 +26,7 @@ from rivretrieve._internal.acquisition_provenance import (
     RecordingReference,
     RetainedInputReceipt,
     verified_source_terms,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
@@ -530,6 +531,7 @@ def read_catalogue_sources(
         source_bindings=source_bindings,
         statements=statements,
     )
+    verify_provenance_statement_recordings(provenance, evidence_root)
     checked_on = date.fromisoformat(cast("str", selection["checked_on"]))
     return CatalogueSources(native, provenance, checked_on)
 

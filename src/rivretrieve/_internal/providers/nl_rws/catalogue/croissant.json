@@ -38,16 +38,15 @@
       "name": "Rijkswaterstaat (Ministerie van Infrastructuur en Waterstaat)"
     }
   ],
-  "license": "CC0-1.0",
-  "citation": "Bron: Rijkswaterstaat – Waterwebservices",
+  "license": "Op de inhoud van deze website is de Creative Commons zero verklaring (CC0) van toepassing. Dit houdt in dat hergebruik van de inhoud van deze site is toegestaan, tenzij bij een bepaald onderdeel staat aangegeven dat een auteursrechtelijke uitzondering van toepassing is.",
   "distribution": [
     {
       "@id": "provider.json",
       "@type": "cr:FileObject",
       "contentUrl": "provider.json",
       "encodingFormat": "application/json",
-      "sha256": "3f3cae4b5f9bb260d71d2ac7acd95b9b8f9d1039defb6edcbfd663cb9923b009",
-      "contentSize": "263 B"
+      "sha256": "5ba9044fdd0f1e910e76a740fd4c9a12ececafad2a86e9d7bff13115fbd0458f",
+      "contentSize": "483 B"
     },
     {
       "@id": "products.parquet",
@@ -78,24 +77,24 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "2fabb6b11f22c5217ce91a96d3aa1aa8e805484a514a7d02cf14fe048f13176d",
-      "contentSize": "10087 B"
+      "sha256": "21bdb702f0af1e6e182890200fc9815b72f0ea2f85a11c1148d686c710abb32c",
+      "contentSize": "10076 B"
     },
     {
       "@id": "provenance_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "9904e4d8afd5c3acc7a4c80ce3e7bbf76bfbb2e8bccbb50a184eca4410fa51f5",
-      "contentSize": "2576 B"
+      "sha256": "ca23434a2f58e251c2f26b291d55fbf2b7f04b80514472405fbb052bf07081fc",
+      "contentSize": "2567 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_acquisitions.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "558c4860015faf26f65fc2f1be3bc624bcfdd458a7e9fbb7c4ad151e051341ad",
-      "contentSize": "6219 B"
+      "sha256": "7f4358e92de2c613309176126a0d859b82135bc23017933258d5bfce1b1eff37",
+      "contentSize": "6271 B"
     },
     {
       "@id": "provenance_bindings.parquet",
@@ -110,23 +109,23 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "ce556873190f6b9b1490999c68603c425cd80810c2e1dd25658adb7751dbab78",
-      "contentSize": "1328 B"
+      "sha256": "14cd3f501bbfac7d9c4e2941bdbd39dc0ff2165035456d57652566a61c428a16",
+      "contentSize": "1326 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "0968ff1ccf5db61f6e3927672dffb798f48a9141a3fbceeadfdb70a033007b7f",
-      "contentSize": "1553 B"
+      "sha256": "09075847060f4fc460c39be65d7a740b6d5dc1e634a9b451aaa4a6d9cefd158f",
+      "contentSize": "1549 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "24e825d5215c719e31fdeb4fbf920657c8f543d3c2e9ad3dd098a74effeb679d",
+      "sha256": "b127de56b1be9d6f2750779dcc097477dbcfa2241030d56af7652e34a56611f2",
       "contentSize": "118 B"
     },
     {

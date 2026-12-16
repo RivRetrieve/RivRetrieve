@@ -35,8 +35,9 @@ TRANGES_URL = "https://arpa-simc.github.io/dballe/general_ref/tranges.html"
 
 VERIFIED_LICENSE = "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)"
 VERIFIED_CITATION = (
-    "Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (https://www.arpae.it/), "
-    "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/deed.it)"
+    "citare la fonte, indicando “Arpae Emilia-Romagna” e l’indirizzo URL: "
+    "https://www.arpae.it/, e segnalare se sono state apportate modifiche; "
+    "fornire un link alla licenza (https://creativecommons.org/licenses/by/4.0/deed.it)"
 )
 
 STATION_CATALOGUE_ORIGINS = {

@@ -1845,6 +1845,16 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         expected_names.add("station_codes.json")
     expected_names.add("station_metadata.parquet")
     assert rebuilt_names == expected_names
+    from polars.testing import assert_frame_equal
+
+    from rivretrieve._internal.acquisition_provenance import verify_provenance_statement_recordings
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+    from tests._catalogue import catalogue_content_without_build_identity
+
+    rebuilt_evidence = load_packaged_catalogue_artifact(output, on_issue="raise").acquisition_provenance
+    assert rebuilt_evidence is not None
+    verify_provenance_statement_recordings(reconstruct_provenance(rebuilt_evidence), retained_evidence_root)
     # Build revisions deliberately change provenance, format provenance_sha256, and descriptor byte identities.
     # Physical/catalogue claims and original acquisition identities must not change.
     unchanged = {
@@ -1867,11 +1877,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
             assert _normalized_built_at(rebuilt) == _normalized_built_at(committed)
         else:
             assert rebuilt == committed
-    from polars.testing import assert_frame_equal
-
-    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
-    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
-    from tests._catalogue import catalogue_content_without_build_identity
 
     def claims(path: Path):
         evidence = load_packaged_catalogue_artifact(path, on_issue="raise").acquisition_provenance
