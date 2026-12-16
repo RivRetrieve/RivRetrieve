@@ -79,11 +79,7 @@ def _load_store_state(
     retention_cutoff: datetime | None = None
     if cache != "bypass" and config.cache is not None and config.cache.max_retention is not None:
         reference_now = provenance.requested_at
-        if reference_now is None:
-            from rivretrieve._internal.transport import _SystemClock
-
-            reference_now = _SystemClock().utcnow()
-        if reference_now.tzinfo is None:
+        if reference_now is None or reference_now.tzinfo is None or reference_now.utcoffset() is None:
             raise FatalContractError("Retention evaluation requires a timezone-aware requested_at instant")
         retention_cutoff = reference_now.astimezone(UTC) - config.cache.max_retention
     if cache != "bypass":
