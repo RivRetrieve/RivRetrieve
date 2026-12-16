@@ -11,6 +11,7 @@
 | Selectable stations | 29,387 in the packaged catalogue. Availability depends on quantity and period |
 | Station metadata | Station name, drainage area and elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | No personal credentials required for modest public requests; optional `USGS_API_KEY` |
+| Request policy | 50,000-row page cap; unpublished anonymous IP limit; 1,000 requests/hour per `USGS_API_KEY` account. Inspect with `rr.policy("usgs_nwis")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms stated by USGS | USGS-produced data are in the U.S. Public Domain |
 | Agency documentation | [Water Data APIs](https://api.waterdata.usgs.gov/), [Water Data for the Nation](https://waterdata.usgs.gov/) |
 
@@ -207,9 +208,9 @@ station's zone or the bounds of a daily mean from metadata dates.
 
 RivRetrieve splits continuous requests into partitions of at most 365 days and
 packs unrestricted single-station `/daily` and `/continuous` selectors into
-multi-station GET requests (`batch_size=50` by default under `usgs_nwis.waterdata`,
-bounded by request row budgets and the `page_size=50000` publisher limit with
-`skipGeometry=true`). Multi-station cursor chains verify completeness across all
+multi-station GET requests (bounded by request row budgets and the
+`page_size=50000` publisher limit with `skipGeometry=true`; inspect default batch
+sizing with `rr.policy("usgs_nwis")`). Multi-station cursor chains verify completeness across all
 interleaved pages before marking an absent station `empty`. This request planning
 reflects RivRetrieve's execution strategy, distinct from source retention limits or
 documented server query limits. See
@@ -268,7 +269,7 @@ requests under `usgs_nwis.waterdata` run under a conservative operating pace, wh
 keyed requests declare USGS's 1,000 requests/hour `ACCOUNT` allowance; callers with
 agency-granted higher keyed limits can declare an explicit `AccountQuotaAllowance`
 via `RequestPolicy` or inspect effective defaults with
-`rivretrieve.policy("usgs_nwis")`. Consult the
+`rr.policy("usgs_nwis")` (see [Request policies](../request-policies.md)). Consult the
 [USGS API-key guidance](https://api.waterdata.usgs.gov/docs/ogcapi/keys/) for
 current access conditions; limits depend on the API and whether a key is used.
 

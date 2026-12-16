@@ -12,6 +12,7 @@
 | Stations in the catalogue | 2,543. Availability depends on quantity |
 | Station metadata | Station name and water-body name. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit; 500-row OData server page size. Inspect with `rr.policy("fi_syke")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by Syke | Creative Commons Attribution 4.0 (CC BY 4.0) |
 | Agency documentation | [Syke open data and web services](https://www.syke.fi/en-US/Open_information/Open_web_services) |
 

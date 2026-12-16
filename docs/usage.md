@@ -350,16 +350,12 @@ retrieval starts.
 ## Request policies and rate limits
 
 Publisher access rules resolve through three policy layers before requests start:
+established publisher restrictions and correctness bounds, RivRetrieve operating
+recommendations, and caller preferences (`RequestPolicy`, per-service
+`ServicePolicyOverride`, `AccountQuotaAllowance`, and environment defaults
+`RIVRETRIEVE_MAX_QUOTA_WAIT` and `RIVRETRIEVE_MAX_IN_FLIGHT`).
 
-1. **Established publisher restrictions and correctness bounds** declared per service
-   (for example, USGS `page_size=50000`, which `RequestPolicy` cannot widen).
-2. **Operating recommendations** for conservative default pacing, `batch_size`, and
-   `max_in_flight` concurrency when upstream bounds are partial or unconfirmed.
-3. **Caller preferences** supplied through `RequestPolicy` (global fields or per-service
-   `ServicePolicyOverride` entries), `AccountQuotaAllowance`, or environment defaults
-   `RIVRETRIEVE_MAX_QUOTA_WAIT` and `RIVRETRIEVE_MAX_IN_FLIGHT`.
-
-Inspect effective defaults, units, and quota rules offline with `rivretrieve.policy`:
+Inspect effective defaults, units, and quota rules offline with `rr.policy`:
 
 ```python
 effective = rr.policy("usgs_nwis", auth_tier="keyed")
@@ -381,37 +377,14 @@ print(limited.max_in_flight, limited.minimum_interval_seconds, limited.settings[
 # 2 0.5 caller_preference
 ```
 
-Coordination shares host and account pacing within one Python process across live
-retrieval, bulk downloads, and maintained capture commands without cross-process state.
-By default, `max_quota_wait` is unbounded (`None`) for all known-reset quotas,
-including declared rolling-window limits and HTTP 429 `Retry-After` responses.
-Small interactive requests keep their normal burst speed, while archive-scale
-downloads wait across quota windows so every series completes. When a quota pause
-reaches 5 seconds or longer, RivRetrieve emits one `WARNING` log message per pause
-episode per service on the `rivretrieve.quota` logger, stating the service, quota
-rule or `Retry-After` reason, expected wait duration, and remaining
-`max_quota_wait` allowance if a finite cap is set. Unconfigured terminal and
-Jupyter sessions print that line to `stderr`; applications and scripts can capture
-or silence it with standard Python `logging` (for example,
-`logging.getLogger("rivretrieve").setLevel(logging.ERROR)`). Waiting remains
-interruptible with `KeyboardInterrupt`.
-
-You can set an explicit finite `max_quota_wait` cap in seconds when you prefer
-calls to fail fast rather than wait through long quota windows. Policy precedence runs
-from lowest to highest: provider operating recommendation, `RIVRETRIEVE_MAX_QUOTA_WAIT`
-in the process environment or `.env`, `RequestPolicy.max_quota_wait`,
-`ServicePolicyOverride.max_quota_wait`, and a direct `max_quota_wait` call argument.
-Passing `None` at any layer inherits the lower layer's setting. Passing `math.inf`
-(or `"inf"` / `"unbounded"` in `RIVRETRIEVE_MAX_QUOTA_WAIT`) overrides a lower
-finite cap back to unbounded. When a required wait exceeds a finite `max_quota_wait`
-cap, affected requests fail with `QUOTA_WAIT_EXCEEDED` while already completed
-requests stay in the result. When a publisher exhausts quota without a known reset
-time (such as an HTTP 429 response with no `Retry-After` on a service whose reset
-timing is unknown, or exhausted `X-RateLimit-Remaining` headers), RivRetrieve
-fails immediately with `QUOTA_EXHAUSTED` regardless of `max_quota_wait`. Attempts
-to override hard publisher restrictions raise `PolicyViolationError`. Callers who
-hold an agency-granted higher keyed limit can declare an explicit
-`AccountQuotaAllowance` in `RequestPolicy`.
+Coordination is process-local. By default, `max_quota_wait` is unbounded
+(`None`) for known-reset quotas so archive-scale retrievals wait across quota
+windows; pass a finite cap in seconds to fail fast with `QUOTA_WAIT_EXCEEDED`.
+Attempts to relax hard publisher restrictions raise `PolicyViolationError`
+before execution. See the [request policies guide](request-policies.md) for
+precedence rules, `rivretrieve.quota` pause logging, `AccountQuotaAllowance`,
+shared transport defaults, and
+[policies by provider](request-policies.md#policies-by-provider).
 
 ## Cache and bulk downloads
 

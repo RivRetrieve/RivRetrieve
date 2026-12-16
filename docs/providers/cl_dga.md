@@ -11,6 +11,7 @@
 | Stations in the catalogue | 784. Availability depends on period |
 | Station metadata | Station name and elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit (bulk archive download). Inspect with `rr.policy("cl_dga")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Access | Explicit national DGA archive download, then local retrieval |
 | Terms | MOP non-commercial reproduction with clear citation; written permission required for promotional materials or other media; dataset-specific licence for commercial reuse or adaptation unestablished. See [Terms and citation](#terms-and-citation) |
 | Agency documentation | [Visor de Mapas y Estadística Hidrométrica (`mapas2`)](https://mapas2.mop.gob.cl/), [Manual de usuario `mapas2` (PDF)](https://mapas2.mop.gob.cl/manual_usuario_mapas2.pdf) |

@@ -11,6 +11,7 @@
 | Stations in the catalogue | 6,409. Availability depends on quantity, source selection and period |
 | Station metadata | Coordinates only. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit. Inspect with `rr.policy("fr_hydroportail")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms | Reuse licence and standard citation not established |
 | Agency documentation | [HydroPortail help](https://hydro.eaufrance.fr/aide/accueil) |
 

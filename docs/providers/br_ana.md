@@ -11,6 +11,7 @@
 | Stations in the catalogue | 17,914. Availability depends on quantity, source selection and period |
 | Station metadata | Station name, water-body name, drainage area and elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | Required for retrieval: `ANA_IDENTIFICADOR`, `ANA_SENHA` |
+| Request policy | No published numeric rate limit; 366-day maximum request window on daily endpoints. Inspect with `rr.policy("br_ana")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms stated by ANA | Open data made freely available; see [Terms and citation](#terms-and-citation) |
 | Agency documentation | [HidroWebService](https://www.ana.gov.br/hidrowebservice/swagger-ui/index.html), [Hidroweb](https://www.snirh.gov.br/hidroweb/) |
 

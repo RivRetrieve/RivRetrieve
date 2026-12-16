@@ -40,9 +40,10 @@ docstrings in source; mkdocstrings renders the API reference. Add reference
 directives when the supported public surface grows, without exposing private helpers.
 
 The homepage comes from the root README through `docs/hooks.py`. Edit that source,
-not the generated `docs/index.md`. Schema and provider tables come from
-`scripts/generate_reference.py`; regenerate them only when their underlying facts
-change and commit the updated tables. The coverage map (`docs/assets/coverage-map.png`)
+not the generated `docs/index.md`. Schema, provider, and service-policy tables
+(`docs/_generated/reference-tables.md` and the marked table in
+`docs/request-policies.md`) come from `scripts/generate_reference.py`; regenerate
+them only when their underlying facts change and commit the updated tables. The coverage map (`docs/assets/coverage-map.png`)
 and station explorer (`docs/assets/station-explorer/`) are generated during documentation
 builds rather than committed; render the map locally before running `mkdocs build --strict`.
 
