@@ -3,6 +3,8 @@
 import ast
 import re
 import runpy
+import subprocess
+import sys
 from pathlib import Path
 
 import polars as pl
@@ -113,8 +115,11 @@ def test_documentation_home_keeps_interactive_map_link(tmp_path, monkeypatch):
     commands = []
     monkeypatch.setattr(hooks.subprocess, "run", lambda command, **kwargs: commands.append(command))
     hooks.on_pre_build({})
-    assert len(commands) == 1
+    assert len(commands) == 2
+    assert Path(commands[0][1]).name == "generate_reference.py"
     assert commands[0][-1] == "--check"
+    assert Path(commands[1][1]).name == "metadata_fields.py"
+    assert commands[1][-1] == "--check"
     home = hooks.INDEX_MD_PATH.read_text()
     assert "[**Interactive Station Map**](map.md)" in home
     assert "](assets/coverage-map.png)" in home
@@ -292,3 +297,49 @@ def test_request_policies_examples_match_documented_output(capsys, monkeypatch, 
         expected = "".join(line[2:] + "\n" for line in block.splitlines() if line.startswith("# "))
         exec(compile(block, f"request-policies.md:block-{index}", "exec"), scope)
         assert capsys.readouterr().out == expected, f"Request policies example {index} output changed"
+
+
+@pytest.mark.usefixtures("reuse_packaged_catalogues")
+def test_metadata_fields_check_detects_clean_drifted_and_missing_markers(tmp_path):
+    namespace = runpy.run_path(str(ROOT / "docs/scripts/metadata_fields.py"))
+    start = namespace["START"]
+    end = namespace["END"]
+    sync_page = namespace["sync_page"]
+    generated = namespace["table"]()
+
+    sync_page(ROOT / "docs/station-metadata.md", check=True)
+
+    page_copy = tmp_path / "station-metadata.md"
+    page_copy.write_text(f"Header\n\n{start}\n{generated}\n{end}\n\nFooter\n", encoding="utf-8")
+    sync_page(page_copy, check=True)
+
+    page_copy.write_text(f"Header\n\n{start}\n| drifted |\n{end}\n\nFooter\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as drifted:
+        sync_page(page_copy, check=True)
+    assert drifted.value.code != 0
+    assert "--write" in str(drifted.value)
+
+    for malformed in (
+        f"Header\n{generated}\n{end}\n",
+        f"Header\n{start}\n{generated}\n",
+        f"Header\n{end}\n{generated}\n{start}\n",
+        f"{start}\n{start}\n{generated}\n{end}\n",
+    ):
+        page_copy.write_text(malformed, encoding="utf-8")
+        with pytest.raises(SystemExit) as bad_markers:
+            sync_page(page_copy, check=True)
+        assert bad_markers.value.code != 0
+        assert "marker" in str(bad_markers.value).lower()
+
+    with pytest.raises(SystemExit) as missing:
+        sync_page(tmp_path / "does-not-exist.md", check=True)
+    assert missing.value.code != 0
+
+
+def test_metadata_fields_cli_check_and_mutual_exclusion():
+    script = str(ROOT / "docs/scripts/metadata_fields.py")
+    checked = subprocess.run([sys.executable, script, "--check"], capture_output=True, text=True)
+    assert checked.returncode == 0, checked.stderr
+
+    conflict = subprocess.run([sys.executable, script, "--check", "--write"], capture_output=True, text=True)
+    assert conflict.returncode != 0
