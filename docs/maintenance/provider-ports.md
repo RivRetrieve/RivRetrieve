@@ -540,6 +540,17 @@ Follow [documentation guidance](../AGENTS.md) and use existing
 than repeat it. Do not present a successful example as proof of continuous coverage.
 
 Reuse shared layout verbatim rather than inventing a new shape per provider.
+Include a `Request policy` row in the opening summary table (directly after
+`Credentials`, mirroring `Station metadata`) stating the one-line source rate-limit
+or access-bound fact, the offline inspection call `rr.policy("<provider>")`, and
+a link to `[Policies by provider](../request-policies.md#policies-by-provider)`.
+Do not repeat RivRetrieve's operating-recommendation defaults
+(`minimum_interval_seconds`, `max_in_flight`, `batch_size`, or default window
+chunking) or generic quota-wait and logging mechanics in provider prose; keep
+provider body prose only for genuine publisher-stated rate limits, auth tiers,
+response or window caps, or service terms, and link to `../request-policies.md`
+and `rr.policy("<provider>")`.
+
 In particular, the "What you can retrieve" table uses this exact header, in
 every provider page that has one, whether or not the data needs every column:
 

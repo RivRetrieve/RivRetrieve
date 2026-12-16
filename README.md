@@ -273,6 +273,8 @@ Start with the [documentation index](https://rivretrieve.github.io/).
 - [Usage](https://rivretrieve.github.io/usage/): selections, results, source annotations, windows, issues, credentials, cache and receipts.
 - [Station metadata](https://rivretrieve.github.io/station-metadata/): names, coordinates, areas and elevations, and the
   [field names each provider uses](https://rivretrieve.github.io/station-metadata/#fields-by-provider).
+- [Request policies](https://rivretrieve.github.io/request-policies/): rate limits, quota waiting, overrides and
+  [policies by provider](https://rivretrieve.github.io/request-policies/#policies-by-provider).
 - [Example: Recent streamflow for CAMELS-US gauges](https://rivretrieve.github.io/examples/camels-us/).
 - [Public API and software reference](https://rivretrieve.github.io/reference/).
 - [Architecture](https://rivretrieve.github.io/architecture/): responsibilities, a traced request and contracts.

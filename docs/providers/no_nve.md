@@ -11,6 +11,7 @@
 | Stations in the catalogue | 4,902 locations; 3,804 have catalogued series for the supported quantities and resolutions |
 | Station metadata | Station name, water-body name, drainage area and elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | Required for retrieval: `NVE_API_KEY`; see [Credentials and requests](#credentials-and-requests) |
+| Request policy | Unpublished per-key request and response-size limits. Inspect with `rr.policy("no_nve")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by NVE | Norwegian Licence for Open Government Data (NLOD) |
 | Agency documentation | [HydAPI documentation](https://hydapi.nve.no/UserDocumentation/) |
 
@@ -105,7 +106,9 @@ requests a slightly wider period than selected, then clips the returned rows.
 For Norway, it does not automatically subdivide that period to meet the source's
 observation-count limit. If NVE reports that a response is too large, request
 shorter periods, as its documentation advises. Check the returned issues rather
-than treating a failed request as missing observations.
+than treating a failed request as missing observations. Inspect RivRetrieve's
+default pacing with `rr.policy("no_nve")` and see
+[Request policies](../request-policies.md) for override options.
 
 ## What you can retrieve
 

@@ -11,6 +11,7 @@
 | Stations in the catalogue | 8,120 river-gauge stations, all with at least one selectable series |
 | Station metadata | Station name only. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit. Inspect with `rr.policy("au_bom")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by BoM | Creative Commons Attribution (see [Terms and citation](#terms-and-citation)) |
 | Agency documentation | [Water Data Online](https://www.bom.gov.au/waterdata/) |
 
@@ -291,8 +292,6 @@ A published null remains a row with `value=null` rather than being dropped.
 An absent observation supplies no row. A failed request remains an issue and
 an identified outcome alongside independent successful records. Check
 [issues](../usage.md#issues) before interpreting gaps or empty results.
-
-BoM's service does not publish a numeric request-rate limit.
 
 A small number of stations carry physically implausible coordinates exactly as
 BoM's own `getStationList` publishes them. Several Seqwater (Queensland)

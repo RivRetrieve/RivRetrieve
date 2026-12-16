@@ -12,6 +12,7 @@
 | Stations in the catalogue | 689. Availability depends on quantity and product |
 | Station metadata | Station name (`Naam`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit. Inspect with `rr.policy("nl_rws")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by Rijkswaterstaat | Public Domain Mark 1.0 / CC0 1.0 |
 | Agency documentation | [Rijkswaterstaat Waterdata](https://rijkswaterstaatdata.nl/onze-data/waterdata/) |
 
@@ -56,10 +57,7 @@ The request returned seven daily mean discharge values in m³/s from March 1 to
 not establish the quality of the values).
 
 `cache="bypass"` requests Rijkswaterstaat's service directly without reading or
-writing a local cache. Rijkswaterstaat publishes no numeric rate limit for
-DDAPI 2.0, and RivRetrieve's default operating recommendation
-(`rr.policy("nl_rws")`) paces live requests sequentially at `1.0 s`
-(`max_in_flight=1`).
+writing a local cache.
 
 This output was checked live on 2026-11-30. Published values can change, so a
 later retrieval need not reproduce this output exactly. See
@@ -210,7 +208,8 @@ Suggested citation (RivRetrieve recommendation, not a publisher requirement):
 > Bron: Rijkswaterstaat – Waterwebservices
 
 See [Rijkswaterstaat Waterdata](https://rijkswaterstaatdata.nl/onze-data/waterdata/)
-for current service terms, and `rr.policy("nl_rws")` for request pacing details.
+for current service terms, and `rr.policy("nl_rws")` or
+[Request policies](../request-policies.md) for request pacing details.
 
 ## Sources
 

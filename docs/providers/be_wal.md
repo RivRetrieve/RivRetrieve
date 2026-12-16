@@ -12,6 +12,7 @@
 | Stations in the catalogue | 338 flowing-water gauges. Availability depends on station, series, and period |
 | Station metadata | Station name, water-body name, and catchment drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit; SPW terms (Art. 5) prohibit server-overloading calls. Inspect with `rr.policy("be_wal")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms | End-user read and download permitted free of charge; third-party redistribution and commercial diffusion require prior SPW authorization; source attribution required (`Sources des données : Service public de Wallonie` or `SPW`) |
 | Agency documentation | [SPW Hydrométrie portal](https://hydrometrie.wallonie.be/), [Legal notice (*Mentions légales*)](https://hydrometrie.wallonie.be/mentions-legales.html), [KiWIS `queryServices` (`datasource=0`)](https://hydrometrie.wallonie.be/services/KiWIS/KiWIS?service=kisters&type=queryServices&datasource=0) |
 
@@ -94,8 +95,8 @@ anonymous HTTP 200 observations on KiWIS and remain selectable.
 
 No API key or account is required. RivRetrieve searches the packaged station and
 series catalogue offline, and `rr.fetch` requests observations over HTTPS using
-the shared request policy (`rr.policy("be_wal")`: `0.25 s` minimum interval and
-up to `2` in-flight requests by default). SPW publishes no numeric rate limit,
+the shared request policy (`rr.policy("be_wal")`; see
+[Request policies](../request-policies.md)). SPW publishes no numeric rate limit,
 while `LicServicesSPW.pdf` Art. 5 prohibits disproportionate or
 server-overloading calls.
 

@@ -12,6 +12,7 @@
 | Stations in the catalogue | 1,604 (all have at least one selectable series; availability varies by product and period) |
 | Station metadata | Station name, water-body name, catchment area, and station altitude. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit. Inspect with `rr.policy("uk_nrfa")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms | Click-Through Licence for NRFA API access (30-day client cache limit; attribution required). See [Terms and citation](#terms-and-citation) |
 | Agency documentation | [NRFA API help](https://nrfaapps.ceh.ac.uk/nrfa/nrfa-api.html), [NRFA glossary](https://nrfa.ceh.ac.uk/help/nrfa-glossary) |
 

@@ -12,6 +12,7 @@
 | Stations in the catalogue | 68 operational inland gauges (66 river gauges and 2 diversion canals) |
 | Station metadata | Station name and water-body name. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit. Inspect with `rr.policy("bg_nimh")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms stated by NIMH | NIMH Open Data Terms (`consent.js`, Directive (EU) 2019/1024, Directive 2003/4/EC, INSPIRE 2007/2/EC); mandatory НИМХ / NIMH attribution and transformation notice required |
 | Agency documentation | [NIMH Open Data portal](https://info.meteo.bg/openData/), [NIMH River Runoff](https://info.meteo.bg/openData/river-runoff/), [NIMH Hydrology Division](https://hydro.bg/) |
 
@@ -111,11 +112,6 @@ at `08:00` local civil time (`Europe/Sofia`):
   `H` from centimetres (`cm`) to canonical metres (`m`, `× 0.01`). Negative
   stage values below local gauge zero (for example `-0.84 m` on 2026-11-30 at
   station `51880`) are physically valid and preserved without filtering.
-- **Polite service policy:** Service `bg_nimh.opendata` (inspectable via
-  `rr.policy("bg_nimh")`) recommends `minimum_interval_seconds=0.25` and
-  `max_in_flight=2` with zero hard publisher numeric rate limits. Callers can
-  adjust pacing via `RequestPolicy`, `ServicePolicyOverride`, or
-  `RIVRETRIEVE_MAX_IN_FLIGHT`.
 
 ## Source annotations
 

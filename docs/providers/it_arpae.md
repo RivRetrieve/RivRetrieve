@@ -12,6 +12,7 @@
 | Stations in the catalogue | 380 flowing-water river and canal gauges (525 selectable series). Availability depends on station, quantity, variant, and period |
 | Station metadata | Station name, water-body name, and elevation (drainage area is not published). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit (separate pacing across `eve_rest`, `dati_simc`, and `rt_data`). Inspect with `rr.policy("it_arpae")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by ARPAE | Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0); mandatory attribution (`Arpae Emilia-Romagna`, `https://www.arpae.it/`, licence link, and modification notice) |
 | Agency documentation | [ARPAE Open Data portal](https://dati.arpae.it/), [ARPAE Legal & Copyright (CC BY 4.0)](https://www.arpae.it/it/note-legali-e-copyright), [DB-All.e time-range specification](https://arpa-simc.github.io/dballe/general_ref/tranges.html), [Meteozen `rt_data` API doc](https://simc.arpae.it/meteozen/rt_data/apidoc) |
 
@@ -87,7 +88,8 @@ No API key or registration is required. RivRetrieve filters the packaged
 catalogue offline and fetches observations on demand from ARPAE's public JSON
 and NDJSON endpoints. Request pacing is separated across ARPAE's three upstream
 services (`it_arpae.eve_rest`, `it_arpae.dati_simc`, and `it_arpae.rt_data`),
-which you can inspect offline with `rr.policy("it_arpae")`:
+which you can inspect offline with `rr.policy("it_arpae")` (see
+[Request policies](../request-policies.md)):
 
 ```python
 station = rr.find(provider="it_arpae", station="11255")
@@ -165,12 +167,6 @@ streams (`525` selectable series in total: `133` `discharge_daily_mean`, `18`
   endpoints include explicit `"value": null` records for unmeasured slots (for
   example Spessa Po `11265` in July and August 1990). RivRetrieve preserves
   these as `null` rows distinct from absent dates.
-- **Polite service policy:** RivRetrieve recommends
-  `minimum_interval_seconds=0.25` and `max_in_flight=2` on `it_arpae.eve_rest`,
-  and `minimum_interval_seconds=0.5` and `max_in_flight=2` on
-  `it_arpae.dati_simc` and `it_arpae.rt_data` (zero hard publisher numeric rate
-  limits). Callers can adjust pacing via `RequestPolicy`,
-  `ServicePolicyOverride`, or `RIVRETRIEVE_MAX_IN_FLIGHT`.
 
 ## Source annotations
 

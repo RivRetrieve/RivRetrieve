@@ -12,6 +12,7 @@
 | Stations in the catalogue | 97. Availability depends on quantity and period |
 | Station metadata | Station name and water-body name. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | 180 requests/min and 20,000 requests/day per IP. Inspect with `rr.policy("lt_lhmt")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by LHMT | Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0), unless stated otherwise |
 | Agency documentation | [Meteo.lt API](https://api.meteo.lt/) |
 
@@ -165,6 +166,11 @@ month, or ends on one of its last two days. If that extra month is unpublished, 
 request is not reported as an issue. Twenty years at one station take about 240
 requests in a single `fetch`, whether it selects one quantity or both, so many
 stations add up quickly.
+
+RivRetrieve enforces both rolling-window limits within the current Python
+process. Inspect effective settings with `rr.policy("lt_lhmt")`, and see
+[Request policies](../request-policies.md) for quota waiting, logging, and
+`max_quota_wait` controls.
 
 ## Terms and citation
 

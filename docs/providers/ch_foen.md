@@ -12,6 +12,7 @@
 | Stations in the catalogue | 1,341. Availability depends on station, quantity, product and period |
 | Station metadata | Station name, water-body name, drainage area and elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | 500 requests per rolling 5 minutes per IP (HTTP 403); 10,000-row response cap. Inspect with `rr.policy("ch_foen")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms | Commercial and non-commercial use permitted; source attribution required |
 | Agency documentation | [Water observations](https://data.bafu.admin.ch/en/dataproduct-water-observations) |
 
@@ -289,17 +290,11 @@ or quotation. An access date is useful but is not one of those three required fi
 The API allows [data requests without an API key or account](https://data.bafu.admin.ch/api-aufbau),
 and it enforces a [rate limit](https://data.bafu.admin.ch/rate-limits) of 500
 requests per client IP within any rolling five-minute window (returning HTTP 403
-if that limit is exceeded). RivRetrieve tracks this 500-request rolling window
-within the current Python process and waits automatically between windows by
-default (`max_quota_wait=None`), so archive-scale retrievals complete without
-manual paging or hitting the rate limit. During pauses of 5 seconds or longer,
-RivRetrieve logs one `WARNING` notice per pause episode on `rivretrieve.quota`,
-and waiting remains interruptible with `KeyboardInterrupt`. Pass a finite
-`max_quota_wait` cap in seconds if you prefer long waits to stop early. Because
-coordination is process-local, RivRetrieve cannot observe requests sent by other
-processes or machines sharing the same IP address. See
-[Request policies and rate limits](../usage.md#request-policies-and-rate-limits)
-for policy options and logging controls.
+if that limit is exceeded). RivRetrieve tracks this rolling window within the
+current Python process, so it cannot observe requests sent by other processes or
+machines sharing the same IP address. Inspect effective settings with
+`rr.policy("ch_foen")`, and see [Request policies](../request-policies.md) for
+quota waiting, logging, and override options.
 The API also documents [pagination and result limits](https://data.bafu.admin.ch/pagination).
 
 ## Sources

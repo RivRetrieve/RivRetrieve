@@ -12,6 +12,7 @@
 | Stations in the catalogue | 619 river and canal gauges (615 with selectable series). Availability depends on station, quantity, product and period |
 | Station metadata | Station name, water-body name and drainage area (when published; see sentinel codes below). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit. Inspect with `rr.policy("si_arso")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by ARSO | Creative Commons Attribution 4.0 International (CC BY 4.0); mandatory source attribution (`Agencija Republike Slovenije za okolje (ARSO)`) |
 | Agency documentation | [ARSO surface-water archive](https://vode.arso.gov.si/hidarhiv/pov_arhiv_tab.php), [ARSO operational monitoring portal](https://www.arso.gov.si/vode/podatki/amp/), [Methodological notes (`HL09 III.Pojasnila_Explanation.pdf`)](https://www.arso.gov.si/vode/poro%c4%8dila%20in%20publikacije/HL09%20III.Pojasnila_Explanation.pdf), [Surface-water monitoring programme (2021)](https://www.arso.gov.si/vode/poro%c4%8dila%20in%20publikacije/Program%20hidrolo%c5%a1kega%20monitoringa%20povr%c5%a1inskih%20voda_od%202021.pdf) |
 

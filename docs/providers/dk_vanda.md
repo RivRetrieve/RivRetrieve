@@ -12,6 +12,7 @@
 | Stations in the catalogue | 1,565. Availability depends on station and quantity |
 | Station metadata | Station name and drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit. Inspect with `rr.policy("dk_vanda")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms | Creative Commons CC0 1.0 (no attribution required). See [Terms and citation](#terms-and-citation) |
 | Agency documentation | [VandA Hydro-API wiki](https://github.com/danmarksmiljoeportal/VanDa/wiki/Hydro-API), [Swagger reference](https://vandah.miljoeportal.dk/api/swagger/index.html) |
 

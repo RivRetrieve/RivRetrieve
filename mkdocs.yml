@@ -101,6 +101,7 @@ nav:
   - Usage: usage.md
   - API Reference: reference.md
   - Station Metadata: station-metadata.md
+  - Request Policies: request-policies.md
   - Station Map: map.md
   - Providers:
       - Argentina (INA): providers/ar_ina.md

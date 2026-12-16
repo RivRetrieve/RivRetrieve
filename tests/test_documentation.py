@@ -53,6 +53,7 @@ PAGES = [
     "docs/architecture.md",
     "docs/reference.md",
     "docs/examples/camels-us.md",
+    "docs/request-policies.md",
     "docs/station-metadata.md",
     "docs/catalogue-evidence.md",
     "docs/maintenance/evidence.md",
@@ -169,3 +170,125 @@ def test_station_metadata_examples_match_documented_output(capsys):
         expected = "".join(line[2:] + "\n" for line in block.splitlines() if line.startswith("# "))
         exec(compile(block, f"station-metadata.md:block-{index}", "exec"), scope)
         assert capsys.readouterr().out == expected, f"Metadata example {index} output changed"
+
+
+def test_generated_service_policies_table_is_current():
+    namespace = runpy.run_path(str(ROOT / "scripts/generate_reference.py"))
+    start = namespace["SERVICE_POLICIES_START"]
+    end = namespace["SERVICE_POLICIES_END"]
+    text = (ROOT / "docs/request-policies.md").read_text(encoding="utf-8")
+    assert start in text and end in text
+    section = text.split(start, 1)[1].split(end, 1)[0].strip() + "\n"
+    assert section == namespace["render_service_policies_table"]()
+
+
+def test_service_policies_generator_surfaces_all_services_bounds_and_drift(tmp_path):
+    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
+    from rivretrieve._internal.providers.registration import load_manifest
+    from rivretrieve._internal.request_policy import AuthTier, RequestPolicy, resolve_service_policy
+
+    namespace = runpy.run_path(str(ROOT / "scripts/generate_reference.py"))
+    table = namespace["render_service_policies_table"]()
+    data_rows = [line for line in table.splitlines() if line.startswith("| [`")]
+    assert len(data_rows) == 35
+    for provider_id in BUILTIN_PROVIDER_IDS:
+        assert f"[`{provider_id}`](providers/{provider_id}.md)" in table
+
+    rows_by_key = {}
+    for row in data_rows:
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+        rows_by_key[(cells[1].strip("`"), cells[2])] = cells
+
+    assert "page max 10,000 (publisher)" in rows_by_key[("ch_foen.bafu_graphql", "public")][6]
+    assert "500 / 5 min" in rows_by_key[("ch_foen.bafu_graphql", "public")][7]
+    assert "page max 20,000 (publisher)" in rows_by_key[("ee_est.keskkonnaandmed", "public")][6]
+    assert "page 2,500 (publisher max 20,000)" in rows_by_key[("fr_hubeau.api", "public")][6]
+    assert "page 500 (correctness)" in rows_by_key[("fi_syke.odata", "public")][6]
+    assert "window 366 d (publisher)" in rows_by_key[("br_ana.hidroweb", "keyed")][6]
+    assert rows_by_key[("pe_senamhi.api", "public")][4] == "1 s (publisher)"
+    assert rows_by_key[("pe_senamhi.api", "public")][5] == "1 (publisher)"
+    assert "page 50,000 (publisher)" in rows_by_key[("usgs_nwis.waterdata", "anonymous")][6]
+    assert "unpublished per IP (publisher)" in rows_by_key[("usgs_nwis.waterdata", "anonymous")][7]
+    assert "page 50,000 (publisher)" in rows_by_key[("usgs_nwis.waterdata", "keyed")][6]
+    assert "1,000 / h per account" in rows_by_key[("usgs_nwis.waterdata", "keyed")][7]
+
+    with pytest.raises(ValueError, match="marker"):
+        namespace["update_marked_section"](
+            "no markers here",
+            namespace["SERVICE_POLICIES_START"],
+            namespace["SERVICE_POLICIES_END"],
+            table,
+        )
+
+    ref_copy = tmp_path / "reference-tables.md"
+    pol_copy = tmp_path / "request-policies.md"
+    ref_copy.write_text(namespace["render_tables"](), encoding="utf-8")
+    pol_copy.write_text(
+        f"{namespace['SERVICE_POLICIES_START']}\n{table}{namespace['SERVICE_POLICIES_END']}\n",
+        encoding="utf-8",
+    )
+    namespace["sync_reference_files"](ref_copy, pol_copy, check=True)
+
+    pol_copy.write_text(
+        f"{namespace['SERVICE_POLICIES_START']}\n| drifted |\n{namespace['SERVICE_POLICIES_END']}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit):
+        namespace["sync_reference_files"](ref_copy, pol_copy, check=True)
+
+    pol_copy.write_text(
+        f"{namespace['SERVICE_POLICIES_START']}\n{table}{namespace['SERVICE_POLICIES_END']}\n",
+        encoding="utf-8",
+    )
+    ref_copy.write_text("drifted\n", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        namespace["sync_reference_files"](ref_copy, pol_copy, check=True)
+
+    first_declared = load_manifest(BUILTIN_PROVIDER_IDS)[0]
+    first_policy = first_declared.declaration.service_policies[0]
+    divergent = resolve_service_policy(
+        first_policy,
+        provider_ids=(first_declared.provider_id,),
+        auth_tier=AuthTier.PUBLIC,
+        caller_policy=RequestPolicy(timeout_seconds=15.0),
+        env={},
+        dotenv={},
+    )
+    with pytest.raises(ValueError, match="timeout_seconds"):
+        namespace["validate_uniform_transport_defaults"]([divergent])
+
+
+def test_provider_pages_document_request_policy_consistently():
+    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
+
+    for provider_id in BUILTIN_PROVIDER_IDS:
+        path = ROOT / "docs/providers" / f"{provider_id}.md"
+        assert path.is_file(), f"Missing provider page: {path}"
+        text = path.read_text(encoding="utf-8")
+        assert "../usage.md#request-policies-and-rate-limits" not in text, provider_id
+
+        table_lines = []
+        in_table = False
+        for line in text.splitlines():
+            if line.startswith("|"):
+                in_table = True
+                table_lines.append(line)
+            elif in_table:
+                break
+
+        policy_rows = [line for line in table_lines if line.startswith("| Request policy |")]
+        assert len(policy_rows) == 1, (provider_id, policy_rows)
+        row = policy_rows[0]
+        assert f'`rr.policy("{provider_id}")`' in row, (provider_id, row)
+        assert "](../request-policies.md#policies-by-provider)" in row, (provider_id, row)
+
+
+def test_request_policies_examples_match_documented_output(capsys, monkeypatch, tmp_path):
+    monkeypatch.delenv("RIVRETRIEVE_MAX_QUOTA_WAIT", raising=False)
+    monkeypatch.delenv("RIVRETRIEVE_MAX_IN_FLIGHT", raising=False)
+    monkeypatch.chdir(tmp_path)
+    scope = {}
+    for index, block in enumerate(python_blocks(ROOT / "docs/request-policies.md"), start=1):
+        expected = "".join(line[2:] + "\n" for line in block.splitlines() if line.startswith("# "))
+        exec(compile(block, f"request-policies.md:block-{index}", "exec"), scope)
+        assert capsys.readouterr().out == expected, f"Request policies example {index} output changed"
