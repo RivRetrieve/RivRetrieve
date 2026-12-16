@@ -14,7 +14,8 @@ import pytest
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-from rivretrieve._internal.recordings import ReplayTransport
+from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.recordings import RecordingTransport, ReplayTransport
 from tests.test_de_bayern_recorded_public import _envelope_from_capture
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
@@ -171,7 +172,7 @@ def test_de_bayern_page_selection_discovery_and_catalogue_claims_are_offline(
         "| Germany (Bavaria) | Bayerisches Landesamt für Umwelt (LfU), Gewässerkundlicher Dienst Bayern (GKD Bayern) | `de_bayern` | 593 | Open |"
         in readme_text
     )
-    assert "de_bayern" in readme_text and "de_pegelonline" in readme_text
+    assert "both `de_bayern` and `de_pegelonline`" in readme_text
 
 
 @pytest.mark.recorded(_SCOPE)
@@ -184,7 +185,8 @@ def test_de_bayern_page_retrieval_example_matches_recorded_response(
     code, expected_output = matched[0]
 
     replay = ReplayTransport((_envelope_from_capture(retained_evidence_root, "access_web", "daily-q-11944004-2024"),))
-    monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
+    recorded = RecordingTransport(replay)
+    monkeypatch.setattr(discovery, "HttpClient", lambda: recorded)
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.chdir(tmp_path)
 
@@ -194,6 +196,7 @@ def test_de_bayern_page_retrieval_example_matches_recorded_response(
         exec(compile(code, "de_bayern.md:retrieval", "exec"), namespace)
 
     assert output.getvalue() == expected_output
+    assert len(recorded.recordings) == 1
     result = namespace["result"]
     assert result.data.height == 366  # type: ignore[attr-defined]
     assert result.data["value"].null_count() == 0  # type: ignore[attr-defined]
@@ -202,3 +205,5 @@ def test_de_bayern_page_retrieval_example_matches_recorded_response(
     assert "Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de" in str(
         result.provenance.citation  # type: ignore[attr-defined]
     )
+    with pytest.raises(FatalContractError):
+        rr.to_utc(result)  # type: ignore[arg-type]

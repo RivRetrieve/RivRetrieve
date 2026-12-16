@@ -235,10 +235,9 @@ unmodified:
   to `1904-12-31` at `24022003` *Schweinfurt Neuer Hafen* on the Main, whose
   published *Datenbestand* begins `01.11.1899`, and `1901-01-01` to `1905-12-31`
   at `11402001` *Kempten* on the Iller), and sub-daily discharge is verified
-  back to `1980` at `11402001`. Individual station start dates are not stored in
-  the packaged catalogue (`published_record_start_date` and
-  `published_record_end_date` are `null`), so a listed series need not cover
-  every requested year.
+  back to `1980` at `11402001`. Individual station start and end dates are not
+  stored in the packaged catalogue, so a listed series need not cover every
+  requested year.
 - **Coordinates and station metadata:** Station coordinates come from GKD
   Bayern's map feeds without a declared coordinate reference system, so `crs` is
   `unknown`. `rr.metadata(selection)` reports four roles:
@@ -252,10 +251,11 @@ unmodified:
     water-temperature-only gauges is withheld.
 - **Empty windows vs failed or firewall-rejected responses:** Valid historical
   queries outside a gauge's record span return an empty observation table with
-  zero rows and no error issues. Non-table responses (including HTTP 404 or an
-  F5 BIG-IP firewall `Request Rejected` page, even when served with HTTP 200)
-  are reported as structural failure issues (`source.unsupported_structure`)
-  rather than empty observations.
+  zero rows and no error issues. HTTP error statuses (such as HTTP 404 or 503)
+  are reported as transport failure issues, and HTTP 200 non-table HTML pages
+  (such as an F5 BIG-IP firewall `Request Rejected` page) are reported as
+  structural failure issues (`source.unsupported_structure`). Neither is
+  returned as an empty observation window.
 
 ## Terms and citation
 
