@@ -214,13 +214,16 @@ def _station_info_bytes(
     ).encode("utf-8")
 
 
+_RETRIEVED_AT = datetime(2026, 11, 16, 14, 0, tzinfo=UTC)
+
+
 def _ok_response(request: TransportRequest, content: bytes) -> TransportResponse:
     return TransportResponse(
         status_code=200,
         content=content,
         url=request.url,
         request_parameters=request.params or {},
-        retrieved_at=datetime(2026, 11, 16, 14, 0, tzinfo=UTC),
+        retrieved_at=_RETRIEVED_AT,
         content_type="application/json",
     )
 
@@ -896,7 +899,12 @@ def test_drive_shared_peak_prerequisite_receipts_partial_failures_and_store_reus
     assembled = driver_module.drive(
         req,
         stages,
-        provenance=ObservationProvenance(source="test", provider_id=ProviderId("uk_nrfa"), request={}),
+        provenance=ObservationProvenance(
+            source="test",
+            provider_id=ProviderId("uk_nrfa"),
+            request={},
+            requested_at=_RETRIEVED_AT,
+        ),
         receipts=ReceiptMode.INCLUDE,
         transport=transport,
         cache="reuse",
@@ -964,7 +972,12 @@ def test_drive_shared_peak_prerequisite_receipts_partial_failures_and_store_reus
     reused = driver_module.drive(
         reused_req,
         stages,
-        provenance=ObservationProvenance(source="test", provider_id=ProviderId("uk_nrfa"), request={}),
+        provenance=ObservationProvenance(
+            source="test",
+            provider_id=ProviderId("uk_nrfa"),
+            request={},
+            requested_at=_RETRIEVED_AT + timedelta(days=1),
+        ),
         transport=no_call_transport,
         cache="reuse",
         store=store,
