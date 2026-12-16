@@ -124,14 +124,14 @@ def _provenance():
         statements=(
             SourceStatement(
                 kind="license",
-                exact_text="CC BY 4.0",
+                exact_text="CC-BY 4.0",
                 recording_id="estmodel-stations-500",
                 fact="source.provider.terms",
                 verification_status="verified_public_recording",
             ),
             SourceStatement(
                 kind="citation",
-                exact_text="Estonian Environment Agency (Keskkonnaagentuur)",
+                exact_text="Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile.",
                 recording_id="estmodel-stations-500",
                 fact="source.provider.attribution",
                 verification_status="verified_public_recording",
@@ -374,8 +374,11 @@ def test_selected_inputs_publish_deterministic_catalogue(
         assert pairs.filter(pl.col("availability") == "unavailable").height == 48
         assert pairs.filter(pl.col("availability") == "unknown").height == 0
         provider = json.loads((output / "provider.json").read_bytes())
-        assert provider["license"] == "CC BY 4.0"
-        assert provider["citation"] == "Estonian Environment Agency (Keskkonnaagentuur)"
+        assert provider["license"] == "CC-BY 4.0"
+        assert (
+            provider["citation"]
+            == "Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile."
+        )
         assert STATION_METADATA_NOTICE in json.dumps(
             json.loads((output / "croissant.json").read_bytes()), ensure_ascii=False
         )

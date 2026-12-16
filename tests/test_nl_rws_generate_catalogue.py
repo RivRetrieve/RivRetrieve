@@ -556,7 +556,8 @@ def test_packaged_nl_rws_catalogue_loads_cleanly() -> None:
     catalogue_dir = Path("src/rivretrieve/_internal/providers/nl_rws/catalogue")
     artifact = load_packaged_catalogue_artifact(catalogue_dir, on_issue="raise")
     assert artifact.provider_info["provider_id"] == "nl_rws"
-    assert artifact.provider_info["license"] == "CC0-1.0"
+    assert artifact.provider_info["license"] == VERIFIED_LICENSE
+    assert artifact.provider_info["citation"] is None
     assert len(artifact.stations) == 689
     assert len(artifact.products) == 8
     assert artifact.stations["crs"].unique().to_list() == ["EPSG:4258"]
