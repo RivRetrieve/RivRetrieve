@@ -56,7 +56,7 @@ Trim repetition and generic textbook writing advice across the existing 7 sectio
   - Give readable code examples with accurate output in comments and blank lines between logical steps.
 - **Before and after examples:** Retain 2 to 3 compact before/after examples illustrating the shift from internal provenance or unit-code jargon to practical user prose.
 - **Relocated `Public API docstrings` section (~3 to 4 lines):**
-  - Use NumPy-style docstrings for public functions and user-facing returned types, methods, and attributes (including those implemented under `_internal`) rendered by `mkdocstrings`.
+  - Use NumPy-style docstrings (rendered by `mkdocstrings`) for public functions and user-facing returned types, methods, and attributes, including those implemented under `_internal`.
   - Omit redundant prose or sections when the name and signature already explain the interface; document non-obvious constraints, units, return contents, side effects, and failure behavior.
   - Follow the same prose rules above and keep docstrings accurate when interfaces change.
 
@@ -66,15 +66,16 @@ Remove the root `CLAUDE.md` file (currently a 1-line stub: `See [AGENTS.md](./AG
 
 ### 4. Update affected internal links
 
-Update `docs/development-conventions.md` (currently line 38 links to `../AGENTS.md#public-api-docstrings`) so the public API docstring reference points to the relocated section in `docs/AGENTS.md` and remains valid under both the repository link test and MkDocs builds.
+Update `docs/development-conventions.md` (currently line 38 links to `../AGENTS.md#public-api-docstrings`) so it points to the relocated section in `docs/AGENTS.md` via the GitHub URL (`https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/AGENTS.md#<anchor>` matching the exact heading slug written in `docs/AGENTS.md`, or by combining lines 37 and 38 into a single GitHub URL to `docs/AGENTS.md`). Do not use a relative `(AGENTS.md#...)` link: `mkdocs.yml` excludes `docs/AGENTS.md` from site output and `docs/hooks.py` only rewrites links outside `docs/`, so a relative link breaks the built documentation site. If a `#<anchor>` fragment is used on the GitHub URL, verify manually that it matches the chosen heading slug in `docs/AGENTS.md` because neither `tests/test_documentation.py` nor `mkdocs build --strict` checks external URL fragments.
 
 ## Repository facts verified on `main`
 
 - Root `AGENTS.md` is 94 lines (previously reduced from 61 KB in `planning/visions/2026-09-02-streamline-agents-md.md`, then incrementally expanded).
-- `docs/AGENTS.md` is 150 lines; `CLAUDE.md` is 1 line.
-- `mkdocs.yml` line 12 excludes `AGENTS.md` from `docs/` via `exclude_docs: AGENTS.md`, which is why `docs/development-conventions.md` line 37 currently links to `docs/AGENTS.md` using a GitHub URL (`https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/AGENTS.md`).
+- `docs/AGENTS.md` is 150 lines (with 3 before/after examples plus a 4th prose subsection on provider introductions); `CLAUDE.md` is 1 line.
+- `mkdocs.yml` line 12 excludes `AGENTS.md` from `docs/` via `exclude_docs: AGENTS.md`, and `docs/hooks.py` (`on_page_markdown`) rewrites relative links targeting files outside `docs/` (or under `docs/provider_ports/`) to GitHub URLs, not links inside `docs/`. That is why `docs/development-conventions.md` line 37 already links to `docs/AGENTS.md` using a GitHub URL (`https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/AGENTS.md`).
 - `docs/maintenance/provider-ports.md` line 538 links to `../AGENTS.md` (resolving to `docs/AGENTS.md`). That link must remain valid.
-- `tests/test_documentation.py` (`test_documentation_local_links_and_python_syntax`, lines 70 to 89) checks every local Markdown link and `#heading` fragment anchor across listed documentation pages (including `docs/development-conventions.md`). Removing `#public-api-docstrings` from root `AGENTS.md` will fail this test unless `docs/development-conventions.md` is updated.
+- `tests/test_documentation.py` (`test_documentation_local_links_and_python_syntax`, lines 70 to 89) checks every local Markdown link and `#heading` fragment anchor across listed documentation pages (including `docs/development-conventions.md`), while skipping `https://` URLs.
+- `tests/test_reference_contracts.py` runs an offline `mkdocs build --strict` against stubbed documentation assets and renders `development-conventions/index.html`, catching broken site links.
 - `tests/test_uk_nrfa_documentation.py` line 218 explicitly asserts `"\u2014" not in page, "docs/AGENTS.md forbids em dashes in docs/providers/uk_nrfa.md"`.
 - `pyproject.toml` does not list `xarray` in either runtime or dev dependencies, confirming the `xr.testing.assert_identical` snippet in `AGENTS.md` is stale.
 - No workflow under `.github/workflows/` references `AGENTS.md` or `CLAUDE.md`.
@@ -82,18 +83,18 @@ Update `docs/development-conventions.md` (currently line 38 links to `../AGENTS.
 ## Scope boundaries and exclusions
 
 - **In scope:** Root `AGENTS.md`, `docs/AGENTS.md`, deletion of `CLAUDE.md`, and link updates in `docs/development-conventions.md` (and any other active doc reference found to break).
-- **Out of scope:** Any changes to Python source code, tests, catalogues, provider behavior, CI workflows, `mkdocs.yml`, or other documentation content outside fixing broken references. Do not reopen architecture, testing, or evidence policies owned by `docs/architecture.md` and `docs/maintenance/*.md`.
+- **Out of scope:** Any changes to Python source code, tests, catalogues, provider behavior, CI workflows, `mkdocs.yml`, `docs/hooks.py`, or other documentation content outside fixing broken references. Do not reopen architecture, testing, or evidence policies owned by `docs/architecture.md` and `docs/maintenance/*.md`.
 
 ## Implementation discretion
 
 - Exact wording, heading titles, and bullet grouping in root `AGENTS.md` and `docs/AGENTS.md`, provided the length targets and settled rules are respected.
-- Which 2 to 3 before/after examples from the existing 4 in `docs/AGENTS.md` best illustrate the prose standard in compact form.
-- Exact link format in `docs/development-conventions.md` for the relocated `Public API docstrings` section, provided both `tests/test_documentation.py` and MkDocs strict link checking succeed (note that `mkdocs.yml` excludes `docs/AGENTS.md` from site output).
+- Which 2 to 3 before/after examples from the existing 3 in `docs/AGENTS.md` best illustrate the prose standard in compact form (and whether to fold the existing provider-introduction note into the practical-substance bullets or omit it since provider-page scope already lives in `docs/maintenance/provider-ports.md`).
+- Whether `docs/development-conventions.md` lines 37 and 38 keep two GitHub links (with a verified `#<anchor>` for the docstring section) or combine them into a single GitHub link to `docs/AGENTS.md`.
 
 ## Evidence of completion
 
 1. Root `AGENTS.md` is concise (around 30 lines) and contains only the settled purpose/architecture link, `uv` and verification commands plus mirror and `nominal_window_misuse.py` landmines, hard source-fidelity / failure-isolation / evidence-security boundaries, and progressive-disclosure pointers, with `Library boundaries and types`, `Tests` (including `xr.testing`), and `Public API docstrings` removed.
 2. `docs/AGENTS.md` is concise (around 55 to 65 lines), preserves the hydrology audience, explicit anti-AI-prose rules (including the em-dash prohibition), practical-consequence framing, 2 to 3 compact before/after examples, and includes the relocated `Public API docstrings` section.
 3. `CLAUDE.md` is deleted.
-4. `docs/development-conventions.md` and `docs/maintenance/provider-ports.md` have valid links with no broken anchors or stale references to `#public-api-docstrings` in root `AGENTS.md`.
-5. `uv run pytest --logic-only tests/test_documentation.py tests/test_uk_nrfa_documentation.py` passes, and no unrelated files are modified.
+4. `docs/development-conventions.md` uses a valid GitHub URL to `docs/AGENTS.md` (with a verified matching heading anchor if anchored), no stale references to `../AGENTS.md#public-api-docstrings` remain, and `docs/maintenance/provider-ports.md` line 538 still resolves to `docs/AGENTS.md`.
+5. `uv run pytest --logic-only tests/test_documentation.py tests/test_reference_contracts.py tests/test_uk_nrfa_documentation.py` passes, and no unrelated files are modified.
