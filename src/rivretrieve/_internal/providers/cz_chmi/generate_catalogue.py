@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -19,6 +18,7 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
+from rivretrieve._internal.catalogues.inputs import read_fixture_json, read_live_json
 from rivretrieve._internal.catalogues.native import (
     NativeTable,
     RetrievedAt,
@@ -29,14 +29,12 @@ from rivretrieve._internal.catalogues.native import (
 from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
-    PROVIDER_INFO_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
     AvailabilityDtype,
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError
@@ -48,14 +46,6 @@ from rivretrieve._internal.providers.cz_chmi.origins import (
     NATIVE_TABLE_BYTE_SIZE,
     NATIVE_TABLE_SHA256,
     build_acquisition_provenance,
-)
-from rivretrieve._internal.request_policy import resolve_service_policy
-from rivretrieve._internal.transport import (
-    HttpMethod,
-    TransportFailure,
-    TransportRequest,
-    build_publisher_transport,
-    close_transport,
 )
 
 PROVIDER_ID = ProviderId("cz_chmi")
@@ -254,11 +244,6 @@ def validate_generated_catalogue(
     stations: StationCatalog,
     station_products: StationProductCatalog,
 ) -> None:
-    provider_info_df = pl.DataFrame([provider_info], schema=PROVIDER_INFO_CATALOG_SCHEMA.polars_schema)
-    validate_catalogue(provider_info_df, PROVIDER_INFO_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(products, PRODUCT_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(stations, STATION_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(station_products, STATION_PRODUCT_CATALOG_SCHEMA, on_issue="raise")
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -277,8 +262,7 @@ def write_catalogue(
     native_table: NativeTable | None = None,
 ) -> None:
     """Write a catalogue using adopted build inputs and its verified native table."""
-    from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.cz_chmi.origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
@@ -289,28 +273,22 @@ def write_catalogue(
     if build_inputs is None or native_table is None:
         raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
 
-    output_path = Path(out_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
-    with (output_path / "provider.json").open("w", encoding="utf-8") as file:
-        json.dump(catalogue.provider_info, file, sort_keys=True, separators=(",", ":"))
-        file.write("\n")
-    catalogue.products.write_parquet(output_path / "products.parquet")
-    catalogue.stations.write_parquet(output_path / "stations.parquet")
-    catalogue.station_products.write_parquet(output_path / "station_products.parquet")
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        {name: (output_path / name).read_bytes() for name in REQUIRED_ARTIFACT_FILES},
-        source_config=source_config(),
-        source_mappings=SERIES_MAPPINGS,
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
         station_metadata_notice=STATION_METADATA_NOTICE,
         transformation_implementations=TRANSFORMATION_IMPLEMENTATIONS,
+        source_config=source_config(),
+        source_mappings=SERIES_MAPPINGS,
     )
-    for name, content in metadata.items():
-        (output_path / name).write_bytes(content)
 
 
 def _extract_stations(raw_metadata: dict[str, object]) -> list[dict[str, object]]:
@@ -380,36 +358,20 @@ def _native_station_row(item: dict[str, object], *, row_number: int) -> dict[str
 
 
 def _read_fixture_json(path: Path) -> dict[str, object]:
-    try:
-        with path.open(encoding="utf-8") as file:
-            value = json.load(file)
-    except OSError as exc:
-        raise FatalContractError(f"Unable to read cz_chmi metadata fixture: {path}") from exc
-    except json.JSONDecodeError as exc:
-        raise FatalContractError(f"cz_chmi metadata fixture is not valid JSON: {path}") from exc
-    if not isinstance(value, dict):
-        raise FatalContractError("cz_chmi metadata fixture must contain a JSON object")
-    return cast("dict[str, object]", value)
+    return cast("dict[str, object]", read_fixture_json(path, expected_type=dict, label="cz_chmi metadata"))
 
 
 def _read_live_json(url: str) -> dict[str, object]:
-    transport = build_publisher_transport(resolve_service_policy(_CHMI_POLICY, provider_ids=(str(PROVIDER_ID),)))
-    try:
-        response = transport.send(TransportRequest(method=HttpMethod.GET, url=url))
-        if response.status_code < 200 or response.status_code >= 300:
-            raise FatalContractError(f"cz_chmi metadata live request failed with HTTP {response.status_code}")
-        value = json.loads(response.content.decode("utf-8"))
-    except TransportFailure as exc:
-        if exc.status_code is not None:
-            raise FatalContractError(f"cz_chmi metadata live request failed with HTTP {exc.status_code}") from exc
-        raise FatalContractError("cz_chmi metadata live request failed") from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise FatalContractError("cz_chmi metadata live response is not valid JSON") from exc
-    finally:
-        close_transport(transport)
-    if not isinstance(value, dict):
-        raise FatalContractError("cz_chmi metadata live response must contain a JSON object")
-    return cast("dict[str, object]", value)
+    return cast(
+        "dict[str, object]",
+        read_live_json(
+            url,
+            policy=_CHMI_POLICY,
+            provider_id=str(PROVIDER_ID),
+            expected_type=dict,
+            label="cz_chmi metadata",
+        ),
+    )
 
 
 def _required_native_coordinate(value: object, station_id: str, label: str) -> float:

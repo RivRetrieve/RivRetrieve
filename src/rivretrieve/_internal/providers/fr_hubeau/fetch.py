@@ -4,32 +4,28 @@ Contributed by: Thiago von Däniken
 """
 
 import hashlib
-import json
 from collections.abc import Hashable, Mapping
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from uuid import uuid4
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
     ProviderConfig,
     RenderedWindow,
-    SourceAcquisition,
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.page_acquisition import PageAcquisition
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
 from rivretrieve._internal.providers.fr_hubeau.config import SERIES_MAPPINGS, FrHubeauSourceCoordinates
 from rivretrieve._internal.providers.fr_hubeau.parse import (
     interpret_batch_page,
-    next_url_from_document,
 )
 from rivretrieve._internal.request_planning import (
     BatchPageStep,
     BatchPaginationSpec,
     BatchSelector,
+    ChainFinalization,
     ConsumerNeed,
     LookupResolution,
     ObservationPlan,
@@ -37,52 +33,89 @@ from rivretrieve._internal.request_planning import (
     PlannedObservationRequest,
     UnseenConsumerEvidence,
     effective_service_policy,
-    execute_planned_acquisition,
 )
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
     InventorySnapshot,
     OutcomeStatus,
     RetrievalOutcome,
-    SeriesScope,
     SeriesWindow,
     SourceSeries,
-    TimeAxis,
     stable_id,
 )
-from rivretrieve._internal.transport import HttpMethod, Transport, TransportRequest
+from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
 _DAILY_URL = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/obs_elab"
 _TEMPERATURE_URL = "https://hubeau.eaufrance.fr/api/v1/temperature/chronique"
 _PAGE_SIZE = 2500
+_MAX_HUBEAU_ROWS = 20_000
 _DAILY_BATCH_LIMIT = 50
+_DAILY_ROWS_PER_STATION_DAY = 1
+_DAILY_SAFE_PAGE_BUDGET = 10_000
 _TEMPERATURE_BATCH_LIMIT = 50
 _TEMPERATURE_ROWS_PER_STATION_DAY = 48
 _TEMPERATURE_SAFE_PAGE_BUDGET = 10_000
 
 
-def _temperature_batch_limit(window: RenderedWindow) -> int:
+def _window_days(window: RenderedWindow) -> int:
     if window.stop is None:
         raise FatalContractError("fr_hubeau product requires a rendered stop")
     start_day = date.fromisoformat(window.start)
     stop_day = date.fromisoformat(window.stop)
-    days = max(1, (stop_day - start_day).days + 1)
+    return max(1, (stop_day - start_day).days + 1)
+
+
+def _daily_batch_limit(window: RenderedWindow) -> int:
+    days = _window_days(window)
+    return max(
+        1,
+        min(_DAILY_BATCH_LIMIT, _DAILY_SAFE_PAGE_BUDGET // (_DAILY_ROWS_PER_STATION_DAY * days)),
+    )
+
+
+def _temperature_batch_limit(window: RenderedWindow) -> int:
+    days = _window_days(window)
     return max(
         1,
         min(_TEMPERATURE_BATCH_LIMIT, _TEMPERATURE_SAFE_PAGE_BUDGET // (_TEMPERATURE_ROWS_PER_STATION_DAY * days)),
     )
 
 
+@dataclass(slots=True)
+class _FrHubeauChainState:
+    expected_count: int | None = None
+    accumulated_rows: int = 0
+    failed_pairs: set[tuple[str, ProductId]] = field(default_factory=set)
+
+
+def _init_batch_chain(consumers: tuple[ConsumerNeed, ...], config: ProviderConfig) -> _FrHubeauChainState:
+    del consumers, config
+    return _FrHubeauChainState()
+
+
 def _definition_for(need: ConsumerNeed) -> SourceSeries:
     return SERIES_MAPPINGS[need.product].source_series("fr_hubeau", need.station, need.product)
 
 
-def _step_batch_page(
+def _chain_issues(consumers: tuple[ConsumerNeed, ...], reason: str) -> tuple[Issue, ...]:
+    return tuple(
+        _cursor_issue(need.station, need.product, _definition_for(need).series_id, reason) for need in consumers
+    )
+
+
+def _step_batch_chain(
+    state_obj: object,
     payload,
     consumers: tuple[ConsumerNeed, ...],
     config: ProviderConfig,
 ) -> BatchPageStep:
+    assert isinstance(state_obj, _FrHubeauChainState)
     interpreted = interpret_batch_page(payload, consumers, config)
+    state_obj.failed_pairs.update(interpreted.failed_pairs)
+    state_obj.accumulated_rows += interpreted.raw_row_count
+    if interpreted.reported_count is not None and state_obj.expected_count is None:
+        state_obj.expected_count = interpreted.reported_count
+
     if interpreted.stop_reason is not None:
         issues: list[Issue] = []
         if interpreted.next_url_error is not None and not any(
@@ -90,23 +123,59 @@ def _step_batch_page(
             for parsed in interpreted.interpretations.values()
             for outcome in parsed.outcomes
         ):
-            for need in consumers:
-                definition = _definition_for(need)
-                issues.append(
-                    _cursor_issue(need.station, need.product, definition.series_id, interpreted.next_url_error)
-                )
+            issues.extend(_chain_issues(consumers, interpreted.next_url_error))
         return BatchPageStep(
             interpretations=interpreted.interpretations,
             stop_reason=interpreted.stop_reason,
             issues=tuple(issues),
         )
+
+    if interpreted.reported_count is not None and interpreted.reported_count > _MAX_HUBEAU_ROWS:
+        reason = (
+            f"Hub Eau response count {interpreted.reported_count} exceeds the {_MAX_HUBEAU_ROWS}-row pagination cap"
+        )
+        return BatchPageStep(
+            interpretations=interpreted.interpretations,
+            stop_reason=reason,
+            issues=_chain_issues(consumers, reason),
+        )
+
     if interpreted.next_url is None:
+        if interpreted.partial_content:
+            reason = "Hub Eau pagination ended with HTTP 206 partial content and no next cursor"
+            return BatchPageStep(
+                interpretations=interpreted.interpretations,
+                stop_reason=reason,
+                issues=_chain_issues(consumers, reason),
+            )
+        if state_obj.expected_count is not None and state_obj.accumulated_rows < state_obj.expected_count:
+            reason = (
+                f"Hub Eau pagination returned {state_obj.accumulated_rows} of "
+                f"{state_obj.expected_count} reported observations"
+            )
+            return BatchPageStep(
+                interpretations=interpreted.interpretations,
+                stop_reason=reason,
+                issues=_chain_issues(consumers, reason),
+            )
         return BatchPageStep(interpretations=interpreted.interpretations)
+
     return BatchPageStep(
         interpretations=interpreted.interpretations,
         next_request=TransportRequest(HttpMethod.GET, interpreted.next_url, None, {"Accept": "application/json"}),
         cursor_key=interpreted.next_url,
     )
+
+
+def _finalize_batch_chain(
+    state_obj: object,
+    page_acq: PageAcquisition,
+    consumers: tuple[ConsumerNeed, ...],
+    config: ProviderConfig,
+) -> ChainFinalization:
+    del page_acq, consumers, config
+    assert isinstance(state_obj, _FrHubeauChainState)
+    return ChainFinalization(sanitize_pairs=frozenset(state_obj.failed_pairs))
 
 
 def _on_batch_cycle(consumers: tuple[ConsumerNeed, ...]) -> tuple[str, tuple[Issue, ...]]:
@@ -220,7 +289,9 @@ def _build_unresolved_outcome(
 
 
 _PAGINATION_SPEC = BatchPaginationSpec(
-    step_page=_step_batch_page,
+    init_chain=_init_batch_chain,
+    step_chain=_step_batch_chain,
+    finalize_chain=_finalize_batch_chain,
     finalize_unseen_consumer=_finalize_unseen_consumer,
     build_unresolved_outcome=_build_unresolved_outcome,
     on_cycle=_on_batch_cycle,
@@ -269,7 +340,8 @@ class FrHubeauRequestPlanner:
             if window.stop is None:
                 raise FatalContractError("fr_hubeau product requires a rendered stop")
             if coordinates.family == "daily":
-                batch_limit = policy_batch_limit if policy_batch_limit is not None else _DAILY_BATCH_LIMIT
+                daily_safe = _daily_batch_limit(window)
+                batch_limit = min(daily_safe, policy_batch_limit) if policy_batch_limit is not None else daily_safe
             else:
                 temp_safe = _temperature_batch_limit(window)
                 batch_limit = min(temp_safe, policy_batch_limit) if policy_batch_limit is not None else temp_safe
@@ -315,56 +387,6 @@ class FrHubeauRequestPlanner:
                     )
                 )
         return ObservationPlan(requests=tuple(requests), series=tuple(all_definitions))
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={
-                        "provider_ids": ("fr_hubeau",),
-                        "station_ids": (station,),
-                        "product_ids": (str(product),),
-                    }
-                )
-                if scope is not None
-                else SeriesScope(provider_ids=("fr_hubeau",), station_ids=(station,), product_ids=(str(product),))
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows[product],
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(FrHubeauRequestPlanner(), needs, config, transport)
-
-
-def next_url_from_response(content: bytes) -> str | None:
-    try:
-        document = json.loads(content)
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise UnsupportedSourceStructureError("fr_hubeau payload content is not valid JSON") from error
-    return next_url_from_document(document)
 
 
 def _cursor_issue(station: str, product: ProductId, series_id: str, reason: str) -> Issue:

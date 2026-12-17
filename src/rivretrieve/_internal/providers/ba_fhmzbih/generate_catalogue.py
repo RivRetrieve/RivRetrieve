@@ -25,6 +25,9 @@ from rivretrieve._internal.catalogues.artifact import (
     PackagedCatalogArtifact,
     packaged_catalogue_artifact_from_components,
 )
+from rivretrieve._internal.catalogues.inputs import (
+    native_table_content_digest as _shared_native_table_content_digest,
+)
 from rivretrieve._internal.catalogues.native import (
     NativeTable,
     RetrievedAt,
@@ -36,14 +39,11 @@ from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     CATALOGUE_SERIES_CLAIMS_SCHEMA,
     PRODUCT_CATALOG_SCHEMA,
-    PROVIDER_INFO_CATALOG_SCHEMA,
-    STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
     AvailabilityDtype,
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
@@ -223,28 +223,7 @@ def materialize_native_table(
 
 
 def native_table_content_digest(table: NativeTable) -> str:
-    payload = {
-        "columns": table.data.columns,
-        "rows": [[_canonical_json_value(value) for value in row] for row in table.data.iter_rows()],
-    }
-    canonical = json.dumps(
-        payload,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    ).encode("utf-8")
-    return hashlib.sha256(canonical).hexdigest()
-
-
-def _canonical_json_value(value: object) -> object:
-    if isinstance(value, datetime):
-        return value.isoformat(timespec="microseconds").replace("+00:00", "Z")
-    if isinstance(value, tuple | list):
-        return [_canonical_json_value(item) for item in value]
-    if isinstance(value, dict):
-        return {key: _canonical_json_value(item) for key, item in value.items()}
-    return value
+    return _shared_native_table_content_digest(table, datetime_format="iso_us", allow_nan=False)
 
 
 def build_catalogue(
@@ -359,11 +338,6 @@ def validate_generated_catalogue(
     station_products: StationProductCatalog,
     acquisition_provenance: AcquisitionProvenance,
 ) -> PackagedCatalogArtifact:
-    provider_info_df = pl.DataFrame([provider_info], schema=PROVIDER_INFO_CATALOG_SCHEMA.polars_schema)
-    validate_catalogue(provider_info_df, PROVIDER_INFO_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(products, PRODUCT_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(stations, STATION_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(station_products, STATION_PRODUCT_CATALOG_SCHEMA, on_issue="raise")
     return packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -424,8 +398,7 @@ def write_catalogue(
     native_table: NativeTable | None = None,
 ) -> None:
     """Write a catalogue using adopted build inputs and its verified native table."""
-    from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.ba_fhmzbih.config import SERIES_MAPPINGS
     from rivretrieve._internal.providers.ba_fhmzbih.config import config as source_config
     from rivretrieve._internal.providers.ba_fhmzbih.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
@@ -433,27 +406,22 @@ def write_catalogue(
     if build_inputs is None or native_table is None:
         raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
 
-    output_path = Path(out_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
-    with (output_path / "provider.json").open("w", encoding="utf-8") as f:
-        json.dump(catalogue.public_artifact.provider_info, f, sort_keys=True, separators=(",", ":"))
-        f.write("\n")
-    catalogue.public_artifact.products.write_parquet(output_path / "products.parquet")
-    catalogue.public_artifact.stations.write_parquet(output_path / "stations.parquet")
-    catalogue.public_artifact.station_products.write_parquet(output_path / "station_products.parquet")
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        {name: (output_path / name).read_bytes() for name in REQUIRED_ARTIFACT_FILES},
-        source_config=source_config(),
-        source_mappings=SERIES_MAPPINGS,
-        catalogue_claims=catalogue_claims,
+    artifact = catalogue.public_artifact
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=artifact.provider_info,
+        products=artifact.products,
+        stations=artifact.stations,
+        station_products=artifact.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
+        source_config=source_config(),
+        source_mappings=SERIES_MAPPINGS,
+        catalogue_claims=catalogue_claims,
     )
-    for name, content in metadata.items():
-        (output_path / name).write_bytes(content)
 
 
 # ---------------------------------------------------------------------------

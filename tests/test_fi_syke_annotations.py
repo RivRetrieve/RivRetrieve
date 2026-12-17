@@ -23,7 +23,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.observations import ObservationDataSchema, ReceiptAuthorship
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
 from rivretrieve._internal.providers.fi_syke.config import config
 from rivretrieve._internal.providers.fi_syke.parse import parse
 from rivretrieve._internal.source_annotations import CATALOG_SCHEMA, AnnotationScope
@@ -130,16 +129,28 @@ def test_fi_syke_empty_discharge_emits_empty_annotations() -> None:
 
 @pytest.mark.parametrize("bad_flag", [True, False, "1", 1.5, [1], {"id": 1}, 1 << 63, -(1 << 63) - 1])
 def test_fi_syke_rejects_boolean_or_non_int64_lippu_id(bad_flag: object) -> None:
-    with pytest.raises(UnsupportedSourceStructureError, match="Lippu_id"):
-        parse(_payload("discharge_reported", [_row(1, 12.5, flag=bad_flag)]), config())
+    parsed = parse(_payload("discharge_reported", [_row(1, 12.5, flag=bad_flag)]), config())
+    assert parsed.rows.is_empty()
+    assert parsed.inventories == ()
+    assert [outcome.status for outcome in parsed.outcomes] == [OutcomeStatus.FAILED]
+    assert len(parsed.issues) == 1
+    assert parsed.issues[0].severity == "error"
+    assert parsed.issues[0].code == "source.unsupported_structure"
+    assert "Lippu_id" in parsed.issues[0].message
 
 
 @pytest.mark.parametrize("product", ["discharge_reported", "stage_reported"])
 def test_fi_syke_rejects_missing_lippu_id_key_on_annotated_products(product: str) -> None:
     row = _row(1, 12.5)
     del row["Lippu_id"]
-    with pytest.raises(UnsupportedSourceStructureError, match="Lippu_id"):
-        parse(_payload(product, [row]), config())
+    parsed = parse(_payload(product, [row]), config())
+    assert parsed.rows.is_empty()
+    assert parsed.inventories == ()
+    assert [outcome.status for outcome in parsed.outcomes] == [OutcomeStatus.FAILED]
+    assert len(parsed.issues) == 1
+    assert parsed.issues[0].severity == "error"
+    assert parsed.issues[0].code == "source.unsupported_structure"
+    assert "Lippu_id" in parsed.issues[0].message
 
 
 def test_fi_syke_public_mixed_routes_clipping_refresh_and_bundles(

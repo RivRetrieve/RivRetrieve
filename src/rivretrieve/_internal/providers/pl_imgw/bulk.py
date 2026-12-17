@@ -16,7 +16,9 @@ import io
 import json
 import math
 import re
+import tempfile
 import zipfile
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -31,11 +33,10 @@ from rivretrieve._internal.providers.pl_imgw.series import source_series
 from rivretrieve._internal.providers.registration import DownloadedBulkArtifact
 from rivretrieve._internal.source_series import SourceSeries
 from rivretrieve._internal.store import (
-    ArtifactChecksum,
+    ENGINE_COLUMN_TYPES,
     Disposition,
     NativeObservationBatch,
     ObservationBatchStream,
-    PublisherArtifact,
     SourceColumn,
     SourceColumnDisposition,
     SourceUnitContribution,
@@ -43,10 +44,17 @@ from rivretrieve._internal.store import (
     StoreCompileRequest,
     StoreRoot,
     ValidatedStore,
+    ValueState,
     certify_store_batches,
-    source_unit_inventory_fingerprint,
 )
-from rivretrieve._internal.store.certification import compilation_transaction
+from rivretrieve._internal.store.bulk_io import (
+    SpillClosingIterator,
+    SpillHandlePool,
+    iter_station_sorted_lines,
+    transfer_artifacts_parallel,
+)
+from rivretrieve._internal.store.certification import compilation_transaction, verify_publisher_artifacts
+from rivretrieve._internal.store.compiler import SourceUnitInventoryHasher
 from rivretrieve._internal.store.lifecycle import StoreTransaction
 from rivretrieve._internal.store.resources import (
     CompilationPhase,
@@ -245,17 +253,21 @@ _SOURCE_FIELDS: Final = (
     "calendar_month",
 )
 IMGW_SOURCE_COLUMNS: Final = tuple(SourceColumn(f"IMGW_DAILY.{name}", "TEXT") for name in _SOURCE_FIELDS)
-IMGW_SOURCE_SCHEMA: Final = tuple((column.name, column.type) for column in IMGW_SOURCE_COLUMNS)
 IMGW_SOURCE_DISPOSITIONS: Final = tuple(
     SourceColumnDisposition(column.name, Disposition.RETAINED, None, None) for column in IMGW_SOURCE_COLUMNS
 )
 _RETAINED_NAMES: Final = tuple(column.name for column in IMGW_SOURCE_COLUMNS)
+_BATCH_SCHEMA: Final[dict[str, pl.DataType]] = {
+    **ENGINE_COLUMN_TYPES,
+    **dict.fromkeys(_RETAINED_NAMES, pl.String()),
+}
 
 _PRODUCT_COLUMNS: Final = (
     (ProductId("stage_daily"), 6, frozenset({9999.0})),
     (ProductId("discharge_daily"), 7, frozenset({99999.999})),
     (ProductId("water_temperature_daily"), 8, frozenset({99.9})),
 )
+_SORTED_PRODUCTS: Final = tuple(sorted(_PRODUCT_COLUMNS, key=lambda item: str(item[0])))
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,30 +344,7 @@ def download_imgw_history(
             raise
         return DownloadedImgw(target, url)
 
-    if max_in_flight == 1 or len(targets) <= 1:
-        downloaded: list[DownloadedImgw] = []
-        try:
-            for target, url in targets:
-                downloaded.append(_transfer_one(target, url))
-        except BaseException:
-            for item in downloaded:
-                item.path.unlink(missing_ok=True)
-            raise
-        return tuple(downloaded)
-
-    from concurrent.futures import ThreadPoolExecutor
-
-    results: list[DownloadedImgw | None] = [None] * len(targets)
-    try:
-        with ThreadPoolExecutor(max_workers=min(max_in_flight, len(targets))) as executor:
-            futures = [(idx, executor.submit(_transfer_one, target, url)) for idx, (target, url) in enumerate(targets)]
-            for idx, future in futures:
-                results[idx] = future.result()
-    except BaseException:
-        for target, _url in targets:
-            target.unlink(missing_ok=True)
-        raise
-    return tuple(item for item in results if item is not None)
+    return transfer_artifacts_parallel(targets, _transfer_one, max_in_flight=max_in_flight)
 
 
 @dataclass(frozen=True, slots=True)
@@ -425,7 +414,11 @@ def compile_imgw(request: ImgwCompileRequest) -> ValidatedStore:
             DownloadedImgw(Path(request.publisher_artifact), request.publisher_url),
         )
         artifacts = tuple(Path(item.path) for item in downloaded)
-        provenance = tuple(PublisherArtifact(item.url, _sha256(item.path)) for item in downloaded)
+        verified = verify_publisher_artifacts(
+            tuple((Path(item.path), item.url) for item in downloaded),
+            transaction.root,
+        )
+        provenance = tuple(item.provenance for item in verified)
         compile_request = StoreCompileRequest(
             destination=request.destination,
             provider_id=PROVIDER_ID,
@@ -442,17 +435,91 @@ def compile_imgw(request: ImgwCompileRequest) -> ValidatedStore:
             compile_request,
             artifacts,
             lambda paths: decode_imgw_batches(paths, workspace=transaction.workspace, resources=resources),
-            replay_decode=lambda paths: decode_imgw_batches(
-                paths, workspace=transaction.workspace, resources=resources, phase=CompilationPhase.REPLAY
-            ),
             transaction=transaction,
+            verified_artifacts=verified,
         )
 
 
 IMGW_ROWS_PER_BATCH: Final = 65_536
-# Each merged archive keeps one fetched chunk alive, independently of output batches.
 IMGW_SORT_ROWS_PER_FETCH: Final = 1_024
 _ARTIFACT_NAME = re.compile(r"codz_(?P<year>[0-9]{4})(?:_(?P<month>[0-9]{2}))?\.zip$")
+
+
+@dataclass(slots=True)
+class _ImgwYearSpillState:
+    year: int
+    path: Path
+    row_count: int = 0
+    bytes_written: int = 0
+    sorted_by_station: bool = True
+    last_station_key: bytes | None = None
+
+
+def _validated_zip_csv_size(path: Path) -> int:
+    artifact = Path(path)
+    if not artifact.is_file():
+        raise FileNotFoundError(f'IMGW publisher artifact does not exist: "{artifact}"')
+    try:
+        with zipfile.ZipFile(artifact) as archive:
+            members = sorted(
+                (info for info in archive.infolist() if not info.is_dir()),
+                key=lambda info: info.filename.encode("utf-8"),
+            )
+            if len(members) != 1 or Path(members[0].filename).suffix.lower() != ".csv":
+                raise ValueError("IMGW ZIP archive must contain exactly one CSV member")
+            return members[0].file_size
+    except zipfile.BadZipFile as error:
+        raise ValueError("IMGW publisher artifact is not a valid ZIP") from error
+
+
+def _extract_spill_station_key(line: str) -> bytes:
+    return cast(str, json.loads(line)[0]).encode("utf-8")
+
+
+def _iter_spilled_year_records(
+    state: _ImgwYearSpillState,
+    sort_dir: Path,
+    *,
+    persist_sorted: bool,
+) -> Iterator[list[object]]:
+    if state.sorted_by_station or not persist_sorted:
+        for line in iter_station_sorted_lines(
+            state.path,
+            sorted_by_station=state.sorted_by_station,
+            sort_dir=sort_dir,
+            extract_station_key=_extract_spill_station_key,
+            batch_size=IMGW_ROWS_PER_BATCH,
+            fetch_size=IMGW_SORT_ROWS_PER_FETCH,
+        ):
+            yield cast(list[object], json.loads(line))
+        return
+
+    sorted_path = sort_dir / f"imgw-{state.year:04d}.sorted.jsonl"
+    completed = False
+    try:
+        with sorted_path.open("w", encoding="utf-8", newline="") as handle:
+            for line in iter_station_sorted_lines(
+                state.path,
+                sorted_by_station=False,
+                sort_dir=sort_dir,
+                extract_station_key=_extract_spill_station_key,
+                batch_size=IMGW_ROWS_PER_BATCH,
+                fetch_size=IMGW_SORT_ROWS_PER_FETCH,
+            ):
+                handle.write(line + "\n")
+                yield cast(list[object], json.loads(line))
+        completed = True
+    finally:
+        if completed:
+            state.path.unlink(missing_ok=True)
+            state.path = sorted_path
+            state.sorted_by_station = True
+        else:
+            sorted_path.unlink(missing_ok=True)
+
+
+def _new_empty_batch_columns() -> dict[str, list[object]]:
+    return {name: [] for name in _BATCH_SCHEMA}
 
 
 def decode_imgw_batches(
@@ -460,115 +527,163 @@ def decode_imgw_batches(
     *,
     workspace: Path | None = None,
     resources: CompilationResources | None = None,
-    phase: CompilationPhase = CompilationPhase.COMPILE,
 ) -> ObservationBatchStream:
     """decode_imgw_batches : IMGWArchive+ → ObservationBatchStream."""
-    from collections import Counter
-
     ordered = paths if isinstance(paths, tuple) else (paths,)
     periods = tuple(_imgw_artifact_period(path) for path in ordered)
-    expected_records, expected_rows, inventory_sha256, calendar_records = _expected_imgw_inventory(ordered)
-    years = sorted({year for period in periods for year in _calendar_years(period)})
+    expanded = sum(_validated_zip_csv_size(path) for path in ordered)
     if resources is not None:
-        expanded = 0
-        expanded_by_year = dict.fromkeys(years, 0)
-        for path, period in zip(ordered, periods, strict=True):
-            with zipfile.ZipFile(path) as archive:
-                size = next(
-                    item.file_size
-                    for item in archive.infolist()
-                    if not item.is_dir() and Path(item.filename).suffix.lower() == ".csv"
-                )
-            expanded += size
-            for year in _calendar_years(period):
-                expanded_by_year[year] += size
-        # Only one calendar year's archive sorts coexist. Charge an annual
-        # archive's full expanded width to each possible year, then take the max.
-        active_sort = max(1024 * calendar_records.get(year, 0) + expanded_by_year[year] for year in years)
-        sorting = (3 * active_sort + 1) // 2
-        # The reviewed national CSV width rounds to 80 bytes/record. Count-based
-        # output headroom covers ordinary rows; charge wider source cells only
-        # above that reference, for all three retained product copies. Small
-        # varied-text probes support this allowance; it is not a compression bound.
-        output = 24 * expected_rows + 3 * max(0, expanded - 80 * expected_records)
-        growth = compiled_store_growth(phase, expected_records, output)
-        resources.check(CompilationSpaceEstimate(phase, growth + sorting))
+        resources.check(CompilationSpaceEstimate(CompilationPhase.EXTRACTION, expanded))
 
-    def batches():
-        for product, _index, _sentinels in sorted(_PRODUCT_COLUMNS, key=lambda item: str(item[0])):
-            for year in years:
-                iterators = [
-                    _external_station_sort(
-                        _iter_imgw_product_year(path, product, year, artifact_index),
-                        workspace=workspace or path.parent,
+    spill_dir = tempfile.TemporaryDirectory(prefix=".pl-imgw-spill-", dir=workspace or ordered[0].parent)
+    spill_root = Path(spill_dir.name)
+    years: dict[int, _ImgwYearSpillState] = {}
+    inventory_hasher = SourceUnitInventoryHasher()
+    total_records = 0
+
+    try:
+        with SpillHandlePool() as pool:
+            for artifact_index, (path, period) in enumerate(zip(ordered, periods, strict=True)):
+                artifact_records = 0
+                for ordinal, source in enumerate(_iter_imgw_raw_records(path), start=1):
+                    station, calendar_year, calendar_month, day, product_values = _parse_and_validate_record(
+                        source, path.name, ordinal, expected_period=period
                     )
-                    for artifact_index, (path, period) in enumerate(zip(ordered, periods, strict=True))
-                    if year in _calendar_years(period)
-                ]
-                rows: list[dict[str, object]] = []
+                    unit = _imgw_source_unit(artifact_index, ordinal, source)
+                    inventory_hasher.update(unit.source_unit, unit.publisher_records, unit.expected_emitted_rows)
+                    state = years.get(calendar_year)
+                    if state is None:
+                        state = _ImgwYearSpillState(
+                            year=calendar_year, path=spill_root / f"imgw-{calendar_year:04d}.jsonl"
+                        )
+                        years[calendar_year] = state
+                    station_key = station.encode("utf-8")
+                    if state.last_station_key is not None and station_key < state.last_station_key:
+                        state.sorted_by_station = False
+                    state.last_station_key = station_key
+
+                    spill_line = (
+                        json.dumps(
+                            [station, unit.source_unit, calendar_month, day, *product_values, *source],
+                            separators=(",", ":"),
+                            ensure_ascii=False,
+                        )
+                        + "\n"
+                    )
+                    pool.append_line(state.path, spill_line)
+                    state.row_count += 1
+                    state.bytes_written += len(spill_line.encode("utf-8"))
+                    artifact_records += 1
+                    total_records += 1
+                if artifact_records == 0:
+                    raise ValueError("IMGW publisher artifact contains no logical CSV records")
+
+        expected_rows = total_records * len(_SORTED_PRODUCTS)
+        inventory_sha256 = inventory_hasher.hexdigest()
+        if resources is not None:
+            max_unsorted_bytes = max(
+                (state.bytes_written for state in years.values() if not state.sorted_by_station),
+                default=0,
+            )
+            sorting = (3 * max_unsorted_bytes + 1) // 2
+            output = 24 * expected_rows + 3 * max(0, expanded - 80 * total_records)
+            growth = compiled_store_growth(CompilationPhase.COMPILE, total_records, output)
+            resources.check(CompilationSpaceEstimate(CompilationPhase.COMPILE, growth + sorting))
+    except BaseException:
+        spill_dir.cleanup()
+        raise
+
+    sorted_years = sorted(years)
+    last_product_idx = len(_SORTED_PRODUCTS) - 1
+
+    def batches() -> Iterator[NativeObservationBatch]:
+        for product_idx, (product, _val_idx, _sentinels) in enumerate(_SORTED_PRODUCTS):
+            product_str = str(product)
+            series_cache: dict[str, SourceSeries] = {}
+            is_first_product = product_idx == 0
+            is_last_product = product_idx == last_product_idx
+            val_offset = 4 + 2 * product_idx
+            state_offset = 5 + 2 * product_idx
+
+            for year in sorted_years:
+                state = years[year]
+                columns = _new_empty_batch_columns()
                 units: list[SourceUnitCount] = []
                 contributions: Counter[str] = Counter()
-                for unit, row in _merge_station_order(iterators):
-                    rows.append(row)
-                    if product == ProductId("discharge_daily"):
-                        units.append(unit)
-                    contributions[unit.source_unit] += 1
-                    if len(rows) == IMGW_ROWS_PER_BATCH:
+                seen_stations: set[str] = set()
+                batch_len = 0
+                try:
+                    for record in _iter_spilled_year_records(
+                        state,
+                        spill_root,
+                        persist_sorted=is_first_product,
+                    ):
+                        station = cast(str, record[0])
+                        unit_id = cast(str, record[1])
+                        cal_month = cast(int, record[2])
+                        day = cast(int, record[3])
+                        definition = series_cache.get(station)
+                        if definition is None:
+                            definition = source_series(station, product_str)
+                            series_cache[station] = definition
+                        seen_stations.add(station)
+                        facts = definition.facts[0]
+
+                        columns["product"].append(product_str)
+                        columns["station_id"].append(station)
+                        columns["time"].append(datetime(year, cal_month, day))
+                        columns["time_zone"].append("unknown")
+                        columns["value"].append(record[val_offset])
+                        columns["value_state"].append(record[state_offset])
+                        columns["series_id"].append(definition.series_id)
+                        columns["facts_id"].append(facts.facts_id)
+                        columns["source_unit"].append(facts.source_unit.value)
+                        for col_name, cell in zip(_RETAINED_NAMES, record[10:], strict=True):
+                            columns[col_name].append(cell)
+
+                        if is_first_product:
+                            units.append(SourceUnitCount(unit_id, 1, len(_SORTED_PRODUCTS)))
+                        contributions[unit_id] += 1
+                        batch_len += 1
+                        if batch_len == IMGW_ROWS_PER_BATCH:
+                            yield NativeObservationBatch(
+                                pl.DataFrame(columns, schema=_BATCH_SCHEMA),
+                                tuple(units),
+                                tuple(
+                                    SourceUnitContribution(name, count) for name, count in sorted(contributions.items())
+                                ),
+                                tuple(series_cache[st] for st in sorted(seen_stations)),
+                            )
+                            columns = _new_empty_batch_columns()
+                            units = []
+                            contributions = Counter()
+                            seen_stations = set()
+                            batch_len = 0
+                    if batch_len > 0:
                         yield NativeObservationBatch(
-                            _imgw_frame(rows),
+                            pl.DataFrame(columns, schema=_BATCH_SCHEMA),
                             tuple(units),
                             tuple(SourceUnitContribution(name, count) for name, count in sorted(contributions.items())),
-                            _batch_series(rows),
+                            tuple(series_cache[st] for st in sorted(seen_stations)),
                         )
-                        rows = []
-                        units = []
-                        contributions = Counter()
-                if rows:
-                    yield NativeObservationBatch(
-                        _imgw_frame(rows),
-                        tuple(units),
-                        tuple(SourceUnitContribution(name, count) for name, count in sorted(contributions.items())),
-                        _batch_series(rows),
-                    )
+                finally:
+                    if is_last_product:
+                        state.path.unlink(missing_ok=True)
 
-    return ObservationBatchStream(IMGW_SOURCE_COLUMNS, batches(), expected_records, expected_rows, inventory_sha256)
+    return ObservationBatchStream(
+        IMGW_SOURCE_COLUMNS,
+        SpillClosingIterator(batches(), spill_dir.cleanup),
+        total_records,
+        expected_rows,
+        inventory_sha256,
+    )
 
 
 def _imgw_source_unit(artifact_index: int, ordinal: int, source: tuple[str, ...]) -> SourceUnitCount:
     encoded = json.dumps(source, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     record_sha = hashlib.sha256(encoded).hexdigest()
-    # The ordered artifact provenance binds the index. The ordinal preserves
-    # duplicate records, and the cell digest detects equal-count substitutions.
     identity = f"{artifact_index:06d}:{ordinal:012d}:{record_sha}"
-    return SourceUnitCount(identity, 1, len(_PRODUCT_COLUMNS))
-
-
-def _expected_imgw_inventory(paths: tuple[Path, ...]) -> tuple[int, int, str, dict[int, int]]:
-    """Inventory record identities, row counts and calendar-year counts independently."""
-    total_records = 0
-    calendar_records: dict[int, int] = {}
-
-    def units():
-        nonlocal total_records
-        for artifact_index, path in enumerate(paths):
-            period = _imgw_artifact_period(path)
-            artifact_records = 0
-            for ordinal, source in enumerate(_iter_imgw_raw_records(path), start=1):
-                emitted: list[dict[str, object]] = []
-                _emit_source_row(source, path.name, ordinal, emitted, expected_period=period)
-                if {row["product"] for row in emitted} != {str(item[0]) for item in _PRODUCT_COLUMNS}:
-                    raise ValueError("IMGW publisher record did not expand to every declared product cell")
-                artifact_records += 1
-                total_records += 1
-                year = cast(datetime, emitted[0]["time"]).year
-                calendar_records[year] = calendar_records.get(year, 0) + 1
-                unit = _imgw_source_unit(artifact_index, ordinal, source)
-                yield unit.source_unit, unit.publisher_records, unit.expected_emitted_rows
-            if artifact_records == 0:
-                raise ValueError("IMGW publisher artifact contains no logical CSV records")
-
-    inventory_sha256 = source_unit_inventory_fingerprint(units())
-    return total_records, total_records * len(_PRODUCT_COLUMNS), inventory_sha256, calendar_records
+    return SourceUnitCount(identity, 1, len(_SORTED_PRODUCTS))
 
 
 def _imgw_artifact_period(path: Path) -> tuple[int, tuple[int, ...]]:
@@ -585,87 +700,6 @@ def _imgw_artifact_period(path: Path) -> tuple[int, tuple[int, ...]]:
     if month < 1 or month > 12:
         raise ValueError(f"IMGW artifact has invalid hydrological month: {path.name}")
     return year, (month,)
-
-
-def _calendar_years(period: tuple[int, tuple[int, ...]]) -> tuple[int, ...]:
-    year, months = period
-    return tuple(sorted({year - 1 if month <= 2 else year for month in months}))
-
-
-def _iter_imgw_product_year(
-    path: Path, product: ProductId, calendar_year: int, artifact_index: int
-) -> Iterator[tuple[SourceUnitCount, dict[str, object]]]:
-    period = _imgw_artifact_period(path)
-    for ordinal, source in enumerate(_iter_imgw_records(path), start=1):
-        output: list[dict[str, object]] = []
-        _emit_source_row(source, path.name, ordinal, output, expected_period=period, selected_product=product)
-        for row in output:
-            if row["product"] == str(product) and cast(datetime, row["time"]).year == calendar_year:
-                yield _imgw_source_unit(artifact_index, ordinal, source), row
-
-
-def _external_station_sort(rows, *, workspace: Path):
-    """Bounded external sort by station identifier and source ordinal."""
-    import pickle
-    import sqlite3
-    import tempfile
-
-    with tempfile.TemporaryDirectory(prefix="rivretrieve-imgw-sort-", dir=workspace) as directory:
-        database = Path(directory) / "rows.sqlite3"
-        connection = sqlite3.connect(database)
-        try:
-            connection.execute(
-                "CREATE TABLE rows (station BLOB NOT NULL, ordinal INTEGER NOT NULL, payload BLOB NOT NULL)"
-            )
-            # Build the index while empty: both insertion and ordered traversal
-            # stay in this managed database instead of an implicit temp sort.
-            connection.execute("CREATE INDEX station_order ON rows(station, ordinal)")
-            pending: list[tuple[bytes, int, bytes]] = []
-            for ordinal, item in enumerate(rows):
-                pending.append((str(item[1]["station_id"]).encode("utf-8"), ordinal, pickle.dumps(item, protocol=5)))
-                if len(pending) == IMGW_ROWS_PER_BATCH:
-                    connection.executemany("INSERT INTO rows VALUES (?, ?, ?)", pending)
-                    pending = []
-            if pending:
-                connection.executemany("INSERT INTO rows VALUES (?, ?, ?)", pending)
-            pending.clear()
-            connection.commit()
-            cursor = connection.execute("SELECT payload FROM rows ORDER BY station, ordinal")
-            while chunk := cursor.fetchmany(IMGW_SORT_ROWS_PER_FETCH):
-                for (payload,) in chunk:
-                    yield pickle.loads(payload)
-        finally:
-            connection.close()
-
-
-def _merge_station_order(
-    iterators: list[Iterator[tuple[SourceUnitCount, dict[str, object]]]],
-) -> Iterator[tuple[SourceUnitCount, dict[str, object]]]:
-    import heapq
-
-    heap: list[
-        tuple[bytes, int, int, SourceUnitCount, dict[str, object], Iterator[tuple[SourceUnitCount, dict[str, object]]]]
-    ] = []
-    for source_index, iterator in enumerate(iterators):
-        try:
-            source_unit, row = next(iterator)
-        except StopIteration:
-            continue
-        station = str(row["station_id"]).encode("utf-8")
-        heapq.heappush(heap, (station, source_index, 0, source_unit, row, iterator))
-    while heap:
-        _station, source_index, ordinal, source_unit, row, iterator = heapq.heappop(heap)
-        yield source_unit, row
-        try:
-            next_unit, following = next(iterator)
-        except StopIteration:
-            continue
-        next_station = str(following["station_id"]).encode("utf-8")
-        heapq.heappush(heap, (next_station, source_index, ordinal + 1, next_unit, following, iterator))
-
-
-def _iter_imgw_records(path: Path):
-    yield from _iter_imgw_raw_records(path)
 
 
 def _iter_imgw_raw_records(path: Path):
@@ -702,9 +736,6 @@ def _iter_imgw_raw_records(path: Path):
                 for line_number, record in enumerate(reader, start=1):
                     if not record or (len(record) == 1 and record[0] == ""):
                         continue
-                    # Annual source files can encode an entire CSV record as one
-                    # quoted field. Decode that publisher layer without materializing
-                    # the archive or changing the ten native cell strings.
                     if delimiter == "," and len(record) == 1:
                         record = next(csv.reader((record[0],), delimiter=",", strict=True))
                     if len(record) != len(_SOURCE_FIELDS):
@@ -716,47 +747,13 @@ def _iter_imgw_raw_records(path: Path):
         raise ValueError("IMGW publisher artifact is not a valid ZIP") from error
 
 
-def _imgw_frame(rows: list[dict[str, object]]) -> pl.DataFrame:
-    return (
-        pl.DataFrame(rows, infer_schema_length=None)
-        .select(
-            "product",
-            "station_id",
-            "time",
-            "time_zone",
-            "value",
-            "value_state",
-            "series_id",
-            "facts_id",
-            "source_unit",
-            *_RETAINED_NAMES,
-        )
-        .with_columns(
-            pl.col(
-                "product",
-                "station_id",
-                "time_zone",
-                "value_state",
-                "series_id",
-                "facts_id",
-                "source_unit",
-                *_RETAINED_NAMES,
-            ).cast(pl.String),
-            pl.col("time").cast(pl.Datetime("us")),
-            pl.col("value").cast(pl.Float64),
-        )
-    )
-
-
-def _emit_source_row(
+def _parse_and_validate_record(
     source: tuple[str, ...],
     member: str,
     ordinal: int,
-    output: list[dict[str, object]],
     *,
     expected_period: tuple[int, tuple[int, ...]] | None = None,
-    selected_product: ProductId | None = None,
-) -> None:
+) -> tuple[str, int, int, int, list[object]]:
     station = source[0].strip()
     if not station:
         raise ValueError(f"IMGW member {member!r} row {ordinal} has a blank station code")
@@ -771,37 +768,20 @@ def _emit_source_row(
     if not 1 <= hydrological_month <= 12:
         raise ValueError(f"IMGW member {member!r} row {ordinal} has invalid month_indicator")
     day = _integer(source[5], member, ordinal, "day")
-    # IMGW defines hydrological months 01..12 as November..October. The
-    # additional calendar-month cell can be blank; retain it without filling it.
     calendar_month = (hydrological_month + 9) % 12 + 1
     if source[9].strip() and _integer(source[9], member, ordinal, "calendar_month") != calendar_month:
         raise ValueError(f"IMGW member {member!r} row {ordinal} has inconsistent month indicators")
     calendar_year = hydrological_year - 1 if hydrological_month <= 2 else hydrological_year
     try:
-        timestamp = datetime(calendar_year, calendar_month, day)
+        datetime(calendar_year, calendar_month, day)
     except ValueError as error:
         raise ValueError(f"IMGW member {member!r} row {ordinal} has an invalid calendar date") from error
-    retained = dict(zip(_RETAINED_NAMES, source, strict=True))
-    for product, value_index, null_sentinels in _PRODUCT_COLUMNS:
-        if selected_product is not None and product != selected_product:
-            continue
-        definition = source_series(station, str(product))
-        facts = definition.facts[0]
+    product_values: list[object] = []
+    for _product, value_index, null_sentinels in _SORTED_PRODUCTS:
         value, state = _native_value(source[value_index], member, ordinal, _SOURCE_FIELDS[value_index], null_sentinels)
-        output.append(
-            {
-                "product": str(product),
-                "station_id": station,
-                "time": timestamp,
-                "time_zone": "unknown",
-                "value": value,
-                "value_state": state,
-                "series_id": definition.series_id,
-                "facts_id": facts.facts_id,
-                "source_unit": facts.source_unit.value,
-                **retained,
-            }
-        )
+        product_values.append(value)
+        product_values.append(state)
+    return station, calendar_year, calendar_month, day, product_values
 
 
 def _integer(raw: str, member: str, ordinal: int, field: str) -> int:
@@ -820,7 +800,7 @@ def _native_value(
 ) -> tuple[float | None, str]:
     stripped = raw.strip()
     if stripped == "":
-        return None, "published_blank"
+        return None, ValueState.PUBLISHED_BLANK.value
     try:
         value = float(stripped)
     except ValueError as error:
@@ -828,18 +808,5 @@ def _native_value(
     if not math.isfinite(value):
         raise ValueError(f"IMGW member {member!r} row {ordinal} has non-finite {field}")
     if value in null_sentinels:
-        return None, "published_null"
-    return value, "published_value"
-
-
-def _sha256(path: Path) -> ArtifactChecksum:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return ArtifactChecksum(f"sha256:{digest.hexdigest()}")
-
-
-def _batch_series(rows: list[dict[str, object]]) -> tuple[SourceSeries, ...]:
-    pairs = {(str(row["station_id"]), str(row["product"])) for row in rows}
-    return tuple(source_series(station, product) for station, product in sorted(pairs))
+        return None, ValueState.PUBLISHED_NULL.value
+    return value, ValueState.PUBLISHED_VALUE.value

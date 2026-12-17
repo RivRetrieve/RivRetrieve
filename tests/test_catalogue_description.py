@@ -85,10 +85,19 @@ def test_provider_terms_do_not_promote_an_explicit_absence_or_unbound_statement(
     }
 
 
-def test_deferred_south_africa_remains_catalogue_only(reuse_packaged_catalogues, registered_dws_catalogue) -> None:
+def test_catalogue_only_provider_refuses_observation_retrieval(monkeypatch: pytest.MonkeyPatch) -> None:
     from rivretrieve._internal.issues import ObservationsUnavailableError
+    from rivretrieve._internal.providers.lt_lhmt.declaration import declaration as lt_declaration
+    from rivretrieve._internal.registry import ProviderRegistry
 
-    candidates = rr.find(provider="za_dws")
-    selection = rr.find(provider="za_dws", station=candidates.known_series[0].station_id)
+    artifact = load_packaged_catalogue_artifact(lt_declaration.catalogue)
+    registry = ProviderRegistry()
+    registry.register("lt_lhmt", artifact)
+    monkeypatch.setattr(discovery, "_registry", registry)
+    monkeypatch.setattr(discovery, "_provider_lookup", registry.get)
+    monkeypatch.setattr(discovery, "_ensure_default_providers_registered", lambda: None)
+
+    candidates = rr.find(provider="lt_lhmt")
+    selection = rr.find(provider="lt_lhmt", station=candidates.known_series[0].station_id)
     with pytest.raises(ObservationsUnavailableError, match="no observations registered"):
         rr.fetch(selection, start="2020-01-01", end="2020-01-02", on_issue="ignore")

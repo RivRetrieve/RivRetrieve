@@ -15,6 +15,7 @@ def _load_stages() -> type:
     )
     from rivretrieve._internal.providers.no_nve.fetch import NoNveRequestPlanner
     from rivretrieve._internal.providers.no_nve.parse import parse as _parse
+    from rivretrieve._internal.providers.no_nve.parse import parse_batch_group as _parse_batch_group
 
     class _Stages:
         """NVE HydAPI live observation stages consumed by the shared engine."""
@@ -24,6 +25,7 @@ def _load_stages() -> type:
         window_declarations = _window_declarations()
         request_planner = NoNveRequestPlanner()
         parse = staticmethod(_parse)
+        parse_group = staticmethod(_parse_batch_group)
 
     return _Stages
 

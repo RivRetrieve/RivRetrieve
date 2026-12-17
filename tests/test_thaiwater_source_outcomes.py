@@ -25,7 +25,6 @@ from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.providers.th_thaiwater.declaration import declaration
 from rivretrieve._internal.providers.th_thaiwater.fetch import ThThaiWaterGraphRoute
-from rivretrieve._internal.providers.th_thaiwater.issue_codes import ThThaiWaterObservationIssueCodes
 
 
 def _recorded_database_failure(retained_evidence_root: Path) -> Payload:
@@ -79,7 +78,7 @@ def test_recorded_http200_database_failure_returns_source_issue(retained_evidenc
     assert len(result.issues) == 1
     issue = result.issues[0]
     assert issue.severity == "error"
-    assert issue.code == ThThaiWaterObservationIssueCodes.SOURCE_REQUEST_FAILED
+    assert issue.code == "source_request_failed"
     assert issue.details is not None
     assert issue.details["station_id"] == "1109499"
     assert issue.details["source_message"] == "500:  Internal Database Error ...pq: out of shared memory"
@@ -106,11 +105,11 @@ def test_malformed_failure_message_and_broken_json_remain_identified_unsupported
     ):
         result = stages.parse(replace(payload, content=content), stages.config)
         assert result.rows.is_empty()
-        assert result.outcomes[0].status == "unsupported"
+        assert result.outcomes[0].status == "failed"
         assert result.outcomes[0].series_id == result.series[0].series_id
         assert result.outcomes[0].station_id == "1109499"
         assert reason in result.outcomes[0].reason
-        assert result.issues[0].code == "unsupported_source_structure"
+        assert result.issues[0].code == "source.unsupported_structure"
 
 
 @pytest.mark.recorded(
@@ -128,8 +127,8 @@ def test_unknown_result_state_is_unsupported_not_an_asserted_source_failure(reta
     document["result"] = "BROKEN-CONTRACT"
     result = stages.parse(replace(payload, content=json.dumps(document).encode()), stages.config)
     assert result.rows.is_empty()
-    assert result.outcomes[0].status == "unsupported"
+    assert result.outcomes[0].status == "failed"
     assert result.outcomes[0].series_id == result.series[0].series_id
     assert "result must be 'OK'" in result.outcomes[0].reason
-    assert result.issues[0].code == "unsupported_source_structure"
-    assert all(issue.code != ThThaiWaterObservationIssueCodes.SOURCE_REQUEST_FAILED for issue in result.issues)
+    assert result.issues[0].code == "source.unsupported_structure"
+    assert all(issue.code != "source_request_failed" for issue in result.issues)

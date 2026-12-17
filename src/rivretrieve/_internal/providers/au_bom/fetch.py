@@ -4,15 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Hashable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
 from typing import cast
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
     ProviderConfig,
-    RenderedWindow,
-    SourceAcquisition,
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError
@@ -38,13 +33,11 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     ResolvedLookup,
-    _merge_fetch_windows,
     effective_service_policy,
-    execute_planned_acquisition,
+    failure_targets_for_consumers,
+    merge_fetch_windows,
 )
-from rivretrieve._internal.source_acquisition import SourceRequestTarget
-from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
-from rivretrieve._internal.transport import HttpMethod, Transport, TransportRequest
+from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
 _URL = "https://www.bom.gov.au/waterdata/services"
 _LIST_RETURNFIELDS = "ts_id,ts_name,parametertype_name,ts_unitsymbol,station_no"
@@ -105,7 +98,7 @@ class AuBomRequestPlanner:
                         },
                     ),
                     source_coordinates=SourceCoordinates(AuBomTimeseriesListCoordinates()),
-                    fetch_window=_merge_fetch_windows([need.fetch_window for need in consumers]),
+                    fetch_window=merge_fetch_windows([need.fetch_window for need in consumers]),
                     window_in_identity=False,
                     emit_payload=True,
                     service_id="au_bom.kiwis",
@@ -205,12 +198,9 @@ class AuBomRequestPlanner:
                             },
                         ),
                         source_coordinates=SourceCoordinates(batch_coords),
-                        fetch_window=_merge_fetch_windows([item.need.fetch_window for item in batch]),
+                        fetch_window=merge_fetch_windows([item.need.fetch_window for item in batch]),
                         prerequisite_acquisition_ids=prereqs,
-                        failure_targets=tuple(
-                            _request_target(item.need.station, item.need.product, item.need.known_series)
-                            for item in batch
-                        ),
+                        failure_targets=failure_targets_for_consumers(tuple(item.need for item in batch)),
                         service_id="au_bom.kiwis",
                         interpret_group=parse_values_group,
                     )
@@ -235,60 +225,6 @@ def _singleton_values_request(item: _ResolvedValuesItem, config: ProviderConfig)
         source_coordinates=config.products[item.need.product].coordinates,
         fetch_window=item.need.fetch_window,
         prerequisite_acquisition_ids=(item.prereq,),
-        failure_targets=(_request_target(item.need.station, item.need.product, item.need.known_series),),
+        failure_targets=failure_targets_for_consumers((item.need,)),
         service_id="au_bom.kiwis",
     )
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Resolve each station's live ts_id per product, then fetch bounded observation windows."""
-    if not stations or not products:
-        raise FatalContractError("au_bom fetch requires at least one station and product")
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={
-                        "provider_ids": ("au_bom",),
-                        "station_ids": (station,),
-                        "product_ids": (str(product),),
-                    }
-                )
-                if scope is not None
-                else SeriesScope(provider_ids=("au_bom",), station_ids=(station,), product_ids=(str(product),))
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows.get(product, ()),
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(AuBomRequestPlanner(), needs, config, transport)
-
-
-def _request_target(
-    station: str, product: ProductId, known_series: tuple[SourceSeries, ...]
-) -> SourceSeries | SourceRequestTarget:
-    matching = tuple(item for item in known_series if item.station_id == station and item.product_id == str(product))
-    if len(matching) == 1:
-        return matching[0]
-    return SourceRequestTarget(station, str(product))

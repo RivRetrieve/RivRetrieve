@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import cast
 
 import polars as pl
@@ -12,17 +13,17 @@ import polars as pl
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
+from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
 from rivretrieve._internal.providers.nl_rws.annotations import NL_RWS_OBSERVATION_SCHEMA
 from rivretrieve._internal.providers.nl_rws.series import (
     PROVIDER_ID,
-    is_missing_observation_value,
+    clean_observation_value,
+    extract_response_variant,
     match_admitted_product_id,
-    parse_tijdstip_offset,
+    parse_tijdstip,
     resolve_response_series,
 )
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
 )
@@ -117,6 +118,20 @@ def _failed_parsed(payload: Payload, station: str, product: ProductId, reason: s
     return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,), (issue,))
 
 
+@dataclass(slots=True)
+class _VariantAccum:
+    aquo_meta: dict[str, object]
+    variant: str
+    unique_offsets: dict[str, None] = field(default_factory=dict)
+    seen_by_instant: dict[datetime, int] = field(default_factory=dict)
+    times: list[datetime] = field(default_factory=list)
+    values: list[float | None] = field(default_factory=list)
+    time_zones: list[str] = field(default_factory=list)
+    statuswaarden: list[str | None] = field(default_factory=list)
+    qcodes: list[str | None] = field(default_factory=list)
+    conflict_reason: str | None = None
+
+
 def _parse_decoded_for_product(
     entries: list[dict[str, object]],
     *,
@@ -131,24 +146,15 @@ def _parse_decoded_for_product(
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
     product_str = str(product)
 
-    rows: list[dict[str, object]] = []
-    ann_rows: list[dict[str, object]] = []
+    frames: list[pl.DataFrame] = []
+    all_statuswaarden: list[str | None] = []
+    all_qcodes: list[str | None] = []
     series_list: list[SourceSeries] = []
     outcomes: list[RetrievalOutcome] = []
     issues: list[Issue] = []
     malformed_reasons: list[str] = []
 
-    # Group matching entries by concrete series_id (WaardeBepalingsMethode) before parsing MetingenLijst,
-    # so out-of-scope / sibling-product entries are skipped cheaply and duplicate WaardeBepalingsMethode
-    # entries split across secondary AquoMetadata fields merge cleanly into one SourceSeries.
-    grouped_entries: dict[
-        str,
-        tuple[
-            dict[str, object],
-            list[tuple[datetime, datetime, str, float | None, str | None, str | None]],
-            list[str],
-        ],
-    ] = {}
+    grouped_entries: dict[str, _VariantAccum] = {}
 
     for entry in entries:
         aquo_meta = _as_dict(entry.get("AquoMetadata"))
@@ -159,15 +165,14 @@ def _parse_decoded_for_product(
             continue
 
         try:
-            probe = resolve_response_series(
+            variant = extract_response_variant(
                 station_id=station,
+                product_id=product_str,
                 aquo_metadata=aquo_meta,
-                offsets=(),
             )
         except UnsupportedSourceStructureError as error:
             malformed_reasons.append(str(error))
             continue
-        assert probe is not None
 
         raw_metingen = entry.get("MetingenLijst")
         if raw_metingen is None:
@@ -175,11 +180,10 @@ def _parse_decoded_for_product(
         if not isinstance(raw_metingen, list):
             raise UnsupportedSourceStructureError("nl_rws MetingenLijst must be a JSON array")
 
-        bucket = grouped_entries.get(probe.series_id)
+        bucket = grouped_entries.get(variant)
         if bucket is None:
-            bucket = (aquo_meta, [], [])
-            grouped_entries[probe.series_id] = bucket
-        _, parsed_items, offsets = bucket
+            bucket = _VariantAccum(aquo_meta=aquo_meta, variant=variant)
+            grouped_entries[variant] = bucket
 
         for raw_m in raw_metingen:
             m = _as_dict(raw_m)
@@ -189,11 +193,10 @@ def _parse_decoded_for_product(
             if not isinstance(tijdstip, str):
                 raise UnsupportedSourceStructureError("nl_rws observation missing string Tijdstip")
             try:
-                native_time, offset_str = parse_tijdstip_offset(tijdstip)
-                utc_instant = datetime.fromisoformat(tijdstip).astimezone(UTC)
+                native_time, offset_str, utc_instant = parse_tijdstip(tijdstip)
             except (ValueError, FatalContractError) as error:
                 raise UnsupportedSourceStructureError(f"nl_rws invalid Tijdstip: {tijdstip!r}") from error
-            offsets.append(offset_str)
+            bucket.unique_offsets[offset_str] = None
 
             meetwaarde = _as_dict(m.get("Meetwaarde")) or {}
             num_raw = meetwaarde.get("Waarde_Numeriek")
@@ -207,42 +210,41 @@ def _parse_decoded_for_product(
             statuswaarde = _extract_metadata_str(wm, "Statuswaarde", "StatuswaardeLijst")
             qcode = _extract_metadata_str(wm, "Kwaliteitswaardecode", "KwaliteitswaardecodeLijst")
 
-            if is_missing_observation_value(numeric_val, alpha_val, qcode):
-                clean_value: float | None = None
-            else:
-                assert numeric_val is not None
-                clean_value = float(numeric_val)
+            clean_value = clean_observation_value(numeric_val, alpha_val)
 
-            parsed_items.append((utc_instant, native_time, offset_str, clean_value, statuswaarde, qcode))
+            if bucket.conflict_reason is None:
+                prior_idx = bucket.seen_by_instant.get(utc_instant)
+                if prior_idx is None:
+                    bucket.seen_by_instant[utc_instant] = len(bucket.times)
+                    bucket.times.append(native_time)
+                    bucket.values.append(clean_value)
+                    bucket.time_zones.append(offset_str)
+                    bucket.statuswaarden.append(statuswaarde)
+                    bucket.qcodes.append(qcode)
+                elif (
+                    bucket.times[prior_idx] != native_time
+                    or bucket.time_zones[prior_idx] != offset_str
+                    or bucket.values[prior_idx] != clean_value
+                    or bucket.statuswaarden[prior_idx] != statuswaarde
+                    or bucket.qcodes[prior_idx] != qcode
+                ):
+                    wbp = _as_dict(bucket.aquo_meta.get("WaardeBepalingsMethode"))
+                    conflict_variant = str(wbp.get("Code", "")).strip() if wbp is not None else ""
+                    bucket.conflict_reason = (
+                        f"nl_rws duplicate timestamp conflict at {native_time.isoformat()}{offset_str} "
+                        f"for {station}/{product_str} ({conflict_variant})"
+                    )
 
     series_conflict_reason: str | None = None
-    for group_aquo_meta, parsed_items, offsets in grouped_entries.values():
-        seen_by_instant: dict[datetime, tuple[datetime, str, float | None, str | None, str | None]] = {}
-        deduped_items: list[tuple[datetime, str, float | None, str | None, str | None]] = []
-        conflict_reason: str | None = None
-        for utc_instant, native_time, offset_str, clean_value, statuswaarde, qcode in parsed_items:
-            obs = (native_time, offset_str, clean_value, statuswaarde, qcode)
-            prior = seen_by_instant.get(utc_instant)
-            if prior is None:
-                seen_by_instant[utc_instant] = obs
-                deduped_items.append(obs)
-            elif prior != obs:
-                wbp = _as_dict(group_aquo_meta.get("WaardeBepalingsMethode"))
-                variant = str(wbp.get("Code", "")).strip() if wbp is not None else ""
-                conflict_reason = (
-                    f"nl_rws duplicate timestamp conflict at {native_time.isoformat()}{offset_str} "
-                    f"for {station}/{product_str} ({variant})"
-                )
-                break
-
+    for bucket in grouped_entries.values():
+        conflict_reason = bucket.conflict_reason
         resolved = resolve_response_series(
             station_id=station,
-            aquo_metadata=group_aquo_meta,
-            offsets=[item[1] for item in deduped_items] if conflict_reason is None else offsets,
+            aquo_metadata=bucket.aquo_meta,
+            offsets=tuple(bucket.unique_offsets),
         )
         assert resolved is not None
 
-        facts_by_offset = {f.time_zone.value: f for f in resolved.facts}
         series_list.append(resolved)
 
         if conflict_reason is not None:
@@ -275,7 +277,7 @@ def _parse_decoded_for_product(
             )
             continue
 
-        if not deduped_items:
+        if not bucket.times:
             outcomes.append(
                 RetrievalOutcome(
                     outcome_id=stable_id(payload.acquisition_id, resolved.series_id, product_str),
@@ -301,33 +303,40 @@ def _parse_decoded_for_product(
                 supported_facts_ids.append(f.facts_id)
 
         if unsupported_reason is None:
-            for native_time, offset_str, clean_value, statuswaarde, qcode in deduped_items:
-                fact = facts_by_offset[offset_str]
-                rows.append(
-                    {
-                        "station_id": station,
-                        "product_id": product_str,
-                        "time": native_time,
-                        "value": clean_value,
-                        "time_zone": offset_str,
-                        "series_id": resolved.series_id,
-                        "facts_id": fact.facts_id,
-                        "source_unit": fact.source_unit.value,
-                    }
+            if len(resolved.facts) == 1:
+                only_fact = resolved.facts[0]
+                tz_col: str | list[str] = (
+                    only_fact.time_zone.value if only_fact.time_zone.value is not None else bucket.time_zones
                 )
-                ann_rows.append(
-                    {
-                        "series_id": resolved.series_id,
-                        "facts_id": fact.facts_id,
-                        "station_id": station,
-                        "product_id": product_str,
-                        "time": native_time,
-                        "time_zone": offset_str,
-                        "measured": True,
-                        "statuswaarde": statuswaarde,
-                        "kwaliteitswaardecode": qcode,
-                    }
+                facts_id_col: str | list[str] = only_fact.facts_id
+                source_unit_col: str | None | list[str | None] = only_fact.source_unit.value
+            else:
+                facts_by_offset = {f.time_zone.value: f for f in resolved.facts}
+                tz_col = bucket.time_zones
+                facts_id_col = [facts_by_offset[tz].facts_id for tz in bucket.time_zones]
+                first_unit = resolved.facts[0].source_unit.value
+                if all(f.source_unit.value == first_unit for f in resolved.facts[1:]):
+                    source_unit_col = first_unit
+                else:
+                    source_unit_col = [facts_by_offset[tz].source_unit.value for tz in bucket.time_zones]
+            frames.append(
+                build_rows_frame(
+                    station_id=station,
+                    product_id=product_str,
+                    times=bucket.times,
+                    values=bucket.values,
+                    time_zone=tz_col,
+                    series_id=resolved.series_id,
+                    facts_id=facts_id_col,
+                    source_unit=source_unit_col,
                 )
+            )
+            if not all_statuswaarden:
+                all_statuswaarden = bucket.statuswaarden
+                all_qcodes = bucket.qcodes
+            else:
+                all_statuswaarden.extend(bucket.statuswaarden)
+                all_qcodes.extend(bucket.qcodes)
 
         status = OutcomeStatus.UNSUPPORTED if unsupported_reason is not None else OutcomeStatus.SUCCESS
         outcomes.append(
@@ -443,22 +452,26 @@ def _parse_decoded_for_product(
         evidence=(evidence,),
         reason=incomplete_reason,
     )
-    if ann_rows:
-        ann_frame = pl.DataFrame(
-            ann_rows,
-            schema={**OBSERVATION_STRUCTURAL_SCHEMA, **NL_RWS_OBSERVATION_SCHEMA.polars_schema()},
-        )
-        ann_table = ObservationAnnotationTable.from_rows(
+    rows_frame = (
+        frames[0]
+        if len(frames) == 1
+        else (pl.concat(frames) if frames else pl.DataFrame(schema=RowsSchema.polars_schema))
+    )
+    if rows_frame.height > 0:
+        ann_table = ObservationAnnotationTable.from_measured_rows(
             schema=NL_RWS_OBSERVATION_SCHEMA,
-            rows=ann_frame,
-            measurement_indices=list(range(len(rows))),
+            rows=rows_frame,
+            columns={
+                "statuswaarde": pl.Series("statuswaarde", all_statuswaarden, dtype=pl.String),
+                "kwaliteitswaardecode": pl.Series("kwaliteitswaardecode", all_qcodes, dtype=pl.String),
+            },
         )
         annotations = AnnotationBundle(observation_tables={NL_RWS_OBSERVATION_SCHEMA.schema_id: ann_table})
     else:
         annotations = AnnotationBundle.empty()
 
     return ParsedSeries(
-        pl.DataFrame(rows, schema=RowsSchema.polars_schema),
+        rows_frame,
         tuple(series_list),
         (inventory,),
         tuple(outcomes),

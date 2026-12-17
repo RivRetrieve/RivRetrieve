@@ -23,10 +23,11 @@ from rivretrieve._internal.observations import ObservationProvenance, ReceiptMod
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.cz_chmi.config import config
 from rivretrieve._internal.providers.cz_chmi.declaration import declaration
-from rivretrieve._internal.providers.cz_chmi.fetch import fetch
+from rivretrieve._internal.providers.cz_chmi.fetch import CzChmiRequestPlanner
 from rivretrieve._internal.providers.cz_chmi.parse import parse
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
+from tests._planner_helpers import execute_planner_fetch
 
 _DATA = Path("tests/test_data")
 _DQ = _DATA / "cz_chmi_0-203-1-000400_DQ_2023.recording.json"
@@ -52,7 +53,9 @@ def _window(start: datetime = datetime(2023, 1, 1), end: datetime = datetime(202
 def test_fetch_coalesces_five_products_into_exactly_two_annual_calls(retained_evidence_root) -> None:
     replay = ReplayTransport([(retained_evidence_root / _DQ), (retained_evidence_root / _HQ)])
     rendered = MappingProxyType({product: (RenderedWindow("2023", None, _window()),) for product in _PRODUCTS})
-    result = fetch((_STATION,), _PRODUCTS, rendered, _window(), config(), replay)
+    result = execute_planner_fetch(
+        CzChmiRequestPlanner(), "cz_chmi", (_STATION,), _PRODUCTS, rendered, _window(), config(), replay
+    )
     assert len(result.value) == 2
     assert [payload.station_products for payload in result.value] == [
         tuple((_STATION, product) for product in _PRODUCTS[:3]),
@@ -89,7 +92,9 @@ def test_parse_official_annual_recordings(
 ) -> None:
     replay = ReplayTransport([(retained_evidence_root / _DATA) / recording])
     rendered = MappingProxyType({product: (RenderedWindow("2023", None, _window()),) for product in products})
-    fetched = fetch((_STATION,), products, rendered, _window(), config(), replay)
+    fetched = execute_planner_fetch(
+        CzChmiRequestPlanner(), "cz_chmi", (_STATION,), products, rendered, _window(), config(), replay
+    )
     rows = parse(fetched.value[0], config()).rows
     assert rows.columns == [
         "station_id",
@@ -115,7 +120,9 @@ def test_parse_official_annual_recordings(
 )
 def test_official_recording_literals_and_shared_conversion(retained_evidence_root) -> None:
     daily = parse(
-        fetch(
+        execute_planner_fetch(
+            CzChmiRequestPlanner(),
+            "cz_chmi",
             (_STATION,),
             _PRODUCTS[:3],
             MappingProxyType({p: (RenderedWindow("2023", None, _window()),) for p in _PRODUCTS[:3]}),
@@ -126,7 +133,9 @@ def test_official_recording_literals_and_shared_conversion(retained_evidence_roo
         config(),
     ).rows
     hourly = parse(
-        fetch(
+        execute_planner_fetch(
+            CzChmiRequestPlanner(),
+            "cz_chmi",
             (_STATION,),
             _PRODUCTS[3:],
             MappingProxyType({p: (RenderedWindow("2023", None, _window()),) for p in _PRODUCTS[3:]}),
@@ -230,7 +239,9 @@ def test_coalesced_receipts_preserve_exact_publisher_bytes_origin_order_and_opt_
 
 @pytest.mark.recorded("tests/test_data/cz_chmi_0-203-1-000400_DQ_2023.recording.json")
 def test_parse_preserves_source_null_as_missing_value(retained_evidence_root) -> None:
-    fetched = fetch(
+    fetched = execute_planner_fetch(
+        CzChmiRequestPlanner(),
+        "cz_chmi",
         (_STATION,),
         (_PRODUCTS[0],),
         MappingProxyType({_PRODUCTS[0]: (RenderedWindow("2023", None, _window()),)}),
@@ -250,7 +261,9 @@ def test_parse_preserves_source_null_as_missing_value(retained_evidence_root) ->
 def test_parse_rejects_non_utc_and_does_not_invent_quality(retained_evidence_root) -> None:
     recording = read_recording(retained_evidence_root / _DQ)
     content = recording.content.replace(b"2023-01-01T00:00:00Z", b"2023-01-01T00:00:00+01:00", 1)
-    fetched = fetch(
+    fetched = execute_planner_fetch(
+        CzChmiRequestPlanner(),
+        "cz_chmi",
         (_STATION,),
         (_PRODUCTS[0],),
         MappingProxyType({_PRODUCTS[0]: (RenderedWindow("2023", None, _window()),)}),
@@ -262,7 +275,7 @@ def test_parse_rejects_non_utc_and_does_not_invent_quality(retained_evidence_roo
 
     unsupported = parse(replace(fetched, content=content), config())
     assert unsupported.rows.is_empty()
-    assert unsupported.outcomes[0].status == "unsupported"
+    assert unsupported.outcomes[0].status == "failed"
     assert "UTC Z suffix" in unsupported.outcomes[0].reason
     assert "quality" not in parse(fetched, config()).rows.columns
 
@@ -289,7 +302,9 @@ def test_malformed_external_identity_retains_supported_siblings(retained_evidenc
 
     from polars.testing import assert_frame_equal
 
-    fetched = fetch(
+    fetched = execute_planner_fetch(
+        CzChmiRequestPlanner(),
+        "cz_chmi",
         (_STATION,),
         _PRODUCTS[:3],
         {p: (RenderedWindow("2023", None, _window()),) for p in _PRODUCTS[:3]},
@@ -303,7 +318,7 @@ def test_malformed_external_identity_retains_supported_siblings(retained_evidenc
     document["tsList"][0]["tsConID"] = malformed_id
     result = parse(replace(fetched, content=json.dumps(document).encode()), config())
     assert_frame_equal(result.rows, expected.rows.filter(pl.col("product_id") != "stage_daily_mean"))
-    failed = [outcome for outcome in result.outcomes if outcome.status == "unsupported"]
+    failed = [outcome for outcome in result.outcomes if outcome.status == "failed"]
     assert len(failed) == 1
     assert failed[0].product_id == "stage_daily_mean"
     assert "identity" in failed[0].reason
@@ -317,7 +332,9 @@ def test_double_zone_external_timestamp_retains_supported_siblings(retained_evid
 
     from polars.testing import assert_frame_equal
 
-    fetched = fetch(
+    fetched = execute_planner_fetch(
+        CzChmiRequestPlanner(),
+        "cz_chmi",
         (_STATION,),
         _PRODUCTS[:3],
         {p: (RenderedWindow("2023", None, _window()),) for p in _PRODUCTS[:3]},
@@ -330,7 +347,7 @@ def test_double_zone_external_timestamp_retains_supported_siblings(retained_evid
     document["tsList"][0]["tsData"]["data"]["values"][0][0] = timestamp
     result = parse(replace(fetched, content=json.dumps(document).encode()), config())
     assert_frame_equal(result.rows, expected.rows.filter(pl.col("product_id") != "stage_daily_mean"))
-    failed = [outcome for outcome in result.outcomes if outcome.status == "unsupported"]
+    failed = [outcome for outcome in result.outcomes if outcome.status == "failed"]
     assert len(failed) == 1
     assert failed[0].product_id == "stage_daily_mean"
     assert "timestamp" in failed[0].reason
@@ -344,7 +361,9 @@ def test_invalid_internal_request_tag_remains_fatal(retained_evidence_root):
     from rivretrieve._internal.engine import SourceCoordinates
     from rivretrieve._internal.issues import FatalContractError
 
-    fetched = fetch(
+    fetched = execute_planner_fetch(
+        CzChmiRequestPlanner(),
+        "cz_chmi",
         (_STATION,),
         _PRODUCTS[:3],
         {p: (RenderedWindow("2023", None, _window()),) for p in _PRODUCTS[:3]},

@@ -11,6 +11,7 @@
 | Stations in the catalogue | 1,301. Availability depends on quantity and period |
 | Station metadata | Drainage area and elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit (bulk archive download). Inspect with `rr.policy("pl_imgw")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Access | Explicit download of IMGW-PIB's national daily archive, then local retrieval |
 | Terms | IMGW-PIB's data regulations: conditional free use, an agreement for business and other listed uses, and prescribed attribution; see [Terms and citation](#terms-and-citation) |
 | Agency documentation | [IMGW-PIB public data](https://danepubliczne.imgw.pl/), [Regulamin (data regulations)](https://danepubliczne.imgw.pl/regulations), [daily hydrological data](https://danepubliczne.imgw.pl/data/dane_pomiarowo_obserwacyjne/dane_hydrologiczne/dobowe/) |

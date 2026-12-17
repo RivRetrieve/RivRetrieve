@@ -9,7 +9,8 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from rivretrieve._internal.driver import _combine_replacements, drive
+from rivretrieve._internal.driver import drive
+from rivretrieve._internal.driver.contributions import _combine_replacements
 from rivretrieve._internal.engine import (
     ObservationRequest,
     RequestedWindow,
@@ -471,7 +472,7 @@ def test_fact_failure_closed_endpoint_filters_rows_at_the_boundary():
 
 @pytest.mark.parametrize("failed_first", [False, True])
 def test_failed_acquisition_follows_its_support_without_reordering_independent_payloads(failed_first):
-    from rivretrieve._internal.driver import _calls_with_failed_acquisitions
+    from rivretrieve._internal.driver.provenance import _calls_with_failed_acquisitions
 
     support = {"call_id": "html", "prerequisite_acquisition_ids": ()}
     healthy = ({"call_id": "other-html"}, {"call_id": "other-dat"})
@@ -504,7 +505,7 @@ def test_invalid_failed_dependency_is_fatal_before_store_publication(tmp_path, d
 
 @pytest.mark.parametrize("with_independent", [False, True])
 def test_failed_siblings_keep_original_call_group_order(with_independent):
-    from rivretrieve._internal.driver import _calls_with_failed_acquisitions
+    from rivretrieve._internal.driver.provenance import _calls_with_failed_acquisitions
 
     html = {"call_id": "html"}
     first = (
@@ -520,13 +521,15 @@ def test_failed_siblings_keep_original_call_group_order(with_independent):
 def test_bypass_skips_persistence_copies_and_preserves_outcome_and_axis_composition(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ):
-    import rivretrieve._internal.driver as drv_mod
+    import rivretrieve._internal.driver.contributions as drv_contributions
+    import rivretrieve._internal.driver.pair_execution as drv_pair_execution
     from rivretrieve._internal.engine import (
         Instant,
         Payload,
         ProductConfig,
         ProductWindowDeclarations,
         ProviderConfig,
+        RowsSchema,
         SourceCallOrigin,
         StopConvention,
         Unit,
@@ -543,6 +546,7 @@ def test_bypass_skips_persistence_copies_and_preserves_outcome_and_axis_composit
         AnnotationSchema,
         AnnotationScope,
         ObservationAnnotationTable,
+        filter_native_with_annotations_by_expr,
     )
     from rivretrieve._internal.source_series import (
         ParsedSeries,
@@ -638,7 +642,7 @@ def test_bypass_skips_persistence_copies_and_preserves_outcome_and_axis_composit
                 "facts_id": ["fact-native", "fact-utc"],
                 "source_unit": ["m3/s", "ft3/s"],
             },
-            schema=drv_mod.RowsSchema.polars_schema,
+            schema=RowsSchema.polars_schema,
         )
         ann = AnnotationBundle(
             observation_tables={
@@ -722,7 +726,7 @@ def test_bypass_skips_persistence_copies_and_preserves_outcome_and_axis_composit
 
     # 1. Verify bypass skips _authorize_fact_retirement and per-outcome annotation-copying slice, yet matches refresh!
     filter_expr_calls = 0
-    orig_filter_expr = drv_mod.filter_native_with_annotations_by_expr
+    orig_filter_expr = filter_native_with_annotations_by_expr
 
     def spy_filter_expr(rows, bundle, predicate, *, allowed_series_ids=None):
         nonlocal filter_expr_calls
@@ -754,13 +758,15 @@ def test_bypass_skips_persistence_copies_and_preserves_outcome_and_axis_composit
 
     parsed_independent = _mk_parsed("independent_axes")
     with monkeypatch.context() as mp:
-        mp.setattr(drv_mod, "_authorize_fact_retirement", _forbid_retirement)
-        mp.setattr(drv_mod, "filter_native_with_annotations_by_expr", spy_filter_expr)
+        mp.setattr(drv_contributions, "_authorize_fact_retirement", _forbid_retirement)
+        mp.setattr(drv_pair_execution, "filter_native_with_annotations_by_expr", spy_filter_expr)
+        mp.setattr(drv_contributions, "filter_native_with_annotations_by_expr", spy_filter_expr)
         bypass_res = _run_case("bypass", lambda p, c: parsed_independent)
     bypass_filter_calls = filter_expr_calls
     filter_expr_calls = 0
     with monkeypatch.context() as mp:
-        mp.setattr(drv_mod, "filter_native_with_annotations_by_expr", spy_filter_expr)
+        mp.setattr(drv_pair_execution, "filter_native_with_annotations_by_expr", spy_filter_expr)
+        mp.setattr(drv_contributions, "filter_native_with_annotations_by_expr", spy_filter_expr)
         refresh_res = _run_case("refresh", lambda p, c: parsed_independent)
     refresh_filter_calls = filter_expr_calls
     assert bypass_filter_calls <= 3
@@ -835,13 +841,13 @@ def test_bypass_skips_persistence_copies_and_preserves_outcome_and_axis_composit
 
 
 def test_late_page_refresh_failure_retains_held_data_and_independent_fact_outcomes(tmp_path):
-    from rivretrieve._internal.driver import RowsSchema
     from rivretrieve._internal.engine import (
         Instant,
         Payload,
         ProductConfig,
         ProductWindowDeclarations,
         ProviderConfig,
+        RowsSchema,
         SourceCallOrigin,
         StopConvention,
         Unit,
@@ -1043,7 +1049,7 @@ def test_late_page_refresh_failure_retains_held_data_and_independent_fact_outcom
 
 
 def test_failed_acquisition_chains_and_partial_missing_prerequisites():
-    from rivretrieve._internal.driver import _calls_with_failed_acquisitions
+    from rivretrieve._internal.driver.provenance import _calls_with_failed_acquisitions
     from rivretrieve._internal.issues import FatalContractError
 
     parent = {"call_id": "overflow-parent", "acquisition_id": "overflow-parent"}
@@ -1073,7 +1079,7 @@ def test_failed_acquisition_chains_and_partial_missing_prerequisites():
 
 
 def test_order_support_calls_handles_leading_deferred_and_missing_prerequisites():
-    from rivretrieve._internal.driver import _order_support_calls
+    from rivretrieve._internal.driver.provenance import _order_support_calls
     from rivretrieve._internal.issues import FatalContractError
 
     leading = {"call_id": "overflow-parent", "acquisition_id": "overflow-parent"}

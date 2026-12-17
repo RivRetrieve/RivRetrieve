@@ -9,16 +9,13 @@ from rivretrieve._internal.acquisition_provenance import (
     AbsenceMarkerValue,
     AcquisitionProvenance,
     AcquisitionRecord,
-    EvidenceReference,
     ExternalFactReference,
     FactBinding,
     NativeTableIdentity,
     RecordingReference,
-    SourceRecord,
     SourceStatement,
     Transformation,
     WithheldFact,
-    complete_transformed_fact_universe,
 )
 from rivretrieve._internal.catalogue_origins import (
     Authored,
@@ -29,7 +26,12 @@ from rivretrieve._internal.catalogue_origins import (
     NativeColumn,
     Withheld,
 )
-from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
+from rivretrieve._internal.catalogues.selected_provenance import (
+    CanonicalCompletion,
+    SelectedAcquisitionProvenanceSpec,
+    StatementRequirement,
+    build_selected_acquisition_provenance,
+)
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 
 _UNSIGNED_DMS_7 = re.compile(r"\d{7}")
@@ -158,6 +160,42 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 
+_PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
+    provider_id="cl_dga",
+    issuer="Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP)",
+    operator="Visor de Mapas y Estadística Hidrométrica (mapas2.mop.gob.cl)",
+    evidence_description="Selected official DGA/MOP catalogue source",
+    carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
+    extra_required_facts=("source.station.altitud_unit", "source.provider.terms", "source.provider.attribution"),
+    required_statements=(StatementRequirement("terms", require_fact=True),),
+    forbidden_statement_kinds=("license",),
+    withheld_facts=(
+        WithheldFact(
+            fact_group="unestablished_station_crs",
+            source_id="cl_dga",
+            facts=("source.station.crs",),
+            reason="no_acquisition_record_established",
+        ),
+    ),
+    pre_carrier_completions=(
+        CanonicalCompletion(
+            facts=("station.crs",),
+            transformation=Transformation(
+                name="Unestablished source CRS remains unknown",
+                kind="absence_marker",
+                marker_value=AbsenceMarkerValue.UNKNOWN,
+                external_inputs=(ExternalFactReference(source_id="cl_dga", fact="source.station.crs"),),
+            ),
+            fact_group="canonical_cl_dga_crs",
+        ),
+    ),
+    carrier_transformation_name="DGA source facts to canonical {carrier}; unestablished temporal meanings remain unknown",
+    terms_transformation_name="Selected MOP portal terms and DGA attribution; dataset license remains null",
+    terms_source_facts=("source.provider.terms", "source.provider.attribution"),
+    provider_transformation_name="RivRetrieve Chile DGA identity and bulk observation capabilities",
+)
+
+
 def build_acquisition_provenance(
     native_identity: NativeTableIdentity,
     recordings: tuple[RecordingReference, ...],
@@ -173,91 +211,13 @@ def build_acquisition_provenance(
     and canonical record bounds remain unknown; ``ProviderInfoCatalog.license``
     remains ``None`` under MOP portal terms.
     """
-    if any(binding.source_id != "cl_dga" or binding.transformation is not None for binding in source_bindings):
-        raise ValueError("DGA source bindings must directly identify selected acquisitions")
-    facts = tuple(fact for binding in source_bindings for fact in binding.facts)
-    required = {fact for group in _CATALOGUE_SOURCE_FACTS.values() for fact in group}
-    required.update(("source.station.altitud_unit", "source.provider.terms", "source.provider.attribution"))
-    if missing := required - set(facts):
-        raise ValueError(f"Missing DGA source facts: {sorted(missing)!r}")
-    if any(statement.kind == "license" for statement in statements):
-        raise ValueError("cl_dga has no established open-data license statement")
-    if not any(statement.kind == "terms" and statement.fact is not None for statement in statements):
-        raise ValueError("cl_dga catalogue requires verified MOP terms statement evidence")
-    provenance = AcquisitionProvenance(
-        schema_version=2,
-        provider_id="cl_dga",
-        native_table=native_identity,
-        source_records=(
-            SourceRecord(
-                source_id="cl_dga",
-                issuer="Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP)",
-                operator="Visor de Mapas y Estadística Hidrométrica (mapas2.mop.gob.cl)",
-                acquisitions=acquisitions,
-                evidence=tuple(
-                    EvidenceReference(
-                        evidence_id=item.recording_id,
-                        description="Selected official DGA/MOP catalogue source",
-                        recording=item,
-                    )
-                    for item in recordings
-                ),
-                statements=statements,
-            ),
-        ),
-        fact_bindings=source_bindings,
-        fact_universe=(*facts, "source.station.crs"),
-        withheld_facts=(
-            WithheldFact(
-                fact_group="unestablished_station_crs",
-                source_id="cl_dga",
-                facts=("source.station.crs",),
-                reason="no_acquisition_record_established",
-            ),
-        ),
-    )
-    provenance = complete_transformed_fact_universe(
-        provenance,
-        ("station.crs",),
-        transformation=Transformation(
-            name="Unestablished source CRS remains unknown",
-            kind="absence_marker",
-            marker_value=AbsenceMarkerValue.UNKNOWN,
-            external_inputs=(ExternalFactReference(source_id="cl_dga", fact="source.station.crs"),),
-        ),
-        fact_group="canonical_cl_dga_crs",
-    )
-    for carrier, source_facts in _CATALOGUE_SOURCE_FACTS.items():
-        provenance = complete_transformed_fact_universe(
-            provenance,
-            tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith(carrier + ".")),
-            transformation=Transformation(
-                name=f"DGA source facts to canonical {carrier}; unestablished temporal meanings remain unknown",
-                external_inputs=tuple(ExternalFactReference(source_id="cl_dga", fact=fact) for fact in source_facts),
-            ),
-            fact_group=f"canonical_cl_dga_{carrier}",
-        )
-    provenance = complete_transformed_fact_universe(
-        provenance,
-        ("provider.license", "provider.citation"),
-        transformation=Transformation(
-            name="Selected MOP portal terms and DGA attribution; dataset license remains null",
-            external_inputs=(
-                ExternalFactReference(source_id="cl_dga", fact="source.provider.terms"),
-                ExternalFactReference(source_id="cl_dga", fact="source.provider.attribution"),
-            ),
-        ),
-        fact_group="canonical_cl_dga_terms",
-    )
-    return complete_transformed_fact_universe(
-        provenance,
-        tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith("provider.")),
-        transformation=Transformation(
-            name="RivRetrieve Chile DGA identity and bulk observation capabilities",
-            kind="authored_constant",
-            external_inputs=(),
-        ),
-        fact_group="canonical_cl_dga_provider",
+    return build_selected_acquisition_provenance(
+        _PROVENANCE_SPEC,
+        native_identity,
+        recordings,
+        acquisitions=acquisitions,
+        source_bindings=source_bindings,
+        statements=statements,
     )
 
 
@@ -272,6 +232,5 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/cl_dga/origins.py", "STATION_METADATA_NOTICE"),
     ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/cl_dga/station_metadata.py", "project_station_metadata"),
-    ("src/rivretrieve/_internal/providers/cl_dga/catalogue_series.py", "describe_catalogue"),
+    ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "describe_products"),
 )

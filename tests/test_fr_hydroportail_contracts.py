@@ -19,10 +19,11 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.fr_hydroportail.config import config, window_declarations
-from rivretrieve._internal.providers.fr_hydroportail.fetch import fetch
+from rivretrieve._internal.providers.fr_hydroportail.fetch import FrHydroportailRequestPlanner
 from rivretrieve._internal.providers.fr_hydroportail.parse import parse
 from rivretrieve._internal.source_series import SeriesScope
 from rivretrieve._internal.transport import Transport, TransportRequest, TransportResponse
+from tests._planner_helpers import execute_planner_fetch
 from tests.test_fr_hydroportail_station import _empty_payload
 
 
@@ -85,7 +86,9 @@ def test_hydroportail_fetch_processes_all_sub_windows() -> None:
     w2 = RenderedWindow("27/09/2022", "01/01/2025", _make_fetch_window(start2, stop2))
 
     total_window = _make_fetch_window(start1, stop2)
-    acquired = fetch(
+    acquired = execute_planner_fetch(
+        FrHydroportailRequestPlanner(),
+        "fr_hydroportail",
         ("Y251002001",),
         (product,),
         {product: (w1, w2)},

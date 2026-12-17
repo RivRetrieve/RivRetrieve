@@ -6,6 +6,7 @@
 - [Usage](usage.md): select source series, retrieve observations and interpret results.
 - [API reference](reference.md): generated signatures, constraints and returned interfaces.
 - [Station metadata](station-metadata.md): offline station names and source attributes.
+- [Request policies](request-policies.md): rate limits, pacing defaults, overrides and policies by provider.
 - [Station map](map.md): explore the packaged station catalogue.
 - [CAMELS-US example](examples/camels-us.md): inspect a multi-gauge extension of a study record.
 

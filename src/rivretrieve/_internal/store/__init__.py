@@ -1,5 +1,6 @@
 """StoreQuery → StoreReadResult ⊎ StoreRefusal; StoreRoot → StoreStatus."""
 
+from rivretrieve._internal.store.bulk_io import file_sha256
 from rivretrieve._internal.store.certification import (
     NativeStoreMaterialization,
     SourceUnitContribution,
@@ -10,6 +11,8 @@ from rivretrieve._internal.store.certification import (
     certify_store_batches,
 )
 from rivretrieve._internal.store.compiler import (
+    ENGINE_COLUMN_TYPES,
+    ENGINE_INPUT_COLUMNS,
     NativeObservationBatch,
     NativeStoreRows,
     ObservationBatchStream,
@@ -51,6 +54,8 @@ from rivretrieve._internal.store.validation import (
 
 __all__ = [
     "ArtifactChecksum",
+    "ENGINE_COLUMN_TYPES",
+    "ENGINE_INPUT_COLUMNS",
     "NativeStoreMaterialization",
     "Disposition",
     "ExecutedStoreQuery",
@@ -85,6 +90,7 @@ __all__ = [
     "certify_store",
     "compile_store",
     "encode_store_excerpt",
+    "file_sha256",
     "read_store",
     "source_schema_fingerprint",
     "source_unit_inventory_fingerprint",

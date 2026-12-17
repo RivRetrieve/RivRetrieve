@@ -20,6 +20,7 @@ from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
     verified_provider_terms,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import (
@@ -31,16 +32,14 @@ from rivretrieve._internal.catalogues.native import (
     read_native_table,
     write_native_table,
 )
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
-    PROVIDER_INFO_CATALOG_SCHEMA,
-    STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
     AvailabilityDtype,
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
@@ -651,17 +650,14 @@ def _validate_native_table(table: NativeTable) -> None:
 def build_products() -> ProductCatalog:
     return pl.DataFrame(
         [
-            {
-                "provider_id": PROVIDER_ID,
-                "product_id": item.product_id,
-                "observed_property": item.observed_property,
-                "frequency": item.frequency,
-                "statistic": "unknown",
-                "period_type": "unknown",
-                "period_anchor": "unknown",
-                "unit": item.canonical_unit,
-                "native_id": f"{item.parameter_id}:{item.resolution_time}",
-            }
+            product_row(
+                PROVIDER_ID,
+                item.product_id,
+                f"{item.parameter_id}:{item.resolution_time}",
+                observed_property=item.observed_property,
+                unit=item.canonical_unit,
+                frequency=item.frequency,
+            )
             for item in PRODUCT_DEFINITIONS
         ],
         schema=PRODUCT_CATALOG_SCHEMA.polars_schema,
@@ -750,14 +746,6 @@ def validate_generated_catalogue(
     station_products: StationProductCatalog,
     provenance: AcquisitionProvenance,
 ) -> PackagedCatalogArtifact:
-    validate_catalogue(
-        pl.DataFrame([provider_info], schema=PROVIDER_INFO_CATALOG_SCHEMA.polars_schema),
-        PROVIDER_INFO_CATALOG_SCHEMA,
-        on_issue="raise",
-    )
-    validate_catalogue(products, PRODUCT_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(stations, STATION_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(station_products, STATION_PRODUCT_CATALOG_SCHEMA, on_issue="raise")
     return packaged_catalogue_artifact_from_components(
         provider_info, products, stations, station_products, acquisition_provenance=provenance, on_issue="raise"
     )
@@ -773,8 +761,7 @@ def write_catalogue(
     """Write a catalogue using adopted build inputs and its verified native table."""
     from functools import partial
 
-    from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.no_nve.catalogue_series import describe_catalogue
     from rivretrieve._internal.providers.no_nve.config import config as source_config
     from rivretrieve._internal.providers.no_nve.origins import (
@@ -786,19 +773,15 @@ def write_catalogue(
     if build_inputs is None or native_table is None:
         raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
 
-    output = Path(out_dir)
-    output.mkdir(parents=True, exist_ok=True)
-    (output / "provider.json").write_text(
-        json.dumps(catalogue.public_artifact.provider_info, sort_keys=True, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-    )
-    catalogue.public_artifact.products.write_parquet(output / "products.parquet")
-    catalogue.public_artifact.stations.write_parquet(output / "stations.parquet")
-    catalogue.public_artifact.station_products.write_parquet(output / "station_products.parquet")
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        {name: (output / name).read_bytes() for name in REQUIRED_ARTIFACT_FILES},
+    artifact = catalogue.public_artifact
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=artifact.provider_info,
+        products=artifact.products,
+        stations=artifact.stations,
+        station_products=artifact.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         source_config=source_config(),
         source_describer=partial(describe_catalogue, native=catalogue.source_native),
         build_inputs=build_inputs,
@@ -806,8 +789,6 @@ def write_catalogue(
         metadata_fields=STATION_METADATA_FIELDS,
         station_metadata_notice=STATION_METADATA_NOTICE,
     )
-    for name, content in metadata.items():
-        (output / name).write_bytes(content)
 
 
 def capture_station_catalogue(
@@ -1047,9 +1028,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         table = read_native_table(
             args.native, expected_sha256=NATIVE_TABLE_SHA256, expected_byte_size=NATIVE_TABLE_BYTE_SIZE
         )
-        write_catalogue(
-            build_catalogue(table, STATION_CATALOGUE_ORIGINS), args.out, build_inputs=build_inputs, native_table=table
-        )
+        catalogue = build_catalogue(table, STATION_CATALOGUE_ORIGINS)
+        if args.evidence_root is not None:
+            verify_provenance_statement_recordings(catalogue.acquisition_provenance, args.evidence_root)
+        write_catalogue(catalogue, args.out, build_inputs=build_inputs, native_table=table)
         return 0
     raise AssertionError("unreachable catalogue mode")
 

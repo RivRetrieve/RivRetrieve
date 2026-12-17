@@ -10,6 +10,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Literal, cast
 
 from rivretrieve._internal.issues import FatalContractError
@@ -363,6 +364,7 @@ def _normalize_series_id(published_series_id: int | str) -> str:
     raise FatalContractError(f"Unsupported INA published series_id type: {type(published_series_id).__name__}")
 
 
+@lru_cache(maxsize=256)
 def product_physical_facts(
     product_id: str,
     *,
@@ -594,7 +596,7 @@ def _parse_utc_instant(raw: object, field_name: str, *, series_id: int) -> datet
             f"INA series {series_id} observation {field_name} must be an explicit UTC (...Z) string"
         )
     try:
-        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(raw)
     except ValueError as exc:
         raise FatalContractError(
             f"INA series {series_id} observation {field_name} is invalid ISO-8601: {raw!r}"

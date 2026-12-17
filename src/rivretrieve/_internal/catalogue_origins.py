@@ -6,7 +6,8 @@ import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal, cast, final
+from functools import cache
+from typing import TYPE_CHECKING, Literal, cast, final
 
 import polars as pl
 
@@ -14,6 +15,9 @@ from rivretrieve._internal.catalogues.native import NativeTable
 from rivretrieve._internal.catalogues.schemas import STATION_CATALOG_SCHEMA, StationCatalog
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProviderId
+
+if TYPE_CHECKING:
+    from pyproj import Transformer
 
 _HTTP_DOCUMENTATION_URL = re.compile(r"https?://[^\s/?#]+(?:[/?#][^\s]*)?")
 
@@ -92,17 +96,28 @@ class FieldConversion(ABC):
     ) -> object:
         """Convert one native row to the declared canonical field value."""
 
+    def _identity_fields(self) -> tuple[tuple[str, object], ...]:
+        return ()
+
     @final
     def __eq__(self, other: object) -> bool:
-        return type(self) is type(other) and self.name == other.name
+        return (
+            type(self) is type(other)
+            and self.name == other.name
+            and self._identity_fields() == other._identity_fields()
+        )
 
     @final
     def __hash__(self) -> int:
-        return hash((type(self), self.name))
+        return hash((type(self), self.name, self._identity_fields()))
 
     @final
     def __repr__(self) -> str:
-        return f"{type(self).__name__}()"
+        fields = self._identity_fields()
+        if not fields:
+            return f"{type(self).__name__}()"
+        rendered = ", ".join(f"{key}={value!r}" for key, value in fields)
+        return f"{type(self).__name__}({rendered})"
 
 
 class IdentityConversion(FieldConversion):
@@ -165,6 +180,287 @@ class StructMemberConversion(FieldConversion):
         if not isinstance(value, Mapping) or canonical_column not in {"latitude", "longitude"}:
             raise ValueError("coordinate structure is invalid")
         return cast("Mapping[str, object]", value)[canonical_column]
+
+
+@cache
+def _pyproj_transformer(source_crs: str, target_crs: str) -> Transformer:
+    from pyproj import Transformer
+
+    return Transformer.from_crs(source_crs, target_crs, always_xy=True)
+
+
+def _coerce_strict_numeric(value: object, *, column: NativeColumn) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{column} must be a numeric coordinate or null")
+    return float(value)
+
+
+class PyprojCrsConversion(FieldConversion):
+    """Re-project a native projected coordinate pair via a cached ``pyproj.Transformer``."""
+
+    __slots__ = (
+        "_name",
+        "_source_crs",
+        "_target_crs",
+        "_x_column",
+        "_y_column",
+        "_require_complete_pair",
+        "_strict_numeric",
+    )
+
+    def __init__(
+        self,
+        conversion_name: ConversionName,
+        *,
+        source_crs: str,
+        target_crs: str = "EPSG:4326",
+        x_column: NativeColumn,
+        y_column: NativeColumn,
+        require_complete_pair: bool = False,
+        strict_numeric: bool = False,
+    ) -> None:
+        if not isinstance(conversion_name, ConversionName):
+            raise TypeError("PyprojCrsConversion.conversion_name must be a ConversionName")
+        if not isinstance(x_column, NativeColumn) or not isinstance(y_column, NativeColumn):
+            raise TypeError("PyprojCrsConversion coordinate columns must be NativeColumn instances")
+        self._name = conversion_name
+        self._source_crs = source_crs
+        self._target_crs = target_crs
+        self._x_column = x_column
+        self._y_column = y_column
+        self._require_complete_pair = require_complete_pair
+        self._strict_numeric = strict_numeric
+
+    @property
+    def name(self) -> ConversionName:
+        return self._name
+
+    def _identity_fields(self) -> tuple[tuple[str, object], ...]:
+        return (
+            ("name", self._name),
+            ("source_crs", self._source_crs),
+            ("target_crs", self._target_crs),
+            ("x_column", self._x_column),
+            ("y_column", self._y_column),
+            ("require_complete_pair", self._require_complete_pair),
+            ("strict_numeric", self._strict_numeric),
+        )
+
+    def apply(
+        self,
+        canonical_column: str,
+        native_column: NativeColumn,
+        native_row: Mapping[str, object],
+    ) -> object:
+        del native_column
+        if canonical_column not in {"latitude", "longitude"}:
+            raise ValueError(f"{self._name} applies only to latitude or longitude")
+        x = native_row[str(self._x_column)]
+        y = native_row[str(self._y_column)]
+        if self._strict_numeric:
+            x = _coerce_strict_numeric(x, column=self._x_column)
+            y = _coerce_strict_numeric(y, column=self._y_column)
+        if self._require_complete_pair and (x is None) != (y is None):
+            raise ValueError(f"{self._name} requires both {self._x_column} and {self._y_column} or neither")
+        if x is None or y is None:
+            return None
+        lon, lat = _pyproj_transformer(self._source_crs, self._target_crs).transform(x, y)
+        return float(lon) if canonical_column == "longitude" else float(lat)
+
+
+_DEFAULT_FLOAT_CONVERSION_NAME = ConversionName("float")
+
+
+class NullableFloatConversion(FloatConversion):
+    """Convert a scalar numeric field to float while preserving configured absent values."""
+
+    __slots__ = ("_name", "_allow_none", "_allow_blank")
+
+    def __init__(
+        self,
+        conversion_name: ConversionName = _DEFAULT_FLOAT_CONVERSION_NAME,
+        *,
+        allow_none: bool = True,
+        allow_blank: bool = False,
+    ) -> None:
+        if not isinstance(conversion_name, ConversionName):
+            raise TypeError("NullableFloatConversion.conversion_name must be a ConversionName")
+        self._name = conversion_name
+        self._allow_none = allow_none
+        self._allow_blank = allow_blank
+
+    @property
+    def name(self) -> ConversionName:
+        return self._name
+
+    def _identity_fields(self) -> tuple[tuple[str, object], ...]:
+        return (
+            ("name", self._name),
+            ("allow_none", self._allow_none),
+            ("allow_blank", self._allow_blank),
+        )
+
+    def apply(
+        self,
+        canonical_column: str,
+        native_column: NativeColumn,
+        native_row: Mapping[str, object],
+    ) -> object:
+        value = native_row[str(native_column)]
+        if self._allow_none and value is None:
+            return None
+        if self._allow_blank and isinstance(value, str) and not value.strip():
+            return None
+        return super().apply(canonical_column, native_column, native_row)
+
+
+class ConstantCrsConversion(FieldConversion):
+    """Emit a fixed CRS grounded in the presence of one or more native coordinate columns."""
+
+    __slots__ = (
+        "_name",
+        "_crs",
+        "_coordinate_columns",
+        "_on_missing",
+        "_require_complete_pair",
+        "_strict_numeric",
+    )
+
+    def __init__(
+        self,
+        conversion_name: ConversionName,
+        *,
+        crs: str,
+        coordinate_columns: tuple[NativeColumn, ...] = (),
+        on_missing: Literal["unknown", "error"] = "unknown",
+        require_complete_pair: bool = False,
+        strict_numeric: bool = False,
+    ) -> None:
+        if not isinstance(conversion_name, ConversionName):
+            raise TypeError("ConstantCrsConversion.conversion_name must be a ConversionName")
+        if any(not isinstance(col, NativeColumn) for col in coordinate_columns):
+            raise TypeError("ConstantCrsConversion.coordinate_columns must contain NativeColumn instances")
+        self._name = conversion_name
+        self._crs = crs
+        self._coordinate_columns = coordinate_columns
+        self._on_missing = on_missing
+        self._require_complete_pair = require_complete_pair
+        self._strict_numeric = strict_numeric
+
+    @property
+    def name(self) -> ConversionName:
+        return self._name
+
+    def _identity_fields(self) -> tuple[tuple[str, object], ...]:
+        return (
+            ("name", self._name),
+            ("crs", self._crs),
+            ("coordinate_columns", self._coordinate_columns),
+            ("on_missing", self._on_missing),
+            ("require_complete_pair", self._require_complete_pair),
+            ("strict_numeric", self._strict_numeric),
+        )
+
+    def apply(
+        self,
+        canonical_column: str,
+        native_column: NativeColumn,
+        native_row: Mapping[str, object],
+    ) -> object:
+        if canonical_column != "crs":
+            raise ValueError(f"{self._name} is only defined for crs")
+        columns = self._coordinate_columns or (native_column,)
+        values = [
+            _coerce_strict_numeric(native_row[str(col)], column=col) if self._strict_numeric else native_row[str(col)]
+            for col in columns
+        ]
+        missing = [value is None for value in values]
+        if self._require_complete_pair and any(missing) and not all(missing):
+            names = ", ".join(str(col) for col in columns)
+            raise ValueError(f"{self._name} requires both {names} or neither")
+        if any(missing):
+            if self._on_missing == "error":
+                raise ValueError(f"{self._name} is missing required coordinate field")
+            return "unknown"
+        return self._crs
+
+
+class MappedCrsConversion(FieldConversion):
+    """Map native datum or CRS strings (and optional prefixes) to canonical CRS codes."""
+
+    __slots__ = (
+        "_name",
+        "_mapping_items",
+        "_lookup",
+        "_prefix_mapping",
+        "_expected_native_column",
+        "_allow_none",
+        "_on_unmapped",
+    )
+
+    def __init__(
+        self,
+        conversion_name: ConversionName,
+        *,
+        mapping: Mapping[str, str],
+        prefix_mapping: tuple[tuple[str, str], ...] = (),
+        expected_native_column: NativeColumn | None = None,
+        allow_none: bool = False,
+        on_unmapped: Literal["unknown", "error"] = "error",
+    ) -> None:
+        if not isinstance(conversion_name, ConversionName):
+            raise TypeError("MappedCrsConversion.conversion_name must be a ConversionName")
+        if expected_native_column is not None and not isinstance(expected_native_column, NativeColumn):
+            raise TypeError("MappedCrsConversion.expected_native_column must be a NativeColumn")
+        self._name = conversion_name
+        self._mapping_items = tuple(sorted(mapping.items()))
+        self._lookup = dict(self._mapping_items)
+        self._prefix_mapping = prefix_mapping
+        self._expected_native_column = expected_native_column
+        self._allow_none = allow_none
+        self._on_unmapped = on_unmapped
+
+    @property
+    def name(self) -> ConversionName:
+        return self._name
+
+    def _identity_fields(self) -> tuple[tuple[str, object], ...]:
+        return (
+            ("name", self._name),
+            ("mapping", self._mapping_items),
+            ("prefix_mapping", self._prefix_mapping),
+            ("expected_native_column", self._expected_native_column),
+            ("allow_none", self._allow_none),
+            ("on_unmapped", self._on_unmapped),
+        )
+
+    def apply(
+        self,
+        canonical_column: str,
+        native_column: NativeColumn,
+        native_row: Mapping[str, object],
+    ) -> object:
+        if canonical_column != "crs":
+            raise ValueError(f"{self._name} is only defined for crs")
+        if self._expected_native_column is not None and native_column != self._expected_native_column:
+            raise ValueError(f"{self._name} requires native field {str(self._expected_native_column)!r}")
+        value = native_row[str(native_column)]
+        if value is None:
+            if self._allow_none:
+                return "unknown"
+            raise ValueError(f"{self._name} received unexpected null CRS value")
+        if not isinstance(value, str):
+            raise ValueError(f"{self._name} requires a string CRS value")
+        if value in self._lookup:
+            return self._lookup[value]
+        for prefix, target in self._prefix_mapping:
+            if value.startswith(prefix):
+                return target
+        if self._on_unmapped == "unknown":
+            return "unknown"
+        raise ValueError(f"{self._name} received unexpected CRS value: {value!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,7 +550,6 @@ ORIGIN_GATE_ENROLLED_PROVIDERS = frozenset(
         ProviderId("th_thaiwater"),
         ProviderId("uk_nrfa"),
         ProviderId("usgs_nwis"),
-        ProviderId("za_dws"),
     }
 )
 """Providers with explicit catalogue origin declarations."""

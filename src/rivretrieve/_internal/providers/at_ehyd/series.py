@@ -14,6 +14,7 @@ daily ``W-Monatsminima`` export, and ``Pegel Aktuell`` statistics) remain
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Literal
 
 from rivretrieve._internal.issues import FatalContractError
@@ -312,6 +313,7 @@ def _known_many(value: str, *evidence: str) -> EvidenceFact:
     return EvidenceFact(value=value, state=EvidenceState.KNOWN, evidence=evidence)
 
 
+@lru_cache(maxsize=512)
 def _build_facts(
     *,
     quantity: str,

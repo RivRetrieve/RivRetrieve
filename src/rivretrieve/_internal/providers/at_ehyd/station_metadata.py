@@ -4,13 +4,13 @@ import polars as pl
 
 from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.native import NativeTable
-from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata, merge_scoped_metadata
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.at_ehyd.origins import (
     OWF_METADATA_FIELDS,
     PEGEL_AKTUELL_METADATA_FIELDS,
 )
-from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA, source_metadata_frame
+from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA
 
 
 def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> pl.DataFrame:
@@ -55,13 +55,4 @@ def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> pl.
         else pl.DataFrame(schema=SOURCE_METADATA_SCHEMA)
     )
 
-    pa_exposed = pa_meta.filter(pl.col("state") != "no_metadata")
-    pa_telemetry_only_absent = pa_meta.filter(pl.col("state") == "no_metadata").join(
-        owf_ids, on="station_id", how="anti"
-    )
-    combined = pl.concat([owf_meta, pa_exposed, pa_telemetry_only_absent])
-    keys = pl.DataFrame(
-        {"provider_id": ["at_ehyd"] * len(identities), "station_id": identities},
-        schema={"provider_id": pl.String, "station_id": pl.String},
-    )
-    return source_metadata_frame(keys, combined)
+    return merge_scoped_metadata("at_ehyd", stations, (owf_meta, pa_meta))

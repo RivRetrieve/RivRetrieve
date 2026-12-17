@@ -90,8 +90,10 @@ def _fake_transport_calls(
 
         return type("_BoundTransport", (), {"send": staticmethod(_send)})()
 
-    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", build)
-    monkeypatch.setattr(generate_catalogue, "close_transport", closed.append)
+    from rivretrieve._internal import transport as shared_transport
+
+    monkeypatch.setattr(shared_transport, "build_publisher_transport", build)
+    monkeypatch.setattr(shared_transport, "close_transport", closed.append)
     return calls, closed
 
 
@@ -199,8 +201,10 @@ def test_live_refresh_transport_failure_is_fatal_and_silent(
             raise TransportFailure(request, TransportFailureReason.TERMINAL_SENDER_FAILURE, 1)
 
     stub = _FailingTransport()
-    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", lambda _policy: stub)
-    monkeypatch.setattr(generate_catalogue, "close_transport", closed.append)
+    from rivretrieve._internal import transport as shared_transport
+
+    monkeypatch.setattr(shared_transport, "build_publisher_transport", lambda _policy: stub)
+    monkeypatch.setattr(shared_transport, "close_transport", closed.append)
 
     with pytest.raises(FatalContractError, match="Lithuania metadata live request failed"):
         generate_catalogue.refresh_native_table_from_live(retrieved_at=ATTESTED_RETRIEVED_AT)
@@ -307,8 +311,10 @@ def test_read_live_json_rejects_non_2xx_response(monkeypatch: pytest.MonkeyPatch
         def send(self, _request: object) -> TransportResponse:
             return TransportResponse(b"[]", 404, ATTESTED_DATETIME, "application/json", "", {})
 
-    monkeypatch.setattr(generate_catalogue, "build_publisher_transport", lambda _policy: _StubTransport())
-    monkeypatch.setattr(generate_catalogue, "close_transport", lambda _transport: None)
+    from rivretrieve._internal import transport as shared_transport
+
+    monkeypatch.setattr(shared_transport, "build_publisher_transport", lambda _policy: _StubTransport())
+    monkeypatch.setattr(shared_transport, "close_transport", lambda _transport: None)
 
     with pytest.raises(FatalContractError, match="HTTP 404"):
         generate_catalogue._read_live_json("https://api.meteo.lt/v1/hydro-stations")

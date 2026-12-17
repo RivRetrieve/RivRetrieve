@@ -295,16 +295,18 @@ def test_portata_istantanea_coalesces_multiple_stations_into_one_request():
         ),
     }
     transport = _StubTransport({PORTATA_ISTANTANEA_URL: ndjson})
-    from rivretrieve._internal.providers.it_arpae.fetch import fetch
+    from rivretrieve._internal.providers.it_arpae.fetch import ItArpaeRequestPlanner
+    from tests._planner_helpers import execute_planner_fetch
 
-    acq = fetch(
+    acq = execute_planner_fetch(
+        ItArpaeRequestPlanner(station_codes=codes),
+        "it_arpae",
         ("3028", "-/999503,4512860/fidupo"),
         (ProductId("discharge_subdaily_realtime"),),
         {ProductId("discharge_subdaily_realtime"): ()},
         _fetch_window(datetime(2026, 11, 29, 0, 0), datetime(2026, 11, 29, 1, 0)),
         config(),
         transport,
-        station_codes=codes,
     )
     assert len(transport.requests) == 1
     assert len(acq.interpretations) == 2
@@ -335,10 +337,13 @@ def test_eve_pagination_continues_without_hateoas_links(monkeypatch):
     ).encode("utf-8")
     transport = _StubTransport({f"{url}#page=1": p1, f"{url}#page=2": p2})
     from rivretrieve._internal.engine import RenderedWindow
-    from rivretrieve._internal.providers.it_arpae.fetch import fetch
+    from rivretrieve._internal.providers.it_arpae.fetch import ItArpaeRequestPlanner
+    from tests._planner_helpers import execute_planner_fetch
 
     fw = _fetch_window(datetime(2006, 1, 1), datetime(2006, 1, 3))
-    acq = fetch(
+    acq = execute_planner_fetch(
+        ItArpaeRequestPlanner(),
+        "it_arpae",
         ("11255",),
         (ProductId("discharge_daily_mean"),),
         {ProductId("discharge_daily_mean"): (RenderedWindow(start="2006-01-01", stop="2006-01-03", bounds=fw),)},
@@ -690,11 +695,75 @@ def test_eve_pagination_respects_meta_max_results_and_isolates_mid_chain_failure
     res = rr.fetch(sel, start="2023-01-01", end="2023-01-03", cache="bypass", on_issue="ignore")
     assert res.data["station_id"].to_list() == ["11265"]
     assert len(res.data) == 1
-    assert any(
-        issue.code == "source.unsupported_structure" and issue.details.get("station_id") == "11255"
+    issues_11255 = [
+        issue
         for issue in res.issues
+        if issue.code == "source.unsupported_structure" and issue.details.get("station_id") == "11255"
+    ]
+    assert len(issues_11255) == 1
+    outcomes_11255 = [o for o in res.outcomes if o.station_id == "11255"]
+    assert [o.status for o in outcomes_11255] == [OutcomeStatus.UNRESOLVED]
+
+
+def test_eve_pagination_spec_is_value_equal_across_deduplicated_requests() -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.engine import RenderedWindow
+    from rivretrieve._internal.providers.it_arpae.fetch import ItArpaeRequestPlanner
+    from rivretrieve._internal.request_planning import ConsumerNeed, execute_planned_acquisition
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow
+
+    cfg = config()
+    product = ProductId("discharge_daily_mean")
+    bounds = _fetch_window(datetime(2023, 1, 1), datetime(2023, 1, 3))
+    rendered = (RenderedWindow("2023-01-01", "2023-01-03", bounds),)
+    need_a = ConsumerNeed(
+        station="11255",
+        product=product,
+        scope=SeriesScope(provider_ids=("it_arpae",), station_ids=("11255",), product_ids=(str(product),)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2023, 1, 1), datetime(2023, 1, 3)),
+        window=SeriesWindow(start=datetime(2023, 1, 1), end=datetime(2023, 1, 3)),
+        fetch_window=bounds,
+        rendered=rendered,
     )
-    assert any(o.station_id == "11255" and o.status is OutcomeStatus.UNRESOLVED for o in res.outcomes)
+    need_b = ConsumerNeed(
+        station="11255",
+        product=product,
+        scope=SeriesScope(provider_ids=("it_arpae",), station_ids=("11255",), product_ids=(str(product),)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2023, 1, 1), datetime(2023, 1, 3)),
+        window=SeriesWindow(start=datetime(2023, 1, 1), end=datetime(2023, 1, 3)),
+        fetch_window=bounds,
+        rendered=rendered,
+    )
+    planner = ItArpaeRequestPlanner()
+    plan = planner.plan_observations((need_a, need_b), {}, cfg)
+    assert len(plan.requests) == 2
+    assert plan.requests[0].pagination == plan.requests[1].pagination
+
+    calls: list[TransportRequest] = []
+
+    class _SingleStub:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            calls.append(request)
+            body = json.dumps(
+                {
+                    "_items": [{"station_id": "11255", "reftime": "Sun, 01 Jan 2023 00:00:00 GMT", "value": 4.62}],
+                    "_meta": {"page": 1, "max_results": 50000},
+                }
+            ).encode("utf-8")
+            return TransportResponse(
+                status_code=200,
+                content=body,
+                content_type="application/json",
+                retrieved_at=datetime(2026, 11, 30, 8, 0, tzinfo=UTC),
+                url=request.url,
+                request_parameters=dict(request.params or {}),
+            )
+
+    acquisition = execute_planned_acquisition(planner, (need_a, need_b), cfg, _SingleStub())
+    assert len(calls) == 1
+    assert len(acquisition.value) == 1
 
 
 def test_parse_reuses_known_series_adds_member_facts_and_preserves_none_retrieved_at():
@@ -719,7 +788,8 @@ def test_parse_reuses_known_series_adds_member_facts_and_preserves_none_retrieve
         known_series=(cat_series,),
     )
     parsed = parse(raw_payload, config())
-    assert parsed.series[0].identity.origin == "catalogue"
+    assert parsed.series[0].identity.origin == "response"
+    assert parsed.series[0].facts[0].facts_id == cat_series.facts[0].facts_id
     assert parsed.inventories[0].acquired_at is None
     assert parsed.inventories[0].member_facts == ((cat_series.series_id, (cat_series.facts[0].facts_id,)),)
     assert parsed.outcomes[0].retrieved_at is None
@@ -1084,7 +1154,7 @@ def test_generate_catalogue_relative_cutoff_deterministic_ties_and_offline_cli(t
             "portata_istantanea",
         ),
         "maintenance/catalogue/it_arpae/inputs/note_legali.html": (
-            b"<html>CC BY 4.0</html>",
+            f"<html><body><p>{origins.VERIFIED_LICENSE}</p><p>{origins.VERIFIED_CITATION}</p></body></html>".encode(),
             origins.LICENSE_URL,
             "text/html",
             "terms",
@@ -1308,6 +1378,23 @@ def test_generate_catalogue_relative_cutoff_deterministic_ties_and_offline_cli(t
     assert read_nt.data.equals(nt_a.data)
 
     sources = read_catalogue_sources(ev_root, selection_path=selection_rel, input_receipt=receipt)
+
+    bad_selection = json.loads(sel_bytes)
+    bad_selection["statements"][1]["exact_text"] = "Paraphrased ARPAE citation"
+    bad_sel_bytes = json.dumps(bad_selection).encode("utf-8")
+    (ev_root / selection_rel).write_bytes(bad_sel_bytes)
+    bad_receipt = receipt.model_copy(
+        update={
+            "declaration_inputs": (
+                receipt.declaration_inputs[0].model_copy(
+                    update={"sha256": sha256(bad_sel_bytes).hexdigest(), "byte_size": len(bad_sel_bytes)}
+                ),
+            )
+        }
+    )
+    with pytest.raises(FatalContractError, match="quotation is absent from recorded bytes"):
+        read_catalogue_sources(ev_root, selection_path=selection_rel, input_receipt=bad_receipt)
+    (ev_root / selection_rel).write_bytes(sel_bytes)
     # 11255 gets discharge_daily_mean (Eve) + discharge_daily_mean_realtime (2027-06-10 active in Jun 2027);
     # 3028 gets stage_subdaily_telemetry (Eve) + discharge_subdaily_realtime + water_temperature_subdaily_realtime.
     assert sorted(

@@ -28,11 +28,13 @@ from rivretrieve._internal.catalogues.native import RetrievedAt, write_native_ta
 from rivretrieve._internal.catalogues.source_series import materialize_series
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.nl_rws import generate_catalogue
-from rivretrieve._internal.providers.nl_rws.catalogue_series import PRODUCT_DEFINITIONS
 from rivretrieve._internal.providers.nl_rws.origins import (
+    COPYRIGHT_URL,
     STATION_CATALOGUE_ORIGINS,
+    VERIFIED_LICENSE,
     build_acquisition_provenance,
 )
+from rivretrieve._internal.providers.nl_rws.series import PRODUCT_DEFINITIONS
 
 RETRIEVED_AT = RetrievedAt(datetime(2026, 11, 25, 13, 45, 25, tzinfo=UTC))
 CHECKED_ON = date(2026, 11, 25)
@@ -275,11 +277,11 @@ def _synthetic_provenance(native_bytes: bytes):
         sha256="a" * 64,
     )
     terms_rec = RecordingReference(
-        recording_id="nl_rws_terms_rec",
-        repository_path="acquisition-receipts.json",
-        source_url="https://www.rijkswaterstaat.nl/copyright",
+        recording_id="nl_rws_copyright_html",
+        repository_path="copyright.body",
+        source_url=COPYRIGHT_URL,
         retrieved_at=RETRIEVED_AT.value,
-        media_type="application/json",
+        media_type="text/html; charset=utf-8",
         sha256="f" * 64,
     )
     acquisitions = (
@@ -298,7 +300,7 @@ def _synthetic_provenance(native_bytes: bytes):
             instant_type="retrieval",
             retrieved_at_start=RETRIEVED_AT.value,
             recording_ids=(terms_rec.recording_id,),
-            description="Rijkswaterstaat open data terms (Public Domain Mark 1.0 / CC0 1.0)",
+            description="Rijkswaterstaat copyright page CC0 notice",
             requested_from=(terms_rec.source_url,),
         ),
     )
@@ -318,21 +320,15 @@ def _synthetic_provenance(native_bytes: bytes):
             fact_group="nl_rws_terms_source",
             source_id="nl_rws",
             acquisition_id="nl_rws_terms",
-            facts=("source.provider.license", "source.provider.citation"),
+            facts=("source.provider.license",),
         ),
     )
     statements = (
         SourceStatement(
             kind="license",
-            exact_text="CC0-1.0",
+            exact_text=VERIFIED_LICENSE,
             recording_id=terms_rec.recording_id,
             fact="source.provider.license",
-        ),
-        SourceStatement(
-            kind="citation",
-            exact_text="Bron: Rijkswaterstaat – Waterwebservices",
-            recording_id=terms_rec.recording_id,
-            fact="source.provider.citation",
         ),
     )
     return build_acquisition_provenance(
@@ -454,7 +450,7 @@ def test_write_and_load_packaged_catalogue_round_trip(tmp_path: Path) -> None:
             CodeReference(**code_id, repository_path=prefix + "origins.py", symbol="build_acquisition_provenance"),
             CodeReference(**code_id, repository_path=prefix + "origins.py", symbol="STATION_METADATA_FIELDS"),
             CodeReference(**code_id, repository_path=prefix + "origins.py", symbol="STATION_METADATA_NOTICE"),
-            CodeReference(**code_id, repository_path=prefix + "catalogue_series.py", symbol="describe_catalogue"),
+            CodeReference(**code_id, repository_path=prefix + "generate_catalogue.py", symbol="describe_catalogue"),
         ),
         inputs=(
             RetainedInputUse(
@@ -491,13 +487,13 @@ def test_write_and_load_packaged_catalogue_round_trip(tmp_path: Path) -> None:
             RetainedInputUse(
                 reference=ArchiveMemberReference(
                     **archive_id,
-                    artifact_id="acquisition_receipts",
-                    role="acquisition_receipt",
+                    artifact_id="copyright_body",
+                    role="response_recording",
                     sha256="f" * 64,
                     byte_size=567,
                 ),
                 usage="recording",
-                facts=("source.provider.license", "source.provider.citation"),
+                facts=("source.provider.license",),
             ),
         ),
     )
@@ -560,7 +556,8 @@ def test_packaged_nl_rws_catalogue_loads_cleanly() -> None:
     catalogue_dir = Path("src/rivretrieve/_internal/providers/nl_rws/catalogue")
     artifact = load_packaged_catalogue_artifact(catalogue_dir, on_issue="raise")
     assert artifact.provider_info["provider_id"] == "nl_rws"
-    assert artifact.provider_info["license"] == "CC0-1.0"
+    assert artifact.provider_info["license"] == VERIFIED_LICENSE
+    assert artifact.provider_info["citation"] is None
     assert len(artifact.stations) == 689
     assert len(artifact.products) == 8
     assert artifact.stations["crs"].unique().to_list() == ["EPSG:4258"]
@@ -594,8 +591,9 @@ def _write_retained_fixture(
     evidence_root: Path,
     *,
     catalogus_utc: str = "2026-11-28T09:15:30Z",
-    latest_utc: str = "2026-11-28T09:20:45Z",
+    copyright_utc: str = "2026-12-16T13:30:24+00:00",
     acquired_date: str = "2026-11-28",
+    copyright_html: bytes | None = None,
     drop_consumer_path: str | None = None,
 ) -> RetainedInputReceipt:
     official_dir = evidence_root / "maintenance/catalogue/nl_rws/official"
@@ -628,20 +626,43 @@ def _write_retained_fixture(
                 "bytes": len(catalogus_bytes),
                 "sha256": catalogus_sha,
             },
-            {
-                "file": "02_obs.json",
-                "url": "https://ddapi20-waterwebservices.rijkswaterstaat.nl/ONLINEWAARNEMINGENSERVICES/OphalenWaarnemingen",
-                "status": 200,
-                "utc": latest_utc,
-                "bytes": 12,
-                "sha256": "1" * 64,
-            },
         ],
     }
     receipts_bytes = json.dumps(receipts_doc).encode("utf-8")
     receipts_path = access_dir / "acquisition-receipts.json"
     receipts_path.write_bytes(receipts_bytes)
     receipts_sha = hashlib.sha256(receipts_bytes).hexdigest()
+
+    copyright_bytes = (
+        copyright_html
+        if copyright_html is not None
+        else f"<html><body><p>{VERIFIED_LICENSE}</p></body></html>".encode()
+    )
+    copyright_path = access_dir / "copyright.body"
+    copyright_path.write_bytes(copyright_bytes)
+    copyright_sha = hashlib.sha256(copyright_bytes).hexdigest()
+
+    copyright_receipt_doc = {
+        "fresh_acquisition": True,
+        "stopped": "terminal_response",
+        "hops": [
+            {
+                "hop": 0,
+                "status": 200,
+                "requested_url": COPYRIGHT_URL,
+                "executed_url": COPYRIGHT_URL,
+                "body_file": "copyright.body",
+                "sha256": copyright_sha,
+                "byte_size": len(copyright_bytes),
+                "headers": {"Content-Type": "text/html; charset=utf-8"},
+                "body_received_at": copyright_utc,
+            }
+        ],
+    }
+    copyright_receipt_bytes = json.dumps(copyright_receipt_doc).encode("utf-8")
+    copyright_receipt_path = access_dir / "copyright.receipt.json"
+    copyright_receipt_path.write_bytes(copyright_receipt_bytes)
+    copyright_receipt_sha = hashlib.sha256(copyright_receipt_bytes).hexdigest()
 
     archive_rev = "e" * 40
     members = [
@@ -668,6 +689,22 @@ def _write_retained_fixture(
             "acquisition_receipt",
             receipts_sha,
             len(receipts_bytes),
+        ),
+        (
+            "maintenance/catalogue/nl_rws/official/access/copyright.body",
+            "nl_rws-copyright-2026-12-16-v1",
+            "nl_rws_copyright_body",
+            "response_recording",
+            copyright_sha,
+            len(copyright_bytes),
+        ),
+        (
+            "maintenance/catalogue/nl_rws/official/access/copyright.receipt.json",
+            "nl_rws-copyright-2026-12-16-v1",
+            "nl_rws_copyright_receipt",
+            "acquisition_receipt",
+            copyright_receipt_sha,
+            len(copyright_receipt_bytes),
         ),
     ]
     return RetainedInputReceipt(
@@ -709,7 +746,7 @@ def test_read_catalogue_sources_uses_actual_hashes_sizes_and_per_file_times(tmp_
 
     recordings = {ev.recording.recording_id: ev.recording for ev in sources.provenance.source_records[0].evidence}
     cat_rec = recordings["nl_rws_catalogus_extended"]
-    terms_rec = recordings["nl_rws_terms_receipt"]
+    terms_rec = recordings["nl_rws_copyright_html"]
     assert (
         cat_rec.sha256
         == hashlib.sha256(
@@ -720,10 +757,19 @@ def test_read_catalogue_sources_uses_actual_hashes_sizes_and_per_file_times(tmp_
     assert (
         terms_rec.sha256
         == hashlib.sha256(
-            (evidence_root / "maintenance/catalogue/nl_rws/official/access/acquisition-receipts.json").read_bytes()
+            (evidence_root / "maintenance/catalogue/nl_rws/official/access/copyright.body").read_bytes()
         ).hexdigest()
     )
-    assert terms_rec.retrieved_at == datetime(2026, 11, 28, 9, 20, 45, tzinfo=UTC)
+    assert terms_rec.retrieved_at == datetime(2026, 12, 16, 13, 30, 24, tzinfo=UTC)
+    statements = sources.provenance.source_records[0].statements
+    assert [(s.kind, s.exact_text) for s in statements] == [("license", VERIFIED_LICENSE)]
+
+
+def test_read_catalogue_sources_rejects_non_verbatim_copyright_body(tmp_path: Path) -> None:
+    evidence_root = tmp_path / "evidence"
+    receipt = _write_retained_fixture(evidence_root, copyright_html=b"<html><body><p>CC0-1.0</p></body></html>")
+    with pytest.raises(FatalContractError, match="quotation is absent from recorded bytes"):
+        generate_catalogue.read_catalogue_sources(evidence_root, input_receipt=receipt)
 
 
 def test_read_catalogue_sources_requires_receipt_and_rejects_missing_or_mismatched_inputs(tmp_path: Path) -> None:
@@ -737,6 +783,8 @@ def test_read_catalogue_sources_requires_receipt_and_rejects_missing_or_mismatch
         "maintenance/catalogue/nl_rws/official/native.parquet",
         "maintenance/catalogue/nl_rws/official/access/01b_catalogus_extended.json",
         "maintenance/catalogue/nl_rws/official/access/acquisition-receipts.json",
+        "maintenance/catalogue/nl_rws/official/access/copyright.body",
+        "maintenance/catalogue/nl_rws/official/access/copyright.receipt.json",
     ):
         sub_root = tmp_path / f"drop_{Path(dropped).name}"
         incomplete_receipt = _write_retained_fixture(sub_root, drop_consumer_path=dropped)

@@ -21,7 +21,6 @@ from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
 from rivretrieve._internal.catalogues.native import RETRIEVED_AT_DTYPE, NativeTable
 from rivretrieve._internal.catalogues.station_metadata import MetadataField, build_station_metadata
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.station_metadata import ATTRIBUTE_ROLES, SOURCE_METADATA_SCHEMA, source_metadata_frame
 
 SITE_ENDPOINT = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/referentiel/sites"
 SITE_FACT = "source.station.hubeau_site_metadata"
@@ -157,41 +156,22 @@ def _relative(value: object) -> str:
 
 
 def _receipt(body: bytes, raw: bytes, document: dict) -> tuple[datetime, str]:
-    receipt = _json(raw)
-    try:
-        if (
-            not isinstance(receipt, dict)
-            or receipt.get("document") != document
-            or receipt.get("fresh_acquisition") is not True
-            or receipt.get("stopped") != "terminal_response"
-        ):
-            raise ValueError
-        hops = receipt["hops"]
-        if not isinstance(hops, list) or len(hops) != 1:
-            raise ValueError
-        hop = hops[0]
-        if (
-            type(hop["hop"]) is not int
-            or hop["hop"] != 0
-            or type(hop["status"]) is not int
-            or hop["status"] != 200
-            or hop["requested_url"] != document["url"]
-            or hop["executed_url"] != document["url"]
-            or hop["body_file"] != "hop-0.body"
-            or hop["sha256"] != hashlib.sha256(body).hexdigest()
-            or type(hop["byte_size"]) is not int
-            or hop["byte_size"] != len(body)
-        ):
-            raise ValueError
-        types = [value for name, value in hop["headers"].items() if name.lower() == "content-type"]
-        if len(types) != 1 or not isinstance(types[0], str) or types[0].split(";")[0].lower() != "application/json":
-            raise ValueError
-        instant = datetime.fromisoformat(hop["body_received_at"])
-        if instant.tzinfo is None:
-            raise ValueError
-    except (KeyError, TypeError, ValueError, AttributeError):
-        raise FatalContractError("Hub’Eau site receipt violates its selected acquisition identity") from None
-    return instant, types[0]
+    from rivretrieve._internal.catalogues.inputs import verify_terminal_http_receipt
+
+    source_url = document.get("url")
+    if not isinstance(source_url, str):
+        raise FatalContractError("Hub’Eau site receipt violates its selected acquisition identity")
+    _, instant, content_type = verify_terminal_http_receipt(
+        raw,
+        body,
+        source_url=source_url,
+        media_type_exact="application/json",
+        expected_document=document,
+        expected_body_file="hop-0.body",
+        reject_duplicate_keys=True,
+        error_message="Hub’Eau site receipt violates its selected acquisition identity",
+    )
+    return instant, content_type
 
 
 def read_station_metadata_sources(
@@ -422,14 +402,6 @@ def project_station_metadata(
             "fr_hubeau", NativeTable(partition), canonical, Field(NativeColumn("code_station")), selected
         )
         frames.append(projected.filter(pl.col("state") != "no_metadata"))
-    result = pl.concat(frames) if frames else pl.DataFrame(schema=SOURCE_METADATA_SCHEMA)
-    absent = []
-    exposed = set(result.select("station_id", "attribute_role").iter_rows())
-    for station in identities:
-        for role in ATTRIBUTE_ROLES:
-            if (station, role) not in exposed:
-                absent.append(
-                    {"provider_id": "fr_hubeau", "station_id": station, "attribute_role": role, "state": "no_metadata"}
-                )
-    result = pl.concat([result, pl.DataFrame(absent, schema=SOURCE_METADATA_SCHEMA)])
-    return source_metadata_frame(stations.select(pl.lit("fr_hubeau").alias("provider_id"), "station_id"), result)
+    from rivretrieve._internal.catalogues.station_metadata import merge_scoped_metadata
+
+    return merge_scoped_metadata("fr_hubeau", stations, frames)

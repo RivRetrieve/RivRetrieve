@@ -16,9 +16,8 @@ from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
 from rivretrieve._internal.providers.ee_est.annotations import EE_EST_ESTMODEL_SCHEMA
 from rivretrieve._internal.providers.ee_est.config import EstModelCoordinates, FHydroseireCoordinates
-from rivretrieve._internal.providers.ee_est.series import FH_NAMESPACE, reused_series, source_series
+from rivretrieve._internal.providers.ee_est.series import FH_NAMESPACE, source_series
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
 )
@@ -30,6 +29,7 @@ from rivretrieve._internal.source_series import (
     RetrievalOutcome,
     SeriesScope,
     SeriesWindow,
+    reuse_known_series,
     stable_id,
 )
 
@@ -179,7 +179,7 @@ def _parse_estmodel(
         times = [times[i] for i in order]
         values = [values[i] for i in order]
         qflags = [qflags[i] for i in order]
-    definition = reused_series(source_series(station, str(product), origin="response"), payload.known_series)
+    definition = reuse_known_series(source_series(station, str(product), origin="response"), payload.known_series)
     fact = definition.facts[0]
     evidence = f"source-call:{payload.acquisition_id}"
 
@@ -202,16 +202,10 @@ def _parse_estmodel(
     )
 
     if n > 0:
-        ann_frame = rows_df.select(
-            "series_id", "facts_id", "station_id", "product_id", "time", "time_zone"
-        ).with_columns(
-            pl.lit(True).cast(pl.Boolean()).alias("measured"),
-            pl.Series("qualityFlag", qflags, dtype=pl.String),
-        )
-        ann_table = ObservationAnnotationTable.from_rows(
+        ann_table = ObservationAnnotationTable.from_measured_rows(
             schema=EE_EST_ESTMODEL_SCHEMA,
-            rows=ann_frame.select(*OBSERVATION_STRUCTURAL_SCHEMA, *EE_EST_ESTMODEL_SCHEMA.polars_schema()),
-            measurement_indices=list(range(n)),
+            rows=rows_df,
+            columns={"qualityFlag": qflags},
         )
         annotations = AnnotationBundle(observation_tables={EE_EST_ESTMODEL_SCHEMA.schema_id: ann_table})
     else:
@@ -306,7 +300,7 @@ def _parse_f_hydroseire(
         order = sorted(range(n), key=lambda i: times[i])
         times = [times[i] for i in order]
         values = [values[i] for i in order]
-    definition = reused_series(
+    definition = reuse_known_series(
         source_series(station, str(product), jaam_kood=jaam_kood, origin="response"),
         payload.known_series,
     )
@@ -385,7 +379,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
         return _parse_f_hydroseire(payload, station, product, coords, jaam_kood, window, retrieved, scope)
     except UnsupportedSourceStructureError as error:
         reason = str(error)
-        definition = reused_series(
+        definition = reuse_known_series(
             source_series(station, str(product), jaam_kood=jaam_kood, origin="response"),
             payload.known_series,
         )

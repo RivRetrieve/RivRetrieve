@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import Counter
 from collections.abc import Mapping
 from datetime import datetime
@@ -18,11 +19,11 @@ import polars as pl
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.provider_series import build_rows_frame
 from rivretrieve._internal.providers.no_nve.annotations import NO_NVE_OBSERVATIONS_SCHEMA
 from rivretrieve._internal.providers.no_nve.config import NoNveBatchCoordinates, NoNveSourceCoordinates
 from rivretrieve._internal.providers.no_nve.series import NVE_EVIDENCE, describe_series
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
 )
@@ -39,7 +40,7 @@ from rivretrieve._internal.source_series import (
 )
 
 PROVIDER_ID = ProviderId("no_nve")
-_TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+_UTC_INSTANT_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 _SOURCE_ZONE = "+00:00"
 _INT64_MIN = -(1 << 63)
 _INT64_MAX = (1 << 63) - 1
@@ -66,25 +67,29 @@ def _decode_pair_series_blocks(
     blocks_by_key: dict[tuple[str, int, int], list[dict[str, object]]] | None = None,
 ) -> ParsedSeries:
     definitions = []
-    rows = []
-    ann_rows = []
+    frames: list[pl.DataFrame] = []
+    all_qualities: list[int | None] = []
+    all_corrections: list[int | None] = []
     outcomes = []
     issues = []
 
-    def unsupported(reason: str, definition=None) -> None:
+    def unsupported(reason: str, definition=None, *, entry_index: int | None = None) -> None:
         series_id = definition.series_id if definition else None
         facts_ids = tuple(f.facts_id for f in definition.facts) if definition else ()
+        id_parts: list[str | None] = [
+            content_hash,
+            str(retrieved_at_origin),
+            station,
+            product,
+            series_id,
+            reason,
+            str(window),
+        ]
+        if entry_index is not None:
+            id_parts.append(str(entry_index))
         outcomes.append(
             RetrievalOutcome(
-                outcome_id=stable_id(
-                    content_hash,
-                    str(retrieved_at_origin),
-                    station,
-                    product,
-                    series_id,
-                    reason,
-                    str(window),
-                ),
+                outcome_id=stable_id(*id_parts),
                 series_id=series_id,
                 station_id=station,
                 product_id=product,
@@ -138,7 +143,7 @@ def _decode_pair_series_blocks(
 
     refused_versions: set[int] = set()
     seen_versions: set[int] = set()
-    for raw_entry in data:
+    for entry_index, raw_entry in enumerate(data):
         definition = None
         try:
             if not isinstance(raw_entry, dict):
@@ -208,8 +213,11 @@ def _decode_pair_series_blocks(
             observations = _observations(raw)
             if type(raw.get("observationCount")) is not int or raw["observationCount"] != len(observations):
                 raise SourceStructureError("HydAPI observationCount differs from its observations")
-            native = []
-            native_ann = []
+            facts = definition.facts[0]
+            block_times: list[datetime] = []
+            block_values: list[float | None] = []
+            block_qualities: list[int | None] = []
+            block_corrections: list[int | None] = []
             for index, observation in enumerate(observations):
                 if not isinstance(observation, dict):
                     raise SourceStructureError("HydAPI observation is not an object")
@@ -217,34 +225,29 @@ def _decode_pair_series_blocks(
                 label = _time(observation, index)
                 quality = _code(observation, "quality", index)
                 correction = _code(observation, "correction", index)
-                facts = definition.facts[0]
-                native.append(
-                    {
-                        "station_id": station,
-                        "product_id": product,
-                        "time": label,
-                        "value": _value(observation, index),
-                        "time_zone": _SOURCE_ZONE,
-                        "series_id": definition.series_id,
-                        "facts_id": facts.facts_id,
-                        "source_unit": unit,
-                    }
+                block_times.append(label)
+                block_values.append(_value(observation, index))
+                block_qualities.append(quality)
+                block_corrections.append(correction)
+            if block_times:
+                frames.append(
+                    build_rows_frame(
+                        station_id=station,
+                        product_id=product,
+                        times=block_times,
+                        values=block_values,
+                        time_zone=_SOURCE_ZONE,
+                        series_id=definition.series_id,
+                        facts_id=facts.facts_id,
+                        source_unit=unit,
+                    )
                 )
-                native_ann.append(
-                    {
-                        "series_id": definition.series_id,
-                        "facts_id": facts.facts_id,
-                        "station_id": station,
-                        "product_id": product,
-                        "time": label,
-                        "time_zone": _SOURCE_ZONE,
-                        "measured": True,
-                        "quality": quality,
-                        "correction": correction,
-                    }
-                )
-            rows.extend(native)
-            ann_rows.extend(native_ann)
+                if not all_qualities:
+                    all_qualities = block_qualities
+                    all_corrections = block_corrections
+                else:
+                    all_qualities.extend(block_qualities)
+                    all_corrections.extend(block_corrections)
             outcomes.append(
                 RetrievalOutcome(
                     outcome_id=stable_id(
@@ -258,13 +261,13 @@ def _decode_pair_series_blocks(
                     station_id=station,
                     product_id=product,
                     window=window,
-                    status=OutcomeStatus.SUCCESS if native else OutcomeStatus.EMPTY,
-                    facts_ids=(definition.facts[0].facts_id,),
+                    status=OutcomeStatus.SUCCESS if block_times else OutcomeStatus.EMPTY,
+                    facts_ids=(facts.facts_id,),
                     retrieved_at=retrieved,
                 )
             )
         except SourceStructureError as exc:
-            unsupported(str(exc), definition)
+            unsupported(str(exc), definition, entry_index=entry_index)
     if expected_versions is not None and pre_error is None:
         missing_versions = sorted(expected_versions - seen_versions)
         if not data and not outcomes:
@@ -358,16 +361,19 @@ def _decode_pair_series_blocks(
         evidence=(NVE_EVIDENCE,),
         reason="An observation response establishes its requested versions, not a complete current or historical version inventory",
     )
-    frame = pl.DataFrame(rows, schema=RowsSchema.polars_schema)
-    if rows:
-        ann_frame = pl.DataFrame(
-            ann_rows,
-            schema={**OBSERVATION_STRUCTURAL_SCHEMA, **NO_NVE_OBSERVATIONS_SCHEMA.polars_schema()},
-        )
-        ann_table = ObservationAnnotationTable.from_rows(
+    frame = (
+        frames[0]
+        if len(frames) == 1
+        else (pl.concat(frames) if frames else pl.DataFrame(schema=RowsSchema.polars_schema))
+    )
+    if frame.height > 0:
+        ann_table = ObservationAnnotationTable.from_measured_rows(
             schema=NO_NVE_OBSERVATIONS_SCHEMA,
-            rows=ann_frame,
-            measurement_indices=list(range(frame.height)),
+            rows=frame,
+            columns={
+                "quality": pl.Series("quality", all_qualities, dtype=pl.Int64),
+                "correction": pl.Series("correction", all_corrections, dtype=pl.Int64),
+            },
         )
         annotations = AnnotationBundle(observation_tables={NO_NVE_OBSERVATIONS_SCHEMA.schema_id: ann_table})
     else:
@@ -389,6 +395,9 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     if product not in provider_config.products:
         raise FatalContractError("no_nve payload product is undeclared")
     coordinates = payload.source_coordinates.value
+    if isinstance(coordinates, NoNveBatchCoordinates):
+        pair_key = (station, product)
+        return parse_batch_group(payload, {pair_key: payload}, provider_config)[pair_key]
     configured = provider_config.products[product].coordinates.value
     if not isinstance(coordinates, NoNveSourceCoordinates) or not isinstance(configured, NoNveSourceCoordinates):
         raise FatalContractError("no_nve payload source coordinates have invalid type")
@@ -444,9 +453,12 @@ def parse_batch_group(
         if not isinstance(configured, NoNveSourceCoordinates):
             raise FatalContractError("no_nve payload source coordinates have invalid type")
         base_coords_by_pair[pair_key] = configured
+    ignored_batch_keys: set[tuple[str, int, int]] = set()
     for station, product, item_coords in batch_coords.items:
         pair_key = (station, product)
         if pair_key not in pair_payloads:
+            if item_coords.version_number is not None:
+                ignored_batch_keys.add((station, int(item_coords.parameter), item_coords.version_number))
             continue
         configured = base_coords_by_pair[pair_key]
         if (item_coords.parameter, item_coords.resolution_time) != (configured.parameter, configured.resolution_time):
@@ -485,14 +497,17 @@ def parse_batch_group(
             raw_station = raw_obj.get("stationId")
             raw_param = raw_obj.get("parameter")
             raw_ver = raw_obj.get("serieVersionNo")
-            if isinstance(raw_station, str) and type(raw_param) is int and type(raw_ver) is int:
-                identity = (raw_station, raw_param, raw_ver)
-                if identity in pair_by_key:
-                    target_pair = (pair_by_key[identity][0], pair_by_key[identity][1])
-                    blocks_by_pair[target_pair].append(raw_obj)
-                    version_counts_by_key[identity] += 1
-                    blocks_by_key.setdefault(identity, []).append(raw_obj)
-                    continue
+            if isinstance(raw_station, str) and type(raw_param) is int:
+                if type(raw_ver) is int:
+                    identity = (raw_station, raw_param, raw_ver)
+                    if identity in pair_by_key:
+                        target_pair = (pair_by_key[identity][0], pair_by_key[identity][1])
+                        blocks_by_pair[target_pair].append(raw_obj)
+                        version_counts_by_key[identity] += 1
+                        blocks_by_key.setdefault(identity, []).append(raw_obj)
+                        continue
+                    if identity in ignored_batch_keys:
+                        continue
                 if (raw_station, raw_param) in pairs_by_station_param:
                     for target_pair in pairs_by_station_param[(raw_station, raw_param)]:
                         blocks_by_pair[target_pair].append(raw_obj)
@@ -541,8 +556,10 @@ def _time(observation: dict[str, object], index: int) -> datetime:
     value = observation.get("time")
     if not isinstance(value, str):
         raise SourceStructureError(f"no_nve observation {index} time must be a string")
+    if _UTC_INSTANT_RE.fullmatch(value) is None:
+        raise SourceStructureError(f"no_nve observation {index} time must be a strict UTC instant label")
     try:
-        return datetime.strptime(value, _TIME_FORMAT)
+        return datetime.fromisoformat(value[:-1])
     except ValueError as error:
         raise SourceStructureError(f"no_nve observation {index} time must be a strict UTC instant label") from error
 

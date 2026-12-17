@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import lzma
 import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Literal, Never, cast
@@ -34,6 +33,12 @@ from rivretrieve._internal.catalogues.artifact import (
     PackagedCatalogArtifact,
     packaged_catalogue_artifact_from_components,
 )
+from rivretrieve._internal.catalogues.inputs import (
+    native_table_content_digest as _native_table_content_digest,
+)
+from rivretrieve._internal.catalogues.inputs import (
+    read_fixture_json,
+)
 from rivretrieve._internal.catalogues.native import (
     RETRIEVED_AT_DTYPE,
     NativeTable,
@@ -45,13 +50,11 @@ from rivretrieve._internal.catalogues.native import (
 from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
-    PROVIDER_INFO_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
@@ -817,29 +820,7 @@ def refresh_native_table_from_fixtures(
 
 
 def native_table_content_digest(native_table: NativeTable) -> str:
-    payload = {
-        "columns": native_table.data.columns,
-        "rows": [[_native_json_value(value) for value in row] for row in native_table.data.iter_rows(named=False)],
-    }
-    canonical = json.dumps(
-        payload,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    ).encode("utf-8")
-    return hashlib.sha256(canonical).hexdigest()
-
-
-def _native_json_value(value: object) -> object:
-    if isinstance(value, datetime):
-        utc_value = value.astimezone(UTC)
-        return utc_value.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-    if isinstance(value, list):
-        return [_native_json_value(member) for member in value]
-    if isinstance(value, dict):
-        return {key: _native_json_value(member) for key, member in value.items()}
-    return value
+    return _native_table_content_digest(native_table, datetime_format="utc_strftime", allow_nan=False)
 
 
 def _validated_native_rows(
@@ -1210,11 +1191,6 @@ def validate_generated_catalogue(
     station_products: StationProductCatalog,
     acquisition_provenance: AcquisitionProvenance,
 ) -> PackagedCatalogArtifact:
-    provider_info_df = pl.DataFrame([provider_info], schema=PROVIDER_INFO_CATALOG_SCHEMA.polars_schema)
-    validate_catalogue(provider_info_df, PROVIDER_INFO_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(products, PRODUCT_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(stations, STATION_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(station_products, STATION_PRODUCT_CATALOG_SCHEMA, on_issue="raise")
     return packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -1233,8 +1209,7 @@ def write_catalogue(
     native_table: NativeTable | None = None,
 ) -> None:
     """Write a catalogue using adopted build inputs and its verified native table."""
-    from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.fr_hubeau.config import SERIES_MAPPINGS
     from rivretrieve._internal.providers.fr_hubeau.config import config as source_config
     from rivretrieve._internal.providers.fr_hubeau.origins import (
@@ -1250,18 +1225,15 @@ def write_catalogue(
     verify_adopted_station_metadata(catalogue.metadata_sources, build_inputs.inputs)
     fields = station_metadata_fields(tuple(item.recording_id for item in catalogue.metadata_sources.site_recordings))
 
-    output_path = Path(out_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
-    with (output_path / "provider.json").open("w", encoding="utf-8") as f:
-        json.dump(catalogue.public_artifact.provider_info, f, sort_keys=True, separators=(",", ":"))
-        f.write("\n")
-    catalogue.public_artifact.products.write_parquet(output_path / "products.parquet")
-    catalogue.public_artifact.stations.write_parquet(output_path / "stations.parquet")
-    catalogue.public_artifact.station_products.write_parquet(output_path / "station_products.parquet")
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        tuple(FRANCE_ORIGIN_DECLARATIONS.values()),
-        {name: (output_path / name).read_bytes() for name in REQUIRED_ARTIFACT_FILES},
+    artifact = catalogue.public_artifact
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=artifact.provider_info,
+        products=artifact.products,
+        stations=artifact.stations,
+        station_products=artifact.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=tuple(FRANCE_ORIGIN_DECLARATIONS.values()),
         source_config=source_config(),
         source_mappings=SERIES_MAPPINGS,
         build_inputs=build_inputs,
@@ -1274,21 +1246,10 @@ def write_catalogue(
         ),
         station_metadata_notice=STATION_METADATA_NOTICE,
     )
-    for name, content in metadata.items():
-        (output_path / name).write_bytes(content)
 
 
 def _read_fixture_json(path: Path) -> dict[str, object]:
-    try:
-        content = path.read_bytes()
-        value = json.loads(lzma.decompress(content) if path.suffix == ".xz" else content)
-    except OSError as exc:
-        raise FatalContractError(f"Unable to read fr_hubeau fixture: {path}") from exc
-    except json.JSONDecodeError as exc:
-        raise FatalContractError(f"fr_hubeau fixture is not valid JSON: {path}") from exc
-    if not isinstance(value, dict):
-        raise FatalContractError("fr_hubeau fixture must contain a JSON object")
-    return cast("dict[str, object]", value)
+    return read_fixture_json(path, expected_type=dict, allow_xz=True, label="fr_hubeau")
 
 
 def main(argv: Sequence[str] | None = None) -> int:

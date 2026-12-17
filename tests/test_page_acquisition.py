@@ -268,3 +268,36 @@ def test_acquire_pages_allows_uninterpreted_page_steps_while_continuing_paginati
     assert acq.calls == tuple(p.acquisition_id for p in acq.payloads)
     assert len(acq.interpretations) == 1
     assert acq.interpretations[0].context.acquisition_id == acq.payloads[1].acquisition_id
+
+
+def test_acquire_pages_retain_bytes_false_wipes_only_interpreted_pages() -> None:
+    req1 = TransportRequest(HttpMethod.GET, "https://example.invalid/page1")
+    req2 = TransportRequest(HttpMethod.GET, "https://example.invalid/page2")
+    req3 = TransportRequest(HttpMethod.GET, "https://example.invalid/page3")
+    t = _ScriptedTransport(
+        [_response(req1, b"raw-uninterpreted"), _response(req2, b"parsed-inline"), _response(req3, b"external-interp")]
+    )
+
+    def interpret(payload: Payload) -> PageStep:
+        if payload.content == b"raw-uninterpreted":
+            return PageStep(parsed=None, next_request=req2, cursor_key=("c2",))
+        if payload.content == b"parsed-inline":
+            return PageStep(parsed=_empty_parsed(), next_request=req3, cursor_key=("c3",))
+        return PageStep(parsed=None, interpreted=True)
+
+    acq = acquire_pages(
+        req1,
+        transport=t,
+        window=_window(),
+        build_payload=_build_payload,
+        interpret_page=interpret,
+        failure_targets=lambda: (SourceRequestTarget("s1", "p1"),),
+        retain_bytes=False,
+    )
+
+    assert acq.completed is True
+    assert [p.content for p in acq.payloads] == [b"raw-uninterpreted", b"", b""]
+    assert len(acq.interpretations) == 1
+
+    with pytest.raises(FatalContractError, match="uninterpreted"):
+        PageStep(parsed=_empty_parsed(), interpreted=False)

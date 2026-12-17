@@ -22,11 +22,8 @@ private archive receipt.
 from __future__ import annotations
 
 import argparse
-import hashlib
-import html
 import json
-import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -40,11 +37,17 @@ from rivretrieve._internal.acquisition_provenance import (
     NativeTableIdentity,
     RecordingReference,
     RetainedInputReceipt,
-    RetainedInputReference,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
-from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
+from rivretrieve._internal.catalogues.inputs import (
+    guard_catalogue_output_dir,
+    read_fixture_json,
+    read_live_json,
+    read_verified_input_bytes,
+    verify_retained_input_files,
+)
 from rivretrieve._internal.catalogues.native import (
     NativeTable,
     RetrievedAt,
@@ -52,16 +55,15 @@ from rivretrieve._internal.catalogues.native import (
     stamp_native_table,
     write_native_table,
 )
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
-    PROVIDER_INFO_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
     AvailabilityDtype,
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.issues import FatalContractError
@@ -257,17 +259,13 @@ def station_native_table(payload: object, *, retrieved_at: RetrievedAt) -> Nativ
 
 def build_products() -> ProductCatalog:
     rows = [
-        {
-            "provider_id": str(PROVIDER_ID),
-            "product_id": shortname,
-            "observed_property": observed_property,
-            "frequency": "unknown",
-            "statistic": "unknown",
-            "period_type": "unknown",
-            "period_anchor": "unknown",
-            "unit": PRODUCT_UNITS[shortname],
-            "native_id": shortname,
-        }
+        product_row(
+            str(PROVIDER_ID),
+            shortname,
+            shortname,
+            observed_property=observed_property,
+            unit=PRODUCT_UNITS[shortname],
+        )
         for shortname, observed_property in PRODUCTS.items()
     ]
     return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
@@ -450,11 +448,6 @@ def validate_generated_catalogue(
     station_products: StationProductCatalog,
     acquisition_provenance: AcquisitionProvenance,
 ) -> None:
-    provider_info_df = pl.DataFrame([provider_info], schema=PROVIDER_INFO_CATALOG_SCHEMA.polars_schema)
-    validate_catalogue(provider_info_df, PROVIDER_INFO_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(products, PRODUCT_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(stations, STATION_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(station_products, STATION_PRODUCT_CATALOG_SCHEMA, on_issue="raise")
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -474,46 +467,22 @@ def refresh_native_table_from_fixture(fixture_path: Path | str, *, retrieved_at:
 
 
 def _read_fixture_json(path: Path) -> list[object]:
-    try:
-        with path.open(encoding="utf-8") as file:
-            value = json.load(file)
-    except OSError as exc:
-        raise FatalContractError(f"Unable to read PEGELONLINE catalogue fixture: {path}") from exc
-    except json.JSONDecodeError as exc:
-        raise FatalContractError(f"PEGELONLINE catalogue fixture is not valid JSON: {path}") from exc
-    if not isinstance(value, list):
-        raise FatalContractError("PEGELONLINE catalogue fixture must contain a JSON array")
-    return cast("list[object]", value)
+    return cast("list[object]", read_fixture_json(path, expected_type=list, label="PEGELONLINE catalogue"))
 
 
 def _read_live_json(url: str) -> list[object]:
     from rivretrieve._internal.providers.de_pegelonline.declaration import _PEGELONLINE_REST_POLICY
-    from rivretrieve._internal.request_policy import resolve_service_policy
-    from rivretrieve._internal.transport import (
-        HttpMethod,
-        TransportFailure,
-        TransportRequest,
-        build_publisher_transport,
-        close_transport,
-    )
 
-    transport = build_publisher_transport(
-        resolve_service_policy(_PEGELONLINE_REST_POLICY, provider_ids=(str(PROVIDER_ID),))
+    return cast(
+        "list[object]",
+        read_live_json(
+            url,
+            policy=_PEGELONLINE_REST_POLICY,
+            provider_id=str(PROVIDER_ID),
+            expected_type=list,
+            label="PEGELONLINE",
+        ),
     )
-    try:
-        response = transport.send(TransportRequest(method=HttpMethod.GET, url=url))
-        if response.status_code < 200 or response.status_code >= 300:
-            raise FatalContractError(f"PEGELONLINE live request failed with HTTP {response.status_code}")
-        value = json.loads(response.content)
-    except (OSError, TransportFailure) as exc:
-        raise FatalContractError("PEGELONLINE live request failed") from exc
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise FatalContractError("PEGELONLINE live response is not valid JSON") from exc
-    finally:
-        close_transport(transport)
-    if not isinstance(value, list):
-        raise FatalContractError("PEGELONLINE live response must contain a JSON array")
-    return cast("list[object]", value)
 
 
 def write_core_catalogue_files(catalogue: GeneratedDePegelonlineCatalogue, out_dir: Path | str) -> Path:
@@ -542,8 +511,7 @@ def write_catalogue(
     native_table: NativeTable | None = None,
 ) -> None:
     """Write the packaged v3 catalogue tables, provenance, and Croissant descriptor."""
-    from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.de_pegelonline.origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
@@ -555,19 +523,20 @@ def write_catalogue(
     if catalogue.acquisition_provenance is None:
         raise FatalContractError("Catalogue publication requires explicit acquisition provenance")
 
-    output_path = write_core_catalogue_files(catalogue, out_dir)
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        {name: (output_path / name).read_bytes() for name in REQUIRED_ARTIFACT_FILES},
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
     )
-    for name, content in metadata.items():
-        (output_path / name).write_bytes(content)
 
 
 @dataclass(frozen=True)
@@ -577,22 +546,6 @@ class CatalogueSources:
     native_table: NativeTable
     checked_on: date
     provenance: AcquisitionProvenance
-
-
-def _read_verified_input_bytes(
-    evidence_root: Path,
-    selected: Mapping[str, RetainedInputReference],
-    rel_path: str,
-) -> tuple[bytes, str, int]:
-    member = selected.get(rel_path)
-    if member is None:
-        raise FatalContractError(f"de_pegelonline build requires retained input {rel_path!r} in input receipt")
-    raw = (evidence_root / rel_path).read_bytes()
-    sha256 = hashlib.sha256(raw).hexdigest()
-    byte_size = len(raw)
-    if sha256 != member.sha256 or byte_size != member.byte_size:
-        raise FatalContractError(f"de_pegelonline retained input {rel_path!r} sha256/byte_size disagrees with receipt")
-    return raw, sha256, byte_size
 
 
 def read_catalogue_sources(
@@ -622,8 +575,14 @@ def read_catalogue_sources(
         expected_byte_size=native_member.byte_size,
     )
 
-    stations_bytes, stations_sha256, _ = _read_verified_input_bytes(evidence_root, selected, stations_rel)
-    terms_bytes, terms_sha256, _ = _read_verified_input_bytes(evidence_root, selected, terms_rel)
+    stations_bytes = read_verified_input_bytes(
+        evidence_root, stations_rel, input_receipt=input_receipt, label="de_pegelonline retained input"
+    )
+    read_verified_input_bytes(
+        evidence_root, terms_rel, input_receipt=input_receipt, label="de_pegelonline retained input"
+    )
+    stations_sha256 = selected[stations_rel].sha256
+    terms_sha256 = selected[terms_rel].sha256
 
     try:
         stations_doc = json.loads(stations_bytes)
@@ -638,14 +597,6 @@ def read_catalogue_sources(
     )
     if not recomputed_native.data.equals(retained_native.data):
         raise FatalContractError("de_pegelonline recomputed native table differs from retained native.parquet")
-
-    try:
-        terms_text = html.unescape(re.sub(r"<[^>]+>", " ", terms_bytes.decode("utf-8")))
-    except UnicodeDecodeError as error:
-        raise FatalContractError("de_pegelonline retained terms.html must be UTF-8 encoded") from error
-    normalized_terms = " ".join(terms_text.split())
-    if ATTESTED_LICENSE_TEXT not in normalized_terms:
-        raise FatalContractError("de_pegelonline retained terms.html is missing the expected DL-DE->Zero-2.0 statement")
 
     if retained_native.data.is_empty():
         raise FatalContractError("de_pegelonline native table must not be empty")
@@ -683,6 +634,7 @@ def read_catalogue_sources(
         license_exact_text=ATTESTED_LICENSE_TEXT,
         stations_recording=stations_recording,
     )
+    verify_provenance_statement_recordings(provenance, evidence_root)
     return CatalogueSources(native_table=retained_native, checked_on=checked_on, provenance=provenance)
 
 
@@ -723,16 +675,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.evidence_root is None or args.input_receipt is None or args.build_inputs is None:
         parser.error("--out requires --evidence-root, --input-receipt, and --build-inputs")
 
-    output = args.out.resolve()
     evidence_root = args.evidence_root.resolve(strict=True)
-    if (
-        (output.exists() and any(output.iterdir()))
-        or output.is_relative_to(evidence_root)
-        or evidence_root.is_relative_to(output)
-    ):
-        raise FatalContractError("de_pegelonline catalogue output must be a new path separate from retained inputs")
-    if any((parent / ".git").exists() for parent in (output, *output.parents)):
-        raise FatalContractError("de_pegelonline catalogue output must stay outside source checkouts")
+    output = guard_catalogue_output_dir(args.out, evidence_root, allow_empty_existing=True)
 
     receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
     sources = read_catalogue_sources(evidence_root, input_receipt=receipt)

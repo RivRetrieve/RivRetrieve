@@ -257,7 +257,7 @@ def test_fr_hubeau_obs_elab_rejects_invalid_annotation_field_types(bad_fields: d
         **bad_fields,
     }
     parsed = parse(_daily_payload([row]), config())
-    assert [o.status for o in parsed.outcomes] == [OutcomeStatus.UNSUPPORTED]
+    assert [o.status for o in parsed.outcomes] == [OutcomeStatus.FAILED]
     assert parsed.rows.is_empty()
     assert parsed.annotations.is_empty
 
@@ -282,7 +282,7 @@ def test_fr_hubeau_temperature_rejects_non_string_annotations(bad_fields: dict[s
         **bad_fields,
     }
     parsed = parse(_temp_payload([row]), config())
-    assert [o.status for o in parsed.outcomes] == [OutcomeStatus.UNSUPPORTED]
+    assert [o.status for o in parsed.outcomes] == [OutcomeStatus.FAILED]
     assert parsed.rows.is_empty()
     assert parsed.annotations.is_empty
 

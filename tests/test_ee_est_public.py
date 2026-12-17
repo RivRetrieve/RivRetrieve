@@ -265,9 +265,9 @@ def test_public_all_18_products_units_annotations_utc_and_provenance(
             rr.pick(result, frequency=legacy_freq)
 
     statements = [stmt for record in rr.provenance("ee_est").header.source_records for stmt in record.statements]
-    assert any(stmt.kind == "license" and stmt.exact_text == "CC BY 4.0" for stmt in statements)
+    assert any(stmt.kind == "license" and stmt.exact_text == "CC-BY 4.0" for stmt in statements)
     assert any(stmt.kind == "citation" and "Keskkonnaagentuur" in stmt.exact_text for stmt in statements)
-    assert result.provenance.license == "CC BY 4.0"
+    assert result.provenance.license == "CC-BY 4.0"
     assert "Keskkonnaagentuur" in (result.provenance.citation or "")
 
     restored = rr.from_bundle(rr.to_bundle(result))

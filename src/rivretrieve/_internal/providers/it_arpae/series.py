@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Literal
 
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
@@ -207,6 +208,7 @@ def _known_fact(value: str, ev: tuple[str, ...]) -> EvidenceFact:
     return EvidenceFact(value=value, state=EvidenceState.KNOWN, evidence=ev)
 
 
+@lru_cache(maxsize=64)
 def product_physical_facts(spec: ItArpaeProductSpec) -> PhysicalFacts:
     """Build immutable ``PhysicalFacts`` for ``spec``."""
     ev = _primary_evidence(spec)

@@ -7,10 +7,11 @@ import pytest
 
 from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.providers.dk_vanda.config import config, window_declarations
-from rivretrieve._internal.providers.dk_vanda.fetch import fetch
+from rivretrieve._internal.providers.dk_vanda.fetch import DkVandaRequestPlanner
 from rivretrieve._internal.providers.dk_vanda.parse import parse
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 
 def window(start, end):
@@ -65,7 +66,9 @@ def _acquire(station, product, body):
     fw = window("2020-01-01", "2020-01-02")
     rendered = {product: plan_windows(fw, decls.products[product])}
     transport = Transport([body])
-    result = fetch((station,), (product,), rendered, fw, cfg, transport)
+    result = execute_planner_fetch(
+        DkVandaRequestPlanner(), "dk_vanda", (station,), (product,), rendered, fw, cfg, transport
+    )
     assert len(result.value) == 1
     return result.value[0], transport, cfg
 
@@ -159,6 +162,27 @@ def test_stage_admits_both_fields_as_distinct_series_from_one_response():
     assert [o.status.value for o in parsed.outcomes] == ["success", "success"]
 
 
+def test_stage_parse_sets_variant_and_emits_single_complete_inventory_snapshot():
+    body = _envelope(
+        "19000468",
+        [_result_row(25, "2020-01-01T00:00:00.00Z", 24.3, result_elevation_corrected=82.0)],
+    )
+    payload, _, cfg = _acquire("19000468", "stage", body)
+    parsed = parse(payload, cfg)
+
+    assert [(series.identity.published_id, series.variant) for series in parsed.series] == [
+        ("result", "result"),
+        ("resultElevationCorrected", "resultElevationCorrected"),
+    ]
+    assert len(parsed.inventories) == 1
+    snapshot = parsed.inventories[0]
+    assert snapshot.completeness.value == "complete"
+    assert snapshot.members == tuple(series.series_id for series in parsed.series)
+    assert snapshot.member_facts == tuple(
+        (series.series_id, tuple(fact.facts_id for fact in series.facts)) for series in parsed.series
+    )
+
+
 def test_stage_null_result_elevation_corrected_is_preserved_as_none_not_coerced():
     body = _envelope(
         "19000468",
@@ -206,8 +230,8 @@ def test_examination_type_mismatch_marks_unsupported_not_a_crash():
     payload, _, cfg = _acquire("19000467", "discharge", body)
     parsed = parse(payload, cfg)
     assert parsed.rows.is_empty()
-    assert [o.status.value for o in parsed.outcomes] == ["unsupported"]
-    assert parsed.issues[0].code == "unsupported_source_structure"
+    assert [o.status.value for o in parsed.outcomes] == ["failed"]
+    assert parsed.issues[0].code == "source.unsupported_structure"
 
 
 def test_stage_multiple_measurement_point_entries_marks_failed_without_crashing():
@@ -259,7 +283,9 @@ def test_invalid_station_failure_is_not_mapped_to_no_observations_meaning():
     rendered = {"discharge": plan_windows(fw, decls.products["discharge"])}
     body = b'{"statusCode":400,"message":"Cannot find station with either id \'00000000\' or operator station id \'\'"}'
     transport = FailingTransport(body, 400)
-    result = fetch(("00000000",), ("discharge",), rendered, fw, cfg, transport)
+    result = execute_planner_fetch(
+        DkVandaRequestPlanner(), "dk_vanda", ("00000000",), ("discharge",), rendered, fw, cfg, transport
+    )
     assert not result.value
     assert len(result.failed_requests) == 1
     failure = result.failed_requests[0]
@@ -280,7 +306,7 @@ def test_window_rendering_uses_inclusive_iso_instant_bounds_with_seconds():
 
 @pytest.mark.parametrize(
     "product,endpoint,expected_status",
-    [("discharge", "water-flows", "unsupported"), ("stage", "water-levels", "failed")],
+    [("discharge", "water-flows", "failed"), ("stage", "water-levels", "failed")],
 )
 def test_response_station_id_mismatch_is_rejected_not_silently_accepted(product, endpoint, expected_status):
     body = json.dumps([{"stationId": "wrong-station", "operatorStationId": "", "results": []}]).encode()

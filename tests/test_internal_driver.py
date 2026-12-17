@@ -8,6 +8,10 @@ import polars.testing as pl_testing
 import pytest
 
 import rivretrieve._internal.driver as driver_module
+import rivretrieve._internal.driver.orchestration as driver_orchestration
+import rivretrieve._internal.driver.pair_execution as driver_pair_execution
+import rivretrieve._internal.driver.provenance as driver_provenance
+import rivretrieve._internal.driver.windows as driver_windows
 from rivretrieve._internal.assembly import _AssemblyResult
 from rivretrieve._internal.assembly import assemble as real_assemble
 from rivretrieve._internal.conversion import convert as real_convert
@@ -292,13 +296,13 @@ def test_drive_plans_each_requested_product_and_passes_immutable_keyed_rendering
     received: list[tuple[Mapping[ProductId, tuple[RenderedWindow, ...]], FetchWindow]] = []
     planned_requests: list[PlannedObservationRequest] = []
     planned_with: list[FetchWindow] = []
-    real_plan_windows = driver_module.plan_windows
+    real_plan_windows = driver_orchestration.plan_windows
 
     def recording_plan_windows(fetch_window: FetchWindow, declaration: WindowDeclaration) -> tuple[RenderedWindow, ...]:
         planned_with.append(fetch_window)
         return real_plan_windows(fetch_window, declaration)
 
-    monkeypatch.setattr(driver_module, "plan_windows", recording_plan_windows)
+    monkeypatch.setattr(driver_orchestration, "plan_windows", recording_plan_windows)
 
     class _PlannedCapturingPlanner:
         def plan_lookups(self, needs, supplied_config):
@@ -569,7 +573,7 @@ def test_drive_default_omit_never_constructs_receipt_entry(monkeypatch: pytest.M
     def forbidden_receipt_entry(*args: object, **kwargs: object) -> ReceiptEntry:
         raise AssertionError("ReceiptEntry must not be constructed under OMIT")
 
-    monkeypatch.setattr(driver_module, "ReceiptEntry", forbidden_receipt_entry)
+    monkeypatch.setattr(driver_pair_execution, "ReceiptEntry", forbidden_receipt_entry)
 
     result = driver_module.drive(request, provider, provenance=_provenance(request))
 
@@ -645,7 +649,7 @@ def test_drive_widens_fetch_window_by_exactly_two_calendar_days_across_month_and
         assert window is requested
         return real_convert(rows, supplied_config, window, series=series)
 
-    monkeypatch.setattr(driver_module, "convert", recording_convert)
+    monkeypatch.setattr(driver_orchestration, "convert", recording_convert)
     driver_module.drive(
         request,
         _CapturingProvider(),
@@ -764,8 +768,8 @@ def test_drive_accumulates_every_stage_issue_in_encounter_order(
             assert entry.origin is payload.origin
         return real_assemble(canonical_rows, supplied_provenance, issues, supplied_receipts, **metadata)
 
-    monkeypatch.setattr(driver_module, "convert", recording_convert)
-    monkeypatch.setattr(driver_module, "assemble", recording_assemble)
+    monkeypatch.setattr(driver_orchestration, "convert", recording_convert)
+    monkeypatch.setattr(driver_orchestration, "assemble", recording_assemble)
 
     result = driver_module.drive(
         request,
@@ -1044,8 +1048,8 @@ def test_drive_all_source_failure_reaches_convert_and_assemble(
         assert supplied_receipts == Receipts(provider_id=request.provider_id, entries=())
         return real_assemble(canonical_rows, supplied_provenance, issues, supplied_receipts, **metadata)
 
-    monkeypatch.setattr(driver_module, "convert", recording_convert)
-    monkeypatch.setattr(driver_module, "assemble", recording_assemble)
+    monkeypatch.setattr(driver_orchestration, "convert", recording_convert)
+    monkeypatch.setattr(driver_orchestration, "assemble", recording_assemble)
 
     result = driver_module.drive(
         request,
@@ -1204,7 +1208,7 @@ def test_drive_rejects_each_malformed_parse_result_before_later_parse_or_convert
         events.append("convert")
         raise AssertionError("convert must not run after a malformed parse result")
 
-    monkeypatch.setattr(driver_module, "convert", forbidden_convert)
+    monkeypatch.setattr(driver_orchestration, "convert", forbidden_convert)
 
     with pytest.raises(FatalContractError, match="Rows is missing required columns: time_zone"):
         _drive_boundary_rows((malformed_rows, later_rows), events)
@@ -1254,7 +1258,7 @@ def test_drive_rejects_malformed_second_parse_result(
         events.append("convert")
         raise AssertionError("convert must not run after a malformed parse result")
 
-    monkeypatch.setattr(driver_module, "convert", forbidden_convert)
+    monkeypatch.setattr(driver_orchestration, "convert", forbidden_convert)
 
     with pytest.raises(FatalContractError, match="Rows is missing required columns: time_zone"):
         _drive_boundary_rows((first_rows, malformed_rows), events)
@@ -1314,8 +1318,8 @@ def test_drive_rejects_malformed_canonical_rows_before_assemble(
         events.append("assemble")
         raise AssertionError("assemble must not run after malformed canonical rows")
 
-    monkeypatch.setattr(driver_module, "convert", malformed_convert)
-    monkeypatch.setattr(driver_module, "assemble", forbidden_assemble)
+    monkeypatch.setattr(driver_orchestration, "convert", malformed_convert)
+    monkeypatch.setattr(driver_orchestration, "assemble", forbidden_assemble)
 
     with pytest.raises(FatalContractError, match="CanonicalRows is missing required columns: time_zone"):
         _drive_boundary_rows((parsed_rows,), events)
@@ -1380,9 +1384,9 @@ def test_drive_rejects_engine_created_fetch_window_that_does_not_contain_request
         events.append("assemble")
         raise AssertionError("assemble must not run for a narrowed engine window")
 
-    monkeypatch.setattr(driver_module, "_FETCH_WINDOW_PADDING", timedelta(microseconds=-1))
-    monkeypatch.setattr(driver_module, "convert", forbidden_convert)
-    monkeypatch.setattr(driver_module, "assemble", forbidden_assemble)
+    monkeypatch.setattr(driver_windows, "_FETCH_WINDOW_PADDING", timedelta(microseconds=-1))
+    monkeypatch.setattr(driver_orchestration, "convert", forbidden_convert)
+    monkeypatch.setattr(driver_orchestration, "assemble", forbidden_assemble)
 
     with pytest.raises(FatalContractError) as exc_info:
         driver_module.drive(
@@ -1500,8 +1504,8 @@ def test_drive_rejects_post_convert_row_outside_fact_defined_axis_before_assembl
         events.append("assemble")
         raise AssertionError("assemble must not run after a converter row leak")
 
-    monkeypatch.setattr(driver_module, "convert", faulty_convert)
-    monkeypatch.setattr(driver_module, "assemble", forbidden_assemble)
+    monkeypatch.setattr(driver_orchestration, "convert", faulty_convert)
+    monkeypatch.setattr(driver_orchestration, "assemble", forbidden_assemble)
 
     with pytest.raises(FatalContractError) as exc_info:
         driver_module.drive(
@@ -1623,7 +1627,7 @@ def test_payload_origins_enrich_provenance_as_json_safe_ordered_facts() -> None:
 
     # Equal source bytes/origins from an independent acquisition retain a distinct call.
     repeated = replace(first, acquisition_id="independent-repeat")
-    enriched = driver_module._provenance_with_payload_origins(base, (first, repeated, second, unknown))
+    enriched = driver_provenance._provenance_with_payload_origins(base, (first, repeated, second, unknown))
 
     assert enriched.source == base.source
     assert enriched.request == base.request
@@ -1690,7 +1694,7 @@ def test_payload_origin_enrichment_rejects_prepopulated_call_derived_provenance(
     payload = _payload("station-1", SourceCoordinates({"parameter": "height"}), fetch_window)
     populated = _provenance(request).model_copy(update={"calls_made": ({"url": "already"},)})
     with pytest.raises(FatalContractError, match="requires empty call-derived base provenance"):
-        driver_module._provenance_with_payload_origins(populated, (payload,))
+        driver_provenance._provenance_with_payload_origins(populated, (payload,))
 
 
 @pytest.mark.parametrize("value", [True, False, float("nan"), float("inf"), float("-inf")])
@@ -1752,7 +1756,7 @@ def test_prerequisite_calls_are_interleaved_before_each_actual_payload_origin() 
         )
 
     payloads = (data("A", 1, (auth(0),)), data("B", 2), data("C", 4, (auth(3),)))
-    enriched = driver_module._provenance_with_payload_origins(_provenance(request), payloads)
+    enriched = driver_provenance._provenance_with_payload_origins(_provenance(request), payloads)
     assert tuple(call["url"] for call in enriched.calls_made) == (
         "https://auth.test/token",
         "https://data.test/A",
@@ -1799,7 +1803,7 @@ def test_prerequisite_calls_are_interleaved_before_each_actual_payload_origin() 
 def test_payload_origin_enrichment_refuses_each_ambiguous_base_field_even_without_payloads(update) -> None:
     requested_window, _ = _windows()
     with pytest.raises(FatalContractError, match="requires empty call-derived base provenance"):
-        driver_module._provenance_with_payload_origins(
+        driver_provenance._provenance_with_payload_origins(
             _provenance(_request(requested_window)).model_copy(update=update), ()
         )
 
@@ -1892,7 +1896,7 @@ def test_storage_issue_lineage_never_overwrites_conflicting_source_context(exist
         },
     )
     with pytest.raises(FatalContractError, match="acquisition references contradict"):
-        driver_module._issue_with_acquisition_references(issue, ("payload",))
+        driver_provenance._issue_with_acquisition_references(issue, ("payload",))
     assert issue.details == {"source_quality_code": "Q", "count": 7, "acquisition_ids": existing}
 
 
@@ -1908,11 +1912,11 @@ def test_storage_issue_lineage_preserves_native_issue_and_original_count():
             "count": 7,
         },
     )
-    stored = driver_module._issue_with_acquisition_references(issue, ("payload",))
+    stored = driver_provenance._issue_with_acquisition_references(issue, ("payload",))
     assert stored.details == {"source_quality_code": "Q", "count": 7, "acquisition_ids": ("payload",)}
     assert stored.code == issue.code and stored.message == issue.message
     assert issue.details == {"source_quality_code": "Q", "count": 7}
-    assert driver_module._issue_with_acquisition_references(stored, ("payload",)) == stored
+    assert driver_provenance._issue_with_acquisition_references(stored, ("payload",)) == stored
 
 
 @pytest.mark.parametrize("details", [None, {}, {"count": 7, "native_label": "authored"}])
@@ -1920,12 +1924,12 @@ def test_public_issue_projection_preserves_exact_original_context(details):
     from rivretrieve._internal.issues import Issue
 
     original = Issue(severity="info", code="source.authored", message="Authored note", details=details)
-    stored = driver_module._issue_with_acquisition_references(original, ("authored-acquisition",))
+    stored = driver_provenance._issue_with_acquisition_references(original, ("authored-acquisition",))
     assert stored.details["acquisition_ids"] == ("authored-acquisition",)
-    assert driver_module._public_issues((original,)) == (original,)
-    assert driver_module._public_issues((stored,)) == (original,)
+    assert driver_provenance._public_issues((original,)) == (original,)
+    assert driver_provenance._public_issues((stored,)) == (original,)
     assert original.details == details
-    assert driver_module._issue_with_acquisition_references(stored, ("authored-acquisition",)) == stored
+    assert driver_provenance._issue_with_acquisition_references(stored, ("authored-acquisition",)) == stored
 
 
 def test_issue_context_marker_cannot_overwrite_publisher_context():
@@ -1938,8 +1942,8 @@ def test_issue_context_marker_cannot_overwrite_publisher_context():
         details={"_source_details_state": "publisher vocabulary"},
     )
     with pytest.raises(FatalContractError, match="conflicts with storage-only context"):
-        driver_module._issue_with_acquisition_references(original, ("authored-acquisition",))
-    assert driver_module._public_issues((original,)) == (original,)
+        driver_provenance._issue_with_acquisition_references(original, ("authored-acquisition",))
+    assert driver_provenance._public_issues((original,)) == (original,)
 
 
 @pytest.mark.parametrize(
@@ -2092,7 +2096,7 @@ def test_require_canonical_rows_within_requested_is_independent_and_deduped(
         mp.setattr(conv_mod, "native_window", spy_nw)
         mp.setattr(conv_mod, "admission", spy_adm_conv)
         mp.setattr(ss_mod, "admission", spy_adm_ss)
-        driver_module._require_canonical_rows_within_requested(rows, (series,), window)
+        driver_windows._require_canonical_rows_within_requested(rows, (series,), window)
 
     assert counts["native_window"] <= 2
     assert counts["admission"] <= 4
@@ -2100,17 +2104,17 @@ def test_require_canonical_rows_within_requested_is_independent_and_deduped(
     # Independent boundary failures still raise even with zero rows or bad converted output
     empty = pl.DataFrame(schema=CanonicalRowsSchema.polars_schema)
     with pytest.raises(FatalContractError, match="Native series requires valid admitted physical facts"):
-        driver_module._require_canonical_rows_within_requested(
+        driver_windows._require_canonical_rows_within_requested(
             empty, (series.model_copy(update={"facts": ()}),), window
         )
     with pytest.raises(FatalContractError, match="outside the RequestedWindow physical axis"):
-        driver_module._require_canonical_rows_within_requested(
+        driver_windows._require_canonical_rows_within_requested(
             rows.with_columns(pl.lit(datetime(2026, 1, 2, 12, 0)).alias("time")),
             (series,),
             window,
         )
     with pytest.raises(FatalContractError, match="contradicts its admitted physical facts"):
-        driver_module._require_canonical_rows_within_requested(
+        driver_windows._require_canonical_rows_within_requested(
             rows.with_columns(pl.lit("ft3/s").alias("unit")),
             (series,),
             window,
@@ -2186,7 +2190,7 @@ def test_require_canonical_rows_within_requested_is_independent_and_deduped(
             )
 
     monkeypatch.setattr(
-        driver_module,
+        driver_orchestration,
         "convert",
         lambda *a, **kw: WithIssues(rows.tail(1).with_columns(pl.lit(datetime(2026, 1, 2, 12, 0)).alias("time"))),
     )
@@ -2531,3 +2535,89 @@ def test_drive_releases_payload_bodies_after_consumers_and_preserves_provenance_
         for c in single_omitted.provenance.calls_made
     )
     assert [e.content for e in single_included.receipts.entries] == [body1, body2]
+
+
+def test_driver_package_exposes_only_real_boundary() -> None:
+    expected_exports = (
+        "PlannedAcquisitionProvider",
+        "SharedParseProvider",
+        "TransportWindowDeclarationProvider",
+        "drive",
+        "drive_store",
+    )
+    assert tuple(sorted(driver_module.__all__)) == expected_exports
+    for private_name in (
+        "_reusable_snapshot",
+        "_padded_interval",
+        "_unique_calls",
+        "_acquire_group",
+        "_combine_replacements",
+        "_FETCH_WINDOW_PADDING",
+    ):
+        assert not hasattr(driver_module, private_name)
+
+
+def test_evidence_ledger_indexes_and_remaps_inventories() -> None:
+    from rivretrieve._internal.driver.ledger import _EvidenceLedger
+    from rivretrieve._internal.source_series import InventoryCompleteness, InventorySnapshot, SeriesScope
+
+    ledger = _EvidenceLedger()
+    pair_scope = SeriesScope(provider_ids=("p",), station_ids=("s1",), product_ids=("flow",))
+    global_scope = SeriesScope(provider_ids=("p",), station_ids=("s1", "s2"), product_ids=("flow",))
+    first_pair = InventorySnapshot(
+        snapshot_id="pair-1",
+        scope=pair_scope,
+        members=(),
+        completeness=InventoryCompleteness.COMPLETE,
+        access="response",
+        origin="response",
+        evidence=("source-inventory:old-ref",),
+    )
+    prepended_pair = InventorySnapshot(
+        snapshot_id="pair-0",
+        scope=pair_scope,
+        members=(),
+        completeness=InventoryCompleteness.COMPLETE,
+        access="response",
+        origin="response",
+        evidence=("source-inventory:old-ref",),
+    )
+    global_snap = InventorySnapshot(
+        snapshot_id="global-1",
+        scope=global_scope,
+        members=(),
+        completeness=InventoryCompleteness.COMPLETE,
+        access="response",
+        origin="response",
+        evidence=("source-inventory:old-ref", "source-call:c1"),
+    )
+
+    ledger.record_inventories((first_pair, global_snap), fresh=True)
+    ledger.record_inventories((prepended_pair,), prepend=True, fresh=False)
+
+    assert [s.snapshot_id for s in ledger.inventories] == ["pair-0", "pair-1", "global-1"]
+    assert [s.snapshot_id for s in ledger.inventories_by_pair[("s1", "flow")]] == ["pair-0", "pair-1"]
+    assert [s.snapshot_id for s in ledger.global_inventories] == ["global-1"]
+    assert [s.snapshot_id for s in ledger.fresh_inventories] == ["pair-1", "global-1"]
+
+    ledger.remap_inventory_evidence({"old-ref": "new-ref"}, {"pair-1", "global-1"})
+
+    assert ledger.inventories[0].evidence == ("source-inventory:old-ref",)
+    assert ledger.inventories[1].evidence == ("source-inventory:new-ref",)
+    assert ledger.inventories[2].evidence == ("source-inventory:new-ref", "source-call:c1")
+    assert ledger.inventories_by_pair[("s1", "flow")][0].evidence == ("source-inventory:old-ref",)
+    assert ledger.inventories_by_pair[("s1", "flow")][1].evidence == ("source-inventory:new-ref",)
+    assert ledger.global_inventories[0].evidence == ("source-inventory:new-ref", "source-call:c1")
+    assert ledger.fresh_inventories[0].evidence == ("source-inventory:new-ref",)
+    assert ledger.fresh_inventories[1].evidence == ("source-inventory:new-ref", "source-call:c1")
+
+
+def test_fetch_window_padding_single_binding_in_windows_module(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.driver import windows as windows_module
+
+    interval = RequestedInterval(datetime(2026, 1, 10), datetime(2026, 1, 12))
+    monkeypatch.setattr(windows_module, "_FETCH_WINDOW_PADDING", timedelta(days=5))
+    padded = windows_module._padded_interval(interval)
+    assert padded.start == WindowEndpoint.from_datetime(datetime(2026, 1, 5))
+    assert padded.end == WindowEndpoint.from_datetime(datetime(2026, 1, 17))

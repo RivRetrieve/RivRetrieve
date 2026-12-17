@@ -388,7 +388,7 @@ def test_metadata_declarations_cover_providers_without_unreviewed_names():
         ) in origins.CATALOGUE_BUILD_DECLARATIONS
         assert isinstance(fields, tuple)
         assert all(isinstance(field, MetadataField) for field in fields)
-        if provider in ("ba_fhmzbih", "fr_hydroportail", "th_thaiwater", "za_dws"):
+        if provider in ("ba_fhmzbih", "fr_hydroportail", "th_thaiwater"):
             assert all(field.attribute_role == "drainage_area" for field in fields)
 
 
@@ -771,14 +771,23 @@ def test_public_same_native_field_remains_distinct_between_source_scopes(tmp_pat
 def test_usgs_elevation_scope_keeps_non_usgs_gauges_without_exposing_their_altitudes():
     from datetime import UTC, datetime
 
-    from rivretrieve._internal.catalogue_origins import Field, NativeColumn
     from rivretrieve._internal.catalogues.native import RetrievedAt, stamp_native_table
-    from rivretrieve._internal.providers.usgs_nwis.origins import (
-        LEGACY_STATION_METADATA_FIELDS as STATION_METADATA_FIELDS,
-    )
-    from rivretrieve._internal.providers.usgs_nwis.station_metadata import project_station_metadata
+    from rivretrieve._internal.providers.usgs_nwis.origins import STATION_METADATA_FIELDS
+    from rivretrieve._internal.providers.usgs_nwis.station_metadata import project_modern_station_metadata
 
-    native = stamp_native_table(
+    retrieved = RetrievedAt(datetime(2026, 1, 1, tzinfo=UTC))
+    modern_native = stamp_native_table(
+        pl.DataFrame(
+            {
+                "station_id": ["001", "002", "003", "outside"],
+                "agency_code": ["USGS", "OTHER", "ANOTHER", "USGS"],
+                "monitoring_location_number": ["001", "002", "003", "outside"],
+                "monitoring_location_name": ["One", "Two", "Three", "Outside"],
+            }
+        ),
+        retrieved,
+    )
+    legacy_native = stamp_native_table(
         pl.DataFrame(
             {
                 "site_no": ["001", "002", "003", "outside"],
@@ -790,11 +799,11 @@ def test_usgs_elevation_scope_keeps_non_usgs_gauges_without_exposing_their_altit
                 "alt_datum_cd": ["Published code", "forbidden datum A", "forbidden datum B", "outside datum"],
             }
         ),
-        RetrievedAt(datetime(2026, 1, 1, tzinfo=UTC)),
+        retrieved,
     )
     stations = pl.DataFrame({"station_id": ["001", "002", "003"]})
-    before = native.data.clone()
-    result = project_station_metadata(native, stations, Field(NativeColumn("site_no")), STATION_METADATA_FIELDS)
+    before = legacy_native.data.clone()
+    result = project_modern_station_metadata(modern_native, legacy_native, stations, STATION_METADATA_FIELDS)
     assert_frame_equal(result.select("station_id").unique().sort("station_id"), stations)
     expected = pl.DataFrame(
         [
@@ -835,7 +844,7 @@ def test_usgs_elevation_scope_keeps_non_usgs_gauges_without_exposing_their_altit
         '"Two"',
         '"Three"',
     ]
-    assert_frame_equal(native.data, before)
+    assert_frame_equal(legacy_native.data, before)
 
 
 @pytest.mark.parametrize("provider", ["no_nve", "ca_eccc", "usgs_nwis", "pl_imgw"])

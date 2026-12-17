@@ -9,20 +9,13 @@ and longitude directly, so this conversion is RivRetrieve's own computation
 from the source-stated SRID, not a source-documented geographic coordinate.
 """
 
-from collections.abc import Mapping
-
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     AcquisitionRecord,
-    EvidenceReference,
-    ExternalFactReference,
     FactBinding,
     NativeTableIdentity,
     RecordingReference,
-    SourceRecord,
     SourceStatement,
-    Transformation,
-    complete_transformed_fact_universe,
 )
 from rivretrieve._internal.catalogue_origins import (
     Authored,
@@ -32,38 +25,22 @@ from rivretrieve._internal.catalogue_origins import (
     DocumentedValue,
     Evidence,
     Field,
-    FieldConversion,
     NativeColumn,
+    PyprojCrsConversion,
 )
-from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
+from rivretrieve._internal.catalogues.selected_provenance import (
+    SelectedAcquisitionProvenanceSpec,
+    build_selected_acquisition_provenance,
+)
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 
-
-class Utm32EtrsToWgs84Conversion(FieldConversion):
-    """Re-project the native ETRS89/UTM32N station coordinate to EPSG:4326.
-
-    Reads both ``x`` and ``y`` from the native row regardless of which one
-    ``native_column`` names, since a single projected coordinate needs both.
-    """
-
-    __slots__ = ()
-
-    @property
-    def name(self) -> ConversionName:
-        return ConversionName("utm32n_etrs89_to_wgs84")
-
-    def apply(self, canonical_column: str, native_column: NativeColumn, native_row: Mapping[str, object]) -> object:
-        del native_column
-        if canonical_column not in {"latitude", "longitude"}:
-            raise ValueError("Utm32EtrsToWgs84Conversion applies only to latitude or longitude")
-        x, y = native_row["x"], native_row["y"]
-        if x is None or y is None:
-            return None
-        from pyproj import Transformer
-
-        transformer = Transformer.from_crs("EPSG:25832", "EPSG:4326", always_xy=True)
-        lon, lat = transformer.transform(x, y)
-        return lon if canonical_column == "longitude" else lat
+_UTM32_TO_WGS84 = PyprojCrsConversion(
+    ConversionName("utm32n_etrs89_to_wgs84"),
+    source_crs="EPSG:25832",
+    target_crs="EPSG:4326",
+    x_column=NativeColumn("x"),
+    y_column=NativeColumn("y"),
+)
 
 
 # location.srid=25832 on every retained station; re-projected to EPSG:4326 and
@@ -74,8 +51,8 @@ _CRS_EVIDENCE = Evidence("https://vandah.miljoeportal.dk/api/stations")
 STATION_CATALOGUE_ORIGINS = {
     "provider_id": Authored(AuthoredValue("dk_vanda")),
     "station_id": Field(NativeColumn("stationId")),
-    "latitude": Field(NativeColumn("y"), Utm32EtrsToWgs84Conversion()),
-    "longitude": Field(NativeColumn("x"), Utm32EtrsToWgs84Conversion()),
+    "latitude": Field(NativeColumn("y"), _UTM32_TO_WGS84),
+    "longitude": Field(NativeColumn("x"), _UTM32_TO_WGS84),
     "crs": Documented(DocumentedValue("EPSG:4326"), _CRS_EVIDENCE),
 }
 
@@ -107,6 +84,24 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 
+_PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
+    provider_id="dk_vanda",
+    issuer="Miljøstyrelsen (Danish Environmental Protection Agency)",
+    evidence_description="Selected VandA catalogue source",
+    carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
+    extra_required_facts=(
+        "source.station.catchment_area_unit",
+        "source.provider.terms",
+        "source.provider.attribution",
+        "source.series.fields",
+    ),
+    carrier_transformation_name="VandA source facts to canonical {carrier}; unsupported meanings remain unknown",
+    terms_transformation_name="Selected VandA attribution; no inferred license",
+    terms_source_facts=("source.provider.terms", "source.provider.attribution"),
+    provider_transformation_name="RivRetrieve dk_vanda identity and live observation capabilities",
+)
+
+
 def build_acquisition_provenance(
     native_identity: NativeTableIdentity,
     recordings: tuple[RecordingReference, ...],
@@ -127,72 +122,13 @@ def build_acquisition_provenance(
     ``statements`` tuple correctly yields an unknown license rather than one
     this port has not verified.
     """
-    if any(binding.source_id != "dk_vanda" or binding.transformation is not None for binding in source_bindings):
-        raise ValueError("VandA source bindings must directly identify selected acquisitions")
-    facts = tuple(fact for binding in source_bindings for fact in binding.facts)
-    required = {fact for group in _CATALOGUE_SOURCE_FACTS.values() for fact in group}
-    required.update(
-        (
-            "source.station.catchment_area_unit",
-            "source.provider.terms",
-            "source.provider.attribution",
-            "source.series.fields",
-        )
-    )
-    if missing := required - set(facts):
-        raise ValueError(f"Missing VandA source facts: {sorted(missing)!r}")
-    provenance = AcquisitionProvenance(
-        schema_version=2,
-        provider_id="dk_vanda",
-        native_table=native_identity,
-        source_records=(
-            SourceRecord(
-                source_id="dk_vanda",
-                issuer="Miljøstyrelsen (Danish Environmental Protection Agency)",
-                acquisitions=acquisitions,
-                evidence=tuple(
-                    EvidenceReference(
-                        evidence_id=item.recording_id, description="Selected VandA catalogue source", recording=item
-                    )
-                    for item in recordings
-                ),
-                statements=statements,
-            ),
-        ),
-        fact_bindings=source_bindings,
-        fact_universe=facts,
-    )
-    for carrier, source_facts in _CATALOGUE_SOURCE_FACTS.items():
-        provenance = complete_transformed_fact_universe(
-            provenance,
-            tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith(carrier + ".")),
-            transformation=Transformation(
-                name=f"VandA source facts to canonical {carrier}; unsupported meanings remain unknown",
-                external_inputs=tuple(ExternalFactReference(source_id="dk_vanda", fact=fact) for fact in source_facts),
-            ),
-            fact_group=f"canonical_dk_vanda_{carrier}",
-        )
-    provenance = complete_transformed_fact_universe(
-        provenance,
-        ("provider.license", "provider.citation"),
-        transformation=Transformation(
-            name="Selected VandA attribution; no inferred license",
-            external_inputs=(
-                ExternalFactReference(source_id="dk_vanda", fact="source.provider.terms"),
-                ExternalFactReference(source_id="dk_vanda", fact="source.provider.attribution"),
-            ),
-        ),
-        fact_group="canonical_dk_vanda_terms",
-    )
-    return complete_transformed_fact_universe(
-        provenance,
-        tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith("provider.")),
-        transformation=Transformation(
-            name="RivRetrieve dk_vanda identity and catalogue-only capabilities",
-            kind="authored_constant",
-            external_inputs=(),
-        ),
-        fact_group="canonical_dk_vanda_provider",
+    return build_selected_acquisition_provenance(
+        _PROVENANCE_SPEC,
+        native_identity,
+        recordings,
+        acquisitions=acquisitions,
+        source_bindings=source_bindings,
+        statements=statements,
     )
 
 
@@ -213,5 +149,4 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/dk_vanda/series.py", "stage_identity"),
     ("src/rivretrieve/_internal/providers/dk_vanda/series.py", "stage_facts"),
     ("src/rivretrieve/_internal/providers/dk_vanda/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/dk_vanda/station_metadata.py", "project_station_metadata"),
 )

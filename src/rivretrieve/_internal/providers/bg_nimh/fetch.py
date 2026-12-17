@@ -3,15 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping
-from dataclasses import replace
 from datetime import datetime
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
     ProviderConfig,
     RenderedWindow,
-    SourceAcquisition,
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError
@@ -28,21 +24,13 @@ from rivretrieve._internal.request_planning import (
     ObservationPlan,
     PlannedLookup,
     PlannedObservationRequest,
-    execute_planned_acquisition,
 )
 from rivretrieve._internal.source_acquisition import SourceResponseMeaning
 from rivretrieve._internal.source_series import (
-    InventoryCompleteness,
-    InventorySnapshot,
-    SeriesScope,
-    SeriesWindow,
     SourceSeries,
-    TimeAxis,
-    stable_id,
 )
 from rivretrieve._internal.transport import (
     HttpMethod,
-    Transport,
     TransportRequest,
 )
 
@@ -104,108 +92,7 @@ class BgNimhRequestPlanner:
                     interpret_group=parse_group if len(consumers) > 1 else None,
                 )
             )
-        return ObservationPlan(
-            requests=tuple(requests),
-            finalize=lambda acq: _finalize_acquisition(acq, targets),
-        )
-
-
-def _finalize_acquisition(
-    acquisition: SourceAcquisition,
-    targets: Mapping[tuple[str, str], SourceSeries],
-) -> SourceAcquisition:
-    """Attach pair-scoped per-day acquisition inventories so multi-day store reuse can compose them."""
-    definitions: dict[str, SourceSeries] = {item.series_id: item for item in acquisition.series}
-    inventories: list[InventorySnapshot] = list(acquisition.inventories)
-    for item in acquisition.value:
-        if not isinstance(item.source_coordinates.value, BgNimhDailyCsvRoute):
-            continue
-        day_window = SeriesWindow(
-            start=datetime.fromisoformat(item.fetch_window.start.isoformat()),
-            end=datetime.fromisoformat(item.fetch_window.end.isoformat()),
-            axis=TimeAxis.NATIVE,
-        )
-        retrieved_at = item.origin.retrieved_at if isinstance(item.origin.retrieved_at, datetime) else None
-        for station, product in item.station_products:
-            target = targets.get((station, str(product)))
-            if target is None:
-                continue
-            definitions[target.series_id] = target
-            inventories.append(
-                InventorySnapshot(
-                    snapshot_id=stable_id(
-                        "bg_nimh",
-                        "daily-csv-acquired-inventory",
-                        station,
-                        str(product),
-                        day_window.model_dump_json(),
-                        item.acquisition_id,
-                    ),
-                    scope=SeriesScope(
-                        provider_ids=("bg_nimh",),
-                        station_ids=(station,),
-                        product_ids=(str(product),),
-                    ),
-                    members=(target.series_id,),
-                    member_facts=((target.series_id, tuple(fact.facts_id for fact in target.facts)),),
-                    completeness=InventoryCompleteness.COMPLETE,
-                    access="static/hydro/maps/WEB_stations_HYDRO",
-                    origin="response",
-                    acquired_at=retrieved_at,
-                    window=day_window,
-                    evidence=(f"source-call:{item.acquisition_id}",),
-                )
-            )
-    return replace(
-        acquisition,
-        series=tuple(definitions.values()),
-        inventories=tuple(inventories),
-    )
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Fetch per-day static NIMH CSVs, coalescing across all requested stations and products."""
-    for product in products:
-        _coordinates(product, config)
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={
-                        "provider_ids": ("bg_nimh",),
-                        "station_ids": (station,),
-                        "product_ids": (str(product),),
-                    }
-                )
-                if scope is not None
-                else SeriesScope(provider_ids=("bg_nimh",), station_ids=(station,), product_ids=(str(product),))
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows[product],
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(BgNimhRequestPlanner(), needs, config, transport)
+        return ObservationPlan(requests=tuple(requests))
 
 
 def _coordinates(product: ProductId, config: ProviderConfig) -> BgNimhSourceCoordinates:

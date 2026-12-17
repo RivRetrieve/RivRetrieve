@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING, Literal
 
 from rivretrieve._internal.frequency import canonicalize_frequency
@@ -390,6 +391,7 @@ def product_identity(
     )
 
 
+@lru_cache(maxsize=512)
 def product_physical_facts(
     product_id: str,
     *,

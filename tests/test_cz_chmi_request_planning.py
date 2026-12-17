@@ -28,10 +28,11 @@ from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.cz_chmi import parse as cz_chmi_parse
 from rivretrieve._internal.providers.cz_chmi.config import config
 from rivretrieve._internal.providers.cz_chmi.declaration import declaration
-from rivretrieve._internal.providers.cz_chmi.fetch import fetch
+from rivretrieve._internal.providers.cz_chmi.fetch import CzChmiRequestPlanner
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import TransportRequest, TransportResponse
+from tests._planner_helpers import execute_planner_fetch
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
@@ -249,7 +250,7 @@ def test_cz_chmi_isolates_per_series_errors_from_single_decode(
     }
     assert result.canonical_rows.height == 4
     by_product = {outcome.product_id: outcome.status for outcome in result.outcomes}
-    assert by_product["stage_daily_mean"] is OutcomeStatus.UNSUPPORTED
+    assert by_product["stage_daily_mean"] is OutcomeStatus.FAILED
     assert by_product["discharge_daily_mean"] is OutcomeStatus.SUCCESS
     assert by_product["water_temperature_daily_mean"] is OutcomeStatus.SUCCESS
 
@@ -295,9 +296,28 @@ def test_cz_chmi_compatibility_fetch_and_parse_preserved() -> None:
         WindowEndpoint.from_datetime(datetime(2023, 12, 31, 23)),
     )
     rendered = MappingProxyType({p: (RenderedWindow("2023", None, fetch_win),) for p in _PRODUCTS[:3]})
-    acq = fetch((_STATION,), _PRODUCTS[:3], rendered, fetch_win, config(), transport)
+    acq = execute_planner_fetch(
+        CzChmiRequestPlanner(), "cz_chmi", (_STATION,), _PRODUCTS[:3], rendered, fetch_win, config(), transport
+    )
     assert len(acq.value) == 1
     parsed = cz_chmi_parse.parse(acq.value[0], config())
     assert parsed.rows.height == 6
     with pytest.raises(FatalContractError, match="invalid request coordinates"):
         cz_chmi_parse.parse(replace(acq.value[0], source_coordinates=SourceCoordinates(None)), config())
+
+
+def test_cz_chmi_narrowed_single_pair_payload_parses_without_fatal_contract_error() -> None:
+    transport = _SyntheticChmiTransport()
+    fetch_win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2023, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2023, 12, 31, 23)),
+    )
+    rendered = MappingProxyType({p: (RenderedWindow("2023", None, fetch_win),) for p in _PRODUCTS[:3]})
+    acq = execute_planner_fetch(
+        CzChmiRequestPlanner(), "cz_chmi", (_STATION,), _PRODUCTS[:3], rendered, fetch_win, config(), transport
+    )
+    shared = acq.value[0]
+    narrowed = replace(shared, station_products=((_STATION, _PRODUCTS[0]),))
+    parsed = cz_chmi_parse.parse(narrowed, config())
+    assert parsed.rows.height == 2
+    assert set(parsed.rows["product_id"].to_list()) == {str(_PRODUCTS[0])}

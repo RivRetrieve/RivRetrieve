@@ -9,12 +9,18 @@ import pytest
 from rivretrieve._internal import engine
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.usgs_nwis.config import UsgsNwisSourceCoordinates, config, window_declarations
-from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner, fetch
+from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
 from rivretrieve._internal.providers.usgs_nwis.metadata import source_series
-from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus, RestrictionKind, SeriesScope
+from rivretrieve._internal.source_series import (
+    InventoryCompleteness,
+    OutcomeStatus,
+    RestrictionKind,
+    SeriesScope,
+    TimeAxis,
+)
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
-from tests._planner_helpers import WrappingPlanner
+from tests._planner_helpers import WrappingPlanner, execute_planner_fetch
 
 PRODUCT = ProductId("discharge_daily_mean")
 STATION = "02196000"
@@ -89,21 +95,27 @@ class Transport:
         )
 
 
+def _usgs_axis(product: ProductId) -> TimeAxis:
+    return TimeAxis.UTC if config().products[product].coordinates.value.endpoint == "continuous" else TimeAxis.NATIVE
+
+
 def acquire(transport, known=(), scope=None):
     window = engine._make_fetch_window(
         engine.WindowEndpoint.from_datetime(datetime(2000, 1, 1)),
         engine.WindowEndpoint.from_datetime(datetime(2000, 1, 7, 23, 59, 59, 999999)),
     )
-    return fetch(
+    return execute_planner_fetch(
+        UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION}),
+        "usgs_nwis",
         (STATION,),
         (PRODUCT,),
         {PRODUCT: (engine.RenderedWindow("2000-01-01", "2000-01-07"),)},
         window,
         config(),
         transport,
-        monitoring_locations={STATION: LOCATION},
         known_series=known,
         scope=scope,
+        axis=_usgs_axis,
     )
 
 
@@ -125,9 +137,15 @@ def test_late_failure_preserves_bytes_and_cannot_certify_complete(late):
     assert len(result.value) == (1 if late == "fail" else 2)
     assert result.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
     assert not any(o.status is OutcomeStatus.EMPTY for o in result.outcomes)
-    assert {o.series_id for o in result.outcomes} >= {definition("alpha").series_id, definition("ended").series_id}
     if late == "fail":
         assert result.failed_requests[0].failure.status_code == 429
+        assert {fr.series.series_id for fr in result.failed_requests} >= {
+            definition("alpha").series_id,
+            definition("ended").series_id,
+        }
+        assert not any(o.status is OutcomeStatus.UNRESOLVED for o in result.outcomes)
+    else:
+        assert {o.series_id for o in result.outcomes} >= {definition("alpha").series_id, definition("ended").series_id}
 
 
 @pytest.mark.parametrize(
@@ -193,7 +211,17 @@ def test_missing_monitoring_location_mapping_is_fatal():
             engine.WindowEndpoint.from_datetime(datetime(2000, 1, 1)),
             engine.WindowEndpoint.from_datetime(datetime(2000, 1, 7)),
         )
-        fetch((STATION,), (PRODUCT,), {}, window, config(), Transport(), monitoring_locations={})
+        execute_planner_fetch(
+            UsgsNwisRequestPlanner(monitoring_locations={}),
+            "usgs_nwis",
+            (STATION,),
+            (PRODUCT,),
+            {},
+            window,
+            config(),
+            Transport(),
+            axis=_usgs_axis,
+        )
 
 
 def test_continuous_inclusive_chunks_preserve_endpoints_without_gaps():
@@ -259,14 +287,16 @@ def test_continuous_span_failure_does_not_block_independent_siblings(failed_span
         observation["properties"]["time"] = rendered_window.start
         responses.append("fail" if index == failed_span else page(observation))
     transport = Transport(*responses)
-    result = fetch(
+    result = execute_planner_fetch(
+        UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION}),
+        "usgs_nwis",
         (STATION,),
         (product,),
         {product: rendered},
         window,
         config(),
         transport,
-        monitoring_locations={STATION: LOCATION},
+        axis=_usgs_axis,
     )
     assert len(transport.requests) == 3
     assert all("statistic_id" not in request.params for request in transport.requests)
@@ -276,8 +306,9 @@ def test_continuous_span_failure_does_not_block_independent_siblings(failed_span
     ]
     assert len(result.value) == 2
     expected = rendered[failed_span].bounds
-    assert result.outcomes[0].window.start == datetime.fromisoformat(expected.start.isoformat())
-    assert result.outcomes[0].window.end == datetime.fromisoformat(expected.end.isoformat())
+    assert result.failed_requests[0].window.start == datetime.fromisoformat(expected.start.isoformat())
+    assert result.failed_requests[0].window.end == datetime.fromisoformat(expected.end.isoformat())
+    assert not any(o.status is OutcomeStatus.UNRESOLVED for o in result.outcomes)
     assert [payload.fetch_window for payload in result.value] == [
         item.bounds for index, item in enumerate(rendered) if index != failed_span
     ]
@@ -771,14 +802,16 @@ def test_continuous_pages_detect_equivalent_published_instants(alias, value):
         engine.WindowEndpoint.from_datetime(datetime(2024, 1, 1)),
         engine.WindowEndpoint.from_datetime(datetime(2024, 1, 7)),
     )
-    result = fetch(
+    result = execute_planner_fetch(
+        UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION}),
+        "usgs_nwis",
         (STATION,),
         (product,),
         {product: (engine.RenderedWindow("2024-01-01T00:00:00Z", "2024-01-07T00:00:00Z"),)},
         window,
         config(),
         Transport(first, second),
-        monitoring_locations={STATION: LOCATION},
+        axis=_usgs_axis,
     )
     assert [payload.content for payload in result.value] == [first, second]
     assert result.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
@@ -828,8 +861,7 @@ def test_unknown_initial_failure_retains_request_evidence_without_series_identit
     assert failed.series.product_id == PRODUCT
     assert failed.failure.status_code == 429
     assert failed.request.url == BASE
-    assert result.outcomes[0].status is OutcomeStatus.UNRESOLVED
-    assert result.outcomes[0].series_id is None
+    assert not any(o.status is OutcomeStatus.UNRESOLVED for o in result.outcomes)
 
 
 @pytest.mark.parametrize("failed_span", [0, 1, 2])
@@ -910,11 +942,11 @@ def test_unknown_selector_failure_links_request_without_inventing_series():
     result = acquire(
         Transport("fail"), scope=SeriesScope(restriction=RestrictionKind.EXPLICIT, variants=("unestablished",))
     )
-    unresolved = next(item for item in result.outcomes if item.status is OutcomeStatus.UNRESOLVED)
-    assert unresolved.series_id is None
-    assert unresolved.requested_selector.value == "unestablished"
-    assert unresolved.calls == (result.failed_requests[0].call_id,)
+    assert not result.series
+    assert len(result.failed_requests) == 1
+    assert result.failed_requests[0].series.series_id is None
     assert result.failed_requests[0].request.params["time_series_id"] == "unestablished"
+    assert not any(item.status is OutcomeStatus.UNRESOLVED for item in result.outcomes)
 
 
 def test_incomplete_cursor_links_actual_http_retry_attempts():
@@ -930,9 +962,11 @@ def test_incomplete_cursor_links_actual_http_retry_attempts():
     expected = tuple(item.attempt_id for item in result.value[0].attempt_traces) + tuple(
         item.attempt_id for item in result.failed_requests[0].failure.attempt_traces
     )
-    unresolved = next(item for item in result.outcomes if item.status is OutcomeStatus.UNRESOLVED)
-    assert unresolved.calls == expected
+    assert len(result.value[0].attempt_traces) == 1
+    assert len(result.failed_requests) == 1
+    assert len(result.failed_requests[0].failure.attempt_traces) == 3
     assert len(expected) == 4
+    assert not any(item.status is OutcomeStatus.UNRESOLVED for item in result.outcomes)
 
 
 def test_colliding_public_ids_route_to_distinct_source_locations(tmp_path):
@@ -958,14 +992,16 @@ def test_colliding_public_ids_route_to_distinct_source_locations(tmp_path):
         ("001", ProductId("discharge_daily_mean")),
         ("USGS-001", ProductId("stage_instantaneous")),
     ):
-        fetch(
+        execute_planner_fetch(
+            UsgsNwisRequestPlanner(monitoring_locations=resolved),
+            "usgs_nwis",
             (station,),
             (product,),
             {product: (engine.RenderedWindow("2000-01-01", "2000-01-07"),)},
             window,
             config(),
             transport,
-            monitoring_locations=resolved,
+            axis=_usgs_axis,
         )
     assert [request.params["monitoring_location_id"] for request in transport.requests] == ["CA574-001", "USGS-001"]
     assert [request.params["parameter_code"] for request in transport.requests] == ["00060", "00065"]
@@ -1275,14 +1311,16 @@ def test_observation_requests_skip_geometry_and_use_50000_page_limit(product_id,
         engine.WindowEndpoint.from_datetime(datetime(2000, 1, 1)),
         engine.WindowEndpoint.from_datetime(datetime(2000, 1, 7, 23, 59, 59, 999999)),
     )
-    fetch(
+    execute_planner_fetch(
+        UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION}),
+        "usgs_nwis",
         (STATION,),
         (product_id,),
         {product_id: (rendered,)},
         window,
         config(),
         transport,
-        monitoring_locations={STATION: LOCATION},
+        axis=_usgs_axis,
     )
     assert len(transport.requests) == 1
     assert transport.requests[0].params["limit"] == 50000

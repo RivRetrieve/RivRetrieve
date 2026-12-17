@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from tests._catalogue import catalogue_reader
 
 
@@ -21,7 +23,11 @@ def test_fi_syke_products_cover_the_three_admitted_quantities() -> None:
         "stage_reported",
         "water_temperature_reported",
     ]
-    assert result.data["frequency"].to_list() == ["P1D"] * 3
+    assert dict(zip(result.data["product_id"].to_list(), result.data["frequency"].to_list(), strict=True)) == {
+        "discharge_reported": "P1D",
+        "stage_reported": "P1D",
+        "water_temperature_reported": "unknown",
+    }
 
 
 def test_fi_syke_each_station_is_witnessed_for_exactly_one_product() -> None:
@@ -54,8 +60,8 @@ def test_fi_syke_stage_vertical_reference_is_above_sea_level() -> None:
 
 def test_fi_syke_catalogue_descriptions_admit_all_three_quantities() -> None:
     from rivretrieve._internal.catalogues.source_descriptions import content_identified_descriptions
-    from rivretrieve._internal.providers.fi_syke.catalogue_series import describe_catalogue
-    from rivretrieve._internal.source_series import admission
+    from rivretrieve._internal.providers.fi_syke.generate_catalogue import describe_catalogue
+    from rivretrieve._internal.source_series import ClippingAxis, EvidenceState, admission
 
     artifact = catalogue_reader("fi_syke").artifact
     assert artifact.source_descriptions is not None
@@ -71,3 +77,34 @@ def test_fi_syke_catalogue_descriptions_admit_all_three_quantities() -> None:
         "stage_reported": "m",
         "water_temperature_reported": "degC",
     }
+    temp_facts = by_product["water_temperature_reported"]
+    assert temp_facts.frequency.state is EvidenceState.SOURCE_SILENT
+    assert temp_facts.clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+    assert temp_facts.label_time is None
+    for product in ("discharge_reported", "stage_reported"):
+        assert by_product[product].frequency.value == "P1D"
+        assert by_product[product].clipping_axis is ClippingAxis.CALENDAR_DATE
+        assert by_product[product].label_time == "00:00:00"
+
+
+def test_ertm_to_etrs89_reuses_cached_pyproj_transformer(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pyproj
+
+    from rivretrieve._internal.providers.fi_syke import generate_catalogue
+
+    calls = 0
+    real_from_crs = pyproj.Transformer.from_crs
+
+    def counting_from_crs(*args: object, **kwargs: object) -> pyproj.Transformer:
+        nonlocal calls
+        calls += 1
+        return real_from_crs(*args, **kwargs)
+
+    monkeypatch.setattr(pyproj.Transformer, "from_crs", counting_from_crs)
+    if hasattr(generate_catalogue, "_ertm_to_etrs89_transformer"):
+        generate_catalogue._ertm_to_etrs89_transformer.cache_clear()
+
+    first = generate_catalogue._ertm_to_etrs89(385000, 6672000)
+    second = generate_catalogue._ertm_to_etrs89(400000, 6700000)
+    assert first != second
+    assert calls == 1

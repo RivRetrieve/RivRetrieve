@@ -47,14 +47,11 @@ def test_reconciliation_journal_does_not_duplicate_text_keys(tmp_path, monkeypat
             source_unit_inventory_fingerprint((("one", 1, 1),)),
         ),
     )
-    # A rowid table duplicates the TEXT key in its separate primary-key B-tree.
     assert schemas and all("WITHOUT ROWID" in schema for schema in schemas)
 
 
-def test_imgw_selected_product_does_not_expand_other_cells(tmp_path, monkeypatch) -> None:
+def test_imgw_single_pass_parses_each_cell_once_and_rejects_invalid_later_product(tmp_path, monkeypatch) -> None:
     import zipfile
-
-    from rivretrieve._internal.primitives import ProductId
 
     artifact = tmp_path / "codz_2022_03.zip"
     with zipfile.ZipFile(artifact, "w") as archive:
@@ -67,46 +64,22 @@ def test_imgw_selected_product_does_not_expand_other_cells(tmp_path, monkeypatch
         return original(raw, *args)
 
     monkeypatch.setattr(imgw, "_native_value", decode)
-    emitted = list(imgw._iter_imgw_product_year(artifact, ProductId("discharge_daily"), 2022, 0))
-    assert len(emitted) == 1
-    assert emitted[0][1]["value"] == 1.0
-    assert cells == ["1"]
-    cells.clear()
-    records, rows, _fingerprint, calendar_records = imgw._expected_imgw_inventory((artifact,))
-    assert (records, rows, calendar_records) == (1, 3, {2022: 1})
+    emitted = list(imgw.decode_imgw_batches(artifact).batches)
+    assert len(emitted) == 3
     assert sorted(cells) == ["1", "100", "2"]
     with zipfile.ZipFile(artifact, "w") as archive:
         archive.writestr("codz_2022_03.csv", "1;S;R;2022;03;01;100;1;NaN;1\r\n")
-    # A valid selected discharge cell cannot hide an invalid later product.
     with pytest.raises(ValueError, match="finite"):
         imgw.decode_imgw_batches(artifact)
 
 
 @pytest.mark.parametrize("archive_count", [1, 4])
-def test_imgw_sort_bounds_fetched_payloads_and_releases_insertion_tail(tmp_path, monkeypatch, archive_count) -> None:
-    import pickle
+def test_shared_station_sort_bounds_fetched_rows_and_cleans_temp_db(tmp_path, monkeypatch, archive_count) -> None:
     import sqlite3
 
-    from rivretrieve._internal.store import SourceUnitCount
+    from rivretrieve._internal.store.bulk_io import iter_station_sorted_lines
 
-    monkeypatch.setattr(imgw, "IMGW_ROWS_PER_BATCH", 4)
-    monkeypatch.setattr(imgw, "IMGW_SORT_ROWS_PER_FETCH", 2, raising=False)
-    original_dumps = pickle.dumps
-    live_payloads = []
     fetch_sizes = []
-
-    class Payload(bytes):
-        def __new__(cls, value):
-            instance = super().__new__(cls, value)
-            live_payloads.append(id(instance))
-            return instance
-
-        def __del__(self):
-            live_payloads.remove(id(self))
-
-    def dumps(*args, **kwargs):
-        return Payload(original_dumps(*args, **kwargs))
-
     original_connect = sqlite3.connect
 
     class Cursor:
@@ -127,25 +100,38 @@ def test_imgw_sort_bounds_fetched_payloads_and_releases_insertion_tail(tmp_path,
         def __getattr__(self, name):
             return getattr(self.connection, name)
 
-    monkeypatch.setattr(pickle, "dumps", dumps)
     monkeypatch.setattr(sqlite3, "connect", Connection)
-    source = [(SourceUnitCount(str(i), 1, 1), {"station_id": str(i)}) for i in range(6)]
-    iterators = [imgw._external_station_sort(iter(source), workspace=tmp_path) for _ in range(archive_count)]
+    spill = tmp_path / "spill.txt"
+    lines = [f"{i},payload-{i}" for i in range(6)]
+    spill.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    sort_dirs = [tmp_path / f"sort-{idx}" for idx in range(archive_count)]
+    for d in sort_dirs:
+        d.mkdir()
+    iterators = [
+        iter_station_sorted_lines(
+            spill,
+            sorted_by_station=False,
+            sort_dir=d,
+            extract_station_key=lambda ln: ln.split(",", 1)[0].encode("utf-8"),
+            batch_size=4,
+            fetch_size=2,
+        )
+        for d in sort_dirs
+    ]
     try:
         for iterator in iterators:
-            assert next(iterator) == source[0]
-        assert live_payloads == []
+            assert next(iterator) == lines[0]
         assert fetch_sizes == [2] * archive_count
         for iterator in iterators:
-            assert list(iterator) == source[1:]
+            assert list(iterator) == lines[1:]
         assert set(fetch_sizes) == {2}
     finally:
         for iterator in iterators:
             iterator.close()
-    assert not list(tmp_path.iterdir())
+    assert all(not list(d.iterdir()) for d in sort_dirs)
 
 
-def test_streamed_certification_reuses_semantics_but_replays_source(tmp_path, monkeypatch) -> None:
+def test_streamed_certification_decodes_source_once(tmp_path, monkeypatch) -> None:
     from rivretrieve._internal.store import (
         NativeObservationBatch,
         ObservationBatchStream,
@@ -178,28 +164,33 @@ def test_streamed_certification_reuses_semantics_but_replays_source(tmp_path, mo
     monkeypatch.setattr(validation, "_validate_partition", validate)
     certify_store_batches(request, artifact, decode)
     assert validated == ["product=discharge/year=1998"]
-    assert decoded == [b"publisher fixture bytes", b"publisher fixture bytes"]
+    assert decoded == [b"publisher fixture bytes"]
 
 
-def test_imgw_station_sort_uses_managed_ordering_index(tmp_path, monkeypatch) -> None:
+def test_shared_station_sort_uses_managed_ordering_index(tmp_path, monkeypatch) -> None:
     import sqlite3
 
-    from rivretrieve._internal.store import SourceUnitCount
+    from rivretrieve._internal.store.bulk_io import iter_station_sorted_lines
 
     plans = []
     original = sqlite3.connect
 
     class Connection(sqlite3.Connection):
         def execute(self, sql, *args):
-            if sql.startswith("SELECT payload"):
+            if sql.startswith("SELECT line"):
                 plans.extend(super().execute("EXPLAIN QUERY PLAN " + sql).fetchall())
             return super().execute(sql, *args)
 
     monkeypatch.setattr(sqlite3, "connect", lambda path: original(path, factory=Connection))
-    source = [(SourceUnitCount(str(i), 1, 1), {"station_id": str(i)}) for i in (2, 0, 1)]
-    assert [row["station_id"] for _, row in imgw._external_station_sort(iter(source), workspace=tmp_path)] == [
-        "0",
-        "1",
-        "2",
-    ]
+    spill = tmp_path / "spill.txt"
+    spill.write_text("2,a\n0,b\n1,c\n", encoding="utf-8")
+    result = list(
+        iter_station_sorted_lines(
+            spill,
+            sorted_by_station=False,
+            sort_dir=tmp_path,
+            extract_station_key=lambda ln: ln.split(",", 1)[0].encode("utf-8"),
+        )
+    )
+    assert [ln.split(",", 1)[0] for ln in result] == ["0", "1", "2"]
     assert plans and not any("TEMP B-TREE" in row[-1].upper() for row in plans)

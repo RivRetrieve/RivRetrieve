@@ -14,7 +14,7 @@ import polars as pl
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
+from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
 from rivretrieve._internal.providers.au_bom.annotations import AU_BOM_QUALITY_SCHEMA
 from rivretrieve._internal.providers.au_bom.config import (
     NATIVE_UNIT_SYMBOLS,
@@ -28,7 +28,6 @@ from rivretrieve._internal.providers.au_bom.series import (
     describe_series,
 )
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
 )
@@ -482,16 +481,35 @@ def parse_values_group(
         }
 
     blocks_by_ts: dict[str, list[object]] = {}
+    malformed_by_pair: dict[tuple[str, ProductId], str] = {}
     for block in blocks:
-        if not isinstance(block, dict) or "ts_id" not in block or "columns" not in block or "data" not in block:
+        if (
+            not isinstance(block, dict)
+            or "ts_id" not in block
+            or isinstance(block["ts_id"], bool)
+            or not isinstance(block["ts_id"], (str, int))
+            or not str(block["ts_id"]).strip()
+        ):
             del blocks, blocks_by_ts
             reason = "BoM getTimeseriesValues block lacks ts_id, columns or data"
             return {(st, pr): _failed_values(pp, st, pr, reason) for (st, pr), pp in pair_payloads.items()}
-        blocks_by_ts.setdefault(str(block["ts_id"]), []).append(block)
+        ts_id = str(block["ts_id"])
+        if "columns" not in block or "data" not in block:
+            owner = owner_by_ts.get(ts_id)
+            if owner is not None:
+                malformed_by_pair.setdefault(owner, "BoM getTimeseriesValues block lacks columns or data")
+                continue
+            del blocks, blocks_by_ts
+            reason = "BoM getTimeseriesValues block lacks ts_id, columns or data"
+            return {(st, pr): _failed_values(pp, st, pr, reason) for (st, pr), pp in pair_payloads.items()}
+        blocks_by_ts.setdefault(ts_id, []).append(block)
 
     results: dict[tuple[str, ProductId], ParsedSeries] = {}
     for pair_key, pair_payload in pair_payloads.items():
         station, product = pair_key
+        if pair_key in malformed_by_pair:
+            results[pair_key] = _failed_values(pair_payload, station, product, malformed_by_pair[pair_key])
+            continue
         expected_ts_ids = pair_targets[pair_key]
         missing = [ts_id for ts_id in expected_ts_ids if ts_id not in blocks_by_ts]
         if missing:
@@ -529,9 +547,17 @@ def _parse_values_blocks(
     frames: list[pl.DataFrame] = []
     definitions: dict[str, SourceSeries] = {}
     outcomes: list[RetrievalOutcome] = []
-    ann_rows: list[dict[str, object]] = []
-    ann_measurement_indices: list[int] = []
+    ann_qcodes: list[int | None] = []
+    ann_qnames: list[str | None] = []
+    ann_ranges: list[tuple[int, int]] = []
     row_offset = 0
+    product_str = str(product)
+    allowed_anchors = allowed_label_times(product_str)
+    allowed_hm: dict[tuple[int, int], str] | None = (
+        {(int(anchor[:2]), int(anchor[3:])): anchor for anchor in allowed_anchors}
+        if allowed_anchors is not None
+        else None
+    )
     # Every block in one getTimeseriesValues response is part of the SAME acquisition
     # and the SAME scope (duplicate ts_id at one station publishes more than one block
     # here, #645/#646). One combined InventorySnapshot below -- not one per block -- so
@@ -539,6 +565,7 @@ def _parse_values_blocks(
     # instead of only whichever block's snapshot a reversed scan happens to see first.
     all_members: list[str] = []
     all_member_facts: list[tuple[str, tuple[str, ...]]] = []
+    seen_ts_ids: set[str] = set()
 
     for raw_block in blocks:
         if (
@@ -550,6 +577,9 @@ def _parse_values_blocks(
             raise UnsupportedSourceStructureError("BoM getTimeseriesValues block lacks ts_id, columns or data")
         block = cast("dict[str, object]", raw_block)
         ts_id = str(block["ts_id"])
+        if ts_id in seen_ts_ids:
+            raise UnsupportedSourceStructureError(f"BoM getTimeseriesValues response repeats ts_id {ts_id!r}")
+        seen_ts_ids.add(ts_id)
         columns = [name.strip() for name in str(block["columns"]).split(",")]
         try:
             time_index = columns.index("Timestamp")
@@ -567,11 +597,14 @@ def _parse_values_blocks(
         if not isinstance(rows, list):
             raise UnsupportedSourceStructureError("BoM getTimeseriesValues block data must be a list")
 
-        allowed_anchors = allowed_label_times(str(product))
-        parsed_rows: list[tuple[datetime, float | None, int | None, str | None]] = []
+        block_times: list[datetime] = []
+        block_values: list[float | None] = []
+        block_qcodes: list[int | None] = []
+        block_qnames: list[str | None] = []
         observed_anchors: set[str] = set()
+        expected_width = len(columns)
         for raw_row in rows:
-            if not isinstance(raw_row, list) or len(raw_row) != len(columns):
+            if not isinstance(raw_row, list) or len(raw_row) != expected_width:
                 raise UnsupportedSourceStructureError(f"BoM getTimeseriesValues row for ts_id {ts_id} is malformed")
             label = raw_row[time_index]
             if not isinstance(label, str):
@@ -584,31 +617,30 @@ def _parse_values_blocks(
                 raise UnsupportedSourceStructureError(
                     f"Malformed BoM getTimeseriesValues timestamp {label!r} for ts_id {ts_id}"
                 ) from error
-            # Confirmed live, 2026-11-03 and 2026-11-26: every admitted series under
-            # BoM's default wire request labels +10:00 explicitly; a disagreement here
-            # is a genuine surprise, not a formatting variant to absorb.
             if timestamp.utcoffset() != _PLUS_TEN_HOURS:
                 raise UnsupportedSourceStructureError(
                     f"BoM getTimeseriesValues timestamp {label!r} for ts_id {ts_id} does not carry +10:00"
                 )
             naive_time = timestamp.replace(tzinfo=None)
-            if allowed_anchors is not None:
+            if allowed_hm is not None:
                 if naive_time.second != 0 or naive_time.microsecond != 0:
                     raise UnsupportedSourceStructureError(
                         f"BoM getTimeseriesValues timestamp {label!r} for ts_id {ts_id} has non-zero seconds"
                     )
-                hhmm = f"{naive_time.hour:02d}:{naive_time.minute:02d}"
-                if hhmm not in allowed_anchors:
+                anchor = allowed_hm.get((naive_time.hour, naive_time.minute))
+                if anchor is None:
+                    hhmm = f"{naive_time.hour:02d}:{naive_time.minute:02d}"
+                    assert allowed_anchors is not None
                     raise UnsupportedSourceStructureError(
                         f"BoM getTimeseriesValues timestamp {label!r} for ts_id {ts_id} has unexpected "
                         f"wall-clock anchor {hhmm!r} (expected one of {sorted(allowed_anchors)})"
                     )
-                observed_anchors.add(hhmm)
+                observed_anchors.add(anchor)
             value = raw_row[value_index]
             if value is not None and (type(value) not in (int, float) or not math.isfinite(cast("int | float", value))):
                 raise UnsupportedSourceStructureError(f"BoM getTimeseriesValues value for ts_id {ts_id} is not numeric")
-            code: int | None = None
-            name: str | None = None
+            block_times.append(naive_time)
+            block_values.append(float(cast("int | float", value)) if value is not None else None)
             if quality_index is not None and quality_name_index is not None:
                 raw_code = raw_row[quality_index]
                 if raw_code is not None and type(raw_code) is not int:
@@ -620,11 +652,8 @@ def _parse_values_blocks(
                     raise UnsupportedSourceStructureError(
                         f"BoM getTimeseriesValues Quality Code Name for ts_id {ts_id} is not a string or null"
                     )
-                code = raw_code
-                name = raw_name
-            parsed_rows.append(
-                (naive_time, float(cast("int | float", value)) if value is not None else None, code, name)
-            )
+                block_qcodes.append(raw_code)
+                block_qnames.append(raw_name)
 
         if len(observed_anchors) > 1:
             raise UnsupportedSourceStructureError(
@@ -635,8 +664,8 @@ def _parse_values_blocks(
         series = describe_series(
             station,
             ts_id,
-            str(product),
-            NATIVE_UNIT_SYMBOLS[_QUANTITY_BY_PRODUCT_ID[str(product)]],
+            product_str,
+            NATIVE_UNIT_SYMBOLS[_QUANTITY_BY_PRODUCT_ID[product_str]],
             label_time=series_label_time,
         )
         fact = series.facts[0]
@@ -647,7 +676,7 @@ def _parse_values_blocks(
                 outcome_id=stable_id(payload.acquisition_id, series.series_id, fact.facts_id, "unsupported"),
                 series_id=series.series_id,
                 station_id=station,
-                product_id=str(product),
+                product_id=product_str,
                 window=window,
                 status=OutcomeStatus.UNSUPPORTED,
                 facts_ids=(fact.facts_id,),
@@ -659,47 +688,37 @@ def _parse_values_blocks(
             all_member_facts.append((series.series_id, (fact.facts_id,)))
             continue
 
-        numeric_rows: list[dict[str, object]] = []
-        for naive_time, float_value, code, name in parsed_rows:
-            numeric_rows.append(
-                {
-                    "station_id": station,
-                    "product_id": str(product),
-                    "time": naive_time,
-                    "value": float_value,
-                    "time_zone": "+10:00",
-                    "series_id": series.series_id,
-                    "facts_id": fact.facts_id,
-                    "source_unit": fact.source_unit.value,
-                }
+        block_count = len(block_times)
+        if block_count:
+            frames.append(
+                build_rows_frame(
+                    station_id=station,
+                    product_id=product_str,
+                    times=block_times,
+                    values=block_values,
+                    time_zone="+10:00",
+                    series_id=series.series_id,
+                    facts_id=fact.facts_id,
+                    source_unit=fact.source_unit.value,
+                )
             )
             if has_quality:
-                ann_rows.append(
-                    {
-                        "series_id": series.series_id,
-                        "facts_id": fact.facts_id,
-                        "station_id": station,
-                        "product_id": str(product),
-                        "time": naive_time,
-                        "time_zone": "+10:00",
-                        "measured": True,
-                        "Quality_Code": code,
-                        "Quality_Code_Name": name,
-                    }
-                )
-                ann_measurement_indices.append(row_offset + len(numeric_rows) - 1)
-
-        if numeric_rows:
-            frames.append(pl.DataFrame(numeric_rows, schema=RowsSchema.polars_schema))
-            row_offset += len(numeric_rows)
+                if not ann_qcodes:
+                    ann_qcodes = block_qcodes
+                    ann_qnames = block_qnames
+                else:
+                    ann_qcodes.extend(block_qcodes)
+                    ann_qnames.extend(block_qnames)
+                ann_ranges.append((row_offset, block_count))
+            row_offset += block_count
         outcomes.append(
             RetrievalOutcome(
                 outcome_id=stable_id(payload.acquisition_id, series.series_id, fact.facts_id, "interval"),
                 series_id=series.series_id,
                 station_id=station,
-                product_id=str(product),
+                product_id=product_str,
                 window=window,
-                status=OutcomeStatus.SUCCESS if numeric_rows else OutcomeStatus.EMPTY,
+                status=OutcomeStatus.SUCCESS if block_count else OutcomeStatus.EMPTY,
                 facts_ids=(fact.facts_id,),
                 retrieved_at=retrieved,
                 coverage="interval",
@@ -709,7 +728,7 @@ def _parse_values_blocks(
         all_member_facts.append((series.series_id, (fact.facts_id,)))
     inventories = (
         InventorySnapshot(
-            snapshot_id=stable_id(payload.acquisition_id, station, str(product), "values-inventory"),
+            snapshot_id=stable_id(payload.acquisition_id, station, product_str, "values-inventory"),
             scope=scope,
             members=tuple(all_members),
             member_facts=tuple(all_member_facts),
@@ -721,16 +740,25 @@ def _parse_values_blocks(
             evidence=(evidence,),
         ),
     )
-    combined = pl.concat(frames) if frames else pl.DataFrame(schema=RowsSchema.polars_schema)
-    if ann_rows:
-        ann_frame = pl.DataFrame(
-            ann_rows,
-            schema={**OBSERVATION_STRUCTURAL_SCHEMA, **AU_BOM_QUALITY_SCHEMA.polars_schema()},
-        )
-        ann_table = ObservationAnnotationTable.from_rows(
+    combined = (
+        frames[0]
+        if len(frames) == 1
+        else (pl.concat(frames) if frames else pl.DataFrame(schema=RowsSchema.polars_schema))
+    )
+    if ann_qcodes:
+        measurement_indices: list[int] | None
+        if len(ann_qcodes) == combined.height:
+            measurement_indices = None
+        else:
+            measurement_indices = [idx for start, count in ann_ranges for idx in range(start, start + count)]
+        ann_table = ObservationAnnotationTable.from_measured_rows(
             schema=AU_BOM_QUALITY_SCHEMA,
-            rows=ann_frame,
-            measurement_indices=ann_measurement_indices,
+            rows=combined,
+            columns={
+                "Quality_Code": pl.Series("Quality_Code", ann_qcodes, dtype=pl.Int64),
+                "Quality_Code_Name": pl.Series("Quality_Code_Name", ann_qnames, dtype=pl.String),
+            },
+            measurement_indices=measurement_indices,
         )
         annotations = AnnotationBundle(observation_tables={AU_BOM_QUALITY_SCHEMA.schema_id: ann_table})
     else:

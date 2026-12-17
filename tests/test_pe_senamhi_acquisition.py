@@ -5,10 +5,27 @@ from datetime import UTC, datetime
 
 import pytest
 
-from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
-from rivretrieve._internal.providers.pe_senamhi.fetch import SenamhiSourceCoordinates, fetch, window_declaration
+from rivretrieve._internal.engine import (
+    ProductConfig,
+    ProviderConfig,
+    SourceCoordinates,
+    Unit,
+    UnknownTemporalSupport,
+    WindowEndpoint,
+    ZoneValue,
+    _make_fetch_window,
+)
+from rivretrieve._internal.primitives import ProductId
+from rivretrieve._internal.providers.pe_senamhi.fetch import (
+    PeSenamhiRequestPlanner,
+    SenamhiSourceCoordinates,
+    window_declaration,
+)
+from rivretrieve._internal.request_planning import merge_fetch_windows
+from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 
 def window(start, end):
@@ -52,12 +69,59 @@ def body(resolution="HOURLY", rows=None):
     ).encode()
 
 
+def _provider_config(coordinates):
+    return ProviderConfig(
+        zone=ZoneValue("unknown"),
+        products={
+            ProductId(product): ProductConfig(
+                SourceCoordinates(route),
+                Unit.M3_S if route.variable == "FLOW" else Unit.M,
+                UnknownTemporalSupport(),
+            )
+            for product, route in coordinates.items()
+        },
+    )
+
+
+def _run_fetch(stations, coordinates, rendered_windows, transport):
+    bounds = [win.bounds for wins in rendered_windows.values() for win in wins if win.bounds is not None]
+    fw = merge_fetch_windows(bounds) if bounds else window("2024-01-01", "2024-01-02")
+    return execute_planner_fetch(
+        PeSenamhiRequestPlanner(),
+        "pe_senamhi",
+        stations,
+        tuple(ProductId(p) for p in coordinates),
+        {ProductId(p): wins for p, wins in rendered_windows.items()},
+        fw,
+        _provider_config(coordinates),
+        transport,
+    )
+
+
+def _failed_outcomes(acquisition):
+    return tuple(
+        outcome
+        for item in acquisition.interpretations
+        for outcome in item.parsed.outcomes
+        if outcome.status is OutcomeStatus.FAILED
+    )
+
+
+def _failed_issues(acquisition):
+    return tuple(
+        issue
+        for item in acquisition.interpretations
+        for issue in item.parsed.issues
+        if issue.code == "source.response_failed"
+    )
+
+
 def acquire(coordinates, start, end, bodies):
     windows = {
         product: plan_windows(window(start, end), window_declaration(route)) for product, route in coordinates.items()
     }
     transport = Transport(bodies)
-    result = fetch(("A",), coordinates, windows, transport)
+    result = _run_fetch(("A",), coordinates, windows, transport)
     return result, transport, windows
 
 
@@ -76,7 +140,7 @@ def test_hourly_requests_keep_original_overlapping_bytes_and_disjoint_ownership(
     assert [payload.content for payload in result.value] == [original, original]
     assert result.value[0].fetch_window.end < result.value[1].fetch_window.start
     assert result.value[0].origin.request_parameters == transport.requests[0].params
-    assert not result.failed_requests and not result.outcomes
+    assert not result.failed_requests and not _failed_outcomes(result)
 
 
 def test_daily_requests_each_hydrological_year_despite_successful_empty_answer():
@@ -130,7 +194,7 @@ def test_failed_middle_window_retains_identity_reason_and_siblings(failure):
 
     transport.send = failing_send
     bounds = plan_windows(window("2023-08-31", "2024-09-01"), window_declaration(route))
-    result = fetch(("A",), {"phisis_daily_flow": route}, {"phisis_daily_flow": bounds}, transport)
+    result = _run_fetch(("A",), {"phisis_daily_flow": route}, {"phisis_daily_flow": bounds}, transport)
     assert len(transport.requests) == 3
     if failure == "http":
         assert len(result.value) == 2
@@ -144,14 +208,16 @@ def test_failed_middle_window_retains_identity_reason_and_siblings(failure):
         assert all(item.failure.status_code == 422 for item in result.failed_requests)
         intervals = [item.window for item in result.failed_requests]
     else:
+        failed_outcomes = _failed_outcomes(result)
+        failed_issues = _failed_issues(result)
         assert len(result.value) == 3  # Failed response bytes remain available as evidence.
         assert result.value[1].content == failed_body[failure]
-        assert len(result.outcomes) == 3
-        assert {item.series_id for item in result.outcomes} <= {item.series_id for item in result.series}
-        assert all(item.status.value == "failed" and item.reason for item in result.outcomes)
-        assert all(item.calls == (result.value[1].acquisition_id,) for item in result.outcomes)
-        assert len(result.issues) == 3
-        intervals = [item.window for item in result.outcomes]
+        assert len(failed_outcomes) == 3
+        assert {item.series_id for item in failed_outcomes} <= {item.series_id for item in result.series}
+        assert all(item.status.value == "failed" and item.reason for item in failed_outcomes)
+        assert all(item.calls == (result.value[1].acquisition_id,) for item in failed_outcomes)
+        assert len(failed_issues) == 3
+        intervals = [item.window for item in failed_outcomes]
     assert all(
         item.start == datetime(2023, 9, 1) and item.end == datetime(2024, 8, 31, 23, 59, 59, 999999)
         for item in intervals
@@ -173,8 +239,9 @@ def test_unrelated_or_malformed_response_is_not_a_successful_empty(damage):
         "2024-01-02",
         [json.dumps(document).encode()],
     )
-    assert len(result.outcomes) == 1
-    assert result.outcomes[0].status.value == "failed"
+    failed_outcomes = _failed_outcomes(result)
+    assert len(failed_outcomes) == 1
+    assert failed_outcomes[0].status.value == "failed"
 
 
 def test_invalid_internal_window_raises_before_network():
@@ -183,7 +250,7 @@ def test_invalid_internal_window_raises_before_network():
 
     transport = Transport([])
     with pytest.raises(FatalContractError, match="bounds"):
-        fetch(
+        _run_fetch(
             ("A",),
             {"p": SenamhiSourceCoordinates("phisis", "HOURLY", "FLOW", "m3/s")},
             {"p": (RenderedWindow("2024-01-01", "2024-01-02"),)},
@@ -204,4 +271,4 @@ def test_published_null_rows_are_preserved_without_claiming_empty():
         [original],
     )
     assert result.value[0].content == original
-    assert not result.outcomes and not result.failed_requests
+    assert not _failed_outcomes(result) and not result.failed_requests

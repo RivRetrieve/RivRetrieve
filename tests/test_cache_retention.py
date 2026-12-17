@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from types import MappingProxyType
 
@@ -38,8 +38,9 @@ from rivretrieve._internal.engine import (
     WithIssues,
     ZoneValue,
 )
+from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptAuthorship, ReceiptMode
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import CacheMode, ProductId, ProviderId
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     AnnotationField,
@@ -650,3 +651,96 @@ def test_registry_drive_uses_system_clock_for_requested_at(monkeypatch: pytest.M
         on_issue="ignore",
     )
     assert result.provenance.requested_at == fixed
+
+
+class _NullOffsetTz(tzinfo):
+    def utcoffset(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def dst(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def tzname(self, dt: datetime | None) -> str | None:
+        return None
+
+
+@pytest.mark.parametrize("cache_mode", ["reuse", "refresh"])
+@pytest.mark.parametrize(
+    "bad_requested_at",
+    [
+        None,
+        datetime(2026, 11, 16, 12, 0),
+        datetime(2026, 11, 16, 12, 0, tzinfo=_NullOffsetTz()),
+    ],
+)
+def test_retention_requires_timezone_aware_requested_at(
+    tmp_path: Path,
+    cache_mode: CacheMode,
+    bad_requested_at: datetime | None,
+) -> None:
+    stages = _RetentionStages()
+
+    def unexpected_call(request: TransportRequest) -> TransportResponse:
+        raise AssertionError(f"unexpected transport call: {request.url}")
+
+    transport = _ScriptedTransport(unexpected_call)
+    request = ObservationRequest(
+        _PROVIDER,
+        ("S1",),
+        (ProductId("flow"),),
+        RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2020, 1, 1)),
+            WindowEndpoint.from_datetime(datetime(2020, 1, 1, 23, 59, 59, 999999)),
+        ),
+    )
+
+    with pytest.raises(
+        FatalContractError,
+        match="Retention evaluation requires a timezone-aware requested_at instant",
+    ):
+        drive(
+            request,
+            stages,
+            provenance=ObservationProvenance(source="live", provider_id=_PROVIDER, requested_at=bad_requested_at),
+            transport=transport,
+            cache=cache_mode,
+            store=StoreRoot(tmp_path / "store"),
+        )
+
+    assert transport.calls == []
+
+
+def test_bypass_cache_allows_missing_requested_at_on_retention_provider() -> None:
+    stages = _RetentionStages()
+    retrieved_at = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
+
+    def ok_handler(request: TransportRequest) -> TransportResponse:
+        body = json.dumps(
+            {
+                "rows": [{"time": "2020-01-01T00:00:00", "value": 7.5, "flag": "E"}],
+                "note": "bypass",
+            }
+        ).encode()
+        return TransportResponse(body, 200, retrieved_at, "application/json", request.url, request.params)
+
+    transport = _ScriptedTransport(ok_handler)
+    request = ObservationRequest(
+        _PROVIDER,
+        ("S1",),
+        (ProductId("flow"),),
+        RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2020, 1, 1)),
+            WindowEndpoint.from_datetime(datetime(2020, 1, 1, 23, 59, 59, 999999)),
+        ),
+    )
+    result = drive(
+        request,
+        stages,
+        provenance=ObservationProvenance(source="live", provider_id=_PROVIDER, requested_at=None),
+        transport=transport,
+        cache="bypass",
+        store=None,
+    )
+
+    assert len(transport.calls) == 1
+    assert result.canonical_rows["value"].to_list() == [7.5]

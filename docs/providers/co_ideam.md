@@ -12,6 +12,7 @@
 | Stations in the catalogue | 1,372 river gauges. Availability depends on station, quantity, series and period |
 | Station metadata | Station name, water-body name and elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit. Inspect with `rr.policy("co_ideam")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by IDEAM | Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0); source attribution required |
 | Agency documentation | [IDEAM Open Data portal](https://datos.ideam.gov.co/), [IDEAM Hydrometeorology](https://www.ideam.gov.co/), [Datos Abiertos Colombia](https://www.datos.gov.co/) |
 
@@ -316,9 +317,8 @@ and `result.provenance` expose
 For scientific reproducibility, also record the ten-digit station code, published
 series code (such as `Q_MEDIA_D`), requested period, and retrieval date.
 
-RivRetrieve paces requests to `datos.ideam.gov.co` at a maximum of one request
-per second. Use `cache="reuse"` when running repeated analyses across many
-stations or multi-decade records.
+Use `cache="reuse"` when running repeated analyses across many stations or
+multi-decade records.
 
 ## Sources
 

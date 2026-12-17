@@ -15,7 +15,7 @@ from rivretrieve._internal.providers.au_bom.generate_catalogue import (
     station_native_table,
     timeseries_list_associations,
 )
-from rivretrieve._internal.providers.au_bom.origins import GeorefsystemToEpsgConversion, NativeColumn
+from rivretrieve._internal.providers.au_bom.origins import GEOREFSYSTEM_TO_EPSG_CONVERSION, NativeColumn
 
 
 def _station_doc(rows: list[list[str]]) -> list[list[str]]:
@@ -122,7 +122,7 @@ def test_describe_catalogue_source_unit_is_boms_native_unit_not_the_canonical_on
 
 
 def test_georefsystem_to_epsg_conversion_maps_known_and_unknown_values() -> None:
-    conversion = GeorefsystemToEpsgConversion()
+    conversion = GEOREFSYSTEM_TO_EPSG_CONVERSION
     native_column = NativeColumn("station_georefsystem")
     cases = {
         "WGS84": "EPSG:4326",
@@ -139,7 +139,7 @@ def test_georefsystem_to_epsg_conversion_maps_known_and_unknown_values() -> None
 
 
 def test_georefsystem_conversion_rejects_other_canonical_columns() -> None:
-    conversion = GeorefsystemToEpsgConversion()
+    conversion = GEOREFSYSTEM_TO_EPSG_CONVERSION
     with pytest.raises(ValueError, match="only defined for crs"):
         conversion.apply("latitude", NativeColumn("station_georefsystem"), {"station_georefsystem": "WGS84"})
 
@@ -150,7 +150,7 @@ def test_georefsystem_conversion_treats_a_missing_value_as_unknown_not_an_error(
     must not crash the origin certifier differently than build_stations() handles the
     exact same missing-field case; both now agree on "unknown".
     """
-    conversion = GeorefsystemToEpsgConversion()
+    conversion = GEOREFSYSTEM_TO_EPSG_CONVERSION
     native_column = NativeColumn("station_georefsystem")
     assert conversion.apply("crs", native_column, {"station_georefsystem": None}) == "unknown"
     assert conversion.apply("crs", native_column, {"station_georefsystem": ""}) == "unknown"

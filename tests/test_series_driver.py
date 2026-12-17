@@ -131,16 +131,16 @@ def test_driver_refuses_converted_rows_outside_fact_defined_window(monkeypatch, 
     import polars as pl
     import pytest
 
-    import rivretrieve._internal.driver as driver
+    import rivretrieve._internal.driver.orchestration as driver_orchestration
     from rivretrieve._internal.issues import FatalContractError
 
-    original = driver.convert
+    original = driver_orchestration.convert
 
     def leaking(*args, **kwargs):
         result = original(*args, **kwargs)
         return WithIssues(result.value.with_columns(pl.lit(datetime(2024, 1, 8)).alias("time")), result.issues)
 
-    monkeypatch.setattr(driver, "convert", leaking)
+    monkeypatch.setattr(driver_orchestration, "convert", leaking)
     request = ObservationRequest(
         ProviderId("usgs_nwis"),
         ("07374000",),
@@ -284,7 +284,7 @@ def test_reuse_filters_rows_by_their_actual_fact_segment(tmp_path, retained_evid
 
 
 def test_explicit_failed_unknown_facts_do_not_satisfy_cache_reuse(tmp_path):
-    from rivretrieve._internal.driver import _reusable_snapshot
+    from rivretrieve._internal.driver.reuse import _reusable_snapshot
     from rivretrieve._internal.source_series import (
         EvidenceFact,
         InventoryCompleteness,
@@ -343,20 +343,20 @@ def test_driver_refuses_ambiguous_payload_outcomes_before_any_store_write(
 ):
     from dataclasses import replace
 
-    import rivretrieve._internal.driver as driver_module
+    import rivretrieve._internal.driver.store_cache as driver_store_cache
     from rivretrieve._internal.issues import FatalContractError
     from rivretrieve._internal.source_series import OutcomeStatus, SeriesWindow
 
     stages = declaration.observations.stages
     parsed_counts = []
     writes = []
-    real_accumulate = driver_module.accumulate
+    real_accumulate = driver_store_cache.accumulate
 
     def tracked_accumulate(*args, **kwargs):
         writes.append(True)
         return real_accumulate(*args, **kwargs)
 
-    monkeypatch.setattr(driver_module, "accumulate", tracked_accumulate)
+    monkeypatch.setattr(driver_store_cache, "accumulate", tracked_accumulate)
 
     class AmbiguousPayload:
         config = stages.config

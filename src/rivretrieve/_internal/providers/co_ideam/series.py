@@ -13,6 +13,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from typing import TYPE_CHECKING, Literal
 
 from rivretrieve._internal.issues import FatalContractError
@@ -415,6 +416,7 @@ def association_product(etiqueta: str) -> str:
     return spec.product_id
 
 
+@lru_cache(maxsize=256)
 def series_physical_facts(
     etiqueta: str,
     *,

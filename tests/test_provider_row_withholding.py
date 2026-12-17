@@ -23,7 +23,6 @@ _CERTIFIED_PROVIDER_IDS = (
     "lt_lhmt",
     "th_thaiwater",
     "usgs_nwis",
-    "za_dws",
 )
 
 

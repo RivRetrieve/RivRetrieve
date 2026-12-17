@@ -12,6 +12,7 @@
 | Stations in the catalogue | 831. Availability depends on quantity and period |
 | Station metadata | Station name, water-body name and drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit. Inspect with `rr.policy("cz_chmi")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by CHMI | Creative Commons Attribution 4.0 (CC BY 4.0) |
 | Agency documentation | [CHMI open data, hydrology](https://opendata.chmi.cz/hydrology/), [dataset descriptions](https://opendata.chmi.cz/hydrology/read_me/) |
 

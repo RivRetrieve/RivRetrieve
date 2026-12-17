@@ -1,6 +1,7 @@
 """BoM KiWIS series identity and per-series physical evidence."""
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Literal
 
 from rivretrieve._internal.source_series import (
@@ -274,6 +275,7 @@ def _variant(definition: ProductDefinition) -> str | None:
     return None
 
 
+@lru_cache(maxsize=1024)
 def describe_series(
     station_no: str,
     ts_id: str,

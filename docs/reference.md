@@ -79,6 +79,10 @@ The columns of both views are listed in the
 
 ### policy
 
+Policy layers, shared transport defaults, and the table of built-in service
+policies are documented in the
+[request policies guide](request-policies.md#policies-by-provider).
+
 ::: rivretrieve.policy
 
 ### products

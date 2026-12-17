@@ -162,8 +162,6 @@ def test_real_selected_nodes_keep_provider_and_helper_input_closure(pytester, mo
         "test_fr_hubeau_generate_catalogue",
         "test_live_numeric_values",
         "test_provider_series_parse",
-        "test_za_dws_acquisition_provenance",
-        "test_za_dws_generate_catalogue",
     )
     plan = pytester.path / "selected.json"
     result = pytester.runpytest_subprocess(
@@ -219,15 +217,6 @@ def test_real_selected_nodes_keep_provider_and_helper_input_closure(pytester, mo
         ["derived"],
         [native.format("lt_lhmt")],
     )
-    check(
-        "test_native_composition_root_rebuilds_committed_artifacts_without_network[za_dws]",
-        ["governing"],
-        [
-            native.format("za_dws"),
-            "maintenance/catalogue/station_metadata/review.json",
-            *(f"tests/test_data/za_dws_terms_licence-{n}.html" for n in (1, 4, 5)),
-        ],
-    )
     for provider in ("cz_chmi", "lt_lhmt", "no_nve", "th_thaiwater"):
         check(f"test_all_ordered_source_assertions_match_pinned_original_revision[{provider}]", [], [])
     check(
@@ -242,8 +231,3 @@ def test_real_selected_nodes_keep_provider_and_helper_input_closure(pytester, mo
         ["tests/test_data/cz_chmi_0-203-1-000400_DQ_2023.recording.json", lithuanian],
     )
     assert lithuanian in selected["test_other_recorded_provider_parsers_retain_series_context"]["requirements"]
-    check(
-        "test_south_africa_cli_rejects_native_byte_substitution",
-        ["governing"],
-        [native.format("za_dws"), *(f"tests/test_data/za_dws_terms_licence-{n}.html" for n in (1, 4, 5))],
-    )

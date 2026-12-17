@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from collections.abc import Sequence
 from contextvars import ContextVar
@@ -11,9 +10,13 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import polars as pl
+
+if TYPE_CHECKING:
+    from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
+    from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
@@ -22,6 +25,9 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
+from rivretrieve._internal.catalogues.inputs import (
+    native_table_content_digest as _shared_native_table_content_digest,
+)
 from rivretrieve._internal.catalogues.native import (
     NativeTable,
     RetrievedAt,
@@ -29,16 +35,15 @@ from rivretrieve._internal.catalogues.native import (
     stamp_native_table,
     write_native_table,
 )
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
-    PROVIDER_INFO_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
     AvailabilityDtype,
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
@@ -379,20 +384,17 @@ def build_catalogue(native_table: NativeTable, origins: OriginDeclarations) -> G
 
 
 def build_products() -> ProductCatalog:
-    rows = [
-        {
-            "provider_id": PROVIDER_ID,
-            "product_id": definition.product_id,
-            "observed_property": definition.observed_property,
-            "frequency": definition.frequency,
-            "statistic": definition.statistic,
-            "period_type": definition.period_type,
-            "period_anchor": definition.period_anchor,
-            "unit": definition.canonical_unit,
-            "native_id": source_description(definition.product_id).native_coordinate,
-        }
-        for definition in PRODUCT_DEFINITIONS
-    ]
+    rows = []
+    for definition in PRODUCT_DEFINITIONS:
+        description = source_description(definition.product_id)
+        rows.append(
+            product_row(
+                PROVIDER_ID,
+                definition.product_id,
+                description.native_coordinate,
+                description.facts[0],
+            )
+        )
     return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
 
 
@@ -529,14 +531,6 @@ def _validate(
     stations: StationCatalog,
     station_products: StationProductCatalog,
 ) -> None:
-    validate_catalogue(
-        pl.DataFrame([provider_info], schema=PROVIDER_INFO_CATALOG_SCHEMA.polars_schema),
-        PROVIDER_INFO_CATALOG_SCHEMA,
-        on_issue="raise",
-    )
-    validate_catalogue(products, PRODUCT_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(stations, STATION_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(station_products, STATION_PRODUCT_CATALOG_SCHEMA, on_issue="raise")
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -544,6 +538,17 @@ def _validate(
         station_products,
         acquisition_provenance=build_acquisition_provenance(),
         on_issue="raise",
+    )
+
+
+def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
+    """Build explicit source-series descriptions for packaged ca_eccc products."""
+    from rivretrieve._internal.catalogues.source_series import SourceDescriptions
+    from rivretrieve._internal.providers.ca_eccc.series import source_description
+
+    return SourceDescriptions(
+        provider_id="ca_eccc",
+        descriptions=tuple(source_description(product) for product in artifact.products["product_id"]),
     )
 
 
@@ -555,9 +560,7 @@ def write_catalogue(
     native_table: NativeTable | None = None,
 ) -> None:
     """Write a catalogue using adopted build inputs and its verified native table."""
-    from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
-    from rivretrieve._internal.providers.ca_eccc.catalogue_series import describe_catalogue
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.ca_eccc.config import config as source_config
     from rivretrieve._internal.providers.ca_eccc.origins import (
         STATION_CATALOGUE_ORIGINS,
@@ -569,29 +572,23 @@ def write_catalogue(
     if build_inputs is None or native_table is None:
         raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
 
-    output_path = Path(out_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
-    (output_path / "provider.json").write_text(
-        f"{json.dumps(catalogue.provider_info, sort_keys=True, separators=(',', ':'))}\n",
-        encoding="utf-8",
-    )
-    catalogue.products.write_parquet(output_path / "products.parquet", statistics=False)
-    catalogue.stations.write_parquet(output_path / "stations.parquet")
-    catalogue.station_products.write_parquet(output_path / "station_products.parquet")
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        {name: (output_path / name).read_bytes() for name in REQUIRED_ARTIFACT_FILES},
-        source_config=source_config,
-        source_describer=describe_catalogue,
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
         station_metadata_notice=STATION_METADATA_NOTICE,
         transformation_implementations=TRANSFORMATION_IMPLEMENTATIONS,
+        source_config=source_config,
+        source_describer=describe_catalogue,
+        products_parquet_statistics=False,
     )
-    for name, content in metadata.items():
-        (output_path / name).write_bytes(content)
 
 
 def _validate_feature_collection(payload: object) -> tuple[list[object], list[Issue]]:
@@ -736,28 +733,7 @@ def _refresh_failure(
 
 
 def native_table_content_digest(table: NativeTable) -> str:
-    payload = {
-        "columns": table.data.columns,
-        "rows": [[_canonical_json_value(value) for value in row] for row in table.data.iter_rows()],
-    }
-    canonical = json.dumps(
-        payload,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    ).encode("utf-8")
-    return hashlib.sha256(canonical).hexdigest()
-
-
-def _canonical_json_value(value: object) -> object:
-    if isinstance(value, datetime):
-        return value.isoformat().replace("+00:00", "Z")
-    if isinstance(value, tuple | list):
-        return [_canonical_json_value(item) for item in value]
-    if isinstance(value, dict):
-        return {key: _canonical_json_value(item) for key, item in value.items()}
-    return value
+    return _shared_native_table_content_digest(table, datetime_format="iso_default", allow_nan=False)
 
 
 def _raise_on_error_issues(outcome: WithIssues[NativeTable]) -> NativeTable:

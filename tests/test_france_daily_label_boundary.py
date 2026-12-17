@@ -61,11 +61,11 @@ def test_daily_nonmidnight_label_preserves_valid_daily_max(retained_evidence_roo
     if policy == "raise":
         return
     assert_frame_equal(result.data, expected.data.filter(pl.col("product_id") == "discharge_daily_max"))
-    unsupported = [outcome for outcome in result.outcomes if outcome.status == "unsupported"]
-    assert len(unsupported) == 1
-    assert unsupported[0].product_id == "discharge_daily_mean"
-    assert "midnight" in unsupported[0].reason
-    assert any(issue.code == "unsupported_source_structure" for issue in result.issues)
+    failed = [outcome for outcome in result.outcomes if outcome.status == "failed"]
+    assert len(failed) == 1
+    assert failed[0].product_id == "discharge_daily_mean"
+    assert "midnight" in failed[0].reason
+    assert any(issue.code == "source.unsupported_structure" for issue in result.issues)
     assert any(receipt.content == mutated[0] for receipt in result.receipts.entries)
     manifest = json.loads((tmp_path / "fr_hubeau/store/manifest.json").read_text())
-    assert all(coverage["series_id"] != unsupported[0].series_id for coverage in manifest["coverage"])
+    assert all(coverage["series_id"] != failed[0].series_id for coverage in manifest["coverage"])

@@ -12,6 +12,7 @@
 | Stations in the catalogue | 829 river gauges. Availability depends on station, quantity, series and period |
 | Station metadata | Station name and water-body name. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit. Inspect with `rr.policy("ar_ina")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by Argentina.gob.ar | Creative Commons Attribution 4.0 International (`Creative Commons Atribución 4.0 Internacional`, CC BY 4.0); source attribution required |
 | Agency documentation | [INA Alerta Hidrológico](https://www.ina.gob.ar/alerta), [Alerta5 portal](https://alerta.ina.gob.ar/a5/secciones/mapa/puntual), [Alerta5 OpenAPI specification](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml), [Punctual series guide](https://alerta.ina.gob.ar/a5/contents/metadata_series_puntuales.html) |
 
@@ -346,8 +347,7 @@ network where applicable (such as *Subsecretaría de Recursos Hídricos*,
 *Prefectura Naval Argentina*, *CARU*, or *Salto Grande*), and record the station
 ID, series variant ID, requested period, and retrieval date.
 
-RivRetrieve paces live requests politely (at most two requests per second) and
-reuses locally cached observations when `cache="reuse"` is passed.
+Pass `cache="reuse"` to reuse locally cached observations.
 
 ## Sources
 

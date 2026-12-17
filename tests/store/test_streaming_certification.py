@@ -81,7 +81,7 @@ def test_invalid_late_stream_batch_cannot_replace_previous_store_or_delete_artif
     assert not tuple(tmp_path.glob(".store.previous-*"))
 
 
-@pytest.mark.parametrize("mutation", ["stage-bytes", "stage-values", "after-replay"])
+@pytest.mark.parametrize("mutation", ["stage-bytes", "stage-values", "after-readback"])
 def test_streaming_readback_detects_exact_value_mutation_and_rolls_back(tmp_path: Path, monkeypatch, mutation) -> None:
     import polars as pl
 
@@ -125,7 +125,7 @@ def test_streaming_readback_detects_exact_value_mutation_and_rolls_back(tmp_path
         original_replay(stage, *args)
         change_value(stage)
 
-    if mutation == "after-replay":
+    if mutation == "after-readback":
         monkeypatch.setattr(certification, "_verify_streamed_read_back", mutating_replay)
     else:
         monkeypatch.setattr(certification, "compile_store_batches", mutating_writer)
@@ -209,3 +209,96 @@ def test_validation_rejects_store_bound_to_another_provider(tmp_path: Path) -> N
     compile_store(request, rows())
     with pytest.raises(ObservationStoreRefusedError, match="manifest.provider_id"):
         validate_store(request.destination, ProviderId("other_provider"))
+
+
+def test_certify_store_batches_decodes_once_and_supports_single_sha256_handoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import rivretrieve._internal.store.certification as certification
+    from rivretrieve._internal.store import ArtifactChecksum, PublisherArtifact
+    from rivretrieve._internal.store.certification import (
+        StoreCertificationError,
+        compilation_transaction,
+        verify_publisher_artifact,
+    )
+
+    artifact, request = artifact_and_request(tmp_path)
+    hash_calls: list[Path] = []
+    real_sha256 = certification.file_sha256
+
+    def spy_sha256(path: Path):
+        hash_calls.append(path)
+        return real_sha256(path)
+
+    monkeypatch.setattr(certification, "file_sha256", spy_sha256)
+
+    decode_calls = 0
+
+    def decode(_path: Path) -> ObservationBatchStream:
+        nonlocal decode_calls
+        decode_calls += 1
+        batch = NativeObservationBatch(
+            rows(value=2.0), (SourceUnitCount("unit-1", 1, 1),), (SourceUnitContribution("unit-1", 1),)
+        )
+        return ObservationBatchStream(COLUMNS, (batch,), 1, 1, source_unit_inventory_fingerprint((("unit-1", 1, 1),)))
+
+    with compilation_transaction(request.destination) as transaction:
+        verified = verify_publisher_artifact(artifact, request.publisher_artifact.url, transaction.root)
+        single_request = replace(request, publisher_artifact=verified.provenance)
+        certify_store_batches(
+            single_request,
+            artifact,
+            decode,
+            transaction=transaction,
+            verified_artifacts=(verified,),
+        )
+
+    assert decode_calls == 1
+    assert len(hash_calls) == 1
+
+    ext_dir = tmp_path / "external"
+    ext_dir.mkdir()
+    ext_artifact, ext_request = artifact_and_request(ext_dir)
+    wrong_request = replace(
+        ext_request,
+        publisher_artifact=PublisherArtifact(
+            ext_request.publisher_artifact.url,
+            ArtifactChecksum("sha256:" + "0" * 64),
+        ),
+    )
+    with pytest.raises(StoreCertificationError, match="checksum mismatch"):
+        certify_store_batches(wrong_request, ext_artifact, decode)
+
+
+def test_verify_streamed_read_back_rejects_digest_mismatch_and_extra_row_groups(tmp_path: Path) -> None:
+    import polars as pl
+
+    from rivretrieve._internal.store import certification
+    from rivretrieve._internal.store.certification import StoreCertificationError
+    from rivretrieve._internal.store.integrity import seal_store
+
+    batch1 = NativeObservationBatch(
+        rows(value=2.0), (SourceUnitCount("unit-1", 1, 1),), (SourceUnitContribution("unit-1", 1),)
+    )
+    batch2 = NativeObservationBatch(
+        rows(value=3.0), (SourceUnitCount("unit-2", 1, 1),), (SourceUnitContribution("unit-2", 1),)
+    )
+    fp = source_unit_inventory_fingerprint((("unit-1", 1, 1), ("unit-2", 1, 1)))
+
+    stage_dir = tmp_path / "stage_case"
+    stage_dir.mkdir()
+    _artifact, request = artifact_and_request(stage_dir)
+    evidence = certification.compile_store_batches(
+        request,
+        ObservationBatchStream(COLUMNS, iter([batch1, batch2]), 2, 2, fp),
+    )
+
+    certification._verify_streamed_read_back(Path(request.destination), request, evidence)
+
+    part_path = Path(request.destination) / "product=discharge" / "year=1998" / "part-0.parquet"
+    mutated = pl.read_parquet(part_path).with_columns(pl.lit(999.0).alias("value"))
+    mutated.write_parquet(part_path, row_group_size=1)
+    seal_store(request.destination, request.provider_id)
+
+    with pytest.raises(StoreCertificationError, match="read-back differs"):
+        certification._verify_streamed_read_back(Path(request.destination), request, evidence)
