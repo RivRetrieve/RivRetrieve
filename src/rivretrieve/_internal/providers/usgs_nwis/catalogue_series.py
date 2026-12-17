@@ -6,11 +6,8 @@ from collections.abc import Iterable, Mapping
 
 import polars as pl
 
-from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
 from rivretrieve._internal.catalogues.schemas import CATALOGUE_SERIES_CLAIMS_SCHEMA
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.engine import ProviderConfig
-from rivretrieve._internal.primitives import ProductId
 
 
 def catalogue_claims(
@@ -55,43 +52,6 @@ def catalogue_claims(
             }
         )
     return pl.DataFrame(rows, schema=CATALOGUE_SERIES_CLAIMS_SCHEMA.polars_schema).unique(maintain_order=True)
-
-
-def describe_catalogue(artifact: PackagedCatalogArtifact, *, config: ProviderConfig) -> SourceDescriptions:
-    """Retain IV instantaneous temporal support in the shared physical vocabulary."""
-    from rivretrieve._internal.catalogues.source_descriptions import generic_source_descriptions
-    from rivretrieve._internal.engine import Instant
-    from rivretrieve._internal.source_series import EvidenceFact, known
-
-    descriptions = generic_source_descriptions(artifact, config)
-    result = []
-    for item in descriptions.descriptions:
-        definition = config.products[ProductId(item.product_id)]
-        if isinstance(definition.semantics, Instant):
-            item = item.model_copy(
-                update={
-                    "facts": tuple(
-                        facts.model_copy(
-                            update={
-                                "temporal_support": known(
-                                    "instantaneous", "catalogue:usgs_nwis:source.usgs.instantaneous_value_definition"
-                                ),
-                                "statistic": known(
-                                    "instantaneous", "catalogue:usgs_nwis:source.usgs.instantaneous_value_definition"
-                                ),
-                                "frequency": EvidenceFact(
-                                    evidence=(
-                                        "catalogue:usgs_nwis:source.product.nwis_parameter_statistic_data_type_codes",
-                                    )
-                                ),
-                            }
-                        )
-                        for facts in item.facts
-                    )
-                }
-            )
-        result.append(item)
-    return descriptions.model_copy(update={"descriptions": tuple(result)})
 
 
 MODERN_PRODUCT_ROUTES = {

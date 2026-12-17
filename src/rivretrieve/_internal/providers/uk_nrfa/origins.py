@@ -6,15 +6,12 @@ from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     AcquisitionRecord,
     EvidenceReference,
-    ExternalFactReference,
     FactBinding,
     MaterialIdentity,
     NativeTableIdentity,
     RecordingReference,
     SourceRecord,
     SourceStatement,
-    Transformation,
-    complete_transformed_fact_universe,
 )
 from rivretrieve._internal.catalogue_origins import (
     Authored,
@@ -25,7 +22,7 @@ from rivretrieve._internal.catalogue_origins import (
     Field,
     NativeColumn,
 )
-from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
+from rivretrieve._internal.catalogues.selected_provenance import complete_carrier_fact_groups
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 
 CRS_SUPPORT = "https://github.com/RivRetrieve/verification-evidence/blob/fd15877bab32fe6bdd20e60dce3cccaf6e0014a2/inventory/collections.json"
@@ -289,17 +286,13 @@ def build_acquisition_provenance() -> AcquisitionProvenance:
         "station_product": ("source.station_product.advertised_associations",),
         "provider": ("source.provider.terms", "source.provider.attribution", "source.station.uk_inventory"),
     }
-    for carrier, facts in support.items():
-        provenance = complete_transformed_fact_universe(
-            provenance,
-            tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith(carrier + ".")),
-            transformation=Transformation(
-                name=f"NRFA source support to {carrier} catalogue; snapshot associations and unknown bounds",
-                external_inputs=tuple(ExternalFactReference(source_id="uk_nrfa", fact=fact) for fact in facts),
-            ),
-            fact_group=f"canonical_{carrier}",
-        )
-    return provenance
+    return complete_carrier_fact_groups(
+        provenance,
+        source_id="uk_nrfa",
+        carrier_source_facts=support,
+        transformation_name_template="NRFA source support to {carrier} catalogue; snapshot associations and unknown bounds",
+        fact_group_prefix="canonical",
+    )
 
 
 NATIVE_TABLE_ACQUISITION_IDS = ("station-info.json", "station-ids.json")
@@ -316,5 +309,5 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/uk_nrfa/generate_catalogue.py", "prepare_native_table"),
     ("src/rivretrieve/_internal/providers/uk_nrfa/series.py", "product_facts"),
     ("src/rivretrieve/_internal/providers/uk_nrfa/series.py", "series_identity"),
-    ("src/rivretrieve/_internal/providers/uk_nrfa/catalogue_series.py", "describe_catalogue"),
+    ("src/rivretrieve/_internal/providers/uk_nrfa/generate_catalogue.py", "describe_catalogue"),
 )

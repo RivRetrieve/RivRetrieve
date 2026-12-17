@@ -778,3 +778,20 @@ def test_read_catalogue_sources_and_main_cli_compose_offline(tmp_path: Path):
     )
     with pytest.raises(FatalContractError, match="recomputed native table differs"):
         generate_catalogue.read_catalogue_sources(evidence_root, input_receipt=receipt2)
+
+    stations_path.write_bytes(json.dumps(SAMPLE_PAYLOAD).encode("utf-8"))
+    bad_terms = b"<html><body><p>Paraphrased DL-DE-Zero license</p></body></html>"
+    (evidence_root / "maintenance/catalogue/de_pegelonline/official/terms.html").write_bytes(bad_terms)
+    receipt3 = receipt.model_copy(
+        update={
+            "inputs": (
+                native_ref,
+                stations_ref,
+                terms_ref.model_copy(
+                    update={"sha256": hashlib.sha256(bad_terms).hexdigest(), "byte_size": len(bad_terms)}
+                ),
+            )
+        }
+    )
+    with pytest.raises(FatalContractError, match="quotation is absent from recorded bytes"):
+        generate_catalogue.read_catalogue_sources(evidence_root, input_receipt=receipt3)

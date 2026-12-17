@@ -31,6 +31,8 @@ against `swagger.json`/`/config/examination-types` are detailed in
 `research/dk-vanda-source-access.md`'s step 3 section, not repeated here.
 """
 
+from functools import lru_cache
+
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.provider_series import SeriesMapping
 from rivretrieve._internal.source_series import (
@@ -63,6 +65,24 @@ _NAMESPACE = {
 }
 
 
+@lru_cache(maxsize=16)
+def _series_mapping(examination_type_sc: int) -> SeriesMapping:
+    if examination_type_sc not in EXAMINATION_PRODUCTS:
+        raise FatalContractError("Unsupported dk_vanda examination type")
+    product = EXAMINATION_PRODUCTS[examination_type_sc]
+    evidence = ("catalogue:dk_vanda:source.station_product.associations",)
+    source_unit = _SOURCE_UNIT[product]
+    return SeriesMapping(
+        namespace=_NAMESPACE[product],
+        published_id="result",
+        quantity=_QUANTITY[product],
+        source_unit=source_unit,
+        normalized_unit=source_unit,
+        evidence=evidence,
+        identity_evidence=("catalogue:dk_vanda:source.series.fields",),
+    )
+
+
 def series_mappings(examination_type_sc: int) -> dict[str, SeriesMapping]:
     """Map the one `SeriesMapping`-admitted field for discharge and water temperature.
 
@@ -83,22 +103,7 @@ def series_mappings(examination_type_sc: int) -> dict[str, SeriesMapping]:
     shared engine's unit-dimension table, not this mapping, converts l/s to
     m3/s and cm to m when assembling returned values.
     """
-    if examination_type_sc not in EXAMINATION_PRODUCTS:
-        raise FatalContractError("Unsupported dk_vanda examination type")
-    product = EXAMINATION_PRODUCTS[examination_type_sc]
-    evidence = ("catalogue:dk_vanda:source.station_product.associations",)
-    source_unit = _SOURCE_UNIT[product]
-    return {
-        "result": SeriesMapping(
-            namespace=_NAMESPACE[product],
-            published_id="result",
-            quantity=_QUANTITY[product],
-            source_unit=source_unit,
-            normalized_unit=source_unit,
-            evidence=evidence,
-            identity_evidence=("catalogue:dk_vanda:source.series.fields",),
-        )
-    }
+    return {"result": _series_mapping(examination_type_sc)}
 
 
 STAGE_NAMESPACE = "dk_vanda.water_levels"
@@ -130,6 +135,7 @@ _RAW_DATUM_SILENCE_EVIDENCE = (
 STAGE_FIELDS: tuple[str, ...] = ("result", "resultElevationCorrected")
 
 
+@lru_cache(maxsize=16)
 def stage_identity(field: str) -> SourceIdentity:
     """Published selector for one stage field; a catalogue-authored mapping, not a response read."""
     if field not in STAGE_FIELDS:
@@ -142,6 +148,7 @@ def stage_identity(field: str) -> SourceIdentity:
     )
 
 
+@lru_cache(maxsize=16)
 def stage_facts(field: str) -> PhysicalFacts:
     """Independently evidenced physical facts for one stage field.
 

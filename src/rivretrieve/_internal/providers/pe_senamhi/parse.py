@@ -67,6 +67,7 @@ def decode_response(
 def _combine_field_parts(parts: list[ParsedSeries], acquisition_id: str) -> ParsedSeries:
     if not parts:
         return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), ())
+    members = tuple(series.series_id for part in parts for series in part.series)
     return ParsedSeries(
         pl.concat([part.rows for part in parts]),
         tuple(series for part in parts for series in part.series),
@@ -75,8 +76,13 @@ def _combine_field_parts(parts: list[ParsedSeries], acquisition_id: str) -> Pars
             .inventories[0]
             .model_copy(
                 update={
-                    "members": tuple(series.series_id for part in parts for series in part.series),
-                    "snapshot_id": stable_id(acquisition_id, "supported source fields"),
+                    "members": members,
+                    "snapshot_id": stable_id(
+                        acquisition_id,
+                        "supported source fields",
+                        parts[0].inventories[0].scope.model_dump_json(),
+                        *members,
+                    ),
                 }
             ),
         ),

@@ -21,7 +21,7 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
+from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
 from rivretrieve._internal.providers.de_bayern.annotations import (
     DE_BAYERN_SERIES_SCHEMA,
     build_series_annotations,
@@ -421,18 +421,15 @@ def _build_pair_series(
         frame = pl.DataFrame(schema=RowsSchema.polars_schema)
         status = OutcomeStatus.EMPTY
     else:
-        frame = pl.DataFrame(
-            {
-                "station_id": [station_id] * n_rows,
-                "product_id": [str(product_id)] * n_rows,
-                "time": times,
-                "value": values,
-                "time_zone": [_TIME_ZONE] * n_rows,
-                "series_id": [definition.series_id] * n_rows,
-                "facts_id": [fact.facts_id] * n_rows,
-                "source_unit": [spec.source_unit] * n_rows,
-            },
-            schema=RowsSchema.polars_schema,
+        frame = build_rows_frame(
+            station_id=station_id,
+            product_id=str(product_id),
+            times=times,
+            values=values,
+            time_zone=_TIME_ZONE,
+            series_id=definition.series_id,
+            facts_id=fact.facts_id,
+            source_unit=spec.source_unit,
         )
         validate_series_rows(frame, (definition,))
         status = OutcomeStatus.SUCCESS

@@ -22,7 +22,6 @@ from rivretrieve._internal.providers.co_ideam.series import (
     source_series,
 )
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
 )
@@ -32,11 +31,11 @@ from rivretrieve._internal.source_series import (
     InventorySnapshot,
     OutcomeStatus,
     ParsedSeries,
-    PhysicalFacts,
     RetrievalOutcome,
     SeriesScope,
     SeriesWindow,
     SourceSeries,
+    reuse_known_series,
     stable_id,
 )
 
@@ -249,7 +248,7 @@ def _parse_s3_csv(
     spec = SPECS_BY_ETIQUETA[coords.etiqueta]
 
     evidence = f"source-call:{payload.acquisition_id}"
-    definition = _reused_series(
+    definition = reuse_known_series(
         source_series(
             station,
             coords.etiqueta,
@@ -392,14 +391,10 @@ def _parse_s3_csv(
 
 def _build_annotations(rows_df: pl.DataFrame, approval_col: pl.Series) -> AnnotationBundle:
     """Attach the ``nivelAprobacion`` column as an observation-scope annotation."""
-    ann_frame = rows_df.select("series_id", "facts_id", "station_id", "product_id", "time", "time_zone").with_columns(
-        pl.lit(True).cast(pl.Boolean()).alias("measured"),
-        approval_col.alias("nivelAprobacion"),
-    )
-    ann_table = ObservationAnnotationTable.from_rows(
+    ann_table = ObservationAnnotationTable.from_measured_rows(
         schema=CO_IDEAM_S3_SCHEMA,
-        rows=ann_frame.select(*OBSERVATION_STRUCTURAL_SCHEMA, *CO_IDEAM_S3_SCHEMA.polars_schema()),
-        measurement_indices=list(range(rows_df.height)),
+        rows=rows_df,
+        columns={"nivelAprobacion": approval_col},
     )
     return AnnotationBundle(observation_tables={CO_IDEAM_S3_SCHEMA.schema_id: ann_table})
 
@@ -451,34 +446,3 @@ def _append_disjoint_unresolved_bounds(
                     retrieved_at=retrieved_at,
                 )
             )
-
-
-def _reused_series(definition: SourceSeries, known_series: tuple[SourceSeries, ...]) -> SourceSeries:
-    candidate = next((item for item in known_series if item.series_id == definition.series_id), None)
-    if candidate is None:
-        return definition
-    retained = {_fact_signature(fact): fact for fact in candidate.facts}
-    return definition.model_copy(
-        update={
-            "identity": candidate.identity,
-            "facts": tuple(retained.get(_fact_signature(fact), fact) for fact in definition.facts),
-        }
-    )
-
-
-def _fact_signature(fact: PhysicalFacts) -> tuple[object, ...]:
-    return (
-        fact.quantity.value,
-        fact.source_unit.value,
-        fact.normalized_unit,
-        fact.frequency.value,
-        fact.statistic.value,
-        fact.temporal_support.value,
-        fact.day_definition.value,
-        fact.timestamp_anchor.value,
-        fact.time_zone.value,
-        fact.vertical_reference.value,
-        fact.vertical_datum.value,
-        fact.clipping_axis,
-        fact.label_time,
-    )

@@ -5,17 +5,27 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import polars as pl
+
+if TYPE_CHECKING:
+    from pyproj import Transformer
+
+    from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
+    from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
     RetainedInputReceipt,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
@@ -24,7 +34,6 @@ from rivretrieve._internal.catalogues.schemas import (
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
@@ -87,7 +96,7 @@ def station_native_table(
     assoc_rows: list[dict[str, object]] = []
     for row in paikka_rows:
         paikka_id = row["Paikka_Id"]
-        if not isinstance(paikka_id, int):
+        if isinstance(paikka_id, bool) or not isinstance(paikka_id, int):
             raise FatalContractError("fi_syke Paikka row has an invalid Paikka_Id")
         station_id = str(paikka_id)
         product_id = SUURE_ID_TO_PRODUCT.get(_required_int(row["Suure_Id"]))
@@ -121,7 +130,7 @@ def station_native_table(
 
 
 def _required_int(value: object) -> int:
-    if isinstance(value, int):
+    if not isinstance(value, bool) and isinstance(value, int):
         return value
     raise FatalContractError(f"fi_syke Paikka row has a non-integer Suure_Id: {value!r}")
 
@@ -134,6 +143,13 @@ def _ertm_to_etrs89_longitude(easting: object, northing: object) -> float:
     return _ertm_to_etrs89(easting, northing)[0]
 
 
+@cache
+def _ertm_to_etrs89_transformer() -> Transformer:
+    from pyproj import Transformer
+
+    return Transformer.from_crs("EPSG:3067", "EPSG:4258", always_xy=True)
+
+
 def _ertm_to_etrs89(easting: object, northing: object) -> tuple[float, float]:
     """Inverse-project ETRS-TM35FIN (EPSG:3067) to geographic ETRS89 (EPSG:4258).
 
@@ -142,28 +158,28 @@ def _ertm_to_etrs89(easting: object, northing: object) -> tuple[float, float]:
     legacy KKJ-family coordinates, see origins.py's module docstring and the
     station catalogue vision.
     """
-    from pyproj import Transformer
-
-    if not isinstance(easting, int) or not isinstance(northing, int):
+    if (
+        isinstance(easting, bool)
+        or not isinstance(easting, int)
+        or isinstance(northing, bool)
+        or not isinstance(northing, int)
+    ):
         raise FatalContractError("fi_syke ETRS-TM35FIN coordinates must be integers")
-    transformer = Transformer.from_crs("EPSG:3067", "EPSG:4258", always_xy=True)
-    longitude, latitude = transformer.transform(easting, northing)
+    longitude, latitude = _ertm_to_etrs89_transformer().transform(easting, northing)
     return float(longitude), float(latitude)
 
 
 def build_products() -> ProductCatalog:
     rows = [
-        {
-            "provider_id": PROVIDER_ID,
-            "product_id": d.product_id,
-            "observed_property": d.observed_property,
-            "frequency": d.frequency,
-            "statistic": d.statistic,
-            "period_type": "unknown",
-            "period_anchor": "unknown",
-            "unit": d.canonical_unit,
-            "native_id": d.native_id,
-        }
+        product_row(
+            PROVIDER_ID,
+            d.product_id,
+            d.native_id,
+            observed_property=d.observed_property,
+            unit=d.canonical_unit,
+            frequency=d.frequency,
+            statistic=d.statistic,
+        )
         for d in PRODUCT_DEFINITIONS
     ]
     return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
@@ -250,12 +266,6 @@ def build_catalogue(
     station_products = build_station_products(
         station_ids=stations["station_id"].to_list(), associations=associations, catalogue_date=checked_on
     )
-    for frame, schema in (
-        (products, PRODUCT_CATALOG_SCHEMA),
-        (stations, STATION_CATALOG_SCHEMA),
-        (station_products, STATION_PRODUCT_CATALOG_SCHEMA),
-    ):
-        validate_catalogue(frame, schema, on_issue="raise")
     if provenance is None or provenance.provider_id != "fi_syke":
         raise FatalContractError("Official fi_syke catalogue requires its selected acquisition provenance")
     statements = {
@@ -272,6 +282,32 @@ def build_catalogue(
     return GeneratedFiSykeCatalogue(provider_info, products, stations, station_products, provenance)
 
 
+def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
+    """Build explicit source-series descriptions for packaged fi_syke products."""
+    from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
+    from rivretrieve._internal.providers.fi_syke.series import CATALOGUE_IDENTITY_EVIDENCE, physical_facts
+    from rivretrieve._internal.source_series import SourceIdentity
+
+    descriptions = [
+        SourceDescription(
+            product_id=row["product_id"],
+            native_coordinate=row["native_id"],
+            identity=SourceIdentity(
+                namespace=f"fi_syke/{row['product_id']}",
+                origin="catalogue",
+                description=(
+                    "SYKE Hydrologiarajapinta entity set; per-station series identity is resolved by "
+                    "station_id (Paikka_Id), which witnesses exactly one product per row"
+                ),
+                evidence=CATALOGUE_IDENTITY_EVIDENCE,
+            ),
+            facts=(physical_facts(row["product_id"]),),
+        )
+        for row in artifact.products.iter_rows(named=True)
+    ]
+    return SourceDescriptions(provider_id="fi_syke", descriptions=tuple(descriptions))
+
+
 def write_catalogue(
     catalogue: GeneratedFiSykeCatalogue,
     out_dir: Path | str,
@@ -280,41 +316,27 @@ def write_catalogue(
     native_table: NativeTable,
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
-    from io import BytesIO
-
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
-    from rivretrieve._internal.providers.fi_syke.catalogue_series import describe_catalogue
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.fi_syke.origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
     )
 
-    files = {
-        "provider.json": (json.dumps(catalogue.provider_info, sort_keys=True, separators=(",", ":")) + "\n").encode()
-    }
-    for name, frame in (
-        ("products", catalogue.products),
-        ("stations", catalogue.stations),
-        ("station_products", catalogue.station_products),
-    ):
-        buffer = BytesIO()
-        frame.write_parquet(buffer)
-        files[f"{name}.parquet"] = buffer.getvalue()
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        files,
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         source_describer=describe_catalogue,
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
         station_metadata_notice=STATION_METADATA_NOTICE,
     )
-    output = Path(out_dir)
-    output.mkdir(parents=True, exist_ok=True)
-    for name, content in {**files, **metadata}.items():
-        (output / name).write_bytes(content)
 
 
 @dataclass(frozen=True)
@@ -410,6 +432,7 @@ def read_catalogue_sources(
         source_bindings=tuple(FactBinding.model_validate(item) for item in selection["source_bindings"]),
         statements=tuple(SourceStatement.model_validate(item) for item in selection["statements"]),
     )
+    verify_provenance_statement_recordings(provenance, evidence_root)
     return CatalogueSources(native, associations, checked_on_date, provenance)
 
 
@@ -418,6 +441,7 @@ def main(argv: list[str] | None = None) -> int:
     import argparse
 
     from rivretrieve._internal.acquisition_provenance import RetainedInputReceipt
+    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
     from rivretrieve._internal.providers.fi_syke.origins import STATION_CATALOGUE_ORIGINS
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -427,12 +451,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--build-inputs", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
-    output = args.out.resolve()
+    output = guard_catalogue_output_dir(args.out, args.evidence_root)
     evidence_root = args.evidence_root.resolve(strict=True)
-    if output.exists() or output.is_relative_to(evidence_root) or evidence_root.is_relative_to(output):
-        raise FatalContractError("fi_syke catalogue output must be a new path separate from retained inputs")
-    if any((parent / ".git").exists() for parent in (output, *output.parents)):
-        raise FatalContractError("fi_syke catalogue output must stay outside source checkouts")
     receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
     sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
     catalogue = build_catalogue(

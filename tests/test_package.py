@@ -102,7 +102,6 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "th_thaiwater": (1_650, 0, 0),
         # Modern metadata UTC ranges do not establish calendar observation support.
         "usgs_nwis": (177_852, 0, 0),
-        "za_dws": (8_715, 0, 0),
         "uk_nrfa": (9_052, 0, 0),
     }
     expected_station_product_columns = (
@@ -142,7 +141,6 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "th_thaiwater",
         "usgs_nwis",
         "uk_nrfa",
-        "za_dws",
     )
     expected_provider_terms: dict[str, tuple[str | None, str | None]] = dict.fromkeys(provider_ids, (None, None))
     expected_provider_terms["ar_ina"] = ("Creative Commons Atribución 4.0 Internacional", None)
@@ -161,8 +159,8 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "Instituto de Hidrología, Meteorología y Estudios Ambientales - IDEAM, Bogotá D.C.",
     )
     expected_provider_terms["ee_est"] = (
-        "CC BY 4.0",
-        "Estonian Environment Agency (Keskkonnaagentuur)",
+        "CC-BY 4.0",
+        "Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile.",
     )
     expected_provider_terms["ca_eccc"] = (
         "Use of any Information indicates your acceptance of the terms below. The Information Provider grants you a worldwide, royalty-free, perpetual, non-exclusive licence to use the Information, including for commercial purposes, subject to the terms below.",
@@ -202,11 +200,11 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     )
     expected_provider_terms["it_arpae"] = (
         "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
-        "Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (https://www.arpae.it/), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/deed.it)",
+        "citare la fonte, indicando “Arpae Emilia-Romagna” e l’indirizzo URL: https://www.arpae.it/, e segnalare se sono state apportate modifiche; fornire un link alla licenza (https://creativecommons.org/licenses/by/4.0/deed.it)",
     )
     expected_provider_terms["nl_rws"] = (
-        "CC0-1.0",
-        "Bron: Rijkswaterstaat – Waterwebservices",
+        "Op de inhoud van deze website is de Creative Commons zero verklaring (CC0) van toepassing. Dit houdt in dat hergebruik van de inhoud van deze site is toegestaan, tenzij bij een bepaald onderdeel staat aangegeven dat een auteursrechtelijke uitzondering van toepassing is.",
+        None,
     )
     expected_provider_terms["no_nve"] = (
         "The data provided by the API is licensed under the Norwegian License for Open Government Data (NLOD) "

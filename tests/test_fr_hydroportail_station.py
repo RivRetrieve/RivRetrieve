@@ -20,10 +20,11 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.fr_hydroportail.config import config
-from rivretrieve._internal.providers.fr_hydroportail.fetch import fetch
+from rivretrieve._internal.providers.fr_hydroportail.fetch import FrHydroportailRequestPlanner
 from rivretrieve._internal.providers.fr_hydroportail.parse import parse
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.source_series import SeriesScope
+from tests._planner_helpers import execute_planner_fetch
 
 DATA = Path("tests/test_data")
 PRODUCT = ProductId("discharge_instantaneous")
@@ -60,7 +61,9 @@ def _empty_payload(retained_evidence_root):
 @pytest.mark.recorded("tests/test_data/fr_hydroportail_station_Q_padded.recording.json")
 def test_station_own_discharge_fetch_replays_exact_non_sample_station(retained_evidence_root):
     recording = read_recording(retained_evidence_root / DATA / "fr_hydroportail_station_Q_padded.recording.json")
-    fetched = fetch(
+    fetched = execute_planner_fetch(
+        FrHydroportailRequestPlanner(),
+        "fr_hydroportail",
         ("1232000101",),
         (PRODUCT,),
         {PRODUCT: (RenderedWindow("30/05/2026", "04/06/2026"),)},

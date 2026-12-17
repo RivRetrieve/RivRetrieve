@@ -62,7 +62,7 @@ def test_bosnia_invalid_row_cannot_become_successful_coverage(retained_evidence_
     selection = rr.find(provider="ba_fhmzbih", station="2101-B", quantity="discharge")
     result = rr.fetch(selection, start="2026-09-01", end="2026-09-03", cache="refresh", on_issue="ignore")
     assert result.data.is_empty()
-    assert any(outcome.status == "unsupported" for outcome in result.outcomes)
+    assert any(outcome.status == "failed" for outcome in result.outcomes)
     assert not any(outcome.status in ("success", "empty") for outcome in result.outcomes)
 
 
@@ -193,7 +193,7 @@ def test_hydroportail_contradictory_temporal_title_is_unsupported(retained_evide
     document = json.loads(payload.content)
     document["series"]["title"] = "Débit moyen"
     parsed = parse(replace(payload, content=json.dumps(document).encode()), config())
-    assert parsed.outcomes[0].status == "unsupported"
+    assert parsed.outcomes[0].status == "failed"
 
 
 @pytest.mark.recorded(
@@ -238,7 +238,7 @@ def test_temperature_contradictory_response_unit_is_not_admitted(retained_eviden
         on_issue="ignore",
     )
     assert result.data.is_empty()
-    assert any(outcome.status == "unsupported" for outcome in result.outcomes)
+    assert any(outcome.status == "failed" for outcome in result.outcomes)
 
 
 @pytest.mark.recorded(

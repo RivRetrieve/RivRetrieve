@@ -4,19 +4,17 @@ from __future__ import annotations
 
 import json
 from collections.abc import Hashable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 from uuid import uuid4
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
     FetchWindow,
     InterpretedPayload,
     Payload,
     ProviderConfig,
     RenderedWindow,
-    SourceAcquisition,
     SourceCallOrigin,
     SourceCoordinates,
     SourceQuery,
@@ -34,21 +32,16 @@ from rivretrieve._internal.request_planning import (
     PlannedObservationRequest,
     SubdivisionStep,
     WindowSubdivisionSpec,
-    execute_planned_acquisition,
+    failure_targets_for_consumers,
 )
-from rivretrieve._internal.source_acquisition import SourceRequestTarget
 from rivretrieve._internal.source_series import (
     OutcomeStatus,
     RetrievalOutcome,
-    SeriesScope,
     SeriesWindow,
-    SourceSeries,
-    TimeAxis,
 )
 from rivretrieve._internal.transport import (
     HttpMethod,
     ReplaySafety,
-    Transport,
     TransportRequest,
     TransportResponse,
 )
@@ -81,6 +74,141 @@ def _graphql_request(query: str) -> TransportRequest:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _WindowResponseHandler:
+    coordinates: OfficialRoute
+    window: RenderedWindow
+    query: str
+    timestamp_precision: timedelta
+
+    def __call__(
+        self,
+        response: TransportResponse,
+        consumers: tuple[ConsumerNeed, ...],
+        acq_id: str,
+        cfg: ProviderConfig,
+    ) -> SubdivisionStep:
+        if not consumers:
+            raise FatalContractError("Official Swiss response handling requires at least one consumer")
+        if self.window.bounds is None or self.window.stop is None:
+            raise FatalContractError("Official Swiss acquisition requires engine-rendered bounds")
+        bounds = self.window.bounds
+        interval = _series_window_from_bounds(bounds)
+        origin = SourceCallOrigin(
+            response.url,
+            response.request_parameters,
+            response.status_code,
+            response.retrieved_at,
+            response.content_type or UnknownOriginFact(),
+            UnknownOriginFact(),
+            SourceQuery(self.query, ()),
+            attempts=response.attempts,
+            attempt_traces=response.attempt_traces,
+            acquisition_id=acq_id,
+        )
+        meaning, reason, records = _decode_response_meaning(response.content, self.coordinates.route)
+        if reason is not None:
+            if meaning is _ResponseMeaning.OVERFLOW:
+                children = subdivide_window(self.window, precision=self.timestamp_precision)
+                if children:
+                    child_requests = tuple(
+                        _build_window_request(
+                            tuple(replace(consumer, rendered=(child,)) for consumer in consumers),
+                            self.coordinates,
+                            child,
+                            timestamp_precision=self.timestamp_precision,
+                        )
+                        for child in children
+                    )
+                    return SubdivisionStep(
+                        children=child_requests,
+                        stop_parent=True,
+                        record_parent_call=True,
+                        parent_origin=origin,
+                    )
+            failed_outcomes = tuple(
+                RetrievalOutcome(
+                    outcome_id=uuid4().hex,
+                    series_id=None,
+                    station_id=consumer.station,
+                    product_id=str(consumer.product),
+                    window=interval,
+                    status=OutcomeStatus.FAILED,
+                    reason=reason,
+                    retrieved_at=response.retrieved_at,
+                    calls=(acq_id,),
+                )
+                for consumer in consumers
+            )
+            return SubdivisionStep(
+                children=(),
+                outcomes=failed_outcomes,
+                stop_parent=True,
+                record_parent_call=True,
+                parent_origin=origin,
+            )
+
+        if records is None:
+            raise FatalContractError("Official Swiss successful response lacks decoded records")
+        payloads: list[Payload] = []
+        interpretations: list[InterpretedPayload] = []
+        for idx, consumer in enumerate(consumers):
+            payload_acq_id = acq_id if len(consumers) == 1 else f"{acq_id}:{idx}"
+            payload = Payload(
+                SourceCoordinates(self.coordinates),
+                ((consumer.station, consumer.product),),
+                bounds,
+                response.content,
+                origin,
+                response.prerequisite_calls,
+                consumer.scope,
+                consumer.known_series,
+                attempt_traces=response.attempt_traces,
+                acquisition_id=payload_acq_id,
+            )
+            parsed = parse_records(payload, cfg, records)
+            payloads.append(payload)
+            interpretations.append(InterpretedPayload.from_payload(payload, parsed))
+        del records
+        return SubdivisionStep(
+            children=(),
+            payloads=tuple(payloads),
+            interpretations=tuple(interpretations),
+            stop_parent=True,
+            record_parent_call=False,
+        )
+
+
+def _build_window_request(
+    consumers: tuple[ConsumerNeed, ...],
+    coordinates: OfficialRoute,
+    window: RenderedWindow,
+    *,
+    timestamp_precision: timedelta,
+) -> PlannedObservationRequest:
+    if not consumers:
+        raise FatalContractError("Official Swiss acquisition requires at least one consumer")
+    if window.bounds is None or window.stop is None:
+        raise FatalContractError("Official Swiss acquisition requires engine-rendered bounds")
+    query = _query(consumers[0].station, coordinates, window)
+    bounds = window.bounds
+    handler = _WindowResponseHandler(
+        coordinates=coordinates,
+        window=window,
+        query=query,
+        timestamp_precision=timestamp_precision,
+    )
+    return PlannedObservationRequest(
+        consumers=consumers,
+        request=_graphql_request(query),
+        source_coordinates=SourceCoordinates(coordinates),
+        fetch_window=bounds,
+        failure_targets=failure_targets_for_consumers(consumers),
+        service_id="ch_foen.bafu_graphql",
+        subdivision=WindowSubdivisionSpec(on_response=handler),
+    )
+
+
 class ChFoenRequestPlanner:
     """Plan BAFU Hydro Data GraphQL queries with overflow window bisection."""
 
@@ -101,104 +229,11 @@ class ChFoenRequestPlanner:
         coordinates: OfficialRoute,
         window: RenderedWindow,
     ) -> PlannedObservationRequest:
-        if window.bounds is None or window.stop is None:
-            raise FatalContractError("Official Swiss acquisition requires engine-rendered bounds")
-        query = _query(need.station, coordinates, window)
-        bounds = window.bounds
-        interval = _series_window_from_bounds(bounds)
-
-        def _on_response(
-            response: TransportResponse,
-            consumers: tuple[ConsumerNeed, ...],
-            acq_id: str,
-            cfg: ProviderConfig,
-            *,
-            _need: ConsumerNeed = need,
-            _coords: OfficialRoute = coordinates,
-            _window: RenderedWindow = window,
-            _bounds: FetchWindow = bounds,
-            _interval: SeriesWindow = interval,
-            _query_str: str = query,
-        ) -> SubdivisionStep:
-            del consumers
-            origin = SourceCallOrigin(
-                response.url,
-                response.request_parameters,
-                response.status_code,
-                response.retrieved_at,
-                response.content_type or UnknownOriginFact(),
-                UnknownOriginFact(),
-                SourceQuery(_query_str, ()),
-                attempts=response.attempts,
-                attempt_traces=response.attempt_traces,
-                acquisition_id=acq_id,
-            )
-            meaning, reason, records = _decode_response_meaning(response.content, _coords.route)
-            if reason is not None:
-                if meaning is _ResponseMeaning.OVERFLOW:
-                    children = subdivide_window(_window, precision=self._timestamp_precision)
-                    if children:
-                        child_requests = tuple(
-                            self._window_request(replace(_need, rendered=(child,)), _coords, child)
-                            for child in children
-                        )
-                        return SubdivisionStep(
-                            children=child_requests,
-                            stop_parent=True,
-                            record_parent_call=True,
-                            parent_origin=origin,
-                        )
-                failed_outcome = RetrievalOutcome(
-                    outcome_id=uuid4().hex,
-                    series_id=None,
-                    station_id=_need.station,
-                    product_id=str(_need.product),
-                    window=_interval,
-                    status=OutcomeStatus.FAILED,
-                    reason=reason,
-                    retrieved_at=response.retrieved_at,
-                    calls=(acq_id,),
-                )
-                return SubdivisionStep(
-                    children=(),
-                    outcomes=(failed_outcome,),
-                    stop_parent=True,
-                    record_parent_call=True,
-                    parent_origin=origin,
-                )
-
-            if records is None:
-                raise FatalContractError("Official Swiss successful response lacks decoded records")
-            payload = Payload(
-                SourceCoordinates(_coords),
-                ((_need.station, _need.product),),
-                _bounds,
-                response.content,
-                origin,
-                response.prerequisite_calls,
-                _need.scope,
-                _need.known_series,
-                attempt_traces=response.attempt_traces,
-                acquisition_id=acq_id,
-            )
-            parsed = parse_records(payload, cfg, records)
-            del records
-            return SubdivisionStep(
-                children=(),
-                payloads=(payload,),
-                interpretations=(InterpretedPayload.from_payload(payload, parsed),),
-                stop_parent=True,
-                record_parent_call=False,
-            )
-
-        return PlannedObservationRequest(
-            consumers=(need,),
-            request=_graphql_request(query),
-            source_coordinates=SourceCoordinates(coordinates),
-            fetch_window=bounds,
-            failure_targets=(SourceRequestTarget(need.station, str(need.product)),),
-            service_id="ch_foen.bafu_graphql",
-            subdivision=WindowSubdivisionSpec(on_response=_on_response),
+        return _build_window_request(
+            (need,),
+            coordinates,
+            window,
+            timestamp_precision=self._timestamp_precision,
         )
 
     def plan_observations(
@@ -216,51 +251,6 @@ class ChFoenRequestPlanner:
             for window in need.rendered:
                 requests.append(self._window_request(need, coordinates, window))
         return ObservationPlan(requests=tuple(requests))
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    timestamp_precision: timedelta = TIMESTAMP_PRECISION,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Acquire bounded official FOEN GraphQL windows via the shared request planner."""
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={"provider_ids": ("ch_foen",), "station_ids": (station,), "product_ids": (str(product),)}
-                )
-                if scope is not None
-                else SeriesScope(provider_ids=("ch_foen",), station_ids=(station,), product_ids=(str(product),))
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows[product],
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(
-        ChFoenRequestPlanner(timestamp_precision=timestamp_precision),
-        needs,
-        config,
-        transport,
-    )
 
 
 def _decode_response_meaning(content: bytes, route: str) -> tuple[_ResponseMeaning, str | None, list[object] | None]:

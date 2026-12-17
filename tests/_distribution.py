@@ -21,13 +21,9 @@ _SHARED_WORKSPACE_ENV = "_RIVRETRIEVE_XDIST_DIST_WORKSPACE"
 # heavy cross-catalogue and installed-wheel checks immediately across distinct
 # cores while keeping fast tests at the stealable tail of each worker queue.
 _XDIST_HEAVY_NODE_COSTS: tuple[tuple[str, int], ...] = (
-    ("tests/test_catalogue_descriptor.py::test_reference_loader_extracts_all_five_evidence_relations[br_ana]", 210),
-    ("tests/test_packaging_carries_catalogues.py::test_wheel_evidence_closure_oracle[br_ana]", 185),
     ("tests/test_station_metadata_areas.py::test_all_selected_gauges_remain_visible_offline", 140),
     ("tests/test_station_metadata_packaging.py::test_installed_station_metadata_offline[sdist-wheel]", 125),
     ("tests/test_station_metadata.py::test_offline_public_api_mixed_scope", 110),
-    ("tests/test_packaging_carries_catalogues.py::test_wheel_evidence_closure_oracle[fr_hubeau]", 95),
-    ("tests/test_catalogue_descriptor.py::test_reference_loader_extracts_all_five_evidence_relations[fr_hubeau]", 92),
     ("tests/test_catalogue_evidence.py::test_complete_ordered_provenance_roundtrip[br_ana]", 85),
     (
         "tests/test_attested_acquisition_request_urls.py::"
@@ -46,6 +42,7 @@ _XDIST_HEAVY_NODE_COSTS: tuple[tuple[str, int], ...] = (
     ("tests/test_acquisition_provenance_lineage.py::test_every_v2_acquisition_has_exact_typed_instant_semantics", 58),
     ("tests/test_coverage_map.py::test_catalogue_counts_match_readme_and_observation_capabilities", 55),
     ("tests/test_provider_declaration.py::test_default_registration_is_idempotent", 54),
+    ("tests/test_packaging_carries_catalogues.py::test_wheel_evidence_closure_oracle[br_ana]", 52),
     ("tests/test_supporting_documentation.py::test_station_metadata_markdown", 52),
     (
         "tests/test_fourteenth_provider.py::"
@@ -60,8 +57,7 @@ _XDIST_HEAVY_NODE_COSTS: tuple[tuple[str, int], ...] = (
         "tests/test_french_publication_services.py::test_public_discovery_keeps_overlapping_station_identity_separate",
         48,
     ),
-    ("tests/test_packaging_carries_catalogues.py::test_wheel_evidence_closure_oracle[fr_hydroportail]", 48),
-    ("tests/test_packaging_carries_catalogues.py::test_wheel_evidence_closure_oracle[pl_imgw]", 45),
+    ("tests/test_packaging_carries_catalogues.py::test_wheel_evidence_closure_oracle[fr_hubeau]", 48),
     ("tests/test_discovery.py::test_products_result_is_not_a_catalogue_or_dataframe", 45),
     ("tests/store/test_remote_store.py::test_remote_accumulate_selective_read_and_partition_reuse", 45),
     ("tests/test_packaging_carries_catalogues.py::test_wheel_evidence_closure_oracle[th_thaiwater]", 42),
@@ -70,7 +66,9 @@ _XDIST_HEAVY_NODE_COSTS: tuple[tuple[str, int], ...] = (
     ("tests/test_discovery.py::test_providers_empty_registry_returns_default_providers", 40),
     ("tests/test_ch_foen_official_public.py::test_offline_selection_reaches_anonymous_official_retrieval", 40),
     ("tests/test_package.py::test_all_packaged_catalogues_expose_exact_reduced_carriers", 40),
-    ("tests/test_packaged_provider_snapshots.py::test_dws_catalogue_refuses_observation_retrieval", 38),
+    ("tests/test_packaging_carries_catalogues.py::test_wheel_evidence_closure_oracle[fr_hydroportail]", 39),
+    ("tests/test_packaging_carries_catalogues.py::test_wheel_evidence_closure_oracle[pl_imgw]", 39),
+    ("tests/test_packaged_provider_snapshots.py::test_catalogue_only_registration_refuses_observation_retrieval", 38),
     ("tests/test_station_metadata.py::test_public_aligned_lists_preserve_every_source_entry", 38),
     ("tests/test_discovery.py::test_products_unknown_provider_raises_loudly", 37),
     ("tests/test_ch_foen_catalogue_access.py::test_swiss_discovery_is_offline", 37),

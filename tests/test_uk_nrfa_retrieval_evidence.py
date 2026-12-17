@@ -28,7 +28,7 @@ from rivretrieve._internal.providers.uk_nrfa.config import (
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.uk_nrfa.fetch import UkNrfaRequestPlanner, fetch
+from rivretrieve._internal.providers.uk_nrfa.fetch import UkNrfaRequestPlanner
 from rivretrieve._internal.providers.uk_nrfa.parse import parse
 from rivretrieve._internal.providers.uk_nrfa.series import PEAK_REJECTED_PERIOD_PRODUCTS, decode_time_series_response
 from rivretrieve._internal.source_acquisition import SourceResponseMeaning
@@ -43,6 +43,7 @@ from rivretrieve._internal.transport import (
     _SystemClock,
 )
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 _EVIDENCE_SCOPE = "maintenance/observations/uk_nrfa/retrieval"
 _VERIFICATION_SCOPE = "maintenance/observations/uk_nrfa/verification"
@@ -267,7 +268,7 @@ def test_recorded_exact_replay_covers_all_ten_products_and_empty_responses(
     pid = ProductId(product)
     rendered = {pid: plan_windows(fw, decls.products[pid])}
 
-    acquired = fetch((station,), (pid,), rendered, fw, cfg, replay)
+    acquired = execute_planner_fetch(UkNrfaRequestPlanner(), "uk_nrfa", (station,), (pid,), rendered, fw, cfg, replay)
     assert not acquired.failed_requests
     assert len(acquired.value) == (2 if info_filename is not None else 1)
 
@@ -467,7 +468,16 @@ def test_recorded_partition_equivalence_and_gap_absence(retained_evidence_root: 
         replay = _ExactReceiptReplay(tuple(entries))
         fw = _make_fetch_window(WindowEndpoint.from_datetime(start), WindowEndpoint.from_datetime(end))
         pid = ProductId(product)
-        acquired = fetch((station,), (pid,), {pid: plan_windows(fw, decls.products[pid])}, fw, cfg, replay)
+        acquired = execute_planner_fetch(
+            UkNrfaRequestPlanner(),
+            "uk_nrfa",
+            (station,),
+            (pid,),
+            {pid: plan_windows(fw, decls.products[pid])},
+            fw,
+            cfg,
+            replay,
+        )
         assert not acquired.failed_requests
         for payload in acquired.value:
             parsed = parse(payload, cfg)
@@ -538,7 +548,9 @@ def test_recorded_failures_remain_distinct_from_empty_and_microseconds_never_ren
         WindowEndpoint.from_datetime(datetime(2020, 1, 1)),
         WindowEndpoint.from_datetime(datetime(2020, 1, 5, 23, 59, 59)),
     )
-    failed_ts = fetch(
+    failed_ts = execute_planner_fetch(
+        UkNrfaRequestPlanner(),
+        "uk_nrfa",
         ("999999",),
         (ProductId("gdf"),),
         {ProductId("gdf"): plan_windows(fw_400, decls.products[ProductId("gdf")])},
@@ -551,7 +563,9 @@ def test_recorded_failures_remain_distinct_from_empty_and_microseconds_never_ren
     assert failed_ts.failed_requests[0].meaning is SourceResponseMeaning.UNSPECIFIED
 
     replay_400_info = _ExactReceiptReplay((_pair(root, "error-invalid-station-info-999999.html"),))
-    failed_peak = fetch(
+    failed_peak = execute_planner_fetch(
+        UkNrfaRequestPlanner(),
+        "uk_nrfa",
         ("999999",),
         (ProductId("amax-flow"),),
         {ProductId("amax-flow"): plan_windows(fw_400, decls.products[ProductId("amax-flow")])},
@@ -565,7 +579,9 @@ def test_recorded_failures_remain_distinct_from_empty_and_microseconds_never_ren
 
     # HTTP 200 0-byte reversed-date response is rejected as OutcomeStatus.FAILED rather than treated as empty.
     replay_rev = _ExactReceiptReplay((_pair(root, "error-reversed-dates-39001.bin"),))
-    acquired_rev = fetch(
+    acquired_rev = execute_planner_fetch(
+        UkNrfaRequestPlanner(),
+        "uk_nrfa",
         ("39001",),
         (ProductId("gdf"),),
         {ProductId("gdf"): (RenderedWindow("2020-01-10", "2020-01-05"),)},

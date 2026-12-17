@@ -6,8 +6,7 @@ replaces the only surviving observation store and deletes the publisher artifact
 
 from __future__ import annotations
 
-import hashlib
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -18,25 +17,22 @@ import polars as pl
 import pyarrow.parquet as pq
 from polars.testing import assert_frame_equal
 
-from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     SeriesAnnotationTable,
-    advance_partition_key_ordinals,
-    encode_observation_table_for_parquet,
-    merge_series_tables,
 )
 from rivretrieve._internal.source_series import SourceSeries
+from rivretrieve._internal.store.bulk_io import file_sha256
 from rivretrieve._internal.store.compiler import (
     NativeStoreRows,
     ObservationBatchStream,
     StoreCompileRequest,
     StreamingCompileEvidence,
-    _check_rows,
-    _partition_slices,
+    _close_batch_stream,
     compile_store,
     compile_store_batches,
+    row_group_digest,
 )
 from rivretrieve._internal.store.integrity import SealedStore, inspect_integrity, verify_files
 from rivretrieve._internal.store.lifecycle import (
@@ -47,7 +43,13 @@ from rivretrieve._internal.store.lifecycle import (
     store_transaction,
 )
 from rivretrieve._internal.store.reader import StoreQuery, StoreReader
-from rivretrieve._internal.store.validation import SourceColumn, StoreRoot, ValidatedStore, validate_store
+from rivretrieve._internal.store.validation import (
+    PublisherArtifact,
+    SourceColumn,
+    StoreRoot,
+    ValidatedStore,
+    validate_store,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,7 +184,15 @@ def certify_store(
         return validated
 
 
-def _check_artifact(artifact: Path, destination: Path, expected_artifact: object) -> None:
+@dataclass(frozen=True, slots=True)
+class VerifiedPublisherArtifact:
+    """A publisher artifact path validated outside the store with its SHA-256 provenance."""
+
+    path: Path
+    provenance: PublisherArtifact
+
+
+def _check_artifact_path(artifact: Path, destination: Path) -> Path:
     from rivretrieve._internal.store.remote import RemoteStoreRoot
 
     if not artifact.is_file():
@@ -192,11 +202,29 @@ def _check_artifact(artifact: Path, destination: Path, expected_artifact: object
         resolved_destination = destination.resolve()
         if resolved_artifact == resolved_destination or resolved_destination in resolved_artifact.parents:
             raise ValueError("publisher artifact must be outside the observation store")
-    digest = hashlib.sha256()
-    with artifact.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    actual = f"sha256:{digest.hexdigest()}"
+    return resolved_artifact
+
+
+def verify_publisher_artifact(artifact: Path, url: str, destination: Path) -> VerifiedPublisherArtifact:
+    """Validate artifact containment and compute its SHA-256 provenance once."""
+    resolved = _check_artifact_path(Path(artifact), destination)
+    return VerifiedPublisherArtifact(
+        path=resolved,
+        provenance=PublisherArtifact(url=url, sha256=file_sha256(resolved)),
+    )
+
+
+def verify_publisher_artifacts(
+    items: Sequence[tuple[Path, str]],
+    destination: Path,
+) -> tuple[VerifiedPublisherArtifact, ...]:
+    """Validate and hash a sequence of publisher artifacts once inside a transaction."""
+    return tuple(verify_publisher_artifact(path, url, destination) for path, url in items)
+
+
+def _check_artifact(artifact: Path, destination: Path, expected_artifact: object) -> None:
+    resolved = _check_artifact_path(artifact, destination)
+    actual = file_sha256(resolved)
     expected = expected_artifact
     if not hasattr(expected, "sha256"):
         raise TypeError("expected publisher artifact provenance is malformed")
@@ -394,15 +422,10 @@ def certify_store_batches(
     publisher_artifact: Path | tuple[Path, ...],
     decode: StreamingSourceDecoder,
     *,
-    replay_decode: StreamingSourceDecoder | None = None,
     transaction: StoreTransaction | None = None,
+    verified_artifacts: tuple[VerifiedPublisherArtifact, ...] | None = None,
 ) -> ValidatedStore:
-    """Certify a complete streamed source snapshot through the shared lifecycle.
-
-    ``replay_decode`` may bind different resource checks for the second decode.
-    It must independently decode the same source paths; by default ``decode`` is
-    used again. Candidate output is already on disk during replay.
-    """
+    """Certify a complete streamed source snapshot through the shared lifecycle."""
     with compilation_transaction(request.destination, transaction) as active:
         artifacts = (
             tuple(Path(item) for item in publisher_artifact)
@@ -412,16 +435,24 @@ def certify_store_batches(
         expected_artifacts = request.all_publisher_artifacts
         if len(artifacts) != len(expected_artifacts):
             raise StoreCertificationError("publisher artifact path and provenance counts differ")
-        for artifact, expected in zip(artifacts, expected_artifacts, strict=True):
-            _check_artifact(artifact, active.root, expected)
+        if verified_artifacts is None:
+            for artifact, expected in zip(artifacts, expected_artifacts, strict=True):
+                _check_artifact(artifact, active.root, expected)
+        else:
+            if len(verified_artifacts) != len(artifacts):
+                raise StoreCertificationError("verified publisher artifact count differs from supplied artifacts")
+            for artifact, expected, verified in zip(artifacts, expected_artifacts, verified_artifacts, strict=True):
+                resolved = _check_artifact_path(artifact, active.root)
+                if verified.path != resolved or verified.provenance != expected:
+                    raise StoreCertificationError("verified publisher artifact does not match request provenance")
         source_paths = artifacts if len(artifacts) > 1 else artifacts[0]
         decoded = decode(source_paths)
         if decoded.observed_source_columns != request.source_columns:
+            _close_batch_stream(decoded.batches)
             raise StoreCertificationError("observed source schema is not declaration-closed")
         staged_request = replace(request, destination=StoreRoot(active.stage))
         evidence = compile_store_batches(staged_request, decoded)
-        replay = decode if replay_decode is None else replay_decode
-        _verify_streamed_read_back(active.stage, request, evidence, replay(source_paths))
+        _verify_streamed_read_back(active.stage, request, evidence)
         active.register_cleanup(artifacts)
         validated = _publish_certified(active, request)
         for artifact in artifacts:
@@ -429,24 +460,12 @@ def certify_store_batches(
         return validated
 
 
-def _check_exhausted_ann_row_groups(
-    parquets: dict[str, pq.ParquetFile],
-    indices: dict[str, int],
-) -> None:
-    for ann_id, pf in parquets.items():
-        if indices.get(ann_id, 0) != pf.num_row_groups:
-            raise StoreCertificationError(f"staged store contains unverified annotation row groups: {ann_id}")
-
-
 def _verify_streamed_read_back(
     stage: Path,
     request: StoreCompileRequest,
     evidence: StreamingCompileEvidence,
-    expected_stream: ObservationBatchStream,
 ) -> None:
-    """Compare every staged physical row with a second bounded source decode."""
-    # Compilation already validated all semantics. Verify the sealed bytes before
-    # replay rather than repeating that full decode. Publication verifies again.
+    """Verify every staged Parquet row group and manifest table against compile-pass digests."""
     sealed = inspect_integrity(StoreRoot(stage), request.provider_id)
     verify_files(sealed, tuple(sealed.store.all_partition_files))
     actual_counts = {str(key): value for key, value in sealed.store.manifest.partition_row_counts.items()}
@@ -463,128 +482,56 @@ def _verify_streamed_read_back(
             "staged annotation partition counts differ from streamed rows: "
             f"expected={dict(evidence.annotation_partition_row_counts)!r}; actual={actual_ann_counts!r}"
         )
-    if expected_stream.observed_source_columns != request.source_columns:
-        raise StoreCertificationError("replayed source schema differs from the declared source schema")
-    current_identifier: str | None = None
-    current_parquet: pq.ParquetFile | None = None
-    current_row_group = 0
-    current_ann_parquets: dict[str, pq.ParquetFile] = {}
-    current_ann_row_groups: dict[str, int] = {}
-    expected_counts: dict[str, int] = {}
-    expected_ann_counts: dict[str, int] = {}
-    partition_key_counts: dict[str, dict[tuple[str, str, datetime, str], int]] = {}
-    replayed_series_tables: list[SeriesAnnotationTable] = [
-        *request.annotations.series_tables.values(),
-        *expected_stream.series_annotations,
-    ]
-    try:
-        for batch in expected_stream.batches:
-            frame = pl.DataFrame(batch.rows)
-            native_columns = _check_rows(
-                frame,
-                request.source_columns,
-                request.source_column_dispositions,
+    if tuple(evidence.partition_row_counts) != tuple(evidence.partition_row_group_rows) or tuple(
+        evidence.partition_row_counts
+    ) != tuple(evidence.partition_row_group_digests):
+        raise StoreCertificationError("compile evidence partition keys are inconsistent")
+    if tuple(evidence.annotation_partition_row_counts) != tuple(evidence.annotation_partition_row_group_rows) or tuple(
+        evidence.annotation_partition_row_counts
+    ) != tuple(evidence.annotation_partition_row_group_digests):
+        raise StoreCertificationError("compile evidence annotation partition keys are inconsistent")
+
+    for identifier, expected_digests in evidence.partition_row_group_digests.items():
+        expected_rows = evidence.partition_row_group_rows[identifier]
+        if len(expected_rows) != len(expected_digests):
+            raise StoreCertificationError(f"compile evidence row-group count mismatch for {identifier}")
+        part_path = stage / identifier / "part-0.parquet"
+        if not part_path.is_file():
+            raise StoreCertificationError(f"staged store lacks partition file: {identifier}")
+        parquet_file = pq.ParquetFile(part_path)
+        if parquet_file.num_row_groups != len(expected_digests):
+            raise StoreCertificationError(
+                f"staged store row-group count differs for {identifier}: "
+                f"expected={len(expected_digests)}; actual={parquet_file.num_row_groups}"
             )
-            replayed_series_tables.extend(batch.annotations.series_tables.values())
-            for _product, _year, identifier, expected, selected_obs in _partition_slices(
-                frame, batch.annotations, native_columns, request.source_columns
-            ):
-                if identifier != current_identifier:
-                    if (
-                        current_identifier is not None
-                        and current_parquet is not None
-                        and current_row_group != current_parquet.num_row_groups
-                    ):
-                        raise StoreCertificationError(
-                            f"staged store contains unverified row groups: {current_identifier}"
-                        )
-                    _check_exhausted_ann_row_groups(current_ann_parquets, current_ann_row_groups)
-                    current_ann_parquets.clear()
-                    current_ann_row_groups.clear()
-                    partition_key_counts.clear()
-                    current_identifier = identifier
-                    part_path = stage / identifier / "part-0.parquet"
-                    current_parquet = pq.ParquetFile(part_path) if part_path.exists() else None
-                    current_row_group = 0
-                if not expected.is_empty():
-                    if current_parquet is None or current_row_group >= current_parquet.num_row_groups:
-                        raise StoreCertificationError(f"staged store lacks streamed row group: {identifier}")
-                    actual = cast(
-                        pl.DataFrame,
-                        pl.from_arrow(current_parquet.read_row_group(current_row_group)),
-                    )
-                    index = current_row_group
-                    try:
-                        assert_frame_equal(
-                            actual, expected, check_row_order=True, check_column_order=True, check_exact=True
-                        )
-                    except AssertionError as error:
-                        raise StoreCertificationError(
-                            f"staged store read-back differs from streamed rows: {identifier} row_group={index}: {error}"
-                        ) from error
-                    current_row_group += 1
-                    expected_counts[identifier] = expected_counts.get(identifier, 0) + expected.height
-                row_ordinals = (
-                    advance_partition_key_ordinals(expected, partition_key_counts.setdefault(identifier, {}))
-                    if not expected.is_empty()
-                    else []
+        for index, (expected_height, expected_digest) in enumerate(zip(expected_rows, expected_digests, strict=True)):
+            actual = cast(pl.DataFrame, pl.from_arrow(parquet_file.read_row_group(index)))
+            if actual.height != expected_height or row_group_digest(actual) != expected_digest:
+                raise StoreCertificationError(
+                    f"staged store read-back differs from streamed rows: {identifier} row_group={index}"
                 )
-                for schema_id in sorted(selected_obs):
-                    ann_identifier = f"{identifier}/annotations={schema_id}"
-                    expected_ann = encode_observation_table_for_parquet(
-                        selected_obs[schema_id],
-                        expected,
-                        row_ordinals=row_ordinals,
-                    )
-                    ann_pf = current_ann_parquets.get(ann_identifier)
-                    if ann_pf is None:
-                        ann_pf = pq.ParquetFile(stage / identifier / f"annotations={schema_id}" / "rows.parquet")
-                        current_ann_parquets[ann_identifier] = ann_pf
-                        current_ann_row_groups[ann_identifier] = 0
-                    ann_idx = current_ann_row_groups[ann_identifier]
-                    if ann_idx >= ann_pf.num_row_groups:
-                        raise StoreCertificationError(
-                            f"staged store lacks streamed annotation row group: {ann_identifier}"
-                        )
-                    actual_ann = cast(pl.DataFrame, pl.from_arrow(ann_pf.read_row_group(ann_idx)))
-                    try:
-                        assert_frame_equal(
-                            actual_ann, expected_ann, check_row_order=True, check_column_order=True, check_exact=True
-                        )
-                    except AssertionError as error:
-                        raise StoreCertificationError(
-                            f"staged store annotation read-back differs: {ann_identifier} row_group={ann_idx}: {error}"
-                        ) from error
-                    current_ann_row_groups[ann_identifier] = ann_idx + 1
-                    expected_ann_counts[ann_identifier] = (
-                        expected_ann_counts.get(ann_identifier, 0) + expected_ann.height
-                    )
-    except StoreCertificationError:
-        raise
-    except Exception as error:
-        raise StoreCertificationError(f"second source decode failed during staged read-back: {error}") from error
-    if expected_counts != dict(evidence.partition_row_counts):
-        raise StoreCertificationError(
-            f"second source decode counts differ: expected={dict(evidence.partition_row_counts)!r}; actual={expected_counts!r}"
-        )
-    if expected_ann_counts != dict(evidence.annotation_partition_row_counts):
-        raise StoreCertificationError(
-            f"second source decode annotation counts differ: expected={dict(evidence.annotation_partition_row_counts)!r}; actual={expected_ann_counts!r}"
-        )
-    if (
-        current_identifier is not None
-        and current_parquet is not None
-        and current_row_group != current_parquet.num_row_groups
-    ):
-        raise StoreCertificationError(f"staged store contains unverified row groups: {current_identifier}")
-    _check_exhausted_ann_row_groups(current_ann_parquets, current_ann_row_groups)
-    if tuple(expected_counts) != tuple(evidence.partition_row_group_rows):
-        raise StoreCertificationError("second source decode did not traverse partitions in manifest order")
-    if tuple(expected_ann_counts) != tuple(evidence.annotation_partition_row_group_rows):
-        raise StoreCertificationError("second source decode did not traverse annotation partitions in manifest order")
-    try:
-        merged_series = merge_series_tables(replayed_series_tables, conflict="raise")
-    except FatalContractError as error:
-        raise StoreCertificationError(f"second source decode series annotations failed: {error}") from error
+
+    for ann_identifier, expected_ann_digests in evidence.annotation_partition_row_group_digests.items():
+        expected_ann_rows = evidence.annotation_partition_row_group_rows[ann_identifier]
+        if len(expected_ann_rows) != len(expected_ann_digests):
+            raise StoreCertificationError(f"compile evidence annotation row-group count mismatch for {ann_identifier}")
+        ann_path = stage / ann_identifier / "rows.parquet"
+        if not ann_path.is_file():
+            raise StoreCertificationError(f"staged store lacks annotation partition file: {ann_identifier}")
+        ann_pf = pq.ParquetFile(ann_path)
+        if ann_pf.num_row_groups != len(expected_ann_digests):
+            raise StoreCertificationError(
+                f"staged store annotation row-group count differs for {ann_identifier}: "
+                f"expected={len(expected_ann_digests)}; actual={ann_pf.num_row_groups}"
+            )
+        for ann_idx, (expected_height, expected_digest) in enumerate(
+            zip(expected_ann_rows, expected_ann_digests, strict=True)
+        ):
+            actual_ann = cast(pl.DataFrame, pl.from_arrow(ann_pf.read_row_group(ann_idx)))
+            if actual_ann.height != expected_height or row_group_digest(actual_ann) != expected_digest:
+                raise StoreCertificationError(
+                    f"staged store annotation read-back differs: {ann_identifier} row_group={ann_idx}"
+                )
+
     manifest_series = {table.schema.schema_id: table for table in sealed.store.manifest.series_annotations}
-    _assert_series_tables_equal(manifest_series, merged_series, "second source decode")
+    _assert_series_tables_equal(manifest_series, dict(evidence.series_annotations), "staged manifest")

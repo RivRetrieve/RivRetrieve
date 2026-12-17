@@ -12,6 +12,7 @@
 | Stations in the catalogue | 270 with selectable series (771 station identities retained). Availability depends on quantity and period |
 | Station metadata | Station name, water-body name and elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None required |
+| Request policy | At most 1 request/s and no concurrent requests; datacenter IP ranges may time out. Inspect with `rr.policy("pe_senamhi")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms stated by SENAMHI | User sole responsibility notice; see [Terms and citation](#terms-and-citation) |
 | Agency documentation | [Observatorio SENAMHI](https://observatorio.senamhi.gob.pe/) |
 
@@ -208,9 +209,11 @@ quality judgements of its own.
 
 ## Rate limits
 
-SENAMHI requests must respect an access limit of at most one request per second.
-RivRetrieve's transport applies appropriate pacing. Avoid running concurrent
-unthrottled retrievals against SENAMHI endpoints.
+SENAMHI requests must respect an access limit of at most one request per second
+and no concurrent requests. RivRetrieve enforces both limits as publisher
+restrictions (inspect with `rr.policy("pe_senamhi")`; see
+[Request policies](../request-policies.md)). Avoid running separate concurrent
+processes against SENAMHI endpoints.
 
 Direct connections to `servicios.senamhi.gob.pe` from some cloud or datacenter IP
 ranges can time out even when the same requests succeed from residential or

@@ -40,6 +40,7 @@ from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
     ObservationPlan,
+    PaginationStopPolicy,
     PlannedLookup,
     PlannedObservationRequest,
     ResolvedLookup,
@@ -554,8 +555,14 @@ def test_pagination_chain_eager_byte_release_optional_lookup_and_backpressure() 
         ip for ip in acq_released.interpretations if ip.context.station_products == (("S_OPT", ProductId("discharge")),)
     )
     assert opt_ip.parsed.rows["value"].to_list() == [3.0]
-    # Incomplete chain preserves failed page 2 and emits UNRESOLVED rather than provisional success!
-    assert any(o.status is OutcomeStatus.UNRESOLVED and o.station_id == "S_PAGE" for o in acq_released.outcomes)
+    assert any(fr.series.station_id == "S_PAGE" for fr in acq_released.failed_requests)
+    assert not any(o.status is OutcomeStatus.UNRESOLVED and o.station_id == "S_PAGE" for o in acq_released.outcomes)
+    page_ips = [
+        ip
+        for ip in acq_released.interpretations
+        if ip.context.station_products == (("S_PAGE", ProductId("discharge")),)
+    ]
+    assert page_ips and all(ip.parsed.rows.is_empty() for ip in page_ips)
 
     acq_retained = execute_planned_acquisition(_Planner(), needs, cfg, _Transport(), retain_bytes=True)
     assert [p.content for p in acq_retained.value] == [b"OPT_DATA", b"PAGE1_BYTES"]
@@ -913,8 +920,7 @@ def test_effective_service_policy_context_chain_finalization_and_subdivision_par
                             step_chain=step_chain,
                             init_chain=init_chain,
                             finalize_chain=finalize_chain,
-                            sanitize_on_stop=False,
-                            emit_unresolved_on_stop=False,
+                            stop_policy=PaginationStopPolicy.PRESERVE_PARTIAL,
                         ),
                     ),
                     PlannedObservationRequest(
@@ -1327,3 +1333,384 @@ def test_scheduler_degrades_without_duplicate_execution_on_partial_thread_exhaus
     assert len(attempts) == 2
     assert coord._active_grants == {}
     assert coord._service_state("svc.partial").in_flight == 0
+
+
+def _make_auth_policy(
+    *,
+    service_id: str = "br_ana.hidroweb",
+    max_in_flight: int = 2,
+) -> EffectiveServicePolicy:
+    decl = PublisherServicePolicy(
+        service_id=service_id,
+        host_origins=("https://www.ana.gov.br",),
+        operations=("observations", "auth_exchange"),
+        recommendations=OperatingRecommendation(
+            minimum_interval_seconds=0.0,
+            max_in_flight=max_in_flight,
+            max_quota_wait_seconds=None,
+            reason="Test credential exchange policy.",
+        ),
+    )
+    return resolve_service_policy(decl, provider_ids=("br_ana",))
+
+
+def test_scheduler_and_credential_exchange_401_refresh_does_not_deadlock() -> None:
+    from rivretrieve._internal.authentication import (
+        CredentialExchangeTransport,
+        ExchangeSpec,
+        ExchangeTokenCache,
+    )
+    from rivretrieve._internal.transport import CredentialHeader, HttpClient, SenderResponse
+
+    policy = _make_auth_policy(max_in_flight=2)
+    t2_ready = threading.Event()
+    t3_ready = threading.Event()
+    release_t2_t3 = threading.Event()
+    wait_for_peers_on_acquire = False
+
+    class _BarrierCoordinator(ProcessQuotaCoordinator):
+        def acquire(self, *args: Any, **kwargs: Any) -> Any:
+            if wait_for_peers_on_acquire:
+                assert t2_ready.wait(timeout=2.0)
+                assert t3_ready.wait(timeout=2.0)
+                release_t2_t3.set()
+            return super().acquire(*args, **kwargs)
+
+    coord = _BarrierCoordinator()
+    budget = CumulativeWaitBudget(limit_seconds=None)
+    cache = ExchangeTokenCache()
+    clock = _ThreadClock(10.0)
+    cancel_event = threading.Event()
+    origin = "https://www.ana.gov.br"
+    spec = ExchangeSpec.ana()
+
+    state_lock = threading.Lock()
+    current_in_flight = 0
+    max_observed_in_flight = 0
+    auth_calls = 0
+    data_calls = 0
+    old_token = "OLD-BEARER-TOKEN"
+    new_token = "NEW-BEARER-TOKEN"
+
+    def sender(request: TransportRequest, timeout: float) -> SenderResponse:
+        nonlocal current_in_flight, max_observed_in_flight, auth_calls, data_calls
+        with state_lock:
+            current_in_flight += 1
+            if current_in_flight > max_observed_in_flight:
+                max_observed_in_flight = current_in_flight
+        try:
+            if request.url == spec.exchange_url:
+                with state_lock:
+                    auth_calls += 1
+                    token = old_token if auth_calls == 1 else new_token
+                body = f'{{"items":{{"tokenautenticacao":"{token}"}}}}'.encode()
+                return SenderResponse(body, 200, "application/json")
+            with state_lock:
+                data_calls += 1
+            auth_header = request.headers.get("Authorization", "")
+            if auth_header == f"Bearer {old_token}":
+                if data_calls == 1:
+                    return SenderResponse(b'{"seed":true}', 200, "application/json")
+                return SenderResponse(b"Unauthorized", 401, "text/plain")
+            if auth_header == f"Bearer {new_token}":
+                return SenderResponse(b'{"ok":true}', 200, "application/json")
+            return SenderResponse(b"Forbidden", 403, "text/plain")
+        finally:
+            with state_lock:
+                current_in_flight -= 1
+
+    http_client = HttpClient(
+        sender=sender,
+        clock=clock,
+        sleeper=lambda _: None,
+        service_policy=policy,
+        coordinator=coord,
+        wait_budget=budget,
+        cancel_event=cancel_event,
+    )
+    transport = CredentialExchangeTransport(
+        http_client,
+        (
+            CredentialHeader("Identificador", "id-1", (origin,)),
+            CredentialHeader("Senha", "pw-1", (origin,)),
+        ),
+        spec,
+        clock,
+        token_cache=cache,
+    )
+    data_req = TransportRequest(
+        HttpMethod.GET,
+        f"{origin}/hidrowebservice/data",
+        headers={"Accept": "application/json"},
+    )
+
+    seed_resp = transport.send(data_req)
+    assert seed_resp.status_code == 200
+    assert auth_calls == 1
+    wait_for_peers_on_acquire = True
+
+    def run_t1() -> int:
+        assert t2_ready.wait(timeout=2.0)
+        return transport.send(data_req).status_code
+
+    def run_peer(ready_event: threading.Event) -> int:
+        ready_event.set()
+        assert release_t2_t3.wait(timeout=2.0)
+        return transport.send(data_req).status_code
+
+    scheduler = RequestScheduler(
+        service_policies={policy.service_id: policy},
+        default_policy=policy,
+        coordinator=coord,
+        wait_budget=budget,
+        cancel_event=cancel_event,
+    )
+    tasks = [
+        ScheduledTask(task_id="t1", service_id=policy.service_id, order_key=(0,), run=run_t1),
+        ScheduledTask(task_id="t2", service_id=policy.service_id, order_key=(1,), run=lambda: run_peer(t2_ready)),
+        ScheduledTask(task_id="t3", service_id=policy.service_id, order_key=(2,), run=lambda: run_peer(t3_ready)),
+    ]
+
+    outcomes_box: list[tuple[Any, ...]] = []
+    errors_box: list[BaseException] = []
+
+    def runner() -> None:
+        try:
+            outcomes_box.append(scheduler.run(tasks))
+        except BaseException as exc:
+            errors_box.append(exc)
+
+    run_thread = threading.Thread(target=runner, daemon=True)
+    run_thread.start()
+    try:
+        run_thread.join(timeout=3.0)
+        if run_thread.is_alive():
+            cancel_event.set()
+            release_t2_t3.set()
+            run_thread.join(timeout=2.0)
+            pytest.fail("Deadlock detected during 401 token refresh under RequestScheduler")
+    finally:
+        cancel_event.set()
+        release_t2_t3.set()
+
+    assert errors_box == []
+    assert len(outcomes_box) == 1
+    outcomes = outcomes_box[0]
+    assert [o.value for o in outcomes] == [200, 200, 200]
+    assert all(o.error is None and o.quota_refused is None for o in outcomes)
+    assert auth_calls == 2
+    assert max_observed_in_flight <= 2
+    assert coord._active_grants == {}
+    assert coord._service_state(policy.service_id).in_flight == 0
+
+
+@pytest.mark.parametrize("max_in_flight", [1, 2])
+def test_scheduler_and_credential_exchange_auth_retry_503_does_not_deadlock(max_in_flight: int) -> None:
+    from rivretrieve._internal.authentication import (
+        CredentialExchangeTransport,
+        ExchangeSpec,
+        ExchangeTokenCache,
+    )
+    from rivretrieve._internal.transport import CredentialHeader, HttpClient, SenderResponse
+
+    policy = _make_auth_policy(max_in_flight=max_in_flight)
+    coord = ProcessQuotaCoordinator()
+    budget = CumulativeWaitBudget(limit_seconds=None)
+    cache = ExchangeTokenCache()
+    clock = _ThreadClock(10.0)
+    cancel_event = threading.Event()
+    origin = "https://www.ana.gov.br"
+    spec = ExchangeSpec.ana()
+
+    state_lock = threading.Lock()
+    current_in_flight = 0
+    max_observed_in_flight = 0
+    auth_attempts = 0
+    token = "FRESH-BEARER-TOKEN"
+
+    peer_ready_events = [threading.Event() for _ in range(max_in_flight)]
+    release_peers = threading.Event()
+
+    def retry_sleeper(seconds: float) -> None:
+        for ev in peer_ready_events:
+            ev.wait(timeout=2.0)
+        release_peers.set()
+        time.sleep(0.01)
+
+    def sender(request: TransportRequest, timeout: float) -> SenderResponse:
+        nonlocal current_in_flight, max_observed_in_flight, auth_attempts
+        with state_lock:
+            current_in_flight += 1
+            if current_in_flight > max_observed_in_flight:
+                max_observed_in_flight = current_in_flight
+        try:
+            if request.url == spec.exchange_url:
+                with state_lock:
+                    auth_attempts += 1
+                    attempt_num = auth_attempts
+                if attempt_num == 1:
+                    return SenderResponse(b"Service Unavailable", 503, "text/plain")
+                body = f'{{"items":{{"tokenautenticacao":"{token}"}}}}'.encode()
+                return SenderResponse(body, 200, "application/json")
+            if request.headers.get("Authorization") == f"Bearer {token}":
+                return SenderResponse(b'{"ok":true}', 200, "application/json")
+            return SenderResponse(b"Unauthorized", 401, "text/plain")
+        finally:
+            with state_lock:
+                current_in_flight -= 1
+
+    http_client = HttpClient(
+        sender=sender,
+        clock=clock,
+        sleeper=retry_sleeper,
+        service_policy=policy,
+        coordinator=coord,
+        wait_budget=budget,
+        cancel_event=cancel_event,
+    )
+    transport = CredentialExchangeTransport(
+        http_client,
+        (
+            CredentialHeader("Identificador", "id-1", (origin,)),
+            CredentialHeader("Senha", "pw-1", (origin,)),
+        ),
+        spec,
+        clock,
+        token_cache=cache,
+    )
+    data_req = TransportRequest(
+        HttpMethod.GET,
+        f"{origin}/hidrowebservice/data",
+        headers={"Accept": "application/json"},
+    )
+
+    def run_first() -> int:
+        return transport.send(data_req).status_code
+
+    def make_peer(idx: int, ready_event: threading.Event) -> ScheduledTask[int]:
+        def run() -> int:
+            ready_event.set()
+            assert release_peers.wait(timeout=2.0)
+            return transport.send(data_req).status_code
+
+        return ScheduledTask(task_id=f"peer-{idx}", service_id=policy.service_id, order_key=(idx + 1,), run=run)
+
+    scheduler = RequestScheduler(
+        service_policies={policy.service_id: policy},
+        default_policy=policy,
+        coordinator=coord,
+        wait_budget=budget,
+        cancel_event=cancel_event,
+    )
+    tasks = [
+        ScheduledTask(task_id="t0", service_id=policy.service_id, order_key=(0,), run=run_first),
+        *(make_peer(idx, ev) for idx, ev in enumerate(peer_ready_events)),
+    ]
+
+    outcomes_box: list[tuple[Any, ...]] = []
+    errors_box: list[BaseException] = []
+
+    def runner() -> None:
+        try:
+            outcomes_box.append(scheduler.run(tasks))
+        except BaseException as exc:
+            errors_box.append(exc)
+
+    run_thread = threading.Thread(target=runner, daemon=True)
+    run_thread.start()
+    try:
+        run_thread.join(timeout=3.0)
+        if run_thread.is_alive():
+            cancel_event.set()
+            release_peers.set()
+            run_thread.join(timeout=2.0)
+            pytest.fail(f"Deadlock detected during 503 auth retry with max_in_flight={max_in_flight}")
+    finally:
+        cancel_event.set()
+        release_peers.set()
+
+    assert errors_box == []
+    assert len(outcomes_box) == 1
+    outcomes = outcomes_box[0]
+    assert [o.value for o in outcomes] == [200] * (max_in_flight + 1)
+    assert all(o.error is None and o.quota_refused is None for o in outcomes)
+    assert auth_attempts == 2
+    assert max_observed_in_flight <= max_in_flight
+    assert coord._active_grants == {}
+    assert coord._service_state(policy.service_id).in_flight == 0
+
+
+def test_credential_exchange_valid_cache_hit_keeps_pregranted_lease() -> None:
+    from rivretrieve._internal.authentication import (
+        CredentialExchangeTransport,
+        ExchangeSpec,
+        ExchangeTokenCache,
+    )
+    from rivretrieve._internal.quota import LeaseGrant, use_pregranted_lease
+    from rivretrieve._internal.transport import CredentialHeader, HttpClient, SenderResponse
+
+    class _CountingCoordinator(ProcessQuotaCoordinator):
+        def __init__(self) -> None:
+            super().__init__()
+            self.acquire_calls = 0
+            self.release_unused_calls = 0
+
+        def acquire(self, *args: Any, **kwargs: Any) -> LeaseGrant:
+            self.acquire_calls += 1
+            return super().acquire(*args, **kwargs)
+
+        def release_unused(self, grant: LeaseGrant) -> None:
+            self.release_unused_calls += 1
+            super().release_unused(grant)
+
+    policy = _make_auth_policy(max_in_flight=1)
+    coord = _CountingCoordinator()
+    budget = CumulativeWaitBudget(limit_seconds=None)
+    cache = ExchangeTokenCache()
+    clock = _ThreadClock(10.0)
+    origin = "https://www.ana.gov.br"
+    spec = ExchangeSpec.ana()
+
+    def sender(request: TransportRequest, timeout: float) -> SenderResponse:
+        if request.url == spec.exchange_url:
+            return SenderResponse(b'{"items":{"tokenautenticacao":"CACHED-TOKEN"}}', 200, "application/json")
+        return SenderResponse(b'{"ok":true}', 200, "application/json")
+
+    http_client = HttpClient(
+        sender=sender,
+        clock=clock,
+        sleeper=lambda _: None,
+        service_policy=policy,
+        coordinator=coord,
+        wait_budget=budget,
+    )
+    transport = CredentialExchangeTransport(
+        http_client,
+        (
+            CredentialHeader("Identificador", "id-1", (origin,)),
+            CredentialHeader("Senha", "pw-1", (origin,)),
+        ),
+        spec,
+        clock,
+        token_cache=cache,
+    )
+    data_req = TransportRequest(
+        HttpMethod.GET,
+        f"{origin}/hidrowebservice/data",
+        headers={"Accept": "application/json"},
+    )
+
+    assert transport.send(data_req).status_code == 200
+    acquire_before = coord.acquire_calls
+
+    grant = coord.try_acquire(policy, budget=budget)
+    assert isinstance(grant, LeaseGrant)
+    with use_pregranted_lease(grant, coordinator=coord) as holder:
+        resp = transport.send(data_req)
+        assert resp.status_code == 200
+        assert holder.consumed is True
+
+    assert coord.acquire_calls == acquire_before
+    assert coord.release_unused_calls == 0
+    assert coord._active_grants == {}
+    assert coord._service_state(policy.service_id).in_flight == 0

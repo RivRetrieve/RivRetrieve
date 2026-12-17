@@ -593,23 +593,28 @@ def test_imgw_real_decoder_reconciliation_refuses_omission(tmp_path, monkeypatch
             "codz_2022_03.csv",
             b"000000001;S;R;2022;03;01;100;1;2;1\r\n000000002;S;R;2022;03;02;101;2;3;1\r\n",
         )
+    original_iter = bulk._iter_spilled_year_records
+
     if omission == "product":
-        original_emit = bulk._emit_source_row
+        calls = 0
 
-        def omit_product(source, member, ordinal, output, **kwargs):
-            original_emit(source, member, ordinal, output, **kwargs)
-            output.pop()
+        def omit_product(state, sort_dir, *, persist_sorted):
+            nonlocal calls
+            calls += 1
+            rows = list(original_iter(state, sort_dir, persist_sorted=persist_sorted))
+            if calls == 2:
+                rows.pop()
+            yield from rows
 
-        monkeypatch.setattr(bulk, "_emit_source_row", omit_product)
+        monkeypatch.setattr(bulk, "_iter_spilled_year_records", omit_product)
     else:
-        original_records = bulk._iter_imgw_records
 
-        def omit_record(path):
-            rows = iter(original_records(path))
+        def omit_record(state, sort_dir, *, persist_sorted):
+            rows = iter(original_iter(state, sort_dir, persist_sorted=persist_sorted))
             next(rows)
             yield from rows
 
-        monkeypatch.setattr(bulk, "_iter_imgw_records", omit_record)
+        monkeypatch.setattr(bulk, "_iter_spilled_year_records", omit_record)
 
     item = bulk.DownloadedImgw(artifact, _official_url(artifact.name))
     request = bulk.ImgwCompileRequest(
@@ -620,9 +625,7 @@ def test_imgw_real_decoder_reconciliation_refuses_omission(tmp_path, monkeypatch
         datetime(2026, 9, 2, tzinfo=UTC),
         "0.1.49",
     )
-    with pytest.raises(
-        ValueError, match="every declared product cell|did not emit every expected row|publisher-record inventory"
-    ):
+    with pytest.raises(ValueError, match="did not emit every expected row|publisher-record inventory"):
         bulk.compile_imgw(request)
     assert artifact.exists()
 
@@ -637,14 +640,14 @@ def test_imgw_identity_inventory_refuses_equal_count_record_substitution(tmp_pat
     artifact = tmp_path / "codz_2022_03.zip"
     with zipfile.ZipFile(artifact, "w") as archive:
         archive.writestr("codz_2022_03.csv", b"1;S;R;2022;03;01;100;1;2;1\r\n2;S;R;2022;03;02;101;2;3;1\r\n")
-    original = bulk._iter_imgw_records
+    original = bulk._iter_spilled_year_records
 
-    def substitute(path):
-        records = list(original(path))
+    def substitute(state, sort_dir, *, persist_sorted):
+        records = list(original(state, sort_dir, persist_sorted=persist_sorted))
         yield records[1]
         yield records[1]
 
-    monkeypatch.setattr(bulk, "_iter_imgw_records", substitute)
+    monkeypatch.setattr(bulk, "_iter_spilled_year_records", substitute)
     item = bulk.DownloadedImgw(artifact, _official_url(artifact.name))
     request = bulk.ImgwCompileRequest(
         artifact,
@@ -654,9 +657,119 @@ def test_imgw_identity_inventory_refuses_equal_count_record_substitution(tmp_pat
         datetime(2026, 9, 2, tzinfo=UTC),
         "0.1.49",
     )
-    with pytest.raises(ValueError, match="identity inventory"):
+    with pytest.raises(ValueError, match="duplicate source unit|identity inventory"):
         bulk.compile_imgw(request)
     assert artifact.exists()
+
+
+def test_imgw_single_pass_no_pickle_conditional_sort_and_columnar_batches(tmp_path, monkeypatch) -> None:
+    import pickle
+    import sqlite3
+    import zipfile
+    from datetime import UTC, datetime
+
+    import polars as pl
+
+    import rivretrieve._internal.providers.pl_imgw.bulk as bulk
+    import rivretrieve._internal.store.bulk_io as bulk_io
+    import rivretrieve._internal.store.certification as certification
+    from rivretrieve._internal.store import StoreRoot
+
+    def forbid_pickle(*args, **kwargs):
+        raise AssertionError("IMGW compilation must not use pickle")
+
+    monkeypatch.setattr(pickle, "dumps", forbid_pickle)
+    monkeypatch.setattr(pickle, "loads", forbid_pickle)
+
+    sorted_zip = tmp_path / "codz_2022.zip"
+    with zipfile.ZipFile(sorted_zip, "w") as archive:
+        archive.writestr(
+            "codz_2022.csv",
+            b"001;S1;R;2022;01;01;100;10;7;11\r\n"
+            b"002;S2;R;2022;01;02;101;11;8;11\r\n"
+            b"001;S1;R;2022;03;01;102;12;9;1\r\n"
+            b"002;S2;R;2022;03;02;103;13;10;1\r\n",
+        )
+
+    zip_reads = 0
+    real_iter = bulk._iter_imgw_raw_records
+
+    def spy_iter(path: Path):
+        nonlocal zip_reads
+        zip_reads += 1
+        return real_iter(path)
+
+    hash_calls = 0
+    real_sha256 = certification.file_sha256
+
+    def spy_sha256(path: Path):
+        nonlocal hash_calls
+        hash_calls += 1
+        return real_sha256(path)
+
+    sort_connects = 0
+    real_connect = sqlite3.connect
+
+    def spy_sort_connect(path, *args, **kwargs):
+        nonlocal sort_connects
+        if str(path).endswith(".sort.sqlite"):
+            sort_connects += 1
+        return real_connect(path, *args, **kwargs)
+
+    real_df = pl.DataFrame
+
+    def spy_df(data=None, *args, **kwargs):
+        assert "infer_schema_length" not in kwargs
+        if isinstance(data, dict) and "station_id" in data:
+            assert "schema" in kwargs
+        return real_df(data, *args, **kwargs)
+
+    monkeypatch.setattr(bulk, "_iter_imgw_raw_records", spy_iter)
+    monkeypatch.setattr(certification, "file_sha256", spy_sha256)
+    monkeypatch.setattr(bulk_io.sqlite3, "connect", spy_sort_connect)
+    monkeypatch.setattr(bulk.pl, "DataFrame", spy_df)
+
+    item = bulk.DownloadedImgw(sorted_zip, _official_url(sorted_zip.name))
+    bulk.compile_imgw(
+        bulk.ImgwCompileRequest(
+            sorted_zip,
+            StoreRoot(tmp_path / "store-sorted"),
+            item.url,
+            item.source_vintage,
+            datetime(2026, 9, 2, tzinfo=UTC),
+            "0.1.49",
+        )
+    )
+    assert zip_reads == 1
+    assert hash_calls == 1
+    assert sort_connects == 0
+
+    unsorted_zip = tmp_path / "codz_2023.zip"
+    with zipfile.ZipFile(unsorted_zip, "w") as archive:
+        archive.writestr(
+            "codz_2023.csv",
+            b"002;S2;R;2023;03;02;103;13;10;1\r\n001;S1;R;2023;03;01;102;12;9;1\r\n",
+        )
+    zip_reads = 0
+    hash_calls = 0
+    sort_connects = 0
+    item2 = bulk.DownloadedImgw(unsorted_zip, _official_url(unsorted_zip.name))
+    store_unsorted = StoreRoot(tmp_path / "store-unsorted")
+    bulk.compile_imgw(
+        bulk.ImgwCompileRequest(
+            unsorted_zip,
+            store_unsorted,
+            item2.url,
+            item2.source_vintage,
+            datetime(2026, 9, 2, tzinfo=UTC),
+            "0.1.49",
+        )
+    )
+    assert zip_reads == 1
+    assert hash_calls == 1
+    assert sort_connects == 1
+    part = real_df(pl.read_parquet(Path(store_unsorted) / "product=discharge_daily" / "year=2023" / "part-0.parquet"))
+    assert part["station_id"].to_list() == ["001", "002"]
 
 
 def _tiny_artifact(tmp_path: Path, name: str, row: bytes):

@@ -12,7 +12,8 @@
 | Stations in the catalogue | 60 inland river gauges. Availability depends on station, quantity, series, and period |
 | Station metadata | Station name, water-body name, and catchment drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
-| Licence stated by Keskkonnaagentuur | Creative Commons Attribution 4.0 International (CC BY 4.0); statutory citation required under Section 13(4) of the Environmental Monitoring Act (*Keskkonnaseire seadus*) |
+| Request policy | No published numeric rate limit; 20,000-row response cap on `f_hydroseire`. Inspect with `rr.policy("ee_est")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
+| Licence stated by Keskkonnaagentuur | `CC-BY 4.0` (Creative Commons Attribution 4.0 International); statutory citation required under Section 13(4) of the Environmental Monitoring Act (*Keskkonnaseire seadus*) |
 | Agency documentation | [Keskkonnaportaal open data](https://keskkonnaportaal.ee/et/avaandmed), [Hydrological monitoring dataset](https://keskkonnaportaal.ee/et/avaandmed/hudroloogilise-seire-andmestik), [EstModel API](https://estmodel.envir.ee/), [Keskkonnaagentuur citation guide](https://keskkonnaagentuur.ee/asutus-uudised-ja-kontakt/organisatsioon/visuaalne-visiitkaart-viitamine) |
 
 Retrieve one week of daily mean discharge at station `SJA8821000`, `Ahja HJ` on
@@ -209,15 +210,15 @@ on `2012-01-01T00:00:00Z` and update operationally with an observed lag of
 roughly three to four days behind the current date.
 
 - **EstModel chunking and transport policy:** Requests query whole calendar
-  years via `start-year` and `end-year` in spans of up to `25` calendar years.
-  The provider relies on the shared transport policy and `cache="reuse"` to
-  avoid repeated multi-decade calls; a live burst of `24` multi-decade calls
-  returned only HTTP `200` responses.
+  years via `start-year` and `end-year`. Inspect default window chunking and
+  pacing with `rr.policy("ee_est")` (see [Request policies](../request-policies.md)),
+  and use `cache="reuse"` to avoid repeated multi-decade calls.
 - **`f_hydroseire` row ceiling:** Keskkonnaandmed enforces a `20,000`-row cap
   per response and discourages unindexed `limit`/`offset` paging. RivRetrieve
-  splits hourly requests into `365`-day spans (at most `8,760` hourly rows per
-  series) and raises a structural issue instead of truncating results if an
-  upstream response ever reaches `20,000` rows.
+  splits hourly requests into bounded windows (one calendar year of hourly
+  values is at most `8,760` rows per series; inspect the default window size
+  with `rr.policy("ee_est")`) and raises a structural issue instead of
+  truncating results if an upstream response ever reaches `20,000` rows.
 
 ## Time, missing values, and data status
 
@@ -269,15 +270,15 @@ Both annotation outputs were checked live on 2026-11-23.
 ## Terms and citation
 
 *Keskkonnaagentuur* publishes Estonia's hydrological High-Value Datasets under
-the [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)
+the [Creative Commons Attribution 4.0 International (CC-BY 4.0)](https://creativecommons.org/licenses/by/4.0/)
 licence. Under Section 13(4) of the Estonian Environmental Monitoring Act
 (*Keskkonnaseire seadus* § 13(4)) and *Keskkonnaportaal* open-data guidance,
 reusers must cite *Keskkonnaagentuur* as the data source:
 
-> Estonian Environment Agency (Keskkonnaagentuur)
+> Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile.
 
-Both `rr.describe("ee_est")` and `result.provenance` expose `license="CC BY 4.0"`
-and `citation="Estonian Environment Agency (Keskkonnaagentuur)"`. For scientific
+Both `rr.describe("ee_est")` and `result.provenance` expose `license="CC-BY 4.0"`
+and that verbatim statutory citation clause. For scientific
 reproducibility, also record the station code (`SJA*`/`SJB*`), native series
 identifier, requested period, and retrieval date.
 

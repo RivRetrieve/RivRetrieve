@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -13,7 +12,11 @@ import pytest
 from pydantic import ValidationError
 
 import rivretrieve as rr
-from rivretrieve._internal.acquisition_provenance import AcquisitionProvenance, verify_provenance_recordings
+from rivretrieve._internal.acquisition_provenance import (
+    AcquisitionProvenance,
+    verify_provenance_recordings,
+    verify_provenance_statement_recordings,
+)
 from rivretrieve._internal.catalogues.artifact import (
     CorruptCatalogArtifactError,
     load_packaged_catalogue_artifact,
@@ -193,14 +196,7 @@ def test_deferred_public_terms_are_traced_without_republishing_catalogue_values(
         if provider_id == "no_nve":
             verify_provenance_recordings(legacy_provenance(provenance), retained_evidence_root)
         else:
-            terms_source = next(
-                source for source in provenance.header.source_records if source.source_id == "br_ana.terms"
-            )
-            for item in terms_source.evidence:
-                assert (
-                    hashlib.sha256((retained_evidence_root / item.recording.repository_path).read_bytes()).hexdigest()
-                    == item.recording.sha256
-                )
+            verify_provenance_statement_recordings(legacy_provenance(provenance), retained_evidence_root)
         # ANA compressed inventory recordings are verified by its capture materialization tests;
         # verify_provenance_recordings expects direct source bodies, not RecordingEnvelopes.
 

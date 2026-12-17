@@ -4,40 +4,26 @@ from __future__ import annotations
 
 import json
 from collections.abc import Hashable, Mapping
-from datetime import datetime
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
     ProviderConfig,
     RenderedWindow,
-    SourceAcquisition,
     SourceCoordinates,
-    WindowEndpoint,
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.nl_rws.config import NlRwsProductCoordinates
 from rivretrieve._internal.providers.nl_rws.parse import parse_group
-from rivretrieve._internal.providers.nl_rws.series import PROVIDER_ID
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
     ObservationPlan,
     PlannedLookup,
     PlannedObservationRequest,
-    execute_planned_acquisition,
-)
-from rivretrieve._internal.source_series import (
-    SeriesScope,
-    SeriesWindow,
-    SourceSeries,
-    TimeAxis,
 )
 from rivretrieve._internal.transport import (
     HttpMethod,
     ReplaySafety,
-    Transport,
     TransportRequest,
 )
 
@@ -51,20 +37,12 @@ def _coordinates(product: ProductId, config: ProviderConfig) -> NlRwsProductCoor
     return value
 
 
-def _format_ddapi_instant(endpoint: WindowEndpoint) -> str:
-    return (
-        f"{endpoint.year:04d}-{endpoint.month:02d}-{endpoint.day:02d}"
-        f"T{endpoint.hour:02d}:{endpoint.minute:02d}:{endpoint.second:02d}"
-        f".{endpoint.microsecond // 1000:03d}+01:00"
-    )
-
-
 def _build_request(
     *,
     station: str,
     coords: NlRwsProductCoordinates,
-    start: WindowEndpoint,
-    stop: WindowEndpoint,
+    start: str,
+    stop: str,
     include_wbw: bool,
 ) -> TransportRequest:
     aquo_metadata: dict[str, object] = {
@@ -80,8 +58,8 @@ def _build_request(
         "Locatie": {"Code": station},
         "AquoPlusWaarnemingMetadata": {"AquoMetadata": aquo_metadata},
         "Periode": {
-            "Begindatumtijd": _format_ddapi_instant(start),
-            "Einddatumtijd": _format_ddapi_instant(stop),
+            "Begindatumtijd": start,
+            "Einddatumtijd": stop,
         },
     }
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -116,13 +94,14 @@ class NlRwsRequestPlanner:
         for need in needs:
             coords = _coordinates(need.product, config)
             for window in need.rendered:
-                if window.bounds is None:
-                    raise FatalContractError("nl_rws requires engine-established window bounds")
+                if window.bounds is None or window.stop is None:
+                    raise FatalContractError("nl_rws requires engine-established window bounds and stop")
                 groups.setdefault((need.station, coords.shared_group_key, window), []).append(need)
 
         requests: list[PlannedObservationRequest] = []
         for (station, _, window), group_needs in groups.items():
             assert window.bounds is not None
+            assert window.stop is not None
             consumers = tuple(group_needs)
             primary_coords = _coordinates(consumers[0].product, config)
             include_wbw = len(consumers) == 1
@@ -132,8 +111,8 @@ class NlRwsRequestPlanner:
                     request=_build_request(
                         station=station,
                         coords=primary_coords,
-                        start=window.bounds.start,
-                        stop=window.bounds.end,
+                        start=window.start,
+                        stop=window.stop,
                         include_wbw=include_wbw,
                     ),
                     source_coordinates=SourceCoordinates(primary_coords),
@@ -143,52 +122,3 @@ class NlRwsRequestPlanner:
                 )
             )
         return ObservationPlan(requests=tuple(requests))
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Fetch DDAPI 2.0 observations with ProcesType='meting' and adaptive NVT+GEM24H co-acquisition."""
-    for product in products:
-        _coordinates(product, config)
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={
-                        "provider_ids": (str(PROVIDER_ID),),
-                        "station_ids": (station,),
-                        "product_ids": (str(product),),
-                    }
-                )
-                if scope is not None
-                else SeriesScope(
-                    provider_ids=(str(PROVIDER_ID),),
-                    station_ids=(station,),
-                    product_ids=(str(product),),
-                )
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows[product],
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(NlRwsRequestPlanner(), needs, config, transport)

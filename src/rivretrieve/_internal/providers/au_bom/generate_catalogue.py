@@ -13,9 +13,11 @@ from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
     RetainedInputReceipt,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
@@ -24,7 +26,6 @@ from rivretrieve._internal.catalogues.schemas import (
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.issues import FatalContractError
@@ -144,17 +145,17 @@ def timeseries_list_associations(doc: list, *, product_id: str, station_ids: set
 
 def build_products() -> ProductCatalog:
     rows = [
-        {
-            "provider_id": PROVIDER_ID,
-            "product_id": d.product_id,
-            "observed_property": d.observed_property,
-            "frequency": d.frequency,
-            "statistic": d.statistic,
-            "period_type": "interval",
-            "period_anchor": "unknown",
-            "unit": d.canonical_unit,
-            "native_id": d.native_id,
-        }
+        product_row(
+            PROVIDER_ID,
+            d.product_id,
+            d.native_id,
+            observed_property=d.observed_property,
+            unit=d.canonical_unit,
+            frequency=d.frequency,
+            statistic=d.statistic,
+            period_type="interval",
+            period_anchor="unknown",
+        )
         for d in PRODUCT_DEFINITIONS
     ]
     return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
@@ -232,12 +233,6 @@ def catalogue_tables(
     station_products = build_station_products(
         station_ids=stations["station_id"].to_list(), associations=associations, catalogue_date=checked_on
     )
-    for frame, schema in (
-        (products, PRODUCT_CATALOG_SCHEMA),
-        (stations, STATION_CATALOG_SCHEMA),
-        (station_products, STATION_PRODUCT_CATALOG_SCHEMA),
-    ):
-        validate_catalogue(frame, schema, on_issue="raise")
     return products, stations, station_products
 
 
@@ -284,40 +279,27 @@ def write_catalogue(
     native_table: NativeTable,
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
-    from io import BytesIO
-
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.au_bom.origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
     )
 
-    files = {
-        "provider.json": (json.dumps(catalogue.provider_info, sort_keys=True, separators=(",", ":")) + "\n").encode()
-    }
-    for name, frame in (
-        ("products", catalogue.products),
-        ("stations", catalogue.stations),
-        ("station_products", catalogue.station_products),
-    ):
-        buffer = BytesIO()
-        frame.write_parquet(buffer)
-        files[f"{name}.parquet"] = buffer.getvalue()
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        files,
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
     )
-    output = Path(out_dir)
-    output.mkdir(parents=True, exist_ok=True)
-    for name, content in {**files, **metadata}.items():
-        (output / name).write_bytes(content)
 
 
 @dataclass(frozen=True)
@@ -423,6 +405,7 @@ def read_catalogue_sources(
         source_bindings=tuple(FactBinding.model_validate(item) for item in selection["source_bindings"]),
         statements=tuple(SourceStatement.model_validate(item) for item in selection["statements"]),
     )
+    verify_provenance_statement_recordings(provenance, evidence_root)
     return CatalogueSources(native, associations, checked_on_date, provenance)
 
 
@@ -431,6 +414,7 @@ def main(argv: list[str] | None = None) -> int:
     import argparse
 
     from rivretrieve._internal.acquisition_provenance import RetainedInputReceipt
+    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
     from rivretrieve._internal.providers.au_bom.origins import STATION_CATALOGUE_ORIGINS
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -440,12 +424,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--build-inputs", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
-    output = args.out.resolve()
+    output = guard_catalogue_output_dir(args.out, args.evidence_root)
     evidence_root = args.evidence_root.resolve(strict=True)
-    if output.exists() or output.is_relative_to(evidence_root) or evidence_root.is_relative_to(output):
-        raise FatalContractError("au_bom catalogue output must be a new path separate from retained inputs")
-    if any((parent / ".git").exists() for parent in (output, *output.parents)):
-        raise FatalContractError("au_bom catalogue output must stay outside source checkouts")
     receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
     sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
     catalogue = build_catalogue(

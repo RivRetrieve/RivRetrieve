@@ -53,7 +53,7 @@ for how to supply them.
 | Finland | Finnish Environment Institute (Syke), Hydrologiarajapinta | `fi_syke` | 2,543 | Open |
 | France | Hub'Eau | `fr_hubeau` | 7,347 | Open |
 | France | HydroPortail | `fr_hydroportail` | 6,409 | Open |
-| Germany (Bavaria) | Bayerisches Landesamt für Umwelt (LfU), Gewässerkundlicher Dienst Bayern (GKD Bayern) | `de_bayern` | 593 | Open |
+| Germany | Bayerisches Landesamt für Umwelt (LfU), Gewässerkundlicher Dienst Bayern (GKD Bayern) | `de_bayern` | 593 | Open |
 | Germany | Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV) / Generaldirektion Wasserstraßen und Schifffahrt (GDWS), PEGELONLINE | `de_pegelonline` | 764 | Open |
 | Ireland | Office of Public Works (OPW) | `ie_opw` | 385 | Open |
 | Italy (Emilia-Romagna) | Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC) | `it_arpae` | 380 | Open |
@@ -275,6 +275,8 @@ Start with the [documentation index](https://rivretrieve.github.io/).
 - [Usage](https://rivretrieve.github.io/usage/): selections, results, source annotations, windows, issues, credentials, cache and receipts.
 - [Station metadata](https://rivretrieve.github.io/station-metadata/): names, coordinates, areas and elevations, and the
   [field names each provider uses](https://rivretrieve.github.io/station-metadata/#fields-by-provider).
+- [Request policies](https://rivretrieve.github.io/request-policies/): rate limits, quota waiting, overrides and
+  [policies by provider](https://rivretrieve.github.io/request-policies/#policies-by-provider).
 - [Example: Recent streamflow for CAMELS-US gauges](https://rivretrieve.github.io/examples/camels-us/).
 - [Public API and software reference](https://rivretrieve.github.io/reference/).
 - [Architecture](https://rivretrieve.github.io/architecture/): responsibilities, a traced request and contracts.

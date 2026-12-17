@@ -11,7 +11,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from rivretrieve._internal.authentication import CredentialExchangeError
-from rivretrieve._internal.engine import ProviderConfig, SourceAcquisition, SourceCallOrigin, UnknownOriginFact
+from rivretrieve._internal.engine import ProviderConfig, SourceCallOrigin, UnknownOriginFact
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.no_nve.config import NoNveSourceCoordinates
@@ -34,8 +34,6 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 from rivretrieve._internal.transport import (
-    HttpMethod,
-    Transport,
     TransportFailure,
     TransportRequest,
     TransportResponse,
@@ -384,116 +382,5 @@ def fail_series_lookup(
         inventories=tuple(inventories),
         outcomes=tuple(outcomes),
         issues=tuple(issues),
-        calls=(origin,),
-    )
-
-
-def acquire_inventory(
-    station: str,
-    product: str,
-    coordinates: NoNveSourceCoordinates,
-    transport: Transport,
-    window: SeriesWindow,
-) -> SourceAcquisition:
-    """Read current published metadata, without claiming timeless historical completeness."""
-    request = TransportRequest(
-        HttpMethod.GET,
-        _URL,
-        {"StationId": station, "Parameter": int(coordinates.parameter)},
-        {"Accept": "application/json"},
-    )
-    scope = SeriesScope(provider_ids=("no_nve",), station_ids=(station,), product_ids=(product,))
-    reasons: list[str] = []
-    definitions: dict[str, SourceSeries] = {}
-    unknown = UnknownOriginFact()
-    acquired: datetime | None = None
-    try:
-        response = transport.send(request)
-    except (TransportFailure, CredentialExchangeError) as error:
-        status = error.status_code
-        origin = SourceCallOrigin(
-            _URL, request.params or {}, status if status is not None else unknown, unknown, unknown, unknown, unknown
-        )
-        capture = uuid4().hex
-        reasons.append(
-            f"HydAPI current version inventory request failed: {error.reason.value}"
-            + (f" after {error.attempts} attempts" if isinstance(error, TransportFailure) else "")
-            + (f" (HTTP {status})" if status is not None else "")
-        )
-        inventory = InventorySnapshot(
-            snapshot_id=stable_id("no_nve", "current-version-inventory", capture, scope.model_dump_json()),
-            scope=scope,
-            members=(),
-            member_facts=(),
-            completeness=InventoryCompleteness.INCOMPLETE,
-            access="HydAPI Series currently published versions for station, parameter and resolution",
-            origin="response",
-            acquired_at=acquired,
-            window=window,
-            evidence=(_EVIDENCE,),
-            reason=reasons[0],
-        )
-        outcomes = (
-            RetrievalOutcome(
-                outcome_id=stable_id(capture, reasons[0]),
-                series_id=None,
-                station_id=station,
-                product_id=product,
-                window=window,
-                status=OutcomeStatus.UNRESOLVED,
-                reason=reasons[0],
-                retrieved_at=acquired,
-            ),
-        )
-        issues = (
-            Issue(
-                severity="warning",
-                code="source.inventory_unresolved",
-                message=reasons[0],
-                provider_id=ProviderId("no_nve"),
-                details={"station_id": station, "product_id": product, "url": _URL},
-            ),
-        )
-        return SourceAcquisition(
-            value=(),
-            issues=issues,
-            series=(),
-            inventories=(inventory,),
-            outcomes=outcomes,
-            calls=(origin,),
-        )
-    acquired = response.retrieved_at
-    origin = SourceCallOrigin(
-        response.url,
-        response.request_parameters,
-        response.status_code,
-        response.retrieved_at,
-        response.content_type or unknown,
-        unknown,
-        unknown,
-    )
-    capture = stable_id(hashlib.sha256(response.content).hexdigest(), acquired.isoformat())
-    if response.status_code != 200:
-        parsed_entries: list[tuple[int, _SeriesMetadata]] = []
-        envelope_reasons: list[str] = [f"HydAPI current version inventory returned HTTP {response.status_code}"]
-    else:
-        parsed_entries, envelope_reasons = _parse_series_entries(response.content)
-    definitions, inventory, outcomes, issues = _evaluate_series_consumer(
-        station,
-        product,
-        coordinates,
-        window,
-        envelope_reasons,
-        parsed_entries,
-        capture,
-        acquired,
-        capture,
-    )
-    return SourceAcquisition(
-        value=(),
-        issues=issues,
-        series=tuple(definitions.values()),
-        inventories=(inventory,),
-        outcomes=outcomes,
         calls=(origin,),
     )

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import csv
 import io
-import json
 import math
 from collections import defaultdict
 from dataclasses import dataclass
@@ -27,22 +26,20 @@ from rivretrieve._internal.acquisition_provenance import (
     RecordingReference,
     RetainedInputReceipt,
     verified_source_terms,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.products import product_row
-from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
-    PROVIDER_INFO_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
     AvailabilityDtype,
     ProductCatalog,
     StationCatalog,
     StationProductCatalog,
-    validate_catalogue,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
@@ -356,11 +353,6 @@ def build_catalogue(
     source_descriptions = build_source_descriptions(native_table)
     provider_info = build_provider_info(checked_on, provenance)
 
-    provider_info_df = pl.DataFrame([provider_info], schema=PROVIDER_INFO_CATALOG_SCHEMA.polars_schema)
-    validate_catalogue(provider_info_df, PROVIDER_INFO_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(products, PRODUCT_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(stations, STATION_CATALOG_SCHEMA, on_issue="raise")
-    validate_catalogue(station_products, STATION_PRODUCT_CATALOG_SCHEMA, on_issue="raise")
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -390,74 +382,38 @@ def write_catalogue(
     metadata_fields: tuple[MetadataField, ...] = STATION_METADATA_FIELDS,
 ) -> None:
     """Write all approved packaged catalogue artifacts for ``bg_nimh``."""
-    files: dict[str, bytes] = {
-        "provider.json": (json.dumps(catalogue.provider_info, sort_keys=True, separators=(",", ":")) + "\n").encode(
-            "utf-8"
-        )
-    }
-    for name, frame in (
-        ("products", catalogue.products),
-        ("stations", catalogue.stations),
-        ("station_products", catalogue.station_products),
-    ):
-        buffer = BytesIO()
-        frame.write_parquet(buffer)
-        files[f"{name}.parquet"] = buffer.getvalue()
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
 
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        files,
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=metadata_fields,
-        station_metadata=catalogue.station_metadata,
-        metadata_implementation=(
-            "src/rivretrieve/_internal/providers/bg_nimh/station_metadata.py",
-            "project_station_metadata",
-        )
-        if catalogue.station_metadata is not None
-        else None,
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
     )
-    output = Path(out_dir)
-    output.mkdir(parents=True, exist_ok=True)
-    for name, content in {**files, **metadata}.items():
-        (output / name).write_bytes(content)
 
 
 def read_original(evidence_root: Path, reference: RecordingReference, *, input_receipt: RetainedInputReceipt) -> bytes:
     """Verify one explicitly selected publisher body before parsing it."""
-    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
+    from rivretrieve._internal.catalogues.inputs import read_original_recording
 
-    selected = {item.consumer_path: item for item in input_receipt.inputs}
-    member = selected.get(reference.repository_path)
-    if member is None:
-        raise FatalContractError(
-            f"bg_nimh original {reference.repository_path!r} is absent from selected retained inputs"
-        )
-    if member.sha256 != reference.sha256:
-        raise FatalContractError(f"bg_nimh original {reference.repository_path!r} differs from recording identity")
-    verify_retained_input_files(
-        input_receipt.model_copy(update={"inputs": (member,), "declaration_inputs": (), "support_inputs": ()}),
-        evidence_root,
-    )
-    return (evidence_root / reference.repository_path).read_bytes()
+    return read_original_recording(evidence_root, reference, input_receipt=input_receipt, label="bg_nimh original")
 
 
 def _read_selection(evidence_root: Path, selection_path: str, input_receipt: RetainedInputReceipt) -> dict[str, object]:
-    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
+    from rivretrieve._internal.catalogues.inputs import read_selection_document
 
-    declarations = {item.consumer_path: item for item in input_receipt.declaration_inputs}
-    if selection_path not in declarations:
-        raise FatalContractError(f"NIMH selection {selection_path!r} is absent from declaration_inputs")
-    verify_retained_input_files(input_receipt, evidence_root)
-    raw = (evidence_root / selection_path).read_bytes()
-    data = json.loads(raw)
-    if not isinstance(data, dict) or not isinstance(data.get("captures"), list):
-        raise FatalContractError("NIMH catalogue selection must be a JSON object with explicit captures")
-    return cast("dict[str, object]", data)
+    return cast(
+        "dict[str, object]",
+        read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label="NIMH"),
+    )
 
 
 def _read_selection_and_originals(
@@ -518,7 +474,6 @@ def read_native_sources(
 class CatalogueSources:
     native_table: NativeTable
     provenance: AcquisitionProvenance
-    station_metadata: pl.DataFrame
     checked_on: date
 
 
@@ -534,7 +489,6 @@ def read_catalogue_sources(
     )
     from rivretrieve._internal.catalogues.native import read_native_table
     from rivretrieve._internal.providers.bg_nimh.origins import build_acquisition_provenance
-    from rivretrieve._internal.providers.bg_nimh.station_metadata import project_station_metadata
 
     selection, recordings, reconstructed = _read_selection_and_originals(
         evidence_root,
@@ -577,9 +531,9 @@ def read_catalogue_sources(
         source_bindings=source_bindings,
         statements=statements,
     )
+    verify_provenance_statement_recordings(provenance, evidence_root)
     checked_on = date.fromisoformat(cast("str", selection["checked_on"]))
-    stations = build_stations(native)
-    return CatalogueSources(native, provenance, project_station_metadata(native, stations), checked_on)
+    return CatalogueSources(native, provenance, checked_on)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -597,12 +551,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
 
-    output = args.out.resolve()
+    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
+
     evidence_root = args.evidence_root.resolve(strict=True)
-    if output.exists() or output.is_relative_to(evidence_root) or evidence_root.is_relative_to(output):
-        raise FatalContractError("bg_nimh catalogue output must be a new path separate from retained inputs")
-    if any((parent / ".git").exists() for parent in (output, *output.parents)):
-        raise FatalContractError("bg_nimh catalogue output must stay outside source checkouts")
+    output = guard_catalogue_output_dir(args.out, evidence_root)
 
     receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
     if args.native_only:
@@ -619,7 +571,6 @@ def main(argv: list[str] | None = None) -> int:
         STATION_CATALOGUE_ORIGINS,
         checked_on=sources.checked_on,
         provenance=sources.provenance,
-        station_metadata=sources.station_metadata,
     )
     write_catalogue(
         catalogue,

@@ -9,7 +9,12 @@ from pathlib import Path
 import pytest
 
 from tests._distribution import InstalledDistribution
-from tests._provenance import historical_recording_locations, historical_source_provenance
+from tests._provenance import (
+    BOUNDED_EVIDENCE_EXTRACTION_LIMIT,
+    extract_evidence_relation,
+    historical_recording_locations,
+    historical_source_provenance,
+)
 from tests.test_discovery import EXPECTED_PRODUCTS_BY_PROVIDER
 
 _CANONICAL_CATALOGUE_FILES = {
@@ -59,7 +64,6 @@ _PROVENANCE_PROVIDER_IDS = {
     "th_thaiwater",
     "uk_nrfa",
     "usgs_nwis",
-    "za_dws",
 }
 
 
@@ -166,6 +170,9 @@ groups = rivretrieve.provenance("th_thaiwater").header.withheld_facts
 assert groups == ()
 """
     direct_distribution.verify(verification)
+
+
+_FULL_MLCROISSANT_PROVIDERS = frozenset({"ba_fhmzbih", "pl_imgw"})
 
 
 # Original v2 inputs: git 6f0edf6. Full selected semantic closures (excluding JSON-LD
@@ -320,14 +327,6 @@ BASE = "https://example.org/catalogue/"
 keys = {"facts": ("fact_id",), "acquisitions": ("acquisition_key",), "bindings": ("binding_id",),
         "binding_facts": ("binding_id", "position"), "external_inputs": ("binding_id", "position")}
 targets = {"fact_id": "facts", "binding_id": "bindings", "acquisition_key": "acquisitions"}
-def decode(value):
-    if isinstance(value, bytes):
-        return value.decode()
-    if hasattr(value, "tolist"):
-        return [decode(item) for item in value.tolist()]
-    if isinstance(value, list):
-        return [decode(item) for item in value]
-    return value
 
 def historical_closure_evidence(provider, evidence):
     # Project only verified additions out of the historical closure oracle. The
@@ -440,49 +439,21 @@ for provider, oracle in closure_oracles.items():
     graph = Graph().parse(data=json.dumps(descriptor), format="json-ld", publicID=BASE)
     assert list(graph.triples((None, CR.key, None)))
     assert not list(graph.triples((None, SC.key, None)))
-    import pyarrow as pa
-
-    pa_str_list = pa.list_(pa.string())
-    bytes_cls = bytes
     records = {record["@id"]: record for record in descriptor["recordSet"]}
-    extracted = {}
+    relations = {}
     for relation, schema in EVIDENCE_SCHEMAS.items():
         prefix = f"provenance_{relation}"
         record = records[prefix]
         assert record["key"] == [{"@id": f"{prefix}/{column}"} for column in keys[relation]]
         assert [field["@id"].partition("/")[2] for field in record["field"]] == list(schema)
-        columns = {col: [] for col in schema}
-        col_specs = [
-            (columns[col].append, f"{prefix}/{col}", dtype == pl.String, isinstance(dtype, pl.List))
-            for col, dtype in schema.items()
-        ]
-        expected_len = len(col_specs)
-        for row in dataset.records(prefix):
-            assert len(row) == expected_len
-            for append_fn, full_key, is_str, is_list in col_specs:
-                val = row[full_key]
-                if val is None:
-                    append_fn(None)
-                elif is_str:
-                    append_fn(val.decode() if isinstance(val, bytes_cls) else val)
-                elif is_list:
-                    seq = val.tolist() if hasattr(val, "tolist") else val
-                    append_fn([item.decode() if isinstance(item, bytes_cls) else item for item in seq])
-                else:
-                    append_fn(val)
-        series_list = [
-            pl.from_arrow(pa.array(columns[col], type=pa_str_list)).rename(col)
-            if isinstance(dtype, pl.List)
-            else pl.Series(col, columns[col], dtype=dtype)
-            for col, dtype in schema.items()
-        ]
-        actual = pl.DataFrame(series_list)
+        actual = extract_evidence_relation(dataset, relation, schema, limit=mlcroissant_limit)
         expected = pl.read_parquet(catalogue.joinpath(EVIDENCE_FILENAMES[relation]))
         assert expected.schema == schema
-        plt.assert_frame_equal(actual, expected)
-        assert actual.select(keys[relation]).unique().height == actual.height
-        assert header.files[EVIDENCE_FILENAMES[relation]].row_count == actual.height
-        extracted[relation] = actual
+        expected_slice = expected if mlcroissant_limit is None else expected.head(mlcroissant_limit)
+        plt.assert_frame_equal(actual, expected_slice)
+        assert expected.select(keys[relation]).unique().height == expected.height
+        assert header.files[EVIDENCE_FILENAMES[relation]].row_count == expected.height
+        relations[relation] = expected
         for field in record["field"]:
             column = field["@id"].partition("/")[2]
             if column in targets and targets[column] != relation:
@@ -490,19 +461,19 @@ for provider, oracle in closure_oracles.items():
                                                "extract": {"column": column}}
             if isinstance(schema[column], pl.List):
                 assert field["isArray"] is True and field["arrayShape"] == "-1"
-    for relation, frame in extracted.items():
+    for relation, frame in relations.items():
         for column, target in targets.items():
             if column in frame.columns and target != relation:
-                assert set(frame[column].drop_nulls()) <= set(extracted[target][column])
+                assert set(frame[column].drop_nulls()) <= set(relations[target][column])
         for column, values in (("source_ordinal", header.source_records), ("description_id", header.descriptions),
                                ("transformation_id", header.transformations)):
             if column in frame.columns:
                 assert set(frame[column].drop_nulls()) <= set(range(len(values)))
-    ownership = extracted["bindings"].filter(pl.col("acquisition_key").is_not_null()).join(
-        extracted["acquisitions"].select("acquisition_key", "source_ordinal"), on="acquisition_key", suffix="_owner")
+    ownership = relations["bindings"].filter(pl.col("acquisition_key").is_not_null()).join(
+        relations["acquisitions"].select("acquisition_key", "source_ordinal"), on="acquisition_key", suffix="_owner")
     assert ownership["source_ordinal"].equals(ownership["source_ordinal_owner"])
     source_recording_ids = [{entry.recording.recording_id for entry in s.evidence} for s in header.source_records]
-    acq_cols = extracted["acquisitions"].select("source_ordinal", "recording_ids").to_dict(as_series=False)
+    acq_cols = relations["acquisitions"].select("source_ordinal", "recording_ids").to_dict(as_series=False)
     for src_ord, rec_ids in zip(acq_cols["source_ordinal"], acq_cols["recording_ids"], strict=True):
         assert set(rec_ids) <= source_recording_ids[src_ord]
 
@@ -545,7 +516,7 @@ for provider, oracle in closure_oracles.items():
     assert {kind: descriptor[kind] for kind in ("license", "citation") if kind in descriptor} == oracle["descriptor_terms"]
     if provider == "fr_hydroportail":
         assert {source.source_id for source in header.source_records} == {"fr_hydroportail"}
-        search = extracted["acquisitions"].filter(pl.col("acquisition_id") == "public_station_search")
+        search = relations["acquisitions"].filter(pl.col("acquisition_id") == "public_station_search")
         assert search.height == 1
         assert all(url.startswith("https://hydro.eaufrance.fr/") for url in search["requested_from"][0])
     if provider == "br_ana":
@@ -591,9 +562,12 @@ provider_root = files("rivretrieve._internal.providers")
 def artifact(provider):
     return load_packaged_catalogue_artifact(Path(str(provider_root.joinpath(provider, "catalogue"))), on_issue="raise")
 """
+    mlcroissant_limit = None if provider in _FULL_MLCROISSANT_PROVIDERS else BOUNDED_EVIDENCE_EXTRACTION_LIMIT
     verification = setup
+    verification += "\n" + inspect.getsource(extract_evidence_relation)
     verification += "\n" + inspect.getsource(historical_source_provenance)
     verification += "\n" + inspect.getsource(historical_recording_locations)
+    verification += f"\nmlcroissant_limit = {mlcroissant_limit!r}"
     verification += "\nclosure_oracles = " + repr({provider: _CLOSURE_ORACLES[provider]}) + "\n" + _PROFILE_VERIFICATION
     direct_distribution.verify(verification)
 

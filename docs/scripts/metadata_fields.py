@@ -5,6 +5,7 @@ catalogue, so it cannot drift from what `rr.metadata(view="source")` returns:
 
     uv run python docs/scripts/metadata_fields.py            # print the table
     uv run python docs/scripts/metadata_fields.py --write    # update the page between its markers
+    uv run python docs/scripts/metadata_fields.py --check    # fail if the committed table drifted
 
 Each cell lists the native field names behind one role, in the source's own spelling, with the
 unit the source publishes, where one is established. A dash means the provider exposes no field
@@ -66,20 +67,50 @@ def table() -> str:
     return "\n".join(lines)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Print or update the metadata fields by provider table")
-    parser.add_argument("--write", action="store_true", help=f"replace the text between {START} and {END}")
-    args = parser.parse_args()
-    text = table()
-    if not args.write:
-        print(text)
+def replace_marked_section(document: str, generated: str, page: Path) -> str:
+    """Replace the content between the explicit start and end markers in a page."""
+    if document.count(START) != 1 or document.count(END) != 1:
+        raise SystemExit(f"{page} must contain exactly one ordered pair of {START} and {END} markers")
+    start_index = document.index(START)
+    end_index = document.index(END)
+    if start_index > end_index:
+        raise SystemExit(f"{page} must contain exactly one ordered pair of {START} and {END} markers")
+    prefix = document[:start_index]
+    suffix = document[end_index + len(END) :]
+    return f"{prefix}{START}\n{generated}\n{END}{suffix}"
+
+
+def sync_page(page: Path, *, write: bool = False, check: bool = False) -> None:
+    """Verify or update the marked fields-by-provider table on a page."""
+    if not page.is_file():
+        raise SystemExit(f"Missing station metadata page: {page}")
+    current = page.read_text(encoding="utf-8")
+    expected = replace_marked_section(current, table(), page)
+    if check:
+        if current != expected:
+            raise SystemExit(
+                f"Station metadata fields table drifted in {page}: "
+                "run uv run python docs/scripts/metadata_fields.py --write"
+            )
         return
-    page = PAGE.read_text()
-    before, _, rest = page.partition(START)
-    _, _, after = rest.partition(END)
-    if not rest or not after:
-        raise SystemExit(f"{PAGE} lacks the {START} and {END} markers")
-    PAGE.write_text(f"{before}{START}\n{text}\n{END}{after}")
+    if write:
+        page.write_text(expected, encoding="utf-8")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Print, check, or update the metadata fields by provider table")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--write", action="store_true", help=f"replace the text between {START} and {END}")
+    mode.add_argument("--check", action="store_true", help=f"fail if the text between {START} and {END} drifted")
+    args = parser.parse_args()
+    if args.check:
+        sync_page(PAGE, check=True)
+        print("Station metadata fields table is current.")
+        return
+    if args.write:
+        sync_page(PAGE, write=True)
+        return
+    print(table())
 
 
 if __name__ == "__main__":

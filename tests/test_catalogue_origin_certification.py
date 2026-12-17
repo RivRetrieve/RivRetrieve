@@ -30,6 +30,8 @@ from rivretrieve._internal.catalogue_origins import (
     Authored,
     AuthoredValue,
     CatalogueOrigin,
+    ConstantCrsConversion,
+    ConversionName,
     Documented,
     DocumentedValue,
     Evidence,
@@ -37,8 +39,11 @@ from rivretrieve._internal.catalogue_origins import (
     FieldConversion,
     FloatConversion,
     IdentityConversion,
+    MappedCrsConversion,
     NativeColumn,
     NotPublished,
+    NullableFloatConversion,
+    PyprojCrsConversion,
     StructMemberConversion,
     Withheld,
 )
@@ -47,16 +52,9 @@ from rivretrieve._internal.catalogues.schemas import STATION_CATALOG_SCHEMA, Sta
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.cl_dga.origins import ChileUnsignedDmsConversion
-from rivretrieve._internal.providers.dk_vanda.origins import Utm32EtrsToWgs84Conversion
-from rivretrieve._internal.providers.ee_est.origins import EstonianLest97ToWgs84Conversion
-from rivretrieve._internal.providers.fi_syke.origins import ConstantCrsConversion
 from rivretrieve._internal.providers.fr_hubeau.generate_catalogue import decode_availability
 from rivretrieve._internal.providers.fr_hubeau.origins import HydrometryCoordinateConversion
-from rivretrieve._internal.providers.nl_rws.origins import Etrs89CrsConversion
-from rivretrieve._internal.providers.pe_senamhi.origins import CoordinateConversion
-from rivretrieve._internal.providers.si_arso.origins import D48GkCrsConversion, D48GkToWgs84Conversion
 from rivretrieve._internal.providers.th_thaiwater.generate_catalogue import GraphAvailabilityEvidence
-from rivretrieve._internal.providers.za_dws.origins import UnsignedDmsConversion
 
 ROOT = Path(__file__).parents[1]
 THAI_AVAILABILITY_EVIDENCE_PATH = Path(
@@ -153,7 +151,7 @@ def _adapter(
             input_receipt=input_receipt,
         )
         native_path = retained_evidence_root / f"maintenance/catalogue/{provider}/official/native.parquet"
-        extra = {"station_metadata": sources.station_metadata} if provider in {"at_ehyd", "ch_foen"} else {}
+        extra = {"station_metadata": sources.station_metadata} if provider == "ch_foen" else {}
         build = partial(
             build,
             associations=sources.associations,
@@ -172,7 +170,6 @@ def _adapter(
             build,
             checked_on=sources.checked_on,
             provenance=sources.provenance,
-            station_metadata=sources.station_metadata,
         )
     if provider in {"au_bom", "fi_syke"}:
         sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
@@ -449,7 +446,6 @@ DECLARATIONS = {
         "th_thaiwater",
         "usgs_nwis",
         "uk_nrfa",
-        "za_dws",
     )
 }
 DECLARATIONS[ProviderId("fr_hubeau")] = (
@@ -587,8 +583,62 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
     def withheld() -> Withheld:
         return Withheld()
 
-    from rivretrieve._internal.providers.au_bom.origins import GeorefsystemToEpsgConversion
-    from rivretrieve._internal.providers.de_pegelonline.origins import CrsFromCoordinatePresenceConversion
+    from rivretrieve._internal.providers.au_bom.origins import _GEOREFSYSTEM_TO_EPSG
+
+    au_bom_crs = MappedCrsConversion(
+        ConversionName("au_bom.georefsystem_to_epsg"),
+        mapping=_GEOREFSYSTEM_TO_EPSG,
+        prefix_mapping=(("MGA Zone", "EPSG:4283"), ("AMG Zone", "EPSG:4202")),
+        allow_none=True,
+        on_unmapped="unknown",
+    )
+    pe_senamhi_coord = NullableFloatConversion(ConversionName("float"), allow_none=True, allow_blank=False)
+    de_pegelonline_crs = ConstantCrsConversion(
+        ConversionName("pegelonline_crs_from_coordinate_presence"),
+        crs="EPSG:4326",
+        on_missing="unknown",
+    )
+    fi_syke_crs = ConstantCrsConversion(
+        ConversionName("fi_syke.ertm_to_etrs89_crs"),
+        crs="EPSG:4258",
+        on_missing="error",
+    )
+    nl_rws_crs = MappedCrsConversion(
+        ConversionName("nl_rws.etrs89_to_epsg4258"),
+        mapping={"ETRS89": "EPSG:4258"},
+        on_unmapped="error",
+    )
+    dk_vanda_proj = PyprojCrsConversion(
+        ConversionName("utm32n_etrs89_to_wgs84"),
+        source_crs="EPSG:25832",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("x"),
+        y_column=NativeColumn("y"),
+    )
+    ee_est_proj = PyprojCrsConversion(
+        ConversionName("lest97_epsg3301_to_wgs84"),
+        source_crs="EPSG:3301",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("kesk_x"),
+        y_column=NativeColumn("kesk_y"),
+    )
+    si_arso_proj = PyprojCrsConversion(
+        ConversionName("d48gk_epsg3912_to_wgs84"),
+        source_crs="EPSG:3912",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("gky"),
+        y_column=NativeColumn("gkx"),
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    si_arso_crs = ConstantCrsConversion(
+        ConversionName("d48gk_to_wgs84_crs"),
+        crs="EPSG:4326",
+        coordinate_columns=(NativeColumn("gky"), NativeColumn("gkx")),
+        on_missing="unknown",
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
 
     return {
         (ProviderId("ar_ina"), "stations"): {
@@ -612,7 +662,7 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "station_id": field("station_no"),
             "latitude": field("station_latitude"),
             "longitude": field("station_longitude"),
-            "crs": field("station_georefsystem", GeorefsystemToEpsgConversion()),
+            "crs": field("station_georefsystem", au_bom_crs),
         },
         (ProviderId("br_ana"), "stations"): {
             "provider_id": authored("br_ana"),
@@ -656,8 +706,8 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         (ProviderId("pe_senamhi"), "stations"): {
             "provider_id": authored("pe_senamhi"),
             "station_id": field("stationId"),
-            "latitude": field("latitude", CoordinateConversion()),
-            "longitude": field("longitude", CoordinateConversion()),
+            "latitude": field("latitude", pe_senamhi_coord),
+            "longitude": field("longitude", pe_senamhi_coord),
             "crs": withheld(),
         },
         (ProviderId("ch_foen"), "stations"): {
@@ -700,14 +750,14 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "station_id": field("uuid"),
             "latitude": field("latitude"),
             "longitude": field("longitude"),
-            "crs": field("latitude", CrsFromCoordinatePresenceConversion()),
+            "crs": field("latitude", de_pegelonline_crs),
         },
         (ProviderId("fi_syke"), "stations"): {
             "provider_id": authored("fi_syke"),
             "station_id": field("Paikka_Id"),
             "latitude": field("latitude_etrs89"),
             "longitude": field("longitude_etrs89"),
-            "crs": field("KoordErTmIta", ConstantCrsConversion()),
+            "crs": field("KoordErTmIta", fi_syke_crs),
         },
         (ProviderId("fr_hubeau"), "hydrometrie/referentiel/stations"): {
             "provider_id": authored("fr_hubeau"),
@@ -751,7 +801,7 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "station_id": field("Code"),
             "latitude": field("Lat"),
             "longitude": field("Lon"),
-            "crs": field("Coordinatenstelsel", Etrs89CrsConversion()),
+            "crs": field("Coordinatenstelsel", nl_rws_crs),
         },
         (ProviderId("uk_nrfa"), "stations"): {
             "provider_id": authored("uk_nrfa"),
@@ -772,15 +822,15 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         (ProviderId("dk_vanda"), "stations"): {
             "provider_id": authored("dk_vanda"),
             "station_id": field("stationId"),
-            "latitude": field("y", Utm32EtrsToWgs84Conversion()),
-            "longitude": field("x", Utm32EtrsToWgs84Conversion()),
+            "latitude": field("y", dk_vanda_proj),
+            "longitude": field("x", dk_vanda_proj),
             "crs": documented("https://vandah.miljoeportal.dk/api/stations"),
         },
         (ProviderId("ee_est"), "stations"): {
             "provider_id": authored("ee_est"),
             "station_id": field("kkr_kood"),
-            "latitude": field("kesk_y", EstonianLest97ToWgs84Conversion()),
-            "longitude": field("kesk_x", EstonianLest97ToWgs84Conversion()),
+            "latitude": field("kesk_y", ee_est_proj),
+            "longitude": field("kesk_x", ee_est_proj),
             "crs": documented("https://keskkonnaandmed.envir.ee/f_seirejaamad"),
         },
         (ProviderId("it_arpae"), "stations"): {
@@ -800,9 +850,9 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         (ProviderId("si_arso"), "stations"): {
             "provider_id": authored("si_arso"),
             "station_id": field("sifra"),
-            "latitude": field("gkx", D48GkToWgs84Conversion()),
-            "longitude": field("gky", D48GkToWgs84Conversion()),
-            "crs": field("gky", D48GkCrsConversion()),
+            "latitude": field("gkx", si_arso_proj),
+            "longitude": field("gky", si_arso_proj),
+            "crs": field("gky", si_arso_crs),
         },
         (ProviderId("th_thaiwater"), "stations"): {
             "provider_id": authored("th_thaiwater"),
@@ -820,15 +870,6 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("longitude"),
             "crs": field("crs"),
         },
-        (ProviderId("za_dws"), "stations"): {
-            "provider_id": authored("za_dws"),
-            "station_id": field("Station"),
-            "latitude": field("Latitude (dd:mm:ss)", UnsignedDmsConversion()),
-            "longitude": field("Longitude (dd:mm:ss)", UnsignedDmsConversion()),
-            "crs": unpublished(
-                "https://www.dws.gov.za/hydrology/Verified/dwafapp2_wma/WMA1_Limpopo-Olifants_River.pdf"
-            ),
-        },
     }
 
 
@@ -837,14 +878,7 @@ def test_provider_declarations_preserve_reviewed_identity_and_coordinate_fields(
     registered = frozenset(ProviderId(value) for value in discovery._registry.list_provider_ids())
 
     assert frozenset(DECLARATIONS) == ORIGIN_GATE_ENROLLED_PROVIDERS
-    # za_dws is origin-gate-enrolled with a real packaged catalogue but
-    # deliberately absent from BUILTIN_PROVIDER_IDS. dk_vanda was in that same
-    # state during Effort #800, step 5, until its real catalogue was built and
-    # it was registered as a LiveStages provider (see declaration.py).
-    # de_pegelonline went through that same transition at #1020: its origin
-    # declarations and packaged catalogue existed from Effort #1017, step 2, and
-    # it is now registered as a LiveStages provider too.
-    assert registered == ORIGIN_GATE_ENROLLED_PROVIDERS - {ProviderId("za_dws")}
+    assert registered == ORIGIN_GATE_ENROLLED_PROVIDERS
     assert {(provider, case.identity): case.declarations for provider, case in CASES} == _expected_declarations()
     assert all(tuple(case.declarations) == SCHEMA_COLUMNS for _, case in CASES)
 
@@ -915,7 +949,21 @@ def test_receipt_discovery_schema_order_urls_and_statuses_fail_closed(retained_e
 
     retired_poland_geometry_evidence = {("pl_imgw", "stations", "crs", "https://danepubliczne.imgw.pl/pl/apiinfo")}
     retired_swiss_geometry_evidence = {("ch_foen", "stations", "crs", "https://api.existenz.ch/#hydro")}
-    assert keys == _not_published_keys() | retired_poland_geometry_evidence | retired_swiss_geometry_evidence
+    retired_dws_geometry_evidence = {
+        (
+            "za_dws",
+            "stations",
+            "crs",
+            "https://www.dws.gov.za/hydrology/Verified/dwafapp2_wma/WMA1_Limpopo-Olifants_River.pdf",
+        )
+    }
+    assert (
+        keys
+        == _not_published_keys()
+        | retired_poland_geometry_evidence
+        | retired_swiss_geometry_evidence
+        | retired_dws_geometry_evidence
+    )
     assert receipts == sorted(receipts, key=sort_key)
     assert all(set(row) == RECEIPT_KEYS for row in receipts)
     assert all(isinstance(row["attestation_identity"], str) and row["attestation_identity"] for row in receipts)
@@ -1065,7 +1113,6 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("no_nve"), "stations"): (4_902, "unknown"),
     (ProviderId("pl_imgw"), "stations"): (1_301, "unknown"),
     (ProviderId("th_thaiwater"), "stations"): (825, "unknown"),
-    (ProviderId("za_dws"), "stations"): (2_905, "unknown"),
 }
 
 
@@ -1461,16 +1508,6 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
-            "za_dws",
-            marks=pytest.mark.governing(
-                *_catalogue_recording_paths("za_dws"),
-                "src/rivretrieve/_internal/providers/za_dws/catalogue/native.parquet",
-                "tests/test_data/za_dws_terms_licence-1.html",
-                "tests/test_data/za_dws_terms_licence-4.html",
-                "tests/test_data/za_dws_terms_licence-5.html",
-            ),
-        ),
-        pytest.param(
             "fr_hubeau",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz",
@@ -1674,7 +1711,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "uk_nrfa",
         "no_nve",
         "th_thaiwater",
-        "za_dws",
     }:
         arguments.extend(("--evidence-root", str(retained_evidence_root)))
     if adapter.provider_id in {
@@ -1842,6 +1878,16 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         expected_names.add("station_codes.json")
     expected_names.add("station_metadata.parquet")
     assert rebuilt_names == expected_names
+    from polars.testing import assert_frame_equal
+
+    from rivretrieve._internal.acquisition_provenance import verify_provenance_statement_recordings
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+    from tests._catalogue import catalogue_content_without_build_identity
+
+    rebuilt_evidence = load_packaged_catalogue_artifact(output, on_issue="raise").acquisition_provenance
+    assert rebuilt_evidence is not None
+    verify_provenance_statement_recordings(reconstruct_provenance(rebuilt_evidence), retained_evidence_root)
     # Build revisions deliberately change provenance, format provenance_sha256, and descriptor byte identities.
     # Physical/catalogue claims and original acquisition identities must not change.
     unchanged = {
@@ -1864,11 +1910,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
             assert _normalized_built_at(rebuilt) == _normalized_built_at(committed)
         else:
             assert rebuilt == committed
-    from polars.testing import assert_frame_equal
-
-    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
-    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
-    from tests._catalogue import catalogue_content_without_build_identity
 
     def claims(path: Path):
         evidence = load_packaged_catalogue_artifact(path, on_issue="raise").acquisition_provenance
@@ -1887,7 +1928,20 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
                 transform.pop("declaration", None)
         return document
 
-    assert claims(output) == claims(catalogue_dir)
+    rebuilt_claims = claims(output)
+    committed_claims = claims(catalogue_dir)
+    rebuilt_native = rebuilt_claims.get("native_table")
+    committed_native = committed_claims.get("native_table")
+    if (
+        catalogue_input_receipt is not None
+        and isinstance(rebuilt_native, dict)
+        and isinstance(committed_native, dict)
+        and rebuilt_native.get("location_kind") == "retained"
+        and committed_native.get("location_kind") == "retained"
+        and rebuilt_native.get("revision") == catalogue_input_receipt.archive_code_revision
+    ):
+        rebuilt_native["revision"] = committed_native["revision"]
+    assert rebuilt_claims == committed_claims
     assert_frame_equal(
         pl.read_parquet(output / "station_metadata.parquet"),
         pl.read_parquet(catalogue_dir / "station_metadata.parquet"),

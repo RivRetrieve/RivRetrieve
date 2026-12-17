@@ -226,3 +226,15 @@ def test_reference_documents_request_policy_contracts(reference):
         for state in getattr(request_policy, enum_name):
             assert f'id="rivretrieve._internal.request_policy.{enum_name}.{state.name}"' in rendered
     assert 'id="rivretrieve._internal.request_policy.PolicyViolationError"' in reference
+
+
+def test_request_policies_page_renders_all_services(documentation_site):
+    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
+
+    rendered = (documentation_site / "request-policies/index.html").read_text()
+    assert 'id="policies-by-provider"' in rendered
+    table_section = rendered.split('id="policies-by-provider"', 1)[1]
+    rows = re.findall(r"<tr>(.*?)</tr>", table_section, re.DOTALL)[1:]
+    assert len(rows) == 36
+    for provider_id in BUILTIN_PROVIDER_IDS:
+        assert f">{provider_id}</code>" in table_section

@@ -8,9 +8,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import polars as pl
+
+if TYPE_CHECKING:
+    from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
+    from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
@@ -29,7 +33,7 @@ from rivretrieve._internal.catalogues.schemas import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.uk_nrfa.catalogue_series import PRODUCT_IDS
+from rivretrieve._internal.providers.uk_nrfa.series import PRODUCT_IDS, product_facts, series_identity
 
 
 def build_stations(native_table: NativeTable) -> StationCatalog:
@@ -153,7 +157,6 @@ def _same_source_value(original: object, retained: object) -> bool:
 def build_products() -> ProductCatalog:
     from rivretrieve._internal.catalogues.products import product_row
     from rivretrieve._internal.catalogues.schemas import PRODUCT_CATALOG_SCHEMA
-    from rivretrieve._internal.providers.uk_nrfa.catalogue_series import product_facts
 
     return pl.DataFrame(
         [product_row("uk_nrfa", product, product, facts) for product, facts in product_facts().items()],
@@ -211,6 +214,29 @@ def build_catalogue(native_table: NativeTable, origins: OriginDeclarations) -> G
     return GeneratedNrfaCatalogue(provider_info, products, stations, station_products, provenance)
 
 
+def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
+    """Build explicit source-series descriptions for packaged uk_nrfa products."""
+    from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
+
+    facts = product_facts()
+    return SourceDescriptions(
+        provider_id="uk_nrfa",
+        descriptions=tuple(
+            SourceDescription(
+                product_id=product,
+                native_coordinate=product,
+                identity=series_identity(
+                    product,
+                    origin="mapping",
+                    description="NRFA API data-type; station associations are advertised in data-summary",
+                ),
+                facts=(facts[product],),
+            )
+            for product in artifact.products["product_id"]
+        ),
+    )
+
+
 def write_catalogue(
     catalogue: GeneratedNrfaCatalogue,
     out_dir: Path | str,
@@ -218,33 +244,28 @@ def write_catalogue(
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
 ) -> None:
-    from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
-    from rivretrieve._internal.providers.uk_nrfa.catalogue_series import describe_catalogue
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.uk_nrfa.origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
     )
 
-    output = Path(out_dir)
-    output.mkdir(parents=True, exist_ok=True)
-    (output / "provider.json").write_text(json.dumps(catalogue.provider_info, sort_keys=True) + "\n")
-    catalogue.products.write_parquet(output / "products.parquet")
-    catalogue.stations.write_parquet(output / "stations.parquet")
-    catalogue.station_products.write_parquet(output / "station_products.parquet")
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        {name: (output / name).read_bytes() for name in REQUIRED_ARTIFACT_FILES},
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_describer=describe_catalogue,
+        provider_json_bytes=(json.dumps(catalogue.provider_info, sort_keys=True) + "\n").encode("utf-8"),
     )
-    for name, content in metadata.items():
-        (output / name).write_bytes(content)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

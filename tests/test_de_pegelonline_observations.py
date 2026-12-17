@@ -21,10 +21,11 @@ import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.engine import RenderedWindow, WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.de_pegelonline.config import config
-from rivretrieve._internal.providers.de_pegelonline.fetch import fetch
+from rivretrieve._internal.providers.de_pegelonline.fetch import PegelOnlineRequestPlanner
 from rivretrieve._internal.providers.de_pegelonline.series import source_series
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus, admission
+from tests._planner_helpers import execute_planner_fetch
 
 _DATA = Path("tests/test_data")
 _RECENT_START = "2026-11-27T00:00:00"
@@ -97,7 +98,9 @@ def _fetch_one(
     recording_path = retained_evidence_root / _DATA / recording_name
     transport = ReplayTransport([recording_path])
     return (
-        fetch(
+        execute_planner_fetch(
+            PegelOnlineRequestPlanner(),
+            "de_pegelonline",
             (station,),
             (product_id,),
             {product_id: (window,)},

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-import rivretrieve._internal.driver as driver_module
+import rivretrieve._internal.driver.orchestration as driver_orchestration
 from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact, load_packaged_catalogue_artifact
 from rivretrieve._internal.catalogues.store import MemoryCatalogueStore
 from rivretrieve._internal.engine import (
@@ -565,7 +565,7 @@ def test_registry_observations_converter_leak_raises_fatal_contract_error(
             )
         )
 
-    monkeypatch.setattr(driver_module, "convert", faulty_convert)
+    monkeypatch.setattr(driver_orchestration, "convert", faulty_convert)
 
     with pytest.raises(FatalContractError) as exc_info:
         _registry.get("test_provider").observations(
@@ -1197,7 +1197,7 @@ def test_observation_result_carries_shared_acquisition_provenance(
 
 
 @pytest.mark.parametrize(
-    "provider_id", ("usgs_nwis", "za_dws", "ca_eccc", "ch_foen", "fr_hubeau", "fr_hydroportail", "pl_imgw", "br_ana")
+    "provider_id", ("usgs_nwis", "ca_eccc", "ch_foen", "fr_hubeau", "fr_hydroportail", "pl_imgw", "br_ana")
 )
 def test_registry_terms_come_from_verified_acquisition_statements(
     source_terms_catalogue_artifact: Callable[[str], PackagedCatalogArtifact],
@@ -1221,7 +1221,7 @@ def test_registry_terms_come_from_verified_acquisition_statements(
     assert result.provenance.citation == expected.get("citation")
     assert {issue.code for issue in result.issues} == (
         {"provenance.license_not_established", "provenance.citation_not_established"}
-        if provider_id in ("za_dws", "pl_imgw", "fr_hydroportail")
+        if provider_id in ("pl_imgw", "fr_hydroportail")
         else {"provenance.citation_not_established"}
         if provider_id in ("br_ana", "ch_foen")
         else set()

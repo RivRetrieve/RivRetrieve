@@ -25,6 +25,7 @@ from rivretrieve._internal.catalogue_origins import (
     validate_catalogue_origins,
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.ee_est.generate_catalogue import (
@@ -35,10 +36,10 @@ from rivretrieve._internal.providers.ee_est.generate_catalogue import (
 )
 from rivretrieve._internal.providers.ee_est.origins import (
     STATION_CATALOGUE_ORIGINS,
+    STATION_METADATA_FIELDS,
     build_acquisition_provenance,
 )
 from rivretrieve._internal.providers.ee_est.series import PRODUCT_SPECS, describe_associations
-from rivretrieve._internal.providers.ee_est.station_metadata import project_station_metadata
 
 
 def _em_station(code: str, *, name: str = "Ahja jõgi: Ahja", area: float = 896.51, stype: str = "HYDROLOGICAL") -> dict:
@@ -123,14 +124,14 @@ def _provenance():
         statements=(
             SourceStatement(
                 kind="license",
-                exact_text="CC BY 4.0",
+                exact_text="CC-BY 4.0",
                 recording_id="estmodel-stations-500",
                 fact="source.provider.terms",
                 verification_status="verified_public_recording",
             ),
             SourceStatement(
                 kind="citation",
-                exact_text="Estonian Environment Agency (Keskkonnaagentuur)",
+                exact_text="Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile.",
                 recording_id="estmodel-stations-500",
                 fact="source.provider.attribution",
                 verification_status="verified_public_recording",
@@ -214,7 +215,9 @@ def test_catalogue_projects_wgs84_and_covers_all_18_products() -> None:
         )
     descriptions = describe_associations(associations)
     assert len(descriptions.descriptions) == 18
-    metadata = project_station_metadata(native, stations)
+    metadata = build_station_metadata(
+        "ee_est", native, stations, Field(NativeColumn("kkr_kood")), STATION_METADATA_FIELDS
+    )
     roles = dict(metadata.select("attribute_role", "state").iter_rows())
     assert roles == {
         "station_name": "value",
@@ -371,8 +374,11 @@ def test_selected_inputs_publish_deterministic_catalogue(
         assert pairs.filter(pl.col("availability") == "unavailable").height == 48
         assert pairs.filter(pl.col("availability") == "unknown").height == 0
         provider = json.loads((output / "provider.json").read_bytes())
-        assert provider["license"] == "CC BY 4.0"
-        assert provider["citation"] == "Estonian Environment Agency (Keskkonnaagentuur)"
+        assert provider["license"] == "CC-BY 4.0"
+        assert (
+            provider["citation"]
+            == "Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile."
+        )
         assert STATION_METADATA_NOTICE in json.dumps(
             json.loads((output / "croissant.json").read_bytes()), ensure_ascii=False
         )

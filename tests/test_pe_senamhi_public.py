@@ -110,7 +110,7 @@ def test_public_hourly_owned_overlap_and_cache_refresh_failure(monkeypatch):
     assert len(replay.requests) == 12
     assert_frame_equal(result.data, failed.data)
     assert any(issue.code == "source.response_failed" for issue in failed.issues)
-    assert not any(issue.code == "unsupported_source_structure" for issue in failed.issues)
+    assert not any(issue.code == "source.unsupported_structure" for issue in failed.issues)
 
 
 def test_public_success_survives_failed_adjacent_partition(monkeypatch):

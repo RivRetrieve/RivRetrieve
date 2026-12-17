@@ -52,7 +52,6 @@ _GKD_BAYERN_POLICY = PublisherServicePolicy(
     recommendations=OperatingRecommendation(
         minimum_interval_seconds=1.0,
         max_in_flight=1,
-        timeout_seconds=120.0,
         reason="Conservative RivRetrieve operating recommendation for GKD Bayern HTML observation and catalogue pages.",
     ),
     notes=(

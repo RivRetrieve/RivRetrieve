@@ -25,9 +25,11 @@ from rivretrieve._internal.acquisition_provenance import (
     CatalogueBuildInputs,
     RecordingReference,
     RetainedInputReceipt,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 from rivretrieve._internal.issues import FatalContractError
@@ -156,7 +158,7 @@ def station_product_associations(payload: object, *, station_ids: set[str]) -> p
 def _project_to_wgs84(x: pl.Series, y: pl.Series) -> tuple[pl.Series, pl.Series]:
     """Re-project native ETRS89/UTM32N coordinates to EPSG:4326 longitude/latitude.
 
-    Independent of ``origins.Utm32EtrsToWgs84Conversion``, which exists only
+    Independent of ``origins.STATION_CATALOGUE_ORIGINS``, which exists only
     so the shared origin gate can recompute and verify this same projection
     from the native table, not to perform it here.
     """
@@ -201,19 +203,7 @@ def catalogue_tables(
     for code in sorted(set(associations["examination_type_sc"].to_list())):
         product = EXAMINATION_PRODUCTS[code]
         mapping = next(iter(series_mappings(code).values()))
-        rows.append(
-            {
-                "provider_id": "dk_vanda",
-                "product_id": product,
-                "observed_property": mapping.quantity,
-                "frequency": "unknown",
-                "statistic": "unknown",
-                "period_type": "unknown",
-                "period_anchor": "unknown",
-                "unit": mapping.source_unit,
-                "native_id": str(code),
-            }
-        )
+        rows.append(product_row("dk_vanda", product, str(code), mapping.physical_facts()))
     products = pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
     observed = {
         (station, EXAMINATION_PRODUCTS[code])
@@ -293,33 +283,15 @@ def describe_associations(associations: pl.DataFrame) -> SourceDescriptions:
 
 def read_original(evidence_root: Path, reference: RecordingReference, *, input_receipt: RetainedInputReceipt) -> bytes:
     """Verify one explicitly selected publisher body before parsing it."""
-    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
+    from rivretrieve._internal.catalogues.inputs import read_original_recording
 
-    selected = {item.consumer_path: item for item in input_receipt.inputs}
-    member = selected.get(reference.repository_path)
-    if member is None:
-        raise FatalContractError("VandA original is absent from selected retained inputs")
-    if member.sha256 != reference.sha256:
-        raise FatalContractError("VandA original differs from its selected recording identity")
-    verify_retained_input_files(
-        input_receipt.model_copy(update={"inputs": (member,), "declaration_inputs": (), "support_inputs": ()}),
-        evidence_root,
-    )
-    return (evidence_root / reference.repository_path).read_bytes()
+    return read_original_recording(evidence_root, reference, input_receipt=input_receipt, label="VandA original")
 
 
 def _read_selection(evidence_root: Path, selection_path: str, input_receipt: RetainedInputReceipt) -> dict:
-    import json
+    from rivretrieve._internal.catalogues.inputs import read_selection_document
 
-    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
-
-    if selection_path not in {item.consumer_path for item in input_receipt.declaration_inputs}:
-        raise FatalContractError("VandA selection requires a selected authored declaration")
-    verify_retained_input_files(input_receipt, evidence_root)
-    selection = json.loads((evidence_root / selection_path).read_bytes())
-    if not isinstance(selection, dict) or not isinstance(selection.get("captures"), list):
-        raise FatalContractError("VandA selection requires explicit captures")
-    return selection
+    return read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label="VandA")
 
 
 def _selected_payload(
@@ -408,44 +380,23 @@ def write_catalogue(
     metadata_fields: tuple[MetadataField, ...] = (),
 ) -> None:
     """Publish candidate tables through the shared evidence-aware publication path."""
-    import json
-    from io import BytesIO
-
-    from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.dk_vanda.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_NOTICE
 
-    files = {
-        "provider.json": (json.dumps(catalogue.provider_info, sort_keys=True, separators=(",", ":")) + "\n").encode()
-    }
-    for name, frame in (
-        ("products", catalogue.products),
-        ("stations", catalogue.stations),
-        ("station_products", catalogue.station_products),
-    ):
-        buffer = BytesIO()
-        frame.write_parquet(buffer)
-        files[f"{name}.parquet"] = buffer.getvalue()
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        files,
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=metadata_fields,
-        station_metadata=catalogue.station_metadata,
-        metadata_implementation=(
-            "src/rivretrieve/_internal/providers/dk_vanda/station_metadata.py",
-            "project_station_metadata",
-        )
-        if catalogue.station_metadata is not None
-        else None,
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
     )
-    output = Path(out_dir)
-    output.mkdir(parents=True, exist_ok=True)
-    for name, content in {**files, **metadata}.items():
-        (output / name).write_bytes(content)
 
 
 @dataclass(frozen=True)
@@ -453,7 +404,6 @@ class CatalogueSources:
     native_table: NativeTable
     associations: pl.DataFrame
     provenance: AcquisitionProvenance
-    station_metadata: pl.DataFrame
     checked_on: date
 
 
@@ -481,7 +431,6 @@ def read_catalogue_sources(
     )
     from rivretrieve._internal.catalogues.native import read_native_table
     from rivretrieve._internal.providers.dk_vanda.origins import build_acquisition_provenance
-    from rivretrieve._internal.providers.dk_vanda.station_metadata import project_station_metadata
 
     selection = _read_selection(evidence_root, selection_path, input_receipt)
     selected = {item.consumer_path: item for item in input_receipt.inputs}
@@ -526,15 +475,16 @@ def read_catalogue_sources(
         source_bindings=tuple(FactBinding.model_validate(item) for item in selection["source_bindings"]),
         statements=tuple(SourceStatement.model_validate(item) for item in selection["statements"]),
     )
+    verify_provenance_statement_recordings(provenance, evidence_root)
     checked_on = date.fromisoformat(selection["checked_on"])
-    _, stations, _ = catalogue_tables(native, associations, checked_on=checked_on)
-    return CatalogueSources(native, associations, provenance, project_station_metadata(native, stations), checked_on)
+    return CatalogueSources(native, associations, provenance, checked_on)
 
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate outside source and retained-input roots."""
     import argparse
 
+    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
     from rivretrieve._internal.catalogues.native import write_native_table
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -545,12 +495,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--build-inputs", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
-    output = args.out.resolve()
     evidence_root = args.evidence_root.resolve(strict=True)
-    if output.exists() or output.is_relative_to(evidence_root) or evidence_root.is_relative_to(output):
-        raise FatalContractError("VandA native output must be a new path separate from retained inputs")
-    if any((parent / ".git").exists() for parent in (output, *output.parents)):
-        raise FatalContractError("VandA native output must stay outside source checkouts")
+    output = guard_catalogue_output_dir(args.out, evidence_root)
     receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
     if args.native_only:
         native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
@@ -567,7 +513,6 @@ def main(argv: list[str] | None = None) -> int:
             associations=sources.associations,
             checked_on=sources.checked_on,
             provenance=sources.provenance,
-            station_metadata=sources.station_metadata,
         )
         write_catalogue(
             catalogue,

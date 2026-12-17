@@ -13,6 +13,7 @@
 | Stations in the catalogue | 825. Availability depends on quantity and period |
 | Station metadata | Coordinates only. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | No personal credentials required |
+| Request policy | No published numeric rate limit. Inspect with `rr.policy("th_thaiwater")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms | No licence or citation request found for the API; see [Terms and citation](#terms-and-citation) |
 | Agency documentation | [ThaiWater](https://www.thaiwater.net/), [ThaiWater data standards](https://standard.thaiwater.net/docs/) |
 

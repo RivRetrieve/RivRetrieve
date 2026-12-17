@@ -25,7 +25,6 @@ PROVIDER_METADATA = {
     "ch_foen": {"name": "FOEN", "country": "Switzerland", "color": "#3366cc"},
     "lt_lhmt": {"name": "LHMT", "country": "Lithuania", "color": "#dc3912"},
     "ba_fhmzbih": {"name": "AVP Sava", "country": "Bosnia and Herzegovina", "color": "#109618"},
-    "za_dws": {"name": "DWS", "country": "South Africa", "color": "#990099"},
 }
 
 

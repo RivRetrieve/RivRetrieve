@@ -13,6 +13,7 @@ import ipaddress
 import json
 import re
 import unicodedata
+import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from enum import StrEnum
@@ -1339,6 +1340,39 @@ def verify_provenance_recordings(
     verify_acquisition_provenance_statements(provenance, bodies)
 
 
+def verify_provenance_statement_recordings(
+    provenance: AcquisitionProvenance,
+    repository_root: Path,
+) -> None:
+    """Verify every verified public source statement against its retained recording bytes.
+
+    Only recordings referenced by statements with ``verification_status ==
+    "verified_public_recording"`` are read, allowing provenance graphs whose
+    other recordings are envelopes or external archives to be checked uniformly.
+    """
+    bodies: dict[str, bytes] = {}
+    for source in provenance.source_records:
+        references = {evidence.recording.recording_id: evidence.recording for evidence in source.evidence}
+        for statement in source.statements:
+            if statement.verification_status != "verified_public_recording":
+                continue
+            recording_id = statement.recording_id
+            if recording_id is None or statement.exact_text is None:
+                raise FatalContractError(
+                    f"{provenance.provider_id}.{statement.kind}: verified statement has no recording id or exact words"
+                )
+            if recording_id in bodies:
+                continue
+            recording = references[recording_id]
+            path = repository_root / recording.repository_path
+            try:
+                body = path.read_bytes()
+            except OSError as exc:
+                raise FatalContractError(f"source recording {recording_id} cannot be read: {path}") from exc
+            bodies[recording_id] = body
+    verify_acquisition_provenance_statements(provenance, bodies)
+
+
 def verify_acquisition_provenance_statements(
     provenance: AcquisitionProvenance,
     recording_bytes: Mapping[str, bytes],
@@ -1423,18 +1457,60 @@ def verify_recorded_statement(
         raise FatalContractError(f"source recording {recording_name}: quotation is absent from recorded bytes")
 
 
+def _collect_xml_strings(element: ET.Element, parts: list[str]) -> None:
+    for attr_value in element.attrib.values():
+        if attr_value:
+            parts.append(attr_value)
+    if element.text:
+        parts.append(element.text)
+    for child in element:
+        _collect_xml_strings(child, parts)
+    if element.tail:
+        parts.append(element.tail)
+
+
+def _collect_json_strings(value: object, parts: list[str]) -> None:
+    if isinstance(value, str):
+        parts.append(value)
+    elif isinstance(value, list):
+        for item in value:
+            _collect_json_strings(item, parts)
+    elif isinstance(value, dict):
+        for item in value.values():
+            _collect_json_strings(item, parts)
+
+
 def _recording_text(recording_name: str, body: bytes, media_type: str) -> str:
-    if "pdf" in media_type.casefold():
+    essence = media_type.split(";", 1)[0].strip().casefold()
+    if essence == "application/pdf":
         try:
             return _normalize_source_text(
                 "".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(body)).pages)
             )
         except Exception as exc:
             raise FatalContractError(f"source recording {recording_name}: PDF text cannot be read") from exc
-    if "html" in media_type.casefold() or media_type.casefold().startswith("text/"):
+    if essence in {"text/html", "application/xhtml+xml"}:
         parser = _HtmlText()
         parser.feed(body.decode(_declared_encoding(body, media_type), errors="replace"))
         return _normalize_source_text("".join(parser.parts))
+    if essence in {"application/xml", "text/xml"} or essence.endswith("+xml"):
+        try:
+            root = ET.fromstring(body)
+        except (ET.ParseError, ValueError, UnicodeDecodeError) as exc:
+            raise FatalContractError(f"source recording {recording_name}: XML text cannot be read") from exc
+        parts: list[str] = []
+        _collect_xml_strings(root, parts)
+        return _normalize_source_text(" ".join(parts))
+    if essence == "application/json" or essence.endswith("+json"):
+        try:
+            decoded = json.loads(body.decode(_declared_encoding(body, media_type)))
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            raise FatalContractError(f"source recording {recording_name}: JSON text cannot be read") from exc
+        parts = []
+        _collect_json_strings(decoded, parts)
+        return _normalize_source_text(" ".join(parts))
+    if essence.startswith("text/") or essence in {"application/javascript", "application/ecmascript"}:
+        return _normalize_source_text(body.decode(_declared_encoding(body, media_type), errors="replace"))
     raise FatalContractError(f"source recording {recording_name}: unsupported media type {media_type!r}")
 
 

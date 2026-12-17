@@ -11,15 +11,10 @@ from __future__ import annotations
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     AcquisitionRecord,
-    EvidenceReference,
-    ExternalFactReference,
     FactBinding,
     NativeTableIdentity,
     RecordingReference,
-    SourceRecord,
     SourceStatement,
-    Transformation,
-    complete_transformed_fact_universe,
 )
 from rivretrieve._internal.catalogue_origins import (
     Authored,
@@ -30,7 +25,11 @@ from rivretrieve._internal.catalogue_origins import (
     NativeColumn,
     NotPublished,
 )
-from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
+from rivretrieve._internal.catalogues.selected_provenance import (
+    SelectedAcquisitionProvenanceSpec,
+    StatementRequirement,
+    build_selected_acquisition_provenance,
+)
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 
 MAP_ABFLUSS_URL = "https://www.gkd.bayern.de/de/fluesse/abfluss"
@@ -145,6 +144,25 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 
+_PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
+    provider_id="de_bayern",
+    issuer="Bayerisches Landesamt für Umwelt (LfU)",
+    operator="Gewässerkundlicher Dienst Bayern (https://www.gkd.bayern.de/)",
+    evidence_description="Selected official GKD Bayern catalogue source",
+    carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
+    carrier_transformation_name="GKD Bayern source facts to canonical {carrier}",
+    terms_transformation_name="Selected GKD Bayern /de/impressum CC BY 4.0 Download-Daten licence and LfU attribution",
+    provider_transformation_name="RivRetrieve de_bayern identity and capabilities",
+    fact_group_prefix="canonical_de_bayern",
+    extra_required_facts=("source.provider.license", "source.provider.citation"),
+    required_statements=(
+        StatementRequirement("license", require_fact=False),
+        StatementRequirement("citation", require_fact=False),
+    ),
+    terms_fallback_facts=("source.provider.license", "source.provider.citation"),
+)
+
+
 def build_acquisition_provenance(
     native_identity: NativeTableIdentity,
     recordings: tuple[RecordingReference, ...],
@@ -154,74 +172,13 @@ def build_acquisition_provenance(
     statements: tuple[SourceStatement, ...] = (),
 ) -> AcquisitionProvenance:
     """Bind verified GKD Bayern originals and derived native table to catalogue facts."""
-    if any(binding.source_id != "de_bayern" or binding.transformation is not None for binding in source_bindings):
-        raise ValueError("GKD Bayern source bindings must directly identify selected acquisitions")
-    facts = tuple(binding_fact for binding in source_bindings for binding_fact in binding.facts)
-    required = {fact for group in _CATALOGUE_SOURCE_FACTS.values() for fact in group}
-    required.update(("source.provider.license", "source.provider.citation"))
-    if missing := required - set(facts):
-        raise ValueError(f"Missing GKD Bayern source facts: {sorted(missing)!r}")
-    if not any(statement.kind == "license" for statement in statements):
-        raise ValueError("de_bayern catalogue requires verified CC BY 4.0 license statement")
-    if not any(statement.kind == "citation" for statement in statements):
-        raise ValueError("de_bayern catalogue requires verified LfU citation statement")
-
-    provenance = AcquisitionProvenance(
-        schema_version=2,
-        provider_id="de_bayern",
-        native_table=native_identity,
-        source_records=(
-            SourceRecord(
-                source_id="de_bayern",
-                issuer="Bayerisches Landesamt für Umwelt (LfU)",
-                operator="Gewässerkundlicher Dienst Bayern (https://www.gkd.bayern.de/)",
-                acquisitions=acquisitions,
-                evidence=tuple(
-                    EvidenceReference(
-                        evidence_id=item.recording_id,
-                        description="Selected official GKD Bayern catalogue source",
-                        recording=item,
-                    )
-                    for item in recordings
-                ),
-                statements=statements,
-            ),
-        ),
-        fact_bindings=source_bindings,
-        fact_universe=facts,
-    )
-    for carrier, source_facts in _CATALOGUE_SOURCE_FACTS.items():
-        provenance = complete_transformed_fact_universe(
-            provenance,
-            tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith(carrier + ".")),
-            transformation=Transformation(
-                name=f"GKD Bayern source facts to canonical {carrier}",
-                external_inputs=tuple(ExternalFactReference(source_id="de_bayern", fact=fact) for fact in source_facts),
-            ),
-            fact_group=f"canonical_de_bayern_{carrier}",
-        )
-    term_facts = tuple(statement.fact for statement in statements if statement.fact is not None) or (
-        "source.provider.license",
-        "source.provider.citation",
-    )
-    provenance = complete_transformed_fact_universe(
-        provenance,
-        ("provider.license", "provider.citation"),
-        transformation=Transformation(
-            name="Selected GKD Bayern /de/impressum CC BY 4.0 Download-Daten licence and LfU attribution",
-            external_inputs=tuple(ExternalFactReference(source_id="de_bayern", fact=fact) for fact in term_facts),
-        ),
-        fact_group="canonical_de_bayern_terms",
-    )
-    return complete_transformed_fact_universe(
-        provenance,
-        tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith("provider.")),
-        transformation=Transformation(
-            name="RivRetrieve de_bayern identity and capabilities",
-            kind="authored_constant",
-            external_inputs=(),
-        ),
-        fact_group="canonical_de_bayern_provider",
+    return build_selected_acquisition_provenance(
+        _PROVENANCE_SPEC,
+        native_identity,
+        recordings,
+        acquisitions=acquisitions,
+        source_bindings=source_bindings,
+        statements=statements,
     )
 
 

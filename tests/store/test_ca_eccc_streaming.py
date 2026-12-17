@@ -78,9 +78,12 @@ def test_real_hydat_compile_never_materializes_the_complete_row_list(tmp_path: P
     observed_sizes: list[int] = []
 
     def bounded_frame(data=None, *args, **kwargs):
-        if isinstance(data, list):
-            observed_sizes.append(len(data))
-            if len(data) > 62:
+        assert "infer_schema_length" not in kwargs
+        if isinstance(data, dict) and "station_id" in data:
+            assert "schema" in kwargs
+            size = len(data["station_id"])
+            observed_sizes.append(size)
+            if size > 62:
                 raise AssertionError("HYDAT constructed the complete daily-row list before staging")
         return original(data, *args, **kwargs)
 
@@ -159,11 +162,17 @@ def test_hydat_real_decoder_reconciliation_refuses_omission(tmp_path: Path, monk
 
     if omission == "day":
 
-        def omit_day(table, source, schema, output):
+        def omit_day(table, source, schema, columns, symbols, precision_codes, seen_stations, series_cache):
             nonlocal omitted
-            expected = original_unpivot(table, source, schema, output)
+            expected = original_unpivot(
+                table, source, schema, columns, symbols, precision_codes, seen_stations, series_cache
+            )
             if not omitted:
-                output.pop()
+                for values in columns.values():
+                    values.pop()
+                symbols.pop()
+                if precision_codes is not None:
+                    precision_codes.pop()
                 omitted = True
             return expected
 
@@ -216,18 +225,57 @@ def test_hydat_identity_inventory_refuses_equal_count_month_substitution(tmp_pat
         datetime(2026, 9, 2, tzinfo=UTC),
         "0.1.49",
     )
-    from rivretrieve._internal.store.lifecycle import StoreTransactionError
-
-    with pytest.raises(StoreTransactionError) as caught:
+    with pytest.raises(
+        ValueError,
+        match=r"^duplicate source unit across observation batches: DLY_FLOWS:rowid=000000000003$",
+    ):
         ca_bulk.compile_hydat(request)
-    assert type(caught.value.original) is ValueError
-    assert (
-        str(caught.value.original) == "duplicate source unit across observation batches: DLY_FLOWS:rowid=000000000003"
-    )
-    assert caught.value.__cause__ is caught.value.original
-    assert caught.value.cleanup_errors == ()
-    assert caught.value.committed_path is None
-    assert caught.value.generation_id is None
-    assert caught.value.transaction_id
-    assert any(path.name.startswith(".store.workspace-") for path in caught.value.residue_paths)
+    assert not tuple(tmp_path.glob(".store.workspace-*"))
     assert artifact.exists()
+
+
+def test_hydat_zip_extracts_once_and_hashes_once_per_compilation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import rivretrieve._internal.store.certification as certification
+
+    sqlite_path = tmp_path / "Hydat.sqlite3"
+    _representative_hydat(sqlite_path)
+    artifact = tmp_path / "Hydat.zip"
+    with zipfile.ZipFile(artifact, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.write(sqlite_path, "Hydat.sqlite3")
+    sqlite_path.unlink()
+
+    open_calls = 0
+    real_open = zipfile.ZipFile.open
+
+    def spy_open(self, *args, **kwargs):
+        nonlocal open_calls
+        open_calls += 1
+        return real_open(self, *args, **kwargs)
+
+    hash_calls = 0
+    real_sha256 = certification.file_sha256
+
+    def spy_sha256(path: Path):
+        nonlocal hash_calls
+        hash_calls += 1
+        return real_sha256(path)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", spy_open)
+    monkeypatch.setattr(certification, "file_sha256", spy_sha256)
+
+    ca_bulk.compile_hydat(
+        HydatCompileRequest(
+            artifact,
+            StoreRoot(tmp_path / "store"),
+            "https://example.test/Hydat.zip",
+            date(2026, 7, 17),
+            datetime(2026, 9, 2, tzinfo=UTC),
+            "0.1.49",
+        )
+    )
+
+    assert open_calls == 1
+    assert hash_calls == 1
+    assert not list(tmp_path.glob("rivretrieve-hydat-*"))

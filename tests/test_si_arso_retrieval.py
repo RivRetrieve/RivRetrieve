@@ -15,6 +15,7 @@ from rivretrieve._internal.provider_series import UnsupportedSourceStructureErro
 from rivretrieve._internal.providers.si_arso import config, fetch, parse, series
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import TransportRequest, TransportResponse
+from tests._planner_helpers import execute_planner_fetch
 from tests.test_boundary_probe_harness import _make_fetch_window
 
 WE = window_planning.WindowEndpoint
@@ -45,7 +46,9 @@ def test_si_arso_archive_daily_parse_ragged_empty_and_cm_to_m_stage() -> None:
     tr = _MemoryTransport(body)
     fw = _make_fetch_window(WE(2024, 1, 1, 0, 0, 0, 0), WE(2024, 1, 3, 0, 0, 0, 0))
     rw = RW("2024-01-01", "2024-01-03")
-    acq = fetch.fetch(
+    acq = execute_planner_fetch(
+        fetch.SiArsoRequestPlanner(),
+        "si_arso",
         ("1060",),
         (
             primitives.ProductId("archive_stage_daily"),
@@ -86,7 +89,9 @@ def test_si_arso_archive_monthly_extremes_and_blank_discharge() -> None:
     tr = _MemoryTransport(body)
     fw = _make_fetch_window(WE(2024, 1, 1, 0, 0, 0, 0), WE(2024, 2, 29, 0, 0, 0, 0))
     rw = RW("2024-01-01", "2024-02-29")
-    acq = fetch.fetch(
+    acq = execute_planner_fetch(
+        fetch.SiArsoRequestPlanner(),
+        "si_arso",
         ("1060",),
         (primitives.ProductId("archive_discharge_monthly_max"),),
         {primitives.ProductId("archive_discharge_monthly_max"): (rw,)},
@@ -113,7 +118,9 @@ def test_si_arso_amp_dash_outage_and_float_underscore_rejection() -> None:
     tr = _MemoryTransport(html)
     fw = _make_fetch_window(WE(2026, 11, 22, 0, 0, 0, 0), WE(2026, 11, 23, 23, 59, 59, 0))
     rw = RW("2026-11-22", "2026-11-23")
-    acq = fetch.fetch(
+    acq = execute_planner_fetch(
+        fetch.SiArsoRequestPlanner(),
+        "si_arso",
         ("1060",),
         (primitives.ProductId("operational_discharge_hourly"),),
         {primitives.ProductId("operational_discharge_hourly"): (rw,)},
@@ -131,7 +138,9 @@ def test_si_arso_amp_dash_outage_and_float_underscore_rejection() -> None:
     tr_bad = _MemoryTransport(bad_csv)
     fw_bad = _make_fetch_window(WE(2024, 1, 1, 0, 0, 0, 0), WE(2024, 1, 1, 0, 0, 0, 0))
     rw_bad = RW("2024-01-01", "2024-01-01")
-    acq_bad = fetch.fetch(
+    acq_bad = execute_planner_fetch(
+        fetch.SiArsoRequestPlanner(),
+        "si_arso",
         ("1060",),
         (primitives.ProductId("archive_discharge_daily"),),
         {primitives.ProductId("archive_discharge_daily"): (rw_bad,)},
@@ -219,7 +228,9 @@ def test_si_arso_unclipped_cache_reuse_and_unresolved_without_warnings(
     # 0. Verify parse.parse() itself never clips parsed.rows or covered_window for sub-windows (even empty tick gaps).
     rw_may = RW("2024-05-01", "2024-05-07")
     fw_may = _make_fetch_window(WE(2024, 5, 1, 0, 0, 0, 0), WE(2024, 5, 7, 23, 59, 59, 999999))
-    acq_may = fetch.fetch(
+    acq_may = execute_planner_fetch(
+        fetch.SiArsoRequestPlanner(),
+        "si_arso",
         ("1060",),
         (primitives.ProductId("archive_discharge_daily"),),
         {primitives.ProductId("archive_discharge_daily"): (rw_may,)},
@@ -236,7 +247,9 @@ def test_si_arso_unclipped_cache_reuse_and_unresolved_without_warnings(
     assert parsed_may.outcomes[0].window.end == datetime(2024, 12, 31, 23, 59, 59, 999999)
 
     fw_amp_gap = _make_fetch_window(WE(2026, 11, 23, 1, 0, 0, 0), WE(2026, 11, 23, 5, 0, 0, 0))
-    acq_amp_gap = fetch.fetch(
+    acq_amp_gap = execute_planner_fetch(
+        fetch.SiArsoRequestPlanner(),
+        "si_arso",
         ("1060",),
         (primitives.ProductId("operational_discharge_10min"),),
         {primitives.ProductId("operational_discharge_10min"): ()},
@@ -340,9 +353,9 @@ def test_si_arso_shared_parse_provider_single_pass_and_receipt_modes(
 ) -> None:
     import polars.testing as pl_testing
 
-    from rivretrieve._internal import driver as driver_module
     from rivretrieve._internal.coverage import RequestedInterval
     from rivretrieve._internal.driver import SharedParseProvider
+    from rivretrieve._internal.driver import acquisition as driver_acquisition
     from rivretrieve._internal.engine import (
         InterpretedPayload,
         SourceAcquisition,
@@ -485,7 +498,9 @@ def test_si_arso_shared_parse_provider_single_pass_and_receipt_modes(
         station_ids=("1060",),
         product_ids=tuple(str(prod) for prod in oddo_prods),
     )
-    acq = fetch.fetch(
+    acq = execute_planner_fetch(
+        fetch.SiArsoRequestPlanner(),
+        "si_arso",
         ("1060",),
         oddo_prods,
         rendered,
@@ -499,7 +514,7 @@ def test_si_arso_shared_parse_provider_single_pass_and_receipt_modes(
     grouped = parse.parse_group(shared_payload, pair_payloads, config._CONFIG)
     interps = tuple(InterpretedPayload.from_payload(pair_payloads[k], grouped[k]) for k in pair_payloads)
     plans = tuple(
-        driver_module._PairRetrieval(
+        driver_acquisition._PairRetrieval(
             station="1060",
             product=prod,
             scope=SeriesScope(provider_ids=("si_arso",), station_ids=("1060",), product_ids=(str(prod),)),
@@ -513,8 +528,8 @@ def test_si_arso_shared_parse_provider_single_pass_and_receipt_modes(
         for prod in oddo_prods
     )
     acq_with_interps = SourceAcquisition(value=(shared_payload,), interpretations=interps)
-    slot_omit = driver_module._acquire_group(acq_with_interps, plans, retain_bytes=False)
-    slot_include = driver_module._acquire_group(acq_with_interps, plans, retain_bytes=True)
+    slot_omit = driver_acquisition._acquire_group(acq_with_interps, plans, retain_bytes=False)
+    slot_include = driver_acquisition._acquire_group(acq_with_interps, plans, retain_bytes=True)
     assert slot_omit.payload_slots[0] is not None and slot_omit.payload_slots[0].content == b""
     assert slot_include.payload_slots[0] is not None and slot_include.payload_slots[0].content == oddo_body
 
@@ -685,7 +700,9 @@ def test_si_arso_parse_group_pair_context_isolation_and_parse_parity() -> None:
         WindowEndpoint.from_datetime(datetime(2026, 11, 23, 10, 10)),
     )
     rendered_amp = {p: window_planning.plan_windows(fw_amp, config._WINDOWS.products[p]) for p in (p_q, p_h, p_t)}
-    acq_amp = fetch.fetch(
+    acq_amp = execute_planner_fetch(
+        fetch.SiArsoRequestPlanner(),
+        "si_arso",
         ("1060",),
         (p_q, p_h, p_t),
         rendered_amp,
@@ -700,7 +717,7 @@ def test_si_arso_parse_group_pair_context_isolation_and_parse_parity() -> None:
             "identity": SourceIdentity(
                 namespace="si_arso-custom",
                 published_id="custom-q-1060",
-                origin="catalogue",
+                origin="response",
                 evidence=("per-pair test",),
             )
         }
@@ -759,7 +776,9 @@ def test_si_arso_parse_group_pair_context_isolation_and_parse_parity() -> None:
         WindowEndpoint.from_datetime(datetime(2024, 1, 1, 23, 59, 59)),
     )
     rendered_oddo = {p: window_planning.plan_windows(fw_oddo, config._WINDOWS.products[p]) for p in oddo_prods}
-    acq_oddo = fetch.fetch(
+    acq_oddo = execute_planner_fetch(
+        fetch.SiArsoRequestPlanner(),
+        "si_arso",
         ("1060",),
         oddo_prods,
         rendered_oddo,
@@ -890,9 +909,152 @@ def test_si_arso_request_planner_partial_cache_reuse_shared_failure_and_multista
         WindowEndpoint.from_datetime(datetime(2024, 1, 2, 23, 59, 59)),
     )
     rendered = {prod: window_planning.plan_windows(fw, config._WINDOWS.products[prod]) for prod in oddo_prods}
-    acq = fetch.fetch(("1060",), oddo_prods, rendered, fw, config._CONFIG, _PlannerTransport())
+    acq = execute_planner_fetch(
+        fetch.SiArsoRequestPlanner(),
+        "si_arso",
+        ("1060",),
+        oddo_prods,
+        rendered,
+        fw,
+        config._CONFIG,
+        _PlannerTransport(),
+    )
     assert len(calls) == 1
     assert acq.value == ()
     assert len(acq.failed_requests) == 3
     assert len({item.call_id for item in acq.failed_requests}) == 1
     assert sorted(item.series.product_id for item in acq.failed_requests) == sorted(str(p) for p in oddo_prods)
+
+
+def test_si_arso_archive_planner_merges_differing_fetch_windows() -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.request_planning import ConsumerNeed
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow
+
+    fw1 = _make_fetch_window(WE(2024, 1, 1, 0, 0, 0, 0), WE(2024, 6, 30, 0, 0, 0, 0))
+    fw2 = _make_fetch_window(WE(2024, 3, 1, 0, 0, 0, 0), WE(2024, 12, 31, 0, 0, 0, 0))
+    rw1 = RW("2024-01-01", "2024-12-31", bounds=fw1)
+    rw2 = RW("2024-01-01", "2024-12-31", bounds=fw2)
+    need1 = ConsumerNeed(
+        station="1060",
+        product=primitives.ProductId("archive_stage_daily"),
+        scope=SeriesScope(provider_ids=("si_arso",), station_ids=("1060",), product_ids=("archive_stage_daily",)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2024, 1, 1), datetime(2024, 6, 30)),
+        window=SeriesWindow(start=datetime(2024, 1, 1), end=datetime(2024, 6, 30)),
+        fetch_window=fw1,
+        rendered=(rw1,),
+    )
+    need2 = ConsumerNeed(
+        station="1060",
+        product=primitives.ProductId("archive_discharge_daily"),
+        scope=SeriesScope(provider_ids=("si_arso",), station_ids=("1060",), product_ids=("archive_discharge_daily",)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2024, 3, 1), datetime(2024, 12, 31)),
+        window=SeriesWindow(start=datetime(2024, 3, 1), end=datetime(2024, 12, 31)),
+        fetch_window=fw2,
+        rendered=(rw2,),
+    )
+    plan = fetch.SiArsoRequestPlanner().plan_observations((need1, need2), {}, config._CONFIG)
+    assert len(plan.requests) == 1
+    assert plan.requests[0].fetch_window.start == fw1.start
+    assert plan.requests[0].fetch_window.end == fw2.end
+
+
+def test_si_arso_archive_csv_errors_isolated_as_unsupported_structure() -> None:
+    fw = _make_fetch_window(WE(2024, 1, 1, 0, 0, 0, 0), WE(2024, 1, 3, 0, 0, 0, 0))
+    rw = RW("2024-01-01", "2024-01-03")
+    oversized_daily = ("Datum;vodostaj (cm)\n01.01.2024;" + ("9" * 140_000) + "\n").encode()
+    acq_daily = execute_planner_fetch(
+        fetch.SiArsoRequestPlanner(),
+        "si_arso",
+        ("1060",),
+        (primitives.ProductId("archive_stage_daily"),),
+        {primitives.ProductId("archive_stage_daily"): (rw,)},
+        fw,
+        config._CONFIG,
+        _MemoryTransport(oversized_daily),
+    )
+    parsed_daily = parse.parse(acq_daily.value[0], config._CONFIG)
+    assert [o.status for o in parsed_daily.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in parsed_daily.issues] == ["source.unsupported_structure"]
+
+    oversized_eks = (
+        "Leto;Mesec;pretok_max_datum;pretok_max_vrednost\n2024;1;01.01.2024;" + ("9" * 140_000) + "\n"
+    ).encode()
+    acq_eks = execute_planner_fetch(
+        fetch.SiArsoRequestPlanner(),
+        "si_arso",
+        ("1060",),
+        (primitives.ProductId("archive_discharge_monthly_max"),),
+        {primitives.ProductId("archive_discharge_monthly_max"): (rw,)},
+        fw,
+        config._CONFIG,
+        _MemoryTransport(oversized_eks),
+    )
+    parsed_eks = parse.parse(acq_eks.value[0], config._CONFIG)
+    assert [o.status for o in parsed_eks.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in parsed_eks.issues] == ["source.unsupported_structure"]
+
+
+def test_si_arso_rejects_non_ascii_digits_in_dates_timestamps_and_monthly_extremes() -> None:
+    with pytest.raises(UnsupportedSourceStructureError):
+        parse._parse_dmy_date("0².01.2024", 2)
+    with pytest.raises(UnsupportedSourceStructureError):
+        parse._parse_dmy_date("01.01.٢٠٢٤", 2)
+    with pytest.raises(UnsupportedSourceStructureError):
+        parse._parse_dmy_hm("01.01.2024 1²:00", 2, "amp")
+    with pytest.raises(UnsupportedSourceStructureError):
+        parse._parse_dmy_hm("01.01.٢٠٢٤ 12:00", 2, "amp")
+
+    fw = _make_fetch_window(WE(2024, 1, 1, 0, 0, 0, 0), WE(2024, 1, 31, 0, 0, 0, 0))
+    rw = RW("2024-01-01", "2024-01-31")
+    non_ascii_eks = "Leto;Mesec;pretok_max_datum;pretok_max_vrednost\n٢٠٢٤;²;01.01.2024;10.0\n".encode()
+    acq_eks = execute_planner_fetch(
+        fetch.SiArsoRequestPlanner(),
+        "si_arso",
+        ("1060",),
+        (primitives.ProductId("archive_discharge_monthly_max"),),
+        {primitives.ProductId("archive_discharge_monthly_max"): (rw,)},
+        fw,
+        config._CONFIG,
+        _MemoryTransport(non_ascii_eks),
+    )
+    parsed_eks = parse.parse(acq_eks.value[0], config._CONFIG)
+    assert [o.status for o in parsed_eks.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in parsed_eks.issues] == ["source.unsupported_structure"]
+
+
+def test_si_arso_amp_planner_merges_differing_fetch_windows() -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.request_planning import ConsumerNeed
+    from rivretrieve._internal.source_series import SeriesScope, SeriesWindow
+
+    fw1 = _make_fetch_window(WE(2026, 11, 20, 0, 0, 0, 0), WE(2026, 11, 22, 0, 0, 0, 0))
+    fw2 = _make_fetch_window(WE(2026, 11, 21, 0, 0, 0, 0), WE(2026, 11, 25, 0, 0, 0, 0))
+    need1 = ConsumerNeed(
+        station="1060",
+        product=primitives.ProductId("operational_stage_10min"),
+        scope=SeriesScope(provider_ids=("si_arso",), station_ids=("1060",), product_ids=("operational_stage_10min",)),
+        known_series=(),
+        interval=RequestedInterval(datetime(2026, 11, 20), datetime(2026, 11, 22)),
+        window=SeriesWindow(start=datetime(2026, 11, 20), end=datetime(2026, 11, 22)),
+        fetch_window=fw1,
+        rendered=(),
+    )
+    need2 = ConsumerNeed(
+        station="1060",
+        product=primitives.ProductId("operational_discharge_10min"),
+        scope=SeriesScope(
+            provider_ids=("si_arso",), station_ids=("1060",), product_ids=("operational_discharge_10min",)
+        ),
+        known_series=(),
+        interval=RequestedInterval(datetime(2026, 11, 21), datetime(2026, 11, 25)),
+        window=SeriesWindow(start=datetime(2026, 11, 21), end=datetime(2026, 11, 25)),
+        fetch_window=fw2,
+        rendered=(),
+    )
+    plan = fetch.SiArsoRequestPlanner().plan_observations((need1, need2), {}, config._CONFIG)
+    assert len(plan.requests) == 1
+    assert plan.requests[0].fetch_window.start == fw1.start
+    assert plan.requests[0].fetch_window.end == fw2.end

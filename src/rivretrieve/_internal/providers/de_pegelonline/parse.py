@@ -24,7 +24,6 @@ from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
 from rivretrieve._internal.providers.de_pegelonline.annotations import DE_PEGELONLINE_TRM_SCHEMA
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
 )
@@ -152,34 +151,15 @@ def _build_rows_frame(
 
 def _build_annotations(
     *,
-    station: str,
-    product: ProductId,
-    definition: SourceSeries,
-    times: list[datetime],
-    time_zones: list[str],
+    rows_df: pl.DataFrame,
     differences: list[float | None],
 ) -> AnnotationBundle:
-    n = len(times)
-    if not differences or n == 0:
+    if not differences or rows_df.is_empty():
         return AnnotationBundle.empty()
-    fact = definition.facts[0]
-    ann_frame = pl.DataFrame(
-        {
-            "series_id": pl.repeat(definition.series_id, n, dtype=pl.String, eager=True),
-            "facts_id": pl.repeat(fact.facts_id, n, dtype=pl.String, eager=True),
-            "station_id": pl.repeat(station, n, dtype=pl.String, eager=True),
-            "product_id": pl.repeat(str(product), n, dtype=pl.String, eager=True),
-            "time": pl.Series("time", times, dtype=pl.Datetime("us")),
-            "time_zone": pl.Series("time_zone", time_zones, dtype=pl.String),
-            "measured": pl.repeat(True, n, dtype=pl.Boolean, eager=True),
-            "difference": pl.Series("difference", differences, dtype=pl.Float64),
-        },
-        schema={**OBSERVATION_STRUCTURAL_SCHEMA, **DE_PEGELONLINE_TRM_SCHEMA.polars_schema()},
-    )
-    ann_table = ObservationAnnotationTable.from_rows(
+    ann_table = ObservationAnnotationTable.from_measured_rows(
         schema=DE_PEGELONLINE_TRM_SCHEMA,
-        rows=ann_frame,
-        measurement_indices=list(range(n)),
+        rows=rows_df,
+        columns={"difference": differences},
     )
     return AnnotationBundle(observation_tables={DE_PEGELONLINE_TRM_SCHEMA.schema_id: ann_table})
 
@@ -369,11 +349,7 @@ def _parse_records(payload: Payload, station: str, product: ProductId) -> Parsed
         time_zones=time_zones,
     )
     annotations = _build_annotations(
-        station=station,
-        product=product,
-        definition=definition,
-        times=times,
-        time_zones=time_zones,
+        rows_df=rows_df,
         differences=differences,
     )
     bounds = _covered_bounds(window, times, retrieved)

@@ -5,14 +5,11 @@ from __future__ import annotations
 from collections.abc import Hashable, Mapping
 from dataclasses import replace
 from datetime import datetime
+from typing import Literal
 
 from rivretrieve._internal.authentication import CredentialExchangeError
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
-    FetchWindow,
     ProviderConfig,
-    RenderedWindow,
-    SourceAcquisition,
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
@@ -21,10 +18,7 @@ from rivretrieve._internal.providers.ar_ina.config import (
     ArInaSeriesLookupCoordinates,
     ArInaSourceCoordinates,
 )
-from rivretrieve._internal.providers.ar_ina.parse import (
-    parse,
-    reused_series,
-)
+from rivretrieve._internal.providers.ar_ina.parse import parse
 from rivretrieve._internal.providers.ar_ina.parse import (
     resolve_series_lookup as resolve_series_lookup,
 )
@@ -42,8 +36,6 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     ResolvedLookup,
-    _merge_fetch_windows,
-    execute_planned_acquisition,
 )
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
@@ -54,12 +46,11 @@ from rivretrieve._internal.source_series import (
     SeriesScope,
     SeriesWindow,
     SourceSeries,
-    TimeAxis,
+    reuse_known_series,
     stable_id,
 )
 from rivretrieve._internal.transport import (
     HttpMethod,
-    Transport,
     TransportFailure,
     TransportRequest,
 )
@@ -177,7 +168,7 @@ class ArInaRequestPlanner:
                             ArInaSeriesLookupCoordinates(coords.var_id, coords.proc_id)
                         ),
                         fetch_window=need.fetch_window,
-                        window_in_identity=True,
+                        window_in_identity=False,
                         emit_payload=True,
                         service_id="ar_ina.alerta5",
                         optional=False,
@@ -187,7 +178,7 @@ class ArInaRequestPlanner:
                 continue
 
             if coords.published_series_id is not None:
-                fixed = reused_series(
+                fixed = reuse_known_series(
                     source_series(
                         need.station,
                         str(need.product),
@@ -212,10 +203,11 @@ class ArInaRequestPlanner:
                             ArInaSeriesLookupCoordinates(coords.var_id, coords.proc_id, best_effort=True)
                         ),
                         fetch_window=need.fetch_window,
-                        window_in_identity=True,
+                        window_in_identity=False,
                         emit_payload=True,
                         service_id="ar_ina.alerta5",
                         optional=True,
+                        interpret_payload=parse,
                         on_failure=_on_annotation_lookup_failure,
                     )
                 )
@@ -229,11 +221,6 @@ class ArInaRequestPlanner:
     ) -> ObservationPlan:
         if not needs:
             return ObservationPlan()
-        operation_fetch_window = _merge_fetch_windows([need.fetch_window for need in needs])
-        requested_window = SeriesWindow(
-            start=datetime.fromisoformat(operation_fetch_window.start.isoformat()),
-            end=datetime.fromisoformat(operation_fetch_window.end.isoformat()),
-        )
         requests: list[PlannedObservationRequest] = []
         definitions: dict[str, SourceSeries] = {}
         inventories: list[InventorySnapshot] = []
@@ -241,6 +228,10 @@ class ArInaRequestPlanner:
         issues: list[Issue] = []
 
         for need in needs:
+            need_window = SeriesWindow(
+                start=datetime.fromisoformat(need.fetch_window.start.isoformat()),
+                end=datetime.fromisoformat(need.fetch_window.end.isoformat()),
+            )
             coords = _validated_need(need, config)
             pair_scope, pair_known, sync_ready = _pair_context(need, coords)
             lookup_acq_id: str | None = None
@@ -290,22 +281,52 @@ class ArInaRequestPlanner:
                     sorted(merged.values(), key=lambda item: int(item.identity.published_id or "0"))
                 )
                 prerequisite_ids: tuple[str, ...] = (lookup_acq_id,)
-            elif coords.published_series_id is not None:
-                fixed = reused_series(
-                    source_series(
-                        need.station,
-                        str(need.product),
-                        published_series_id=coords.published_series_id,
-                        origin="catalogue",
-                        identity_evidence=CATALOGUE_IDENTITY_EVIDENCE,
-                    ),
-                    pair_known,
-                )
-                established_series = (fixed,)
-                prerequisite_ids = ()
             else:
-                established_series = tuple(sorted(pair_known, key=lambda item: int(item.identity.published_id or "0")))
+                if coords.published_series_id is not None:
+                    fixed = reuse_known_series(
+                        source_series(
+                            need.station,
+                            str(need.product),
+                            published_series_id=coords.published_series_id,
+                            origin="catalogue",
+                            identity_evidence=CATALOGUE_IDENTITY_EVIDENCE,
+                        ),
+                        pair_known,
+                    )
+                    established_series = (fixed,)
+                else:
+                    established_series = tuple(
+                        sorted(pair_known, key=lambda item: int(item.identity.published_id or "0"))
+                    )
                 prerequisite_ids = ()
+                ann_res = lookups.get(
+                    ((_ANNOTATION_LOOKUP_KEY, need.station, need.product), need.station, need.product)
+                )
+                if (
+                    isinstance(ann_res, ResolvedLookup)
+                    and ann_res.parsed is not None
+                    and ann_res.payload is not None
+                    and ann_res.parsed.series
+                ):
+                    lookup_acq_id = ann_res.acquisition_id
+                    lookup_retrieved_at = (
+                        ann_res.payload.origin.retrieved_at
+                        if isinstance(ann_res.payload.origin.retrieved_at, datetime)
+                        else None
+                    )
+                    discovered_by_id = {item.series_id: item for item in ann_res.parsed.series}
+                    historical = {
+                        item.series_id: item for item in established_series if item.series_id not in discovered_by_id
+                    }
+                    if historical:
+                        inventory_incomplete_reason = (
+                            "Previously known INA series is absent from current /obs/puntual/series metadata; "
+                            "historical inventory remains unresolved"
+                        )
+                    merged = {**historical, **discovered_by_id}
+                    established_series = tuple(
+                        sorted(merged.values(), key=lambda item: int(item.identity.published_id or "0"))
+                    )
 
             for item in established_series:
                 definitions[item.series_id] = item
@@ -330,13 +351,21 @@ class ArInaRequestPlanner:
                 station_ids=(need.station,),
                 product_ids=(str(need.product),),
             )
+            if lookup_acq_id is not None:
+                inventory_origin: Literal["catalogue", "response", "compiled"] = "response"
+            elif coords.published_series_id is not None:
+                inventory_origin = "catalogue"
+            elif established_series and established_series[0].identity.origin in ("catalogue", "response", "compiled"):
+                inventory_origin = established_series[0].identity.origin
+            else:
+                inventory_origin = "catalogue"
             pair_inventory = InventorySnapshot(
                 snapshot_id=stable_id(
                     "ar_ina",
                     "pair-series-inventory",
                     need.station,
                     str(need.product),
-                    requested_window.model_dump_json(),
+                    need_window.model_dump_json(),
                     lookup_acq_id if lookup_acq_id is not None else "known-series",
                     incomplete_reason,
                     *(item.series_id for item in established_series),
@@ -356,9 +385,9 @@ class ArInaRequestPlanner:
                     if lookup_acq_id is not None
                     else "INA Alerta5 catalogue-established station-variable-procedure inventory"
                 ),
-                origin="response",
+                origin=inventory_origin,
                 acquired_at=lookup_retrieved_at,
-                window=requested_window,
+                window=need_window,
                 evidence=(
                     (f"source-call:{lookup_acq_id}",) if lookup_acq_id is not None else (CATALOGUE_IDENTITY_EVIDENCE,)
                 ),
@@ -382,7 +411,7 @@ class ArInaRequestPlanner:
                         series_id=None,
                         station_id=need.station,
                         product_id=str(need.product),
-                        window=requested_window,
+                        window=need_window,
                         status=status,
                         reason=reason,
                         retrieved_at=lookup_retrieved_at,
@@ -440,71 +469,6 @@ class ArInaRequestPlanner:
             outcomes=tuple(outcomes),
             issues=tuple(issues),
         )
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Fetch INA Alerta5 punctual observation spans while verifying unestablished series first.
-
-    ``GET /obs/puntual/series/{series_id}/observaciones`` with ``skip_nulls=true``
-    avoids upstream ``generateRegularSeries`` boundary-null corruption, but
-    bypasses INA's server-side series existence check (returning ``200 []`` even
-    for nonexistent ``series_id`` values) and omits ``estacion_id`` on
-    observation rows. Consequently, whenever ``known_series`` does not already
-    establish the concrete ``INA.Alerta5.series_id`` for a station-product pair
-    or an explicit caller selector, ``fetch`` first queries
-    ``GET /obs/puntual/series?estacion_id=...&var_id=...&proc_id=...&format=json``
-    to verify station ownership and series existence before requesting
-    observation chunks.
-    """
-    if not stations or not products:
-        raise FatalContractError("ar_ina fetch requires at least one station and product")
-
-    for product in products:
-        _coordinates(product, config)
-        windows = rendered_windows.get(product, ())
-        if not windows:
-            raise FatalContractError(f"ar_ina fetch requires at least one rendered window for {product}")
-        for window in windows:
-            if window.stop is None or window.bounds is None:
-                raise FatalContractError(
-                    f"ar_ina rendered windows for {product} require closed endpoints and engine bounds"
-                )
-
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=station,
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={"provider_ids": ("ar_ina",), "station_ids": (station,), "product_ids": (str(product),)}
-                )
-                if scope is not None
-                else SeriesScope(provider_ids=("ar_ina",), station_ids=(station,), product_ids=(str(product),))
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows[product],
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(ArInaRequestPlanner(), needs, config, transport)
 
 
 def _coordinates(product: ProductId, config: ProviderConfig) -> ArInaSourceCoordinates:

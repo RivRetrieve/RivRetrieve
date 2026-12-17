@@ -28,7 +28,6 @@ from rivretrieve._internal.providers.bg_nimh.series import (
     source_series,
 )
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
     SeriesAnnotationTable,
@@ -97,14 +96,21 @@ def _decode_daily_csv_structure(content: bytes) -> dict[str, _RawStationRow]:
         raise UnsupportedSourceStructureError("bg_nimh daily CSV payload is empty")
 
     reader = csv.reader(io.StringIO("\n".join(lines)))
-    header = [col.strip() for col in next(reader)]
+    try:
+        header = [col.strip() for col in next(reader)]
+    except csv.Error as error:
+        raise UnsupportedSourceStructureError(f"bg_nimh daily CSV could not be decoded: {error}") from error
     if tuple(header) != CSV_COLUMNS:
         raise UnsupportedSourceStructureError(
             f"bg_nimh daily CSV header mismatch: expected {list(CSV_COLUMNS)!r}, got {header!r}"
         )
 
     rows: dict[str, _RawStationRow] = {}
-    for line_no, raw_row in enumerate(reader, start=2):
+    try:
+        parsed_rows = list(enumerate(reader, start=2))
+    except csv.Error as error:
+        raise UnsupportedSourceStructureError(f"bg_nimh daily CSV could not be decoded: {error}") from error
+    for line_no, raw_row in parsed_rows:
         if len(raw_row) != len(CSV_COLUMNS):
             raise UnsupportedSourceStructureError(
                 f"bg_nimh daily CSV line {line_no} expected {len(CSV_COLUMNS)} columns, got {len(raw_row)}"
@@ -272,26 +278,21 @@ def _build_pair_parsed_series(
         return _failed_parsed_series(pair_payload, station, product, error)
     measured = value is not None
 
-    ann_schema = {**OBSERVATION_STRUCTURAL_SCHEMA, **BG_NIMH_OBSERVATION_SCHEMA.polars_schema()}
-    ann_frame = pl.DataFrame(
-        {
-            "series_id": [definition.series_id],
-            "facts_id": [fact.facts_id],
-            "station_id": [station],
-            "product_id": [str(product)],
-            "time": [obs_time],
-            "time_zone": ["Europe/Sofia"],
-            "measured": [measured],
+    obs_table = ObservationAnnotationTable.from_slot_rows(
+        schema=BG_NIMH_OBSERVATION_SCHEMA,
+        series_id=definition.series_id,
+        facts_id=fact.facts_id,
+        station_id=station,
+        product_id=str(product),
+        times=[obs_time],
+        time_zone="Europe/Sofia",
+        measured=[measured],
+        measurement_indices=[0] if measured else [None],
+        columns={
             "delta_h_cm": [delta_h_cm],
             "flow_threshold_code": [station_row.flow_threshold_code],
             "stage_trend_code": [station_row.stage_trend_code],
         },
-        schema=ann_schema,
-    )
-    obs_table = ObservationAnnotationTable.from_rows(
-        schema=BG_NIMH_OBSERVATION_SCHEMA,
-        rows=ann_frame,
-        measurement_indices=[0] if measured else [None],
     )
     annotations = AnnotationBundle(
         observation_tables={BG_NIMH_OBSERVATION_SCHEMA.schema_id: obs_table},

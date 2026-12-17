@@ -108,9 +108,9 @@ def test_france_parser_measurement_cells_keep_absence_distinct_from_null(retaine
         if mutation in ("missing", "true", "false"):
             assert result.rows.is_empty()
             assert result.outcomes
-            assert all(outcome.status == "unsupported" and outcome.reason for outcome in result.outcomes)
+            assert all(outcome.status == "failed" and outcome.reason for outcome in result.outcomes)
             assert all(outcome.series_id == baseline.series[0].series_id for outcome in result.outcomes)
-            assert any(issue.code == "unsupported_source_structure" for issue in result.issues)
+            assert any(issue.code == "source.unsupported_structure" for issue in result.issues)
         else:
             assert result.rows.height == baseline.rows.height
             assert all(outcome.status in ("success", "empty") for outcome in result.outcomes)
@@ -146,7 +146,7 @@ def test_public_france_measurement_cells_keep_absence_distinct_from_null(
     if mutation in ("missing", "true", "false"):
         assert result.data.is_empty(), "malformed cells must not become numeric or published-null rows"
         assert result.outcomes
-        expected_statuses = {"unsupported", "unresolved"} if provider == "fr_hubeau" else {"unsupported"}
+        expected_statuses = {"failed", "unresolved"} if provider == "fr_hubeau" else {"failed"}
         assert {outcome.status for outcome in result.outcomes} == expected_statuses
         assert all(outcome.series_id == selection.series[0].series_id for outcome in result.outcomes)
         if provider == "fr_hubeau":
@@ -156,7 +156,7 @@ def test_public_france_measurement_cells_keep_absence_distinct_from_null(
                 if snapshot.origin == "response"
             )
         assert all(outcome.reason for outcome in result.outcomes)
-        assert any(issue.code == "unsupported_source_structure" for issue in result.issues)
+        assert any(issue.code == "source.unsupported_structure" for issue in result.issues)
         assert rr.cache_status(provider).coverage == ()
     else:
         assert result.data.height == count
@@ -194,11 +194,11 @@ def test_bad_daily_measurement_does_not_discard_independent_recorded_statistic(
     result = rr.fetch(selection, start="2025-01-03", end="2025-01-03", receipts=True, on_issue="ignore")
     assert result.data.height == 1
     successful = next(outcome for outcome in result.outcomes if outcome.status == "success")
-    unsupported = next(outcome for outcome in result.outcomes if outcome.status == "unsupported")
-    assert successful.series_id != unsupported.series_id
+    failed = next(outcome for outcome in result.outcomes if outcome.status == "failed")
+    assert successful.series_id != failed.series_id
     assert result.data["series_id"].unique().to_list() == [successful.series_id]
-    assert result.data.filter(pl.col("series_id") == unsupported.series_id).is_empty()
+    assert result.data.filter(pl.col("series_id") == failed.series_id).is_empty()
     by_id = {series.series_id: series for series in result.source_series}
     assert by_id[successful.series_id].facts[0].statistic.value == "max"
-    assert by_id[unsupported.series_id].facts[0].statistic.value == "mean"
+    assert by_id[failed.series_id].facts[0].statistic.value == "mean"
     assert maximum.content in [entry.content for entry in result.receipts.entries]

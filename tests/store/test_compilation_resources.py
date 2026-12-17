@@ -16,11 +16,11 @@ from rivretrieve._internal.store.resources import (
 )
 
 
-def test_compile_and_replay_estimate_only_future_growth() -> None:
-    # Journal=160*10; the provider supplies its output estimate separately.
+def test_compile_estimates_only_future_growth() -> None:
     assert compiled_store_growth(CompilationPhase.COMPILE, 10, 720) == 64 * 1024**2 + 2320
-    assert compiled_store_growth(CompilationPhase.REPLAY, 10, 720) == 64 * 1024**2
     assert compiled_store_growth(CompilationPhase.COMPILE, 20, 1440) == 64 * 1024**2 + 4640
+    with pytest.raises(ValueError, match="compilation phase"):
+        compiled_store_growth(CompilationPhase.EXTRACTION, 10, 720)
 
 
 @pytest.mark.parametrize("same_device", [False, True])
@@ -53,10 +53,10 @@ def test_later_refusal_reports_phase_and_preserves_inputs(tmp_path) -> None:
     original.write_bytes(b"source")
     resources = CompilationResources(ProviderId("pl_imgw"), tmp_path, lambda _: 4095)
     with pytest.raises(InsufficientPreparationSpaceError) as caught:
-        resources.check(CompilationSpaceEstimate(CompilationPhase.REPLAY, 1))
+        resources.check(CompilationSpaceEstimate(CompilationPhase.COMPILE, 1))
     assert caught.value.required_bytes == 4096
     assert caught.value.available_bytes == 4095
-    assert "replay" in str(caught.value)
+    assert "compilation" in str(caught.value)
     assert "No download was started" not in str(caught.value)
     assert original.read_bytes() == b"source"
 
@@ -86,13 +86,13 @@ def test_windows_temp_resolution_uses_native_backend(tmp_path, monkeypatch) -> N
     assert resolve_sqlite_temp_directory() == tmp_path
 
 
-def test_imgw_admission_uses_census_and_maximum_active_year(tmp_path) -> None:
+def test_imgw_admission_uses_single_pass_spill_and_conditional_sort(tmp_path) -> None:
     import zipfile
 
     from rivretrieve._internal.providers.pl_imgw import bulk
 
     sources = (
-        ("codz_2022.zip", "1;S;R;2022;01;01;100;1;2;11\r\n1;S;R;2022;03;01;100;1;2;1\r\n"),
+        ("codz_2022.zip", "2;S;R;2022;01;01;100;1;2;11\r\n2;S;R;2022;03;01;100;1;2;1\r\n"),
         ("codz_2023.zip", "1;S;R;2023;01;01;100;1;2;11\r\n"),
     )
     paths = []
@@ -104,14 +104,12 @@ def test_imgw_admission_uses_census_and_maximum_active_year(tmp_path) -> None:
         paths.append(path)
     estimates = []
     resources = SimpleNamespace(check=estimates.append)
-    for phase in (CompilationPhase.COMPILE, CompilationPhase.REPLAY):
-        bulk.decode_imgw_batches(tuple(paths), resources=resources, phase=phase)
-    # Calendar 2022 has two records and both archives can contribute to it.
-    sort_growth = (3 * (1024 * 2 + expanded) + 1) // 2
-    assert estimates == [
-        CompilationSpaceEstimate(CompilationPhase.COMPILE, 64 * 1024**2 + 160 * 3 + 24 * 9 + sort_growth),
-        CompilationSpaceEstimate(CompilationPhase.REPLAY, 64 * 1024**2 + sort_growth),
-    ]
+    stream = bulk.decode_imgw_batches(tuple(paths), resources=resources)
+    stream.batches.close()
+    assert len(estimates) == 2
+    assert estimates[0] == CompilationSpaceEstimate(CompilationPhase.EXTRACTION, expanded)
+    assert estimates[1].phase is CompilationPhase.COMPILE
+    assert estimates[1].workspace_bytes > 64 * 1024**2 + 160 * 3 + 24 * 9
 
 
 @pytest.mark.parametrize("zipped", [False, True])
@@ -125,27 +123,24 @@ def test_hydat_admission_reuses_month_census_and_accounts_native_sort(tmp_path, 
     _representative_hydat(database)
     expanded = database.stat().st_size
     artifact = database
-    extraction = 0
     if zipped:
         artifact = tmp_path / "Hydat.zip"
         with zipfile.ZipFile(artifact, "w") as archive:
             archive.write(database, database.name)
-        extraction = expanded
     estimates = []
     resources = SimpleNamespace(check=estimates.append)
-    for phase in (CompilationPhase.COMPILE, CompilationPhase.REPLAY):
-        bulk.decode_hydat_batches(artifact, resources=resources, phase=phase)
+    stream = bulk.decode_hydat_batches(artifact, resources=resources)
+    stream.batches.close()
     full = [item for item in estimates if item.phase is not CompilationPhase.EXTRACTION]
     assert full == [
         CompilationSpaceEstimate(
             CompilationPhase.COMPILE,
-            extraction + 64 * 1024**2 + 160 * 10 + max(24 * 304, (expanded + 1) // 2),
+            64 * 1024**2 + 160 * 10 + max(24 * 304, (expanded + 1) // 2),
             (3 * expanded + 1) // 2,
         ),
-        CompilationSpaceEstimate(CompilationPhase.REPLAY, extraction + 64 * 1024**2, (3 * expanded + 1) // 2),
     ]
     assert [item.workspace_bytes for item in estimates if item.phase is CompilationPhase.EXTRACTION] == (
-        [expanded, expanded] if zipped else []
+        [expanded] if zipped else []
     )
 
 
@@ -160,7 +155,11 @@ def test_late_imgw_sort_disk_failure_preserves_prior_and_external_original(tmp_p
     first = _tiny_artifact(tmp_path, "codz_2022_03.zip", b"1;S;R;2022;03;01;100;1;2;1\r\n")
     _compile_declared((first,), root)
     before = {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
-    artifact = _tiny_artifact(tmp_path, "codz_2022_03.zip", b"1;S;R;2022;03;01;100;3;4;1\r\n")
+    artifact = _tiny_artifact(
+        tmp_path,
+        "codz_2022_03.zip",
+        b"2;S;R;2022;03;01;100;3;4;1\r\n1;S;R;2022;03;02;101;5;6;1\r\n",
+    )
     original_bytes = artifact.path.read_bytes()
     connect = sqlite3.connect
     inserted = []
@@ -249,7 +248,7 @@ def test_native_sqlite_temp_resolution_refuses_cygwin(monkeypatch) -> None:
         resolve_sqlite_temp_directory()
 
 
-@pytest.mark.parametrize(("expanded", "additional"), [(300, 2878), (2092, 10942)])
+@pytest.mark.parametrize(("expanded", "additional"), [(300, 892), (2092, 6268)])
 def test_imgw_estimate_includes_excess_source_width(tmp_path, expanded, additional) -> None:
     import zipfile
 
@@ -262,10 +261,12 @@ def test_imgw_estimate_includes_excess_source_width(tmp_path, expanded, addition
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(path.stem + ".csv", body)
     estimates = []
-    bulk.decode_imgw_batches(path, resources=SimpleNamespace(check=estimates.append))
-    # One record, three output rows. Includes journal, excess-width output,
-    # maintained ordering and metadata. Expected numbers are worked by hand.
-    assert estimates == [CompilationSpaceEstimate(CompilationPhase.COMPILE, 64 * 1024**2 + additional)]
+    stream = bulk.decode_imgw_batches(path, resources=SimpleNamespace(check=estimates.append))
+    stream.batches.close()
+    assert estimates == [
+        CompilationSpaceEstimate(CompilationPhase.EXTRACTION, expanded),
+        CompilationSpaceEstimate(CompilationPhase.COMPILE, 64 * 1024**2 + additional),
+    ]
 
 
 def test_sqlite_resolution_in_process_with_startup_temp_environment(tmp_path) -> None:

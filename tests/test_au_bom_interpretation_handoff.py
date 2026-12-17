@@ -11,6 +11,7 @@ import polars.testing as pl_testing
 import pytest
 
 import rivretrieve._internal.driver as driver_module
+import rivretrieve._internal.driver.pair_execution as driver_pair_execution
 from rivretrieve._internal.engine import (
     ObservationRequest,
     Payload,
@@ -144,7 +145,7 @@ def test_au_bom_reuses_list_interpretation_and_matches_parse_baseline(
     _Stages.request_planner = AuBomRequestPlanner()
     _Stages.parse = staticmethod(spied_parse)
 
-    orig_exec = driver_module.execute_planned_acquisition
+    orig_exec = driver_pair_execution.execute_planned_acquisition
 
     def _recording_exec(*args: Any, **kwargs: Any) -> SourceAcquisition:
         acquisition = orig_exec(*args, **kwargs)
@@ -153,7 +154,7 @@ def test_au_bom_reuses_list_interpretation_and_matches_parse_baseline(
         captured.append(acquisition)
         return acquisition
 
-    monkeypatch.setattr(driver_module, "execute_planned_acquisition", _recording_exec)
+    monkeypatch.setattr(driver_pair_execution, "execute_planned_acquisition", _recording_exec)
     result = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=_Transport(), receipts=receipts)
 
     assert decode_calls == 1, f"getTimeseriesList was decoded {decode_calls} times, expected exactly 1"
@@ -170,7 +171,7 @@ def test_au_bom_reuses_list_interpretation_and_matches_parse_baseline(
     _BaselineStages.parse = staticmethod(real_parse)
 
     monkeypatch.setattr(
-        driver_module,
+        driver_pair_execution,
         "execute_planned_acquisition",
         lambda *args, **kwargs: replace(captured[0], interpretations=()),
     )
@@ -218,7 +219,7 @@ def test_au_bom_reuses_malformed_list_interpretation_and_matches_parse_baseline(
     _Stages.request_planner = AuBomRequestPlanner()
     _Stages.parse = staticmethod(spied_parse)
 
-    orig_exec = driver_module.execute_planned_acquisition
+    orig_exec = driver_pair_execution.execute_planned_acquisition
 
     def _recording_exec(*args: Any, **kwargs: Any) -> SourceAcquisition:
         acquisition = orig_exec(*args, **kwargs)
@@ -226,7 +227,7 @@ def test_au_bom_reuses_malformed_list_interpretation_and_matches_parse_baseline(
         captured.append(acquisition)
         return acquisition
 
-    monkeypatch.setattr(driver_module, "execute_planned_acquisition", _recording_exec)
+    monkeypatch.setattr(driver_pair_execution, "execute_planned_acquisition", _recording_exec)
     result = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=_Transport())
 
     assert au_bom_fetch_mod.AuBomTimeseriesListCoordinates not in parse_coords
@@ -242,7 +243,7 @@ def test_au_bom_reuses_malformed_list_interpretation_and_matches_parse_baseline(
     _BaselineStages.parse = staticmethod(real_parse)
 
     monkeypatch.setattr(
-        driver_module,
+        driver_pair_execution,
         "execute_planned_acquisition",
         lambda *args, **kwargs: replace(captured[0], interpretations=()),
     )
@@ -326,7 +327,7 @@ def test_au_bom_reuses_list_interpretation_across_shared_multi_product_group(
     _Stages.request_planner = AuBomRequestPlanner()
     _Stages.parse = staticmethod(spied_parse)
 
-    orig_exec = driver_module.execute_planned_acquisition
+    orig_exec = driver_pair_execution.execute_planned_acquisition
 
     def _recording_exec(*args: Any, **kwargs: Any) -> SourceAcquisition:
         acquisition = orig_exec(*args, **kwargs)
@@ -335,7 +336,7 @@ def test_au_bom_reuses_list_interpretation_across_shared_multi_product_group(
         captured.append(acquisition)
         return acquisition
 
-    monkeypatch.setattr(driver_module, "execute_planned_acquisition", _recording_exec)
+    monkeypatch.setattr(driver_pair_execution, "execute_planned_acquisition", _recording_exec)
     result = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=_Transport(), receipts=receipts)
 
     assert decode_calls == 1, f"getTimeseriesList was decoded {decode_calls} times, expected exactly 1"
@@ -352,7 +353,7 @@ def test_au_bom_reuses_list_interpretation_across_shared_multi_product_group(
     _BaselineStages.parse = staticmethod(real_parse)
 
     monkeypatch.setattr(
-        driver_module,
+        driver_pair_execution,
         "execute_planned_acquisition",
         lambda *args, **kwargs: replace(captured[0], interpretations=()),
     )
@@ -400,7 +401,7 @@ def test_au_bom_reuses_malformed_list_interpretation_across_shared_multi_product
     _Stages.request_planner = AuBomRequestPlanner()
     _Stages.parse = staticmethod(spied_parse)
 
-    orig_exec = driver_module.execute_planned_acquisition
+    orig_exec = driver_pair_execution.execute_planned_acquisition
 
     def _recording_exec(*args: Any, **kwargs: Any) -> SourceAcquisition:
         acquisition = orig_exec(*args, **kwargs)
@@ -408,7 +409,7 @@ def test_au_bom_reuses_malformed_list_interpretation_across_shared_multi_product
         captured.append(acquisition)
         return acquisition
 
-    monkeypatch.setattr(driver_module, "execute_planned_acquisition", _recording_exec)
+    monkeypatch.setattr(driver_pair_execution, "execute_planned_acquisition", _recording_exec)
     result = driver_module.drive(req, _Stages(), provenance=_provenance(req), transport=_Transport())
 
     assert au_bom_fetch_mod.AuBomTimeseriesListCoordinates not in parse_coords
@@ -424,7 +425,7 @@ def test_au_bom_reuses_malformed_list_interpretation_across_shared_multi_product
     _BaselineStages.parse = staticmethod(real_parse)
 
     monkeypatch.setattr(
-        driver_module,
+        driver_pair_execution,
         "execute_planned_acquisition",
         lambda *args, **kwargs: replace(captured[0], interpretations=()),
     )

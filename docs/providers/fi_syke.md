@@ -8,10 +8,11 @@
 | Country | Finland |
 | Published by | Suomen ympäristökeskus (Syke), the Finnish Environment Institute |
 | Read from | Syke's Hydrologiarajapinta OData hydrology interface (`rajapinnat.ymparisto.fi`) |
-| Quantities | Daily discharge, stage and surface water temperature |
+| Quantities | Daily discharge and stage; surface water temperature |
 | Stations in the catalogue | 2,543. Availability depends on quantity |
 | Station metadata | Station name and water-body name. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit; 500-row OData server page size. Inspect with `rr.policy("fi_syke")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by Syke | Creative Commons Attribution 4.0 (CC BY 4.0) |
 | Agency documentation | [Syke open data and web services](https://www.syke.fi/en-US/Open_information/Open_web_services) |
 
@@ -50,10 +51,11 @@ time,time_zone,value,unit
 The request returned seven daily values in m³/s, one for each date from January 1
 to 7. The preview shows the first three. The empty tuple `()` means retrieval
 reported no issues; it does not establish the quality of the values. `time_zone`
-is `unknown` because Syke's timestamps carry no UTC offset. All three `fi_syke`
-series have `frequency="P1D"`, and the request did not restrict by `statistic`
-because Syke's service does not state whether a daily value is a mean, an
-instantaneous reading, or another statistic.
+is `unknown` because Syke's timestamps carry no UTC offset. Discharge and stage
+have `frequency="P1D"`, while surface water temperature has unknown frequency.
+The request did not restrict by `statistic` because Syke's service does not
+state whether a published value is a mean, an instantaneous reading, or another
+statistic.
 
 `cache="bypass"` requests Syke's service rather than a local cache. This output
 was checked live on 2026-11-08. Published values can change, so a later
@@ -85,17 +87,21 @@ products.
 |---|---|---|---|---|---|
 | `discharge` | Virtaama | Daily | Unknown | m³/s | m³/s |
 | `stage` | Vedenkorkeus | Daily | Unknown | cm | m |
-| `temperature` | LampoPintavesi | Daily | Unknown | °C | °C |
+| `temperature` | LampoPintavesi | Unknown | Unknown | °C | °C |
 
 The source field is the Hydrologiarajapinta OData entity-set name, where each
-row's numeric reading is published in `Arvo`. Each quantity has one daily
-series per station, so `variant` stays unset (`variant=None`). RivRetrieve
-converts stage from centimetres to metres; discharge and surface water
-temperature need no unit conversion. All three series have `frequency="P1D"`,
-whereas `statistic` is `unknown` because Syke's documentation and metadata
-tables do not state whether a published daily value is a mean, an instantaneous
-reading, or another aggregation. Do not filter by `statistic="mean"` when
-selecting `fi_syke` series.
+row's numeric reading is published in `Arvo`. Each quantity has one series per
+station, so `variant` stays unset (`variant=None`). RivRetrieve converts stage
+from centimetres to metres; discharge and surface water temperature need no unit
+conversion. Discharge and stage have `frequency="P1D"`. Surface water
+temperature has unknown frequency (`frequency=None`,
+`frequency_state="source_silent"`): while most published readings are
+midnight-stamped, Syke's `LampoPintavesi` table contains historical non-midnight
+and multi-reading days, and RivRetrieve returns all published timestamps
+verbatim. `statistic` is `unknown` for all three quantities because Syke's
+documentation and metadata tables do not state whether a published value is a
+mean, an instantaneous reading, or another aggregation. Do not filter by
+`statistic="mean"` when selecting `fi_syke` series.
 
 Stage is an absolute water-surface elevation relative to a Finnish national
 height datum, not a small reading relative to a local gauge zero: published

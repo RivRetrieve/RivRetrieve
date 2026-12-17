@@ -106,7 +106,13 @@ _EVE_SUBDAILY_WINDOW = WindowDeclaration(
     fetch_padding=timedelta(0),
 )
 
-# Rolling real-time feeds (10-day portata_istantanea.json, 15-day rt_data) are unwindowed snapshots.
+_RT_DATA_WINDOW = WindowDeclaration(
+    granularity=WindowGranularity("date"),
+    rendering=WindowRenderingVocabulary.DATE,
+    stop_convention=StopConvention.INCLUSIVE,
+)
+
+# Rolling real-time feed (10-day portata_istantanea.json) is an unwindowed snapshot.
 _ROLLING_WINDOW = WindowDeclaration(
     granularity=WindowGranularity("none"),
     rendering=WindowRenderingVocabulary.NONE,
@@ -137,6 +143,8 @@ def window_declarations() -> ProductWindowDeclarations:
         pid = ProductId(spec.product_id)
         if spec.stream == "eve_rest":
             declarations[pid] = _EVE_DAILY_WINDOW if spec.frequency == "P1D" else _EVE_SUBDAILY_WINDOW
+        elif spec.stream == "rt_data":
+            declarations[pid] = _RT_DATA_WINDOW
         else:
             declarations[pid] = _ROLLING_WINDOW
     return ProductWindowDeclarations(products=declarations)

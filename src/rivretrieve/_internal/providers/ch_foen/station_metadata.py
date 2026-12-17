@@ -499,45 +499,16 @@ def read_station_metadata_sources(
 
 
 def _response_receipt(receipt_bytes: bytes, body: bytes, source_url: str) -> tuple[dict, datetime, str]:
-    try:
-        receipt = json.loads(receipt_bytes)
-        if (
-            not isinstance(receipt, dict)
-            or receipt.get("fresh_acquisition") is not True
-            or receipt.get("stopped") != "terminal_response"
-        ):
-            raise ValueError("invalid receipt state")
-        hops = receipt["hops"]
-        if not isinstance(hops, list) or len(hops) != 1 or not isinstance(hops[0], dict):
-            raise ValueError("invalid receipt hops")
-        hop = hops[0]
-        if (
-            hop.get("hop") != 0
-            or hop.get("status") != 200
-            or hop.get("executed_url") != source_url
-            or hop.get("requested_url") != source_url
-            or hop.get("sha256") != hashlib.sha256(body).hexdigest()
-            or type(hop.get("byte_size")) is not int
-            or hop["byte_size"] != len(body)
-        ):
-            raise ValueError("receipt identity mismatch")
-        headers = hop["headers"]
-        if not isinstance(headers, dict):
-            raise ValueError("invalid headers")
-        content_types = [value for name, value in headers.items() if name.lower() == "content-type"]
-        if (
-            len(content_types) != 1
-            or not isinstance(content_types[0], str)
-            or not content_types[0].lower().startswith("text/html")
-        ):
-            raise ValueError("invalid content type")
-        retrieved_at = datetime.fromisoformat(hop["body_received_at"])
-        if retrieved_at.tzinfo is None:
-            raise ValueError("missing acquisition time zone")
-        body.decode("utf-8", errors="strict")
-    except (ValueError, TypeError, KeyError, AttributeError) as error:
-        raise FatalContractError("FOEN metadata receipt or original violates its acquisition identity") from error
-    return receipt, retrieved_at, content_types[0]
+    from rivretrieve._internal.catalogues.inputs import verify_terminal_http_receipt
+
+    return verify_terminal_http_receipt(
+        receipt_bytes,
+        body,
+        source_url=source_url,
+        media_type_prefix="text/html",
+        require_utf8_body=True,
+        error_message="FOEN metadata receipt or original violates its acquisition identity",
+    )
 
 
 def verify_adopted_station_metadata(sources: StationMetadataSources, inputs: Sequence[RetainedInputUse]) -> None:
@@ -576,15 +547,8 @@ def project_official_station_metadata(
     its output is packaged.
     """
     from rivretrieve._internal.catalogue_origins import Field, NativeColumn
-    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata, merge_scoped_metadata
     from rivretrieve._internal.providers.ch_foen.origins import API_STATION_METADATA_FIELDS
 
     api = build_station_metadata("ch_foen", native, stations, Field(NativeColumn("no")), API_STATION_METADATA_FIELDS)
-    values = pl.concat(
-        (supplementary.filter(pl.col("state") != "no_metadata"), api.filter(pl.col("state") != "no_metadata"))
-    )
-    exposed = values.select("provider_id", "station_id", "attribute_role").unique()
-    missing = api.filter(pl.col("state") == "no_metadata").join(
-        exposed, on=["provider_id", "station_id", "attribute_role"], how="anti"
-    )
-    return source_metadata_frame(stations.select("provider_id", "station_id"), pl.concat((values, missing)))
+    return merge_scoped_metadata("ch_foen", stations, (supplementary, api))

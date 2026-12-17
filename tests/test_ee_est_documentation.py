@@ -191,8 +191,11 @@ def test_ee_est_page_selection_discovery_and_catalogue_claims_are_offline(
     }
 
     descriptor = rr.describe("ee_est")
-    assert descriptor["license"] == "CC BY 4.0"
-    assert descriptor["citation"] == "Estonian Environment Agency (Keskkonnaagentuur)"
+    assert descriptor["license"] == "CC-BY 4.0"
+    assert (
+        descriptor["citation"]
+        == "Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile."
+    )
 
     assert "providers/ee_est.md" in (ROOT / "docs/README.md").read_text()
     assert "providers/ee_est.md" in (ROOT / "mkdocs.yml").read_text()
@@ -248,7 +251,10 @@ def test_ee_est_page_retrieval_and_annotation_examples_match_recorded_responses(
 
     assert len(transport.calls) == 2
     result = namespace["result"]
-    assert result.provenance.license == "CC BY 4.0"  # type: ignore[attr-defined]
-    assert result.provenance.citation == "Estonian Environment Agency (Keskkonnaagentuur)"  # type: ignore[attr-defined]
+    assert result.provenance.license == "CC-BY 4.0"  # type: ignore[attr-defined]
+    assert (
+        result.provenance.citation  # type: ignore[attr-defined]
+        == "Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile."
+    )
     with pytest.raises(FatalContractError, match="time_zone is 'unknown'"):
         rr.to_utc(result)  # type: ignore[arg-type]

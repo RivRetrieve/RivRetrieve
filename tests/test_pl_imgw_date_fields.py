@@ -63,13 +63,12 @@ def test_hydrological_date_alone_defines_calendar_label_and_retains_all_cells(tm
 @pytest.mark.parametrize(("year", "day", "valid"), [(1992, 29, True), (1991, 29, False), (1992, 30, False)])
 def test_blank_additional_month_keeps_calendar_day_validation(year, day, valid):
     source = (*SOURCE[:3], str(year), "04", str(day), *SOURCE[6:])
-    rows = []
     if valid:
-        bulk._emit_source_row(source, "source.csv", 1, rows)
-        assert rows[0]["time"] == datetime(year, 2, day)
+        _station, cal_year, cal_month, cal_day, _values = bulk._parse_and_validate_record(source, "source.csv", 1)
+        assert datetime(cal_year, cal_month, cal_day) == datetime(year, 2, day)
     else:
         with pytest.raises(ValueError, match="invalid calendar date"):
-            bulk._emit_source_row(source, "source.csv", 1, rows)
+            bulk._parse_and_validate_record(source, "source.csv", 1)
 
 
 @pytest.mark.parametrize(
@@ -98,10 +97,10 @@ def test_missing_hydrological_components_and_nonblank_calendar_conflicts_fail(po
     source = list(SOURCE)
     source[position] = value
     with pytest.raises(ValueError, match=reason):
-        bulk._emit_source_row(tuple(source), "source.csv", 1, [])
+        bulk._parse_and_validate_record(tuple(source), "source.csv", 1)
 
 
 @pytest.mark.parametrize("period", [(1991, (7,)), (1992, (6,))])
 def test_blank_calendar_month_does_not_replace_published_hydrological_period(period):
     with pytest.raises(ValueError, match="filename publication period"):
-        bulk._emit_source_row(SOURCE, "source.csv", 1, [], expected_period=period)
+        bulk._parse_and_validate_record(SOURCE, "source.csv", 1, expected_period=period)

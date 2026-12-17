@@ -21,7 +21,7 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import SeriesMapping
-from rivretrieve._internal.source_series import SourceSeries, SourceUnitCodeDefinition, stable_id
+from rivretrieve._internal.source_series import SourceSeries, SourceUnitCodeDefinition
 
 VARIANTS = ("raw", "validated", "pre_validated_and_validated", "most_valid")
 
@@ -121,6 +121,7 @@ def series_mapping(product: str, variant: str) -> SeriesMapping:
     return replace(
         SERIES_MAPPINGS[product],
         published_id=variant,
+        variant=variant,
         identity_evidence=(
             "tests/test_data/fr_hydroportail_variants/REPORT.md: "
             "2026-09-21 station form and independent Q/H selector captures",
@@ -132,13 +133,4 @@ def series_mapping(product: str, variant: str) -> SeriesMapping:
 
 def source_series(station: str, product: str, variant: str) -> SourceSeries:
     """Describe one station-own source selection, including empty histories."""
-    mapping = series_mapping(product, variant)
-    return SourceSeries(
-        series_id=stable_id("fr_hydroportail", station, mapping.namespace, variant),
-        provider_id="fr_hydroportail",
-        station_id=station,
-        product_id=product,
-        identity=mapping.identity(),
-        variant=variant,
-        facts=(mapping.physical_facts(),),
-    )
+    return series_mapping(product, variant).source_series("fr_hydroportail", station, product)

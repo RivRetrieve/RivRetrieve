@@ -12,6 +12,7 @@
 | Stations in the catalogue | 385 river gauges (`00001..41000`). Availability depends on station and quantity |
 | Station metadata | Station name, water-body name, and drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit; OPW asks regular automated systems to notify `waterlevel@opw.ie`. Inspect with `rr.policy("ie_opw")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by OPW | Creative Commons Attribution 4.0 International (CC BY 4.0); source attribution required |
 | Agency documentation | [Hydro-Data portal](https://waterlevel.ie/hydro-data/), [Licence](https://waterlevel.ie/hydro-data/html/licence.html), [Quality codes](https://waterlevel.ie/hydro-data/html/qualitycodes.html), [Data types](https://waterlevel.ie/hydro-data/html/datatypes.html), [Flow collection](https://waterlevel.ie/hydro-data/html/flowdatacollection.html), [Water level collection](https://waterlevel.ie/hydro-data/html/wldatacollection.html), [Water temperature collection](https://waterlevel.ie/hydro-data/html/tempcollectionprocess.html), [API notes](https://waterlevel.ie/page/api/) |
 
@@ -261,9 +262,9 @@ and this attribution string. Stations with reference numbers outside `00001..410
 may not be reused or republished without express OPW permission and are excluded
 from RivRetrieve. OPW's API page also asks operators of automated systems reading
 Hydro-Data regularly to notify `waterlevel@opw.ie` of their intention, server IP
-address, and URL; RivRetrieve's default operating recommendation (`rr.policy("ie_opw")`)
-paces live requests sequentially at `1.0 s` (`max_in_flight=1`) and caches full
-per-station responses when `cache="reuse"` is used.
+address, and URL. Inspect RivRetrieve's default request pacing with
+`rr.policy("ie_opw")` (see [Request policies](../request-policies.md)), and pass
+`cache="reuse"` to cache full per-station responses locally.
 
 ## Sources
 

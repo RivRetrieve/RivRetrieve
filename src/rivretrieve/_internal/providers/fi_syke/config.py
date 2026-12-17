@@ -14,6 +14,7 @@ from rivretrieve._internal.engine import (
     SourceCoordinates,
     StopConvention,
     Unit,
+    UnknownTemporalSupport,
     WindowDeclaration,
     WindowGranularity,
     WindowRenderingVocabulary,
@@ -43,11 +44,11 @@ _CONFIG = ProviderConfig(
         ProductId(d.product_id): ProductConfig(
             coordinates=SourceCoordinates(FiSykeSourceCoordinates(d.native_id)),
             unit=Unit(d.canonical_unit),
-            # Every Aika value checked is midnight-stamped; the daily *statistic*
-            # is unknown (step 1/#755), but the label time itself is a plain,
-            # confirmed fact -- same shape lt_lhmt/config.py uses for this
-            # situation.
-            semantics=Daily(DayDefinition("unknown"), DailyLabelTime("00:00:00")),
+            semantics=(
+                UnknownTemporalSupport()
+                if d.frequency == "unknown"
+                else Daily(DayDefinition("unknown"), DailyLabelTime("00:00:00"))
+            ),
         )
         for d in PRODUCT_DEFINITIONS
     },

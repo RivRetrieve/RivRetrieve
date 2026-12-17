@@ -226,3 +226,59 @@ def test_public_fetch_picked_by_catalogue_series_id_reuses_cache(
     assert reused.data["series_id"].to_list() == [cat_series_id]
     assert reused.data["facts_id"].to_list() == [cat_facts_id]
     assert reused.data["value"].to_list() == [pytest.approx(17.5)]
+
+
+def test_public_fetch_water_temperature_preserves_non_midnight_and_clips_by_timestamp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [
+        {"Paikka_Id": 1664, "Aika": "2014-10-24T00:00:00", "Arvo": "3.0"},
+        {"Paikka_Id": 1664, "Aika": "2014-10-25T00:00:00", "Arvo": "4.4"},
+        {"Paikka_Id": 1664, "Aika": "2014-10-26T00:00:00", "Arvo": "2.5"},
+        {"Paikka_Id": 1664, "Aika": "2014-10-26T07:00:00", "Arvo": "2.6"},
+        {"Paikka_Id": 1664, "Aika": "2014-10-26T08:00:00", "Arvo": "2.4"},
+        {"Paikka_Id": 1664, "Aika": "2014-11-01T07:00:00", "Arvo": "3.7"},
+        {"Paikka_Id": 1664, "Aika": "2014-11-01T08:00:00", "Arvo": "3.6"},
+        {"Paikka_Id": 1664, "Aika": "2014-11-02T07:00:00", "Arvo": "3.2"},
+    ]
+    content = _page(rows)
+
+    class _Transport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            return TransportResponse(
+                content, 200, _RETRIEVED_AT, "application/json", request.url, dict(request.params or {})
+            )
+
+    monkeypatch.setattr(discovery, "HttpClient", _Transport)
+    selection = rr.find(provider="fi_syke", station="1664", quantity="temperature")
+
+    date_only = rr.fetch(selection, start="2014-10-25", end="2014-11-01", cache="bypass")
+    assert date_only.issues == ()
+    sorted_date_only = date_only.data.sort("time")
+    assert sorted_date_only["unit"].unique().to_list() == ["degC"]
+    assert sorted_date_only["time_zone"].unique().to_list() == ["unknown"]
+    assert list(zip(sorted_date_only["time"].to_list(), sorted_date_only["value"].to_list(), strict=True)) == [
+        (datetime(2014, 10, 25, 0, 0), 4.4),
+        (datetime(2014, 10, 26, 0, 0), 2.5),
+        (datetime(2014, 10, 26, 7, 0), 2.6),
+        (datetime(2014, 10, 26, 8, 0), 2.4),
+        (datetime(2014, 11, 1, 7, 0), 3.7),
+        (datetime(2014, 11, 1, 8, 0), 3.6),
+    ]
+
+    sub_day = rr.fetch(selection, start="2014-10-26T07:30:00", end="2014-10-26T08:30:00", cache="bypass")
+    assert sub_day.issues == ()
+    assert list(zip(sub_day.data["time"].to_list(), sub_day.data["value"].to_list(), strict=True)) == [
+        (datetime(2014, 10, 26, 8, 0), 2.4),
+    ]
+
+
+def test_public_discovery_frequency_filter_excludes_water_temperature() -> None:
+    daily = rr.find(provider="fi_syke", station="1664", frequency="P1D")
+    assert sorted(rr.series(daily)["product_id"].to_list()) == ["discharge_reported", "stage_reported"]
+
+    temp = rr.find(provider="fi_syke", station="1664", quantity="temperature")
+    temp_series = rr.series(temp)
+    assert temp_series["product_id"].to_list() == ["water_temperature_reported"]
+    assert temp_series["frequency"].to_list() == [None]
+    assert temp_series["frequency_state"].to_list() == ["source_silent"]

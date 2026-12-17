@@ -12,6 +12,7 @@
 | Stations in the catalogue | 746 river gauges (744 with selectable series). Availability depends on station, quantity, product and period |
 | Station metadata | Station name, water-body name and drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit; portal terms prohibit automated extraction outside download endpoints. Inspect with `rr.policy("at_ehyd")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by BMLUK | Creative Commons Attribution 4.0 (CC BY 4.0); source attribution required (`Datenquelle: ehyd.gv.at`) |
 | Agency documentation | [eHYD portal](https://ehyd.gv.at/), [General guide](https://ehyd.gv.at/assets/documents/eHYD_Allgemein.pdf), [Current telemetry guide](https://ehyd.gv.at/assets/documents/Aktuelle_Daten.pdf) |
 
@@ -345,9 +346,8 @@ extraction outside content expressly offered for download (both per-station
 download on the portal). An older 2022 [general user
 guide](https://ehyd.gv.at/assets/documents/eHYD_Allgemein.pdf) (page 14) also
 contains an own-use and no-paid-resale statement alongside the CC BY 4.0 INSPIRE
-licence declarations. RivRetrieve paces live requests politely (at most one
-request per second) and caches downloaded archive series locally when
-`cache="reuse"` is passed.
+licence declarations. Pass `cache="reuse"` to cache downloaded archive series
+locally.
 
 ## Sources
 

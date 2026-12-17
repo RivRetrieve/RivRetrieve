@@ -122,7 +122,7 @@ def test_authored_unknown_explicit_series_remains_unresolved_not_successful_empt
 def test_narrowed_public_request_does_not_persist_unrelated_catalogue_claims(
     monkeypatch, tmp_path, retained_evidence_root: Path
 ):
-    import rivretrieve._internal.driver as driver
+    import rivretrieve._internal.driver.store_cache as driver_store_cache
 
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(discovery, "HttpClient", lambda: ModernReplay(RECORDING, evidence_root=retained_evidence_root))
@@ -136,7 +136,7 @@ def test_narrowed_public_request_does_not_persist_unrelated_catalogue_claims(
         ),
         station="07374000",
     )
-    actual = driver.accumulate
+    actual = driver_store_cache.accumulate
     inspected = []
 
     def scoped(store, provider, update):
@@ -147,7 +147,7 @@ def test_narrowed_public_request_does_not_persist_unrelated_catalogue_claims(
         )
         return actual(store, provider, update)
 
-    monkeypatch.setattr(driver, "accumulate", scoped)
+    monkeypatch.setattr(driver_store_cache, "accumulate", scoped)
     result = rr.fetch(selection, start="2024-01-01", end="2024-01-07", cache="reuse", on_issue="raise")
     assert result.data.height == 7
     assert inspected

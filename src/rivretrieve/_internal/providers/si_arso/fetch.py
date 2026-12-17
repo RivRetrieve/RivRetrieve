@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping
-from datetime import datetime
+from dataclasses import replace
 
-from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
     FetchWindow,
     ProviderConfig,
     RenderedWindow,
-    SourceAcquisition,
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError
@@ -30,13 +28,11 @@ from rivretrieve._internal.request_planning import (
     ObservationPlan,
     PlannedLookup,
     PlannedObservationRequest,
-    execute_planned_acquisition,
+    failure_targets_for_consumers,
+    merge_fetch_windows,
 )
-from rivretrieve._internal.source_acquisition import SourceRequestTarget
-from rivretrieve._internal.source_series import SeriesScope, SeriesWindow, SourceSeries, TimeAxis
 from rivretrieve._internal.transport import (
     HttpMethod,
-    Transport,
     TransportRequest,
 )
 
@@ -54,15 +50,6 @@ def _validate_archive_year_pair(rendered: RenderedWindow) -> tuple[str, str]:
     if int(start_year) > int(stop_year):
         raise FatalContractError(f"si_arso archive start year exceeds stop year: {start_year}..{stop_year}")
     return start_year, stop_year
-
-
-def _request_target(
-    station: str, product: ProductId, known_series: tuple[SourceSeries, ...]
-) -> SourceSeries | SourceRequestTarget:
-    matching = tuple(item for item in known_series if item.station_id == station and item.product_id == str(product))
-    if len(matching) == 1:
-        return matching[0]
-    return SourceRequestTarget(station, str(product))
 
 
 def _build_request(station: str, route: SiArsoRouteCoordinates, years: tuple[str, str] | None) -> TransportRequest:
@@ -133,18 +120,27 @@ class SiArsoRequestPlanner:
                     if entry is None:
                         groups[key] = (bounds, [need])
                     else:
-                        if entry[0] != bounds:
-                            raise FatalContractError("si_arso shared archive route received differing fetch bounds")
+                        merged_bounds = merge_fetch_windows((entry[0], bounds)) if entry[0] != bounds else entry[0]
                         if need not in entry[1]:
                             entry[1].append(need)
+                        if merged_bounds != entry[0]:
+                            groups[key] = (merged_bounds, entry[1])
             elif isinstance(coords, SiArsoAmpCoordinates):
                 route = SiArsoRouteCoordinates(stream="amp", amp_cadence=coords.amp_cadence)
                 key = (clean_station, route, None)
                 entry = groups.get(key)
                 if entry is None:
                     groups[key] = (need.fetch_window, [need])
-                elif need not in entry[1]:
-                    entry[1].append(need)
+                else:
+                    merged_bounds = (
+                        merge_fetch_windows((entry[0], need.fetch_window))
+                        if entry[0] != need.fetch_window
+                        else entry[0]
+                    )
+                    if need not in entry[1]:
+                        entry[1].append(need)
+                    if merged_bounds != entry[0]:
+                        groups[key] = (merged_bounds, entry[1])
             else:
                 raise FatalContractError(f"si_arso product has invalid source coordinates: {need.product}")
 
@@ -158,62 +154,11 @@ class SiArsoRequestPlanner:
                     request=_build_request(station, route, years),
                     source_coordinates=SourceCoordinates(route),
                     fetch_window=bounds,
-                    failure_targets=tuple(
-                        _request_target(validate_station_id(need.station), need.product, need.known_series)
-                        for need in consumers
+                    failure_targets=failure_targets_for_consumers(
+                        tuple(replace(need, station=station) for need in consumers)
                     ),
                     service_id=svc_id,
                     interpret_group=parse_group if len(consumers) > 1 else None,
                 )
             )
         return ObservationPlan(requests=tuple(requests))
-
-
-def fetch(
-    stations: tuple[str, ...],
-    products: tuple[ProductId, ...],
-    rendered_windows: Mapping[ProductId, tuple[RenderedWindow, ...]],
-    fetch_window: FetchWindow,
-    config: ProviderConfig,
-    transport: Transport,
-    *,
-    scope: SeriesScope | None = None,
-    known_series: tuple[SourceSeries, ...] = (),
-) -> SourceAcquisition:
-    """Acquire one HTTP response per ``(station, route[, years])`` and share across co-published products."""
-    if not stations or not products:
-        raise FatalContractError("si_arso fetch requires at least one station and product")
-
-    start = datetime.fromisoformat(fetch_window.start.isoformat())
-    end = datetime.fromisoformat(fetch_window.end.isoformat())
-    interval = RequestedInterval(start, end, axis=TimeAxis.NATIVE)
-    window = SeriesWindow(start=start, end=end, axis=TimeAxis.NATIVE)
-    needs = tuple(
-        ConsumerNeed(
-            station=validate_station_id(station),
-            product=product,
-            scope=(
-                scope.model_copy(
-                    update={
-                        "provider_ids": ("si_arso",),
-                        "station_ids": (validate_station_id(station),),
-                        "product_ids": (str(product),),
-                    }
-                )
-                if scope is not None
-                else SeriesScope(
-                    provider_ids=("si_arso",),
-                    station_ids=(validate_station_id(station),),
-                    product_ids=(str(product),),
-                )
-            ),
-            known_series=known_series,
-            interval=interval,
-            window=window,
-            fetch_window=fetch_window,
-            rendered=rendered_windows.get(product, ()),
-        )
-        for station in stations
-        for product in products
-    )
-    return execute_planned_acquisition(SiArsoRequestPlanner(), needs, config, transport)

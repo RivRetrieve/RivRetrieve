@@ -596,7 +596,7 @@ def _decoded_layers(value: str) -> tuple[str, ...]:
 def test_exchange_response_refuses_encoded_extracted_token_before_trace_recording_or_provenance(
     layers: int, tmp_path
 ) -> None:
-    from rivretrieve._internal.driver import _secret_call
+    from rivretrieve._internal.driver.provenance import _secret_call
     from rivretrieve._internal.recordings import RecordingEnvelope, write_recording
 
     encoded = _encoded_token_layers(layers)

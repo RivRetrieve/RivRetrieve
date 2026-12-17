@@ -101,8 +101,11 @@ def test_ee_est_offline_discovery_stations_products_metadata_and_predicates(
         rr.find(provider="ee_est", station="SJA4875000")
 
     descriptor = rr.describe("ee_est")
-    assert descriptor["license"] == "CC BY 4.0"
-    assert descriptor["citation"] == "Estonian Environment Agency (Keskkonnaagentuur)"
+    assert descriptor["license"] == "CC-BY 4.0"
+    assert (
+        descriptor["citation"]
+        == "Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile."
+    )
 
     from rivretrieve._internal.providers.ee_est.declaration import _STATION_CODES, _load_station_codes, declaration
 

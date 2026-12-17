@@ -7,7 +7,7 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from rivretrieve._internal.conversion import convert
-from rivretrieve._internal.driver import _clip_native, _require_canonical_rows_within_requested
+from rivretrieve._internal.driver.windows import _clip_native, _require_canonical_rows_within_requested
 from rivretrieve._internal.engine import (
     ProductConfig,
     ProviderConfig,
@@ -167,7 +167,7 @@ def test_calendar_cache_reuse_reads_previous_year_and_failed_refresh_retains_it(
 
 def test_source_failure_intervals_do_not_use_calendar_date_clipping():
     from rivretrieve._internal.coverage import RequestedInterval
-    from rivretrieve._internal.driver import _exclude_native_intervals
+    from rivretrieve._internal.driver.windows import _exclude_native_intervals
 
     definition = _definition("1day")
     rows = _rows(definition, ["2025-01-31T23:00", "2025-02-01T23:00"])
@@ -180,7 +180,7 @@ def test_source_failure_intervals_do_not_use_calendar_date_clipping():
 
 def test_request_planning_uses_native_calendar_bounds():
     from rivretrieve._internal.coverage import RequestedInterval
-    from rivretrieve._internal.driver import _requested_interval
+    from rivretrieve._internal.driver.windows import _requested_interval
 
     calendar = _definition()
     february = _window("2025-02-01", "2025-02-28T23:59:59.999999")
@@ -506,7 +506,7 @@ def test_drive_store_calendar_month_selection_annotations_and_outcomes(tmp_path)
 
 def test_exclude_native_intervals_matches_calendar_month_range():
     from rivretrieve._internal.coverage import RequestedInterval
-    from rivretrieve._internal.driver import _exclude_native_intervals
+    from rivretrieve._internal.driver.windows import _exclude_native_intervals
     from rivretrieve._internal.source_series import (
         ClippingAxis,
         PhysicalFacts,

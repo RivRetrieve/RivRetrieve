@@ -255,7 +255,7 @@ def test_nl_rws_observation_annotation_schema_and_linked_null_row() -> None:
 
 def test_describe_catalogue_declares_response_origin_and_matches_packaged_artifact() -> None:
     from rivretrieve._internal.catalogues.source_descriptions import content_identified_descriptions
-    from rivretrieve._internal.providers.nl_rws.catalogue_series import describe_catalogue
+    from rivretrieve._internal.providers.nl_rws.generate_catalogue import describe_catalogue
     from tests._catalogue import catalogue_reader
 
     artifact = catalogue_reader("nl_rws").artifact

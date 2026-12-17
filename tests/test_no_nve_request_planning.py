@@ -12,12 +12,18 @@ import pytest
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
 import rivretrieve._internal.driver as driver_module
-from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
+from rivretrieve._internal.engine import (
+    ObservationRequest,
+    RenderedWindow,
+    RequestedWindow,
+    WindowEndpoint,
+    _make_fetch_window,
+)
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.no_nve import parse as no_nve_parse
 from rivretrieve._internal.providers.no_nve.declaration import declaration
-from rivretrieve._internal.providers.no_nve.fetch import fetch
+from rivretrieve._internal.providers.no_nve.fetch import NoNveRequestPlanner
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus, RestrictionKind, SeriesScope
 from rivretrieve._internal.transport import (
@@ -27,6 +33,7 @@ from rivretrieve._internal.transport import (
     TransportRequest,
     TransportResponse,
 )
+from tests._planner_helpers import execute_planner_fetch
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
@@ -442,18 +449,16 @@ def test_no_nve_compatibility_fetch_with_scope_and_missing_resolution_safety() -
 
     assert isinstance(declaration.observations, LiveStages)
     t = _CheckTransport()
-    acq = fetch(
+    acq = execute_planner_fetch(
+        NoNveRequestPlanner(),
+        "no_nve",
         ("1.200.0",),
         (ProductId("discharge_daily_mean"), ProductId("discharge_hourly_mean")),
         {
-            ProductId("discharge_daily_mean"): (
-                driver_module.RenderedWindow("2024-01-02T00:00:00Z", "2024-01-02T23:59:59Z"),
-            ),
-            ProductId("discharge_hourly_mean"): (
-                driver_module.RenderedWindow("2024-01-02T00:00:00Z", "2024-01-02T23:59:59Z"),
-            ),
+            ProductId("discharge_daily_mean"): (RenderedWindow("2024-01-02T00:00:00Z", "2024-01-02T23:59:59Z"),),
+            ProductId("discharge_hourly_mean"): (RenderedWindow("2024-01-02T00:00:00Z", "2024-01-02T23:59:59Z"),),
         },
-        driver_module._make_fetch_window(
+        _make_fetch_window(
             WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
             WindowEndpoint.from_datetime(datetime(2024, 1, 2, 23, 59, 59)),
         ),
@@ -714,15 +719,15 @@ def test_no_nve_malformed_series_member_preserves_valid_sibling_versions() -> No
             )
 
     transport = _MalformedMemberTransport()
-    acquired = fetch(
+    acquired = execute_planner_fetch(
+        NoNveRequestPlanner(),
+        "no_nve",
         ("109.42.0",),
         (ProductId("discharge_daily_mean"),),
         {
-            ProductId("discharge_daily_mean"): (
-                driver_module.RenderedWindow("2024-01-02T00:00:00Z", "2024-01-02T23:59:59Z"),
-            ),
+            ProductId("discharge_daily_mean"): (RenderedWindow("2024-01-02T00:00:00Z", "2024-01-02T23:59:59Z"),),
         },
-        driver_module._make_fetch_window(
+        _make_fetch_window(
             WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
             WindowEndpoint.from_datetime(datetime(2024, 1, 2, 23, 59, 59)),
         ),
@@ -733,3 +738,255 @@ def test_no_nve_malformed_series_member_preserves_valid_sibling_versions() -> No
     assert {item.origin.request_parameters["VersionNumber"] for item in acquired.value} == {1, 2}
     assert acquired.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
     assert any(issue.code == "source.inventory_unresolved" for issue in acquired.issues)
+
+
+def test_no_nve_declares_parse_group() -> None:
+    assert isinstance(declaration.observations, LiveStages)
+    assert getattr(declaration.observations.stages, "parse_group", None) is no_nve_parse.parse_batch_group
+
+
+def test_no_nve_parse_accepts_single_pair_batch_coordinates() -> None:
+    from rivretrieve._internal.engine import Payload, SourceCallOrigin, SourceCoordinates, SourceQuery
+    from rivretrieve._internal.providers.no_nve.config import NoNveBatchCoordinates, NoNveSourceCoordinates
+
+    assert isinstance(declaration.observations, LiveStages)
+    stages = declaration.observations.stages
+    fw = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
+        WindowEndpoint.from_datetime(datetime(2024, 1, 2, 23, 59, 59)),
+    )
+    coords_v1 = NoNveSourceCoordinates("1001", "1440", version_number=1)
+    coords_v2 = NoNveSourceCoordinates("1001", "1440", version_number=2)
+    other_coords = NoNveSourceCoordinates("1001", "1440", version_number=1)
+    batch_coords = NoNveBatchCoordinates(
+        items=(
+            ("1.200.0", ProductId("discharge_daily_mean"), coords_v1),
+            ("1.200.0", ProductId("discharge_daily_mean"), coords_v2),
+            ("2.100.0", ProductId("discharge_daily_mean"), other_coords),
+        )
+    )
+    body = json.dumps(
+        {
+            "data": [
+                _obs_block(
+                    station="1.200.0",
+                    parameter=1001,
+                    version=1,
+                    unit="m³/s",
+                    observations=[{"time": "2024-01-02T11:00:00Z", "value": 10.0, "quality": 2, "correction": 0}],
+                ),
+                _obs_block(
+                    station="1.200.0",
+                    parameter=1001,
+                    version=2,
+                    unit="m³/s",
+                    observations=[{"time": "2024-01-02T11:00:00Z", "value": 20.0, "quality": 2, "correction": 0}],
+                ),
+                _obs_block(
+                    station="2.100.0",
+                    parameter=1001,
+                    version=1,
+                    unit="m³/s",
+                    observations=[{"time": "2024-01-02T11:00:00Z", "value": 99.0, "quality": 2, "correction": 0}],
+                ),
+            ]
+        }
+    ).encode()
+    origin = SourceCallOrigin(
+        url="https://hydapi.nve.no/api/v1/Observations",
+        source_path="/api/v1/Observations",
+        query=SourceQuery("POST", ()),
+        request_parameters={},
+        status_code=200,
+        retrieved_at=_utc(2026, 1, 2, 12),
+        content_type="application/json",
+    )
+    payload = Payload(
+        station_products=(("1.200.0", ProductId("discharge_daily_mean")),),
+        content=body,
+        origin=origin,
+        source_coordinates=SourceCoordinates(batch_coords),
+        fetch_window=fw,
+        prerequisite_calls=(),
+    )
+
+    parsed = no_nve_parse.parse(payload, stages.config)
+
+    assert sorted(parsed.rows["value"].to_list()) == [10.0, 20.0]
+    assert [o.status for o in parsed.outcomes] == [OutcomeStatus.SUCCESS, OutcomeStatus.SUCCESS]
+    assert not parsed.issues
+
+
+def test_no_nve_duplicate_unsupported_entries_emit_unique_outcome_ids_without_crashing() -> None:
+    assert isinstance(declaration.observations, LiveStages)
+    stages = declaration.observations.stages
+
+    class _MalformedEntriesTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/Series"):
+                params = dict(request.params or {})
+                data = [_series_meta_json("1.200.0", 1001, 1, [1440], "m³/s")]
+                return TransportResponse(
+                    url=request.url,
+                    request_parameters=params,
+                    status_code=200,
+                    retrieved_at=_utc(2026, 1, 2, 12),
+                    content_type="application/json",
+                    content=json.dumps({"itemCount": 1, "data": data}).encode(),
+                )
+            return TransportResponse(
+                url=request.url,
+                request_parameters=dict(request.params or {}),
+                status_code=200,
+                retrieved_at=_utc(2026, 1, 2, 12),
+                content_type="application/json",
+                content=json.dumps({"data": ["not-an-object-1", "not-an-object-2"]}).encode(),
+            )
+
+    res = driver_module.drive(
+        ObservationRequest(
+            ProviderId("no_nve"),
+            ("1.200.0",),
+            (ProductId("discharge_daily_mean"),),
+            _window("2024-01-02", "2024-01-02"),
+        ),
+        stages,
+        provenance=ObservationProvenance(
+            source="nve", provider_id=ProviderId("no_nve"), requested_at=_utc(2026, 1, 2, 12)
+        ),
+        transport=_MalformedEntriesTransport(),
+        cache="bypass",
+    )
+
+    unsupported = [o for o in res.outcomes if o.status is OutcomeStatus.UNSUPPORTED]
+    assert len(unsupported) == 2
+    assert len({o.outcome_id for o in unsupported}) == 2
+    assert all(o.series_id is None for o in unsupported)
+
+
+def test_no_nve_attributable_malformed_version_isolates_per_pair() -> None:
+    assert isinstance(declaration.observations, LiveStages)
+    stages = declaration.observations.stages
+
+    class _PartialBadVersionTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/Series"):
+                params = dict(request.params or {})
+                station = str(params["StationId"])
+                data = [_series_meta_json(station, 1001, 1, [1440], "m³/s")]
+                return TransportResponse(
+                    url=request.url,
+                    request_parameters=params,
+                    status_code=200,
+                    retrieved_at=_utc(2026, 1, 2, 12),
+                    content_type="application/json",
+                    content=json.dumps({"itemCount": 1, "data": data}).encode(),
+                )
+            blocks = [
+                {
+                    "stationId": "1.200.0",
+                    "parameter": 1001,
+                    "serieVersionNo": "bad-version",
+                    "unit": "m³/s",
+                    "observations": [],
+                },
+                _obs_block(
+                    station="1.201.0",
+                    parameter=1001,
+                    version=1,
+                    unit="m³/s",
+                    observations=[{"time": "2024-01-02T11:00:00Z", "value": 9.5, "correction": 0, "quality": 3}],
+                ),
+            ]
+            return TransportResponse(
+                url=request.url,
+                request_parameters=dict(request.params or {}),
+                status_code=200,
+                retrieved_at=_utc(2026, 1, 2, 12),
+                content_type="application/json",
+                content=json.dumps({"data": blocks}).encode(),
+            )
+
+    res = driver_module.drive(
+        ObservationRequest(
+            ProviderId("no_nve"),
+            ("1.200.0", "1.201.0"),
+            (ProductId("discharge_daily_mean"),),
+            _window("2024-01-02", "2024-01-02"),
+        ),
+        stages,
+        provenance=ObservationProvenance(
+            source="nve", provider_id=ProviderId("no_nve"), requested_at=_utc(2026, 1, 2, 12)
+        ),
+        transport=_PartialBadVersionTransport(),
+        cache="bypass",
+    )
+    assert res.canonical_rows["station_id"].to_list() == ["1.201.0"]
+    assert res.canonical_rows["value"].to_list() == [9.5]
+    st_1200_statuses = {o.status for o in res.outcomes if o.station_id == "1.200.0"}
+    st_1201_statuses = {o.status for o in res.outcomes if o.station_id == "1.201.0"}
+    assert st_1201_statuses == {OutcomeStatus.SUCCESS}
+    assert OutcomeStatus.UNSUPPORTED in st_1200_statuses
+    assert OutcomeStatus.SUCCESS not in st_1200_statuses
+
+
+@pytest.mark.parametrize(
+    "bad_block",
+    [
+        "not-a-dict",
+        {"stationId": "9.999.9", "parameter": 1001, "serieVersionNo": 1, "unit": "m³/s", "observations": []},
+    ],
+)
+def test_no_nve_unattributable_block_fails_entire_batch(bad_block: object) -> None:
+    assert isinstance(declaration.observations, LiveStages)
+    stages = declaration.observations.stages
+
+    class _CorruptBatchTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/Series"):
+                params = dict(request.params or {})
+                station = str(params["StationId"])
+                data = [_series_meta_json(station, 1001, 1, [1440], "m³/s")]
+                return TransportResponse(
+                    url=request.url,
+                    request_parameters=params,
+                    status_code=200,
+                    retrieved_at=_utc(2026, 1, 2, 12),
+                    content_type="application/json",
+                    content=json.dumps({"itemCount": 1, "data": data}).encode(),
+                )
+            blocks = [
+                bad_block,
+                _obs_block(
+                    station="1.201.0",
+                    parameter=1001,
+                    version=1,
+                    unit="m³/s",
+                    observations=[{"time": "2024-01-02T11:00:00Z", "value": 9.5, "correction": 0, "quality": 3}],
+                ),
+            ]
+            return TransportResponse(
+                url=request.url,
+                request_parameters=dict(request.params or {}),
+                status_code=200,
+                retrieved_at=_utc(2026, 1, 2, 12),
+                content_type="application/json",
+                content=json.dumps({"data": blocks}).encode(),
+            )
+
+    res = driver_module.drive(
+        ObservationRequest(
+            ProviderId("no_nve"),
+            ("1.200.0", "1.201.0"),
+            (ProductId("discharge_daily_mean"),),
+            _window("2024-01-02", "2024-01-02"),
+        ),
+        stages,
+        provenance=ObservationProvenance(
+            source="nve", provider_id=ProviderId("no_nve"), requested_at=_utc(2026, 1, 2, 12)
+        ),
+        transport=_CorruptBatchTransport(),
+        cache="bypass",
+    )
+    assert res.canonical_rows.is_empty()
+    assert not any(o.status is OutcomeStatus.SUCCESS for o in res.outcomes)

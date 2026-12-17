@@ -8,10 +8,11 @@ import pytest
 
 from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.providers.dk_vanda.config import DkVandaSourceCoordinates, config
-from rivretrieve._internal.providers.dk_vanda.fetch import fetch
+from rivretrieve._internal.providers.dk_vanda.fetch import DkVandaRequestPlanner
 from rivretrieve._internal.providers.dk_vanda.parse import parse
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 # The archive binding's requirement is the coarser "maintenance/catalogue/dk_vanda/official"
 # scope (every dk_vanda TestBinding shares that one requirement string, selecting all five
@@ -139,7 +140,9 @@ def test_retained_acquisition_preserves_exact_request_and_response(
 
     cfg = config()
     fw = windows[0].bounds
-    result = fetch((station,), (product,), {product: windows}, fw, cfg, Replay())
+    result = execute_planner_fetch(
+        DkVandaRequestPlanner(), "dk_vanda", (station,), (product,), {product: windows}, fw, cfg, Replay()
+    )
     assert len(calls) == 1
     assert receipt["http_status"] == status
 

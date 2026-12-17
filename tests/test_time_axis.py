@@ -146,7 +146,7 @@ def test_isolated_utc_store_coverage_uses_published_offset_across_native_year_bo
 def test_all_scope_member_proof_uses_only_complete_contributor_absence():
     from types import SimpleNamespace
 
-    from rivretrieve._internal.driver import _covered_facts
+    from rivretrieve._internal.driver.reuse import _covered_facts
     from rivretrieve._internal.provider_series import SeriesMapping
     from rivretrieve._internal.source_series import InventorySnapshot, SeriesScope, SeriesWindow
 
@@ -194,7 +194,7 @@ def test_all_scope_member_proof_uses_only_complete_contributor_absence():
 def test_new_narrow_inventory_cannot_be_hidden_by_older_broad_all_scope():
     from types import SimpleNamespace
 
-    from rivretrieve._internal.driver import _reusable_snapshot
+    from rivretrieve._internal.driver.reuse import _reusable_snapshot
     from rivretrieve._internal.source_series import InventorySnapshot, SeriesScope, SeriesWindow
 
     scope = SeriesScope(provider_ids=("axis_control",), station_ids=("station",), product_ids=("discharge",))

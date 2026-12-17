@@ -66,7 +66,7 @@ def test_only_advertised_products_are_published_with_unknown_bounds():
 
 
 def test_ten_products_keep_distinct_identity_and_established_facts():
-    from rivretrieve._internal.providers.uk_nrfa.catalogue_series import product_facts
+    from rivretrieve._internal.providers.uk_nrfa.series import product_facts
     from rivretrieve._internal.source_series import ClippingAxis, EvidenceState, stable_id
 
     expected = {

@@ -62,10 +62,14 @@ The stages preserve distinct responsibilities:
   trace them, including outcomes without rows.
 
 Providers that implement `PlannedAcquisitionProvider` expose a `SourceRequestPlanner`
-so the engine plans lookups and observation requests across the full provider selection.
-Identical prerequisite metadata calls run once per identity and supply resolved mappings
-to dependent requests, while supported multi-station or multi-series endpoints batch
-selectors within publisher limits and keep consumer attribution separate.
+so the engine plans prerequisite lookups (`PlannedLookup`) and observation requests
+(`PlannedObservationRequest`) across the full provider selection. Identical prerequisite
+metadata calls run once per identity and supply resolved mappings to dependent requests.
+Shared execution mechanisms handle multi-station or multi-series selector batching within
+publisher limits (`BatchSelector`) while keeping consumer attribution separate, cursor
+pagination (`BatchPaginationSpec`, with `PaginationStopPolicy` defaults and cycle
+handling), and dynamic window subdivision (`WindowSubdivisionSpec`) when a publisher caps
+response size or time range.
 
 Publisher access rules resolve once through the shared
 [request policy](reference.md#requestpolicy) layer before execution begins. Service
@@ -79,13 +83,15 @@ persistence; during observation acquisition, the shared execution scheduler enfo
 `max_pending_results` backpressure. Bulk downloads stream through hidden temporary
 files and commit verified outputs atomically.
 
-When a planner or fetch stage decodes a shared or paginated response directly, it
-narrows each consumer pair with `narrow_payload_for_pair`, decodes once through
-`interpret_group`, `resolve_payload`, or `SharedParseProvider`, attaches
-context-bound `InterpretedPayload` entries, and releases intermediate decoded
-structures before returning. The engine reuses matching interpretations, falls back to
-**Parse** or `parse_group` when effective parsing inputs differ, and drops unretained
-response bytes once every remaining consumer plan has an interpretation.
+When a planner supplies `interpret_group`, `resolve_payload`, or `BatchPaginationSpec`,
+`request_planning.py` narrows each consumer payload and attaches context-bound
+`InterpretedPayload` entries automatically, then releases intermediate decoded structures
+before returning. The engine reuses matching interpretations, falls back to **Parse** or
+`parse_group` (`SharedParseProvider`) when effective parsing inputs differ, and drops
+unretained response bytes once every remaining consumer plan has an interpretation.
+Windowed `COMPLETE` inventories emitted during acquisition are deferred until per-payload
+parsing finishes and downgraded to `INCOMPLETE` if an overlapping post-parse failure,
+unsupported, or unresolved outcome occurs.
 
 Typed contracts and runtime validation check the boundaries between these stages.
 A fetch window must contain its requested window; converted rows must remain within
@@ -104,9 +110,12 @@ A null value, an absent row, a successful empty answer and a failed request carr
 different meanings. Outcomes retain the requested scope and reason even when no
 concrete series identity can be established. Source failures remain attached to partial
 results so independent series and independently exhaustive intervals can still return.
-Caller issue policy controls reporting, not classification or retention. Provider-defined
-empty responses wholly within request padding can remain in provenance without a
-requested-data warning; other failures remain diagnostic.
+Malformed or structurally unexpected source payloads (such as those raising
+`UnsupportedSourceStructureError`) map to `failed` with an error issue carrying
+`source.unsupported_structure`. The `unsupported` status is reserved for validly parsed
+source series whose physical facts, unit, datum or admission rules are not supported. Caller issue policy controls reporting, not classification or
+retention. Provider-defined empty responses wholly within request padding can remain in
+provenance without a requested-data warning; other failures remain diagnostic.
 
 Results retain one provider identity, license and citation. Multi-provider retrieval
 returns separate results because station identifiers can overlap and source terms must
@@ -117,8 +126,11 @@ remain attributable.
 Stores retain native values and native wall-clock labels. Live retrieval and store
 reads use the same conversion stage, which avoids double conversion and keeps physical
 interpretation consistent. Compiled stores preserve declared source columns and value
-states from publisher artifacts. Accumulated stores retain parsed observations and the
-evidence needed to decide whether a later request can reuse them.
+states from publisher artifacts. Bulk compilation streams batches through
+`compile_store_batches` and `certify_store_batches` (`src/rivretrieve/_internal/store/`),
+verifying written data in a single read-back pass against compile-pass row-group digests
+before atomic publication. Accumulated stores retain parsed observations and the evidence
+needed to decide whether a later request can reuse them.
 
 Provider-scoped observation annotations and unmeasured source slots are stored alongside
 observations in native-year Parquet partitions (`annotations=<schema_id>/rows.parquet`),

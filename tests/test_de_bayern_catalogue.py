@@ -157,7 +157,7 @@ def test_declaration_is_live_stages_with_unified_service_policy() -> None:
     assert policy.operations == ("observations", "catalogue_capture")
     assert policy.recommendations.minimum_interval_seconds == 1.0
     assert policy.recommendations.max_in_flight == 1
-    assert policy.recommendations.timeout_seconds == 120.0
+    assert policy.recommendations.timeout_seconds == 60.0
 
 
 def test_parse_german_numbers_and_download_eligibility() -> None:
@@ -411,8 +411,9 @@ def test_build_native_catalogue_and_metadata_partition() -> None:
         STATION_CATALOGUE_ORIGINS,
         checked_on=checked_on,
         provenance=prov,
-        station_metadata=station_metadata,
     )
+    assert cat.station_metadata is not None
+    assert cat.station_metadata.equals(station_metadata)
 
     assert cat.stations["crs"].unique().to_list() == ["unknown"]
     assert cat.products.height == len(PRODUCT_SPECS) == 12

@@ -39,7 +39,7 @@ from rivretrieve._internal.providers.ee_est.config import (
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.ee_est.fetch import EeEstRequestPlanner, fetch
+from rivretrieve._internal.providers.ee_est.fetch import EeEstRequestPlanner
 from rivretrieve._internal.providers.ee_est.parse import parse
 from rivretrieve._internal.providers.ee_est.series import PRODUCT_SPECS, source_series
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
@@ -56,6 +56,7 @@ from rivretrieve._internal.transport import (
 )
 from rivretrieve._internal.window_planning import plan_windows
 from tests._catalogue import catalogue_reader
+from tests._planner_helpers import execute_planner_fetch
 from tests.test_internal_driver import _provenance
 
 _RETRIEVED_AT = datetime(2026, 11, 23, 13, 0, tzinfo=UTC)
@@ -75,7 +76,6 @@ class _PlannedEeEstStages:
     config: ProviderConfig = config()
     window_declarations: ProductWindowDeclarations = window_declarations()
     request_planner: EeEstRequestPlanner = EeEstRequestPlanner()
-    fetch = staticmethod(fetch)
     parse = staticmethod(parse)
 
 
@@ -479,7 +479,9 @@ def test_fetch_deduplicates_f_seirejaamad_lookup_across_three_hourly_products(mo
             )
 
     transport = _CountingTransport()
-    acq = fetch(
+    acq = execute_planner_fetch(
+        EeEstRequestPlanner(),
+        "ee_est",
         ("SJA8821000",),
         hourly_products,
         rendered,
@@ -672,7 +674,9 @@ def test_partial_chunk_failure_marks_estmodel_inventory_incomplete(tmp_path: Pat
         WindowEndpoint.from_datetime(datetime(2026, 1, 1)),
     )
     em_product = ProductId("discharge_daily_mean")
-    em_acq = fetch(
+    em_acq = execute_planner_fetch(
+        EeEstRequestPlanner(),
+        "ee_est",
         ("SJA8821000",),
         (em_product,),
         {em_product: plan_windows(fw_em, window_declarations().products[em_product])},
@@ -748,7 +752,9 @@ def test_partial_chunk_failure_marks_f_hydroseire_inventory_incomplete(tmp_path:
         WindowEndpoint.from_datetime(datetime(2025, 1, 5, 23, 0)),
     )
     fh_product = ProductId("stage_hourly_mean")
-    fh_acq = fetch(
+    fh_acq = execute_planner_fetch(
+        EeEstRequestPlanner(station_codes={"SJA8821000": (41061,)}),
+        "ee_est",
         ("SJA8821000",),
         (fh_product,),
         {fh_product: plan_windows(fw_fh, window_declarations().products[fh_product])},
@@ -756,7 +762,6 @@ def test_partial_chunk_failure_marks_f_hydroseire_inventory_incomplete(tmp_path:
         config(),
         _PartialFhTransport(),
         known_series=(source_series("SJA8821000", "stage_hourly_mean", jaam_kood=41061),),
-        station_codes={"SJA8821000": (41061,)},
     )
     assert len(fh_acq.value) == 1
     assert len(fh_acq.failed_requests) == 1
@@ -1091,3 +1096,39 @@ def test_drive_request_planner_deduplicates_lookup_and_handles_empty_station_cod
     assert t_none.calls == 0
     assert [o.status for o in res_none.outcomes] == [OutcomeStatus.NO_MATCH]
     assert res_none.inventories and res_none.inventories[0].completeness is InventoryCompleteness.COMPLETE
+
+
+@pytest.mark.parametrize("bad_kood", ["0", "²", "٤١٠٦١"])
+def test_seirejaamad_invalid_kood_fails_as_unsupported_structure(tmp_path: Path, bad_kood: str) -> None:
+    class _BadKoodTransport:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            assert request.url.endswith("/f_seirejaamad")
+            return TransportResponse(
+                content=json.dumps([{"kkr_kood": "SJA8821000", "kood": bad_kood}]).encode("utf-8"),
+                status_code=200,
+                retrieved_at=_RETRIEVED_AT,
+                content_type="application/json",
+                url=request.url,
+                request_parameters=MappingProxyType(dict(request.params or {})),
+            )
+
+    req = ObservationRequest(
+        provider_id=ProviderId("ee_est"),
+        stations=("SJA8821000",),
+        products=(ProductId("stage_hourly_mean"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2024, 3, 30, 0, 0)),
+            WindowEndpoint.from_datetime(datetime(2024, 3, 30, 23, 0)),
+        ),
+    )
+    res = drive(
+        req,
+        _PlannedEeEstStages(),
+        provenance=_provenance(req),
+        receipts=ReceiptMode.OMIT,
+        transport=_BadKoodTransport(),
+        cache="bypass",
+        store=StoreRoot(tmp_path / f"store-bad-kood-{bad_kood.encode('unicode_escape').decode('ascii')}"),
+    )
+    assert [o.status for o in res.outcomes] == [OutcomeStatus.FAILED]
+    assert [i.code for i in res.issues] == ["source.unsupported_structure"]

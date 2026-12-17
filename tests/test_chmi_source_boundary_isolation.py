@@ -13,9 +13,10 @@ import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.engine import RenderedWindow
 from rivretrieve._internal.issues import IssuePolicyError
 from rivretrieve._internal.providers.cz_chmi.config import config
-from rivretrieve._internal.providers.cz_chmi.fetch import fetch
+from rivretrieve._internal.providers.cz_chmi.fetch import CzChmiRequestPlanner
 from rivretrieve._internal.providers.cz_chmi.parse import parse
 from rivretrieve._internal.recordings import ReplayTransport
+from tests._planner_helpers import execute_planner_fetch
 from tests.test_cz_chmi_observations import _DQ, _HQ, _PRODUCTS, _STATION, _window
 from tests.test_source_field_boundaries import AlteredResponseTransport
 
@@ -23,7 +24,9 @@ from tests.test_source_field_boundaries import AlteredResponseTransport
 def _payload(
     retained_evidence_root,
 ):
-    return fetch(
+    return execute_planner_fetch(
+        CzChmiRequestPlanner(),
+        "cz_chmi",
         (_STATION,),
         _PRODUCTS[:3],
         {p: (RenderedWindow("2023", None, _window()),) for p in _PRODUCTS[:3]},
@@ -59,7 +62,7 @@ def test_unassignable_member_retains_named_daily_siblings(retained_evidence_root
     document["tsList"][0] = member
     result = parse(replace(payload, content=json.dumps(document).encode()), config())
     assert_frame_equal(result.rows, expected.rows.filter(pl.col("product_id") != "stage_daily_mean"))
-    failed = [item for item in result.outcomes if item.status == "unsupported"]
+    failed = [item for item in result.outcomes if item.status == "failed"]
     assert len(failed) == 1 and failed[0].product_id == "stage_daily_mean"
     assert "identity" in failed[0].reason
 
@@ -91,7 +94,7 @@ def test_invalid_daily_label_retains_named_siblings(retained_evidence_root, labe
     document["tsList"][0]["tsData"]["data"]["values"][0][0] = label
     result = parse(replace(payload, content=json.dumps(document).encode()), config())
     assert_frame_equal(result.rows, expected.rows.filter(pl.col("product_id") != "stage_daily_mean"))
-    failed = [item for item in result.outcomes if item.status == "unsupported"]
+    failed = [item for item in result.outcomes if item.status == "failed"]
     assert len(failed) == 1 and failed[0].product_id == "stage_daily_mean"
     assert "timestamp" in failed[0].reason
 
@@ -136,9 +139,9 @@ def test_public_malformed_daily_source_keeps_siblings_and_no_failed_coverage(
     if policy == "raise":
         return
     assert_frame_equal(result.data, expected.data.filter(pl.col("product_id") != "stage_daily_mean"))
-    failed = [item for item in result.outcomes if item.status == "unsupported"]
+    failed = [item for item in result.outcomes if item.status == "failed"]
     assert len(failed) == 1 and failed[0].product_id == "stage_daily_mean"
-    assert any(issue.code == "unsupported_source_structure" for issue in result.issues)
+    assert any(issue.code == "source.unsupported_structure" for issue in result.issues)
     assert any(receipt.content == mutated[0] for receipt in result.receipts.entries)
     manifest = json.loads((tmp_path / "cz_chmi/store/manifest.json").read_text())
     assert all(item["series_id"] != failed[0].series_id for item in manifest["coverage"])
@@ -149,7 +152,9 @@ def test_recorded_hourly_nonmidnight_labels_remain_valid(
     retained_evidence_root,
 ):
     products = _PRODUCTS[3:]
-    payload = fetch(
+    payload = execute_planner_fetch(
+        CzChmiRequestPlanner(),
+        "cz_chmi",
         (_STATION,),
         products,
         {p: (RenderedWindow("2023", None, _window()),) for p in products},

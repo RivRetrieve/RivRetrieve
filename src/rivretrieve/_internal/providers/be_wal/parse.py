@@ -23,12 +23,10 @@ from rivretrieve._internal.providers.be_wal.config import (
 from rivretrieve._internal.providers.be_wal.series import (
     PRODUCT_BY_ID,
     ProductSpec,
-    reused_series,
     source_series,
     validate_ts_id,
 )
 from rivretrieve._internal.source_annotations import (
-    OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationBundle,
     ObservationAnnotationTable,
 )
@@ -42,6 +40,7 @@ from rivretrieve._internal.source_series import (
     SeriesScope,
     SeriesWindow,
     SourceSeries,
+    reuse_known_series,
     stable_id,
 )
 
@@ -324,7 +323,13 @@ def resolve_timeseries_list(
             raise UnsupportedSourceStructureError(
                 f"KiWIS getTimeseriesList unit {row_unit!r} contradicts expected {spec.source_unit!r} for {station}/{spec.product_id}"
             )
-        matches.append(validate_ts_id(str(row[indices["ts_id"]])))
+        raw_ts_id = row[indices["ts_id"]]
+        try:
+            matches.append(validate_ts_id(str(raw_ts_id)))
+        except FatalContractError as error:
+            raise UnsupportedSourceStructureError(
+                f"KiWIS getTimeseriesList row {row_idx} lacks valid ts_id: {raw_ts_id!r}"
+            ) from error
 
     if not matches:
         return None
@@ -370,7 +375,7 @@ def _interpret_timeseries_list(
         )
 
     if resolved is not None:
-        definition = reused_series(
+        definition = reuse_known_series(
             source_series(station, str(product), ts_id=resolved, origin="response"),
             payload.known_series,
         )
@@ -532,7 +537,7 @@ def _parse_timeseries_values(
     evidence = f"source-call:{payload.acquisition_id}"
     try:
         resolved_ts_id, data = _validate_block(payload.content, station, spec, coords.ts_id)
-        definition = reused_series(
+        definition = reuse_known_series(
             source_series(station, str(product), ts_id=resolved_ts_id, origin="response"),
             payload.known_series,
         )
@@ -610,24 +615,13 @@ def _parse_timeseries_values(
         )
 
         if n > 0:
-            ann_frame = pl.DataFrame(
-                {
-                    "series_id": rows_df["series_id"],
-                    "facts_id": rows_df["facts_id"],
-                    "station_id": rows_df["station_id"],
-                    "product_id": rows_df["product_id"],
-                    "time": rows_df["time"],
-                    "time_zone": rows_df["time_zone"],
-                    "measured": pl.repeat(True, n, dtype=pl.Boolean, eager=True),
-                    "quality_code": pl.Series("quality_code", quality_codes, dtype=pl.Int64),
-                    "quality_code_name": pl.Series("quality_code_name", quality_names, dtype=pl.String),
-                },
-                schema={**OBSERVATION_STRUCTURAL_SCHEMA, **BE_WAL_QUALITY_SCHEMA.polars_schema()},
-            )
-            ann_table = ObservationAnnotationTable.from_rows(
+            ann_table = ObservationAnnotationTable.from_measured_rows(
                 schema=BE_WAL_QUALITY_SCHEMA,
-                rows=ann_frame,
-                measurement_indices=list(range(n)),
+                rows=rows_df,
+                columns={
+                    "quality_code": quality_codes,
+                    "quality_code_name": quality_names,
+                },
             )
             annotations = AnnotationBundle(observation_tables={BE_WAL_QUALITY_SCHEMA.schema_id: ann_table})
         else:
@@ -673,7 +667,7 @@ def _parse_timeseries_values(
         fallback_ts_id = coords.ts_id
         fallback_definition: SourceSeries | None = None
         if fallback_ts_id is not None:
-            fallback_definition = reused_series(
+            fallback_definition = reuse_known_series(
                 source_series(station, str(product), ts_id=fallback_ts_id, origin="mapping"),
                 payload.known_series,
             )

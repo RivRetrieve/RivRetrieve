@@ -8,10 +8,11 @@ import pytest
 from rivretrieve._internal.engine import RenderedWindow, WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.no_nve.config import config
-from rivretrieve._internal.providers.no_nve.fetch import fetch
+from rivretrieve._internal.providers.no_nve.fetch import NoNveRequestPlanner
 from rivretrieve._internal.providers.no_nve.series import describe_series
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.source_series import SeriesScope
+from tests._planner_helpers import execute_planner_fetch
 
 _DATA = Path("tests/test_data")
 
@@ -35,7 +36,9 @@ def test_recorded_current_inventory_finds_versions_outside_acquired_subset(retai
         for version in (1, 2, 3)
     )
     transport = _ObservedTransport(recordings)
-    acquired = fetch(
+    acquired = execute_planner_fetch(
+        NoNveRequestPlanner(),
+        "no_nve",
         ("109.42.0",),
         (product,),
         {product: (RenderedWindow("2024-01-01", "2024-01-03"),)},
@@ -91,7 +94,9 @@ class _ObservedTransport:
 
 def _recorded_fetch(transport, *, known=(1, 2, 3), scope=None):
     product = ProductId("discharge_daily_mean")
-    return fetch(
+    return execute_planner_fetch(
+        NoNveRequestPlanner(),
+        "no_nve",
         ("109.42.0",),
         (product,),
         {product: (RenderedWindow("2024-01-01", "2024-01-03"),)},

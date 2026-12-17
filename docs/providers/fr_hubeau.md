@@ -11,6 +11,7 @@
 | Stations in the catalogue | 7,347 (6,475 hydrometry and 872 temperature). Availability depends on quantity and period |
 | Station metadata | Station name, water-body name, drainage area and elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit; 20,000-row pagination cap. Inspect with `rr.policy("fr_hubeau")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by Hub'Eau | Licence ouverte Etalab |
 | Agency documentation | [Hub'Eau hydrometry API](https://hubeau.eaufrance.fr/page/api-hydrometrie), [Hub'Eau river temperature API](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
 

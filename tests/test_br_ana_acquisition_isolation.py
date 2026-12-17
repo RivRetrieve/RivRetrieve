@@ -7,9 +7,10 @@ import pytest
 from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.br_ana.config import config, window_declarations
-from rivretrieve._internal.providers.br_ana.fetch import fetch
+from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner
 from rivretrieve._internal.transport import TransportFailure, TransportFailureReason, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
+from tests._planner_helpers import execute_planner_fetch
 
 
 @pytest.mark.parametrize(
@@ -45,7 +46,9 @@ def test_independent_chunks_keep_precise_bounds(product, start, end, failed):
                 request_parameters=request.params,
             )
 
-    result = fetch(("15400000",), (product,), {product: windows}, window, config(), Transport())
+    result = execute_planner_fetch(
+        BrAnaRequestPlanner(), "br_ana", ("15400000",), (product,), {product: windows}, window, config(), Transport()
+    )
     assert len(calls) == 3
     assert [payload.fetch_window for payload in result.value] == [
         item.bounds for index, item in enumerate(windows) if index not in failed
@@ -73,7 +76,7 @@ def test_daily_driver_retains_healthy_span_and_failed_call(retained_evidence_roo
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        fetch = staticmethod(fetch)
+        request_planner = BrAnaRequestPlanner()
         parse = staticmethod(parse_response)
 
     class Transport(ReplayTransport):
@@ -136,7 +139,9 @@ def test_unbounded_rendering_is_a_fatal_contract_error():
             pytest.fail("invalid bounds must fail before transport")
 
     with pytest.raises(FatalContractError):
-        fetch(
+        execute_planner_fetch(
+            BrAnaRequestPlanner(),
+            "br_ana",
             ("15400000",),
             (product,),
             {product: (RenderedWindow("2024-01-01", "2024-01-31"),)},
@@ -160,7 +165,9 @@ def test_equal_ana_responses_keep_acquisition_identity_and_call_linkage(retained
         WindowEndpoint.from_datetime(datetime(2024, 1, 3)), WindowEndpoint.from_datetime(datetime(2024, 1, 4))
     )
     windows = plan_windows(window, window_declarations().products[product])
-    original = fetch(
+    original = execute_planner_fetch(
+        BrAnaRequestPlanner(),
+        "br_ana",
         ("15400000",),
         (product,),
         {product: windows},
@@ -179,3 +186,48 @@ def test_equal_ana_responses_keep_acquisition_identity_and_call_linkage(retained
     assert {item.snapshot_id for item in parsed_first.inventories}.isdisjoint(
         {item.snapshot_id for item in parsed_second.inventories}
     )
+
+
+def test_br_ana_source_structure_error_excluded_from_inventory_members_but_kept_in_series():
+    import json
+
+    from rivretrieve._internal.engine import Payload, SourceCallOrigin
+    from rivretrieve._internal.providers.br_ana.parse import parse
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    product = ProductId("discharge_daily_mean_bruto")
+    window = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2024, 1, 31)),
+    )
+    malformed_item = {
+        "Data_Hora_Dado": "2024-01-01 00:00:00.0",
+        "Nivel_Consistencia": "1",
+        "Mediadiaria": "1",
+        "Vazao_01": "not-a-number",
+    }
+    content = json.dumps({"status": "OK", "code": 200, "items": [malformed_item]}).encode()
+    payload = Payload(
+        source_coordinates=config().products[product].coordinates,
+        station_products=(("15400000", product),),
+        fetch_window=window,
+        content=content,
+        origin=SourceCallOrigin.from_response(
+            TransportResponse(
+                content=content,
+                status_code=200,
+                retrieved_at=datetime(2026, 1, 1, tzinfo=UTC),
+                content_type="application/json",
+                url="https://www.ana.gov.br/hidrowebservice/EstacoesTelemetricas/HidroSerieVazao/v1",
+                request_parameters={},
+            )
+        ),
+        prerequisite_calls=(),
+    )
+    parsed = parse(payload, config())
+    unsupported = [o for o in parsed.outcomes if o.status is OutcomeStatus.UNSUPPORTED]
+    assert len(unsupported) == 1
+    failed_series_id = unsupported[0].series_id
+    assert failed_series_id is not None
+    assert failed_series_id in {s.series_id for s in parsed.series}
+    assert all(failed_series_id not in inv.members for inv in parsed.inventories)

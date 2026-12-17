@@ -12,6 +12,7 @@
 | Stations in the catalogue | 764. Availability depends on station and quantity |
 | Station metadata | Station name, water-body name, and gauge-zero elevation (`m`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit. Inspect with `rr.policy("de_pegelonline")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by PEGELONLINE | [Datenlizenz Deutschland – Zero – Version 2.0](https://www.govdata.de/dl-de/zero-2-0) (`DL-DE->Zero-2.0`) |
 | Agency documentation | [PEGELONLINE overview](https://www.pegelonline.wsv.de/webservice/ueberblick), [REST API v2 guide](https://www.pegelonline.wsv.de/webservice/guideRestapi) |
 
@@ -202,10 +203,6 @@ PEGELONLINE gives no formatted citation. Name WSV/GDWS and PEGELONLINE as the
 source, and retain the station, quantity, requested period and access date to
 make the retrieved record traceable. This is practical guidance, not a
 PEGELONLINE citation template.
-
-WSV/ITZBund publishes no numeric rate limit for REST API v2; RivRetrieve's
-default operating recommendation (`rr.policy("de_pegelonline")`) paces live
-requests conservatively at `0.25 s` (`max_in_flight=2`).
 
 ## Sources
 

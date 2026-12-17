@@ -8,19 +8,22 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from math import isfinite
 from typing import TYPE_CHECKING, cast
 
 import polars as pl
 
-from rivretrieve._internal.engine import Payload, ProviderConfig, Rows, RowsSchema, WithIssues
+from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, WithIssues
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import (
     NATIVE_SCHEMA,
+    MappedAnnotationColumns,
+    MappedNativeSeries,
     UnsupportedSourceStructureError,
+    build_native_frame,
     parse_mapped_group,
     parse_mapped_series,
 )
@@ -29,7 +32,6 @@ from rivretrieve._internal.providers.fr_hubeau.annotations import (
     FR_HUBEAU_TEMPERATURE_SCHEMA,
 )
 from rivretrieve._internal.providers.fr_hubeau.config import SERIES_MAPPINGS, FrHubeauSourceCoordinates
-from rivretrieve._internal.source_annotations import AnnotationBundle, ObservationAnnotationTable
 from rivretrieve._internal.source_series import OutcomeStatus, ParsedSeries
 
 if TYPE_CHECKING:
@@ -46,6 +48,8 @@ class FrHubeauPageInterpretation:
     parsed: ParsedSeries
     next_url: str | None
     next_url_error: str | None = None
+    reported_count: int | None = None
+    raw_row_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +60,21 @@ class FrHubeauBatchPageInterpretation:
     next_url: str | None
     next_url_error: str | None = None
     stop_reason: str | None = None
+    reported_count: int | None = None
+    raw_row_count: int = 0
+    failed_pairs: frozenset[tuple[str, ProductId]] = frozenset()
+    partial_content: bool = False
+
+
+def _document_count(document: object) -> int | None:
+    if not isinstance(document, dict):
+        return None
+    raw_count = cast("dict[str, object]", document).get("count")
+    if raw_count is None:
+        return None
+    if isinstance(raw_count, bool) or not isinstance(raw_count, int) or raw_count < 0:
+        raise UnsupportedSourceStructureError("fr_hubeau response count must be a non-negative integer or null")
+    return raw_count
 
 
 def next_url_from_document(document: object) -> str | None:
@@ -90,35 +109,53 @@ def _optional_str(row: dict[str, object], field: str) -> str | None:
     return value
 
 
-def _extract_observation_entry(
-    raw: object,
+@dataclass(slots=True)
+class _StationColumns:
+    times: list[datetime] = field(default_factory=list)
+    values: list[float | None] = field(default_factory=list)
+    code_statut: list[int | None] = field(default_factory=list)
+    libelle_statut: list[str | None] = field(default_factory=list)
+    code_qualification_int: list[int | None] = field(default_factory=list)
+    code_qualification_str: list[str | None] = field(default_factory=list)
+    libelle_qualification: list[str | None] = field(default_factory=list)
+    code_methode: list[int | None] = field(default_factory=list)
+    libelle_methode: list[str | None] = field(default_factory=list)
+
+
+def _append_validated_fields(
+    row: dict[str, object],
     coordinates: FrHubeauSourceCoordinates,
-    product: ProductId,
-    allowed_stations: set[str],
-) -> tuple[str, datetime, dict[str, object], dict[str, int | str | None]]:
-    if not isinstance(raw, dict):
-        raise UnsupportedSourceStructureError("fr_hubeau observation must be an object")
-    row = cast("dict[str, object]", raw)
-    raw_station = row.get("code_station")
-    station = raw_station if isinstance(raw_station, str) and raw_station in allowed_stations else None
+    cols: _StationColumns,
+    *,
+    allowed_stations: set[str] | None = None,
+) -> None:
     if coordinates.family == "daily":
-        if station is None:
-            raise UnsupportedSourceStructureError("fr_hubeau daily response contains an unexpected station identity")
+        if allowed_stations is not None:
+            raw_station = row.get("code_station")
+            if not isinstance(raw_station, str) or raw_station not in allowed_stations:
+                raise UnsupportedSourceStructureError(
+                    "fr_hubeau daily response contains an unexpected station identity"
+                )
         if row.get("grandeur_hydro_elab") != coordinates.field:
             raise UnsupportedSourceStructureError("fr_hubeau daily response contains an unexpected grandeur_hydro_elab")
         timestamp = _naive(row.get("date_obs_elab"))
         if any((timestamp.hour, timestamp.minute, timestamp.second, timestamp.microsecond)):
             raise UnsupportedSourceStructureError("fr_hubeau daily observation timestamp must label midnight")
         value = _value(row, "resultat_obs_elab")
-        zone = "unknown"
-        ann_fields: dict[str, int | str | None] = {
-            "code_statut": _optional_int64(row, "code_statut"),
-            "libelle_statut": _optional_str(row, "libelle_statut"),
-            "code_qualification": _optional_int64(row, "code_qualification"),
-            "libelle_qualification": _optional_str(row, "libelle_qualification"),
-            "code_methode": _optional_int64(row, "code_methode"),
-            "libelle_methode": _optional_str(row, "libelle_methode"),
-        }
+        code_statut = _optional_int64(row, "code_statut")
+        libelle_statut = _optional_str(row, "libelle_statut")
+        code_qualification = _optional_int64(row, "code_qualification")
+        libelle_qualification = _optional_str(row, "libelle_qualification")
+        code_methode = _optional_int64(row, "code_methode")
+        libelle_methode = _optional_str(row, "libelle_methode")
+        cols.times.append(timestamp)
+        cols.values.append(value)
+        cols.code_statut.append(code_statut)
+        cols.libelle_statut.append(libelle_statut)
+        cols.code_qualification_int.append(code_qualification)
+        cols.libelle_qualification.append(libelle_qualification)
+        cols.code_methode.append(code_methode)
+        cols.libelle_methode.append(libelle_methode)
     elif coordinates.family == "temperature":
         if row.get("symbole_unite") != "°C" or row.get("code_unite") != "27":
             raise UnsupportedSourceStructureError(
@@ -126,29 +163,90 @@ def _extract_observation_entry(
             )
         if row.get("code_parametre") != "1301":
             raise UnsupportedSourceStructureError("fr_hubeau temperature parameter is not 1301")
-        if station is None:
-            raise UnsupportedSourceStructureError(
-                "fr_hubeau temperature response contains an unexpected station identity"
-            )
+        if allowed_stations is not None:
+            raw_station = row.get("code_station")
+            if not isinstance(raw_station, str) or raw_station not in allowed_stations:
+                raise UnsupportedSourceStructureError(
+                    "fr_hubeau temperature response contains an unexpected station identity"
+                )
         date_part = row.get("date_mesure_temp")
         clock = row.get("heure_mesure_temp")
         if not isinstance(date_part, str) or not isinstance(clock, str):
             raise UnsupportedSourceStructureError("fr_hubeau temperature timestamp fields must be strings")
         timestamp = _naive(f"{date_part}T{clock}")
         value = _value(row, "resultat")
-        zone = "unknown"
-        temp_fields: dict[str, int | str | None] = {
-            "code_qualification": _optional_str(row, "code_qualification"),
-            "libelle_qualification": _optional_str(row, "libelle_qualification"),
-        }
-        ann_fields = temp_fields
+        code_qualification_str = _optional_str(row, "code_qualification")
+        libelle_qualification = _optional_str(row, "libelle_qualification")
+        cols.times.append(timestamp)
+        cols.values.append(value)
+        cols.code_qualification_str.append(code_qualification_str)
+        cols.libelle_qualification.append(libelle_qualification)
     else:
         raise UnsupportedSourceStructureError(f"Unsupported fr_hubeau family: {coordinates.family}")
-    return (
-        station,
-        timestamp,
-        {"station_id": station, "product_id": product, "time": timestamp, "value": value, "time_zone": zone},
-        ann_fields,
+
+
+def _build_native_series(
+    station: str,
+    product: ProductId,
+    coordinates: FrHubeauSourceCoordinates,
+    cols: _StationColumns,
+) -> MappedNativeSeries:
+    schema = FR_HUBEAU_OBS_ELAB_SCHEMA if coordinates.family == "daily" else FR_HUBEAU_TEMPERATURE_SCHEMA
+    if not cols.times:
+        return MappedNativeSeries(
+            rows=pl.DataFrame(schema=NATIVE_SCHEMA),
+            annotations=MappedAnnotationColumns(
+                schema=schema,
+                columns={field.name: pl.Series(field.name, [], dtype=field.polars_dtype) for field in schema.fields},
+            ),
+        )
+    if coordinates.family == "daily":
+        combined = pl.DataFrame(
+            {
+                "time": pl.Series("time", cols.times, dtype=pl.Datetime("us")),
+                "value": pl.Series("value", cols.values, dtype=pl.Float64),
+                "code_statut": pl.Series("code_statut", cols.code_statut, dtype=pl.Int64),
+                "libelle_statut": pl.Series("libelle_statut", cols.libelle_statut, dtype=pl.String),
+                "code_qualification": pl.Series("code_qualification", cols.code_qualification_int, dtype=pl.Int64),
+                "libelle_qualification": pl.Series(
+                    "libelle_qualification", cols.libelle_qualification, dtype=pl.String
+                ),
+                "code_methode": pl.Series("code_methode", cols.code_methode, dtype=pl.Int64),
+                "libelle_methode": pl.Series("libelle_methode", cols.libelle_methode, dtype=pl.String),
+            }
+        )
+        ann_names = (
+            "code_statut",
+            "libelle_statut",
+            "code_qualification",
+            "libelle_qualification",
+            "code_methode",
+            "libelle_methode",
+        )
+    else:
+        combined = pl.DataFrame(
+            {
+                "time": pl.Series("time", cols.times, dtype=pl.Datetime("us")),
+                "value": pl.Series("value", cols.values, dtype=pl.Float64),
+                "code_qualification": pl.Series("code_qualification", cols.code_qualification_str, dtype=pl.String),
+                "libelle_qualification": pl.Series(
+                    "libelle_qualification", cols.libelle_qualification, dtype=pl.String
+                ),
+            }
+        )
+        ann_names = ("code_qualification", "libelle_qualification")
+    if not combined["time"].is_sorted():
+        combined = combined.sort("time", maintain_order=True)
+    frame = build_native_frame(
+        station_id=station,
+        product_id=product,
+        times=combined["time"],
+        values=combined["value"],
+        time_zone="unknown",
+    )
+    return MappedNativeSeries(
+        rows=frame,
+        annotations=MappedAnnotationColumns(schema=schema, columns=combined.select(ann_names)),
     )
 
 
@@ -156,9 +254,7 @@ def _parse_native_document(
     payload: Payload,
     provider_config: ProviderConfig,
     document: object,
-    *,
-    annotations_out: list[dict[str, int | str | None]] | None = None,
-) -> WithIssues[Rows]:
+) -> WithIssues[MappedNativeSeries]:
     if len(payload.station_products) != 1:
         raise FatalContractError("fr_hubeau payload must contain one station-product pair")
     station, product = payload.station_products[0]
@@ -171,42 +267,13 @@ def _parse_native_document(
     raw_rows = root.get("data")
     if not isinstance(raw_rows, list):
         raise UnsupportedSourceStructureError("fr_hubeau payload has no observation data list")
-    entries: list[tuple[datetime, dict[str, object], dict[str, int | str | None]]] = []
+    cols = _StationColumns()
     allowed = {station}
     for raw in raw_rows:
-        _, timestamp, row_dict, ann_fields = _extract_observation_entry(raw, coordinates, product, allowed)
-        entries.append((timestamp, row_dict, ann_fields))
-    entries.sort(key=lambda item: item[0])
-    frame = pl.DataFrame([item[1] for item in entries], schema=NATIVE_SCHEMA)
-    if annotations_out is not None:
-        annotations_out.extend(item[2] for item in entries)
-    return WithIssues(frame)
-
-
-def _annotation_bundle(
-    rows: pl.DataFrame,
-    captured_annotations: list[dict[str, int | str | None]],
-    coordinates: FrHubeauSourceCoordinates,
-) -> AnnotationBundle:
-    if rows.is_empty():
-        return AnnotationBundle.empty()
-    if len(captured_annotations) != rows.height:
-        raise FatalContractError("fr_hubeau parsed rows and observation annotations count mismatch")
-    schema = FR_HUBEAU_OBS_ELAB_SCHEMA if coordinates.family == "daily" else FR_HUBEAU_TEMPERATURE_SCHEMA
-    dtypes = {"Int64": pl.Int64(), "String": pl.String()}
-    ann_frame = rows.select("series_id", "facts_id", "station_id", "product_id", "time", "time_zone").with_columns(
-        pl.lit(True).cast(pl.Boolean()).alias("measured"),
-        *(
-            pl.Series(field.name, [item[field.name] for item in captured_annotations], dtype=dtypes[field.dtype])
-            for field in schema.fields
-        ),
-    )
-    ann_table = ObservationAnnotationTable.from_rows(
-        schema=schema,
-        rows=ann_frame,
-        measurement_indices=list(range(rows.height)),
-    )
-    return AnnotationBundle(observation_tables={schema.schema_id: ann_table})
+        if not isinstance(raw, dict):
+            raise UnsupportedSourceStructureError("fr_hubeau observation must be an object")
+        _append_validated_fields(cast("dict[str, object]", raw), coordinates, cols, allowed_stations=allowed)
+    return WithIssues(_build_native_series(station, product, coordinates, cols))
 
 
 def _naive(value: object) -> datetime:
@@ -255,24 +322,20 @@ def interpret_page(payload: Payload, provider_config: ProviderConfig) -> FrHubea
     def _native_from_decoded(
         tagged: Payload,
         cfg: ProviderConfig,
-        *,
-        annotations_out: list[dict[str, int | str | None]],
-    ) -> WithIssues[Rows]:
+    ) -> WithIssues[MappedNativeSeries]:
         if decode_error is not None:
             raise UnsupportedSourceStructureError("fr_hubeau payload content is not valid JSON") from decode_error
-        return _parse_native_document(tagged, cfg, document, annotations_out=annotations_out)
+        return _parse_native_document(tagged, cfg, document)
 
-    captured_annotations: list[dict[str, int | str | None]] = []
-    parsed = parse_mapped_series(
+    parsed_result = parse_mapped_series(
         payload,
         provider_config,
         provider="fr_hubeau",
         mappings={
             **SERIES_MAPPINGS,
         },
-        native_parse=lambda tagged, cfg: _native_from_decoded(tagged, cfg, annotations_out=captured_annotations),
+        native_parse=_native_from_decoded,
     )
-    parsed_result = replace(parsed, annotations=_annotation_bundle(parsed.rows, captured_annotations, coordinates))
 
     if decode_error is not None:
         return FrHubeauPageInterpretation(
@@ -280,13 +343,26 @@ def interpret_page(payload: Payload, provider_config: ProviderConfig) -> FrHubea
             next_url=None,
             next_url_error="fr_hubeau payload content is not valid JSON",
         )
+    raw_row_count = (
+        len(cast("list[object]", cast("dict[str, object]", document)["data"]))
+        if isinstance(document, dict) and isinstance(cast("dict[str, object]", document).get("data"), list)
+        else 0
+    )
+    reported_count: int | None = None
     try:
+        reported_count = _document_count(document)
         next_url = next_url_from_document(document)
         next_url_error = None
     except UnsupportedSourceStructureError as error:
         next_url = None
         next_url_error = str(error)
-    return FrHubeauPageInterpretation(parsed=parsed_result, next_url=next_url, next_url_error=next_url_error)
+    return FrHubeauPageInterpretation(
+        parsed=parsed_result,
+        next_url=next_url,
+        next_url_error=next_url_error,
+        reported_count=reported_count,
+        raw_row_count=raw_row_count,
+    )
 
 
 def interpret_batch_page(
@@ -297,6 +373,7 @@ def interpret_batch_page(
     """Decode one single-station or batched Hub'Eau response page once."""
     if not consumers:
         raise FatalContractError("fr_hubeau batch page interpretation requires at least one consumer")
+    empty_rows = pl.DataFrame(schema=RowsSchema.polars_schema)
     if len(consumers) == 1:
         need = consumers[0]
         single_payload = replace(
@@ -306,18 +383,34 @@ def interpret_batch_page(
             known_series=need.known_series or payload.known_series,
         )
         single = interpret_page(single_payload, provider_config)
-        if any(
+        has_failure = any(
             outcome.status in (OutcomeStatus.UNSUPPORTED, OutcomeStatus.UNRESOLVED, OutcomeStatus.FAILED)
             for outcome in single.parsed.outcomes
-        ):
+        )
+        if has_failure:
             stop_reason: str | None = "Hub Eau cursor chain contains an unsupported observation page"
+            parsed_single = single.parsed
+        elif single.parsed.rows.is_empty():
+            stop_reason = single.next_url_error
+            parsed_single = ParsedSeries(
+                empty_rows,
+                single.parsed.series,
+                (),
+                (),
+                single.parsed.issues,
+            )
         else:
             stop_reason = single.next_url_error
+            parsed_single = single.parsed
         return FrHubeauBatchPageInterpretation(
-            interpretations={(need.station, need.product): single.parsed},
+            interpretations={(need.station, need.product): parsed_single},
             next_url=single.next_url,
             next_url_error=single.next_url_error,
             stop_reason=stop_reason,
+            reported_count=single.reported_count,
+            raw_row_count=single.raw_row_count,
+            failed_pairs=frozenset({(need.station, need.product)}) if has_failure else frozenset(),
+            partial_content=payload.origin.status_code == 206,
         )
 
     coordinates = payload.source_coordinates.value
@@ -342,13 +435,13 @@ def interpret_batch_page(
         for need in consumers
     }
     allowed_stations = {need.station for need in consumers}
-    annotations_by_pair: dict[tuple[str, ProductId], list[dict[str, int | str | None]]] = {}
     page_error: UnsupportedSourceStructureError | None = None
+    station_errors: dict[str, UnsupportedSourceStructureError] = {}
     next_url: str | None = None
     next_url_error: str | None = None
-    by_station: dict[str, list[tuple[datetime, dict[str, object], dict[str, int | str | None]]]] = {
-        st: [] for st in allowed_stations
-    }
+    reported_count: int | None = None
+    raw_row_count = 0
+    by_station: dict[str, _StationColumns] = {st: _StationColumns() for st in allowed_stations}
     try:
         document = json.loads(payload.content)
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -362,56 +455,117 @@ def interpret_batch_page(
             if not isinstance(raw_rows, list):
                 page_error = UnsupportedSourceStructureError("fr_hubeau payload has no observation data list")
             else:
-                try:
-                    for raw in raw_rows:
-                        station, timestamp, row_dict, ann_fields = _extract_observation_entry(
-                            raw, coordinates, product, allowed_stations
+                raw_row_count = len(raw_rows)
+                for raw in raw_rows:
+                    if not isinstance(raw, dict):
+                        page_error = UnsupportedSourceStructureError("fr_hubeau observation must be an object")
+                        break
+                    row = cast("dict[str, object]", raw)
+                    raw_station = row.get("code_station")
+                    if not isinstance(raw_station, str) or raw_station not in allowed_stations:
+                        page_error = UnsupportedSourceStructureError(
+                            f"fr_hubeau {coordinates.family} response contains an unexpected station identity"
                         )
-                        by_station[station].append((timestamp, row_dict, ann_fields))
-                except UnsupportedSourceStructureError as error:
-                    page_error = error
+                        break
+                    if raw_station in station_errors:
+                        continue
+                    try:
+                        _append_validated_fields(row, coordinates, by_station[raw_station])
+                    except UnsupportedSourceStructureError as error:
+                        station_errors[raw_station] = error
             try:
+                reported_count = _document_count(document)
                 next_url = next_url_from_document(document)
             except UnsupportedSourceStructureError as error:
                 next_url = None
                 next_url_error = str(error)
 
-    def _native_batch(
-        _tagged: Payload,
-        matched: Mapping[tuple[str, ProductId], Payload],
-        _cfg: ProviderConfig,
-    ) -> Mapping[tuple[str, ProductId], WithIssues[Rows]]:
-        if page_error is not None:
-            raise page_error
-        out: dict[tuple[str, ProductId], WithIssues[Rows]] = {}
-        for pair_key in matched:
-            station, _ = pair_key
-            entries = sorted(by_station[station], key=lambda item: item[0])
-            annotations_by_pair[pair_key] = [item[2] for item in entries]
-            out[pair_key] = WithIssues(pl.DataFrame([item[1] for item in entries], schema=NATIVE_SCHEMA))
-        return out
+    grouped: dict[tuple[str, ProductId], ParsedSeries] = {}
+    if page_error is not None:
 
-    grouped = parse_mapped_group(
-        payload,
-        pair_payloads,
-        provider_config,
-        provider="fr_hubeau",
-        mappings=SERIES_MAPPINGS,
-        native_parse_group=_native_batch,
-        response_hash=resolved_hash,
-    )
-    empty_rows = pl.DataFrame(schema=RowsSchema.polars_schema)
+        def _raise_page_error(
+            _tagged: Payload,
+            _matched: Mapping[tuple[str, ProductId], Payload],
+            _cfg: ProviderConfig,
+        ) -> Mapping[tuple[str, ProductId], WithIssues[MappedNativeSeries]]:
+            assert page_error is not None
+            raise page_error
+
+        grouped.update(
+            parse_mapped_group(
+                payload,
+                pair_payloads,
+                provider_config,
+                provider="fr_hubeau",
+                mappings=SERIES_MAPPINGS,
+                native_parse_group=_raise_page_error,
+                response_hash=resolved_hash,
+            )
+        )
+    else:
+        healthy_payloads = {
+            pair_key: pair_payload
+            for pair_key, pair_payload in pair_payloads.items()
+            if pair_key[0] not in station_errors
+        }
+        if healthy_payloads:
+
+            def _native_batch(
+                _tagged: Payload,
+                matched: Mapping[tuple[str, ProductId], Payload],
+                _cfg: ProviderConfig,
+                *,
+                _coords: FrHubeauSourceCoordinates = coordinates,
+            ) -> Mapping[tuple[str, ProductId], WithIssues[MappedNativeSeries]]:
+                return {
+                    pair_key: WithIssues(
+                        _build_native_series(pair_key[0], pair_key[1], _coords, by_station[pair_key[0]])
+                    )
+                    for pair_key in matched
+                }
+
+            grouped.update(
+                parse_mapped_group(
+                    payload,
+                    healthy_payloads,
+                    provider_config,
+                    provider="fr_hubeau",
+                    mappings=SERIES_MAPPINGS,
+                    native_parse_group=_native_batch,
+                    response_hash=resolved_hash,
+                )
+            )
+        for pair_key, pair_payload in pair_payloads.items():
+            station_err = station_errors.get(pair_key[0])
+            if station_err is None:
+                continue
+
+            def _raise_station_error(
+                _tagged: Payload,
+                _cfg: ProviderConfig,
+                *,
+                _err: UnsupportedSourceStructureError = station_err,
+            ) -> WithIssues[MappedNativeSeries]:
+                raise _err
+
+            grouped[pair_key] = parse_mapped_series(
+                pair_payload,
+                provider_config,
+                provider="fr_hubeau",
+                mappings=SERIES_MAPPINGS,
+                native_parse=_raise_station_error,
+            )
+
     final_interpretations: dict[tuple[str, ProductId], ParsedSeries] = {}
-    has_unsupported = False
+    failed_pairs: set[tuple[str, ProductId]] = set()
     for pair_key, pair_parsed in grouped.items():
         if any(
             outcome.status in (OutcomeStatus.UNSUPPORTED, OutcomeStatus.UNRESOLVED, OutcomeStatus.FAILED)
             for outcome in pair_parsed.outcomes
         ):
-            has_unsupported = True
-            final_interpretations[pair_key] = replace(pair_parsed, annotations=AnnotationBundle.empty())
+            failed_pairs.add(pair_key)
+            final_interpretations[pair_key] = pair_parsed
         elif pair_parsed.rows.is_empty():
-            # Unsettled station on an intermediate page: leave outcomes/inventories empty until chain completion.
             final_interpretations[pair_key] = ParsedSeries(
                 empty_rows,
                 pair_parsed.series,
@@ -420,22 +574,18 @@ def interpret_batch_page(
                 pair_parsed.issues,
             )
         else:
-            bundle = _annotation_bundle(pair_parsed.rows, annotations_by_pair.get(pair_key, []), coordinates)
-            final_interpretations[pair_key] = replace(pair_parsed, annotations=bundle)
+            final_interpretations[pair_key] = pair_parsed
 
-    if page_error is not None or has_unsupported:
-        stop_reason = (
-            str(page_error)
-            if page_error is not None
-            else "Hub Eau cursor chain contains an unsupported observation page"
-        )
-    else:
-        stop_reason = next_url_error
+    stop_reason = str(page_error) if page_error is not None else next_url_error
     return FrHubeauBatchPageInterpretation(
         interpretations=final_interpretations,
         next_url=next_url if stop_reason is None else None,
         next_url_error=next_url_error,
         stop_reason=stop_reason,
+        reported_count=reported_count,
+        raw_row_count=raw_row_count,
+        failed_pairs=frozenset(failed_pairs),
+        partial_content=payload.origin.status_code == 206,
     )
 
 

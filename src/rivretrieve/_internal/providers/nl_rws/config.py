@@ -83,12 +83,16 @@ def window_declarations() -> ProductWindowDeclarations:
         WindowRenderingVocabulary.ISO_INSTANT,
         StopConvention.INCLUSIVE,
         size=NVT_WINDOW_DAYS,
+        render_zone="+01:00",
+        millisecond_precision=True,
     )
     gem24h_declaration = WindowDeclaration(
         WindowGranularity("capped-span"),
         WindowRenderingVocabulary.ISO_INSTANT,
         StopConvention.INCLUSIVE,
         size=GEM24H_WINDOW_DAYS,
+        render_zone="+01:00",
+        millisecond_precision=True,
     )
     return ProductWindowDeclarations(
         {

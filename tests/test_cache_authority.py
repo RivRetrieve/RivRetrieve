@@ -359,8 +359,7 @@ def test_public_repeated_usgs_refresh_retains_only_current_acquisitions(tmp_path
             )
         )
     assert failure_counts == [failure_counts[0]] * 3
-    # Each failed span has its transport failure and unresolved membership diagnosis.
-    assert failure_counts[-1][0] == 6
+    assert failure_counts[-1][0] == 4
     assert failure_counts[-1][2:] == (4, 2)
     supporting = [item for item in document["outcomes"] if item["status"] == "success"]
     assert {item["retrieved_at"] for item in supporting} == {"2026-09-23T00:00:00Z"}
@@ -639,7 +638,7 @@ def test_partial_recovery_keeps_inventory_acquisition_dependency_separate_from_a
     assert all(not item.window.start <= datetime(2020, 1, 15) <= item.window.end for item in failures)
     assert inventory in result.inventories
 
-    from rivretrieve._internal.driver import _issue_in_scope, _reusable_snapshot
+    from rivretrieve._internal.driver.reuse import _issue_in_scope, _reusable_snapshot
     from rivretrieve._internal.issues import apply_on_issue
     from rivretrieve._internal.store.integrity import inspect_integrity
 

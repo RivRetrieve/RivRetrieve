@@ -114,3 +114,12 @@ def test_source_series_memoizes_physical_facts_and_matches_packaged_catalogue() 
     assert fh_a.facts[0] is fh_b.facts[0]
     assert fh_a.series_id == packaged[("SJA8821000", "stage_hourly_mean")].series_id
     assert fh_a.facts[0].facts_id == packaged[("SJA8821000", "stage_hourly_mean")].facts[0].facts_id
+
+
+@pytest.mark.parametrize("bad_kood", ["0", "000", "41061;0", "²", "٤١٠٦١"])
+def test_parse_jaam_kood_rejects_zero_and_non_ascii_digits(bad_kood: str) -> None:
+    from rivretrieve._internal.issues import FatalContractError
+    from rivretrieve._internal.providers.ee_est.series import parse_jaam_kood
+
+    with pytest.raises(FatalContractError):
+        parse_jaam_kood(bad_kood)

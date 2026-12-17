@@ -1,5 +1,6 @@
 """ANA consistency and adopted-field identities with established physical facts."""
 
+from functools import lru_cache
 from typing import Literal
 
 from rivretrieve._internal.providers.br_ana.config import BrAnaDailySourceCoordinates, BrAnaSourceCoordinates
@@ -17,6 +18,7 @@ _DAILY_EVIDENCE = "ANA Hidro1.4 dictionary pp21-24 and current API correspondenc
 _TELEMETRY_EVIDENCE = "ANA API manual page11 Cota_Adotada(cm), Vazao_Adotada(m3/s), Data_Hora_Medicao"
 
 
+@lru_cache(maxsize=1024)
 def describe_series(
     station: str,
     product: str,

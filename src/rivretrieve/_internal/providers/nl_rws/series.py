@@ -1,6 +1,6 @@
 """Rijkswaterstaat DDAPI 2.0 runtime series identity, physical facts, and missing-value rules.
 
-Runtime-safe module shared with catalogue_series.py (never imports generate_catalogue.py).
+Runtime-safe product and series definitions (never imports generate_catalogue.py).
 """
 
 from __future__ import annotations
@@ -8,7 +8,8 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from typing import cast
 
 from rivretrieve._internal.issues import FatalContractError
@@ -207,17 +208,47 @@ def _nested_code(mapping: Mapping[str, object], key: str) -> str:
     return ""
 
 
-def parse_tijdstip_offset(tijdstip: str) -> tuple[datetime, str]:
-    """Parse an ISO-8601 DDAPI 2.0 ``Tijdstip`` into a naive wall-clock datetime and explicit offset string."""
+_COMMON_OFFSETS: dict[timedelta, str] = {
+    timedelta(hours=1): "+01:00",
+    timedelta(hours=2): "+02:00",
+    timedelta(0): "+00:00",
+}
+
+
+def parse_tijdstip(tijdstip: str) -> tuple[datetime, str, datetime]:
+    """Parse an ISO-8601 DDAPI 2.0 ``Tijdstip`` once into naive wall-clock time, offset string, and UTC instant."""
     parsed = datetime.fromisoformat(tijdstip)
     offset = parsed.utcoffset()
     if offset is None:
         raise FatalContractError(f"nl_rws Tijdstip is missing an explicit UTC offset: {tijdstip!r}")
-    total_minutes = int(offset.total_seconds() // 60)
-    sign = "+" if total_minutes >= 0 else "-"
-    hours, minutes = divmod(abs(total_minutes), 60)
-    offset_str = f"{sign}{hours:02d}:{minutes:02d}"
-    return parsed.replace(tzinfo=None), offset_str
+    offset_str = _COMMON_OFFSETS.get(offset)
+    if offset_str is None:
+        total_minutes = int(offset.total_seconds() // 60)
+        sign = "+" if total_minutes >= 0 else "-"
+        hours, minutes = divmod(abs(total_minutes), 60)
+        offset_str = f"{sign}{hours:02d}:{minutes:02d}"
+    return parsed.replace(tzinfo=None), offset_str, parsed.astimezone(UTC)
+
+
+def parse_tijdstip_offset(tijdstip: str) -> tuple[datetime, str]:
+    """Parse an ISO-8601 DDAPI 2.0 ``Tijdstip`` into a naive wall-clock datetime and explicit offset string."""
+    native_time, offset_str, _ = parse_tijdstip(tijdstip)
+    return native_time, offset_str
+
+
+def clean_observation_value(
+    numeric_value: float | int | None,
+    alphanumeric_value: str | None,
+) -> float | None:
+    """Return finite float reading or ``None`` when the observation slot carries a missing or sentinel value."""
+    if numeric_value is None or isinstance(numeric_value, bool):
+        return None
+    val = float(numeric_value)
+    if not math.isfinite(val) or abs(val) >= MISSING_SENTINEL_THRESHOLD:
+        return None
+    if alphanumeric_value is not None and alphanumeric_value.strip().upper() == MISSING_ALPHANUMERIC_SENTINEL:
+        return None
+    return val
 
 
 def is_missing_observation_value(
@@ -233,16 +264,10 @@ def is_missing_observation_value(
     a finite numeric reading. Valid ``0.0`` and negative readings return False.
     """
     del quality_code
-    if numeric_value is None:
-        return True
-    if isinstance(numeric_value, bool):
-        return True
-    val = float(numeric_value)
-    if not math.isfinite(val) or abs(val) >= MISSING_SENTINEL_THRESHOLD:
-        return True
-    return alphanumeric_value is not None and alphanumeric_value.strip().upper() == MISSING_ALPHANUMERIC_SENTINEL
+    return clean_observation_value(numeric_value, alphanumeric_value) is None
 
 
+@lru_cache(maxsize=256)
 def build_physical_facts(
     definition: ProductDefinition,
     *,
@@ -312,6 +337,21 @@ def match_admitted_product_id(aquo_metadata: Mapping[str, object]) -> str | None
     return ADMITTED_PRODUCT_KEY_TO_ID.get(key)
 
 
+def extract_response_variant(
+    *,
+    station_id: str,
+    product_id: str,
+    aquo_metadata: Mapping[str, object],
+) -> str:
+    """Extract and validate ``WaardeBepalingsMethode.Code`` for an admitted nl_rws series."""
+    variant = _nested_code(aquo_metadata, "WaardeBepalingsMethode").strip()
+    if not variant:
+        raise UnsupportedSourceStructureError(
+            f"nl_rws admitted response series for {station_id!r}/{product_id!r} is missing WaardeBepalingsMethode.Code"
+        )
+    return variant
+
+
 def resolve_response_series(
     *,
     station_id: str,
@@ -329,11 +369,11 @@ def resolve_response_series(
     if product_id is None:
         return None
 
-    variant = _nested_code(aquo_metadata, "WaardeBepalingsMethode").strip()
-    if not variant:
-        raise UnsupportedSourceStructureError(
-            f"nl_rws admitted response series for {station_id!r}/{product_id!r} is missing WaardeBepalingsMethode.Code"
-        )
+    variant = extract_response_variant(
+        station_id=station_id,
+        product_id=product_id,
+        aquo_metadata=aquo_metadata,
+    )
 
     definition = PRODUCT_BY_ID[product_id]
     unique_offsets = tuple(dict.fromkeys(offsets))

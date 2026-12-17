@@ -19,7 +19,7 @@ from rivretrieve._internal.providers.uk_nrfa.config import (
 from rivretrieve._internal.providers.uk_nrfa.fetch import extract_peak_metadata_row
 from rivretrieve._internal.providers.uk_nrfa.series import (
     PEAK_REJECTED_PERIOD_PRODUCTS,
-    build_peak_rejection_annotations,
+    build_peak_rejection_annotations_from_metadata,
     decode_time_series_response,
 )
 from rivretrieve._internal.source_annotations import AnnotationBundle
@@ -64,9 +64,11 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
             expected_station_id=station,
             expected_product_id=str(product),
         )
-        if coords.peak_metadata_content is not None:
-            station_row = extract_peak_metadata_row(coords.peak_metadata_content, station)
-            rejection_tables = build_peak_rejection_annotations(station_row, series=(defined,))
+        if coords.peak_metadata is not None:
+            rejection_tables = build_peak_rejection_annotations_from_metadata(
+                coords.peak_metadata,
+                series=(defined,),
+            )
             bundle = AnnotationBundle(
                 observation_tables=bundle.observation_tables,
                 series_tables={**bundle.series_tables, **rejection_tables},
@@ -149,8 +151,13 @@ def _validated_payload_contract(
         _, product = payload.station_products[0]
         if coords.data_type != str(product):
             raise FatalContractError("uk_nrfa payload coordinates contradict configured product")
-        if str(product) in PEAK_REJECTED_PERIOD_PRODUCTS and coords.peak_metadata_content is None:
-            raise FatalContractError(f"uk_nrfa peak product requires peak_metadata_content: {product}")
+        if str(product) in PEAK_REJECTED_PERIOD_PRODUCTS:
+            if coords.peak_metadata is None:
+                raise FatalContractError(f"uk_nrfa peak product requires peak_metadata: {product}")
+            if coords.peak_metadata.station_id != station:
+                raise FatalContractError(
+                    f"uk_nrfa peak_metadata station {coords.peak_metadata.station_id!r} differs from {station!r}"
+                )
         return station, coords
 
     raise FatalContractError(f"uk_nrfa payload has unsupported source coordinate type: {type(coords)!r}")

@@ -157,6 +157,8 @@ def test_window_declarations_and_renderings_are_immutable_and_non_arithmetic() -
         "stop_extension",
         "year_start_month",
         "fetch_padding",
+        "render_zone",
+        "millisecond_precision",
     )
     assert declaration.timestamp_precision is None
     assert declaration.start_extension is None
