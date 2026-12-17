@@ -169,7 +169,7 @@ def test_de_bayern_page_selection_discovery_and_catalogue_claims_are_offline(
     assert "providers/de_bayern.md#terms-and-citation" in station_meta_doc
     readme_text = (ROOT / "README.md").read_text("utf-8")
     assert (
-        "| Germany (Bavaria) | Bayerisches Landesamt für Umwelt (LfU), Gewässerkundlicher Dienst Bayern (GKD Bayern) | `de_bayern` | 593 | Open |"
+        "| Germany | Bayerisches Landesamt für Umwelt (LfU), Gewässerkundlicher Dienst Bayern (GKD Bayern) | `de_bayern` | 593 | Open |"
         in readme_text
     )
     assert "both `de_bayern` and `de_pegelonline`" in readme_text
