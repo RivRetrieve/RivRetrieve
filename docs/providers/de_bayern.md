@@ -12,6 +12,7 @@
 | Stations in the catalogue | 593 flowing river and stream gauges (4,940 available series). Availability depends on station, quantity, and period |
 | Station metadata | Station name, water-body name, catchment drainage area (`km2`), and gauge-zero elevation (`m`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
+| Request policy | No published numeric rate limit (F5 BIG-IP firewall rejects aggressive request bursts; serial pacing). Inspect with `rr.policy("de_bayern")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by LfU / GKD Bayern | [Namensnennung 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/deed.de) on downloadable data; mandatory attribution (`Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de`) |
 | Agency documentation | [GKD Bayern rivers portal](https://www.gkd.bayern.de/de/fluesse), [Discharge map](https://www.gkd.bayern.de/de/fluesse/abfluss), [Stage map](https://www.gkd.bayern.de/de/fluesse/wasserstand), [Water temperature map](https://www.gkd.bayern.de/de/fluesse/wassertemperatur), [Imprint and terms of use](https://www.gkd.bayern.de/de/impressum) |
 
@@ -184,7 +185,8 @@ available station-series pairs in the packaged catalogue):
   1-day lookback to recover summer `00:00` to `00:45` timestamps that GKD shifts
   across midnight). Because GKD Bayern serves traffic behind an F5 BIG-IP
   firewall that rejects aggressive request bursts, `rr.policy("de_bayern")`
-  paces requests serially (`1.0 s` minimum interval, `max_in_flight=1`). A
+  paces requests serially; see
+  [Policies by provider](../request-policies.md#policies-by-provider). A
   multi-year sub-daily download therefore issues roughly 12 serial requests per
   year; use `cache="reuse"` to avoid repeating long downloads.
 

@@ -9,7 +9,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from html.parser import HTMLParser
-from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
 
@@ -21,18 +20,18 @@ from rivretrieve._internal.acquisition_provenance import (
     RecordingReference,
     RetainedInputReceipt,
     verified_source_terms,
+    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
-from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
-from rivretrieve._internal.catalogues.evidence_encoding import (
-    EVIDENCE_FILENAMES,
-    EvidenceHeader,
-    parse_catalogue_evidence,
+from rivretrieve._internal.catalogues.inputs import (
+    guard_catalogue_output_dir,
+    read_original_recording,
+    read_selection_document,
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.products import product_row
-from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
+from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
     PROVIDER_INFO_CATALOG_SCHEMA,
@@ -576,6 +575,8 @@ def build_catalogue(
     station_metadata: pl.DataFrame | None = None,
 ) -> GeneratedDeBayernCatalogue:
     """Build and validate canonical Step 3 ``de_bayern`` catalogue tables."""
+    from rivretrieve._internal.providers.de_bayern.station_metadata import project_station_metadata
+
     if native_table.data.is_empty():
         raise FatalContractError("GKD Bayern native table must not be empty")
     products = build_products()
@@ -599,6 +600,7 @@ def build_catalogue(
         source_descriptions=source_descriptions,
         on_issue="raise",
     )
+    metadata = project_station_metadata(native_table, stations) if station_metadata is None else station_metadata
     return GeneratedDeBayernCatalogue(
         provider_info=provider_info,
         products=products,
@@ -606,7 +608,7 @@ def build_catalogue(
         station_products=station_products,
         acquisition_provenance=provenance,
         source_descriptions=source_descriptions,
-        station_metadata=station_metadata,
+        station_metadata=metadata,
     )
 
 
@@ -636,24 +638,16 @@ def write_catalogue(
     metadata_fields: tuple[MetadataField, ...] = STATION_METADATA_FIELDS,
 ) -> None:
     """Write all approved packaged format-v3 catalogue artifacts and ``station_codes.json`` for ``de_bayern``."""
-    files: dict[str, bytes] = {
-        "provider.json": (json.dumps(catalogue.provider_info, sort_keys=True, separators=(",", ":")) + "\n").encode(
-            "utf-8"
-        )
-    }
-    for name, frame in (
-        ("products", catalogue.products),
-        ("stations", catalogue.stations),
-        ("station_products", catalogue.station_products),
-    ):
-        buffer = BytesIO()
-        frame.write_parquet(buffer)
-        files[f"{name}.parquet"] = buffer.getvalue()
-
-    metadata = build_catalogue_metadata(
-        catalogue.acquisition_provenance,
-        (STATION_CATALOGUE_ORIGINS,),
-        files,
+    station_codes = build_station_codes(native_table)
+    station_codes_bytes = (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    publish_catalogue_dir(
+        Path(out_dir),
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        provenance=catalogue.acquisition_provenance,
+        origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=metadata_fields,
@@ -666,67 +660,22 @@ def write_catalogue(
         else None,
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
+        extra_files={"station_codes.json": station_codes_bytes},
     )
-    evidence = parse_catalogue_evidence(
-        EvidenceHeader.model_validate_json(metadata["provenance.json"]),
-        {filename: metadata[filename] for filename in EVIDENCE_FILENAMES.values()},
-    )
-    station_codes = build_station_codes(native_table)
-    metadata["station_codes.json"] = (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode(
-        "utf-8"
-    )
-    metadata.pop("croissant.json")
-    metadata["croissant.json"] = (
-        json.dumps(
-            build_catalogue_descriptor(
-                evidence,
-                (STATION_CATALOGUE_ORIGINS,),
-                {**files, **metadata},
-                station_metadata_notice=STATION_METADATA_NOTICE,
-            ),
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n"
-    ).encode("utf-8")
-
-    output = Path(out_dir)
-    output.mkdir(parents=True, exist_ok=True)
-    for name, content in {**files, **metadata}.items():
-        (output / name).write_bytes(content)
 
 
 def read_original(evidence_root: Path, reference: RecordingReference, *, input_receipt: RetainedInputReceipt) -> bytes:
     """Verify one explicitly selected publisher body before parsing it."""
-    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
-
-    selected = {item.consumer_path: item for item in input_receipt.inputs}
-    member = selected.get(reference.repository_path)
-    if member is None:
-        raise FatalContractError(
-            f"de_bayern original {reference.repository_path!r} is absent from selected retained inputs"
-        )
-    if member.sha256 != reference.sha256:
-        raise FatalContractError(f"de_bayern original {reference.repository_path!r} differs from recording identity")
-    verify_retained_input_files(
-        input_receipt.model_copy(update={"inputs": (member,), "declaration_inputs": (), "support_inputs": ()}),
-        evidence_root,
-    )
-    return (evidence_root / reference.repository_path).read_bytes()
+    return read_original_recording(evidence_root, reference, input_receipt=input_receipt, label="de_bayern original")
 
 
 def _read_selection(evidence_root: Path, selection_path: str, input_receipt: RetainedInputReceipt) -> dict[str, object]:
-    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
-
-    declarations = {item.consumer_path: item for item in input_receipt.declaration_inputs}
-    if selection_path not in declarations:
-        raise FatalContractError(f"de_bayern selection {selection_path!r} is absent from declaration_inputs")
-    verify_retained_input_files(input_receipt, evidence_root)
-    raw = (evidence_root / selection_path).read_bytes()
-    data = json.loads(raw)
-    if not isinstance(data, dict) or not isinstance(data.get("captures"), list):
-        raise FatalContractError("de_bayern catalogue selection must be a JSON object with explicit captures")
-    return cast("dict[str, object]", data)
+    return read_selection_document(
+        evidence_root,
+        selection_path,
+        input_receipt=input_receipt,
+        label="de_bayern selection",
+    )
 
 
 def _read_selection_and_originals(
@@ -866,6 +815,7 @@ def read_catalogue_sources(
         source_bindings=source_bindings,
         statements=statements,
     )
+    verify_provenance_statement_recordings(provenance, evidence_root)
     max_retrieved = native.data["retrieved_at"].max()
     if not isinstance(max_retrieved, datetime):
         raise FatalContractError("de_bayern native table missing retrieved_at timestamp")
@@ -889,12 +839,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
 
-    output = args.out.resolve()
+    output = guard_catalogue_output_dir(args.out, args.evidence_root)
     evidence_root = args.evidence_root.resolve(strict=True)
-    if output.exists() or output.is_relative_to(evidence_root) or evidence_root.is_relative_to(output):
-        raise FatalContractError("de_bayern catalogue output must be a new path separate from retained inputs")
-    if any((parent / ".git").exists() for parent in (output, *output.parents)):
-        raise FatalContractError("de_bayern catalogue output must stay outside source checkouts")
 
     receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
     if args.native_only:

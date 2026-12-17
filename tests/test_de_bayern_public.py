@@ -195,9 +195,7 @@ def test_grouped_daily_cofetch_shares_one_request_and_annotations_work_for_singl
     assert res_grouped.data.height == 6
     assert set(res_grouped.data["series_id"].unique().to_list()) == set(sel_df["series_id"].to_list())
     assert set(res_grouped.data["facts_id"].unique().to_list()) == set(sel_df["facts_id"].to_list())
-    min_vals = (
-        res_grouped.data.filter(pl.col("product_id") == "discharge_daily_min").sort("time")["value"].to_list()
-    )
+    min_vals = res_grouped.data.filter(pl.col("product_id") == "discharge_daily_min").sort("time")["value"].to_list()
     assert min_vals == [pytest.approx(9.75), None]
 
     # Grouped annotations carry de_bayern.series for all 3 series
@@ -413,7 +411,7 @@ def test_unified_service_policy_resolved_by_public_policy_api() -> None:
     assert svc.operations == ("observations", "catalogue_capture")
     assert svc.minimum_interval_seconds == 1.0
     assert svc.max_in_flight == 1
-    assert svc.timeout_seconds == 120.0
+    assert svc.timeout_seconds == 60.0
     assert svc.quotas == ()
     assert len(declaration.service_policies) == 1
     assert declaration.service_policies[0].service_id == "de_bayern.gkd"

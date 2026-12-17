@@ -226,7 +226,7 @@ def test_declaration_registers_live_stages_and_unified_policy() -> None:
     assert policy.operations == ("observations", "catalogue_capture")
     assert policy.recommendations.minimum_interval_seconds == 1.0
     assert policy.recommendations.max_in_flight == 1
-    assert policy.recommendations.timeout_seconds == 120.0
+    assert policy.recommendations.timeout_seconds == 60.0
     stages = de_bayern_declaration.declaration.observations.stages
     assert stages.observation_source == "live"
 
@@ -355,7 +355,9 @@ def test_planner_coacquires_daily_stats_and_isolates_ineligible_or_unknown_pairs
     with pytest.raises(FatalContractError):
         planner.plan_observations((_need("bad-id", "discharge_daily_mean"),), {}, cfg)
     with pytest.raises(FatalContractError):
-        planner.plan_observations((_need("\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668", "discharge_daily_mean"),), {}, cfg)
+        planner.plan_observations(
+            (_need("\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668", "discharge_daily_mean"),), {}, cfg
+        )
     with pytest.raises(FatalContractError):
         planner.plan_observations((_need("11944004", "unknown_product"),), {}, cfg)
 
