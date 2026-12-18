@@ -30,6 +30,7 @@ from rivretrieve._internal.catalogues.inputs import (
     selected_supporting_inputs_from_captures,
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, read_native_table, stamp_native_table
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
@@ -40,7 +41,6 @@ from rivretrieve._internal.catalogues.schemas import (
     StationCatalog,
     StationProductCatalog,
 )
-from rivretrieve._internal.catalogues.source_descriptions import generic_source_descriptions
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 from rivretrieve._internal.issues import FatalContractError
@@ -50,6 +50,14 @@ from rivretrieve._internal.providers.il_iwa.origins import (
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
 )
+from rivretrieve._internal.providers.il_iwa.series import (
+    PRODUCT_SPECS,
+    IlIwaProductSpec,
+    build_source_descriptions,
+    physical_facts,
+)
+
+ProductSpec = IlIwaProductSpec
 
 __all__ = [
     "NATIVE_SOURCE_SCHEMA",
@@ -75,65 +83,6 @@ _ISRAEL_LAT_BOUNDS = (29.0, 33.6)
 
 _ITM_TO_WGS84_TRANSFORMER = Transformer.from_crs("EPSG:2039", "EPSG:4326", always_xy=True)
 
-
-@dataclass(frozen=True, slots=True)
-class ProductSpec:
-    product_id: str
-    observed_property: str
-    unit: str
-    native_id: str
-    membership_column: str
-    available_reason: str
-    unknown_reason: str
-
-
-PRODUCT_SPECS: tuple[ProductSpec, ...] = (
-    ProductSpec(
-        product_id="level_discharge_daily_discharge",
-        observed_property="discharge",
-        unit="m3/s",
-        native_id="level_discharge:ספיקה יומית ממוצעת",
-        membership_column="has_level_discharge_q",
-        available_reason="Non-null daily discharge witnessed in retained level_discharge CKAN resources.",
-        unknown_reason="No non-null daily discharge witnessed in retained level_discharge CKAN resources.",
-    ),
-    ProductSpec(
-        product_id="hidrograph_event_discharge",
-        observed_property="discharge",
-        unit="m3/s",
-        native_id="hidrograph:ספיקה",
-        membership_column="has_hidrograph_q",
-        available_reason="Non-null event discharge witnessed in retained hidrograph CKAN resources.",
-        unknown_reason="No non-null event discharge witnessed in retained hidrograph CKAN resources.",
-    ),
-    ProductSpec(
-        product_id="hidrograph_event_stage",
-        observed_property="stage",
-        unit="m",
-        native_id="hidrograph:רום המים",
-        membership_column="has_hidrograph_stage",
-        available_reason="Non-null event stage witnessed in retained hidrograph CKAN resources.",
-        unknown_reason="No non-null event stage witnessed in retained hidrograph CKAN resources.",
-    ),
-    ProductSpec(
-        product_id="maxdischarge_annual_peak_discharge",
-        observed_property="discharge",
-        unit="m3/s",
-        native_id="maxdischarge_yearlyvolume:ספיקה מקסימלית",
-        membership_column="has_maxdischarge_q",
-        available_reason="Non-null annual peak discharge witnessed in retained maxdischarge_yearlyvolume CKAN resource.",
-        unknown_reason="No non-null annual peak discharge witnessed in retained maxdischarge_yearlyvolume CKAN resource.",
-    ),
-    ProductSpec(
-        product_id="maxdischarge_annual_peak_stage",
-        observed_property="stage",
-        unit="m",
-        native_id="maxdischarge_yearlyvolume:רום המים",
-        membership_column="has_maxdischarge_stage",
-        available_reason="Non-null annual peak concurrent stage witnessed in retained maxdischarge_yearlyvolume CKAN resource.",
-        unknown_reason="No non-null annual peak concurrent stage witnessed in retained maxdischarge_yearlyvolume CKAN resource.",
-    ),
-)
 
 NATIVE_SOURCE_SCHEMA = pl.Schema(
     {
@@ -350,18 +299,7 @@ def station_native_table(
 
 def build_products() -> ProductCatalog:
     rows = [
-        {
-            "provider_id": str(PROVIDER_ID),
-            "product_id": spec.product_id,
-            "observed_property": spec.observed_property,
-            "frequency": "unknown",
-            "statistic": "unknown",
-            "period_type": "unknown",
-            "period_anchor": "unknown",
-            "unit": spec.unit,
-            "native_id": spec.native_id,
-        }
-        for spec in PRODUCT_SPECS
+        product_row(str(PROVIDER_ID), spec.product_id, spec.native_id, physical_facts(spec)) for spec in PRODUCT_SPECS
     ]
     return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
 
@@ -442,16 +380,15 @@ def build_catalogue(
     enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
     station_products = build_station_products(native_table, checked_on=checked_on)
     provider_info = build_provider_info(checked_on, provenance)
-
-    base_artifact = packaged_catalogue_artifact_from_components(
-        provider_info,
-        products,
-        stations,
-        station_products,
-        acquisition_provenance=provenance,
-        on_issue="raise",
+    source_descriptions = build_source_descriptions(
+        tuple(
+            zip(
+                station_products["station_id"].to_list(),
+                station_products["product_id"].to_list(),
+                strict=True,
+            )
+        )
     )
-    source_descriptions = generic_source_descriptions(base_artifact, None)
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -540,7 +477,7 @@ def _read_selection_and_originals(
             if maxdischarge_bytes is not None:
                 raise FatalContractError("il_iwa selection requires exactly one maxdischarge_yearlyvolume capture")
             maxdischarge_bytes = body_bytes
-        elif kind not in {"terms", "package_show", "schema_check"}:
+        elif kind not in {"terms", "package_show", "schema_check", "series_meaning"}:
             raise FatalContractError(f"Unsupported il_iwa capture kind {kind!r}")
 
     if hydro_bytes is None or hydro_retrieved_at is None:

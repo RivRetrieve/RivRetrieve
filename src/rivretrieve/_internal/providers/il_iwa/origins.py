@@ -116,7 +116,10 @@ _CATALOGUE_SOURCE_FACTS = {
         "source.station.hydro_station_registry",
         "source.station.itm_coordinates",
     ),
-    "product": ("source.product.ckan_packages",),
+    "product": (
+        "source.product.ckan_packages",
+        "source.product.series_meaning_witnesses",
+    ),
     "station_product": (
         "source.station.hydro_station_registry",
         "source.station_product.level_discharge_membership",
@@ -138,7 +141,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         StatementRequirement("citation", require_fact=True),
     ),
     forbidden_statement_kinds=("license",),
-    carrier_transformation_name="Israel Water Authority source facts to canonical {carrier}; unestablished Step 3 facts remain unknown",
+    carrier_transformation_name="Israel Water Authority source facts to canonical {carrier}",
     terms_transformation_name="Selected hydro_station CC BY and Data.Gov.il Open Data License terms and attribution",
     provider_transformation_name="RivRetrieve il_iwa identity and offline catalogue capabilities",
 )
@@ -169,6 +172,11 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/il_iwa/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/il_iwa/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/il_iwa/origins.py", "STATION_METADATA_NOTICE"),
+    ("src/rivretrieve/_internal/providers/il_iwa/annotations.py", "ANNOTATION_SCHEMAS"),
+    ("src/rivretrieve/_internal/providers/il_iwa/series.py", "PRODUCT_SPECS"),
+    ("src/rivretrieve/_internal/providers/il_iwa/series.py", "UNIT_CODE_DEFINITIONS"),
+    ("src/rivretrieve/_internal/providers/il_iwa/series.py", "physical_facts"),
+    ("src/rivretrieve/_internal/providers/il_iwa/series.py", "build_source_descriptions"),
     ("src/rivretrieve/_internal/providers/il_iwa/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/il_iwa/generate_catalogue.py", "read_catalogue_sources"),
 )

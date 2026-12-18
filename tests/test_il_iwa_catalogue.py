@@ -78,6 +78,7 @@ def _sample_provenance():
                 "source.station.hydro_station_registry",
                 "source.station.itm_coordinates",
                 "source.product.ckan_packages",
+                "source.product.series_meaning_witnesses",
                 "source.station_product.level_discharge_membership",
                 "source.station_product.hidrograph_membership",
                 "source.station_product.maxdischarge_membership",
@@ -247,22 +248,80 @@ def test_build_catalogue_reprojects_itm_handles_missing_coords_and_membership() 
     assert stations["17141"]["latitude"] is None
     assert stations["17141"]["longitude"] is None
 
-    # 2. Five products with Step 3 physical facts left "unknown"
-    assert generated.products.height == 5 == len(PRODUCT_SPECS)
-    for row in generated.products.iter_rows(named=True):
-        assert row["frequency"] == "unknown"
-        assert row["statistic"] == "unknown"
-        assert row["period_type"] == "unknown"
-        assert row["period_anchor"] == "unknown"
+    # 2. Five products projected deterministically from Step 3 PhysicalFacts via product_row
+    from rivretrieve._internal.providers.il_iwa.series import SPECS_BY_PRODUCT_ID, physical_facts
+    from rivretrieve._internal.source_series import admission
 
-    # 3. Source descriptions leave source_unit and Step 3 facts NOT_ESTABLISHED
+    assert generated.products.height == 5 == len(PRODUCT_SPECS)
+    products_by_id = {row["product_id"]: row for row in generated.products.iter_rows(named=True)}
+    assert products_by_id["level_discharge_daily_discharge"] == {
+        "provider_id": "il_iwa",
+        "product_id": "level_discharge_daily_discharge",
+        "observed_property": "discharge",
+        "frequency": "P1D",
+        "statistic": "mean",
+        "period_type": "unknown",
+        "period_anchor": "unknown",
+        "unit": "m3/s",
+        "native_id": "level_discharge:ספיקה יומית ממוצעת",
+    }
+    assert products_by_id["hidrograph_event_discharge"] == {
+        "provider_id": "il_iwa",
+        "product_id": "hidrograph_event_discharge",
+        "observed_property": "discharge",
+        "frequency": "unknown",
+        "statistic": "instantaneous",
+        "period_type": "instant",
+        "period_anchor": "measurement_time",
+        "unit": "m3/s",
+        "native_id": "hidrograph:ספיקה",
+    }
+    assert products_by_id["hidrograph_event_stage"] == {
+        "provider_id": "il_iwa",
+        "product_id": "hidrograph_event_stage",
+        "observed_property": "stage",
+        "frequency": "unknown",
+        "statistic": "instantaneous",
+        "period_type": "instant",
+        "period_anchor": "measurement_time",
+        "unit": "m",
+        "native_id": "hidrograph:רום המים",
+    }
+    assert products_by_id["maxdischarge_annual_peak_discharge"] == {
+        "provider_id": "il_iwa",
+        "product_id": "maxdischarge_annual_peak_discharge",
+        "observed_property": "discharge",
+        "frequency": "P1Y",
+        "statistic": "max",
+        "period_type": "unknown",
+        "period_anchor": "start",
+        "unit": "m3/s",
+        "native_id": "maxdischarge_yearlyvolume:ספיקה מקסימלית",
+    }
+    assert products_by_id["maxdischarge_annual_peak_stage"] == {
+        "provider_id": "il_iwa",
+        "product_id": "maxdischarge_annual_peak_stage",
+        "observed_property": "stage",
+        "frequency": "P1Y",
+        "statistic": "unknown",
+        "period_type": "unknown",
+        "period_anchor": "start",
+        "unit": "m",
+        "native_id": "maxdischarge_yearlyvolume:רום המים",
+    }
+
+    # 3. Source descriptions carry verified Step 3 PhysicalFacts & supported admission
+    assert len(generated.source_descriptions.descriptions) == 5
     for desc in generated.source_descriptions.descriptions:
+        assert desc.variant is None
         assert len(desc.facts) == 1
         pf = desc.facts[0]
-        assert pf.quantity.state is EvidenceState.KNOWN
-        assert pf.source_unit.state is EvidenceState.NOT_ESTABLISHED
-        assert pf.frequency.state is EvidenceState.NOT_ESTABLISHED
-        assert pf.statistic.state is EvidenceState.NOT_ESTABLISHED
+        assert pf == physical_facts(SPECS_BY_PRODUCT_ID[desc.product_id])
+        assert admission(pf).status == "supported"
+        assert pf.time_zone.state is EvidenceState.SOURCE_SILENT
+        assert pf.day_definition.state is EvidenceState.SOURCE_SILENT
+        assert pf.vertical_reference.state is EvidenceState.SOURCE_SILENT
+        assert pf.vertical_datum.state is EvidenceState.SOURCE_SILENT
 
     # 4. Strict non-null station_products availability (4 stations x 5 products = 20 rows)
     assert generated.station_products.height == 20
@@ -383,6 +442,7 @@ def test_origins_forbid_license_statement_kind() -> None:
                         "source.station.hydro_station_registry",
                         "source.station.itm_coordinates",
                         "source.product.ckan_packages",
+                        "source.product.series_meaning_witnesses",
                         "source.station_product.level_discharge_membership",
                         "source.station_product.hidrograph_membership",
                         "source.station_product.maxdischarge_membership",
