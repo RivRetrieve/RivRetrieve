@@ -44,11 +44,16 @@ re-verify against genuine responses, not adopted authority.
   nur so oft ab wie nötig"*) plus a per-request cap of **500,000 rows** and
   **120 seconds**. Use RivRetrieve's conservative shared default
   (`DEFAULT_SERVICE_POLICY`: `1.0 s` minimum interval, serial
-  `max_in_flight=1`; no custom `ProviderRateLimit`) for Step 1 probes and as
-  the working provider policy unless Step 4 uncovers throttling or a stricter
-  published limit.
+  `max_in_flight=1`) for Step 1 probes and as the working baseline for the
+  `PublisherServicePolicy` (`service_policies`) declared in Step 5 unless Step
+  4 uncovers throttling or a stricter published limit.
 - **Route access and `robots.txt` (probed 2026-12-18; retain and verify in
   Step 1):**
+  - Observation path template:
+    `https://restdienste.rlp-umwelt.de/webservices/lfu/v01/{Auflösung}/{Messgröße}[/{Messstelle}]`
+    where `{Auflösung}` is `PTM` or `P15`, `{Messgröße}` is `W` or `Q`, and
+    `{Messstelle}` is optional (one station ID, comma-separated IDs, or omitted
+    to query all stations in one request).
   - `https://wasserportal.rlp-umwelt.de/robots.txt` returned `HTTP 200` and
     disallows only TYPO3 internals (`/t3lib/`, `/typo3/`, `/typo3conf/`,
     `/typo3temp/`); all public pages and endpoints are allowed.
@@ -60,10 +65,12 @@ re-verify against genuine responses, not adopted authority.
     an ISO calendar date such as `start=2026-12-01` returned `HTTP 400`
     (`Ungueltiges Periodenformat`). Omitting `start` returns the entire
     available rolling window up to the request time.
-  - Non-existent station or empty window returned `HTTP 404`
-    (`{"error":"Keine Daten gefunden","code":-2}`); unsupported parameter path
-    segments such as `PTM/WT/...` returned `HTTP 404`
-    (`Resource not found.`).
+  - An invalid station ID (`0000000000`) returned `HTTP 404`
+    (`{"error":"Keine Daten gefunden","code":-2}`); `/service/testseite-rest`
+    also documents `HTTP 404` for *"keine Daten im Zeitraum"* (empty window),
+    while unsupported parameter path segments such as `PTM/WT/...` returned
+    `HTTP 404` (`Resource not found.`). Full valid-station empty-window vs
+    expired-retention vs invalid-station distinction is verified in Step 4.
 - **Upstream draft-API status (risk to record and document):** LfU's REST
   documentation page (`https://wasserportal.rlp-umwelt.de/service/testseite-rest`)
   explicitly labels the API a draft (*"Entwurf, Feldnamen können sich noch
@@ -163,6 +170,10 @@ lead (which does not appear on Wasserportal):
   bereitgestellten Daten und Dienste"* with permission to edit, transform, and
   redistribute subject to attribution:
   `Landesamt für Umwelt RLP. Lizenz: CC BY 4.0. Abgerufen am [Datum des Abrufs]. Datenstand: [Letzte Änderung]. Link zu den Daten: [URL/GetCapabilities]. Daten verändert: [Art der Veränderung].`
+  Record exact verbatim German substrings for both the `CC BY 4.0` grant and
+  attribution text in the private research record so Step 2
+  `SourceStatement.exact_text` provenance checks pass cleanly without
+  paraphrasing.
 - **Leftover page discrepancies to retain and document transparently:** Retain
   verbatim original captures of all relevant terms/metadata pages in
   `RivRetrieve/verification-evidence` and record these inconsistencies honestly
@@ -261,11 +272,14 @@ conventions during Step 1:
      `https://wasserportal.rlp-umwelt.de/fileadmin/user_upload/rest/openapi-pegel.yaml`
      (plus the GeoPortal ISO-19139 XML witness if documenting that discrepancy);
    - genuine REST `v01` metadata and observation samples:
-     `/P/info/messstellen` (JSON and `?format=csv`), small `PTM/Q`, `PTM/W`,
-     `P15/Q`, and `P15/W` samples (including one full-rolling-span sample for
-     `PTM` and one for `P15` confirming ~2-year vs ~91-day retention), plus
-     error witnesses (`HTTP 400` on an ISO-date `start`, `HTTP 404` on an
-     invalid station, and `HTTP 404` on `PTM/WT/...`);
+     `/P/info/messstellen` (JSON and `?format=csv`), short-window all-station
+     probes (`PTM/Q?start=P3D`, `PTM/W?start=P3D`, `P15/Q?start=PT6H`,
+     `P15/W?start=PT6H`) to substantiate station-coverage and exclusion counts,
+     single-station full-rolling-span samples for `PTM` and `P15` confirming
+     ~2-year vs ~91-day retention, plus error witnesses (`HTTP 400` on an
+     ISO-date `start`, `HTTP 404` on an invalid station, `HTTP 404` on
+     `PTM/WT/...`, and optionally a valid-station empty-window witness if
+     observed);
    - exclusion boundary witnesses: GeoServer WFS `messstellen:pegel`
      `GetCapabilities` / `GetFeature` sample (documenting the excluded WFS-only
      `P15` gauges), AKSAM entry/final `Übersicht` witness (confirming
