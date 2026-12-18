@@ -21,19 +21,19 @@ _CATALOGUE_DIR = Path(__file__).with_name("catalogue")
 def _load_station_routing(catalogue: Path) -> Mapping[str, StationRouting]:
     from rivretrieve._internal.providers.ar_snih.fetch import StationRouting
 
-    decoded = load_verified_catalogue_json(catalogue, "station_routing.json", label="ar_snih")
+    decoded = load_verified_catalogue_json(catalogue, "station_codes.json", label="ar_snih")
     routing: dict[str, StationRouting] = {}
     for station_id, entry in decoded.items():
         if not isinstance(station_id, str) or not station_id or station_id.strip() != station_id:
-            raise FatalContractError(f"ar_snih station_routing.json invalid station_id: {station_id!r}")
+            raise FatalContractError(f"ar_snih station_codes.json invalid station_id: {station_id!r}")
         if not isinstance(entry, dict):
-            raise FatalContractError(f"ar_snih station_routing.json entry for {station_id!r} must be an object")
+            raise FatalContractError(f"ar_snih station_codes.json entry for {station_id!r} must be an object")
         entry_map = cast("dict[str, object]", entry)
         red_id = entry_map.get("red_id")
         red_name = entry_map.get("red_name")
         mes = entry_map.get("mes_hidrologico")
         if type(red_id) is not int or not isinstance(red_name, str) or type(mes) is not int:
-            raise FatalContractError(f"ar_snih station_routing.json malformed entry for {station_id!r}")
+            raise FatalContractError(f"ar_snih station_codes.json malformed entry for {station_id!r}")
         routing[station_id] = StationRouting(red_id=red_id, red_name=red_name, mes_hidrologico=mes)
     return MappingProxyType(routing)
 

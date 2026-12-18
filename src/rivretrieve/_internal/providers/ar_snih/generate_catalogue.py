@@ -422,7 +422,7 @@ def write_catalogue(
         metadata_fields=metadata_fields,
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
-        extra_files={"station_routing.json": catalogue.station_routing_json},
+        extra_files={"station_codes.json": catalogue.station_routing_json},
     )
 
 

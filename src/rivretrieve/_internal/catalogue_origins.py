@@ -521,6 +521,7 @@ type OriginDeclarations = Mapping[str, object]
 ORIGIN_GATE_ENROLLED_PROVIDERS = frozenset(
     {
         ProviderId("ar_ina"),
+        ProviderId("ar_snih"),
         ProviderId("at_ehyd"),
         ProviderId("au_bom"),
         ProviderId("ba_fhmzbih"),
