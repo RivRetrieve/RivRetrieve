@@ -162,10 +162,9 @@ The online archive begins on **2014-08-01** (`36750PG` starts at
 2018-03-03). Earlier historical records are not exposed on this anonymous API.
 
 The API silently truncates responses at 120,000 rows, keeping the newest rows
-and dropping older ones. RivRetrieve splits multi-year requests into 365-day
-inclusive chunks (at most 52,566 rows per chunk at 10-minute spacing) and
+and dropping older ones. If a response ever reaches 120,000 rows, RivRetrieve
 reports an error issue (`source.unsupported_structure`) instead of caching or
-returning silently truncated data if a response ever reaches 120,000 rows.
+returning silently truncated data.
 
 The API returns an empty JSON array (`[]`) with HTTP 200 for periods with no
 recorded observations. For historical windows ending at least one hour before
