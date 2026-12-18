@@ -50,7 +50,7 @@ def _inputs(provider: str):
         ("monitoring_locations.json",)
         if provider == "usgs_nwis"
         else ("station_codes.json",)
-        if provider in {"ee_est", "it_arpae"}
+        if provider in {"ar_snih", "ee_est", "it_arpae"}
         else ()
     )
     fp = _fingerprint(directory, extra_files=extra_files)
@@ -96,7 +96,7 @@ def _inputs(provider: str):
         files["station_metadata.parquet"] = (directory / "station_metadata.parquet").read_bytes()
     if provider == "usgs_nwis":
         files["monitoring_locations.json"] = (directory / "monitoring_locations.json").read_bytes()
-    if provider in {"ee_est", "it_arpae"}:
+    if provider in {"ar_snih", "ee_est", "it_arpae"}:
         files["station_codes.json"] = (directory / "station_codes.json").read_bytes()
     if fp is not None and _fingerprint(directory, extra_files=extra_files) == fp:
         _INPUTS_CACHE[directory] = (fp, provenance, origins, files)
@@ -453,6 +453,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                 {
                     "ar_ina": "maintenance/catalogue/ar_ina/official",
                     "at_ehyd": "maintenance/catalogue/at_ehyd/official",
+                    "ar_snih": "maintenance/catalogue/ar_snih/official/native.parquet",
                     "au_bom": "maintenance/catalogue/au_bom/official",
                     "be_wal": "maintenance/catalogue/be_wal/official/native.parquet",
                     "bg_nimh": "maintenance/catalogue/bg_nimh/official/native.parquet",
