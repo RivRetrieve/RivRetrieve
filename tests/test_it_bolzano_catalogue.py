@@ -44,7 +44,7 @@ def test_selected_inputs_publish_deterministic_catalogue(
     build_path = tmp_path / "build-inputs.json"
     build_path.write_text(build_inputs.model_dump_json(), encoding="utf-8")
 
-    outputs = [product_root / "it_bolzano", product_root / "it_bolzano-repeat"]
+    outputs = [product_root / "it_bolzano-candidate", product_root / "it_bolzano-candidate-repeat"]
     for output in outputs:
         assert (
             main(
