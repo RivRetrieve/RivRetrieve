@@ -41,7 +41,6 @@ from rivretrieve._internal.catalogues.schemas import (
     StationCatalog,
     StationProductCatalog,
 )
-from rivretrieve._internal.catalogues.source_descriptions import generic_source_descriptions
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 from rivretrieve._internal.issues import FatalContractError
@@ -51,13 +50,18 @@ from rivretrieve._internal.providers.de_rlp.origins import (
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
 )
+from rivretrieve._internal.providers.de_rlp.series import (
+    PRODUCT_SPECS,
+    DeRlpProductSpec,
+    build_source_descriptions,
+)
 
 __all__ = [
     "NATIVE_SOURCE_SCHEMA",
     "PRODUCT_SPECS",
     "DeRlpCatalogueSources",
+    "DeRlpProductSpec",
     "GeneratedDeRlpCatalogue",
-    "ProductSpec",
     "build_catalogue",
     "main",
     "parse_pnp",
@@ -76,57 +80,6 @@ _RLP_LAT_BOUNDS = (48.7, 51.1)
 
 _UTM32_TO_WGS84_TRANSFORMER = Transformer.from_crs("EPSG:25832", "EPSG:4326", always_xy=True)
 _PNP_PATTERN = re.compile(r"^(\d+(?:,\d+)?)\(([^)]+)\)$")
-
-
-@dataclass(frozen=True, slots=True)
-class ProductSpec:
-    product_id: str
-    observed_property: str
-    unit: str
-    native_id: str
-    membership_column: str
-    available_reason: str
-    unknown_reason: str
-
-
-PRODUCT_SPECS: tuple[ProductSpec, ...] = (
-    ProductSpec(
-        product_id="P15_Q",
-        observed_property="discharge",
-        unit="m3/s",
-        native_id="P15/Q",
-        membership_column="has_p15_q",
-        available_reason="Non-null 15-minute discharge witnessed in retained REST v01 P15/Q full-rolling-span captures.",
-        unknown_reason="No non-null 15-minute discharge witnessed in retained REST v01 P15/Q full-rolling-span captures.",
-    ),
-    ProductSpec(
-        product_id="P15_W",
-        observed_property="stage",
-        unit="m",
-        native_id="P15/W",
-        membership_column="has_p15_w",
-        available_reason="Non-null 15-minute stage witnessed in retained REST v01 P15/W full-rolling-span captures.",
-        unknown_reason="No non-null 15-minute stage witnessed in retained REST v01 P15/W full-rolling-span captures.",
-    ),
-    ProductSpec(
-        product_id="PTM_Q",
-        observed_property="discharge",
-        unit="m3/s",
-        native_id="PTM/Q",
-        membership_column="has_ptm_q",
-        available_reason="Non-null daily discharge witnessed in retained REST v01 PTM/Q full-rolling-span capture.",
-        unknown_reason="No non-null daily discharge witnessed in retained REST v01 PTM/Q full-rolling-span capture.",
-    ),
-    ProductSpec(
-        product_id="PTM_W",
-        observed_property="stage",
-        unit="m",
-        native_id="PTM/W",
-        membership_column="has_ptm_w",
-        available_reason="Non-null daily stage witnessed in retained REST v01 PTM/W full-rolling-span capture.",
-        unknown_reason="No non-null daily stage witnessed in retained REST v01 PTM/W full-rolling-span capture.",
-    ),
-)
 
 NATIVE_SOURCE_SCHEMA = pl.Schema(
     {
@@ -276,11 +229,11 @@ def _build_products() -> ProductCatalog:
             "provider_id": str(PROVIDER_ID),
             "product_id": spec.product_id,
             "observed_property": spec.observed_property,
-            "frequency": "unknown",
-            "statistic": "unknown",
+            "frequency": spec.frequency,
+            "statistic": spec.statistic if spec.statistic is not None else "unknown",
             "period_type": "unknown",
             "period_anchor": "unknown",
-            "unit": spec.unit,
+            "unit": spec.target_unit,
             "native_id": spec.native_id,
         }
         for spec in PRODUCT_SPECS
@@ -368,15 +321,15 @@ def build_catalogue(
     products = _build_products()
     station_products = _build_station_products(native_table, checked_on)
     provider_info = _build_provider_info(checked_on, provenance)
-    base_artifact = packaged_catalogue_artifact_from_components(
-        provider_info,
-        products,
-        stations,
-        station_products,
-        acquisition_provenance=provenance,
-        on_issue="raise",
+    pnp_datum_by_station = {
+        str(row["station_id"]): cast("str | None", row["pnp_datum"])
+        for row in native_table.data.select("station_id", "pnp_datum").iter_rows(named=True)
+    }
+    pairs = tuple(
+        (str(row["station_id"]), str(row["product_id"]))
+        for row in station_products.select("station_id", "product_id").iter_rows(named=True)
     )
-    source_descriptions = generic_source_descriptions(base_artifact, None)
+    source_descriptions = build_source_descriptions(pairs, pnp_datum_by_station=pnp_datum_by_station)
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -477,7 +430,7 @@ def _read_selection_and_originals(
         elif kind in ("p15_w_p14d", "p15_w_station"):
             parsed = json.loads(body_bytes)
             p15_w_ids.update(_extract_non_null_stations(parsed))
-        elif kind not in ("license_page", "rest_docs"):
+        elif kind not in ("license_page", "rest_docs", "series_meaning"):
             raise FatalContractError(f"Unsupported de_rlp capture kind {kind!r}")
 
     if messstellen_payload is None or messstellen_retrieved_at is None:
