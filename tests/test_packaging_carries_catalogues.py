@@ -37,6 +37,7 @@ _CANONICAL_CATALOGUE_FILES = {
 
 _PROVENANCE_PROVIDER_IDS = {
     "ar_ina",
+    "ar_snih",
     "at_ehyd",
     "au_bom",
     "ba_fhmzbih",

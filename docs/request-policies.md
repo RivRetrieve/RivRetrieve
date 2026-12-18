@@ -196,6 +196,7 @@ column.
 | Provider | Service | Tier | Operations | Min interval | Concurrency | Batch / page / window | Quotas |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [`ar_ina`](providers/ar_ina.md) | `ar_ina.alerta5` | public | `observations`, `lookup` | 0.5 s | 2 | none | none |
+| [`ar_snih`](providers/ar_snih.md) | `ar_snih.portal` | public | `observations`, `catalogue_capture` | 0.5 s | 2 | none | none |
 | [`at_ehyd`](providers/at_ehyd.md) | `at_ehyd.ehyd` | public | `observations`, `lookup` | 0.5 s | 2 | none | none |
 | [`au_bom`](providers/au_bom.md) | `au_bom.kiwis` | public | `observations`, `lookup` | 0.25 s | 2 | batch 20 | none |
 | [`ba_fhmzbih`](providers/ba_fhmzbih.md) | `ba_fhmzbih.vodostaji` | public | `observations`, `lookup` | 0.25 s | 4 | none | none |

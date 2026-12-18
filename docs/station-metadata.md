@@ -57,6 +57,7 @@ of the source view.
 | Provider | Station name | Water body | Drainage area | Elevation |
 |---|---|---|---|---|
 | [`ar_ina`](providers/ar_ina.md) | `nombre` | `rio` | — | — |
+| [`ar_snih`](providers/ar_snih.md) | `station_name` | `river_name` | `area_km2` (km²) | `cota_m` (m) |
 | [`at_ehyd`](providers/at_ehyd.md) | `messstelle`, `name` | `gewaesser`, `gewasser` | `orogr.Einzugsgebiet [km²]` (km²) | — |
 | [`au_bom`](providers/au_bom.md) | `station_name` | — | — | — |
 | [`ba_fhmzbih`](providers/ba_fhmzbih.md) | — | — | `metadata_CATCHMENT_SIZE` (km²) | — |

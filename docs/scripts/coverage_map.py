@@ -29,6 +29,7 @@ from rivretrieve._internal.providers.registration import CatalogueOnly, load_man
 BOUNDARIES = "https://naturalearth.s3.amazonaws.com/50m_cultural/ne_50m_admin_0_countries.zip"
 PROVIDER_COUNTRY = {
     "ar_ina": "ARG",
+    "ar_snih": "ARG",
     "at_ehyd": "AUT",
     "au_bom": "AUS",
     "ba_fhmzbih": "BIH",

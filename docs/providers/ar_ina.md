@@ -126,9 +126,8 @@ with observed discharge or stage records:
 
 Argentina's *Subsecretaría de Recursos Hídricos* (SSRH) also operates a separate
 federal hydrological portal ([SNIH](https://snih.hidricosargentina.gob.ar/))
-with additional historical discharge, stage, and water-temperature records; a
-separate provider for SNIH is tracked in
-[#729](https://github.com/RivRetrieve/RivRetrieve/issues/729).
+with additional historical discharge, stage, and water-temperature records,
+available as [`ar_snih`](ar_snih.md).
 
 ## What you can retrieve
 

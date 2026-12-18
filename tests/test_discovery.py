@@ -66,6 +66,17 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_monthly_min",
         "stage_weekly_mean",
     ],
+    "ar_snih": [
+        "discharge_annual_max_daily_mean",
+        "discharge_annual_min_daily_mean",
+        "discharge_daily_max_instantaneous",
+        "discharge_daily_mean",
+        "discharge_daily_min_instantaneous",
+        "discharge_monthly_mean",
+        "stage",
+        "stage_telemetry_raw",
+        "water_temperature",
+    ],
     "at_ehyd": [
         "owf_abfl_monatsmaxima",
         "owf_abfl_monatsminima",
@@ -398,6 +409,7 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
 EXPECTED_PRODUCT_IDS = sorted(
     set(EXPECTED_PRODUCT_IDS)
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ar_ina"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["ar_snih"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["at_ehyd"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["be_wal"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["bg_nimh"])
@@ -443,6 +455,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
     result = rr.providers()
     assert result.get_column("provider_id").to_list() == [
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "au_bom",
         "ba_fhmzbih",
