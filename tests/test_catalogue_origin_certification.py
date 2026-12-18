@@ -159,7 +159,7 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider in {"bg_nimh", "cl_dga"}:
+    if provider in {"bg_nimh", "cl_dga", "il_iwa"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -302,6 +302,7 @@ def _adapter(
         "co_ideam",
         "ee_est",
         "ie_opw",
+        "il_iwa",
         "it_arpae",
         "pe_senamhi",
         "si_arso",
@@ -434,6 +435,7 @@ DECLARATIONS = {
         "fi_syke",
         "fr_hydroportail",
         "ie_opw",
+        "il_iwa",
         "it_arpae",
         "lt_lhmt",
         "nl_rws",
@@ -481,6 +483,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "ee_est",
             "fi_syke",
             "ie_opw",
+            "il_iwa",
             "it_arpae",
             "nl_rws",
             "pe_senamhi",
@@ -533,6 +536,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "ee_est",
             "fi_syke",
             "ie_opw",
+            "il_iwa",
             "it_arpae",
             "nl_rws",
             "pe_senamhi",
@@ -631,6 +635,23 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         ConversionName("d48gk_to_wgs84_crs"),
         crs="EPSG:4326",
         coordinate_columns=(NativeColumn("gky"), NativeColumn("gkx")),
+        on_missing="unknown",
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    il_iwa_proj = PyprojCrsConversion(
+        ConversionName("itm_epsg2039_to_wgs84"),
+        source_crs="EPSG:2039",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("itm_x"),
+        y_column=NativeColumn("itm_y"),
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    il_iwa_crs = ConstantCrsConversion(
+        ConversionName("itm_epsg2039_to_wgs84_crs"),
+        crs="EPSG:4326",
+        coordinate_columns=(NativeColumn("itm_x"), NativeColumn("itm_y")),
         on_missing="unknown",
         require_complete_pair=True,
         strict_numeric=True,
@@ -821,6 +842,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("kesk_y", ee_est_proj),
             "longitude": field("kesk_x", ee_est_proj),
             "crs": documented("https://keskkonnaandmed.envir.ee/f_seirejaamad"),
+        },
+        (ProviderId("il_iwa"), "stations"): {
+            "provider_id": authored("il_iwa"),
+            "station_id": field("station_id"),
+            "latitude": field("itm_y", il_iwa_proj),
+            "longitude": field("itm_x", il_iwa_proj),
+            "crs": field("itm_x", il_iwa_crs),
         },
         (ProviderId("it_arpae"), "stations"): {
             "provider_id": authored("it_arpae"),
@@ -1171,6 +1199,17 @@ def _assert_reviewed_crs(
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "Coordinatenstelsel"
         assert stations["crs"].unique().to_list() == ["EPSG:4258"]
+    elif adapter.provider_id == ProviderId("il_iwa"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "itm_x"
+        assert stations.height == 459
+        assert stations.filter(pl.col("crs") == "EPSG:4326").height == 458
+        assert stations.filter(pl.col("crs") == "unknown").height == 1
+        expected_crs = [
+            "EPSG:4326" if val is not None else "unknown"
+            for val in case_native.data.sort("station_id")["itm_x"].to_list()
+        ]
+        assert stations.sort("station_id")["crs"].to_list() == expected_crs
     elif adapter.provider_id == ProviderId("si_arso"):
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "gky"
@@ -1506,6 +1545,13 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "il_iwa",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/il_iwa/official",
+                "maintenance/catalogue/il_iwa/official/selection.json",
+            ),
+        ),
+        pytest.param(
             "si_arso",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/si_arso/official",
@@ -1568,6 +1614,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "fi_syke",
         "ie_opw",
+        "il_iwa",
         "it_arpae",
         "nl_rws",
         "pe_senamhi",
@@ -1590,6 +1637,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "dk_vanda",
         "ee_est",
         "ie_opw",
+        "il_iwa",
         "it_arpae",
         "nl_rws",
         "pe_senamhi",
@@ -1659,6 +1707,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "fi_syke",
         "ie_opw",
+        "il_iwa",
         "it_arpae",
         "nl_rws",
         "pe_senamhi",
@@ -1697,6 +1746,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fi_syke",
         "fr_hubeau",
         "ie_opw",
+        "il_iwa",
         "it_arpae",
         "nl_rws",
         "pe_senamhi",
@@ -1712,6 +1762,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "co_ideam",
         "ee_est",
         "ie_opw",
+        "il_iwa",
         "it_arpae",
         "pe_senamhi",
         "si_arso",
