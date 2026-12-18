@@ -115,10 +115,11 @@ def test_ar_snih_recorded_replay_all_products_and_edge_cases(
     assert h1905.data["time"].dt.hour().unique().to_list() == [12]
     assert h1905.data.sort("time")["value"].to_list()[0] == pytest.approx(19507.6)
 
-    # Reuse hits local store with 0 HTTP calls
+    # Reuse hits local store with 0 network calls (empty ReplayTransport) while preserving original call provenance
     h1905_cached = _fetch_one((), sel_1905, "1905-01-01", "1905-01-05", cache="reuse")
     assert h1905_cached.data.height == 5
-    assert len(h1905_cached.provenance.calls_made) == 0
+    assert h1905_cached.data.equals(h1905.data)
+    assert len(h1905_cached.provenance.calls_made) == 1
 
     # 4. Pre-2009 DST shifts in Entre Rios (03:00Z <-> 02:00Z) and Mendoza (15:00Z -> 14:00Z)
     dst08 = _fetch_one(("13050-qmd-dst2008",), sel_1905, "2008-10-17", "2008-10-22")
