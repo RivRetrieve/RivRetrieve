@@ -179,6 +179,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `fr_hydroportail` | live | none | 6409 | 59 | 12759 | 0 |
 | `ie_opw` | live | none | 385 | 3788 | 0 | 832 |
 | `it_arpae` | live | none | 380 | 525 | 0 | 0 |
+| `it_bolzano` | live | none | 55 | 150 | 0 | 0 |
 | `lt_lhmt` | live | none | 97 | 0 | 194 | 0 |
 | `nl_rws` | live | none | 689 | 911 | 4601 | 0 |
 | `no_nve` | live | `NVE_API_KEY` | 4902 | 14847 | 0 | 29271 |
@@ -428,6 +429,9 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `it_arpae` | `stage_daily_noon` | `m` |
 | `it_arpae` | `stage_subdaily_telemetry` | `m` |
 | `it_arpae` | `water_temperature_subdaily_realtime` | `degC` |
+| `it_bolzano` | `Q` | `m3/s` |
+| `it_bolzano` | `W` | `m` |
+| `it_bolzano` | `WT` | `degC` |
 | `lt_lhmt` | `discharge_daily_mean` | `m3/s` |
 | `lt_lhmt` | `stage_daily_mean` | `m` |
 | `nl_rws` | `discharge_m3s_gem24h` | `m3/s` |

@@ -170,6 +170,7 @@ def test_public_nve_failed_explicit_version_survives_physical_predicate(
         pytest.param("ee_est", marks=pytest.mark.recorded("maintenance/observations/ee_est/retrieval")),
         pytest.param("ie_opw", marks=pytest.mark.recorded("maintenance/observations/ie_opw/retrieval")),
         pytest.param("it_arpae", marks=pytest.mark.recorded("maintenance/observations/it_arpae/retrieval")),
+        pytest.param("it_bolzano", marks=pytest.mark.recorded("maintenance/observations/it_bolzano/retrieval")),
         pytest.param("uk_nrfa", marks=pytest.mark.recorded("maintenance/observations/uk_nrfa/retrieval")),
     ],
 )
@@ -266,6 +267,17 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
             statistic="instantaneous",
         )
         start, end = "2026-11-29", "2026-11-30"
+    elif provider == "it_bolzano":
+        from tests.test_it_bolzano_recorded import _envelope_from_capture
+
+        replay = ReplayTransport((_envelope_from_capture(retained_evidence_root, "it-bolzano-ts-89940PG-Q-20250115"),))
+        monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
+        selection = rr.find(
+            provider=provider,
+            station="89940PG",
+            quantity="discharge",
+        )
+        start, end = "2025-01-15", "2025-01-15"
     elif provider == "co_ideam":
         from tests.test_co_ideam_recorded_public import _response_matching_request
 

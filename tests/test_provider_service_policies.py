@@ -97,7 +97,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
 
     covered_providers = {pid for service in effective.services for pid in service.provider_ids}
     assert covered_providers == set(BUILTIN_PROVIDER_IDS)
-    assert len(covered_providers) == 29
+    assert len(covered_providers) == 30
 
     df = effective.to_polars()
     assert not df.is_empty()
@@ -1033,6 +1033,28 @@ def test_bg_nimh_service_policy_uses_overridable_recommendation() -> None:
         "bg_nimh",
         policy=RequestPolicy(
             services={"bg_nimh.opendata": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=4)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 4
+
+
+def test_it_bolzano_service_policy_uses_overridable_recommendation() -> None:
+    effective = rr.policy("it_bolzano")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "it_bolzano.meteo_v1"
+    assert svc.host_origins == ("https://geoservices.buergernetz.bz.it",)
+    assert svc.operations == ("observations", "catalogue_capture")
+    assert svc.minimum_interval_seconds == 0.25
+    assert svc.max_in_flight == 2
+    assert svc.request_window_days is None
+    assert "no numeric rate limit" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "it_bolzano",
+        policy=RequestPolicy(
+            services={"it_bolzano.meteo_v1": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=4)}
         ),
     )
     assert relaxed.services[0].minimum_interval_seconds == 0.5
