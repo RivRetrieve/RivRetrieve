@@ -7,6 +7,7 @@ from datetime import timedelta
 import pytest
 
 from rivretrieve._internal.engine import (
+    Daily,
     Instant,
     StopConvention,
     Unit,
@@ -78,7 +79,7 @@ def test_config_and_zero_padding_window_declarations_match_step4_contract() -> N
         ProductId("maxdischarge_annual_peak_stage"),
     }
     assert cfg.products[ProductId("level_discharge_daily_discharge")].unit is Unit.M3_S
-    assert isinstance(cfg.products[ProductId("level_discharge_daily_discharge")].semantics, UnknownTemporalSupport)
+    assert isinstance(cfg.products[ProductId("level_discharge_daily_discharge")].semantics, Daily)
     assert isinstance(cfg.products[ProductId("hidrograph_event_discharge")].semantics, Instant)
     assert cfg.products[ProductId("hidrograph_event_stage")].unit is Unit.M
     assert isinstance(cfg.products[ProductId("hidrograph_event_stage")].semantics, Instant)
@@ -1241,3 +1242,317 @@ def test_drive_open_ended_unmeasured_annotations_seal_store_and_stay_non_reusabl
         provenance=_provenance(req),
     )
     assert len(transport.requests) >= 1
+
+
+def test_drive_sibling_resource_failure_isolates_ld6_from_ld7_transport_failure(tmp_path) -> None:
+    import json
+
+    from rivretrieve._internal.driver import drive
+    from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
+    from rivretrieve._internal.observations import ReceiptMode
+    from rivretrieve._internal.primitives import ProviderId
+    from rivretrieve._internal.source_series import OutcomeStatus
+    from rivretrieve._internal.store import StoreRoot
+    from rivretrieve._internal.transport import (
+        TransportFailure,
+        TransportFailureCategory,
+        TransportFailureReason,
+    )
+    from tests.test_internal_driver import _provenance
+
+    ld_pkg = json.dumps(
+        {
+            "success": True,
+            "result": {
+                "resources": [
+                    {"id": "ld6", "name": "נפחים_יומיים_וספיקה_ממוצעת_בתחנות_2015 עד 2020", "datastore_active": True},
+                    {"id": "ld7", "name": "נפחים_יומיים_וספיקה_ממוצעת_בתחנות_2020 ואילך", "datastore_active": True},
+                ]
+            },
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    ld_fields = [
+        "_id",
+        "זיהוי תחנה הידרומטרית",
+        "תאריך",
+        "נפח יומי (מ''ק)",
+        "ספיקה יומית ממוצעת (מ''ק/שניה)",
+        "שנה הידרולוגית",
+    ]
+    ld6_body = _ckan_bytes(
+        [
+            {
+                "_id": 1,
+                "זיהוי תחנה הידרומטרית": 2105,
+                "תאריך": "30/09/2020",
+                "נפח יומי (מ''ק)": 43200.0,
+                "ספיקה יומית ממוצעת (מ''ק/שניה)": 0.5,
+                "שנה הידרולוגית": "2019/2020",
+            }
+        ],
+        ld_fields,
+    )
+
+    def handler(req):
+        params = req.params or {}
+        if req.url.endswith("/package_show"):
+            return _ok_response(req, ld_pkg)
+        if params.get("resource_id") == "ld6":
+            return _ok_response(req, ld6_body)
+        raise TransportFailure(
+            req,
+            TransportFailureReason.HTTP_STATUS,
+            1,
+            status_code=502,
+            category=TransportFailureCategory.HTTP_STATUS,
+        )
+
+    store = StoreRoot(tmp_path / "sibling_isolation_store")
+    req = ObservationRequest(
+        provider_id=ProviderId("il_iwa"),
+        stations=("2105",),
+        products=(ProductId("level_discharge_daily_discharge"),),
+        window=RequestedWindow(
+            WindowEndpoint(2019, 10, 1, 0, 0, 0, 0),
+            WindowEndpoint(2022, 9, 30, 23, 59, 59, 999999),
+        ),
+    )
+    res = drive(
+        req,
+        _stages(),
+        transport=_StubTransport(handler),
+        store=store,
+        cache="reuse",
+        receipts=ReceiptMode.INCLUDE,
+        provenance=_provenance(req),
+    )
+    # LD[6] row must survive intact when sibling resource LD[7] fails with HTTP 502!
+    assert res.canonical_rows.height == 1
+    assert res.canonical_rows["value"].to_list() == [pytest.approx(0.5)]
+    assert any(o.status is OutcomeStatus.SUCCESS for o in res.outcomes)
+    assert any(o.status is OutcomeStatus.FAILED for o in res.outcomes)
+
+    # And LD[6]'s closed coverage must already be sealed in StoreRoot (0 new HTTP calls for LD[6]!).
+    reuse_transport = _StubTransport(handler)
+    req_ld6_only = ObservationRequest(
+        provider_id=ProviderId("il_iwa"),
+        stations=("2105",),
+        products=(ProductId("level_discharge_daily_discharge"),),
+        window=RequestedWindow(
+            WindowEndpoint(2019, 10, 1, 0, 0, 0, 0),
+            WindowEndpoint(2020, 9, 30, 23, 59, 59, 999999),
+        ),
+    )
+    res_reuse = drive(
+        req_ld6_only,
+        _stages(),
+        transport=reuse_transport,
+        store=store,
+        cache="reuse",
+        receipts=ReceiptMode.INCLUDE,
+        provenance=_provenance(req_ld6_only),
+    )
+    assert len(reuse_transport.requests) == 0
+    assert res_reuse.canonical_rows.height == 1
+
+
+def test_drive_cold_partial_day_level_discharge_preserves_calendar_day(tmp_path) -> None:
+    import json
+
+    from rivretrieve._internal.driver import drive
+    from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
+    from rivretrieve._internal.observations import ReceiptMode
+    from rivretrieve._internal.primitives import ProviderId
+    from rivretrieve._internal.source_series import OutcomeStatus
+    from rivretrieve._internal.store import StoreRoot
+    from tests.test_internal_driver import _provenance
+
+    ld_pkg = json.dumps(
+        {
+            "success": True,
+            "result": {
+                "resources": [
+                    {"id": "ld6", "name": "נפחים_יומיים_וספיקה_ממוצעת_בתחנות_2015 עד 2020", "datastore_active": True},
+                ]
+            },
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    ld_fields = [
+        "_id",
+        "זיהוי תחנה הידרומטרית",
+        "תאריך",
+        "נפח יומי (מ''ק)",
+        "ספיקה יומית ממוצעת (מ''ק/שניה)",
+        "שנה הידרולוגית",
+    ]
+    ld6_body = _ckan_bytes(
+        [
+            {
+                "_id": 1,
+                "זיהוי תחנה הידרומטרית": 2105,
+                "תאריך": "30/09/2020",
+                "נפח יומי (מ''ק)": 43200.0,
+                "ספיקה יומית ממוצעת (מ''ק/שניה)": 0.5,
+                "שנה הידרולוגית": "2019/2020",
+            }
+        ],
+        ld_fields,
+    )
+    req = ObservationRequest(
+        provider_id=ProviderId("il_iwa"),
+        stations=("2105",),
+        products=(ProductId("level_discharge_daily_discharge"),),
+        window=RequestedWindow(
+            WindowEndpoint(2020, 9, 30, 12, 0, 0, 0),
+            WindowEndpoint(2020, 9, 30, 18, 0, 0, 0),
+        ),
+    )
+    res = drive(
+        req,
+        _stages(),
+        transport=_StubTransport(lambda r: _ok_response(r, ld_pkg if r.url.endswith("/package_show") else ld6_body)),
+        store=StoreRoot(tmp_path / "cold_partial_day_store"),
+        cache="reuse",
+        receipts=ReceiptMode.INCLUDE,
+        provenance=_provenance(req),
+    )
+    assert res.canonical_rows.height == 1
+    assert res.canonical_rows["value"].to_list() == [pytest.approx(0.5)]
+    assert [o.status for o in res.outcomes] == [OutcomeStatus.SUCCESS]
+
+
+def test_drive_pagination_cycle_and_non_dict_record_fail_closed(tmp_path) -> None:
+    import json
+    from datetime import UTC, datetime
+
+    from rivretrieve._internal.driver import drive
+    from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
+    from rivretrieve._internal.observations import ReceiptMode
+    from rivretrieve._internal.primitives import ProviderId
+    from rivretrieve._internal.providers.il_iwa.fetch import IlIwaRequestPlanner
+    from rivretrieve._internal.source_series import OutcomeStatus
+    from rivretrieve._internal.store import StoreRoot
+    from rivretrieve._internal.transport import TransportResponse
+    from tests.test_internal_driver import _provenance
+
+    hg_pkg = json.dumps(
+        {
+            "success": True,
+            "result": {
+                "resources": [
+                    {"id": "hg3", "name": "הידרוגרף משנה הידרולוגית 2019/2020 ואילך", "datastore_active": True},
+                ]
+            },
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    hg_fields = [
+        "_id",
+        "זיהוי תחנה",
+        "שנה הידרולוגית",
+        "זמן מדידת ספיקה",
+        "רום המים (מ')",
+        "ספיקה (מ''ק/שנייה)",
+        "סוג נתון",
+        "סוג זרימה",
+        "סוג רשומה",
+    ]
+    page0 = json.dumps(
+        {
+            "success": True,
+            "result": {
+                "total": 10,
+                "total_was_estimated": False,
+                "fields": [{"id": f, "type": "text"} for f in hg_fields],
+                "records": [
+                    {
+                        "_id": 1,
+                        "זיהוי תחנה": 30131,
+                        "שנה הידרולוגית": "2022/2023",
+                        "זמן מדידת ספיקה": "06/07/2023 12:00:00",
+                        "רום המים (מ')": 10.1,
+                        "ספיקה (מ''ק/שנייה)": 5.0,
+                        "סוג נתון": "משוחזרים",
+                        "סוג זרימה": "תקין",
+                        "סוג רשומה": "נקודה פנימית",
+                    },
+                    {
+                        "_id": 2,
+                        "זיהוי תחנה": 30131,
+                        "שנה הידרולוגית": "2022/2023",
+                        "זמן מדידת ספיקה": "06/07/2023 12:10:00",
+                        "רום המים (מ')": 10.2,
+                        "ספיקה (מ''ק/שנייה)": 5.1,
+                        "סוג נתון": "משוחזרים",
+                        "סוג זרימה": "תקין",
+                        "סוג רשומה": "נקודה פנימית",
+                    },
+                ],
+            },
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    # 1. Cycle detection: server echoes offset=0 on page 2 -> cursor_key repeats -> _on_cycle strips partial rows!
+    def cycle_handler(req):
+        if req.url.endswith("/package_show"):
+            return _ok_response(req, hg_pkg)
+        echoed = dict(req.params or {})
+        echoed["offset"] = "0"
+        return TransportResponse(
+            content=page0,
+            status_code=200,
+            retrieved_at=datetime(2026, 12, 18, 12, 0, tzinfo=UTC),
+            content_type="application/json; charset=utf-8",
+            url=req.url,
+            request_parameters=echoed,
+        )
+
+    req_hg = ObservationRequest(
+        provider_id=ProviderId("il_iwa"),
+        stations=("30131",),
+        products=(ProductId("hidrograph_event_discharge"),),
+        window=RequestedWindow(WindowEndpoint(2023, 7, 1, 0, 0, 0, 0), WindowEndpoint(2023, 7, 31, 23, 59, 59, 999999)),
+    )
+    res_cycle = drive(
+        req_hg,
+        _stages(IlIwaRequestPlanner(page_size=2)),
+        transport=_StubTransport(cycle_handler),
+        store=StoreRoot(tmp_path / "cycle_store"),
+        cache="refresh",
+        receipts=ReceiptMode.INCLUDE,
+        provenance=_provenance(req_hg),
+    )
+    assert res_cycle.canonical_rows.height == 0
+    assert all(o.status is OutcomeStatus.UNRESOLVED for o in res_cycle.outcomes)
+    assert any(issue.code == "source.acquisition_incomplete" for issue in res_cycle.issues)
+
+    # 2. Non-dict record element in CKAN records fails closed with FAILED + source.unsupported_structure
+    null_rec_page = json.dumps(
+        {
+            "success": True,
+            "result": {
+                "total": 1,
+                "total_was_estimated": False,
+                "fields": [{"id": f, "type": "text"} for f in hg_fields],
+                "records": [None],
+            },
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    res_null_rec = drive(
+        req_hg,
+        _stages(),
+        transport=_StubTransport(
+            lambda r: _ok_response(r, hg_pkg if r.url.endswith("/package_show") else null_rec_page)
+        ),
+        store=StoreRoot(tmp_path / "null_rec_store"),
+        cache="refresh",
+        receipts=ReceiptMode.INCLUDE,
+        provenance=_provenance(req_hg),
+    )
+    assert res_null_rec.canonical_rows.height == 0
+    assert all(o.status is OutcomeStatus.FAILED for o in res_null_rec.outcomes)
+    assert any(issue.code == "source.unsupported_structure" for issue in res_null_rec.issues)

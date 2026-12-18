@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Hashable, Mapping
+from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import cast
-from uuid import uuid4
 
-from rivretrieve._internal.engine import Payload, ProviderConfig, SourceCoordinates
+from rivretrieve._internal.engine import (
+    FetchWindow,
+    Payload,
+    ProviderConfig,
+    SourceCoordinates,
+    WindowEndpoint,
+    _make_fetch_window,
+)
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.page_acquisition import PageAcquisition
 from rivretrieve._internal.primitives import ProductId, ProviderId
@@ -57,6 +63,7 @@ from rivretrieve._internal.source_series import (
     RetrievalOutcome,
     SeriesWindow,
     SourceSeries,
+    stable_id,
 )
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
@@ -349,6 +356,25 @@ def _on_cycle(consumers: tuple[ConsumerNeed, ...]) -> tuple[str, tuple[Issue, ..
     return reason, tuple(_acquisition_issue(need.station, need.product, reason) for need in consumers)
 
 
+def _clamped_fetch_window(
+    consumers: Sequence[ConsumerNeed],
+    route: IlIwaResourceRouteCoordinates,
+) -> FetchWindow:
+    merged = merge_fetch_windows([c.fetch_window for c in consumers])
+    start = datetime.fromisoformat(merged.start.isoformat())
+    end = datetime.fromisoformat(merged.end.isoformat())
+    if route.period_start is not None and start < route.period_start:
+        start = route.period_start
+    if route.period_end is not None and end > route.period_end:
+        end = route.period_end
+    if end < start:
+        end = start
+    return _make_fetch_window(
+        WindowEndpoint.from_datetime(start),
+        WindowEndpoint.from_datetime(end),
+    )
+
+
 def _build_unresolved_outcome(
     need: ConsumerNeed,
     page_acq: PageAcquisition,
@@ -361,20 +387,25 @@ def _build_unresolved_outcome(
         if isinstance(coords, IlIwaResourceRouteCoordinates):
             route = coords
     bounds: SeriesWindow = clamped_resource_window(need.window, route) if route is not None else need.window
-    definition = source_series(need.station, str(need.product), origin="response")
-    matched = need.scope.matches(definition)
-    facts_ids = tuple(f.facts_id for f in definition.facts if need.scope.matches_facts(f)) if matched else ()
+    calls = tuple(dict.fromkeys(page_acq.calls))
     return RetrievalOutcome(
-        outcome_id=uuid4().hex,
-        series_id=definition.series_id if matched else None,
+        outcome_id=stable_id(
+            "il-iwa-unresolved",
+            need.station,
+            str(need.product),
+            route.resource_id if route is not None else "unknown-route",
+            bounds.model_dump_json(),
+            *calls,
+        ),
+        series_id=None,
         station_id=need.station,
         product_id=str(need.product),
         window=bounds,
         status=OutcomeStatus.UNRESOLVED,
-        reason=page_acq.stop_reason,
-        facts_ids=facts_ids,
-        calls=tuple(dict.fromkeys(page_acq.calls)),
-        coverage="interval" if route is not None and route.is_closed else "observations",
+        reason=page_acq.stop_reason or "il_iwa paginated CKAN acquisition did not complete",
+        facts_ids=(),
+        calls=calls,
+        coverage="interval",
     )
 
 
@@ -400,7 +431,11 @@ class IlIwaRequestPlanner:
     ) -> dict[IlIwaPackageName, list[ConsumerNeed]]:
         grouped: dict[IlIwaPackageName, list[ConsumerNeed]] = {}
         for need in needs:
-            validate_station_id(need.station)
+            canonical_station = validate_station_id(need.station)
+            if canonical_station != need.station:
+                raise FatalContractError(
+                    f"il_iwa station id must be canonical digits without leading zeros or whitespace: {need.station!r}"
+                )
             try:
                 product_cfg = config.products[need.product]
             except KeyError as exc:
@@ -545,7 +580,7 @@ class IlIwaRequestPlanner:
                                     limit=page_size,
                                 ),
                                 source_coordinates=SourceCoordinates(route),
-                                fetch_window=merge_fetch_windows([c.fetch_window for c in batch_consumers]),
+                                fetch_window=_clamped_fetch_window(batch_consumers, route),
                                 prerequisite_acquisition_ids=prereq_ids,
                                 failure_targets=failure_targets_for_consumers(batch_consumers),
                                 service_id=_SERVICE_ID,
@@ -586,7 +621,7 @@ class IlIwaRequestPlanner:
                                 limit=page_size,
                             ),
                             source_coordinates=SourceCoordinates(route),
-                            fetch_window=merge_fetch_windows([c.fetch_window for c in consumers]),
+                            fetch_window=_clamped_fetch_window(consumers, route),
                             prerequisite_acquisition_ids=tuple(dict.fromkeys(acq_ids)),
                             failure_targets=failure_targets_for_consumers(consumers),
                             service_id=_SERVICE_ID,

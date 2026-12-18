@@ -7,6 +7,9 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from rivretrieve._internal.engine import (
+    Daily,
+    DailyLabelTime,
+    DayDefinition,
     Instant,
     ProductConfig,
     ProductWindowDeclarations,
@@ -82,6 +85,14 @@ class IlIwaResourceRouteCoordinates:
             )
 
 
+def _product_semantics(product_id: str, temporal_support: str | None) -> Instant | Daily | UnknownTemporalSupport:
+    if temporal_support == "instantaneous":
+        return Instant()
+    if product_id == "level_discharge_daily_discharge":
+        return Daily(DayDefinition("unknown"), DailyLabelTime("00:00"))
+    return UnknownTemporalSupport()
+
+
 _CONFIG = ProviderConfig(
     zone=ZoneValue("unknown"),
     products={
@@ -90,7 +101,7 @@ _CONFIG = ProviderConfig(
                 IlIwaProductCoordinates(package_name=spec.package_name, product_id=spec.product_id)
             ),
             unit=_UNITS[spec.normalized_unit],
-            semantics=Instant() if spec.temporal_support == "instantaneous" else UnknownTemporalSupport(),
+            semantics=_product_semantics(spec.product_id, spec.temporal_support),
         )
         for spec in PRODUCT_SPECS
     },

@@ -287,7 +287,13 @@ def decode_ckan_page(raw_bytes: bytes, package_name: IlIwaPackageName) -> Decode
             f"il_iwa datastore_search ({package_name}) has invalid total: {raw_total!r}"
         )
 
-    records = [cast("dict[str, object]", rec) for rec in raw_records]
+    records: list[dict[str, object]] = []
+    for rec in raw_records:
+        if not isinstance(rec, dict):
+            raise UnsupportedSourceStructureError(
+                f"il_iwa datastore_search ({package_name}) contains non-object record: {type(rec).__name__}"
+            )
+        records.append(cast("dict[str, object]", rec))
     return DecodedCkanPage(
         package_name=package_name,
         records=records,
@@ -927,6 +933,7 @@ def parse_group(
     del config
     retrieved_at = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
     calls = (payload.acquisition_id,)
+    route: IlIwaResourceRouteCoordinates | None = None
     try:
         route = _extract_route(payload)
         decoded = decode_ckan_page(payload.content, route.package_name)
@@ -937,7 +944,9 @@ def parse_group(
                 station=pair[0],
                 product=pair[1],
                 scope=_payload_scope(pp, pair[0], pair[1]),
-                window=_payload_window(pp),
+                window=clamped_resource_window(_payload_window(pp), route)
+                if route is not None
+                else _payload_window(pp),
                 acquisition_id=pp.acquisition_id,
                 retrieved_at=retrieved_at,
                 calls=(pp.acquisition_id,),
