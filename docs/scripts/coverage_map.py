@@ -49,6 +49,7 @@ PROVIDER_COUNTRY = {
     "ie_opw": "IRL",
     "it_arpae": "ITA",
     "lt_lhmt": "LTU",
+    "lv_lvgmc": "LVA",
     "nl_rws": "NLD",
     "no_nve": "NOR",
     "pe_senamhi": "PER",

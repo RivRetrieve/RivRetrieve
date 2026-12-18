@@ -466,6 +466,8 @@ def test_manifest_declarations_define_every_observation_product_obligation() -> 
         (ProviderId("it_arpae"), ProductId("water_temperature_subdaily_realtime")),
         (ProviderId("lt_lhmt"), ProductId("discharge_daily_mean")),
         (ProviderId("lt_lhmt"), ProductId("stage_daily_mean")),
+        (ProviderId("lv_lvgmc"), ProductId("stage_hourly_mean")),
+        (ProviderId("lv_lvgmc"), ProductId("water_temperature_hourly_mean")),
         (ProviderId("nl_rws"), ProductId("discharge_m3s_gem24h")),
         (ProviderId("nl_rws"), ProductId("discharge_m3s_nvt")),
         (ProviderId("nl_rws"), ProductId("stage_nap_gem24h")),

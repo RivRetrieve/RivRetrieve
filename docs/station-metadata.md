@@ -77,6 +77,7 @@ of the source view.
 | [`ie_opw`](providers/ie_opw.md) | `station_name` | `WTO_OBJECT` | `CATCHMENT_SIZE` (km²) | — |
 | [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — |
+| [`lv_lvgmc`](providers/lv_lvgmc.md) | `NAME` | — | — | — |
 | [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — |
 | [`no_nve`](providers/no_nve.md) | `stationName` | `lakeName`, `reservoirName`, `riverName` | `drainageBasinArea`, `drainageBasinAreaNorway`, `transferAreaIn`, `transferAreaOut` (km2) | `masl` (m) |
 | [`pe_senamhi`](providers/pe_senamhi.md) | `name` | `waterBody` | — | `altitude` (m) |

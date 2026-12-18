@@ -94,6 +94,7 @@ for provider_id in provider_ids:
         "ie_opw",
         "it_arpae",
         "lt_lhmt",
+        "lv_lvgmc",
         "no_nve",
         "uk_nrfa",
         "usgs_nwis",

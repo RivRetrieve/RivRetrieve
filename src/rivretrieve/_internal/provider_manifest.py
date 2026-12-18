@@ -22,6 +22,7 @@ BUILTIN_PROVIDER_IDS = (
     "ie_opw",
     "it_arpae",
     "lt_lhmt",
+    "lv_lvgmc",
     "nl_rws",
     "no_nve",
     "pe_senamhi",
