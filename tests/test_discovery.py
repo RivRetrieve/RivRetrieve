@@ -305,6 +305,10 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "discharge_daily_mean",
         "stage_daily_mean",
     ],
+    "lv_lvgmc": [
+        "stage_hourly_mean",
+        "water_temperature_hourly_mean",
+    ],
     "nl_rws": [
         "discharge_m3s_gem24h",
         "discharge_m3s_nvt",
@@ -463,6 +467,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "ie_opw",
         "it_arpae",
         "lt_lhmt",
+        "lv_lvgmc",
         "nl_rws",
         "no_nve",
         "pe_senamhi",

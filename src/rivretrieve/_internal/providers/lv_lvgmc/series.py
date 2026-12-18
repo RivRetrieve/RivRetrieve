@@ -31,7 +31,7 @@ _STAGE_VERTICAL_EVIDENCE = "catalogue:lv_lvgmc:source.product.stage_vertical_ref
 class LvLvgmcProductSpec:
     """Verified LVĢMC archive product mapping and physical contract."""
 
-    product_id: Literal["stage_hourly_mean", "temperature_hourly_mean"]
+    product_id: Literal["stage_hourly_mean", "water_temperature_hourly_mean"]
     abbreviation: Literal["LIMEN", "WTEMD"]
     quantity: Literal["stage", "temperature"]
     source_unit: Literal["cm", "°C"]
@@ -71,7 +71,7 @@ PRODUCT_SPECS: tuple[LvLvgmcProductSpec, ...] = (
         normalized_unit="cm",
     ),
     LvLvgmcProductSpec(
-        product_id="temperature_hourly_mean",
+        product_id="water_temperature_hourly_mean",
         abbreviation="WTEMD",
         quantity="temperature",
         source_unit="°C",

@@ -220,6 +220,7 @@ column.
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.dati_simc` | public | `observations` | 0.5 s | 2 | none | none |
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.rt_data` | public | `observations`, `lookup` | 0.5 s | 2 | none | none |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `lt_lhmt.meteo_lt` | public | `observations`, `catalogue_capture` | 0.35 s | 2 | none | 180 / min per IP, rolling (publisher); 20,000 / day per IP, rolling (publisher) |
+| [`lv_lvgmc`](providers/lv_lvgmc.md) | `lv_lvgmc.datagovlv_ckan` | public | `observations` | 0.25 s | 2 | none | none |
 | [`nl_rws`](providers/nl_rws.md) | `nl_rws.ddapi20` | public | `observations` | 1 s | 1 | none | none |
 | [`no_nve`](providers/no_nve.md) | `no_nve.hydapi` | keyed | `observations`, `lookup`, `catalogue_capture` | 0.25 s | 2 | batch 25 | none |
 | [`pe_senamhi`](providers/pe_senamhi.md) | `pe_senamhi.api` | public | `observations` | 1 s (publisher) | 1 (publisher) | none | none |

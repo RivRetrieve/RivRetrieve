@@ -1,7 +1,7 @@
 """Decode LVĢMC CKAN ``datastore_search_sql`` payloads into rows and outcomes.
 
 Decodes each JSON envelope once in ``parse_group`` when both
-``stage_hourly_mean`` (``LIMEN``) and ``temperature_hourly_mean`` (``WTEMD``)
+``stage_hourly_mean`` (``LIMEN``) and ``water_temperature_hourly_mean`` (``WTEMD``)
 are co-requested for one station and window. Enforces rolling-window cache
 safety (following ``de_pegelonline``) so empty responses outside or near the
 edge of the rolling 365-day ``hidro_arhiva_dati`` archive never poison local

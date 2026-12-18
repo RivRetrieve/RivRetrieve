@@ -54,7 +54,7 @@ SERVICE_ID = "lv_lvgmc.datagovlv_ckan"
 
 _PRODUCT_UNIT: dict[str, Unit] = {
     "stage_hourly_mean": Unit.CM,
-    "temperature_hourly_mean": Unit.DEG_C,
+    "water_temperature_hourly_mean": Unit.DEG_C,
 }
 
 
