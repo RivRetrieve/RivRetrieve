@@ -50,7 +50,7 @@ Update `src/rivretrieve/_internal/providers/il_iwa/declaration.py` to switch fro
 - Module import of `il_iwa.declaration` (and discovery calls such as `rr.providers()`, `rr.find(provider="il_iwa")`, `rr.policy("il_iwa")`) **must not** eagerly import `il_iwa.config`, `il_iwa.fetch`, `il_iwa.parse`, or `il_iwa.series`.
 - `required_credentials` remains `()` (anonymous public CKAN API).
 
-### 3.2 Unified `il_iwa.data_gov_il` Service Policy (`declaration.py`)
+### 3.2 Unified `il_iwa.data_gov_il` Service Policy (`declaration.py`) & Planner Limit Fix (`fetch.py`)
 Update `_DATA_GOV_IL_POLICY` (`PublisherServicePolicy`) in `declaration.py`:
 
 - `service_id = "il_iwa.data_gov_il"`
@@ -63,28 +63,34 @@ Update `_DATA_GOV_IL_POLICY` (`PublisherServicePolicy`) in `declaration.py`:
   - `page_size = 10_000`
   - `batch_size = 25`
   - `reason = "Conservative RivRetrieve operating recommendation for data.gov.il CKAN Action API requests."`
-- **No hard `*_restriction` fields:** `data.gov.il` publishes no numeric rate limit and returned `0` `HTTP 409` responses across ~150+ serial probes in Steps 1–4 (`0.3–0.8 s` per 10k-row CKAN query). Keeping all five parameters as `OperatingRecommendation` ensures they appear transparently in `rr.policy("il_iwa")` and remain caller-overridable via `RequestPolicy` / `ServicePolicyOverride` (and `IlIwaRequestPlanner._effective_limits()` consumes `effective_service_policy("il_iwa.data_gov_il")`).
+- **No hard `*_restriction` fields:** `data.gov.il` publishes no numeric rate limit and returned `0` `HTTP 409` responses across ~150+ serial probes in Steps 1–4 (`0.3–0.8 s` per 10k-row CKAN query). Keeping all five parameters as `OperatingRecommendation` ensures they appear transparently in `rr.policy("il_iwa")` and remain caller-overridable via `RequestPolicy` / `ServicePolicyOverride`.
+- **Honor `policy.batch_size` directly in `fetch.py` (`IlIwaRequestPlanner._effective_limits()`):** Replace `min(self.max_station_batch, policy.batch_size)` at `fetch.py:482–486` with `policy.batch_size` directly when set (matching `policy.page_size` and peer planners `au_bom`, `no_nve`, `usgs_nwis`), so caller overrides above `25` via `ServicePolicyOverride(batch_size=...)` are not silently clamped back to `25`.
 - Keep concise `notes` documenting that `data.gov.il` publishes no numeric rate limit for `/api/3/action/` and that `e.data.gov.il` CSV downloads and portal HTML pages return CloudFront `HTTP 403` to automated HTTP clients.
 
-### 3.3 Shared Contract Registration & Test Updates (Public `RivRetrieve`)
+### 3.3 Shared Contract Registration, Mechanical Capability Sync, & Test Updates (Public `RivRetrieve`)
 1. **`tests/test_boundary_probe_harness.py`:** Register all 5 `il_iwa` `(ProviderId("il_iwa"), ProductId(...))` obligations in `test_manifest_declarations_define_every_observation_product_obligation()` (required for every `LiveStages` provider):
    - `hidrograph_event_discharge`
    - `hidrograph_event_stage`
    - `level_discharge_daily_discharge`
    - `maxdischarge_annual_peak_discharge`
    - `maxdischarge_annual_peak_stage`
-2. **`tests/test_il_iwa_retrieval.py`:** Update the Step 4 `CatalogueOnly` assertion to assert `LiveStages` (and verify `_load_stages()` satisfies the live stage protocol).
-3. **New `tests/test_il_iwa_public.py` (synthetic offline public-API tests, no retained bytes):**
+2. **Mechanical live-capability sync required by shared contract tests** (matching prior Step 5 PRs `ie_opw`, `ee_est`, `nl_rws`, `dk_vanda`, `de_bayern`):
+   - Regenerate `docs/_generated/reference-tables.md` (`catalogue-only` → `live`) and `docs/request-policies.md` (`observations`, `lookup`, `catalogue_capture`; `batch 25; page 10,000`) via `scripts/generate_reference.py` so `test_documentation.py` and `test_reference_contracts.py` stay green.
+   - Update `docs/scripts/coverage_map.py` (move `"ISR": "Israel"` from `RESEARCHED_COUNTRY` to `PROVIDER_COUNTRY["il_iwa"] = "ISR"`) and `README.md` (promote Israel / `il_iwa` from coming-soon to supported with **`248`** selectable stations matching `rr.as_frame(rr.find())`, with footnote noting `459` total catalogue identities) so `test_coverage_map.py::test_catalogue_counts_match_readme_and_observation_capabilities` stays green.
+3. **`tests/test_il_iwa_retrieval.py` & `tests/test_provider_service_policies.py`:**
+   - Update the Step 4 `CatalogueOnly` assertion in `tests/test_il_iwa_retrieval.py` to assert `LiveStages` (and verify `_load_stages()` satisfies the live stage protocol), and optionally refresh the stale `# 5. Provider info: CatalogueOnly` comment in `tests/test_il_iwa_catalogue.py`.
+   - Add a dedicated `test_il_iwa_service_policy_uses_overridable_recommendation()` test in `tests/test_provider_service_policies.py` (matching peer providers `ie_opw`, `de_pegelonline`, `nl_rws`, `it_arpae`, `bg_nimh`).
+4. **New `tests/test_il_iwa_public.py` (synthetic offline public-API tests, no retained bytes):**
    - **Discovery & lazy-import isolation:** Verify in a fresh subprocess (or clean `sys.modules` check) that importing `il_iwa.declaration` and running `rr.providers()`, `rr.find(provider="il_iwa")`, and `rr.policy("il_iwa")` does **not** import `il_iwa.fetch`, `il_iwa.parse`, or `il_iwa.config`.
-   - **Service policy & overrides:** Verify `rr.policy("il_iwa")` exposes `il_iwa.data_gov_il` with `operations=("observations", "lookup", "catalogue_capture")`, `minimum_interval_seconds=1.0`, `max_in_flight=1`, `timeout_seconds=60.0`, `page_size=10_000`, `batch_size=25`, and verify `RequestPolicy(services={"il_iwa.data_gov_il": ServicePolicyOverride(...)})` overrides pacing, concurrency, `page_size`, and `batch_size` (and that overridden `page_size` / `batch_size` actually take effect during `rr.fetch(...)`).
+   - **Service policy & overrides:** Verify `rr.policy("il_iwa")` exposes `il_iwa.data_gov_il` with `operations=("observations", "lookup", "catalogue_capture")`, `minimum_interval_seconds=1.0`, `max_in_flight=1`, `timeout_seconds=60.0`, `page_size=10_000`, `batch_size=25`, and verify `RequestPolicy(services={"il_iwa.data_gov_il": ServicePolicyOverride(...)})` resolves overridden pacing/concurrency/timeout/page_size/batch_size via `rr.policy("il_iwa", policy=...)`. Verify `page_size` and `batch_size` (including values `> 25`, e.g., on `maxdischarge_yearlyvolume`) take effect at runtime in `rr.fetch(..., policy=...)` (note: monkeypatching `discovery.HttpClient` bypasses transport-level pacing/timeout coordination in `discovery.py:1349–1372`, so test transport-level pacing only via `rr.policy(...)` or a real `HttpClient(sender=...)` if desired, and remember `level_discharge` additionally bounds `safe_batch = min(batch_cap, max(1, page_size // (366 * years_est)))`).
    - **Public end-to-end `rr.find` -> `rr.pick` -> `rr.fetch` -> `rr.series` -> `result.to_polars(annotations=...)`:**
      - `level_discharge_daily_discharge`: dual-facts across `LD[1]` (`מטר קוב/שניה`) + `LD[6]` (`מ''ק/שניה`) under one `series_id`, `il_iwa.level_discharge` observation annotations (`daily_volume_m3`, `hydrological_year`), closed-resource offline `cache="reuse"` (`0` HTTP calls on repeat), open-ended `LD[7]` unmeasured (`null`) annotation preservation & non-reusable `cache="reuse"`, and sibling-resource failure isolation (`LD[6]` survives when `LD[7]` fails with `502`).
      - `hidrograph_event_discharge` + `hidrograph_event_stage`: co-requested shared single-chain multi-page fetch, verbatim segment-boundary duplicate timestamps, `il_iwa.hidrograph` annotations (`data_type`, `flow_type`, `record_type`, `hydrological_year`), and below-sea-level negative stage preservation.
      - `maxdischarge_annual_peak_discharge` + `maxdischarge_annual_peak_stage`: multi-station batched Q+H fetch, undated dry-year anchoring (`YYYY-10-01 00:00:00`), and `il_iwa.maxdischarge_yearlyvolume` annotations (`peak_date`, `peak_time`, `annual_volume_mcm`, `notes`, `hydrological_year`).
    - **Temporal caveat & error boundaries:**
-     - `rr.to_utc(result)` behavior on `time_zone=EvidenceState.SOURCE_SILENT` (verifies timestamps are not silently converted to UTC and refusal/diagnostics behave per shared engine contract).
+     - `rr.to_utc(result)` raises `FatalContractError` on `time_zone="unknown"` (`EvidenceState.SOURCE_SILENT`, per `src/rivretrieve/_internal/utc.py:135–156`).
      - Unknown station selection (`UnknownStationError`) and `cache="bypass"` / `cache="refresh"` / `cache="reuse"` behavior.
-4. **New `tests/test_il_iwa_recorded_public.py` (`@pytest.mark.recorded("maintenance/observations/il_iwa/retrieval")`):**
+5. **New `tests/test_il_iwa_recorded_public.py` (`@pytest.mark.recorded("maintenance/observations/il_iwa/retrieval")`):**
    - Replays retained Step 1 (`package_show`), Step 3 (`LD[1]` `2105` `1966/1967`, `LD[6]` `2105` `2019/2020`, `LD[7]` `30131`, `HG[3]` `30131`, `HG[0]` `31198`), and Step 4 (`LD[7]` `[2105, 30131]` batch, `LD[7]`/`HG[3]` empty future HY, 3-page `18131` `HG[3]` `29,925`-row chain, `maxdischarge` `[2105, 30131]` batch, HTTP 404 invalid resource) through the **public** `rr.find` / `rr.pick` / `rr.fetch` / `rr.series` / `result.to_polars(annotations=...)` APIs completely offline (patching `discovery.HttpClient`, matching `tests/test_at_ehyd_recorded_public.py`).
    - Verifies exact `series_id` parity between `rr.series(sel)` and `result.data`, dual `facts_id` parity on `LD[1]` vs `LD[6]`, `1,095` measured + `365` unmeasured slots on `LD[7]` batch, `730` unmeasured days on `LD[7]` `30131`, `29,925` raw rows across 3 shared pages on `HG[3]` `18131`, `5.078` + `4.694` segment-boundary jump on `30131`, `-212.85 m` stage on `31198`, and HTTP 404 fail-closed outcome.
 
@@ -98,8 +104,8 @@ Update `tests/source/test_il_iwa_retrieval.py`:
 ## 4. Scope Boundaries & Explicit Exclusions
 
 - **Excluded from Step 5 (`#1313`):**
-  - **Step 6 (`#1314` — Verification):** Live network end-to-end smoke probes through `rr.fetch`, cross-provider benchmark/wheel/lazy-pushdown audits (`tests/test_catalogue_lazy_pushdown.py`, `tests/benchmarks/live_parsing.py`), and any external observational dataset (CAMELS) comparison.
-  - **Step 7 (`#1315` — User documentation):** `docs/providers/il_iwa.md`, `docs/station-metadata.md` (and `test_metadata_fields_cli_check_and_mutual_exclusion` in `tests/test_documentation.py`, which is expected to stay deferred until Step 7), `README.md`, and `docs/scripts/coverage_map.py`.
+  - **Step 6 (`#1314` — Verification):** Live network end-to-end smoke probes through `rr.fetch`, cross-provider benchmark/wheel audits (`tests/benchmarks/live_parsing.py`, wheel sidecar checks), and any external observational dataset (CAMELS) comparison.
+  - **Step 7 (`#1315` — User documentation):** Expanding and finalizing the narrative provider guide `docs/providers/il_iwa.md` (which already exists from Steps 2–3; `docs/station-metadata.md` already contains the `il_iwa` row and passes `test_metadata_fields_cli_check_and_mutual_exclusion` when run against the worktree package) and adding `tests/test_il_iwa_documentation.py` if applicable.
   - **Step 8 (`#1316` — Final review):** Alignment with `main` and manual-review stop gate for maintainer review.
   - **Catalogue rebuild:** Do not modify `src/rivretrieve/_internal/providers/il_iwa/catalogue/*` unless a genuine shared-contract failure requires it.
 - **Hard constraints:**
@@ -110,10 +116,10 @@ Update `tests/source/test_il_iwa_retrieval.py`:
 
 ## 5. Externally Observable Evidence of Success
 
-1. `declaration.py` uses lazy `LiveStages(stages_loader=_load_stages)` and unified `_DATA_GOV_IL_POLICY`; `rr.providers()`, `rr.find(provider="il_iwa")`, and `rr.policy("il_iwa")` do not import `fetch`, `parse`, or `config`.
+1. `declaration.py` uses lazy `LiveStages(stages_loader=_load_stages)` and unified `_DATA_GOV_IL_POLICY`; `fetch.py` honors `policy.batch_size` directly; `rr.providers()`, `rr.find(provider="il_iwa")`, and `rr.policy("il_iwa")` do not import `fetch`, `parse`, or `config`.
 2. `ruff format --check`, `ruff check` (including `TID251`), and `ty check --extra-search-path src src/rivretrieve/_internal/providers/il_iwa` pass with zero errors.
-3. Public offline test suites pass cleanly:
-   - `pytest --logic-only tests/test_il_iwa_public.py tests/test_il_iwa_retrieval.py tests/test_il_iwa_retrieval_recorded.py tests/test_il_iwa_recorded_public.py tests/test_il_iwa_series.py tests/test_il_iwa_catalogue.py tests/test_boundary_probe_harness.py tests/test_provider_service_policies.py tests/test_discovery.py`
+3. Public offline test suites pass cleanly (running against the worktree `src` package, e.g. `PYTHONPATH=src` or `uv run`):
+   - `pytest --logic-only tests/test_il_iwa_public.py tests/test_il_iwa_retrieval.py tests/test_il_iwa_retrieval_recorded.py tests/test_il_iwa_recorded_public.py tests/test_il_iwa_series.py tests/test_il_iwa_catalogue.py tests/test_boundary_probe_harness.py tests/test_provider_service_policies.py tests/test_provider_architecture_contracts.py tests/test_provider_declaration.py tests/test_catalogue_lazy_pushdown.py tests/test_discovery.py tests/test_documentation.py tests/test_coverage_map.py tests/test_reference_contracts.py`
 4. Controlled `verify.py` passes against the committed SHAs of both repositories for:
    - Step 5 public + recorded + private governing replay (`--tests tests/test_il_iwa_public.py tests/test_il_iwa_retrieval.py tests/test_il_iwa_retrieval_recorded.py tests/test_il_iwa_recorded_public.py`, triggering private `tests/source/test_il_iwa_retrieval.py`), and
    - Step 3 catalogue-origin parity (`--catalogue-inputs --tests -- tests/test_catalogue_origin_certification.py -k il_iwa`).
