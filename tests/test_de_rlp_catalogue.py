@@ -147,6 +147,7 @@ def test_station_native_table_and_build_catalogue_project_all_stations_products_
                     "source.station.utm32_coordinates",
                     "source.station.pegelnullpunkt",
                     "source.product.rest_v01_routes",
+                    "source.product.series_meaning_witnesses",
                     "source.station_product.ptm_q_membership",
                     "source.station_product.ptm_w_membership",
                     "source.station_product.p15_q_membership",
@@ -307,6 +308,7 @@ def test_origins_forbid_citation_statement_kind() -> None:
                         "source.station.utm32_coordinates",
                         "source.station.pegelnullpunkt",
                         "source.product.rest_v01_routes",
+                        "source.product.series_meaning_witnesses",
                         "source.station_product.ptm_q_membership",
                         "source.station_product.ptm_w_membership",
                         "source.station_product.p15_q_membership",
@@ -398,16 +400,19 @@ def test_packaged_de_rlp_catalogue_discovery_metadata_and_policy() -> None:
     assert len(available_stations) == 129
     assert set(sp["station_id"].unique().to_list()) - available_stations == zero_product_expected
 
-    # Public offline discovery under Step 2 CatalogueOnly exposes all 552 known series
-    # while leaving executable selection.series empty until Step 3 establishes source_unit.
-    selection = rr.find(provider="de_rlp", on_issue="ignore")
-    assert len(selection.series) == 0
+    # Public offline discovery under Step 3 admits all 552 (station, product) series
+    # while declaration remains CatalogueOnly until Steps 4-5 wire live retrieval.
+    selection = rr.find(provider="de_rlp")
+    assert len(selection.series) == 552
     assert len(selection.known_series) == 552
     discovered = rr.as_frame(selection)
     assert discovered.height == 552
     assert discovered["station_id"].n_unique() == 138
-    assert discovered["admission"].unique().to_list() == ["unsupported"]
-    assert discovered["admission_reason"].unique().to_list() == ["source unit is not_established"]
+    assert discovered["admission"].unique().to_list() == ["supported"]
+    assert discovered["time_zone_state"].unique().to_list() == ["source_silent"]
+    assert discovered["day_definition_state"].unique().to_list() == ["source_silent"]
+    assert discovered["temporal_support_state"].unique().to_list() == ["source_silent"]
+    assert discovered["timestamp_anchor_state"].unique().to_list() == ["source_silent"]
 
     meta = rr.metadata(selection)
     assert meta.height == 138

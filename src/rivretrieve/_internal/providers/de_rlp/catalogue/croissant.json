@@ -53,8 +53,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "products.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "61a9056b33603e839665641cb49fd944e5dc94190b827d9523141ba741ef4317",
-      "contentSize": "3331 B"
+      "sha256": "e8be857244a91fb41e97424be50a582e6a6b985b7db0dc574b3622ca22317fa6",
+      "contentSize": "3310 B"
     },
     {
       "@id": "stations.parquet",
@@ -69,7 +69,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_products.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "19fceb677bba723bc355b31ada138543647c50e1eba8bcc1b00939debe71a63d",
+      "sha256": "e219f93acf8e1918f3f30b25471f82fd676fc8512b0aeb5c6099829079c4b87b",
       "contentSize": "5156 B"
     },
     {
@@ -77,55 +77,55 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "46a40d958f5aad2a42a25656c2bdaf3555ff890f21c8e8fc190dd358e606cfb4",
-      "contentSize": "64724 B"
+      "sha256": "becec528d5ffbb846255429dfbb129d40030fb7a617710045108ec1b8d9f565c",
+      "contentSize": "85173 B"
     },
     {
       "@id": "provenance_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "800046bbc1cf5f520280c1602f0933075f7c5b5cb3781ece57fa268823c17748",
-      "contentSize": "2784 B"
+      "sha256": "d668e11ad8cd5ae3681b13243802b2f1879c527cf758196b6aaffd8a5ff09f43",
+      "contentSize": "2804 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_acquisitions.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "50bd52728465a69e3c8ba638f7886904d358fad1b13d87c4d2951b3364fedd01",
-      "contentSize": "7111 B"
+      "sha256": "d6e5208d6ed7f0211400eb045d5bc7c16bbde2bdca8ece4839a40b892cd6f8aa",
+      "contentSize": "7414 B"
     },
     {
       "@id": "provenance_bindings.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "ae28f288105d95706eff0a0882a056c04bc2393e607c39df023840493b612ce3",
-      "contentSize": "2307 B"
+      "sha256": "d0bd9bbe99c372a89b66275a6c8103716efad87747743fdcfc48a19a424461a4",
+      "contentSize": "2326 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "e509d1f07c7136d05824d7c6c03ab7c3362bbb63763a4dded71ad571aa9b423f",
-      "contentSize": "1387 B"
+      "sha256": "cb6daf86b0b35fe8e8528647f809690429413462db58e02c82a8cc98db012d05",
+      "contentSize": "1391 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "9e8fb736135024e7b1dcf4523b3df1db67b577ae2b3e7bbf48b053fb9334c4db",
-      "contentSize": "1599 B"
+      "sha256": "ba55a69756f1cad0f2272a5fa8e3d6080185045f4c64d72b239243d5fbf85fc5",
+      "contentSize": "1611 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "8f3f83fe085e07cca2b41ec1c414912b8b2cecd89098f56a1c30649d026cf6b8",
+      "sha256": "198e7b71ef08efaa1caed986aa51e122bcf419d74bbe5c712424438fd42ec132",
       "contentSize": "118 B"
     },
     {
@@ -133,16 +133,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "physical_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "cbb30d2410df7a11c19361553869283748db6e97701f0887d30e3565ab6e34f9",
-      "contentSize": "16622 B"
+      "sha256": "383139b668976f279f9ba057c408e3690b9ed74bc818f029f76976a082fa3142",
+      "contentSize": "18580 B"
     },
     {
       "@id": "source_series.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "source_series.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "4519538c5531d8930d4d6325b847d9ed3399e9ed07f74e21d5ab3ed1d1a35a8c",
-      "contentSize": "5923 B"
+      "sha256": "c3431cb50262f4de539f30431389c7a69f5012ff0bd79faa0c241a260a301092",
+      "contentSize": "8065 B"
     },
     {
       "@id": "series_claims.parquet",

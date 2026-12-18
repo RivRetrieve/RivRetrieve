@@ -115,9 +115,14 @@ _CATALOGUE_SOURCE_FACTS = {
         "source.station.utm32_coordinates",
         "source.station.pegelnullpunkt",
     ),
-    "product": ("source.product.rest_v01_routes",),
+    "product": (
+        "source.product.rest_v01_routes",
+        "source.product.series_meaning_witnesses",
+    ),
     "station_product": (
         "source.station.messstellen_registry",
+        "source.station.pegelnullpunkt",
+        "source.product.series_meaning_witnesses",
         "source.station_product.ptm_q_membership",
         "source.station_product.ptm_w_membership",
         "source.station_product.p15_q_membership",
@@ -137,7 +142,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         StatementRequirement("terms", require_fact=True),
     ),
     forbidden_statement_kinds=("citation",),
-    carrier_transformation_name="LfU RLP REST v01 source facts to canonical {carrier}; unestablished Step 3 facts remain unknown",
+    carrier_transformation_name="LfU RLP REST v01 source facts to canonical {carrier}; unestablished temporal and P15 statistic facts remain source_silent",
     terms_transformation_name="Selected Wasserportal RLP site-wide CC BY 4.0 licence and attribution template",
     provider_transformation_name="RivRetrieve de_rlp identity and offline catalogue capabilities",
 )
@@ -170,4 +175,7 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/de_rlp/origins.py", "STATION_METADATA_NOTICE"),
     ("src/rivretrieve/_internal/providers/de_rlp/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/de_rlp/generate_catalogue.py", "read_catalogue_sources"),
+    ("src/rivretrieve/_internal/providers/de_rlp/series.py", "PRODUCT_SPECS"),
+    ("src/rivretrieve/_internal/providers/de_rlp/series.py", "physical_facts"),
+    ("src/rivretrieve/_internal/providers/de_rlp/series.py", "build_source_descriptions"),
 )
