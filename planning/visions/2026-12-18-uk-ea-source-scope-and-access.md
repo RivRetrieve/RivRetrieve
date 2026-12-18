@@ -9,7 +9,7 @@ publishing the vision alone does not.
 
 The port belongs to [#346](https://github.com/RivRetrieve/RivRetrieve/issues/346),
 with shared UK context on [#582](https://github.com/RivRetrieve/RivRetrieve/issues/582).
-Follow [provider-port step 1](../../docs/maintenance/provider-ports.md) and the
+Follow [provider-port step 1](../../docs/maintenance/provider-ports.md#1-source-scope-and-access) and the
 [evidence guide](../../docs/maintenance/evidence.md). Keep all port work on
 `port/uk-ea` until the final review
 ([#598](https://github.com/RivRetrieve/RivRetrieve/issues/598)) approves a merge
@@ -23,9 +23,11 @@ on 18 December 2026.
 (`https://environment.data.gov.uk/hydrology`, documented at `/hydrology/doc/reference`)
 on demand, as a `LiveStages` provider. The service holds quality-controlled
 history and recent data that runs a few days behind real time. It is not a
-real-time feed. On 18 December 2026, the Felsted 15-minute flow series ran from
-1979-10-02 to 2026-12-13, and its daily mean ended at 2026-12-16 with
-`quality` `Unchecked` and `completeness` `Incomplete`.
+real-time feed. On 18 December 2026, the 15-minute flow series at Felsted
+(station `bf679fd0-8d8f-4815-a569-ec798d81f324`) ran from 1979-10-02 to
+2026-12-13. Its daily mean ended later, at 2026-12-16, with `quality`
+`Unchecked` and `completeness` `Incomplete`. Record this gap for #586 and #592
+without interpreting it.
 
 `uk_ea` stays separate from `uk_nrfa`, as settled on #582. Overlapping records
 are never stitched together or treated as equivalent. EA's `nrfaStationID`
@@ -38,8 +40,8 @@ derive one from another:
 |---|---|---|---|---|
 | Flow | daily mean, min and max (`period` 86400); 15-minute instantaneous (900) | m3/s | Qualified | 1,106 each |
 | River level | daily min and max (86400); 15-minute instantaneous (900) | m | Qualified | 2,638 each |
-| Water temperature | 15-minute instantaneous; daily mean, min and max | °C | Qualified | 41 each |
-| Water temperature | sub-daily (900) instantaneous | °C | Measured | 1,948 |
+| Water temperature | 15-minute instantaneous (900); daily mean, min and max (86400) | °C | Qualified | 41 each |
+| Water temperature | instantaneous (`period` 900, `periodName` `sub-daily`) | °C | Measured | 1,948 |
 
 - **No daily-mean level exists anywhere in the service.** If a user asks for
   one, report it as not published. Never compute it from the 15-minute or
@@ -52,7 +54,9 @@ derive one from another:
   shown to be river sites. Many are water-quality monitoring locations.
 - The counts above come from one live `/hydrology/id/measures` inventory. They
   describe what is published, not the station catalogue or non-empty
-  observations. The September research on #346 counted 1,103 flow series.
+  observations. The September research on #346 counted 1,103 flow series and 16
+daily temperature series each for mean and min, with no daily max. Record these
+as dated changes. Keep `period` and `periodName` exactly as published.
 
 ### Excluded
 
@@ -78,7 +82,9 @@ are all groundwater. None of them is river stage relative to Ordnance Datum.
   is not the route to keep.
 - **Fair use:** the reference asks automated bulk users to keep, ideally, one
   non-batch request in flight at a time, and reserves the right to block
-  excessive use. The provider's request policy must honour this.
+  excessive use. Record this as a requirement for the request policy that
+  [integration #596](https://github.com/RivRetrieve/RivRetrieve/issues/596)
+  will set; request sizing belongs to #586.
 - **Row limits on readings:** a soft limit of 100,000 rows per call (raised
   with `_limit`) and a hard limit of 2,000,000 that EA may lower. A queued
   batch API exists for larger requests. Choosing a retrieval strategy belongs
@@ -96,14 +102,19 @@ are all groundwater. None of them is river stage relative to Ordnance Datum.
 
 ## Work for this Effort
 
-1. **Start the continuing research record**,
+1. **Mark the tracker first.** Before starting the research, fetch the latest
+   [provider ports tracker (#870)](https://github.com/RivRetrieve/RivRetrieve/issues/870)
+   body and change only the `uk_ea` line. Change `- [ ]` to `- [ ] 🚧`, and
+   replace *(Program scaffolded, Step 1 not yet started)* with
+   *(in progress on `port/uk-ea`, #589)*.
+2. **Start the continuing research record**,
    `research/uk-ea-source-access.md`, in the private
    [verification-evidence](https://github.com/RivRetrieve/verification-evidence)
    archive. No EA record exists yet; `research/nrfa-source-access.md` is the
    nearest precedent. Record the settled scope and exclusions, the access and
    terms findings, the correction above, and dated checks. For each open
    unknown, say which later claim it affects.
-2. **Retain small genuine examples** through the archive's existing intake
+3. **Retain small genuine examples** through the archive's existing intake
    process. As #582 says, either intake the existing local research captures
    through that process or re-check and retain new acquisitions under their own
    identities:
@@ -116,13 +127,13 @@ are all groundwater. None of them is river stage relative to Ordnance Datum.
 
    Keep each one small. Distinguish an unavailable route, an empty response
    and evidence that has not been collected.
-3. **Update the [provider ports tracker](https://github.com/RivRetrieve/RivRetrieve/issues/870)**
-   entry for `uk_ea` to 🚧 with the `port/uk-ea` branch, as the provider-port
-   guide requires. Change only that line.
 4. **Leave a safe summary on #589.** Keep provider-specific detail in the
    private record.
 
-No provider code, catalogue or declaration is in scope here. The step 1 code
+This Effort changes nothing in the RivRetrieve repository and opens no PR
+against `port/uk-ea`. Its outputs are the archive record and examples, the
+#870 line and the #589 summary. No provider code, catalogue or declaration is
+in scope here. The step 1 code
 target, a `ProviderDeclaration` with `LiveStages`, no required credentials and
 a single-request-in-flight service policy, is the baseline that
 [integration #596](https://github.com/RivRetrieve/RivRetrieve/issues/596) will
@@ -141,7 +152,8 @@ These questions stay open; do not guess at them here.
   the time zone and day definition behind the 09:00 daily stamps; the level
   datum (the reference mentions `AOD`, `ASD` and `BDAT`); and the meaning of
   `quality`, `completeness` and `qflag`, which must be preserved, not
-  interpreted.
+  interpreted; and whether level `qualifier` values (such as Stage,
+  Downstream Stage or Tidal Level) split series identity.
 - **[Retrieval #586](https://github.com/RivRetrieve/RivRetrieve/issues/586):**
   request sizing under the row limits, whether to use the batch API, and how
   to handle the provisional recent tail.
