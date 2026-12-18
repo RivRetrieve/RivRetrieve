@@ -374,7 +374,10 @@ def test_parse_level_discharge_ld1_closed_and_ld7_open_ended_with_unmeasured_slo
     )
     assert null_only_ld7.rows.height == 0
     assert null_only_ld7.outcomes[0].status is OutcomeStatus.EMPTY
-    assert null_only_ld7.outcomes[0].coverage == "observations"
+    assert null_only_ld7.outcomes[0].coverage == "interval"
+    assert null_only_ld7.outcomes[0].window.start == datetime(2020, 10, 1, 0, 0, 0)
+    assert null_only_ld7.outcomes[0].window.end == datetime(2020, 10, 1, 23, 59, 59, 999999)
+    assert any(o.status is OutcomeStatus.UNRESOLVED for o in null_only_ld7.outcomes)
     assert null_only_ld7.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
     assert null_only_ld7.annotations.observation_tables["il_iwa.level_discharge"].unmeasured_count == 1
 
@@ -446,8 +449,11 @@ def test_parse_group_hidrograph_segment_boundaries_and_maxdischarge_anchoring() 
     # Both segment-boundary rows at the same timestamp preserved verbatim
     assert res_q.rows["value"].to_list() == [pytest.approx(5.078), pytest.approx(4.694)]
     assert res_q.rows["time"].to_list() == [datetime(2023, 7, 6, 12, 40), datetime(2023, 7, 6, 12, 40)]
-    assert res_q.outcomes[0].coverage == "observations"
-    assert len(res_q.outcomes[0].observation_keys) == 1  # unique (facts_id, ts, tz)
+    assert res_q.outcomes[0].status is OutcomeStatus.SUCCESS
+    assert res_q.outcomes[0].coverage == "interval"
+    assert res_q.outcomes[0].window.start == datetime(2023, 7, 6, 12, 40)
+    assert res_q.outcomes[0].window.end == datetime(2023, 7, 6, 12, 40)
+    assert any(o.status is OutcomeStatus.UNRESOLVED for o in res_q.outcomes)
     # Stage has 1 measured row + 1 unmeasured segment-boundary slot
     assert res_h.rows["value"].to_list() == [pytest.approx(10.14)]
     h_ann = res_h.annotations.observation_tables["il_iwa.hidrograph"]
@@ -950,7 +956,8 @@ def test_drive_multipage_hidrograph_segment_boundary_across_pages_and_midchain_f
     h_rows = res.canonical_rows.filter(res.canonical_rows["product_id"] == "hidrograph_event_stage")
     assert q_rows["value"].to_list() == [pytest.approx(5.0), pytest.approx(5.078), pytest.approx(4.694)]
     assert h_rows["value"].to_list() == [pytest.approx(10.1), pytest.approx(10.14), pytest.approx(10.09)]
-    assert all(o.status is OutcomeStatus.SUCCESS for o in res.outcomes)
+    assert any(o.status is OutcomeStatus.SUCCESS for o in res.outcomes)
+    assert not any(o.status is OutcomeStatus.FAILED for o in res.outcomes)
 
     # 2. Mid-chain failure on page 1 -> SANITIZE_AND_UNRESOLVED strips partial page 0 rows!
     fail_page1 = True
@@ -1095,7 +1102,8 @@ def test_drive_maxdischarge_multi_station_shared_qh_batching(tmp_path) -> None:
     # 1 package_show + 1 batched datastore_search across BOTH stations and BOTH Q+H products = 2 HTTP calls!
     assert len(transport.requests) == 2
     assert res.canonical_rows.height == 4
-    assert all(o.status is OutcomeStatus.SUCCESS for o in res.outcomes)
+    assert any(o.status is OutcomeStatus.SUCCESS for o in res.outcomes)
+    assert not any(o.status is OutcomeStatus.FAILED for o in res.outcomes)
 
 
 def test_drive_unrecognized_hebrew_period_label_fails_closed_without_datastore_calls(tmp_path) -> None:
@@ -1141,3 +1149,95 @@ def test_drive_unrecognized_hebrew_period_label_fails_closed_without_datastore_c
     assert res.canonical_rows.height == 0
     assert any(o.status is OutcomeStatus.FAILED for o in res.outcomes)
     assert any(issue.code == "source.unsupported_structure" for issue in res.issues)
+
+
+def test_drive_open_ended_unmeasured_annotations_seal_store_and_stay_non_reusable(tmp_path) -> None:
+    import json
+
+    from rivretrieve._internal.driver import drive
+    from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
+    from rivretrieve._internal.observations import ReceiptMode
+    from rivretrieve._internal.primitives import ProviderId
+    from rivretrieve._internal.source_series import OutcomeStatus
+    from rivretrieve._internal.store import StoreRoot
+    from tests.test_internal_driver import _provenance
+
+    ld_pkg = json.dumps(
+        {
+            "success": True,
+            "result": {
+                "resources": [
+                    {"id": "ld7", "name": "נפחים_יומיים_וספיקה_ממוצעת_בתחנות_2020 ואילך", "datastore_active": True},
+                ]
+            },
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    ld_fields = [
+        "_id",
+        "זיהוי תחנה הידרומטרית",
+        "תאריך",
+        "נפח יומי (מ''ק)",
+        "ספיקה יומית ממוצעת (מ''ק/שניה)",
+        "שנה הידרולוגית",
+    ]
+    mixed_body = _ckan_bytes(
+        [
+            {
+                "_id": 1,
+                "זיהוי תחנה הידרומטרית": 30131,
+                "תאריך": "01/10/2021",
+                "נפח יומי (מ''ק)": None,
+                "ספיקה יומית ממוצעת (מ''ק/שניה)": None,
+                "שנה הידרולוגית": "2021/2022",
+            },
+            {
+                "_id": 2,
+                "זיהוי תחנה הידרומטרית": 30131,
+                "תאריך": "02/10/2021",
+                "נפח יומי (מ''ק)": 86400.0,
+                "ספיקה יומית ממוצעת (מ''ק/שניה)": 1.0,
+                "שנה הידרולוגית": "2021/2022",
+            },
+        ],
+        ld_fields,
+    )
+
+    transport = _StubTransport(
+        lambda req: _ok_response(req, ld_pkg if req.url.endswith("/package_show") else mixed_body)
+    )
+    store = StoreRoot(tmp_path / "open_unmeasured_store")
+    req = ObservationRequest(
+        provider_id=ProviderId("il_iwa"),
+        stations=("30131",),
+        products=(ProductId("level_discharge_daily_discharge"),),
+        window=RequestedWindow(
+            WindowEndpoint(2021, 10, 1, 0, 0, 0, 0), WindowEndpoint(2021, 10, 5, 23, 59, 59, 999999)
+        ),
+    )
+    res = drive(
+        req,
+        _stages(),
+        transport=transport,
+        store=store,
+        cache="reuse",
+        receipts=ReceiptMode.INCLUDE,
+        provenance=_provenance(req),
+    )
+    assert res.canonical_rows.height == 1
+    assert res.annotations.observation_tables["il_iwa.level_discharge"].unmeasured_count == 1
+    assert any(o.status is OutcomeStatus.SUCCESS for o in res.outcomes)
+    assert any(o.status is OutcomeStatus.UNRESOLVED for o in res.outcomes)
+
+    # Repeating cache="reuse" on open-ended LD[7] MUST re-fetch (InventoryCompleteness.INCOMPLETE).
+    transport.requests.clear()
+    drive(
+        req,
+        _stages(),
+        transport=transport,
+        store=store,
+        cache="reuse",
+        receipts=ReceiptMode.INCLUDE,
+        provenance=_provenance(req),
+    )
+    assert len(transport.requests) >= 1

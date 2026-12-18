@@ -223,7 +223,10 @@ def test_il_iwa_recorded_ckan_replays_across_all_three_packages(
         provenance=_provenance(req_ld7_batch),
     )
     assert len(ld_transport.requests) == 2
-    assert res_ld7_batch.canonical_rows.height == 1460
+    assert res_ld7_batch.canonical_rows.height == 1095
+    ld7_ann = res_ld7_batch.annotations.observation_tables["il_iwa.level_discharge"]
+    assert ld7_ann.row_count == 1460
+    assert ld7_ann.unmeasured_count == 365
 
     req_ld7_empty = ObservationRequest(
         provider_id=ProviderId("il_iwa"),
@@ -279,7 +282,8 @@ def test_il_iwa_recorded_ckan_replays_across_all_three_packages(
     )
     assert len(hg_transport.requests) == 4
     assert res_hg.issues == ()
-    assert all(o.status is OutcomeStatus.SUCCESS for o in res_hg.outcomes)
+    assert any(o.status is OutcomeStatus.SUCCESS for o in res_hg.outcomes)
+    assert not any(o.status is OutcomeStatus.FAILED for o in res_hg.outcomes)
     assert res_hg.canonical_rows.height > 29000
 
     # 3. maxdischarge_yearlyvolume: multi-station batch + HTTP 404 invalid resource failure
@@ -310,7 +314,8 @@ def test_il_iwa_recorded_ckan_replays_across_all_three_packages(
     )
     assert len(mx_transport.requests) == 2
     assert res_mx.issues == ()
-    assert all(o.status is OutcomeStatus.SUCCESS for o in res_mx.outcomes)
+    assert any(o.status is OutcomeStatus.SUCCESS for o in res_mx.outcomes)
+    assert not any(o.status is OutcomeStatus.FAILED for o in res_mx.outcomes)
 
     err_transport = _RecordedTransport(lambda req: mx_pkg if req.url.endswith("/package_show") else err_404)
     res_err = drive(

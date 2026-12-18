@@ -7,7 +7,7 @@ import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time, timedelta
 from typing import cast
 
 from rivretrieve._internal.engine import Payload, ProviderConfig
@@ -34,6 +34,7 @@ from rivretrieve._internal.providers.il_iwa.series import (
 )
 from rivretrieve._internal.source_annotations import AnnotationBundle, ObservationAnnotationTable
 from rivretrieve._internal.source_series import (
+    ClippingAxis,
     InventoryCompleteness,
     InventorySnapshot,
     OutcomeStatus,
@@ -737,100 +738,155 @@ def build_parsed_series_from_records(
             annotations=AnnotationBundle.empty(),
         )
 
+    outcomes: list[RetrievalOutcome] = []
     if route.is_closed:
         status = OutcomeStatus.SUCCESS if meas_times else OutcomeStatus.EMPTY
-        outcome = RetrievalOutcome(
-            outcome_id=stable_id(
-                "il-iwa-out",
-                series.series_id,
-                route.resource_id,
-                eff_window.model_dump_json(),
-                status.value,
-                acquisition_id,
-                *calls,
-            ),
-            series_id=series.series_id,
-            station_id=station,
-            product_id=product_id,
-            window=eff_window,
-            status=status,
-            facts_ids=matching_facts,
-            retrieved_at=retrieved_at,
-            calls=calls,
-            coverage="interval",
+        outcomes.append(
+            RetrievalOutcome(
+                outcome_id=stable_id(
+                    "il-iwa-out",
+                    series.series_id,
+                    route.resource_id,
+                    eff_window.model_dump_json(),
+                    status.value,
+                    acquisition_id,
+                    *calls,
+                ),
+                series_id=series.series_id,
+                station_id=station,
+                product_id=product_id,
+                window=eff_window,
+                status=status,
+                facts_ids=matching_facts,
+                retrieved_at=retrieved_at,
+                calls=calls,
+                coverage="interval",
+            )
         )
-    elif meas_times:
-        obs_keys = tuple(dict.fromkeys((active_facts.facts_id, ts, "unknown") for ts in meas_times))
-        outcome = RetrievalOutcome(
-            outcome_id=stable_id(
-                "il-iwa-out",
-                series.series_id,
-                route.resource_id,
-                eff_window.model_dump_json(),
-                OutcomeStatus.SUCCESS.value,
-                acquisition_id,
-                *calls,
-            ),
-            series_id=series.series_id,
-            station_id=station,
-            product_id=product_id,
-            window=eff_window,
-            status=OutcomeStatus.SUCCESS,
-            facts_ids=matching_facts,
-            retrieved_at=retrieved_at,
-            calls=calls,
-            coverage="observations",
-            observation_keys=obs_keys,
+    elif slot_times:
+        first_slot = min(slot_times)
+        last_slot = max(slot_times)
+        if active_facts.clipping_axis is ClippingAxis.CALENDAR_DATE:
+            covered_start = max(eff_window.start, datetime.combine(first_slot.date(), time.min))
+            covered_end = min(eff_window.end, datetime.combine(last_slot.date(), time.max))
+        else:
+            covered_start = max(eff_window.start, first_slot)
+            covered_end = min(eff_window.end, last_slot)
+        covered_window = SeriesWindow(start=covered_start, end=covered_end, axis=eff_window.axis)
+        status = OutcomeStatus.SUCCESS if meas_times else OutcomeStatus.EMPTY
+        outcomes.append(
+            RetrievalOutcome(
+                outcome_id=stable_id(
+                    "il-iwa-out",
+                    series.series_id,
+                    route.resource_id,
+                    covered_window.model_dump_json(),
+                    status.value,
+                    acquisition_id,
+                    *calls,
+                ),
+                series_id=series.series_id,
+                station_id=station,
+                product_id=product_id,
+                window=covered_window,
+                status=status,
+                facts_ids=matching_facts,
+                retrieved_at=retrieved_at,
+                calls=calls,
+                coverage="interval",
+            )
         )
-    elif ann_table.unmeasured_count > 0:
-        outcome = RetrievalOutcome(
-            outcome_id=stable_id(
-                "il-iwa-out",
-                series.series_id,
-                route.resource_id,
-                eff_window.model_dump_json(),
-                OutcomeStatus.EMPTY.value,
-                acquisition_id,
-                *calls,
-            ),
-            series_id=series.series_id,
-            station_id=station,
-            product_id=product_id,
-            window=eff_window,
-            status=OutcomeStatus.EMPTY,
-            facts_ids=matching_facts,
-            retrieved_at=retrieved_at,
-            calls=calls,
-            coverage="observations",
-        )
+        if eff_window.start < covered_start:
+            pre_window = SeriesWindow(
+                start=eff_window.start,
+                end=covered_start - timedelta(microseconds=1),
+                axis=eff_window.axis,
+            )
+            outcomes.append(
+                RetrievalOutcome(
+                    outcome_id=stable_id(
+                        "il-iwa-out",
+                        series.series_id,
+                        route.resource_id,
+                        pre_window.model_dump_json(),
+                        "pre-unresolved",
+                        acquisition_id,
+                        *calls,
+                    ),
+                    series_id=series.series_id,
+                    station_id=station,
+                    product_id=product_id,
+                    window=pre_window,
+                    status=OutcomeStatus.UNRESOLVED,
+                    reason=(
+                        f"Requested window precedes first published slot in open-ended "
+                        f"il_iwa CKAN resource {route.resource_id}"
+                    ),
+                    facts_ids=matching_facts,
+                    retrieved_at=retrieved_at,
+                    calls=calls,
+                )
+            )
+        if covered_end < eff_window.end:
+            post_window = SeriesWindow(
+                start=covered_end + timedelta(microseconds=1),
+                end=eff_window.end,
+                axis=eff_window.axis,
+            )
+            outcomes.append(
+                RetrievalOutcome(
+                    outcome_id=stable_id(
+                        "il-iwa-out",
+                        series.series_id,
+                        route.resource_id,
+                        post_window.model_dump_json(),
+                        "post-unresolved",
+                        acquisition_id,
+                        *calls,
+                    ),
+                    series_id=series.series_id,
+                    station_id=station,
+                    product_id=product_id,
+                    window=post_window,
+                    status=OutcomeStatus.UNRESOLVED,
+                    reason=(
+                        f"Requested window extends beyond latest published slot in open-ended "
+                        f"il_iwa CKAN resource {route.resource_id}"
+                    ),
+                    facts_ids=matching_facts,
+                    retrieved_at=retrieved_at,
+                    calls=calls,
+                )
+            )
     else:
-        outcome = RetrievalOutcome(
-            outcome_id=stable_id(
-                "il-iwa-out",
-                series.series_id,
-                route.resource_id,
-                eff_window.model_dump_json(),
-                OutcomeStatus.UNRESOLVED.value,
-                acquisition_id,
-                *calls,
-            ),
-            series_id=series.series_id,
-            station_id=station,
-            product_id=product_id,
-            window=eff_window,
-            status=OutcomeStatus.UNRESOLVED,
-            reason=f"Open-ended il_iwa CKAN resource {route.resource_id} returned no rows in requested window",
-            facts_ids=matching_facts,
-            retrieved_at=retrieved_at,
-            calls=calls,
-            coverage="observations",
+        outcomes.append(
+            RetrievalOutcome(
+                outcome_id=stable_id(
+                    "il-iwa-out",
+                    series.series_id,
+                    route.resource_id,
+                    eff_window.model_dump_json(),
+                    OutcomeStatus.UNRESOLVED.value,
+                    acquisition_id,
+                    *calls,
+                ),
+                series_id=series.series_id,
+                station_id=station,
+                product_id=product_id,
+                window=eff_window,
+                status=OutcomeStatus.UNRESOLVED,
+                reason=f"Open-ended il_iwa CKAN resource {route.resource_id} returned no rows in requested window",
+                facts_ids=matching_facts,
+                retrieved_at=retrieved_at,
+                calls=calls,
+            )
         )
 
     return ParsedSeries(
         rows=rows,
         series=(series,),
         inventories=(inv,),
-        outcomes=(outcome,),
+        outcomes=tuple(outcomes),
         annotations=annotations,
     )
 
