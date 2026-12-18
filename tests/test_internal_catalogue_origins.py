@@ -286,6 +286,7 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
             ProviderId("co_ideam"),
             ProviderId("cz_chmi"),
             ProviderId("de_pegelonline"),
+            ProviderId("lv_lvgmc"),
             ProviderId("dk_vanda"),
             ProviderId("ee_est"),
             ProviderId("fi_syke"),

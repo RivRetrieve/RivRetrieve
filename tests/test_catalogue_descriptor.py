@@ -466,6 +466,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                     "fi_syke": "maintenance/catalogue/fi_syke/official",
                     "ie_opw": "maintenance/catalogue/ie_opw/official/native.parquet",
                     "it_arpae": "maintenance/catalogue/it_arpae/official/native.parquet",
+                    "lv_lvgmc": "maintenance/catalogue/lv_lvgmc/official/native.parquet",
                     "nl_rws": "maintenance/catalogue/nl_rws/official/native.parquet",
                     "pe_senamhi": "maintenance/catalogue/pe_senamhi/official",
                     "si_arso": "maintenance/catalogue/si_arso/official/native.parquet",

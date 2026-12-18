@@ -58,6 +58,7 @@ SOURCE_FIELDS = {
     "ie_opw": ("station_no", {"CATCHMENT_SIZE": None}),
     "it_arpae": ("station_id", {}),
     "lt_lhmt": ("code", {}),
+    "lv_lvgmc": ("STATION_ID", {}),
     "no_nve": (
         "stationId",
         {
@@ -168,6 +169,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "co_ideam"
                 else "maintenance/catalogue/de_pegelonline/official/native.parquet"
                 if provider == "de_pegelonline"
+                else "maintenance/catalogue/lv_lvgmc/official/native.parquet"
+                if provider == "lv_lvgmc"
                 else "maintenance/catalogue/dk_vanda/official"
                 if provider == "dk_vanda"
                 else "maintenance/catalogue/ee_est/official"
@@ -202,6 +205,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "co_ideam"
         else retained_evidence_root / "maintenance/catalogue/de_pegelonline/official/native.parquet"
         if provider == "de_pegelonline"
+        else retained_evidence_root / "maintenance/catalogue/lv_lvgmc/official/native.parquet"
+        if provider == "lv_lvgmc"
         else retained_evidence_root / "maintenance/catalogue/dk_vanda/official/native.parquet"
         if provider == "dk_vanda"
         else retained_evidence_root / "maintenance/catalogue/ee_est/official/native.parquet"

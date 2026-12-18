@@ -94,6 +94,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "ie_opw": (4_620, 0, 0),
         "it_arpae": (525, 496, 525),
         "lt_lhmt": (194, 0, 0),
+        "lv_lvgmc": (148, 0, 0),
         "nl_rws": (5_512, 0, 0),
         "no_nve": (44_118, 0, 0),
         "pl_imgw": (3_903, 0, 0),
@@ -132,6 +133,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "ie_opw",
         "it_arpae",
         "lt_lhmt",
+        "lv_lvgmc",
         "nl_rws",
         "no_nve",
         "pl_imgw",
@@ -172,6 +174,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "Informationen, Produkte oder Dienste, die Sie von dieser Website erhalten, dürfen übernommen werden. Dies geschieht auf der Grundlage der Lizenz DL-DE->Zero-2.0",
         None,
     )
+    expected_provider_terms["lv_lvgmc"] = ("CC0-1.0", None)
     expected_provider_terms["fr_hubeau"] = (
         "La réutilisation des Jeux de données est régie par la licence ouverte Etalab, https://www.etalab.gouv.fr/licence-ouverte-open-licence. Les Jeux de données sont donc librement et gratuitement utilisables et réutilisables, y compris dans un but commercial.",
         "L'utilisateur de ces données doit néanmoins veiller à citer l'auteur des Jeux de données.",
