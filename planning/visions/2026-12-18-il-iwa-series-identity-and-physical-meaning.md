@@ -57,32 +57,35 @@ Create `src/rivretrieve/_internal/providers/il_iwa/series.py` (free of network, 
 | `maxdischarge_annual_peak_stage` | `stage` (`KNOWN`) | `מ'` → `m` | `P1Y` (`KNOWN`) | `SOURCE_SILENT` | `SOURCE_SILENT` | `SOURCE_SILENT` | `start` (`KNOWN`) | `SOURCE_SILENT` | `SOURCE_SILENT` / `SOURCE_SILENT` | `SOURCE_TIMESTAMP` |
 
 Key settled contracts:
-- **Unit normalization:** Use explicit `SourceUnitCodeDefinition` objects mapping the exact Hebrew publisher unit strings (`מ''ק/שניה`, `מטר קוב/שניה`, `מ''ק/שנייה`, `מ'`) to `m3/s` and `m`, so all five products resolve to `Admission(status="supported", factor=1.0, offset=0.0)`. Because `PhysicalFacts` carries one `source_unit` per fact segment, the catalogue's `level_discharge_daily_discharge` segment should declare the primary package unit (`מ''ק/שניה` → `m3/s`, used by 7 of 8 resources and the package note) while `series.py` also exposes the `LD[1]` (`1960 עד 1980`) `SourceUnitCodeDefinition` (`מטר קוב/שניה` → `m3/s`) for Step 4/5 multi-resource parsing. (Also ensure `products.parquet` reflects the verified `frequency` (`P1D`, `unknown`, `P1Y`) and `statistic` (`mean`, `instantaneous`, `max`, `unknown`) consistently with `PhysicalFacts`.)
+- **Unit normalization:** Use explicit `SourceUnitCodeDefinition` objects mapping the exact Hebrew publisher unit strings (`מ''ק/שניה`, `מטר קוב/שניה`, `מ''ק/שנייה`, `מ'`) to `m3/s` and `m`, so all five products resolve to `Admission(status="supported", factor=1.0, offset=0.0)`. Keep each `SourceUnitCodeDefinition.namespace` identical to the owning `SourceIdentity.namespace`, and ensure every `catalogue:il_iwa:<fact>` evidence string referenced by `PhysicalFacts`, `SourceUnitCodeDefinition`, or `SourceIdentity` is declared in `provenance`. Because `PhysicalFacts` carries one `source_unit` per fact segment, the catalogue's `level_discharge_daily_discharge` segment should declare the primary package unit (`מ''ק/שניה` → `m3/s`, used by 7 of 8 resources and the package note) while `series.py` also exposes the `LD[1]` (`1960 עד 1980`) `SourceUnitCodeDefinition` (`מטר קוב/שניה` → `m3/s`) for Step 4/5 multi-resource parsing.
+- **Explicit `SOURCE_SILENT` states:** Construct unestablished source facts explicitly as `EvidenceFact(state=EvidenceState.SOURCE_SILENT)` (following `bg_nimh/series.py`) rather than relying on the default `EvidenceFact()`, which emits `NOT_ESTABLISHED`.
 - **Hydrological-year anchoring for `maxdischarge_yearlyvolume`:** Anchor each annual-peak observation row's `time` to the hydrological year start (`YYYY-10-01 00:00:00` derived from `שנה הידרולוגית`, `frequency="P1Y"`, `timestamp_anchor="start"`), and preserve exact `תאריך המדידה` and `שעת המדידה` verbatim in observation annotations. This preserves all `365` dry-year `Q == 0` rows that omit peak date/time without fabricating peak timestamps.
 - **`maxdischarge_annual_peak_stage` statistic:** Keep `statistic=SOURCE_SILENT` because `רום המים (מ')` in `maxdischarge_yearlyvolume` is the stage concurrent with the annual peak discharge event and is not independently documented as the annual maximum stage.
 - **Irregular `hidrograph` cadence and verbatim segment boundaries:** Keep `frequency=SOURCE_SILENT` (matching RivRetrieve's irregular-series precedent in `ar_ina` and `be_wal`). Preserve provider rows **verbatim** at segment boundaries (`סיום קטע` and `התחלת קטע` sharing the same timestamp) so segment-boundary qualifiers (`record_type`, `data_type`, `flow_type`) are never silently discarded. (Verify in Step 3 empirical probes whether consecutive CKAN period resources ever duplicate rows across hydrological-year boundaries.)
 - **Unstated temporal & vertical facts stay `SOURCE_SILENT`:** Keep `time_zone`, `day_definition`, `vertical_reference`, and `vertical_datum` as `EvidenceState.SOURCE_SILENT` unless official retained publisher text explicitly establishes them. Do not infer `Asia/Jerusalem` or `00:00–24:00` from empirical timestamps alone; record empirical findings honestly in `research/il-iwa-source-access.md` for Step 7 documentation caveats.
 - **No synthetic variants:** `SourceSeries.variant = None` for all five products. Do not split `hidrograph` by `סוג נתון` (`מדודים` / `משוחזרים`) or `סוג זרימה` (`תקין` / `גאות`); carry them as observation annotations.
-- **Catalogue `products.parquet` parity:** Verify whether `products.parquet`'s `period_type` / `period_anchor` columns should remain `"unknown"` or reflect established values matching `PhysicalFacts` and existing providers (`ar_ina`, `au_bom`, `be_wal`, `bg_nimh`, `co_ideam`); follow shared `product_row(...)` / catalogue schema invariants cleanly.
+- **Catalogue `products.parquet` parity:** Project `products.parquet` deterministically from `PhysicalFacts` via `product_row(provider_id, product_id, native_id, facts)` (`src/rivretrieve/_internal/catalogues/products.py`), without manual `period_type`/`period_anchor` overrides.
 
 ### 3.2 Observation `AnnotationSchema` Definitions (`annotations.py`)
 
-Create `src/rivretrieve/_internal/providers/il_iwa/annotations.py` declaring three observation-scoped `AnnotationSchema` definitions (`AnnotationScope.OBSERVATION`) with plain Polars types, verified descriptions (no placeholders), and official `https://data.gov.il/dataset/...` `reference_url` links, preserving all Hebrew text verbatim:
+Create `src/rivretrieve/_internal/providers/il_iwa/annotations.py` declaring three observation-scoped `AnnotationSchema` definitions (`AnnotationScope.OBSERVATION`) with plain Polars types, verified descriptions (no placeholders), and official `https://data.gov.il/...` `reference_url` links placed on each **`AnnotationField`** (not on `AnnotationSchema`, which forbids extra attributes), preserving all Hebrew text verbatim.
 
-1. **`il_iwa.level_discharge`** (`reference_url="https://data.gov.il/dataset/level_discharge"`):
-   - `daily_volume_m3` (`Float64`): Daily total runoff volume in cubic metres from `נפח יומי (מ''ק)` (or `נפח יומי (מטר קוב)` in `1960 עד 1980`); explains low-flow days where positive daily volume rounds `ספיקה יומית ממוצעת` to `0`.
-   - `hydrological_year` (`String`): Publisher hydrological year label (`שנה הידרולוגית`, e.g., `"2023/2024"`, Oct 1 – Sep 30).
-2. **`il_iwa.hidrograph`** (`reference_url="https://data.gov.il/dataset/hidrograph"`):
-   - `data_type` (`String`): Verbatim Hebrew `סוג נתון` qualifier (exact observed vocabulary established in Step 3 empirical probes, e.g., `"מדודים"`, `"משוחזרים"`).
-   - `flow_type` (`String`): Verbatim Hebrew `סוג זרימה` qualifier (exact observed vocabulary established in Step 3 empirical probes, e.g., `"תקין"`, `"גאות"`).
-   - `record_type` (`String`): Verbatim Hebrew `סוג רשומה` breakpoint role (exact observed vocabulary established in Step 3 empirical probes, e.g., `"התחלת קטע"`, `"נקודה פנימית"`, `"סיום קטע"`).
-   - `hydrological_year` (`String`): Publisher hydrological year label (`שנה הידרולוגית`).
-3. **`il_iwa.maxdischarge_yearlyvolume`** (`reference_url="https://data.gov.il/dataset/maxdischarge_yearlyvolume"`):
-   - `hydrological_year` (`String`): Publisher hydrological year label (`שנה הידרולוגית`).
-   - `peak_date` (`String`): Verbatim peak measurement date (`תאריך המדידה`, `DD/MM/YYYY`), or `null` on undated dry-year rows.
-   - `peak_time` (`String`): Verbatim peak measurement clock time (`שעת המדידה`, `HH:MM:SS`), or `null` on undated dry-year rows.
-   - `annual_volume_mcm` (`Float64`): Annual total runoff volume in million cubic metres (`נפח שנתי (מלמ''ק)`).
-   - `notes` (`String`): Verbatim Hebrew remark/provenance text (`הערות`), or `null` when blank.
+Because `AnnotationBundle._resolve_requested_fields` requires identical `AnnotationField` definitions (`name`, `dtype`, `description`, `reference_url`) whenever the same field name appears across multiple schemas in a multi-package fetch, define **one shared `HYDROLOGICAL_YEAR_FIELD`** (`name="hydrological_year"`, `dtype="String"`, shared `description`, shared `reference_url="https://data.gov.il/organization/water_authority"`, following `ca_eccc/annotations.py`'s shared `SYMBOL_FIELD` pattern) and reuse it in all three schemas:
+
+1. **`il_iwa.level_discharge`**:
+   - `daily_volume_m3` (`Float64`, `reference_url="https://data.gov.il/dataset/level_discharge"`): Daily total runoff volume in cubic metres from `נפח יומי (מ''ק)` (or `נפח יומי (מטר קוב)` in `1960 עד 1980`); explains low-flow days where positive daily volume rounds `ספיקה יומית ממוצעת` to `0`.
+   - `HYDROLOGICAL_YEAR_FIELD` (`hydrological_year`, `String`, `reference_url="https://data.gov.il/organization/water_authority"`): Publisher hydrological year label (`שנה הידרולוגית`, e.g., `"2023/2024"`, Oct 1 – Sep 30).
+2. **`il_iwa.hidrograph`**:
+   - `data_type` (`String`, `reference_url="https://data.gov.il/dataset/hidrograph"`): Verbatim Hebrew `סוג נתון` qualifier (exact observed vocabulary established in Step 3 empirical probes, e.g., `"מדודים"`, `"משוחזרים"`).
+   - `flow_type` (`String`, `reference_url="https://data.gov.il/dataset/hidrograph"`): Verbatim Hebrew `סוג זרימה` qualifier (exact observed vocabulary established in Step 3 empirical probes, e.g., `"תקין"`, `"גאות"`).
+   - `record_type` (`String`, `reference_url="https://data.gov.il/dataset/hidrograph"`): Verbatim Hebrew `סוג רשומה` breakpoint role (exact observed vocabulary established in Step 3 empirical probes, e.g., `"התחלת קטע"`, `"נקודה פנימית"`, `"סיום קטע"`).
+   - `HYDROLOGICAL_YEAR_FIELD` (`hydrological_year`, `String`, shared definition above).
+3. **`il_iwa.maxdischarge_yearlyvolume`**:
+   - `HYDROLOGICAL_YEAR_FIELD` (`hydrological_year`, `String`, shared definition above).
+   - `peak_date` (`String`, `reference_url="https://data.gov.il/dataset/maxdischarge_yearlyvolume"`): Verbatim peak measurement date (`תאריך המדידה`, `DD/MM/YYYY`), or `null` on undated dry-year rows.
+   - `peak_time` (`String`, `reference_url="https://data.gov.il/dataset/maxdischarge_yearlyvolume"`): Verbatim peak measurement clock time (`שעת המדידה`, `HH:MM:SS`), or `null` on undated dry-year rows.
+   - `annual_volume_mcm` (`Float64`, `reference_url="https://data.gov.il/dataset/maxdischarge_yearlyvolume"`): Annual total runoff volume in million cubic metres (`נפח שנתי (מלמ''ק)`).
+   - `notes` (`String`, `reference_url="https://data.gov.il/dataset/maxdischarge_yearlyvolume"`): Verbatim Hebrew remark/provenance text (`הערות`), or `null` when blank.
 
 ### 3.3 Bounded Step 3 Empirical Capture Campaign (`RivRetrieve/verification-evidence`)
 
@@ -91,7 +94,7 @@ Run a bounded, polite serial CKAN capture campaign (`>= 1.15 s` spacing, `User-A
 The bounded probes must cover multiple stations across distinct basins (e.g., northern perennial karst headwaters such as Banyas/Dan/Jordan-Deganya, coastal ephemeral streams such as Keziv `2105` / Ayalon / Soreq, and southern arid wadis) and multiple decades (`1960 עד 1980` through `2020 ואילך`) to verify and document:
 1. **Qualifier vocabularies:** Distinct values of `סוג נתון`, `סוג זרימה`, and `סוג רשומה` observed across multiple `hidrograph` stations and resources (so `annotations.py` field descriptions state verified, exact vocabularies rather than guesses).
 2. **`0` vs `null` and rounding behavior:** Distinguishing zero-flow dry periods from `null` unmeasured values in `level_discharge` and `hidrograph`, and quantifying the `level_discharge` low-flow rounding where `נפח יומי > 0` while `ספיקה יומית ממוצעת == 0`.
-3. **Temporal empirical checks:** Inspecting `hidrograph` timestamps around Israel DST transitions (spring forward / autumn fall back) and comparing `level_discharge` daily mean discharge against `hidrograph` piecewise-linear integration on a flood event (00:00–24:00 vs 08:00–08:00) across more than one station — documenting findings in `research/il-iwa-source-access.md` while keeping `time_zone` and `day_definition` `SOURCE_SILENT` in `PhysicalFacts` unless official publisher text states them.
+3. **Temporal & hydrological-year empirical checks:** Verify min/max `תאריך` per `שנה הידרולוגית` in `level_discharge` to empirically back the Oct 1 – Sep 30 hydrological-year boundary (`YYYY-10-01` start anchor); inspect `hidrograph` timestamps around Israel DST transitions (spring forward / autumn fall back); and compare `level_discharge` daily mean discharge against `hidrograph` piecewise-linear integration on a flood event (00:00–24:00 vs 08:00–08:00) across more than one station — documenting findings in `research/il-iwa-source-access.md` while keeping `time_zone` and `day_definition` `SOURCE_SILENT` in `PhysicalFacts` unless official publisher text states them.
 4. **Segment boundaries & cross-resource overlaps:** Checking whether segment-boundary pairs (`סיום קטע` / `התחלת קטע`) ever differ in `Q` or `H` across sampled stations, and checking hydrological-year transitions across adjacent `level_discharge` and `hidrograph` period resources (e.g., `2019/2020` boundary) for duplicate or overlapping rows.
 5. **Stage distribution check:** Confirming `רום המים (מ')` ranges across basins (including below-sea-level Jordan Valley stations) to back `vertical_reference=SOURCE_SILENT` / `vertical_datum=SOURCE_SILENT`.
 
@@ -99,7 +102,7 @@ The bounded probes must cover multiple stations across distinct basins (e.g., no
 
 - Update `src/rivretrieve/_internal/providers/il_iwa/generate_catalogue.py` and `origins.py` so `build_catalogue` builds `products.parquet` and `SourceDescriptions` directly from `series.py` (linking `PhysicalFacts` evidence strings to Step 1/2/3 catalogue source facts in `origins.py` and registering `series.py` / `annotations.py` symbols in `CATALOGUE_BUILD_DECLARATIONS`).
 - Keep `src/rivretrieve/_internal/providers/il_iwa/declaration.py` as `CatalogueOnly()`.
-- Recertify all 16 packaged format-v3 catalogue files in `src/rivretrieve/_internal/providers/il_iwa/catalogue/` via controlled `verify.py --catalogue-inputs` (never copying `native.parquet` into `RivRetrieve`), and update `verification/il_iwa/catalogue.py`, `tests/source/test_il_iwa_catalogue.py`, and `tests/test_il_iwa_catalogue_evidence.py` to independently assert the Step 3 physical facts, unit definitions, `AnnotationSchema` contracts, and bounded Step 3 captures.
+- Recertify all 16 packaged format-v3 catalogue files in `src/rivretrieve/_internal/providers/il_iwa/catalogue/` via controlled `verify.py --catalogue-inputs` (never copying `native.parquet` into `RivRetrieve`), and update `RivRetrieve/verification-evidence`'s `verification/il_iwa/catalogue.py`, `tests/source/test_il_iwa_catalogue.py`, and `tests/test_il_iwa_catalogue_evidence.py` to independently assert the Step 3 physical facts, unit definitions, `AnnotationSchema` contracts, and bounded Step 3 captures.
 - Update `docs/_generated/reference-tables.md`, `docs/request-policies.md`, `docs/station-metadata.md`, and `docs/providers/il_iwa.md` if generated tables change.
 
 ---
@@ -113,7 +116,7 @@ The bounded probes must cover multiple stations across distinct basins (e.g., no
   - **Steps 6–8 (`#1314`–`#1316`):** Live observation verification, final provider documentation/benchmarks, and manual maintainer review into `main`.
 - **Hard invariants:**
   - Every `RivRetrieve/RivRetrieve` PR targets **`port/il-iwa`**, never `main`.
-  - Never commit `native.parquet`, raw retained captures, or private archive identifiers/paths into the public `RivRetrieve` repository, public PRs, or public issues.
+  - Never commit `native.parquet`, raw retained capture bodies or receipts, private correspondence, or local acquisition-machine paths into the public `RivRetrieve` repository, public PRs, or public issues.
   - Never include `Closes`/`Fixes`/`Resolves` keywords in PR titles, bodies, commit messages, or merge payloads; close `#1311` explicitly only after post-merge verification on target branches.
 
 ---
@@ -126,10 +129,10 @@ The bounded probes must cover multiple stations across distinct basins (e.g., no
 2. **Public implementation & recertified catalogue (`RivRetrieve/RivRetrieve`, merged to `port/il-iwa`):**
    - Controlled `verify.py --catalogue-inputs` passes end-to-end against final committed SHAs of both repositories (private cohort + `test_catalogue_origin_certification.py -k il_iwa` green).
    - Unit tests cover all five products' `PhysicalFacts`, `SourceUnitCodeDefinition` normalizations, `Admission(status="supported")`, `facts_id` stability, all three `AnnotationSchema` definitions, and `SourceDescriptions` catalogue integration.
-   - Offline public API checks on `port/il-iwa` confirm:
-     - `rr.find(provider="il_iwa", quantity="discharge", frequency="P1D", statistic="mean")` returns `level_discharge_daily_discharge` with `admission="supported"` and `unit="m3/s"`.
-     - `rr.find(provider="il_iwa", quantity="discharge", frequency="P1Y", statistic="max")` returns `maxdischarge_annual_peak_discharge` with `admission="supported"`.
-     - `rr.find(provider="il_iwa", statistic="instantaneous")` returns `hidrograph_event_discharge` and `hidrograph_event_stage` with `frequency` unestablished (`source_silent`) and `admission="supported"`.
+   - Offline public API checks on `port/il-iwa` (inspecting `_Selection` rows via `rr.series(rr.find(...))`) confirm:
+     - `rr.series(rr.find(provider="il_iwa", quantity="discharge", frequency="P1D", statistic="mean"))` returns `level_discharge_daily_discharge` with `admission="supported"` and `unit="m3/s"`.
+     - `rr.series(rr.find(provider="il_iwa", quantity="discharge", frequency="P1Y", statistic="max"))` returns `maxdischarge_annual_peak_discharge` with `admission="supported"`.
+     - `rr.series(rr.find(provider="il_iwa", statistic="instantaneous"))` returns `hidrograph_event_discharge` and `hidrograph_event_stage` with `frequency_state="source_silent"` and `admission="supported"`.
      - `maxdischarge_annual_peak_stage` carries `frequency="P1Y"`, `statistic_state="source_silent"`, `vertical_reference_state="source_silent"`, and `admission="supported"`.
      - All 5 products retain `time_zone_state="source_silent"` and `day_definition_state="source_silent"` (unless explicitly established by retained publisher text).
    - `pytest --logic-only` (all applicable tests), `ruff check`, `ruff format --check`, and `ty check src/rivretrieve/_internal/providers/il_iwa` pass cleanly.
