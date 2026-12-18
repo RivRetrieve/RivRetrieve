@@ -219,7 +219,7 @@ def validate_station_id(station_id: str) -> str:
     if not isinstance(station_id, str):
         raise FatalContractError(f"il_iwa station_id must be a string, got {station_id!r}")
     clean = station_id.strip()
-    if not clean or not clean.isdigit():
+    if not clean or not clean.isascii() or not clean.isdigit():
         raise FatalContractError(f"il_iwa station_id must be a positive integer string, got {station_id!r}")
     numeric = int(clean)
     if numeric <= 0:
@@ -248,6 +248,54 @@ def physical_facts(spec: IlIwaProductSpec) -> PhysicalFacts:
         label_time=None,
     )
     return draft.model_copy(update={"facts_id": stable_id(draft.model_dump_json(exclude={"facts_id"}))})
+
+
+@lru_cache(maxsize=1)
+def level_discharge_ld1_physical_facts() -> PhysicalFacts:
+    """Construct verified ``PhysicalFacts`` for the ``level_discharge`` 1960-1980 (LD[1]) header spelling."""
+    draft = PhysicalFacts(
+        facts_id="pending",
+        quantity=_known("discharge"),
+        source_unit=_known("מטר קוב/שניה"),
+        normalized_unit="m3/s",
+        source_unit_definition=UNIT_CODE_DEFINITIONS["מטר קוב/שניה"],
+        frequency=_known("P1D"),
+        statistic=_known("mean"),
+        temporal_support=_SILENT,
+        day_definition=_SILENT,
+        timestamp_anchor=_SILENT,
+        time_zone=_SILENT,
+        vertical_reference=_SILENT,
+        vertical_datum=_SILENT,
+        clipping_axis=ClippingAxis.CALENDAR_DATE,
+        label_time=None,
+    )
+    return draft.model_copy(update={"facts_id": stable_id(draft.model_dump_json(exclude={"facts_id"}))})
+
+
+def source_series_for_facts(
+    station_id: str,
+    product_id: str,
+    facts: PhysicalFacts,
+    *,
+    origin: Literal["catalogue", "response", "mapping"] = "response",
+) -> SourceSeries:
+    """Build ``SourceSeries`` under the canonical ``series_id`` with a specific ``PhysicalFacts`` segment."""
+    clean_station = validate_station_id(station_id)
+    try:
+        spec = SPECS_BY_PRODUCT_ID[product_id]
+    except KeyError as exc:
+        raise FatalContractError(f"Unknown il_iwa product_id: {product_id!r}") from exc
+    identity = _source_identity(spec, origin=origin)
+    return SourceSeries(
+        series_id=stable_id(PROVIDER_ID, clean_station, identity.namespace, identity.published_id),
+        provider_id=PROVIDER_ID,
+        station_id=clean_station,
+        product_id=spec.product_id,
+        identity=identity,
+        variant=None,
+        facts=(facts,),
+    )
 
 
 def _source_identity(
@@ -331,7 +379,9 @@ __all__ = [
     "UNIT_CODE_DEFINITIONS",
     "IlIwaProductSpec",
     "build_source_descriptions",
+    "level_discharge_ld1_physical_facts",
     "physical_facts",
     "source_series",
+    "source_series_for_facts",
     "validate_station_id",
 ]
