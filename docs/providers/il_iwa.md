@@ -2,11 +2,11 @@
 
 [Documentation index](../README.md) · [Usage](../usage.md)
 
-> **Port in progress (Step 2 — Catalogue only):** `il_iwa` currently exposes the
-> verified offline station catalogue and station metadata (`rr.find`, `rr.metadata`,
-> `rr.describe`, `rr.provenance`). Series physical semantics, observation
-> retrieval, and complete provider documentation will follow in subsequent steps
-> on `port/il-iwa`.
+> **Port in progress (Step 3 — Catalogue and physical semantics):** `il_iwa`
+> currently exposes the verified offline station catalogue, station metadata, and
+> Step 3 series physical facts across all five products (`rr.find`, `rr.series`,
+> `rr.metadata`, `rr.describe`, `rr.provenance`). Live observation retrieval and
+> complete provider documentation will follow in subsequent steps on `port/il-iwa`.
 
 | | |
 |---|---|
