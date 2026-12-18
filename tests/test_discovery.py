@@ -242,6 +242,12 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "W",
         "WT",
     ],
+    "de_rlp": [
+        "P15_Q",
+        "P15_W",
+        "PTM_Q",
+        "PTM_W",
+    ],
     "dk_vanda": [
         "discharge",
         "stage",
@@ -402,6 +408,7 @@ EXPECTED_PRODUCT_IDS = sorted(
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["be_wal"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["bg_nimh"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_pegelonline"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_rlp"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ch_foen"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["co_ideam"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["pe_senamhi"])
@@ -455,6 +462,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "co_ideam",
         "cz_chmi",
         "de_pegelonline",
+        "de_rlp",
         "dk_vanda",
         "ee_est",
         "fi_syke",
