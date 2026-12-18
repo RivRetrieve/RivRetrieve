@@ -59,10 +59,12 @@ only, with zero live HTTP calls during `generate_catalogue.py` execution:
        - `GET .../PTM/W` (all stations, full ~2-year rolling window; ~91k rows);
        - `GET .../P15/Q?start=P14D` (all stations, 14-day window; ~179k rows)
          plus individual full-rolling-span `GET .../P15/Q/{station_id}` checks
-         for every canonical station absent from `P14D`;
+         for every canonical station without a non-null observation in `P14D`
+         (absent or null-only in `P14D`);
        - `GET .../P15/W?start=P14D` (all stations, 14-day window; ~214k rows)
          plus individual full-rolling-span `GET .../P15/W/{station_id}` checks
-         for every canonical station absent from `P14D`.
+         for every canonical station without a non-null observation in `P14D`
+         (absent or null-only in `P14D`).
      - Optionally check whether LfU RLP's `Pegelnetz.pdf` or
        `Arten_von_Pegeln.pdf` explicitly states `Pegelnullpunkt` in metres
        (`m`) and retain it if relied upon as additional unit support alongside
@@ -93,9 +95,9 @@ only, with zero live HTTP calls during `generate_catalogue.py` execution:
 
 - **Station universe (`138` full official registry):** Retain all **138**
   official `/P/info/messstellen` state river gauges in `stations.parquet`
-  without RivRetrieve-side station curation (matching `il_iwa`, `no_nve`,
-  `at_ehyd`, `si_arso`, and `pe_senamhi`), including the `9` gauges that
-  currently have no active REST observation products.
+  without RivRetrieve-side station curation (matching `no_nve`, `at_ehyd`,
+  `si_arso`, and `pe_senamhi`), including the `9` gauges that currently have no
+  active REST observation products.
 - **`station_id`:** Store `messstelleNr` as a 10-digit string (verified
   `str(id) == messstelleNr` across all `138/138` stations, `0` duplicates, `0`
   blanks).
@@ -181,8 +183,8 @@ Publish descriptive station metadata through RivRetrieve's shared path
     `pnp = "88977(DHHN2016)"` (missing decimal comma for `88,977 m`, while all
     other `135` populated stations lie in `65.932`–`497` m). Preserve
     **`88977.0` verbatim** without silently dividing or editing it (matching
-    `il_iwa`'s `99999` and `si_arso`'s `99999.99` policy), and disclose this
-    anomaly explicitly in `STATION_METADATA_NOTICE` and
+    `si_arso`'s verbatim preservation policy for `99999.99` / `88888.88`), and
+    disclose this anomaly explicitly in `STATION_METADATA_NOTICE` and
     `declarations/station_metadata/review.json`.
 - **Retained native-only attributes:** Keep raw `id`, raw `pnp`, and raw
   `EPSG:25832` `rechtswert` / `hochwert` in `native.parquet`.
@@ -193,22 +195,24 @@ Publish descriptive station metadata through RivRetrieve's shared path
   - Register `de_rlp` as `CatalogueOnly` in
     `src/rivretrieve/_internal/providers/de_rlp/declaration.py`, including a
     minimal `catalogue_capture` `PublisherServicePolicy` for
-    `https://restdienste.rlp-umwelt.de` (`DEFAULT_SERVICE_POLICY`) as required
-    by `tests/test_provider_service_policies.py`.
+    `https://restdienste.rlp-umwelt.de` using conservative defaults
+    (`DEFAULT_SERVICE_POLICY.recommendations`: `1.0 s` minimum interval, serial
+    `max_in_flight=1`) as required by `tests/test_provider_service_policies.py`.
   - Enroll `de_rlp` in `BUILTIN_PROVIDER_IDS`
     (`src/rivretrieve/_internal/provider_manifest.py`),
     `ORIGIN_GATE_ENROLLED_PROVIDERS`
     (`src/rivretrieve/_internal/catalogue_origins.py`), and
     `ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS`
     (`src/rivretrieve/_internal/catalogues/artifact.py`).
-  - Regenerate `docs/_generated/reference-tables.md` and
-    `docs/request-policies.md` via `scripts/generate_reference.py`, regenerate
-    the provider metadata table in `docs/station-metadata.md` via
-    `docs/scripts/metadata_fields.py`, add a minimal `docs/providers/de_rlp.md`
-    placeholder satisfying `tests/test_documentation.py` (including the
-    `| Request policy |` summary row referencing `` `rr.policy("de_rlp")` ``
-    and `](../request-policies.md#policies-by-provider)`), and update any
-    shared contract tests needed for `uv run pytest --logic-only` to pass.
+  - Add a minimal `docs/providers/de_rlp.md` placeholder satisfying
+    `tests/test_documentation.py` (including the `| Request policy |` summary
+    row referencing `` `rr.policy("de_rlp")` `` and
+    `](../request-policies.md#policies-by-provider)`), regenerate
+    `docs/_generated/reference-tables.md` and `docs/request-policies.md` via
+    `scripts/generate_reference.py`, regenerate the provider metadata table in
+    `docs/station-metadata.md` via `docs/scripts/metadata_fields.py` (after
+    creating `docs/providers/de_rlp.md` so provider links render), and update
+    any shared contract tests needed for `uv run pytest --logic-only` to pass.
     Leave the complete user guide for Step 7
     ([#1358](https://github.com/RivRetrieve/RivRetrieve/issues/1358)).
 - **Packaged format-v3 artifacts:** Commit the complete generated catalogue
@@ -255,10 +259,13 @@ Step 2 is complete when all of the following are verified on `port/de-rlp` and
    - `uv run pytest --logic-only` passes in `RivRetrieve/RivRetrieve` on
      `port/de-rlp`, including offline discovery (`rr.find(provider="de_rlp", ...)`),
      catalogue schema/origin/provenance/verbatim-statement checks, station
-     metadata checks (confirming `138` stations, `129` selectable across 4
-     products, `88977.0` verbatim on `2698070000`, `pnp_datum=null` on the 4
-     `(-)` stations, and `source_null` on the 2 null-`pnp` stations), and
-     documentation checks.
+     metadata checks (confirming `138` stations and `552` station-product rows
+     in `known_series` / `rr.as_frame(...)`, `129` stations with
+     `availability="available"` on at least one product and `9` with
+     `"unknown"` across all four, `selection.series` remaining empty with
+     `unresolved_inventory` until Step 3 establishes `source_unit`, `88977.0`
+     verbatim on `2698070000`, `pnp_datum=null` on the 4 `(-)` stations, and
+     `source_null` on the 2 null-`pnp` stations), and documentation checks.
    - Controlled private verification via `verify.py --catalogue-inputs` passes
      on the reviewed public and private revisions, certifying exact
      reproducibility of the packaged catalogue artifacts and station metadata
