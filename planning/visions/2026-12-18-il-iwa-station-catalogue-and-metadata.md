@@ -49,12 +49,16 @@ only, with zero live HTTP calls during `generate_catalogue.py` execution:
        (`a0522b41-00ad-4367-a00a-2d97b050ec1d`, all `459` rows in one request);
      - exhaustive station-product membership across all `8` `level_discharge`
        resources and all `4` `hidrograph` resources via paged
-       `datastore_search` with minimal `fields=...` (`limit=100000`) covering
+       `datastore_search` with minimal `fields=...` (e.g., starting at
+       `limit=100000` and adjusting if the portal caps or times out) covering
        the station-ID and observation-value columns so non-null observation
        presence can be established per quantity (note: `datastore_search_sql`
        returned HTML `HTTP 404` on `SELECT ... FROM "<resource_id>"` queries
        in pre-capture probing on `2026-12-18`; `datastore_search` paging is the
-       reliable route).
+       reliable route). Any maintained capture/catalogue CLI placed under
+       `src/rivretrieve/_internal/providers/il_iwa/` must respect `TID251`
+       (using `build_publisher_transport(resolve_service_policy(...))` and
+       `close_transport`, never direct `requests`/`urllib` imports).
    - Check whether the `1960 עד 1980` `level_discharge` resource's alternate
      column spelling (`ספיקה יומית ממוצעת (מטר קוב/שניה)` vs.
      `ספיקה יומית ממוצעת (מ''ק/שניה)`) occurs on any other resource while
@@ -91,19 +95,19 @@ only, with zero live HTTP calls during `generate_catalogue.py` execution:
     statutory national grid) -> `EPSG:4326` placed all `458/458` stations
     cleanly inside `[34.4008..35.7910 °E, 29.5262..33.2831 °N]` with `0`
     outliers (`pyproj>=3.8.0` is already a runtime dependency on `main`).
-  - Following `si_arso` and `fi_syke`, use RivRetrieve's shared
-    `PyprojCrsConversion` (`EPSG:2039` -> `EPSG:4326`,
+  - Use RivRetrieve's shared `PyprojCrsConversion` (`EPSG:2039` -> `EPSG:4326`,
     `require_complete_pair=True`, `strict_numeric=True`) together with
     `ConstantCrsConversion(..., crs="EPSG:4326", on_missing="unknown",
-    require_complete_pair=True, strict_numeric=True)`: publish
-    **`crs = "EPSG:4326"`** for the `458` reprojected stations and
-    **`crs = "unknown"`** with `latitude = null, longitude = null` for
-    `17141`.
+    require_complete_pair=True, strict_numeric=True)` (following `si_arso`'s
+    conversion/missing-coordinate pattern): publish **`crs = "EPSG:4326"`** for
+    the `458` reprojected stations and **`crs = "unknown"`** with
+    `latitude = null, longitude = null` for `17141`.
   - Check official Israel Water Authority / `gov.il` documentation during Step
     2 for any explicit ITM statement (retaining any cited publisher page
     through archive intake if relied upon), and document the numerical
     `EPSG:2039` national-grid verification honestly in `origins.py` and
-    `research/il-iwa-source-access.md`.
+    `research/il-iwa-source-access.md` (following `fi_syke`'s provenance
+    documentation precedent for an unstated national grid).
 
 ## Products, availability, and published record dates
 
@@ -124,11 +128,13 @@ only, with zero live HTTP calls during `generate_catalogue.py` execution:
     ([#1311](https://github.com/RivRetrieve/RivRetrieve/issues/1311))
     establishes and certifies them.
   - Supply a minimal catalogue-level `source_describer` for
-    `build_catalogue_metadata` (following `generic_source_descriptions` /
-    `de_bayern` Step 2: populate only the established quantity and leave Step 3
-    `PhysicalFacts` fields `NOT_ESTABLISHED`) so `source_series.parquet`,
-    `physical_facts.parquet`, and `series_claims.parquet` publish cleanly
-    without pre-empting Step 3.
+    `build_catalogue_metadata` using `generic_source_descriptions(artifact, None)`
+    (`src/rivretrieve/_internal/catalogues/source_descriptions.py`), which sets
+    established `quantity=KNOWN` while intentionally leaving `source_unit` and
+    Step 3 `PhysicalFacts` fields `NOT_ESTABLISHED` (even though
+    `products.parquet` carries canonical output units `"m3/s"` and `"m"`), so
+    `source_series.parquet`, `physical_facts.parquet`, and
+    `series_claims.parquet` publish cleanly without pre-empting Step 3.
 - **Availability (`station_products.parquet`, `459 × 5 = 2,295` rows):**
   - **`available`:** The station has at least one verified **non-null**
     observation value for that quantity across that package's retained
@@ -188,14 +194,23 @@ Publish descriptive station metadata through RivRetrieve's shared path
     `https://data.gov.il` (`DEFAULT_SERVICE_POLICY`) as required by
     `tests/test_provider_service_policies.py`.
   - Enroll `il_iwa` in `BUILTIN_PROVIDER_IDS`
-    (`src/rivretrieve/_internal/provider_manifest.py`) and
+    (`src/rivretrieve/_internal/provider_manifest.py`),
     `ORIGIN_GATE_ENROLLED_PROVIDERS`
-    (`src/rivretrieve/_internal/catalogue_origins.py`), regenerate
-    `docs/_generated/reference-tables.md` via `scripts/generate_reference.py`,
-    and update any shared contract tests (service policies, discovery,
-    catalogue, metadata, documentation/reference, and packaging checks) needed
-    for `uv run pytest --logic-only` to pass. Leave the complete user guide for
-    Step 7 ([#1315](https://github.com/RivRetrieve/RivRetrieve/issues/1315)).
+    (`src/rivretrieve/_internal/catalogue_origins.py`), and
+    `ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS`
+    (`src/rivretrieve/_internal/catalogues/artifact.py`).
+  - Regenerate `docs/_generated/reference-tables.md` and
+    `docs/request-policies.md` via `scripts/generate_reference.py`, regenerate
+    the provider metadata table in `docs/station-metadata.md` via
+    `docs/scripts/metadata_fields.py`, add a minimal `docs/providers/il_iwa.md`
+    placeholder satisfying `tests/test_documentation.py` (including the
+    `| Request policy |` summary row referencing `` `rr.policy("il_iwa")` ``
+    and `](../request-policies.md#policies-by-provider)`), and update any
+    shared contract tests (including `tests/test_documentation.py` policy-row
+    counts, `tests/test_provider_service_policies.py`, discovery, catalogue,
+    metadata, and packaging checks) needed for `uv run pytest --logic-only` to
+    pass. Leave the complete user guide for Step 7
+    ([#1315](https://github.com/RivRetrieve/RivRetrieve/issues/1315)).
 - **Packaged format-v3 artifacts:** Commit the complete generated catalogue
   under `src/rivretrieve/_internal/providers/il_iwa/catalogue/`:
   `format.json` (with `provenance_sha256`), `provider.json`,
@@ -206,27 +221,32 @@ Publish descriptive station metadata through RivRetrieve's shared path
 - **Provider metadata, terms, and verbatim provenance parity:**
   - Populate `ProviderInfoCatalog` fields for `CatalogueOnly`
     (`live_stations=False`, `live_products=False`,
-    `live_station_products=False`, `bulk_observations` matching existing
-    `CatalogueOnly` conventions, deterministic `catalogue_version`).
-  - Back `provider.json` `license` and `citation` with exact verbatim Hebrew
-    `SourceStatement.exact_text` grounded directly in Step 1's retained
-    `il_iwa-access-2026-12-17-v1` recordings (`il-iwa-pkg-hydro-station.body`
-    declaring `Creative Commons Attribution` / `cc-by` and
-    `il-iwa-terms-he-human-capture.body` containing the `Data.Gov.il` Open Data
-    License updated `30/08/2025` for `other-open` observation packages,
-    requiring source attribution `ציון מקור המידע` — citing the Hydrological
-    Service of the Israel Water Authority via `data.gov.il`). Read raw bytes
-    from retained `.body` files rather than Markdown-normalized excerpts when
-    populating `SourceStatement.exact_text`.
+    `live_station_products=False`, `bulk_observations="none"`, deterministic
+    `catalogue_version`).
+  - Follow `build_catalogue_metadata` and `verified_source_terms`
+    (`src/rivretrieve/_internal/acquisition_provenance.py`) strictly:
+    `provider.json["license"]` and `provider.json["citation"]` must equal
+    `verified_catalogue_terms(evidence)` **verbatim** (or `null`), never a
+    RivRetrieve-authored summary, and one issuer cannot carry two distinct
+    `kind="license"` statements. Because `hydro_station` declares `cc-by`
+    (`il-iwa-pkg-hydro-station.body`) while the three observation packages
+    declare `other-open` governed by the `Data.Gov.il` Open Data License
+    (`il-iwa-terms-he-human-capture.body`, updated `30/08/2025`), record
+    non-uniform/custom licence clauses as `kind="terms"` `SourceStatement`
+    records (leaving `provider.json["license"] = null` rather than merging two
+    licences by guess) and record the verbatim Hebrew attribution requirement
+    (`בשימוש במידע, עליך לציין את מקור המידע.`) as `kind="citation"` (or
+    `kind="terms"` with `provider.json["citation"] = null` if no single
+    verbatim citation string applies). Read raw bytes from retained `.body`
+    files rather than Markdown-normalized excerpts when populating
+    `SourceStatement.exact_text`.
 
 ## Open to engineering discretion and boundaries left to later Efforts
 
 - **Left to the Step 2 implementing agent:** Exact `product_id` strings,
   `availability_reason` wording, exact `native.parquet` column naming
-  (preserving raw source values), exact wording of `provider.json` summary
-  `license`/`citation` strings consistent with the verbatim Hebrew
-  `SourceStatement` records, and minimal placeholder docs if required by
-  existing `--logic-only` docs/reference tests.
+  (preserving raw source values), and `datastore_search` paging tuning during
+  Step 2 capture.
 - **Explicitly out of Step 2 scope:**
   - **Step 3 ([#1311](https://github.com/RivRetrieve/RivRetrieve/issues/1311)):**
     Certified `SourceIdentity`, `PhysicalFacts` (`frequency`, `statistic`,
