@@ -160,7 +160,7 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider in {"bg_nimh", "cl_dga", "de_rlp"}:
+    if provider in {"bg_nimh", "cl_dga", "de_rlp", "it_bolzano"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -305,6 +305,7 @@ def _adapter(
         "ee_est",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
         "it_piemonte",
         "pe_senamhi",
         "si_arso",
@@ -439,6 +440,7 @@ DECLARATIONS = {
         "fr_hydroportail",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
         "it_piemonte",
         "lt_lhmt",
         "nl_rws",
@@ -488,6 +490,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "fi_syke",
             "ie_opw",
             "it_arpae",
+            "it_bolzano",
             "it_piemonte",
             "nl_rws",
             "pe_senamhi",
@@ -542,6 +545,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "fi_syke",
             "ie_opw",
             "it_arpae",
+            "it_bolzano",
             "it_piemonte",
             "nl_rws",
             "pe_senamhi",
@@ -717,6 +721,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("latitude", FloatConversion()),
             "longitude": field("longitude", FloatConversion()),
             "crs": documented("https://www.danubehis.org/results/BG16850_HYDRO"),
+        },
+        (ProviderId("it_bolzano"), "stations"): {
+            "provider_id": authored("it_bolzano"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude", FloatConversion()),
+            "longitude": field("longitude", FloatConversion()),
+            "crs": documented("https://geoservices.buergernetz.bz.it/services/meteo/v1/stations?coord_sys=EPSG:4326"),
         },
         (ProviderId("ca_eccc"), "stations"): {
             "provider_id": authored("ca_eccc"),
@@ -1128,6 +1139,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("fr_hydroportail"), "stations"): (6_409, "EPSG:4326"),
     (ProviderId("ie_opw"), "stations"): (385, "EPSG:4326"),
     (ProviderId("it_arpae"), "stations"): (380, "EPSG:4326"),
+    (ProviderId("it_bolzano"), "stations"): (55, "EPSG:4326"),
     (ProviderId("it_piemonte"), "stations"): (144, "EPSG:4326"),
     (ProviderId("lt_lhmt"), "stations"): (97, "EPSG:4326"),
     (ProviderId("uk_nrfa"), "stations"): (1_604, "EPSG:4326"),
@@ -1391,6 +1403,13 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "it_bolzano",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/it_bolzano/official",
+                "maintenance/catalogue/it_bolzano/official/selection.json",
+            ),
+        ),
+        pytest.param(
             "dk_vanda",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/dk_vanda/official",
@@ -1635,6 +1654,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fi_syke",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
         "it_piemonte",
         "nl_rws",
         "pe_senamhi",
@@ -1659,6 +1679,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
         "it_piemonte",
         "nl_rws",
         "pe_senamhi",
@@ -1730,6 +1751,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fi_syke",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
         "it_piemonte",
         "nl_rws",
         "pe_senamhi",
@@ -1770,6 +1792,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fr_hubeau",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
         "it_piemonte",
         "nl_rws",
         "pe_senamhi",
@@ -1787,6 +1810,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
         "it_piemonte",
         "pe_senamhi",
         "si_arso",

@@ -220,6 +220,7 @@ column.
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.eve_rest` | public | `observations`, `lookup` | 0.25 s | 2 | none | none |
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.dati_simc` | public | `observations` | 0.5 s | 2 | none | none |
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.rt_data` | public | `observations`, `lookup` | 0.5 s | 2 | none | none |
+| [`it_bolzano`](providers/it_bolzano.md) | `it_bolzano.meteo_v1` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.meteoidro` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.rischi_naturali` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.webgis_flora` | public | `observations`, `catalogue_capture` | 0.5 s | 2 | none | none |
