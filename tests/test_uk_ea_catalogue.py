@@ -199,6 +199,10 @@ def test_measures_are_classified_from_inventory_fields_not_notation() -> None:
             lambda listing, inv: inv[1]["items"][1].update(qualifier="Downstream Stage"),
             "carries a qualifier",
         ),
+        (
+            lambda listing, inv: inv[1]["items"][1].update(datumType={"@id": "rt:ASD"}),
+            "carries a datumType",
+        ),
         (lambda listing, inv: listing["items"][2]["measures"][0].pop("parameter"), "without a parameter"),
         (
             lambda listing, inv: listing["items"][2]["measures"][0].update(parameter="temperature"),

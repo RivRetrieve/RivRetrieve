@@ -21,8 +21,8 @@ REFERENCE_URL = "https://environment.data.gov.uk/hydrology/doc/reference"
 
 _PERCENTAGE = (
     "Hydrology API reference: 'Percentage of data points for aggregate value (e.g. daily mean) which were {0}', "
-    "typed xsd:int and returned only in the full view. Responses carry it as a string, such as '9166'; it is kept "
-    "as published and never rescaled."
+    "typed xsd:int and listed under the full view; default-view daily responses also carry it. Responses carry it "
+    "as a string, such as '9166'; it is kept as published and never rescaled."
 )
 
 READING_FIELDS: tuple[AnnotationField, ...] = (

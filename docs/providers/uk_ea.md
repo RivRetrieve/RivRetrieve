@@ -42,16 +42,18 @@ them.
   states that all its hydrological data is recorded in GMT, so during British
   Summer Time values appear an hour older than local clock time.
 - **Water day:** the Environment Agency calculates daily data "over a water day
-  ... from 9am GMT one morning through to 8.59am GMT the following day". This
-  applies to the daily discharge and river level products. Daily water
-  temperature values are stamped `00:00`, so their day is left unknown.
+  ... from 9am GMT one morning through to 8.59am GMT the following day".
+  RivRetrieve applies this to the daily discharge and river level products and
+  records it as `day_definition="09:00+00:00"`: the day starts at 09:00 at
+  offset `+00:00`. Daily water temperature values are stamped `00:00`, so their
+  day is left unknown.
 - **River level datum:** the Environment Agency publishes river level in "m
   (for meters with an unspecified datum)". The vertical reference and datum
   are therefore recorded as not stated by the source (`source_silent`). Do
   not compare levels between stations as heights above a common datum.
 - **Timestamps as published:** every reading keeps the Environment Agency's
-  own `dateTime`. Daily means are stamped `09:00` on the day the water day
-  starts. Daily minimum and maximum values carry varying times of day, which
+  own `dateTime`. Daily mean discharge is stamped `09:00` on the day the water
+  day starts. Daily minimum and maximum values carry varying times of day, which
   the Environment Agency does not explain. Their `date` can repeat or be
   missing from one row to the next. RivRetrieve does not relabel them.
 - **Window clipping:** requests for daily products clip on these source

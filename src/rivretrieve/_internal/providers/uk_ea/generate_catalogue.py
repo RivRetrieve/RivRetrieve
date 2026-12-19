@@ -264,6 +264,9 @@ def _classify(measure: dict[str, object], station: str, inventory: Mapping[str, 
         return None
     if record.get("qualifier") is not None:
         raise FatalContractError(f"uk_ea in-scope measure {identity!r} carries a qualifier")
+    if record.get("datumType") is not None:
+        # Stage datum is recorded as source_silent only while no in-scope measure names one.
+        raise FatalContractError(f"uk_ea in-scope measure {identity!r} carries a datumType")
     period = record.get("period")
     key = (
         record.get("parameter"),
