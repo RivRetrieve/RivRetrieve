@@ -9,11 +9,11 @@
 | Published by | Bayerisches Landesamt für Umwelt (LfU), Gewässerkundlicher Dienst Bayern (GKD Bayern) |
 | Read from | GKD Bayern public HTML observation tables (`www.gkd.bayern.de/de/fluesse/...`) |
 | Quantities | Discharge, stage, water temperature |
-| Stations in the catalogue | 593 flowing river and stream gauges (4,940 available series). Availability depends on station, quantity, and period |
+| Stations in the catalogue | 593 flowing river and stream gauges (4,940 selectable series). Availability depends on station, quantity, and period |
 | Station metadata | Station name, water-body name, catchment drainage area (`km2`), and gauge-zero elevation (`m`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit (F5 BIG-IP firewall rejects aggressive request bursts; serial pacing). Inspect with `rr.policy("de_bayern")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
-| Licence stated by LfU / GKD Bayern | [Namensnennung 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/deed.de) on downloadable data; mandatory attribution (`Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de`) |
+| Licence stated by LfU / GKD Bayern | [Namensnennung 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/deed.de); mandatory attribution (`Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de`) |
 | Agency documentation | [GKD Bayern rivers portal](https://www.gkd.bayern.de/de/fluesse), [Discharge map](https://www.gkd.bayern.de/de/fluesse/abfluss), [Stage map](https://www.gkd.bayern.de/de/fluesse/wasserstand), [Water temperature map](https://www.gkd.bayern.de/de/fluesse/wassertemperatur), [Imprint and terms of use](https://www.gkd.bayern.de/de/impressum) |
 
 Retrieve the 2024 daily mean discharge record at station `11944004`, Achsheim on
@@ -278,10 +278,9 @@ is clearly attributed as:
 > Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de
 
 Both `rr.describe("de_bayern")` and `result.provenance` expose this CC BY 4.0
-licence and required German attribution string. Note that GKD Bayern's general
-webpage text, graphics, and layout remain subject to German copyright law
-(§ 53 UrhG); RivRetrieve admits only download-enabled river gauges so retrieved
-observations come from GKD's CC BY 4.0 *Download-Daten* pool.
+licence and required German attribution string. RivRetrieve admits only
+download-enabled river gauges covered by GKD Bayern's CC BY 4.0
+*Download-Daten* licence.
 
 Suggested citation (composed by RivRetrieve, not an LfU template):
 
@@ -301,8 +300,7 @@ Publisher portals and legal terms checked on 2026-12-16:
   HTML `/tabelle` routes.
 - [GKD Bayern imprint and terms of use (`gkd.bayern.de/de/impressum`)](https://www.gkd.bayern.de/de/impressum)
   and [CC BY 4.0 deed (`creativecommons.org/licenses/by/4.0/deed.de`)](https://creativecommons.org/licenses/by/4.0/deed.de):
-  CC BY 4.0 licensing for *Download-Daten*, verbatim attribution wording, and
-  general webpage copyright terms.
+  CC BY 4.0 licensing for *Download-Daten* and verbatim attribution wording.
 
 The station count (`593`) and available series count (`4,940`) describe the
 packaged catalogue snapshot (2026-12-04). The example output was verified on
