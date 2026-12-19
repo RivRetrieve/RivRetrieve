@@ -99,6 +99,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "usgs_nwis",
         "co_ideam",
         "de_pegelonline",
+        "de_rlp",
         "ee_est",
         "ie_opw",
         "it_arpae",

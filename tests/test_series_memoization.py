@@ -146,6 +146,7 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.ch_foen import official_series as ch_foen_series
     from rivretrieve._internal.providers.co_ideam import series as co_ideam_series
     from rivretrieve._internal.providers.de_pegelonline import series as de_pegelonline_series
+    from rivretrieve._internal.providers.de_rlp import series as de_rlp_series
     from rivretrieve._internal.providers.dk_vanda import series as dk_vanda_series
     from rivretrieve._internal.providers.it_arpae import series as it_arpae_series
     from rivretrieve._internal.providers.it_piemonte import series as it_piemonte_series
@@ -201,6 +202,11 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     de_a = de_pegelonline_series.source_series("s1", "Q", unit="m³/s", equidistance=15, origin="catalogue")
     de_b = de_pegelonline_series.source_series("s2", "Q", unit="m³/s", equidistance=15, origin="catalogue")
     assert de_a.facts[0] is de_b.facts[0]
+
+    rlp_spec = de_rlp_series.SPECS_BY_PRODUCT_ID["PTM_W"]
+    assert de_rlp_series.physical_facts(rlp_spec, pnp_datum="DHHN2016") is (
+        de_rlp_series.physical_facts(rlp_spec, pnp_datum="DHHN2016")
+    )
 
     assert dk_vanda_series.stage_identity("result") is dk_vanda_series.stage_identity("result")
     assert dk_vanda_series.stage_facts("result") is dk_vanda_series.stage_facts("result")

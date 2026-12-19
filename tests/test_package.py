@@ -87,6 +87,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "co_ideam": (27_440, 0, 0),
         "cz_chmi": (4_155, 0, 0),
         "de_pegelonline": (3_820, 0, 0),
+        "de_rlp": (552, 0, 0),
         "ee_est": (1_080, 0, 0),
         # Native inventories acquired 2026-09-21; these are snapshot checks.
         "fr_hubeau": (20_297, 0, 0),
@@ -127,6 +128,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "co_ideam",
         "cz_chmi",
         "de_pegelonline",
+        "de_rlp",
         "ee_est",
         "fr_hubeau",
         "fr_hydroportail",
@@ -174,6 +176,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "Informationen, Produkte oder Dienste, die Sie von dieser Website erhalten, dürfen übernommen werden. Dies geschieht auf der Grundlage der Lizenz DL-DE->Zero-2.0",
         None,
     )
+    expected_provider_terms["de_rlp"] = ("CC BY 4.0", None)
     expected_provider_terms["fr_hubeau"] = (
         "La réutilisation des Jeux de données est régie par la licence ouverte Etalab, https://www.etalab.gouv.fr/licence-ouverte-open-licence. Les Jeux de données sont donc librement et gratuitement utilisables et réutilisables, y compris dans un but commercial.",
         "L'utilisateur de ces données doit néanmoins veiller à citer l'auteur des Jeux de données.",
