@@ -99,10 +99,25 @@ Adopt each fact only from a retained original, and cite it on that fact.
 - Otherwise keep `time_zone` `not_established` for every product and record the
   finding.
 
-**Clipping.** `SeriesMapping` gives `P1D` products
-`ClippingAxis.CALENDAR_DATE` by default. Set
-`ClippingAxis.SOURCE_TIMESTAMP` explicitly for all daily products, as packaged
-now, and test it.
+**Where facts are built.** `generate_catalogue.py` currently gets its facts from
+`generic_source_descriptions(base_artifact, None)` (in
+`catalogues/source_descriptions.py`). That path rebuilds facts from
+`products.parquet` columns:
+
+- it forces `ClippingAxis.CALENDAR_DATE` for every `P1D` product;
+- it cannot carry a source unit, a time zone or a `source_silent` datum;
+- its citations are per product, not per fact.
+
+Replace it with explicit product-level descriptions:
+
+- use `SeriesMapping` (through `describe_mapped_products` or the `mappings=`
+  argument) where shared evidence is enough;
+- otherwise build `PhysicalFacts` directly;
+- let `_measure_descriptions` attach the descriptions to each measure.
+
+**Clipping.** `SeriesMapping` also defaults `P1D` products to `CALENDAR_DATE`.
+Set `ClippingAxis.SOURCE_TIMESTAMP` explicitly for every daily product, and test
+it.
 
 ## Facts that stay unknown
 
