@@ -293,6 +293,19 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "water_temperature_daily_min",
         "water_temperature_instantaneous",
     ],
+    "uk_ea": [
+        "discharge_15min_instantaneous",
+        "discharge_daily_max",
+        "discharge_daily_mean",
+        "discharge_daily_min",
+        "stage_15min_instantaneous",
+        "stage_daily_max",
+        "stage_daily_min",
+        "water_temperature_15min_instantaneous",
+        "water_temperature_daily_max",
+        "water_temperature_daily_mean",
+        "water_temperature_daily_min",
+    ],
     "it_arpae": [
         "discharge_daily_mean",
         "discharge_daily_mean_realtime",
@@ -409,6 +422,7 @@ EXPECTED_PRODUCT_IDS = sorted(
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ee_est"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["fi_syke"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ie_opw"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["uk_ea"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_arpae"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["nl_rws"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["si_arso"])
@@ -461,6 +475,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "fr_hubeau",
         "fr_hydroportail",
         "ie_opw",
+        "uk_ea",
         "it_arpae",
         "lt_lhmt",
         "nl_rws",

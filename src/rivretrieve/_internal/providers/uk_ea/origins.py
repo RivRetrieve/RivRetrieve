@@ -81,7 +81,7 @@ STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
     ),
 )
 
-NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("uk-ea-stations-listing-full",)
+NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("uk-ea-stations-listing-full", "uk-ea-measure-inventories-2026-12-19")
 
 _CATALOGUE_SOURCE_FACTS = {
     "station": (
