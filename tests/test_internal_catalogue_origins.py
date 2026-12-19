@@ -292,7 +292,6 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
             ProviderId("fr_hubeau"),
             ProviderId("fr_hydroportail"),
             ProviderId("ie_opw"),
-            ProviderId("uk_ea"),
             ProviderId("it_arpae"),
             ProviderId("lt_lhmt"),
             ProviderId("nl_rws"),
@@ -301,6 +300,7 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
             ProviderId("pl_imgw"),
             ProviderId("si_arso"),
             ProviderId("th_thaiwater"),
+            ProviderId("uk_ea"),
             ProviderId("uk_nrfa"),
             ProviderId("usgs_nwis"),
         }

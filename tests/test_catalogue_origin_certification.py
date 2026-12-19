@@ -302,10 +302,10 @@ def _adapter(
         "co_ideam",
         "ee_est",
         "ie_opw",
-        "uk_ea",
         "it_arpae",
         "pe_senamhi",
         "si_arso",
+        "uk_ea",
     ],
 )
 def test_selected_source_adapter_passes_explicit_source_selection(monkeypatch, tmp_path, provider):
@@ -435,7 +435,6 @@ DECLARATIONS = {
         "fi_syke",
         "fr_hydroportail",
         "ie_opw",
-        "uk_ea",
         "it_arpae",
         "lt_lhmt",
         "nl_rws",
@@ -444,6 +443,7 @@ DECLARATIONS = {
         "pl_imgw",
         "si_arso",
         "th_thaiwater",
+        "uk_ea",
         "usgs_nwis",
         "uk_nrfa",
     )
@@ -483,11 +483,11 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "ee_est",
             "fi_syke",
             "ie_opw",
-            "uk_ea",
             "it_arpae",
             "nl_rws",
             "pe_senamhi",
             "si_arso",
+            "uk_ea",
         }
         else [f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"]
     )
@@ -536,11 +536,11 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "ee_est",
             "fi_syke",
             "ie_opw",
-            "uk_ea",
             "it_arpae",
             "nl_rws",
             "pe_senamhi",
             "si_arso",
+            "uk_ea",
             "usgs_nwis",
         }
         else None
@@ -1587,11 +1587,11 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "fi_syke",
         "ie_opw",
-        "uk_ea",
         "it_arpae",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
+        "uk_ea",
     }:
         output.mkdir(mode=0o700)
     if adapter.provider_id == "br_ana":
@@ -1610,11 +1610,11 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "dk_vanda",
         "ee_est",
         "ie_opw",
-        "uk_ea",
         "it_arpae",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
+        "uk_ea",
     }:
         generated = _build(adapter)
         provenance = generated.acquisition_provenance
@@ -1680,11 +1680,11 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "fi_syke",
         "ie_opw",
-        "uk_ea",
         "it_arpae",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
+        "uk_ea",
     }:
         arguments.extend(("--native", str(adapter.native_path)))
     if adapter.provider_id in {
@@ -1719,11 +1719,11 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fi_syke",
         "fr_hubeau",
         "ie_opw",
-        "uk_ea",
         "it_arpae",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
+        "uk_ea",
     }:
         selected_receipt = product_root / f"{adapter.provider_id}.input-receipt.json"
         selected_receipt.write_text(catalogue_input_receipt.model_dump_json())
@@ -1735,10 +1735,10 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "co_ideam",
         "ee_est",
         "ie_opw",
-        "uk_ea",
         "it_arpae",
         "pe_senamhi",
         "si_arso",
+        "uk_ea",
     }:
         arguments.extend(
             (

@@ -590,9 +590,9 @@ def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt
             "ch_foen",
             "cl_dga",
             "co_ideam",
-            "uk_ea",
             "pe_senamhi",
             "si_arso",
+            "uk_ea",
         }:
             import json
 
