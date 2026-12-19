@@ -159,7 +159,7 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider in {"bg_nimh", "cl_dga"}:
+    if provider in {"bg_nimh", "cl_dga", "uk_ea"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -305,6 +305,7 @@ def _adapter(
         "it_arpae",
         "pe_senamhi",
         "si_arso",
+        "uk_ea",
     ],
 )
 def test_selected_source_adapter_passes_explicit_source_selection(monkeypatch, tmp_path, provider):
@@ -442,6 +443,7 @@ DECLARATIONS = {
         "pl_imgw",
         "si_arso",
         "th_thaiwater",
+        "uk_ea",
         "usgs_nwis",
         "uk_nrfa",
     )
@@ -485,6 +487,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "nl_rws",
             "pe_senamhi",
             "si_arso",
+            "uk_ea",
         }
         else [f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"]
     )
@@ -537,6 +540,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "nl_rws",
             "pe_senamhi",
             "si_arso",
+            "uk_ea",
             "usgs_nwis",
         }
         else None
@@ -770,6 +774,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("station_latitude", FloatConversion()),
             "longitude": field("station_longitude", FloatConversion()),
             "crs": documented("https://waterlevel.ie/geojson/"),
+        },
+        (ProviderId("uk_ea"), "stations"): {
+            "provider_id": authored("uk_ea"),
+            "station_id": field("notation"),
+            "latitude": field("lat"),
+            "longitude": field("long"),
+            "crs": unpublished("https://environment.data.gov.uk/hydrology/doc/reference"),
         },
         (ProviderId("fr_hubeau"), "temperature/station"): {
             "provider_id": authored("fr_hubeau"),
@@ -1089,6 +1100,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("ie_opw"), "stations"): (385, "EPSG:4326"),
     (ProviderId("it_arpae"), "stations"): (380, "EPSG:4326"),
     (ProviderId("lt_lhmt"), "stations"): (97, "EPSG:4326"),
+    (ProviderId("uk_ea"), "stations"): (2_984, "unknown"),
     (ProviderId("uk_nrfa"), "stations"): (1_604, "EPSG:4326"),
     (ProviderId("no_nve"), "stations"): (4_902, "unknown"),
     (ProviderId("pl_imgw"), "stations"): (1_301, "unknown"),
@@ -1361,6 +1373,13 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "uk_ea",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/uk_ea/official",
+                "maintenance/catalogue/uk_ea/official/selection.json",
+            ),
+        ),
+        pytest.param(
             "it_arpae",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/it_arpae/official",
@@ -1572,6 +1591,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "nl_rws",
         "pe_senamhi",
         "si_arso",
+        "uk_ea",
     }:
         output.mkdir(mode=0o700)
     if adapter.provider_id == "br_ana":
@@ -1594,6 +1614,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "nl_rws",
         "pe_senamhi",
         "si_arso",
+        "uk_ea",
     }:
         generated = _build(adapter)
         provenance = generated.acquisition_provenance
@@ -1663,6 +1684,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "nl_rws",
         "pe_senamhi",
         "si_arso",
+        "uk_ea",
     }:
         arguments.extend(("--native", str(adapter.native_path)))
     if adapter.provider_id in {
@@ -1701,6 +1723,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "nl_rws",
         "pe_senamhi",
         "si_arso",
+        "uk_ea",
     }:
         selected_receipt = product_root / f"{adapter.provider_id}.input-receipt.json"
         selected_receipt.write_text(catalogue_input_receipt.model_dump_json())
@@ -1715,6 +1738,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_arpae",
         "pe_senamhi",
         "si_arso",
+        "uk_ea",
     }:
         arguments.extend(
             (
