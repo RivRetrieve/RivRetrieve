@@ -80,6 +80,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "ba_fhmzbih": (180, 0, 0),
         "be_wal": (20_956, 0, 0),
         "bg_nimh": (136, 0, 0),
+        "it_bolzano": (150, 0, 0),
         "br_ana": (107_484, 0, 0),
         "ca_eccc": (16_114, 0, 0),
         "ch_foen": (48_276, 0, 0),
@@ -132,6 +133,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "fr_hydroportail",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
         "it_piemonte",
         "lt_lhmt",
         "nl_rws",
@@ -152,6 +154,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["bg_nimh"] = (
         None,
         "При всяко публикуване, разпространение или интегриране на данните — независимо от формата и целта — потребителят е длъжен ясно и видимо да посочи НИМХ като източник на първичните данни, включително когато данните са обработени, агрегирани или комбинирани с други източници.",
+    )
+    expected_provider_terms["it_bolzano"] = (
+        "Creative Commons CC0 1.0 Universale - Public Domain Dedication (CC0 1.0)",
+        None,
     )
     expected_provider_terms["ch_foen"] = ("Freie Nutzung. Quellenangabe ist Pflicht.", None)
     expected_provider_terms["co_ideam"] = (

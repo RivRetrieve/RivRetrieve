@@ -76,6 +76,7 @@ of the source view.
 | [`fr_hydroportail`](providers/fr_hydroportail.md) | — | — | — | — |
 | [`ie_opw`](providers/ie_opw.md) | `station_name` | `WTO_OBJECT` | `CATCHMENT_SIZE` (km²) | — |
 | [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) |
+| [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) |
 | [`it_piemonte`](providers/it_piemonte.md) | `station_name` | `water_body_name` | `drainage_area_km2` (km2) | `elevation_m` (m) |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — |
 | [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — |

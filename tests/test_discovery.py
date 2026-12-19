@@ -301,6 +301,11 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_subdaily_telemetry",
         "water_temperature_subdaily_realtime",
     ],
+    "it_bolzano": [
+        "Q",
+        "W",
+        "WT",
+    ],
     "it_piemonte": [
         "discharge_annual_max",
         "discharge_annual_mean",
@@ -428,6 +433,7 @@ EXPECTED_PRODUCT_IDS = sorted(
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["at_ehyd"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["be_wal"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["bg_nimh"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_bolzano"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_pegelonline"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ch_foen"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["co_ideam"])
@@ -490,6 +496,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "fr_hydroportail",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
         "it_piemonte",
         "lt_lhmt",
         "nl_rws",
