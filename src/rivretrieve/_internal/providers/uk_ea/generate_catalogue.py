@@ -13,8 +13,11 @@ inventories for flow, level and temperature. It makes no live calls.
   in-scope parameter that no retained inventory classifies fails the build.
 - **Availability:** a listing does not show that readings exist, so every
   station-product is ``unknown`` with no record dates.
-- **Products:** frequency, statistic and temporal support are later series facts
-  and stay ``unknown``. Products are told apart by ``product_id`` and ``native_id``.
+- **Series:** each listed measure is one source series identified by its ``@id``.
+  An in-scope measure that carries a ``qualifier`` fails the build rather than
+  being merged with, or chosen over, another publication.
+- **Physical facts:** each product's evidenced facts come from
+  :mod:`rivretrieve._internal.providers.uk_ea.series`.
 """
 
 from __future__ import annotations
@@ -61,7 +64,6 @@ from rivretrieve._internal.catalogues.schemas import (
     StationCatalog,
     StationProductCatalog,
 )
-from rivretrieve._internal.catalogues.source_descriptions import generic_source_descriptions
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 from rivretrieve._internal.issues import FatalContractError
@@ -71,6 +73,7 @@ from rivretrieve._internal.providers.uk_ea.origins import (
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
 )
+from rivretrieve._internal.providers.uk_ea.series import physical_facts
 from rivretrieve._internal.providers.uk_ea.station_metadata import project_station_metadata
 from rivretrieve._internal.source_series import SourceIdentity
 
@@ -111,8 +114,6 @@ class ProductSpec:
     """One published product, keyed by the inventory fields that classify a measure."""
 
     product_id: str
-    observed_property: str
-    unit: str
     parameter: str
     period: int
     value_statistic: str
@@ -135,24 +136,22 @@ class ProductSpec:
         return (self.parameter, self.period, self.value_statistic, self.unit_name, self.observation_type)
 
 
-def _spec(product_id: str, quantity: str, unit: str, parameter: str, period: int, statistic: str, unit_name: str):
-    return ProductSpec(product_id, quantity, unit, parameter, period, _CORE + statistic, unit_name, _QUALIFIED)
+def _spec(product_id: str, parameter: str, period: int, statistic: str, unit_name: str) -> ProductSpec:
+    return ProductSpec(product_id, parameter, period, _CORE + statistic, unit_name, _QUALIFIED)
 
 
 PRODUCT_SPECS: tuple[ProductSpec, ...] = (
-    _spec("discharge_15min_instantaneous", "discharge", "m3/s", "flow", 900, "instantaneous", "m3/s"),
-    _spec("discharge_daily_max", "discharge", "m3/s", "flow", 86400, "maximum", "m3/s"),
-    _spec("discharge_daily_mean", "discharge", "m3/s", "flow", 86400, "mean", "m3/s"),
-    _spec("discharge_daily_min", "discharge", "m3/s", "flow", 86400, "minimum", "m3/s"),
-    _spec("stage_15min_instantaneous", "stage", "m", "level", 900, "instantaneous", "m"),
-    _spec("stage_daily_max", "stage", "m", "level", 86400, "maximum", "m"),
-    _spec("stage_daily_min", "stage", "m", "level", 86400, "minimum", "m"),
-    _spec(
-        "water_temperature_15min_instantaneous", "water_temperature", "degC", "TEMPERATURE", 900, "instantaneous", "°C"
-    ),
-    _spec("water_temperature_daily_max", "water_temperature", "degC", "TEMPERATURE", 86400, "maximum", "°C"),
-    _spec("water_temperature_daily_mean", "water_temperature", "degC", "TEMPERATURE", 86400, "mean", "°C"),
-    _spec("water_temperature_daily_min", "water_temperature", "degC", "TEMPERATURE", 86400, "minimum", "°C"),
+    _spec("discharge_15min_instantaneous", "flow", 900, "instantaneous", "m3/s"),
+    _spec("discharge_daily_max", "flow", 86400, "maximum", "m3/s"),
+    _spec("discharge_daily_mean", "flow", 86400, "mean", "m3/s"),
+    _spec("discharge_daily_min", "flow", 86400, "minimum", "m3/s"),
+    _spec("stage_15min_instantaneous", "level", 900, "instantaneous", "m"),
+    _spec("stage_daily_max", "level", 86400, "maximum", "m"),
+    _spec("stage_daily_min", "level", 86400, "minimum", "m"),
+    _spec("water_temperature_15min_instantaneous", "TEMPERATURE", 900, "instantaneous", "°C"),
+    _spec("water_temperature_daily_max", "TEMPERATURE", 86400, "maximum", "°C"),
+    _spec("water_temperature_daily_mean", "TEMPERATURE", 86400, "mean", "°C"),
+    _spec("water_temperature_daily_min", "TEMPERATURE", 86400, "minimum", "°C"),
 )
 _SPEC_BY_KEY = {spec.key: spec for spec in PRODUCT_SPECS}
 
@@ -263,6 +262,11 @@ def _classify(measure: dict[str, object], station: str, inventory: Mapping[str, 
         raise FatalContractError(f"uk_ea inventory places measure {identity!r} at another station")
     if _is_published_out_of_scope(record):
         return None
+    if record.get("qualifier") is not None:
+        raise FatalContractError(f"uk_ea in-scope measure {identity!r} carries a qualifier")
+    if record.get("datumType") is not None:
+        # Stage datum is recorded as source_silent only while no in-scope measure names one.
+        raise FatalContractError(f"uk_ea in-scope measure {identity!r} carries a datumType")
     period = record.get("period")
     key = (
         record.get("parameter"),
@@ -352,9 +356,7 @@ def station_native_table(listing: object, inventories: Sequence[object], *, retr
 
 def _build_products() -> ProductCatalog:
     rows = [
-        product_row(
-            str(PROVIDER_ID), spec.product_id, spec.native_id, observed_property=spec.observed_property, unit=spec.unit
-        )
+        product_row(str(PROVIDER_ID), spec.product_id, spec.native_id, physical_facts(spec.product_id))
         for spec in PRODUCT_SPECS
     ]
     return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
@@ -405,9 +407,8 @@ def _build_station_products(native_table: NativeTable, checked_on: date) -> Stat
     )
 
 
-def _measure_descriptions(native_table: NativeTable, product_level: SourceDescriptions) -> SourceDescriptions:
+def _measure_descriptions(native_table: NativeTable) -> SourceDescriptions:
     """Describe each listed measure as its own source series, keyed by its published ``@id``."""
-    facts = {item.product_id: item.facts for item in product_level.descriptions}
     descriptions = tuple(
         SourceDescription(
             product_id=spec.product_id,
@@ -419,7 +420,7 @@ def _measure_descriptions(native_table: NativeTable, product_level: SourceDescri
                 origin="catalogue",
                 evidence=(f"catalogue:{PROVIDER_ID}:source.station.listing",),
             ),
-            facts=facts[spec.product_id],
+            facts=(physical_facts(spec.product_id),),
         )
         for station, spec, measure in sorted(
             _measure_pairs(native_table), key=lambda item: (item[0], item[1].product_id)
@@ -460,15 +461,7 @@ def build_catalogue(
     products = _build_products()
     station_products = _build_station_products(native_table, checked_on)
     provider_info = _build_provider_info(checked_on, provenance)
-    base_artifact = packaged_catalogue_artifact_from_components(
-        provider_info,
-        products,
-        stations,
-        station_products,
-        acquisition_provenance=provenance,
-        on_issue="raise",
-    )
-    source_descriptions = _measure_descriptions(native_table, generic_source_descriptions(base_artifact, None))
+    source_descriptions = _measure_descriptions(native_table)
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -539,7 +532,7 @@ def _read_selection_and_originals(
             if kind in bodies:
                 raise FatalContractError(f"uk_ea selection requires exactly one {kind!r} capture")
             bodies[kind] = (json.loads(content), reference)
-        elif kind not in ("reference", "attribution"):
+        elif kind not in ("reference", "attribution", "water_day", "time_zone"):
             raise FatalContractError(f"Unsupported uk_ea capture kind {kind!r}")
     missing = {"stations", *INVENTORY_KINDS} - bodies.keys()
     if missing:

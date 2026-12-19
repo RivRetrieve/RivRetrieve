@@ -88,7 +88,13 @@ _CATALOGUE_SOURCE_FACTS = {
         "source.station.listing",
         "source.station.crs_not_published",
     ),
-    "product": ("source.product.measure_inventories",),
+    "product": (
+        "source.product.measure_inventories",
+        "source.series.field_definitions",
+        "source.series.recorded_in_gmt",
+        "source.series.dataset_gmt_note",
+        "source.series.water_day",
+    ),
     "station_product": (
         "source.station.listing",
         "source.product.measure_inventories",
@@ -99,10 +105,17 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     provider_id="uk_ea",
     issuer="Environment Agency",
     operator="Environment Agency / environment.data.gov.uk",
-    evidence_description="Selected Environment Agency Hydrology API station listing, measure inventories and reference",
+    evidence_description=(
+        "Selected Environment Agency Hydrology API station listing, measure inventories and reference, "
+        "with the Hydrology Open Data water-day and GMT statements"
+    ),
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
     extra_required_facts=(
         "source.station.catchment_area_definition",
+        "source.series.field_definitions",
+        "source.series.recorded_in_gmt",
+        "source.series.dataset_gmt_note",
+        "source.series.water_day",
         "source.provider.license",
         "source.provider.citation",
     ),
@@ -111,8 +124,8 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         StatementRequirement("citation", require_fact=True),
     ),
     carrier_transformation_name=(
-        "Environment Agency Hydrology API listing and measure inventories to canonical {carrier}; "
-        "unestablished Step 3 facts and availability remain unknown"
+        "Environment Agency Hydrology API listing and measure inventories to canonical {carrier} "
+        "with published unit, period, statistic, GMT time zone and water day; availability remains unknown"
     ),
     terms_transformation_name="Selected Environment Agency OGL 3 licence name and data.gov.uk attribution statement",
     provider_transformation_name="RivRetrieve uk_ea identity and offline catalogue capabilities",
@@ -145,6 +158,9 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/uk_ea/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/uk_ea/origins.py", "STATION_METADATA_NOTICE"),
     ("src/rivretrieve/_internal/providers/uk_ea/station_metadata.py", "project_station_metadata"),
+    ("src/rivretrieve/_internal/providers/uk_ea/series.py", "PRODUCT_FACTS"),
+    ("src/rivretrieve/_internal/providers/uk_ea/series.py", "physical_facts"),
+    ("src/rivretrieve/_internal/providers/uk_ea/annotations.py", "UK_EA_READINGS_SCHEMA"),
     ("src/rivretrieve/_internal/providers/uk_ea/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/uk_ea/generate_catalogue.py", "read_catalogue_sources"),
 )
