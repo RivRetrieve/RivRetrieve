@@ -357,8 +357,8 @@ def test_public_recorded_il_iwa_step6_far_back_multi_regime_and_cache_reuse(
     }
     assert rr.annotations(res_hg0_5110)["unmeasured_count"].unique().to_list() == [299]
 
-    # 3. Single-product LD[6] (closed) + LD[7] (open-ended) arid wadi (60190):
-    #    closed LD[6] reuses offline (0 LD[6] calls), while open-ended LD[7] re-queries honestly
+    # 3. Single-product LD[6] (closed) + LD[7] (open-ended, fully observed 2019-10-01..2022-09-30) arid wadi (60190):
+    #    both LD[6] sub-window and full stitched LD[6]+LD[7] observed window reuse completely offline (0 HTTP calls)
     picked_60190_ld = _select("60190", "level_discharge_daily_discharge")
     seen.clear()
     res_60190_ld_fresh = rr.fetch(picked_60190_ld, start="2019-10-01", end="2022-09-30", cache="refresh")
@@ -371,15 +371,12 @@ def test_public_recorded_il_iwa_step6_far_back_multi_regime_and_cache_reuse(
     assert len(seen) == 0  # closed LD[6] served completely from cache
     assert res_60190_ld6_only.data.height == 366
     seen.clear()
-    res_60190_ld_mixed = rr.fetch(picked_60190_ld, start="2019-10-01", end="2022-09-30", cache="reuse")
-    assert len(seen) == 2  # package_show + open-ended LD[7] only (closed LD[6] reused!)
-    assert [req.params.get("resource_id") for req in seen if req.params and "resource_id" in req.params] == [
-        ld_routes[7].resource_id
-    ]
-    pl_testing.assert_frame_equal(res_60190_ld_fresh.data.sort("time"), res_60190_ld_mixed.data.sort("time"))
+    res_60190_ld_cached = rr.fetch(picked_60190_ld, start="2019-10-01", end="2022-09-30", cache="reuse")
+    assert len(seen) == 0  # full observed LD[6]+LD[7] span served completely from cache
+    pl_testing.assert_frame_equal(res_60190_ld_fresh.data.sort("time"), res_60190_ld_cached.data.sort("time"))
     pl_testing.assert_frame_equal(
         rr.annotations(res_60190_ld_fresh, schema="il_iwa.level_discharge"),
-        rr.annotations(res_60190_ld_mixed, schema="il_iwa.level_discharge"),
+        rr.annotations(res_60190_ld_cached, schema="il_iwa.level_discharge"),
     )
 
     # 4. Open-ended co-acquired hidrograph (60190 HG[3] Q+H): never silently treats open-ended cache as complete
