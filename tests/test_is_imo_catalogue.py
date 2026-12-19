@@ -1,4 +1,4 @@
-"""Focused source-independent tests for the Iceland IMO (``is_imo``) Step 2 offline catalogue."""
+"""Focused source-independent tests for the Iceland IMO (``is_imo``) offline catalogue and declaration."""
 
 from __future__ import annotations
 
@@ -548,8 +548,9 @@ def test_declaration_is_catalogue_only_with_baseline_policy() -> None:
     pol = declaration.service_policies[0]
     assert pol.service_id == "is_imo.wiskiweb"
     assert pol.host_origins == ("https://vedurstofa.wiskiweb.kisters.cloud",)
-    assert pol.recommendations.minimum_interval_seconds == 1.0
-    assert pol.recommendations.max_in_flight == 1
+    assert pol.operations == ("observations", "lookup", "catalogue_capture")
+    assert pol.recommendations.minimum_interval_seconds == 0.25
+    assert pol.recommendations.max_in_flight == 2
 
 
 def test_packaged_catalogue_discovery_and_metadata_contracts() -> None:

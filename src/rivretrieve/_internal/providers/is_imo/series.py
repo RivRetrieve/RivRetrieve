@@ -37,16 +37,33 @@ from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.provider_series import SeriesMapping, UnsupportedSourceStructureError
 from rivretrieve._internal.source_series import (
     Admission,
-    ClippingAxis,
-    EvidenceFact,
-    EvidenceState,
-    PhysicalFacts,
+    SourceSeries,
     admission,
-    stable_id,
 )
 
 PROVIDER_ID = ProviderId("is_imo")
 IMO_SERIES_NAMESPACE = "is_imo.wiskiweb.series"
+
+EXCLUDED_NON_RIVER_STATIONS: frozenset[str] = frozenset(
+    {
+        "V459",  # Kleifarvatn; Syðri-Stapi (Lake Kleifarvatn)
+        "V416",  # Jökulsárlón II (Jökulsárlón glacial lagoon)
+    }
+)
+
+
+def validate_station_id(station: str) -> str:
+    """Validate and return a canonical non-blank ASCII IMO ``station_no``."""
+    if (
+        not isinstance(station, str)
+        or not station
+        or not station.isascii()
+        or station.strip() != station
+        or any(ch in "/?#" or ch.isspace() for ch in station)
+    ):
+        raise FatalContractError(f"is_imo station_id must be a canonical nonblank ASCII identifier: {station!r}")
+    return station
+
 
 _SERIES_EVIDENCE = (
     "catalogue:is_imo:source.product.wiski_series",
@@ -304,6 +321,17 @@ def describe_catalogue_series(station_products: pl.DataFrame) -> SourceDescripti
     return SourceDescriptions(provider_id=PROVIDER_ID, descriptions=tuple(descriptions))
 
 
+def source_series(
+    station_id: str,
+    product_id: str | ProductId,
+) -> SourceSeries:
+    """Build the verified ``SourceSeries`` definition for ``(station_id, product_id)``."""
+    clean_station = validate_station_id(station_id)
+    pid = str(product_id)
+    mapping = spec_for_product(pid).series_mapping()
+    return mapping.source_series(str(PROVIDER_ID), clean_station, ProductId(pid))
+
+
 def validate_zarr_group_attrs(attrs: Mapping[str, object]) -> None:
     """Verify IMO Zarr group ``.zattrs`` declares the supported ``['data', 'quality']`` column layout."""
     columns = attrs.get("columns")
@@ -314,32 +342,33 @@ def validate_zarr_group_attrs(attrs: Mapping[str, object]) -> None:
 
 
 def verify_or_classify_unit(product_id: str, observed_unit: str) -> Admission:
-    """Evaluate ``Admission`` for an observed source unit string on ``product_id``.
+    """Evaluate ``Admission`` strictly against the admitted Step 3 source unit for ``product_id``.
 
-    Known units matching the product's physical dimension return ``Admission(status='supported')``
-    with the canonical conversion factor; unrecognized units return ``Admission(status='unsupported')``
-    rather than raising a structural error.
+    Blank or whitespace-only observed units raise ``UnsupportedSourceStructureError``.
+    An exact match to ``spec.source_unit`` returns the product's supported ``Admission``;
+    any other non-blank unit (including a same-dimension contradiction such as ``'m'`` on
+    a ``'cm'`` raw sensor stream) returns ``Admission(status='unsupported', ...)`` rather
+    than silently applying a mismatched conversion factor.
     """
+    if not isinstance(observed_unit, str) or not observed_unit.strip():
+        raise UnsupportedSourceStructureError(
+            f"IMO observed unit for {product_id!r} must be a non-blank string, got {observed_unit!r}"
+        )
     spec = spec_for_product(product_id)
     base_facts = spec.series_mapping().physical_facts()
     if observed_unit == spec.source_unit:
         return admission(base_facts)
-    candidate_facts = PhysicalFacts(
-        facts_id=stable_id("is_imo", product_id, "unit_check", observed_unit),
-        quantity=base_facts.quantity,
-        source_unit=EvidenceFact(
-            value=observed_unit,
-            state=EvidenceState.KNOWN,
-            evidence=("catalogue:is_imo:source.series.fields",),
+    return Admission(
+        status="unsupported",
+        reason=(
+            f"IMO observed unit {observed_unit!r} contradicts expected source unit "
+            f"{spec.source_unit!r} for {product_id}"
         ),
-        normalized_unit=observed_unit,
-        time_zone=base_facts.time_zone,
-        clipping_axis=ClippingAxis.SOURCE_TIMESTAMP,
     )
-    return admission(candidate_facts)
 
 
 __all__ = [
+    "EXCLUDED_NON_RIVER_STATIONS",
     "IMO_SERIES_NAMESPACE",
     "PRODUCT_SPECS",
     "PROVIDER_ID",
@@ -348,7 +377,9 @@ __all__ = [
     "ProductSpec",
     "catalogue_product_rows",
     "describe_catalogue_series",
+    "source_series",
     "spec_for_product",
+    "validate_station_id",
     "validate_zarr_group_attrs",
     "verify_or_classify_unit",
 ]

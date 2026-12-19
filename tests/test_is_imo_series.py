@@ -55,11 +55,21 @@ def test_is_imo_quality_annotation_schema_and_lookup() -> None:
     assert cols.columns["quality_code"].dtype == pl.String
 
 
-def test_is_imo_quality_annotations_reject_non_integer_quality_float() -> None:
+def test_is_imo_quality_annotations_reject_invalid_types_and_handle_nan() -> None:
     from rivretrieve._internal.providers.is_imo.annotations import build_quality_annotation_columns
+
+    cols = build_quality_annotation_columns([40.0, float("nan"), 255.0])
+    assert cols.columns["quality_key"].to_list() == [40, None, 255]
+    assert cols.columns["quality_code"].to_list() == ["Good", None, None]
 
     with pytest.raises(UnsupportedSourceStructureError, match="integer"):
         build_quality_annotation_columns([40.5])
+    with pytest.raises(UnsupportedSourceStructureError, match="integer"):
+        build_quality_annotation_columns([float("inf")])
+    with pytest.raises(UnsupportedSourceStructureError, match="integer"):
+        build_quality_annotation_columns([float("-inf")])
+    with pytest.raises(UnsupportedSourceStructureError, match="boolean"):
+        build_quality_annotation_columns([True])
 
 
 def test_is_imo_series_mappings_variants_admission_and_conservatism() -> None:
@@ -165,21 +175,33 @@ def test_is_imo_series_mappings_variants_admission_and_conservatism() -> None:
 
 def test_is_imo_structural_vs_unsupported_unit_classification() -> None:
     from rivretrieve._internal.providers.is_imo.series import (
+        EXCLUDED_NON_RIVER_STATIONS,
         validate_zarr_group_attrs,
         verify_or_classify_unit,
     )
 
-    # Valid .zattrs passes
+    assert set(EXCLUDED_NON_RIVER_STATIONS) == {"V459", "V416"}
+
+    # Valid .zattrs passes (with ts_spacing=None or omitted, as on V10)
     validate_zarr_group_attrs({"columns": ["data", "quality"], "ts_spacing": None})
+    validate_zarr_group_attrs({"columns": ["data", "quality"]})
 
     # Malformed .zattrs (wrong column layout) raises UnsupportedSourceStructureError
     with pytest.raises(UnsupportedSourceStructureError, match="columns"):
         validate_zarr_group_attrs({"columns": ["quality", "data"]})
 
-    # Known unit passes Admission as supported; unmapped unit yields Admission(status="unsupported")
+    # Exact unit passes Admission as supported; blank/whitespace unit raises UnsupportedSourceStructureError
     ok = verify_or_classify_unit("W_L_SK", "cm")
     assert ok.status == "supported"
     assert ok.factor == 0.01
 
-    unsup = verify_or_classify_unit("W_L_SK", "fathom")
-    assert unsup.status == "unsupported"
+    for bad in ("", "   "):
+        with pytest.raises(UnsupportedSourceStructureError, match="blank"):
+            verify_or_classify_unit("W_L_SK", bad)
+
+    # Both unrecognized units AND same-dimension contradictions yield unsupported (never silently scaled by 0.01)
+    unsup_unknown = verify_or_classify_unit("W_L_SK", "fathom")
+    assert unsup_unknown.status == "unsupported"
+
+    unsup_same_dim = verify_or_classify_unit("W_L_SK", "m")
+    assert unsup_same_dim.status == "unsupported"
