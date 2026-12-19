@@ -43,15 +43,23 @@ from rivretrieve._internal.catalogues.schemas import (
     StationCatalog,
     StationProductCatalog,
 )
-from rivretrieve._internal.catalogues.source_descriptions import generic_source_descriptions
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import MetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.is_imo.origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
+)
+from rivretrieve._internal.providers.is_imo.series import (
+    PRODUCT_SPECS,
+    PROVIDER_ID,
+    ProductSpec,
+    catalogue_product_rows,
+    describe_catalogue_series,
+)
+from rivretrieve._internal.providers.is_imo.series import (
+    SPECS_BY_PAIR as _SPEC_BY_PAIR,
 )
 
 __all__ = [
@@ -70,7 +78,6 @@ __all__ = [
     "write_catalogue",
 ]
 
-PROVIDER_ID = ProviderId("is_imo")
 PROVIDER_NAME = "Icelandic Meteorological Office (Veðurstofa Íslands)"
 
 # Iceland bounding box sanity guardrail (degrees WGS84).
@@ -86,147 +93,25 @@ EXCLUDED_NON_RIVER_STATIONS: frozenset[str] = frozenset(
 
 _RIVER_PLACEHOLDERS: frozenset[str] = frozenset({"---"})
 
-
-@dataclass(frozen=True, slots=True)
-class ProductSpec:
-    product_id: str
-    observed_property: str
-    unit: str
-    stationparameter_name: str
-    ts_shortname: str
-    native_id: str
-    available_reason: str
-    unavailable_reason: str
-
-    @property
-    def status_column(self) -> str:
-        return f"status_{self.product_id}"
-
-    @property
-    def start_column(self) -> str:
-        return f"start_{self.product_id}"
-
-    @property
-    def end_column(self) -> str:
-        return f"end_{self.product_id}"
-
-
-PRODUCT_SPECS: tuple[ProductSpec, ...] = (
-    ProductSpec(
-        product_id="Q_U_FULL_STATION",
-        observed_property="discharge",
-        unit="m3/s",
-        stationparameter_name="Q.U",
-        ts_shortname="Cmd_U_FULL_STATION",
-        native_id="Q.U/Cmd_U_FULL_STATION",
-        available_reason="Non-null published record bounds in retained IMO surface_water_discharge.parquet (external_web_visible == true).",
-        unavailable_reason="Listed publicly in IMO surface_water_discharge.parquet with null ts_first_timestamp (empty shape=[0] Zarr store).",
-    ),
-    ProductSpec(
-        product_id="Q_U_FULL_SITE",
-        observed_property="discharge",
-        unit="m3/s",
-        stationparameter_name="Q.U",
-        ts_shortname="Cmd_U_FULL_SITE",
-        native_id="Q.U/Cmd_U_FULL_SITE",
-        available_reason="Non-null published site-level discharge bounds in retained IMO surface_water_discharge.parquet (external_web_visible == true).",
-        unavailable_reason="Listed publicly in IMO surface_water_discharge.parquet with null ts_first_timestamp (empty shape=[0] Zarr store).",
-    ),
-    ProductSpec(
-        product_id="W_U_FULL_STATION",
-        observed_property="stage",
-        unit="m",
-        stationparameter_name="W.U",
-        ts_shortname="Cmd_U_FULL_STATION",
-        native_id="W.U/Cmd_U_FULL_STATION",
-        available_reason="Non-null compiled stage bounds in retained IMO surface_water_level.parquet (external_web_visible == true).",
-        unavailable_reason="Listed publicly in IMO surface_water_level.parquet with null ts_first_timestamp (empty shape=[0] Zarr store).",
-    ),
-    ProductSpec(
-        product_id="W_L_BR_S",
-        observed_property="stage",
-        unit="m",
-        stationparameter_name="W",
-        ts_shortname="Cmd_L_BR_S",
-        native_id="W/Cmd_L_BR_S",
-        available_reason="Non-null raw stilling-well sensor stage bounds in retained IMO surface_water_level.parquet (external_web_visible == true).",
-        unavailable_reason="Listed publicly in IMO surface_water_level.parquet with null ts_first_timestamp (empty shape=[0] Zarr store).",
-    ),
-    ProductSpec(
-        product_id="W_L_LB_S",
-        observed_property="stage",
-        unit="m",
-        stationparameter_name="W",
-        ts_shortname="Cmd_L_LB_S",
-        native_id="W/Cmd_L_LB_S",
-        available_reason="Non-null raw bubbler sensor stage bounds in retained IMO surface_water_level.parquet (external_web_visible == true).",
-        unavailable_reason="Listed publicly in IMO surface_water_level.parquet with null ts_first_timestamp (empty shape=[0] Zarr store).",
-    ),
-    ProductSpec(
-        product_id="W_L_LB_S1",
-        observed_property="stage",
-        unit="m",
-        stationparameter_name="W",
-        ts_shortname="Cmd_L_LB_S1",
-        native_id="W/Cmd_L_LB_S1",
-        available_reason="Non-null raw bubbler sensor 1 stage bounds in retained IMO surface_water_level.parquet (external_web_visible == true).",
-        unavailable_reason="Listed publicly in IMO surface_water_level.parquet with null ts_first_timestamp (empty shape=[0] Zarr store).",
-    ),
-    ProductSpec(
-        product_id="W_L_LB_S2",
-        observed_property="stage",
-        unit="m",
-        stationparameter_name="W",
-        ts_shortname="Cmd_L_LB_S2",
-        native_id="W/Cmd_L_LB_S2",
-        available_reason="Non-null raw bubbler sensor 2 stage bounds in retained IMO surface_water_level.parquet (external_web_visible == true).",
-        unavailable_reason="Listed publicly in IMO surface_water_level.parquet with null ts_first_timestamp (empty shape=[0] Zarr store).",
-    ),
-    ProductSpec(
-        product_id="W_L_RD",
-        observed_property="stage",
-        unit="m",
-        stationparameter_name="W",
-        ts_shortname="Cmd_L_RD",
-        native_id="W/Cmd_L_RD",
-        available_reason="Non-null raw radar sensor stage bounds in retained IMO surface_water_level.parquet (external_web_visible == true).",
-        unavailable_reason="Listed publicly in IMO surface_water_level.parquet with null ts_first_timestamp (empty shape=[0] Zarr store).",
-    ),
-    ProductSpec(
-        product_id="W_L_SK",
-        observed_property="stage",
-        unit="m",
-        stationparameter_name="W",
-        ts_shortname="Cmd_L_SK",
-        native_id="W/Cmd_L_SK",
-        available_reason="Non-null raw sensor stage bounds in retained IMO surface_water_level.parquet (external_web_visible == true).",
-        unavailable_reason="Listed publicly in IMO surface_water_level.parquet with null ts_first_timestamp (empty shape=[0] Zarr store).",
-    ),
-    ProductSpec(
-        product_id="W_L_SK2",
-        observed_property="stage",
-        unit="m",
-        stationparameter_name="W",
-        ts_shortname="Cmd_L_SK2",
-        native_id="W/Cmd_L_SK2",
-        available_reason="Non-null secondary raw sensor stage bounds in retained IMO surface_water_level.parquet (external_web_visible == true).",
-        unavailable_reason="Listed publicly in IMO surface_water_level.parquet with null ts_first_timestamp (empty shape=[0] Zarr store).",
-    ),
-    ProductSpec(
-        product_id="TWATER_L",
-        observed_property="water_temperature",
-        unit="degC",
-        stationparameter_name="TWater",
-        ts_shortname="Cmd_L",
-        native_id="TWater/Cmd_L",
-        available_reason="Non-null water temperature bounds in retained IMO surface_water_temperature.parquet (external_web_visible == true).",
-        unavailable_reason="Listed publicly in IMO surface_water_temperature.parquet with null ts_first_timestamp (empty shape=[0] Zarr store).",
-    ),
+_AUXILIARY_CAPTURE_KINDS: frozenset[str] = frozenset(
+    {
+        "config_json",
+        "qualities",
+        "zattrs_q_station_v10",
+        "zattrs_q_site_vhm235",
+        "zattrs_wu_v543",
+        "zattrs_wl_sk_v669",
+        "zattrs_tw_v665",
+        "zarray_q_station_v10_time",
+        "zarray_q_station_v10_data",
+        "chunk_q_station_v10_time_0",
+        "chunk_q_station_v10_data_0_0",
+        "zarray_q_site_vhm235_time",
+        "zarray_q_site_vhm235_data",
+        "chunk_q_site_vhm235_time_0",
+        "chunk_q_site_vhm235_data_0_0",
+    }
 )
-
-_SPEC_BY_PAIR: dict[tuple[str, str], ProductSpec] = {
-    (spec.stationparameter_name, spec.ts_shortname): spec for spec in PRODUCT_SPECS
-}
 
 NATIVE_SOURCE_SCHEMA = pl.Schema(
     {
@@ -416,21 +301,7 @@ def station_native_table(
 
 
 def _build_products() -> ProductCatalog:
-    rows = [
-        {
-            "provider_id": str(PROVIDER_ID),
-            "product_id": spec.product_id,
-            "observed_property": spec.observed_property,
-            "frequency": "unknown",
-            "statistic": "unknown",
-            "period_type": "unknown",
-            "period_anchor": "unknown",
-            "unit": spec.unit,
-            "native_id": spec.native_id,
-        }
-        for spec in PRODUCT_SPECS
-    ]
-    return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
+    return pl.DataFrame(catalogue_product_rows(), schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
 
 
 def _build_stations(native_table: NativeTable) -> StationCatalog:
@@ -523,15 +394,7 @@ def build_catalogue(
     products = _build_products()
     station_products = _build_station_products(native_table, checked_on)
     provider_info = _build_provider_info(checked_on, provenance)
-    base_artifact = packaged_catalogue_artifact_from_components(
-        provider_info,
-        products,
-        stations,
-        station_products,
-        acquisition_provenance=provenance,
-        on_issue="raise",
-    )
-    source_descriptions = generic_source_descriptions(base_artifact, None)
+    source_descriptions = describe_catalogue_series(station_products)
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -616,7 +479,7 @@ def _read_selection_and_originals(
             if temperature_df is not None:
                 raise FatalContractError("is_imo selection requires exactly one 'filter_temperature' capture")
             temperature_df = pl.read_parquet(io.BytesIO(body_bytes))
-        elif kind not in ("config_json", "qualities"):
+        elif kind not in _AUXILIARY_CAPTURE_KINDS:
             raise FatalContractError(f"Unsupported is_imo capture kind {kind!r}")
 
     if discharge_df is None or level_df is None or temperature_df is None or retrieved_at is None:

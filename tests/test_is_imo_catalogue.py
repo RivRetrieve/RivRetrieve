@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 from datetime import UTC, date, datetime
-from pathlib import Path
 
 import polars as pl
 import pytest
@@ -281,7 +280,7 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     return discharge, level, temperature
 
 
-def _synthetic_provenance(tmp_path: Path):
+def _synthetic_provenance():
     from rivretrieve._internal.providers.is_imo.origins import build_acquisition_provenance
 
     cfg_body = f'{{"projections":[{{{CRS_TEXT}}}],"terms":"{LICENSE_TEXT} {CITATION_TEXT}"}}'.encode()
@@ -319,6 +318,22 @@ def _synthetic_provenance(tmp_path: Path):
         media_type="application/octet-stream",
         sha256=dummy_sha,
     )
+    rec_qual = RecordingReference(
+        recording_id="is-imo-qualities",
+        repository_path="maintenance/catalogue/is_imo/official/access_web/is-imo-qualities.body",
+        source_url="https://vedurstofa.wiskiweb.kisters.cloud/internet/metadata/w7/qualities.parquet",
+        retrieved_at="2026-12-19T11:24:21+00:00",
+        media_type="application/octet-stream",
+        sha256=dummy_sha,
+    )
+    rec_sem = RecordingReference(
+        recording_id="is-imo-zattrs-q-station-v10",
+        repository_path="maintenance/catalogue/is_imo/official/series_web/is-imo-zattrs-q-station-v10.body",
+        source_url="https://vedurstofa.wiskiweb.kisters.cloud/internet/timeseries/vhm10/V10/Q_U/Cmd_U_FULL_STATION/.zattrs",
+        retrieved_at="2026-12-19T16:24:49+00:00",
+        media_type="application/octet-stream",
+        sha256=dummy_sha,
+    )
     acquisitions = (
         AcquisitionRecord(
             acquisition_id="is-imo-config-2026-12-19",
@@ -338,6 +353,24 @@ def _synthetic_provenance(tmp_path: Path):
             retrieved_at_start=rec_q.retrieved_at,
             retrieved_at_end=rec_t.retrieved_at,
             recording_ids=(rec_q.recording_id, rec_w.recording_id, rec_t.recording_id),
+        ),
+        AcquisitionRecord(
+            acquisition_id="is-imo-qualities-2026-12-19",
+            method="http_request",
+            instant_type="retrieval",
+            description="Synthetic qualities.parquet capture.",
+            requested_from=(rec_qual.source_url,),
+            retrieved_at_start=rec_qual.retrieved_at,
+            recording_ids=(rec_qual.recording_id,),
+        ),
+        AcquisitionRecord(
+            acquisition_id="is-imo-series-semantics-2026-12-19",
+            method="http_request",
+            instant_type="retrieval",
+            description="Synthetic Step 3 Zarr .zattrs witness.",
+            requested_from=(rec_sem.source_url,),
+            retrieved_at_start=rec_sem.retrieved_at,
+            recording_ids=(rec_sem.recording_id,),
         ),
     )
     statements = (
@@ -381,6 +414,18 @@ def _synthetic_provenance(tmp_path: Path):
             source_id="is_imo",
             acquisition_id="is-imo-config-2026-12-19",
         ),
+        FactBinding(
+            fact_group="quality_codes",
+            facts=("source.series.quality_codes",),
+            source_id="is_imo",
+            acquisition_id="is-imo-qualities-2026-12-19",
+        ),
+        FactBinding(
+            fact_group="series_semantics",
+            facts=("source.series.fields", "source.series.temporal_semantics"),
+            source_id="is_imo",
+            acquisition_id="is-imo-series-semantics-2026-12-19",
+        ),
     )
     return build_acquisition_provenance(
         NativeTableIdentity(
@@ -390,7 +435,7 @@ def _synthetic_provenance(tmp_path: Path):
             sha256=dummy_sha,
             byte_size=123,
         ),
-        (rec_cfg, rec_q, rec_w, rec_t),
+        (rec_cfg, rec_q, rec_w, rec_t, rec_qual, rec_sem),
         acquisitions=acquisitions,
         source_bindings=source_bindings,
         statements=statements,
@@ -437,7 +482,7 @@ def test_station_native_table_rejects_cross_file_coordinate_conflict() -> None:
         station_native_table(q, w, bad_t, retrieved_at=RetrievedAt(datetime(2026, 12, 19, 11, 24, 17, tzinfo=UTC)))
 
 
-def test_build_catalogue_and_metadata_projection(tmp_path: Path) -> None:
+def test_build_catalogue_and_metadata_projection() -> None:
     from rivretrieve._internal.providers.is_imo.generate_catalogue import (
         PRODUCT_SPECS,
         build_catalogue,
@@ -450,7 +495,7 @@ def test_build_catalogue_and_metadata_projection(tmp_path: Path) -> None:
 
     q, w, t = _sample_filter_frames()
     native = station_native_table(q, w, t, retrieved_at=RetrievedAt(datetime(2026, 12, 19, 11, 24, 17, tzinfo=UTC)))
-    provenance = _synthetic_provenance(tmp_path)
+    provenance = _synthetic_provenance()
 
     cat = build_catalogue(
         native,
@@ -583,5 +628,48 @@ def test_packaged_catalogue_discovery_and_metadata_contracts() -> None:
     assert policy.services[0].service_id == "is_imo.wiskiweb"
     prov = rr.provenance("is_imo")
     assert prov.header.provider_id == "is_imo"
-    assert prov.acquisitions.height == 2
+    assert prov.acquisitions.height == 4
     assert prov.facts.height > 0
+
+    # Step 3 physical facts, UTC time_zone, unit preservation, and variant selection offline
+    assert available["time_zone"].unique().to_list() == ["+00:00"]
+    assert available["admission"].unique().to_list() == ["supported"]
+    for unset_col in (
+        "frequency_state",
+        "statistic_state",
+        "temporal_support_state",
+        "day_definition_state",
+        "timestamp_anchor_state",
+        "vertical_reference_state",
+        "vertical_datum_state",
+    ):
+        assert available[unset_col].unique().to_list() == ["not_established"]
+
+    compiled_stage = rr.as_frame(rr.find(provider="is_imo", quantity="stage", variant="compiled"))
+    assert compiled_stage.height == 52
+    assert compiled_stage["source_unit"].unique().to_list() == ["m"]
+    assert compiled_stage["unit"].unique().to_list() == ["m"]
+
+    v102_stage = rr.find(provider="is_imo", station="V102", quantity="stage")
+    v102_df = rr.as_frame(v102_stage)
+    assert set(v102_df["variant"].to_list()) == {"compiled", "sensor_sk", "sensor_lb_s"}
+    v102_sk = rr.as_frame(rr.pick(v102_stage, variant="sensor_sk"))
+    assert v102_sk.height == 1
+    assert v102_sk.row(0, named=True)["source_unit"] == "cm"
+    assert v102_sk.row(0, named=True)["unit"] == "m"
+
+    v414_stage = rr.as_frame(rr.find(provider="is_imo", station="V414", quantity="stage"))
+    assert set(v414_stage["variant"].to_list()) == {"sensor_lb_s1", "sensor_lb_s2", "sensor_sk"}
+
+    site_q = rr.as_frame(rr.find(provider="is_imo", quantity="discharge", variant="site"))
+    assert site_q.height == 6
+    assert set(site_q["station_id"].to_list()) == {"vhm19", "vhm60", "vhm150", "vhm162", "vhm218", "vhm235"}
+
+    station_q = rr.as_frame(rr.find(provider="is_imo", quantity="discharge", variant="station"))
+    assert station_q.height == 36
+
+    temp = rr.as_frame(rr.find(provider="is_imo", quantity="temperature"))
+    assert temp.height == 40
+    assert temp["variant"].null_count() == 40
+    assert temp["source_unit"].unique().to_list() == ["°C"]
+    assert temp["unit"].unique().to_list() == ["degC"]
