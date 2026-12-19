@@ -555,7 +555,7 @@ def test_planned_acquisition_stub_transport_handles_200_404_and_400() -> None:
     from rivretrieve._internal.providers.de_rlp.config import config
     from rivretrieve._internal.providers.de_rlp.declaration import declaration
     from rivretrieve._internal.providers.de_rlp.fetch import DeRlpRequestPlanner
-    from rivretrieve._internal.providers.registration import CatalogueOnly
+    from rivretrieve._internal.providers.registration import LiveStages
     from rivretrieve._internal.request_planning import execute_planned_acquisition
     from rivretrieve._internal.source_series import OutcomeStatus
     from rivretrieve._internal.transport import (
@@ -564,7 +564,7 @@ def test_planned_acquisition_stub_transport_handles_200_404_and_400() -> None:
         TransportResponse,
     )
 
-    assert isinstance(declaration.observations, CatalogueOnly)
+    assert isinstance(declaration.observations, LiveStages)
 
     ok_body = json.dumps(
         [{"id": 1, "Station": "2718040300", "Timestamp": "2026-12-18 00:00:00", "Parameter": "Q", "Value": 3.2}]

@@ -1037,3 +1037,26 @@ def test_bg_nimh_service_policy_uses_overridable_recommendation() -> None:
     )
     assert relaxed.services[0].minimum_interval_seconds == 0.5
     assert relaxed.services[0].max_in_flight == 4
+
+
+def test_de_rlp_service_policy_uses_overridable_recommendation() -> None:
+    effective = rr.policy("de_rlp")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "de_rlp.restdienste"
+    assert svc.host_origins == ("https://restdienste.rlp-umwelt.de",)
+    assert svc.operations == ("observations", "catalogue_capture")
+    assert svc.minimum_interval_seconds == 1.0
+    assert svc.max_in_flight == 1
+    assert svc.timeout_seconds == 60.0
+    assert svc.request_window_days is None
+    assert "no numeric rate limit" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "de_rlp",
+        policy=RequestPolicy(
+            services={"de_rlp.restdienste": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 2

@@ -41,6 +41,7 @@ PROVIDER_COUNTRY = {
     "co_ideam": "COL",
     "cz_chmi": "CZE",
     "de_pegelonline": "DEU",
+    "de_rlp": "DEU",
     "dk_vanda": "DNK",
     "ee_est": "EST",
     "fi_syke": "FIN",

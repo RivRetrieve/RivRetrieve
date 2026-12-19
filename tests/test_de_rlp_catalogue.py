@@ -401,7 +401,7 @@ def test_packaged_de_rlp_catalogue_discovery_metadata_and_policy() -> None:
     assert set(sp["station_id"].unique().to_list()) - available_stations == zero_product_expected
 
     # Public offline discovery under Step 3 admits all 552 (station, product) series
-    # while declaration remains CatalogueOnly until Steps 4-5 wire live retrieval.
+    # Public offline discovery exposes all 552 admitted series.
     selection = rr.find(provider="de_rlp")
     assert len(selection.series) == 552
     assert len(selection.known_series) == 552
@@ -452,6 +452,6 @@ def test_packaged_de_rlp_catalogue_discovery_metadata_and_policy() -> None:
     assert len(policy.services) == 1
     svc = policy.services[0]
     assert svc.service_id == "de_rlp.restdienste"
-    assert svc.operations == ("catalogue_capture",)
+    assert svc.operations == ("observations", "catalogue_capture")
     assert svc.minimum_interval_seconds == 1.0
     assert svc.max_in_flight == 1
