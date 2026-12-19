@@ -55,15 +55,15 @@ Steps 1–4 are merged on `port/de-rlp` (`4c1200ba`) and `RivRetrieve/verificati
 - **Generated reference tables:** Regenerate `docs/_generated/reference-tables.md` and `docs/request-policies.md` via `scripts/generate_reference.py` so `de_rlp` transitions cleanly from `catalogue-only` to `live` and from `catalogue_capture` to `observations`, `catalogue_capture`. Verify `scripts/generate_reference.py --check` and `docs/scripts/metadata_fields.py --check` pass.
 - **Coverage map:** Add `"de_rlp": "DEU"` to `PROVIDER_COUNTRY` in `docs/scripts/coverage_map.py`.
 - **`README.md` provider table:**
-  - Add the `de_rlp` row under Germany (`| Germany (Rhineland-Palatinate) | Landesamt für Umwelt Rheinland-Pfalz (LfU RLP), Wasserportal RLP | \`de_rlp\` | 138 | Open |`).
+  - Add the `de_rlp` row under Germany using `Country` = `Germany` (`| Germany | Landesamt für Umwelt Rheinland-Pfalz (LfU RLP), Wasserportal RLP | \`de_rlp\` | 138 | Open |`). Using `Germany` (not `Germany (Rhineland-Palatinate)`) is required by `tests/test_coverage_map.py` because both `de_pegelonline` and `de_rlp` map to `"DEU"` in `PROVIDER_COUNTRY` (matching `fr_hubeau` and `fr_hydroportail` both using `France`).
   - Update the provider-count sentence on line 22 (`twenty-nine different providers in twenty-eight countries` → `thirty different providers in twenty-eight countries`; Germany is already counted via `de_pegelonline`, so the country count stays twenty-eight).
   - Keep all `README.md` links absolute (preserving `test_readme_links_work_outside_the_repository`).
-- **Explicitly deferred to Step 7 (`#1358`):** The dedicated provider documentation page (`docs/providers/de_rlp.md`), `docs/README.md` index link, provider documentation test (`tests/test_de_rlp_documentation.py`), and live-parsing benchmark (`tests/benchmarks/live_parsing.py`).
+- **Explicitly deferred to Step 7 (`#1358`):** Updating the Step 2 placeholder provider guide (`docs/providers/de_rlp.md`), adding the `docs/README.md` index link, adding `tests/test_de_rlp_documentation.py`, and adding `tests/benchmarks/live_parsing.py`.
 
 ### 3.3 Public API Integration & Contract Tests (`RivRetrieve/RivRetrieve` → `port/de-rlp`)
 1. **Repository contract updates:**
    - `tests/test_boundary_probe_harness.py`: add all four `(ProviderId("de_rlp"), ProductId(...))` entries (`P15_Q`, `P15_W`, `PTM_Q`, `PTM_W`) to the live observation product obligation set.
-   - `tests/test_provider_service_policies.py`: add `test_de_rlp_service_policy_uses_overridable_recommendation` (matching `de_pegelonline` and `il_iwa`) verifying `rr.policy("de_rlp")` defaults (`de_rlp.restdienste`, `("observations", "catalogue_capture")`, `1.0 s`, `max_in_flight = 1`) and `ServicePolicyOverride` overrides.
+   - `tests/test_provider_service_policies.py`: add `test_de_rlp_service_policy_uses_overridable_recommendation` (matching `de_pegelonline` and `bg_nimh` on `port/de-rlp`) verifying `rr.policy("de_rlp")` defaults (`de_rlp.restdienste`, `("observations", "catalogue_capture")`, `1.0 s`, `max_in_flight = 1`) and `ServicePolicyOverride` overrides.
    - `tests/test_de_rlp_catalogue.py` and `tests/test_de_rlp_retrieval.py`: update the Step 2/4 assertions that previously checked `CatalogueOnly()` and `operations == ("catalogue_capture",)` to assert `LiveStages` and `("observations", "catalogue_capture")`.
 2. **New public API test suite (`tests/test_de_rlp_public.py`):**
    - Exercise the full public RivRetrieve API offline using a stubbed `HttpClient` and isolated temporary `RIVRETRIEVE_CACHE_DIR`:
@@ -74,10 +74,10 @@ Steps 1–4 are merged on `port/de-rlp` (`4c1200ba`) and `RivRetrieve/verificati
        - Explicit JSON `"Value": null` slots preserved distinctly from absent timestamps on `P15`.
        - Negative stage values (e.g., `-189.0 cm` → `-1.89 m`) preserved verbatim.
        - `time_zone == "unknown"` and `rr.to_utc(result)` refusal (`FatalContractError`, honoring Step 3 `time_zone = SOURCE_SILENT`).
-       - Per-station `vertical_datum` (`DHHN2016`, `DHHN92`, `SOURCE_SILENT`) carried on `series` / `facts_id`.
+       - Per-station `vertical_datum` (`"DHHN2016"`, `"DHHN92"`, or `None` with `vertical_datum_state == "source_silent"`) carried on `rr.series(result)` / `facts_id`.
        - Second `rr.fetch(..., cache="reuse")` call for the same covered window returns identical canonical rows with **zero** outbound HTTP requests.
        - Rolling-window requests spanning before retention or into the future emit disjoint `OutcomeStatus.UNRESOLVED` outcomes alongside covered `SUCCESS` observations (and full-day `CALENDAR_DATE` alignment on `PTM` without splitting the latest published day).
-       - `HTTP 404` (`NO_OBSERVATIONS`) returns a failure outcome/issue and is **not** cached as permanently `EMPTY` (a subsequent `rr.fetch(..., cache="reuse")` re-attempts the source rather than serving an empty cached interval).
+       - `HTTP 404` (`NO_OBSERVATIONS`) returns a failure outcome/issue (inspect with `on_issue="ignore"` or default `"warn"`, since `on_issue="raise"` raises `IssuePolicyError`) and is **not** cached as permanently `EMPTY` (a subsequent `rr.fetch(..., cache="reuse")` re-attempts the source rather than serving an empty cached interval).
 
 ### 3.4 Paired Offline Public Replay Upgrade (`RivRetrieve/verification-evidence` → `main`)
 - Update `tests/source/test_de_rlp_retrieval.py` (following `il_iwa` Step 5 PR `#243`):
@@ -106,9 +106,9 @@ Steps 1–4 are merged on `port/de-rlp` (`4c1200ba`) and `RivRetrieve/verificati
 ## 5. Externally Observable Evidence of Success
 
 1. **Public integration (`RivRetrieve/RivRetrieve`, merged to `port/de-rlp`):**
-   - `declaration.py` uses lazy `LiveStages(stages_loader=_load_stages)` and `_RESTDIENSTE_POLICY` with `operations = ("observations", "catalogue_capture")`, `1.0 s`, `max_in_flight = 1`, `timeout_seconds = 60.0`.
-   - `docs/_generated/reference-tables.md`, `docs/request-policies.md`, `docs/scripts/coverage_map.py`, and `README.md` are updated and pass `scripts/generate_reference.py --check`, `docs/scripts/metadata_fields.py --check`, and `tests/test_documentation.py`.
-   - `tests/test_de_rlp*.py`, `tests/test_boundary_probe_harness.py`, `tests/test_provider_service_policies.py`, `tests/test_provider_architecture_contracts.py`, `ruff check`, `ruff format --check`, and `ty check` all pass cleanly on merged `port/de-rlp`.
+   - `declaration.py` (including updated module docstring) uses lazy `LiveStages(stages_loader=_load_stages)` and `_RESTDIENSTE_POLICY` with `operations = ("observations", "catalogue_capture")`, `1.0 s`, `max_in_flight = 1`, `timeout_seconds = 60.0`.
+   - `docs/_generated/reference-tables.md`, `docs/request-policies.md`, `docs/scripts/coverage_map.py`, and `README.md` are updated and pass `scripts/generate_reference.py --check`, `docs/scripts/metadata_fields.py --check`, `tests/test_documentation.py`, `tests/test_coverage_map.py`, and `tests/test_reference_contracts.py`.
+   - `tests/test_de_rlp*.py`, `tests/test_boundary_probe_harness.py`, `tests/test_provider_service_policies.py`, `tests/test_provider_architecture_contracts.py`, `tests/test_catalogue_lazy_pushdown.py`, `ruff check`, `ruff format --check`, and `ty check` all pass cleanly on merged `port/de-rlp`.
 2. **Paired private replay (`RivRetrieve/verification-evidence`, merged to `main`):**
    - `tests/source/test_de_rlp_retrieval.py` passes offline against merged `port/de-rlp` (exercising both planner-level and full public `rr.fetch()` replays against `de_rlp-retrieval-2026-12-19-v1`), and `archive validate` (`161` collections) + `pytest tests/ -k "not source"` pass cleanly.
 3. **Review, tracking, and handoff:**
