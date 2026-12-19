@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -52,6 +53,7 @@ from rivretrieve._internal.providers.is_imo.origins import (
     STATION_METADATA_NOTICE,
 )
 from rivretrieve._internal.providers.is_imo.series import (
+    EXCLUDED_NON_RIVER_STATIONS,
     PRODUCT_SPECS,
     PROVIDER_ID,
     ProductSpec,
@@ -83,13 +85,6 @@ PROVIDER_NAME = "Icelandic Meteorological Office (Veðurstofa Íslands)"
 # Iceland bounding box sanity guardrail (degrees WGS84).
 _ICELAND_LAT_BOUNDS = (63.0, 67.0)
 _ICELAND_LON_BOUNDS = (-25.0, -13.0)
-
-EXCLUDED_NON_RIVER_STATIONS: frozenset[str] = frozenset(
-    {
-        "V459",  # Kleifarvatn; Syðri-Stapi (Lake Kleifarvatn)
-        "V416",  # Jökulsárlón II (Jökulsárlón glacial lagoon)
-    }
-)
 
 _RIVER_PLACEHOLDERS: frozenset[str] = frozenset({"---"})
 
@@ -422,7 +417,19 @@ def write_catalogue(
     native_table: NativeTable,
     metadata_fields: Sequence[MetadataField] = STATION_METADATA_FIELDS,
 ) -> None:
-    """Publish verified format-v3 ``is_imo`` catalogue artifacts to ``destination``."""
+    """Publish verified format-v3 ``is_imo`` catalogue artifacts and ``station_codes.json`` to ``destination``."""
+    station_codes: dict[str, str] = {}
+    for station_id, site_no in native_table.data.select("station_no", "site_no").sort("station_no").iter_rows():
+        if not isinstance(station_id, str) or not station_id.strip():
+            raise FatalContractError(f"is_imo station_codes.json invalid station_no: {station_id!r}")
+        if not isinstance(site_no, str) or not site_no.strip() or not site_no.isascii():
+            raise FatalContractError(f"is_imo station {station_id!r} lacks valid non-empty ASCII site_no: {site_no!r}")
+        station_codes[station_id] = site_no
+    if len(station_codes) != catalogue.stations.height:
+        raise FatalContractError(
+            f"is_imo station_codes.json count ({len(station_codes)}) does not match stations ({catalogue.stations.height})"
+        )
+    station_codes_bytes = (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
     publish_catalogue_dir(
         Path(destination),
         provider_info=catalogue.provider_info,
@@ -436,6 +443,7 @@ def write_catalogue(
         metadata_fields=tuple(metadata_fields),
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
+        extra_files={"station_codes.json": station_codes_bytes},
     )
 
 
