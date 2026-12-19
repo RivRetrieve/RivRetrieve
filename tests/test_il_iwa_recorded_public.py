@@ -294,8 +294,11 @@ def test_public_recorded_il_iwa_step6_far_back_multi_regime_and_cache_reuse(
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "step6_cache"))
 
     # 1. Far-back LD[0] 1943/1944 (station 7105): timestamps + values verified against raw JSON
+    #    + closed-resource single-product cache="refresh" -> cache="reuse" (0 HTTP calls)
     picked_7105_ld = _select("7105", "level_discharge_daily_discharge")
-    res_ld0 = rr.fetch(picked_7105_ld, start="1943-10-01", end="1944-09-30", cache="bypass")
+    seen.clear()
+    res_ld0 = rr.fetch(picked_7105_ld, start="1943-10-01", end="1944-09-30", cache="refresh")
+    assert len(seen) == 2
     assert [i.code for i in res_ld0.issues] == ["provenance.license_not_established"]
     raw_ld0 = json.loads(ld0_7105[0])["result"]["records"]
     exp_ld0_pairs = sorted(
@@ -314,13 +317,35 @@ def test_public_recorded_il_iwa_step6_far_back_multi_regime_and_cache_reuse(
         physical_facts(SPECS_BY_PRODUCT_ID["level_discharge_daily_discharge"]).facts_id
     ]
     assert rr.annotations(res_ld0)["unmeasured_count"].unique().to_list() == [97]
+    seen.clear()
+    res_ld0_cached = rr.fetch(picked_7105_ld, start="1943-10-01", end="1944-09-30", cache="reuse")
+    assert len(seen) == 0
+    pl_testing.assert_frame_equal(got_ld0, res_ld0_cached.data.sort("time"))
+    pl_testing.assert_frame_equal(
+        rr.annotations(res_ld0, schema="il_iwa.level_discharge"),
+        rr.annotations(res_ld0_cached, schema="il_iwa.level_discharge"),
+    )
 
     # 2. Far-back HG[0] 1943/1944 (station 7105) and 1948/1949 (station 5110 discharge-only)
+    #    + closed-resource co-acquired multi-product cache="refresh" -> cache="reuse" (0 HTTP calls)
     picked_7105_hg = _select("7105", "hidrograph_event_discharge", "hidrograph_event_stage")
-    res_hg0_7105 = rr.fetch(picked_7105_hg, start="1943-10-01", end="1944-09-30", cache="bypass")
+    seen.clear()
+    res_hg0_7105 = rr.fetch(picked_7105_hg, start="1943-10-01", end="1944-09-30", cache="refresh")
+    assert len(seen) == 2
     assert res_hg0_7105.data.height == 122
     assert res_hg0_7105.data["time"].min() == datetime(1943, 10, 1, 0, 0, 0)
     assert res_hg0_7105.data["time"].max() == datetime(1944, 2, 12, 8, 0, 0)
+    seen.clear()
+    res_hg0_7105_cached = rr.fetch(picked_7105_hg, start="1943-10-01", end="1944-09-30", cache="reuse")
+    assert len(seen) == 0
+    pl_testing.assert_frame_equal(
+        res_hg0_7105.data.sort(["product_id", "time", "value"]),
+        res_hg0_7105_cached.data.sort(["product_id", "time", "value"]),
+    )
+    pl_testing.assert_frame_equal(
+        rr.annotations(res_hg0_7105, schema="il_iwa.hidrograph"),
+        rr.annotations(res_hg0_7105_cached, schema="il_iwa.hidrograph"),
+    )
 
     picked_5110_hg = _select("5110", "hidrograph_event_discharge", "hidrograph_event_stage")
     res_hg0_5110 = rr.fetch(picked_5110_hg, start="1948-10-01", end="1949-09-30", cache="bypass")
@@ -332,7 +357,8 @@ def test_public_recorded_il_iwa_step6_far_back_multi_regime_and_cache_reuse(
     }
     assert rr.annotations(res_hg0_5110)["unmeasured_count"].unique().to_list() == [299]
 
-    # 3. Single-product LD[6]+LD[7] arid wadi (60190): cache="refresh" -> cache="reuse" (0 HTTP calls)
+    # 3. Single-product LD[6] (closed) + LD[7] (open-ended) arid wadi (60190):
+    #    closed LD[6] reuses offline (0 LD[6] calls), while open-ended LD[7] re-queries honestly
     picked_60190_ld = _select("60190", "level_discharge_daily_discharge")
     seen.clear()
     res_60190_ld_fresh = rr.fetch(picked_60190_ld, start="2019-10-01", end="2022-09-30", cache="refresh")
@@ -341,15 +367,22 @@ def test_public_recorded_il_iwa_step6_far_back_multi_regime_and_cache_reuse(
     assert res_60190_ld_fresh.data.filter(pl.col("value") == 0.0).height == 1090
     assert res_60190_ld_fresh.data["value"].max() == pytest.approx(0.16)
     seen.clear()
-    res_60190_ld_cached = rr.fetch(picked_60190_ld, start="2019-10-01", end="2022-09-30", cache="reuse")
-    assert len(seen) == 0
-    pl_testing.assert_frame_equal(res_60190_ld_fresh.data.sort("time"), res_60190_ld_cached.data.sort("time"))
+    res_60190_ld6_only = rr.fetch(picked_60190_ld, start="2019-10-01", end="2020-09-30", cache="reuse")
+    assert len(seen) == 0  # closed LD[6] served completely from cache
+    assert res_60190_ld6_only.data.height == 366
+    seen.clear()
+    res_60190_ld_mixed = rr.fetch(picked_60190_ld, start="2019-10-01", end="2022-09-30", cache="reuse")
+    assert len(seen) == 2  # package_show + open-ended LD[7] only (closed LD[6] reused!)
+    assert [req.params.get("resource_id") for req in seen if req.params and "resource_id" in req.params] == [
+        ld_routes[7].resource_id
+    ]
+    pl_testing.assert_frame_equal(res_60190_ld_fresh.data.sort("time"), res_60190_ld_mixed.data.sort("time"))
     pl_testing.assert_frame_equal(
         rr.annotations(res_60190_ld_fresh, schema="il_iwa.level_discharge"),
-        rr.annotations(res_60190_ld_cached, schema="il_iwa.level_discharge"),
+        rr.annotations(res_60190_ld_mixed, schema="il_iwa.level_discharge"),
     )
 
-    # 4. Co-acquired multi-product hidrograph (60190 Q+H): cache="refresh" -> cache="reuse" (0 HTTP calls)
+    # 4. Open-ended co-acquired hidrograph (60190 HG[3] Q+H): never silently treats open-ended cache as complete
     picked_60190_hg = _select("60190", "hidrograph_event_discharge", "hidrograph_event_stage")
     seen.clear()
     res_60190_hg_fresh = rr.fetch(picked_60190_hg, start="2019-10-01", end="2024-09-30", cache="refresh")
@@ -357,18 +390,14 @@ def test_public_recorded_il_iwa_step6_far_back_multi_regime_and_cache_reuse(
     assert res_60190_hg_fresh.data.height == 503
     assert rr.annotations(res_60190_hg_fresh)["unmeasured_count"].unique().to_list() == [3]
     seen.clear()
-    res_60190_hg_cached = rr.fetch(picked_60190_hg, start="2019-10-01", end="2024-09-30", cache="reuse")
-    assert len(seen) == 0
+    res_60190_hg_reuse = rr.fetch(picked_60190_hg, start="2019-10-01", end="2024-09-30", cache="reuse")
+    assert len(seen) == 2  # open-ended HG[3] re-queries honestly
     pl_testing.assert_frame_equal(
         res_60190_hg_fresh.data.sort(["product_id", "time", "value"]),
-        res_60190_hg_cached.data.sort(["product_id", "time", "value"]),
-    )
-    pl_testing.assert_frame_equal(
-        rr.annotations(res_60190_hg_fresh, schema="il_iwa.hidrograph"),
-        rr.annotations(res_60190_hg_cached, schema="il_iwa.hidrograph"),
+        res_60190_hg_reuse.data.sort(["product_id", "time", "value"]),
     )
 
-    # 5. Co-acquired multi-product maxdischarge (31198 below-sea-level + 1921/1922 annual volume): cache reuse
+    # 5. Open-ended co-acquired maxdischarge (31198 below-sea-level + 1921/1922 annual volume)
     picked_31198_mx = _select("31198", "maxdischarge_annual_peak_discharge", "maxdischarge_annual_peak_stage")
     seen.clear()
     res_31198_fresh = rr.fetch(picked_31198_mx, start="1921-10-01", end="2025-09-30", cache="refresh")
@@ -381,13 +410,13 @@ def test_public_recorded_il_iwa_step6_far_back_multi_regime_and_cache_reuse(
     assert hy_1921.height >= 1
     assert hy_1921["annual_volume_mcm"].unique().to_list() == [pytest.approx(683.5)]
     seen.clear()
-    res_31198_cached = rr.fetch(picked_31198_mx, start="1921-10-01", end="2025-09-30", cache="reuse")
-    assert len(seen) == 0
+    res_31198_reuse = rr.fetch(picked_31198_mx, start="1921-10-01", end="2025-09-30", cache="reuse")
+    assert len(seen) == 2  # open-ended maxdischarge re-queries honestly
     pl_testing.assert_frame_equal(
         res_31198_fresh.data.sort(["product_id", "time"]),
-        res_31198_cached.data.sort(["product_id", "time"]),
+        res_31198_reuse.data.sort(["product_id", "time"]),
     )
-    pl_testing.assert_frame_equal(mx_ann, rr.annotations(res_31198_cached, schema="il_iwa.maxdischarge_yearlyvolume"))
+    pl_testing.assert_frame_equal(mx_ann, rr.annotations(res_31198_reuse, schema="il_iwa.maxdischarge_yearlyvolume"))
 
     # 6. Cross-resource LD[6]+LD[7] Caravan-IL witness (17144): exact gap + value parity with raw JSON
     picked_17144_ld = _select("17144", "level_discharge_daily_discharge")
