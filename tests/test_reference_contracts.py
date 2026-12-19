@@ -235,6 +235,6 @@ def test_request_policies_page_renders_all_services(documentation_site):
     assert 'id="policies-by-provider"' in rendered
     table_section = rendered.split('id="policies-by-provider"', 1)[1]
     rows = re.findall(r"<tr>(.*?)</tr>", table_section, re.DOTALL)[1:]
-    assert len(rows) == 36
+    assert len(rows) == 39
     for provider_id in BUILTIN_PROVIDER_IDS:
         assert f">{provider_id}</code>" in table_section
