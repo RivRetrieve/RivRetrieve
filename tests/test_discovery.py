@@ -235,6 +235,20 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_hourly_mean",
         "water_temperature_daily_mean",
     ],
+    "de_bayern": [
+        "discharge_daily_max",
+        "discharge_daily_mean",
+        "discharge_daily_min",
+        "discharge_subdaily",
+        "stage_daily_max",
+        "stage_daily_mean",
+        "stage_daily_min",
+        "stage_subdaily",
+        "temperature_daily_max",
+        "temperature_daily_mean",
+        "temperature_daily_min",
+        "temperature_subdaily",
+    ],
     "de_pegelonline": [
         "Q",
         "TRM",
@@ -401,6 +415,7 @@ EXPECTED_PRODUCT_IDS = sorted(
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["at_ehyd"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["be_wal"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["bg_nimh"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_bayern"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_pegelonline"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ch_foen"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["co_ideam"])
@@ -454,6 +469,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_bayern",
         "de_pegelonline",
         "dk_vanda",
         "ee_est",

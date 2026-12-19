@@ -40,6 +40,7 @@ PROVIDER_COUNTRY = {
     "cl_dga": "CHL",
     "co_ideam": "COL",
     "cz_chmi": "CZE",
+    "de_bayern": "DEU",
     "de_pegelonline": "DEU",
     "dk_vanda": "DNK",
     "ee_est": "EST",
