@@ -216,6 +216,7 @@ column.
 | [`fr_hubeau`](providers/fr_hubeau.md) | `fr_hubeau.api` | public | `observations` | 0.2 s | 4 | batch 50; page 2,500 (publisher max 20,000) | none |
 | [`fr_hydroportail`](providers/fr_hydroportail.md) | `fr_hydroportail.ajax` | public | `observations` | 0.5 s | 2 | window 1,000 d | none |
 | [`ie_opw`](providers/ie_opw.md) | `ie_opw.hydro_data` | public | `observations` | 1 s | 1 | none | none |
+| [`il_iwa`](providers/il_iwa.md) | `il_iwa.data_gov_il` | public | `observations`, `lookup`, `catalogue_capture` | 1 s | 1 | batch 25; page 10,000 | none |
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.eve_rest` | public | `observations`, `lookup` | 0.25 s | 2 | none | none |
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.dati_simc` | public | `observations` | 0.5 s | 2 | none | none |
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.rt_data` | public | `observations`, `lookup` | 0.5 s | 2 | none | none |
