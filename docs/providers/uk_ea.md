@@ -13,7 +13,7 @@
 | Country | United Kingdom (England) |
 | Published by | Environment Agency |
 | Read from | Hydrology API (`environment.data.gov.uk/hydrology`) |
-| Quantities | Discharge, river level, water temperature (Qualified series only) |
+| Quantities | Discharge (`discharge`), river level (`stage`) and water temperature (`water_temperature`), as 15-minute and daily series. Only the Environment Agency's "Qualified" series ("qualified and quality checked versions of direct measurements") are included |
 | Stations in the catalogue | 2,984 stations listed with at least one discharge, river level or Qualified water temperature series, whether Active, Suspended or Closed (19 December 2026) |
 | Availability | Every station-product is `unknown`. The Environment Agency lists the series for the station, but RivRetrieve has not checked that readings exist, and some listed series have none |
 | Coordinates | Latitude and longitude as published. The Environment Agency does not state their reference system, so `crs` is `unknown` |

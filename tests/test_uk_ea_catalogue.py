@@ -194,6 +194,18 @@ def test_measures_are_classified_from_inventory_fields_not_notation() -> None:
             ),
             "lists two measures for product",
         ),
+        (lambda listing, inv: listing["items"][2]["measures"][0].pop("parameter"), "without a parameter"),
+        (
+            lambda listing, inv: listing["items"][2]["measures"][0].update(parameter="temperature"),
+            "disagrees with its inventory record",
+        ),
+        (
+            lambda listing, inv: (
+                listing["items"][2]["measures"][0].update(parameter="temperature"),
+                inv[2]["items"][0].update(parameter="temperature"),
+            ),
+            "unrecognised published fields",
+        ),
         (lambda listing, inv: listing["items"].append(copy.deepcopy(listing["items"][0])), "repeats notation"),
         (lambda listing, inv: listing["meta"].update(limit=7), "may be truncated"),
         (lambda listing, inv: inv[2]["meta"].update(limit=2), "may be truncated"),

@@ -245,11 +245,14 @@ def _classify(measure: dict[str, object], station: str, inventory: Mapping[str, 
     identity = measure.get("@id")
     if not isinstance(identity, str) or not identity:
         raise FatalContractError(f"uk_ea station {station!r} lists a measure without an @id")
-    if measure.get("parameter") not in IN_SCOPE_PARAMETERS:
-        return None
+    if not isinstance(measure.get("parameter"), str):
+        raise FatalContractError(f"uk_ea measure {identity!r} is listed without a parameter")
     record = inventory.get(identity)
     if record is None:
-        raise FatalContractError(f"uk_ea measure {identity!r} is not classified by a retained inventory")
+        if measure["parameter"] in IN_SCOPE_PARAMETERS:
+            raise FatalContractError(f"uk_ea measure {identity!r} is not classified by a retained inventory")
+        # Only the flow, level and temperature inventories are retained; other parameters are out of scope.
+        return None
     if (
         record.get("parameter") != measure.get("parameter")
         or record.get("period") != measure.get("period")

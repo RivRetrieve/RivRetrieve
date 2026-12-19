@@ -609,7 +609,7 @@ def test_bundle_provenance_fails_explicitly_on_missing_or_corrupt_entries() -> N
         rr.bundle_provenance(buf2.getvalue())
 
 
-def test_all_29_packaged_catalogues_v3_and_terms_parity() -> None:
+def test_all_30_packaged_catalogues_v3_and_terms_parity() -> None:
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
     from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 
