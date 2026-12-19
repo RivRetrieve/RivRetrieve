@@ -342,7 +342,7 @@ def test_build_catalogue_reprojects_itm_handles_missing_coords_and_membership() 
         assert row["published_record_end_date"] is None
         assert row["availability"] != "unavailable"
 
-    # 5. Provider info: CatalogueOnly, license=None (mixed regimes), verbatim Hebrew citation
+    # 5. Provider info: live-only (bulk_observations="none"), license=None (mixed regimes), verbatim Hebrew citation
     assert generated.provider_info["bulk_observations"] == "none"
     assert generated.provider_info["license"] is None
     assert generated.provider_info["citation"] == "בשימוש במידע, עליך לציין את מקור המידע."
