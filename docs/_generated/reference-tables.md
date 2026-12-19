@@ -178,6 +178,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `fr_hubeau` | live | none | 7347 | 15283 | 5014 | 0 |
 | `fr_hydroportail` | live | none | 6409 | 59 | 12759 | 0 |
 | `ie_opw` | live | none | 385 | 3788 | 0 | 832 |
+| `is_imo` | catalogue-only | none | 67 | 187 | 0 | 11 |
 | `it_arpae` | live | none | 380 | 525 | 0 | 0 |
 | `lt_lhmt` | live | none | 97 | 0 | 194 | 0 |
 | `nl_rws` | live | none | 689 | 911 | 4601 | 0 |
@@ -422,6 +423,17 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `ie_opw` | `water_temperature_daily_mean` | `degC` |
 | `ie_opw` | `water_temperature_daily_min` | `degC` |
 | `ie_opw` | `water_temperature_instantaneous` | `degC` |
+| `is_imo` | `Q_U_FULL_SITE` | `m3/s` |
+| `is_imo` | `Q_U_FULL_STATION` | `m3/s` |
+| `is_imo` | `TWATER_L` | `degC` |
+| `is_imo` | `W_L_BR_S` | `m` |
+| `is_imo` | `W_L_LB_S` | `m` |
+| `is_imo` | `W_L_LB_S1` | `m` |
+| `is_imo` | `W_L_LB_S2` | `m` |
+| `is_imo` | `W_L_RD` | `m` |
+| `is_imo` | `W_L_SK` | `m` |
+| `is_imo` | `W_L_SK2` | `m` |
+| `is_imo` | `W_U_FULL_STATION` | `m` |
 | `it_arpae` | `discharge_daily_mean` | `m3/s` |
 | `it_arpae` | `discharge_daily_mean_realtime` | `m3/s` |
 | `it_arpae` | `discharge_subdaily_realtime` | `m3/s` |

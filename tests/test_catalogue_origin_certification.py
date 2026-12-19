@@ -159,7 +159,7 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider in {"bg_nimh", "cl_dga"}:
+    if provider in {"bg_nimh", "cl_dga", "is_imo"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -302,6 +302,7 @@ def _adapter(
         "co_ideam",
         "ee_est",
         "ie_opw",
+        "is_imo",
         "it_arpae",
         "pe_senamhi",
         "si_arso",
@@ -434,6 +435,7 @@ DECLARATIONS = {
         "fi_syke",
         "fr_hydroportail",
         "ie_opw",
+        "is_imo",
         "it_arpae",
         "lt_lhmt",
         "nl_rws",
@@ -481,6 +483,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "ee_est",
             "fi_syke",
             "ie_opw",
+            "is_imo",
             "it_arpae",
             "nl_rws",
             "pe_senamhi",
@@ -533,6 +536,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "ee_est",
             "fi_syke",
             "ie_opw",
+            "is_imo",
             "it_arpae",
             "nl_rws",
             "pe_senamhi",
@@ -770,6 +774,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("station_latitude", FloatConversion()),
             "longitude": field("station_longitude", FloatConversion()),
             "crs": documented("https://waterlevel.ie/geojson/"),
+        },
+        (ProviderId("is_imo"), "stations"): {
+            "provider_id": authored("is_imo"),
+            "station_id": field("station_no"),
+            "latitude": field("station_latitude"),
+            "longitude": field("station_longitude"),
+            "crs": documented("https://vedurstofa.wiskiweb.kisters.cloud/config/config.json"),
         },
         (ProviderId("fr_hubeau"), "temperature/station"): {
             "provider_id": authored("fr_hubeau"),
@@ -1087,6 +1098,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("fr_hubeau"), "temperature/station"): (872, "EPSG:4326"),
     (ProviderId("fr_hydroportail"), "stations"): (6_409, "EPSG:4326"),
     (ProviderId("ie_opw"), "stations"): (385, "EPSG:4326"),
+    (ProviderId("is_imo"), "stations"): (67, "EPSG:4326"),
     (ProviderId("it_arpae"), "stations"): (380, "EPSG:4326"),
     (ProviderId("lt_lhmt"), "stations"): (97, "EPSG:4326"),
     (ProviderId("uk_nrfa"), "stations"): (1_604, "EPSG:4326"),
@@ -1361,6 +1373,13 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "is_imo",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/is_imo/official",
+                "maintenance/catalogue/is_imo/official/selection.json",
+            ),
+        ),
+        pytest.param(
             "it_arpae",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/it_arpae/official",
@@ -1568,6 +1587,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "fi_syke",
         "ie_opw",
+        "is_imo",
         "it_arpae",
         "nl_rws",
         "pe_senamhi",
@@ -1590,6 +1610,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "dk_vanda",
         "ee_est",
         "ie_opw",
+        "is_imo",
         "it_arpae",
         "nl_rws",
         "pe_senamhi",
@@ -1659,6 +1680,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "fi_syke",
         "ie_opw",
+        "is_imo",
         "it_arpae",
         "nl_rws",
         "pe_senamhi",
@@ -1697,6 +1719,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fi_syke",
         "fr_hubeau",
         "ie_opw",
+        "is_imo",
         "it_arpae",
         "nl_rws",
         "pe_senamhi",
@@ -1712,6 +1735,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "co_ideam",
         "ee_est",
         "ie_opw",
+        "is_imo",
         "it_arpae",
         "pe_senamhi",
         "si_arso",
