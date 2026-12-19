@@ -2,11 +2,13 @@
 
 [Documentation index](../README.md) · [Usage](../usage.md)
 
-> **Port in progress (Step 2 — Catalogue only):** `is_imo` currently exposes the
-> verified offline station catalogue and station metadata (`rr.find`, `rr.metadata`,
-> `rr.describe`, `rr.provenance`). Series physical semantics, observation
-> retrieval, and complete provider documentation will follow in subsequent steps
-> on `port/is-imo`.
+> **Port in progress (Step 3 — Catalogue & series semantics):** `is_imo` currently
+> exposes the verified offline station catalogue, station metadata, established
+> Step 3 physical facts, stream variants (`compiled` / `sensor_*` for stage;
+> `station` / `site` for discharge), and observation quality-annotation schema
+> (`rr.find`, `rr.pick`, `rr.series`, `rr.metadata`, `rr.describe`,
+> `rr.provenance`). Live observation retrieval and complete provider
+> documentation will follow in subsequent steps on `port/is-imo`.
 
 | | |
 |---|---|

@@ -85,7 +85,12 @@ _CATALOGUE_SOURCE_FACTS = {
         "source.station.filter_catalogues",
         "source.station.epsg4326_crs",
     ),
-    "product": ("source.product.wiski_series",),
+    "product": (
+        "source.product.wiski_series",
+        "source.series.fields",
+        "source.series.temporal_semantics",
+        "source.series.quality_codes",
+    ),
     "station_product": (
         "source.station.filter_catalogues",
         "source.product.wiski_series",
@@ -96,16 +101,31 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     provider_id="is_imo",
     issuer="Icelandic Meteorological Office (Veðurstofa Íslands)",
     operator="Veðurstofa Íslands / vedurstofa.wiskiweb.kisters.cloud",
-    evidence_description="Selected official IMO WISKI Web X surface-water filter Parquet catalogues and config.json",
+    evidence_description=(
+        "Selected official IMO WISKI Web X surface-water filter Parquets, config.json, "
+        "qualities.parquet, and Step 3 Zarr .zattrs / historical chunk witnesses"
+    ),
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
-    extra_required_facts=("source.provider.license", "source.provider.citation", "source.provider.terms"),
+    extra_required_facts=(
+        "source.provider.license",
+        "source.provider.citation",
+        "source.provider.terms",
+        "source.series.fields",
+        "source.series.temporal_semantics",
+        "source.series.quality_codes",
+    ),
     required_statements=(
         StatementRequirement("license", require_fact=True),
         StatementRequirement("citation", require_fact=True),
         StatementRequirement("terms", require_fact=True),
     ),
-    carrier_transformation_name="IMO WISKI Web X filter catalogues to canonical {carrier}; unestablished Step 3 facts remain unknown",
-    terms_transformation_name="Selected IMO config/config.json CC BY 4.0 licence, attribution instruction, and Act No. 45/2018 terms",
+    carrier_transformation_name=(
+        "IMO WISKI Web X filter catalogues and Step 3 Zarr evidence to canonical {carrier} "
+        "with UTC time_zone and explicit variant separation"
+    ),
+    terms_transformation_name=(
+        "Selected IMO config/config.json CC BY 4.0 licence, attribution instruction, and Act No. 45/2018 terms"
+    ),
     provider_transformation_name="RivRetrieve is_imo identity and offline catalogue capabilities",
 )
 
@@ -135,6 +155,11 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/is_imo/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/is_imo/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/is_imo/origins.py", "STATION_METADATA_NOTICE"),
+    ("src/rivretrieve/_internal/providers/is_imo/annotations.py", "IS_IMO_QUALITY_SCHEMA"),
+    ("src/rivretrieve/_internal/providers/is_imo/annotations.py", "QUALITY_CODE_BY_KEY"),
+    ("src/rivretrieve/_internal/providers/is_imo/series.py", "PRODUCT_SPECS"),
+    ("src/rivretrieve/_internal/providers/is_imo/series.py", "catalogue_product_rows"),
+    ("src/rivretrieve/_internal/providers/is_imo/series.py", "describe_catalogue_series"),
     ("src/rivretrieve/_internal/providers/is_imo/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/is_imo/generate_catalogue.py", "read_catalogue_sources"),
 )
