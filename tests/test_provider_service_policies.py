@@ -97,7 +97,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
 
     covered_providers = {pid for service in effective.services for pid in service.provider_ids}
     assert covered_providers == set(BUILTIN_PROVIDER_IDS)
-    assert len(covered_providers) == 29
+    assert len(covered_providers) == 30
 
     df = effective.to_polars()
     assert not df.is_empty()
@@ -1015,6 +1015,31 @@ def test_it_arpae_service_policy_declares_three_overridable_services() -> None:
     relaxed_by_id = {svc.service_id: svc for svc in relaxed.services}
     assert relaxed_by_id["it_arpae.eve_rest"].minimum_interval_seconds == 0.1
     assert relaxed_by_id["it_arpae.eve_rest"].max_in_flight == 4
+
+
+def test_it_piemonte_service_policy_declares_three_overridable_services() -> None:
+    effective = rr.policy("it_piemonte")
+    by_id = {svc.service_id: svc for svc in effective.services}
+    assert set(by_id) == {
+        "it_piemonte.meteoidro",
+        "it_piemonte.rischi_naturali",
+        "it_piemonte.webgis_flora",
+    }
+    assert by_id["it_piemonte.meteoidro"].host_origins == ("https://utility.arpa.piemonte.it",)
+    assert by_id["it_piemonte.rischi_naturali"].host_origins == ("https://www.arpa.piemonte.it",)
+    assert by_id["it_piemonte.webgis_flora"].host_origins == ("https://webgis.arpa.piemonte.it",)
+    assert by_id["it_piemonte.meteoidro"].minimum_interval_seconds == 0.25
+    assert by_id["it_piemonte.meteoidro"].max_in_flight == 2
+
+    relaxed = rr.policy(
+        "it_piemonte",
+        policy=RequestPolicy(
+            services={"it_piemonte.meteoidro": ServicePolicyOverride(minimum_interval_seconds=0.1, max_in_flight=4)}
+        ),
+    )
+    relaxed_by_id = {svc.service_id: svc for svc in relaxed.services}
+    assert relaxed_by_id["it_piemonte.meteoidro"].minimum_interval_seconds == 0.1
+    assert relaxed_by_id["it_piemonte.meteoidro"].max_in_flight == 4
 
 
 def test_bg_nimh_service_policy_uses_overridable_recommendation() -> None:
