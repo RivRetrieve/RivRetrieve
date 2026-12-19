@@ -55,7 +55,7 @@ for how to supply them.
 | France | HydroPortail | `fr_hydroportail` | 6,409 | Open |
 | Germany | Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV) / Generaldirektion Wasserstraßen und Schifffahrt (GDWS), PEGELONLINE | `de_pegelonline` | 764 | Open |
 | Ireland | Office of Public Works (OPW) | `ie_opw` | 385 | Open |
-| Israel | Israel Water Authority — Hydrological Service (השירות ההידרולוגי) | `il_iwa` | 459 | Open |
+| Israel | Israel Water Authority, Hydrological Service (השירות ההידרולוגי) | `il_iwa` | 459 | Open |
 | Italy (Emilia-Romagna) | Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC) | `it_arpae` | 380 | Open |
 | Lithuania | Lithuanian Hydrometeorological Service (LHMT) | `lt_lhmt` | 97 | Open |
 | Netherlands | Rijkswaterstaat (Waterwebservices DDAPI 2.0) | `nl_rws` | 689 | Open |
