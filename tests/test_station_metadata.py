@@ -369,6 +369,8 @@ def test_metadata_declarations_cover_providers_without_unreviewed_names():
             if provider == "it_bolzano"
             else "maintenance/catalogue/co_ideam/official/selection.json"
             if provider == "co_ideam"
+            else "maintenance/catalogue/de_rlp/official/selection.json"
+            if provider == "de_rlp"
             else "maintenance/catalogue/dk_vanda/official/selection.json"
             if provider == "dk_vanda"
             else "maintenance/catalogue/ee_est/official/selection.json"

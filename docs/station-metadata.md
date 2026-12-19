@@ -69,6 +69,7 @@ of the source view.
 | [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | `Altitud` |
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname`, `shortname` | `water_longname`, `water_shortname` | — | `w_gauge_zero_value` (m) |
+| [`de_rlp`](providers/de_rlp.md) | `messstelle` | `gewaesser` | — | `pnp_value_m` (m) |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — |
 | [`ee_est`](providers/ee_est.md) | `nimi` | `veekogu_nimi` | `area` (km2) | — |
 | [`fi_syke`](providers/fi_syke.md) | `Nimi` | `PaaVesalNimi`, `VesalNimi` | — | — |
@@ -398,6 +399,9 @@ packaged catalogue descriptor offline; metadata notices appear in its
   licensing unestablished.
 - [IDEAM's terms](providers/co_ideam.md#terms-and-citation) require source attribution
   to IDEAM and apply CC BY-SA 4.0. Adaptations must follow the licence's share-alike conditions.
+- [LfU RLP's terms](providers/de_rlp.md#terms-and-citation) apply CC BY 4.0 across
+  Wasserportal RLP and require attribution to `Landesamt für Umwelt RLP`, a link to
+  the licence and data, access/status dates, and an indication of any modifications.
 - [Keskkonnaagentuur's terms](providers/ee_est.md#terms-and-citation) apply CC BY 4.0 and
   require source attribution under Section 13(4) of Estonia's Environmental Monitoring Act
   (*Keskkonnaseire seadus* § 13(4)).

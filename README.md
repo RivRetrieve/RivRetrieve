@@ -19,7 +19,7 @@ From floods to droughts: understanding and modelling rivers is a central environ
 RivRetrieve helps close this gap. It lets you find gauges, choose the physical observations you need, and retrieve them
 without learning a different Python interface for each agency. The map below shows countries where
 providers are already implemented and countries where data are coming soon. Currently, RivRetrieve retrieves observations
-from thirty-one different providers in twenty-eight countries.
+from thirty-two different providers in twenty-eight countries.
 
 ![Countries with implemented providers in solid green and countries coming soon in orange stripes; implemented providers are listed in the table below.](https://rivretrieve.github.io/assets/coverage-map.png)
 
@@ -54,6 +54,7 @@ for how to supply them.
 | France | Hub'Eau | `fr_hubeau` | 7,347 | Open |
 | France | HydroPortail | `fr_hydroportail` | 6,409 | Open |
 | Germany | Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV) / Generaldirektion Wasserstraßen und Schifffahrt (GDWS), PEGELONLINE | `de_pegelonline` | 764 | Open |
+| Germany | Landesamt für Umwelt Rheinland-Pfalz (LfU RLP), Wasserportal RLP | `de_rlp` | 138 | Open |
 | Ireland | Office of Public Works (OPW) | `ie_opw` | 385 | Open |
 | Italy | Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC) | `it_arpae` | 380 | Open |
 | Italy | Provincia Autonoma di Bolzano – Alto Adige (South Tyrol), Ufficio Idrologia e dighe | `it_bolzano` | 55 | Open |
