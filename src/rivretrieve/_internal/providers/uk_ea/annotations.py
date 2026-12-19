@@ -1,0 +1,99 @@
+"""Observation annotations of Environment Agency Hydrology API (``uk_ea``) readings.
+
+Seven per-reading fields are kept as the strings EA publishes. Their
+vocabularies are observed, not closed: an unseen string is kept, never rejected.
+Quality codes are never ranked or used to drop or null a value, and the
+``valid``/``invalid``/``missing`` strings are never rescaled.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+
+import polars as pl
+
+from rivretrieve._internal.provider_series import MappedAnnotationColumns, UnsupportedSourceStructureError
+from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
+
+__all__ = ["READING_FIELDS", "UK_EA_READINGS_SCHEMA", "reading_annotation_columns"]
+
+REFERENCE_URL = "https://environment.data.gov.uk/hydrology/doc/reference"
+
+_PERCENTAGE = (
+    "Hydrology API reference: 'Percentage of data points for aggregate value (e.g. daily mean) which were {0}', "
+    "typed xsd:int and returned only in the full view. Responses carry it as a string, such as '9166'; it is kept "
+    "as published and never rescaled."
+)
+
+READING_FIELDS: tuple[AnnotationField, ...] = (
+    AnnotationField(
+        name="date",
+        dtype="String",
+        description=(
+            "Hydrology API reference: 'The date of the reading' (xsd:date). Kept as published; it is not derived "
+            "from dateTime and may repeat or be absent across daily rows."
+        ),
+        reference_url=REFERENCE_URL,
+    ),
+    AnnotationField(
+        name="quality",
+        dtype="String",
+        description=(
+            "Hydrology API reference: 'The quality of this reading'. Published values include Good, Estimated, "
+            "Suspect, Unchecked and Missing; a reading marked Missing 'will not include a value at all'. Kept as "
+            "published, never ranked, and never used to remove or null a value."
+        ),
+        reference_url=REFERENCE_URL,
+    ),
+    AnnotationField(
+        name="completeness",
+        dtype="String",
+        description=(
+            "Hydrology API reference: 'Whether the value is based on complete data or not'. Published values "
+            "include Complete and Incomplete. Kept as published."
+        ),
+        reference_url=REFERENCE_URL,
+    ),
+    AnnotationField(
+        name="qcode",
+        dtype="String",
+        description=(
+            "Hydrology API reference: 'Other qualifiers for this reading', with values such as "
+            "ExtrapolateUpperPart. The reference's quality-flag table names this field qflag ('Other qualifying "
+            "information.'), but responses use qcode. Kept as published."
+        ),
+        reference_url=REFERENCE_URL,
+    ),
+    AnnotationField(name="valid", dtype="String", description=_PERCENTAGE.format("valid"), reference_url=REFERENCE_URL),
+    AnnotationField(
+        name="invalid", dtype="String", description=_PERCENTAGE.format("invalid"), reference_url=REFERENCE_URL
+    ),
+    AnnotationField(
+        name="missing", dtype="String", description=_PERCENTAGE.format("missing"), reference_url=REFERENCE_URL
+    ),
+)
+
+UK_EA_READINGS_SCHEMA = AnnotationSchema(
+    schema_id="uk_ea.readings",
+    provider_id="uk_ea",
+    scope=AnnotationScope.OBSERVATION,
+    fields=READING_FIELDS,
+)
+
+
+def reading_annotation_columns(items: Sequence[Mapping[str, object]]) -> MappedAnnotationColumns:
+    """Align the seven published reading fields 1:1 with ``items``; an absent field stays null.
+
+    A field published as anything other than a string is an unsupported source structure.
+    """
+    columns: dict[str, list[str | None]] = {field.name: [] for field in READING_FIELDS}
+    for item in items:
+        for name, values in columns.items():
+            value = item.get(name)
+            if value is not None and not isinstance(value, str):
+                raise UnsupportedSourceStructureError(f"uk_ea reading field {name!r} is not a string: {value!r}")
+            values.append(value)
+    return MappedAnnotationColumns(
+        schema=UK_EA_READINGS_SCHEMA,
+        columns={name: pl.Series(name, values, dtype=pl.String) for name, values in columns.items()},
+    )

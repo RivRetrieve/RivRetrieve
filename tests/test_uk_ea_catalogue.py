@@ -19,6 +19,7 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogues.native import RetrievedAt
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.registration import CatalogueOnly
+from rivretrieve._internal.source_series import ClippingAxis
 
 LICENSE_TEXT = "OGL 3"
 CITATION_TEXT = "© Environment Agency copyright and/or database right 2015. All rights reserved."
@@ -194,6 +195,10 @@ def test_measures_are_classified_from_inventory_fields_not_notation() -> None:
             ),
             "lists two measures for product",
         ),
+        (
+            lambda listing, inv: inv[1]["items"][1].update(qualifier="Downstream Stage"),
+            "carries a qualifier",
+        ),
         (lambda listing, inv: listing["items"][2]["measures"][0].pop("parameter"), "without a parameter"),
         (
             lambda listing, inv: listing["items"][2]["measures"][0].update(parameter="temperature"),
@@ -249,6 +254,10 @@ def _provenance():
         b"attribution",
         "2026-12-18T17:06:41+00:00",
     )
+    faqs = "https://environment.data.gov.uk/support/faqs/275875350/"
+    water_day = recording("uk-ea-dsp-faq-275875633", faqs + "275875633", b"water day", "2026-12-19T21:09:44+00:00")
+    gmt = recording("uk-ea-dsp-faq-275875667", faqs + "275875667", b"gmt", "2026-12-19T21:10:06+00:00")
+    selected = (listing, inventory, reference, attribution, water_day, gmt)
 
     def acquisition(item: RecordingReference) -> AcquisitionRecord:
         return AcquisitionRecord(
@@ -274,13 +283,20 @@ def _provenance():
             sha256=hashlib.sha256(b"native").hexdigest(),
             byte_size=123,
         ),
-        (listing, inventory, reference, attribution),
-        acquisitions=tuple(acquisition(item) for item in (listing, inventory, reference, attribution)),
+        selected,
+        acquisitions=tuple(acquisition(item) for item in selected),
         source_bindings=(
             bind(listing, "source.station.listing", "source.provider.license"),
             bind(inventory, "source.product.measure_inventories"),
-            bind(reference, "source.station.crs_not_published", "source.station.catchment_area_definition"),
-            bind(attribution, "source.provider.citation"),
+            bind(
+                reference,
+                "source.station.crs_not_published",
+                "source.station.catchment_area_definition",
+                "source.series.field_definitions",
+            ),
+            bind(attribution, "source.provider.citation", "source.series.dataset_gmt_note"),
+            bind(water_day, "source.series.water_day"),
+            bind(gmt, "source.series.recorded_in_gmt"),
         ),
         statements=(
             SourceStatement(
@@ -341,12 +357,18 @@ def test_stations_keep_published_identity_and_coordinates_with_unknown_crs() -> 
     ]
 
 
-def test_products_establish_quantity_and_unit_only() -> None:
+def test_products_carry_their_published_physical_facts() -> None:
     _, catalogue = _catalogue()
     products = catalogue.products
     assert products.height == 11
-    for column in ("frequency", "statistic", "period_type", "period_anchor"):
-        assert products[column].unique().to_list() == ["unknown"]
+    facts = {
+        row["product_id"]: (row["frequency"], row["statistic"], row["period_type"], row["period_anchor"])
+        for row in products.iter_rows(named=True)
+    }
+    assert facts["discharge_15min_instantaneous"] == ("PT15M", "instantaneous", "instant", "unknown")
+    assert facts["discharge_daily_mean"] == ("P1D", "mean", "interval", "start")
+    assert facts["stage_daily_max"] == ("P1D", "max", "interval", "unknown")
+    assert facts["water_temperature_daily_min"] == ("P1D", "min", "interval", "unknown")
     assert set(products.select("observed_property", "unit").unique().iter_rows()) == {
         ("discharge", "m3/s"),
         ("stage", "m"),
@@ -355,6 +377,16 @@ def test_products_establish_quantity_and_unit_only() -> None:
     row = products.filter(pl.col("product_id") == "discharge_daily_mean").row(0, named=True)
     assert row["native_id"] == "flow|86400|mean|m3/s|Qualified"
     assert products["native_id"].n_unique() == 11
+
+
+def test_each_measure_carries_its_product_facts_and_clips_on_source_timestamps() -> None:
+    from rivretrieve._internal.providers.uk_ea.series import physical_facts
+
+    _, catalogue = _catalogue()
+    for item in catalogue.source_descriptions.descriptions:
+        assert item.facts == (physical_facts(item.product_id),)
+        assert item.facts[0].clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+        assert item.variant is None
 
 
 def test_each_listed_measure_is_its_own_source_series() -> None:
