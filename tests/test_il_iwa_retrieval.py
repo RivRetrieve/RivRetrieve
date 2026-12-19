@@ -64,10 +64,10 @@ def test_config_and_zero_padding_window_declarations_match_step4_contract() -> N
         window_declarations,
     )
     from rivretrieve._internal.providers.il_iwa.declaration import declaration
-    from rivretrieve._internal.providers.registration import CatalogueOnly
+    from rivretrieve._internal.providers.registration import LiveStages
 
-    # declaration.py must stay CatalogueOnly() during Step 4
-    assert isinstance(declaration.observations, CatalogueOnly)
+    # Step 5 promotes declaration.py to lazy LiveStages
+    assert isinstance(declaration.observations, LiveStages)
 
     cfg = config()
     assert cfg.zone == ZoneValue("unknown")

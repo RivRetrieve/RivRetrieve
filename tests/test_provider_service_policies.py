@@ -1037,3 +1037,38 @@ def test_bg_nimh_service_policy_uses_overridable_recommendation() -> None:
     )
     assert relaxed.services[0].minimum_interval_seconds == 0.5
     assert relaxed.services[0].max_in_flight == 4
+
+
+def test_il_iwa_service_policy_uses_overridable_recommendation() -> None:
+    effective = rr.policy("il_iwa")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "il_iwa.data_gov_il"
+    assert svc.host_origins == ("https://data.gov.il",)
+    assert svc.operations == ("observations", "lookup", "catalogue_capture")
+    assert svc.minimum_interval_seconds == 1.0
+    assert svc.max_in_flight == 1
+    assert svc.timeout_seconds == 60.0
+    assert svc.page_size == 10_000
+    assert svc.batch_size == 25
+    assert "no numeric rate limit" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "il_iwa",
+        policy=RequestPolicy(
+            services={
+                "il_iwa.data_gov_il": ServicePolicyOverride(
+                    minimum_interval_seconds=0.5,
+                    max_in_flight=2,
+                    timeout_seconds=90.0,
+                    page_size=5_000,
+                    batch_size=50,
+                )
+            }
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 2
+    assert relaxed.services[0].timeout_seconds == 90.0
+    assert relaxed.services[0].page_size == 5_000
+    assert relaxed.services[0].batch_size == 50

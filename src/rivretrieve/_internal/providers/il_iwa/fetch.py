@@ -480,9 +480,7 @@ class IlIwaRequestPlanner:
         policy = effective_service_policy(_SERVICE_ID)
         page_size = policy.page_size if policy is not None and policy.page_size is not None else self.page_size
         batch_cap = (
-            min(self.max_station_batch, policy.batch_size)
-            if policy is not None and policy.batch_size is not None
-            else self.max_station_batch
+            policy.batch_size if policy is not None and policy.batch_size is not None else self.max_station_batch
         )
         return max(1, page_size), max(1, batch_cap)
 
