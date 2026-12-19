@@ -28,6 +28,7 @@ BUILTIN_PROVIDER_IDS = (
     "pl_imgw",
     "si_arso",
     "th_thaiwater",
+    "uk_ea",
     "uk_nrfa",
     "usgs_nwis",
 )
