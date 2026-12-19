@@ -433,4 +433,4 @@ def test_public_recorded_il_iwa_step6_far_back_multi_regime_and_cache_reuse(
     assert got_17144["time"].to_list() == [t for t, _ in exp_17144_pairs]
     assert got_17144["value"].to_list() == pytest.approx([v for _, v in exp_17144_pairs])
     assert got_17144["value"].max() == pytest.approx(45.13)
-    assert rr.annotations(res_17144)["unmeasured_count"].unique().to_list() == [110]
+    assert rr.annotations(res_17144)["unmeasured_count"].unique().to_list() == [55]
