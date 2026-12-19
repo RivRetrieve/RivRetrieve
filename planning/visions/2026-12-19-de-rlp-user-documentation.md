@@ -76,7 +76,7 @@ Follow `tests/test_ie_opw_documentation.py` and `tests/test_de_pegelonline_docum
 - Verify prose rules on `docs/providers/de_rlp.md` (no em dashes `\u2014`, no spaced double hyphens, no `product_id`, no `result.outcomes`).
 - Verify navigation and cross-reference links in `docs/README.md`, `mkdocs.yml`, and `docs/station-metadata.md`.
 - Verify packaged catalogue counts (`138` stations, `552` `station_products`, `501` `available`, `51` `unknown`, `0` `unavailable`, metadata states including `Burgen 2` `88977.0`, `rr.describe("de_rlp")` `license == "CC BY 4.0"` and `citation is None`).
-- Parse and verify the exact 6-column `"What you can retrieve"` table against `SERIES_SPECS` and the packaged catalogue across all 4 products.
+- Parse and verify the exact 6-column `"What you can retrieve"` table against `PRODUCT_SPECS` (`series.py`) and the packaged catalogue across all 4 products.
 - Execute both documented Python snippets inside `@pytest.mark.recorded("maintenance/observations/de_rlp/retrieval")`:
   - First snippet executes against genuine retained `retrieval_web/de-rlp-ret-ptm-q-2718040300` (with strict URL/SHA-256 replay) and matches the documented `Output:` block byte-for-byte.
   - Second snippet executes offline with network sends forbidden and verifies returned `rr.series(...)` and `rr.metadata(...)` DataFrames.
