@@ -60,9 +60,11 @@ level are unchanged from Step 1.
   2,984 stations: 2,878 Active, 47 Closed and 59 Suspended.
 - **Selecting measures:** identify in-scope measures from published fields
   (`parameter`, `period`, `valueStatistic`, `unitName`, `observationType`).
-  The retained measure inventories carry the fields that the embedded station
-  `measures` lack. Do not classify measures by pattern-matching notation
-  strings.
+  The measure inventories carry the fields that the embedded station
+  `measures` lack. Retain the listing and the inventories it needs in the same
+  acquisition batch. If an embedded measure cannot be classified from a
+  retained inventory, fail the build. Never drop or guess it. Do not classify
+  measures by pattern-matching notation strings.
 - **`station_id`:** the station's `notation`, exactly as published. It is
   unique across the listing, and every measure `@id` starts with it.
   - The reference says the SUID (`stationGuid`) is not always unique. Such
@@ -74,13 +76,18 @@ level are unchanged from Step 1.
     equivalent.
   - `stationGuid` and `colocatedStation` are published links only.
 - **Station-product associations:** come only from each station's own
-  `measures` list. Never match by name or proximity.
+  `measures` list. Never match by name or proximity. Each published measure
+  is its own source series, keyed by its `@id`. On 19 December 2026 no
+  station listed two in-scope measures for the same parameter, period and
+  statistic. If a later listing does, fail the build and take the case to
+  #592 rather than merging or choosing between them.
 
 ## Availability
 
 Every in-scope station-product is `unknown`. The `availability_reason` says
 that EA lists the measure for the station and that readings were not checked.
 `published_record_start_date` and `published_record_end_date` stay null.
+Set `last_catalogue_check` to the retrieval date of the retained listing.
 
 - Use neither `available` nor `unavailable`. A listing does not show that
   readings exist. On 18 December 2026, 34 of the 41 listed Qualified
@@ -146,7 +153,11 @@ Product rows must not claim more than earlier Efforts have established.
 temporal support, day definition, time zone and level datum. Facts it has not
 yet established stay `unknown` in the product table, as other providers do;
 never give them provisional values. Quantity and source unit are established
-by Step 1 and the measure inventories.
+by Step 1 and the measure inventories. As in the Ireland EPA port, frequency
+and statistic are Step 3 facts under the provider-port guide. They stay
+`unknown` here even though EA publishes `period` and `valueStatistic`. Products
+are told apart by `product_id` and `native_id`, and #592 adopts those facts
+later.
 
 ## Inputs and build
 
@@ -164,9 +175,18 @@ by Step 1 and the measure inventories.
 
 ## Completion evidence
 
+- **Tracker:** update the `uk_ea` note on the provider ports tracker
+  ([#870](https://github.com/RivRetrieve/RivRetrieve/issues/870)) to #591.
+  Fetch the latest body first and change only that line.
 - **Builder and catalogue:** the builder and packaged catalogue are on
-  `port/uk-ea` through a reviewed pull request. They rebuild reproducibly from
-  the retained inputs, and the catalogue and logic tests pass.
+  `port/uk-ea` through a reviewed pull request.
+  - They rebuild reproducibly from the retained inputs.
+  - `uk_ea` is enrolled in the shared rebuild in
+    `tests/test_catalogue_origin_certification.py`, as the
+    [testing guide](../../docs/maintenance/testing.md) describes.
+  - `uv run pytest --logic-only` passes.
+  - Merge that pull request with a merge commit, never a squash, because
+    catalogue provenance pins branch commits.
 - **Research record:**
   - its scope section reflects the Measured temperature narrowing;
   - it gains a Step 2 section with the field mappings, coverage limits, the
