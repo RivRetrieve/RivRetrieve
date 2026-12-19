@@ -171,6 +171,7 @@ def test_public_nve_failed_explicit_version_survives_physical_predicate(
         pytest.param("ie_opw", marks=pytest.mark.recorded("maintenance/observations/ie_opw/retrieval")),
         pytest.param("it_arpae", marks=pytest.mark.recorded("maintenance/observations/it_arpae/retrieval")),
         pytest.param("it_bolzano", marks=pytest.mark.recorded("maintenance/observations/it_bolzano/retrieval")),
+        pytest.param("it_piemonte", marks=pytest.mark.recorded("maintenance/observations/it_piemonte/retrieval")),
         pytest.param("uk_nrfa", marks=pytest.mark.recorded("maintenance/observations/uk_nrfa/retrieval")),
     ],
 )
@@ -342,6 +343,25 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
             variant="discharge_daily_mean",
         )
         start, end = "2024-01-01", "2024-12-31"
+    elif provider == "it_piemonte":
+        from tests.test_it_piemonte_recorded_public import _response_matching_request
+
+        class _ItPiemonteReplay:
+            def send(self, req):
+                return _response_matching_request(retained_evidence_root, "daily-PIE-001058-900-2020", req)
+
+        monkeypatch.setattr(discovery, "HttpClient", _ItPiemonteReplay)
+        selection = rr.pick(
+            rr.find(
+                provider=provider,
+                station="PIE-001058-900",
+                quantity="discharge",
+                frequency="P1D",
+                statistic="mean",
+            ),
+            variant="discharge_daily_mean",
+        )
+        start, end = "2020-01-01", "2020-12-31"
     elif provider == "ch_foen":
         from tests.test_partial_explicit_scope import _official_replay
 

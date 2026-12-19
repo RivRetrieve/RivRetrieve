@@ -94,6 +94,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "fr_hydroportail": (12_818, 0, 0),
         "ie_opw": (4_620, 0, 0),
         "it_arpae": (525, 496, 525),
+        "it_piemonte": (1_334, 1_219, 1_219),
         "lt_lhmt": (194, 0, 0),
         "nl_rws": (5_512, 0, 0),
         "no_nve": (44_118, 0, 0),
@@ -133,6 +134,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "ie_opw",
         "it_arpae",
         "it_bolzano",
+        "it_piemonte",
         "lt_lhmt",
         "nl_rws",
         "no_nve",
@@ -201,6 +203,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["it_arpae"] = (
         "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
         "citare la fonte, indicando “Arpae Emilia-Romagna” e l’indirizzo URL: https://www.arpae.it/, e segnalare se sono state apportate modifiche; fornire un link alla licenza (https://creativecommons.org/licenses/by/4.0/deed.it)",
+    )
+    expected_provider_terms["it_piemonte"] = (
+        "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
+        "Fonte: Arpa Piemonte - www.arpa.piemonte.it",
     )
     expected_provider_terms["nl_rws"] = (
         "Op de inhoud van deze website is de Creative Commons zero verklaring (CC0) van toepassing. Dit houdt in dat hergebruik van de inhoud van deze site is toegestaan, tenzij bij een bepaald onderdeel staat aangegeven dat een auteursrechtelijke uitzondering van toepassing is.",

@@ -78,6 +78,7 @@ ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(
         "ie_opw",
         "it_arpae",
         "it_bolzano",
+        "it_piemonte",
         "lt_lhmt",
         "nl_rws",
         "no_nve",
