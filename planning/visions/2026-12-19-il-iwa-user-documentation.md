@@ -70,7 +70,7 @@ No `RivRetrieve/verification-evidence` PR is required for Step 7.
    - Retrieve 1 week of daily mean discharge (`quantity="discharge"`, `frequency="P1D"`, `statistic="mean"`) at perennial northern gauge **`30120`** (Senir, Ma'yan Barukh) using `rr.find` and `rr.fetch(..., cache="bypass")` (for example, a wet winter week such as `2020-01-01` to `2020-01-07`).
    - Print a 3-row CSV preview (`time`, `time_zone`, `value`, `unit`), `result.data.height`, and `[(issue.severity, issue.code) for issue in result.issues]` (showing `[('info', 'provenance.license_not_established')]`).
    - Run the exact code block live against `data.gov.il` and include the exact verified output and the live check date.
-   - Briefly explain: `time_zone="unknown"`, `cache="bypass"`, why `provenance.license_not_established` is emitted (custom government licence with no short SPDX identifier; verbatim Hebrew terms and attribution clause are recorded in `rr.describe("il_iwa")` and `result.provenance`), that an informational issue is not a retrieval failure, and link to `../usage.md`.
+   - Briefly explain: `time_zone="unknown"`, `cache="bypass"`, why `provenance.license_not_established` is emitted (custom government licence with no short SPDX identifier; `rr.describe("il_iwa")` and `result.provenance` record the verbatim Hebrew attribution clause in `citation` while leaving `license` unset, and `rr.provenance("il_iwa")` records the verified verbatim Hebrew `terms` statements), that an informational issue is not a retrieval failure, and link to `../usage.md`.
 
 3. **Who measures, and who publishes:**
    - The Government Authority for Water and Sewage (Israel Water Authority) publishes hydrometric data collected by the Hydrological Service (`השירות ההידרולוגי`) on Israel's National Open Data Portal (`data.gov.il`).
@@ -78,7 +78,7 @@ No `RivRetrieve/verification-evidence` PR is required for Step 7.
      - `459` stations from `hydro_station` (`248` have verified non-null observations across the five supported products; `211` have `unknown` availability and remain selectable without guaranteeing data).
      - Coordinates for `458` stations are converted from Israel's statutory national grid (Israeli Transverse Mercator, `EPSG:2039`, unstated in the CKAN table metadata) to `EPSG:4326`; station `17141` has missing source coordinates (`crs="unknown"`).
      - `drainage_area` preserves source values verbatim, including undocumented values (`99999` at karst headwater gauges `30110` Banyas and `30131` Dan, and `0` at `23103` Haro'a); `15` stations carry a shared-catchment flag (`שטח משותף`) in the source registry.
-     - Explicit scope exclusions: springs (`maayanot`), spot water temperature (`water_temperature`), and lakes are outside the current scope; direct `e.data.gov.il` CSV file downloads are blocked to automated clients (`HTTP 403`), so RivRetrieve reads the CKAN DataStore JSON API (`package_show` and `datastore_search`).
+     - Explicit scope exclusions: springs (`spring_discharge`, `spring_monthly_volume`), spot water-quality and water-temperature records (`qual_per_hydro_station`, `jordan_hury_water_quality`), and lakes are outside the current scope; direct `e.data.gov.il` CSV file downloads are blocked to automated clients (`HTTP 403`), so RivRetrieve reads the CKAN DataStore JSON API (`package_show` and `datastore_search`).
 
 4. **What you can retrieve (exact verbatim table header):**
    - Table covering all 5 admitted products (all with `variant=None`):
@@ -110,7 +110,7 @@ No `RivRetrieve/verification-evidence` PR is required for Step 7.
    - Quote the publisher's **verbatim Hebrew attribution clause**:
      > בשימוש במידע, עליך לציין את מקור המידע.
    - Provide an `"In English, unofficially:"` explanation of the licence terms and attribution clause, and state explicitly that **the original Hebrew Data.Gov.il Open Data License is the only authoritative terms text users should follow**.
-   - Explain `rr.describe("il_iwa")` / `result.provenance` behavior: `citation` carries the verbatim Hebrew attribution clause, `license` is `None` (triggering informational `provenance.license_not_established` because the custom government licence has no short identifier), and the full verbatim Hebrew licence terms are stored in `rr.provenance(...)`.
+   - Explain `rr.describe("il_iwa")` / `result.provenance` / `rr.provenance("il_iwa")` behavior: `rr.describe("il_iwa")` and `result.provenance` carry the verbatim Hebrew attribution clause in `citation` and leave `license` unset (`None`, triggering informational `provenance.license_not_established` because the custom government licence has no short identifier), while `rr.provenance("il_iwa")` stores the verified verbatim Hebrew `terms` statements alongside `citation`.
    - Include a clearly labeled English **Suggested citation** block explicitly marked as a RivRetrieve suggestion (not publisher wording, and not a substitute for the original Hebrew Data.Gov.il licence terms above), naming the Israel Water Authority (Hydrological Service), Data.Gov.il, dataset name, and access date.
 
 8. **Sources:**
