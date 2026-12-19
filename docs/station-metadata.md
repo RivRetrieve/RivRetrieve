@@ -397,6 +397,9 @@ packaged catalogue descriptor offline; metadata notices appear in its
   licensing unestablished.
 - [IDEAM's terms](providers/co_ideam.md#terms-and-citation) require source attribution
   to IDEAM and apply CC BY-SA 4.0. Adaptations must follow the licence's share-alike conditions.
+- [LfU RLP's terms](providers/de_rlp.md#terms-and-citation) apply CC BY 4.0 across
+  Wasserportal RLP and require attribution to `Landesamt für Umwelt RLP`, a link to
+  the licence and data, access/status dates, and an indication of any modifications.
 - [Keskkonnaagentuur's terms](providers/ee_est.md#terms-and-citation) apply CC BY 4.0 and
   require source attribution under Section 13(4) of Estonia's Environmental Monitoring Act
   (*Keskkonnaseire seadus* § 13(4)).
