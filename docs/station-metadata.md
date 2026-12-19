@@ -75,6 +75,7 @@ of the source view.
 | [`fr_hubeau`](providers/fr_hubeau.md) | `libelle_station` | `libelle_cours_eau`, `libelle_masse_eau` | `superficie_reelle`, `superficie_topo`; `surface_bv` (km²) | `altitude`, `altitude_site`; `altitude_ref_alti_station` (m) |
 | [`fr_hydroportail`](providers/fr_hydroportail.md) | — | — | — | — |
 | [`ie_opw`](providers/ie_opw.md) | `station_name` | `WTO_OBJECT` | `CATCHMENT_SIZE` (km²) | — |
+| [`is_imo`](providers/is_imo.md) | `station_name` | `river` | — | — |
 | [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — |
 | [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — |
