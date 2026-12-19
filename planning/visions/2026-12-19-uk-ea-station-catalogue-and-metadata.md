@@ -126,11 +126,19 @@ under the evidence rules.
 
 Use only the existing shared roles:
 
-- **Station name:** `label`. One in-scope station publishes two labels
-  (`Beach's Mill`, `Beach'S Mill`). Keep both.
-- **Water body name:** `riverName`. 83 in-scope stations publish more than
-  one name, for example `Afon Tanat` and `River Tanat`. Keep every value and
-  never pick one.
+- **Station name:** `label`.
+- **Water body name:** `riverName`.
+- **Several published values:** one in-scope station publishes two labels
+  (`Beach's Mill`, `Beach'S Mill`). 83 publish more than one `riverName`, for
+  example `Afon Tanat` and `River Tanat`.
+  - The shared metadata path accepts exactly one native string per station
+    and field, so it cannot keep every value.
+  - At those stations, publish no value for that role. Never pick, join or
+    encode the values.
+  - Do not change shared metadata code, and do not split values across
+    `source_scope` partitions.
+  - Record the gap and the affected stations in the research record. Include
+    it in the #602 comment as a case for multi-valued fields.
 - **Drainage area:** `catchmentArea`, in km², as the reference defines it
   ("Area of the catchment related to this sampling point in km^2"). 731
   stations carry it, all of them flow stations. Missing values stay missing.
@@ -144,7 +152,7 @@ status, `statusReason`, `dataQualityMessage`, `dateOpened`, `dateClosed`,
 `nrfaStationID`, `nrfaStationURL` and `colocatedStation`. Record them in the
 research record as EA candidates for provider-specific station metadata.
 Comment on [#602](https://github.com/RivRetrieve/RivRetrieve/issues/602) with
-the field names only. This Effort does not wait for #602.
+the field names and the multi-valued name case only. This Effort does not wait for #602.
 
 ## Products
 
