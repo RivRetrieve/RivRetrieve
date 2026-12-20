@@ -8,6 +8,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from typing import Literal, TypedDict, cast
+from urllib.parse import quote  # noqa: TID251
 
 import polars as pl
 
@@ -394,7 +395,12 @@ def build_catalogue_descriptor(
                 core_support.setdefault("elevation_datum", []).append(entry["datum_support_fact"])
         fields = []
         for column, dtype in metadata.schema.items():
-            field = _croissant_field_entry(f"station_metadata/{column}", column, dtype, "station_metadata.parquet")
+            field = _croissant_field_entry(
+                f"station_metadata/{quote(column, safe='/:._-~')}",
+                column,
+                dtype,
+                "station_metadata.parquet",
+            )
             entry = by_column.get(column)
             if entry is not None and entry["in_extra"] and entry["support_fact"] is not None:
                 field["subjectOf"] = _fact_locator(entry["support_fact"])
