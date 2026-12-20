@@ -31,6 +31,7 @@ SOURCE_NAMESPACE = "de_niwis.daten"
 MISSING_SENTINEL = -777.0
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_STATION_ID_RE = re.compile(r"^DESM_[A-Za-z0-9._-]+$")
 
 _ROUTES_EVIDENCE = "catalogue:de_niwis:source.product.niwis_daily_routes"
 _SERIES_MEANING_EVIDENCE = "catalogue:de_niwis:source.product.series_meaning_witnesses"
@@ -131,6 +132,19 @@ def physical_facts(product_id: str, *, vertical_datum: str | None = None) -> Phy
         vertical_datum=datum_fact,
     )
     return fact.model_copy(update={"facts_id": stable_id(fact.model_dump_json(exclude={"facts_id"}))})
+
+
+def validate_station_id(station_id: str) -> str:
+    """Validate one NIWIS ``messstelleNr`` surface-water identifier before request dispatch."""
+    if (
+        not isinstance(station_id, str)
+        or not station_id
+        or station_id != station_id.strip()
+        or ".." in station_id
+        or _STATION_ID_RE.fullmatch(station_id) is None
+    ):
+        raise FatalContractError(f"Invalid de_niwis station_id: {station_id!r}")
+    return station_id
 
 
 def series_identity(product_id: str, *, origin: Literal["catalogue", "response"] = "catalogue") -> SourceIdentity:
@@ -274,4 +288,5 @@ __all__ = [
     "physical_facts",
     "series_identity",
     "source_series",
+    "validate_station_id",
 ]
