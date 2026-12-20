@@ -1,4 +1,4 @@
-"""Focused source-independent tests for the Iceland IMO (``is_imo``) Step 2 offline catalogue."""
+"""Focused source-independent tests for the Iceland IMO (``is_imo``) offline catalogue and declaration."""
 
 from __future__ import annotations
 
@@ -539,7 +539,7 @@ def test_build_catalogue_and_metadata_projection() -> None:
 
 
 def test_declaration_is_catalogue_only_with_baseline_policy() -> None:
-    from rivretrieve._internal.providers.is_imo.declaration import declaration
+    from rivretrieve._internal.providers.is_imo.declaration import declaration, load_station_codes
 
     assert isinstance(declaration.observations, CatalogueOnly)
     assert declaration.required_credentials == ()
@@ -548,8 +548,15 @@ def test_declaration_is_catalogue_only_with_baseline_policy() -> None:
     pol = declaration.service_policies[0]
     assert pol.service_id == "is_imo.wiskiweb"
     assert pol.host_origins == ("https://vedurstofa.wiskiweb.kisters.cloud",)
-    assert pol.recommendations.minimum_interval_seconds == 1.0
-    assert pol.recommendations.max_in_flight == 1
+    assert pol.operations == ("observations", "lookup", "catalogue_capture")
+    assert pol.recommendations.minimum_interval_seconds == 0.25
+    assert pol.recommendations.max_in_flight == 2
+
+    codes = load_station_codes()
+    assert len(codes) == 67
+    assert codes["V543"] == "vhm107"
+    assert codes["V669"] == "VHM669"
+    assert codes["V414"] == "vhm414"
 
 
 def test_packaged_catalogue_discovery_and_metadata_contracts() -> None:
