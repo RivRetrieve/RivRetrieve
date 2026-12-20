@@ -61,16 +61,28 @@ On `port/uk-ea` at `20b3e550`:
   `date`, `quality`, `completeness`, `qcode`, `valid`, `invalid`, `missing`)
   and `reading_annotation_columns(items)`.
 - `declaration.py` is `CatalogueOnly()` with the `uk_ea.hydrology` service
-  policy: one request in flight.
+  policy: one request in flight and a 1-second minimum interval. The interval
+  is a conservative baseline that #596 may revise; this Effort works within it.
 - The catalogue identifies each of the 12,502 station-products by its measure
   `@id`.
 
 Retained evidence so far is in collections `uk_ea-access-2026-12-18-v1`,
-`uk_ea-catalogue-2026-12-19-v1` and `uk_ea-series-2026-12-19-v1`. It includes
-the API reference (`uk-ea-hydrology-reference`), a `200` with `items: []` for
-an empty window (`uk-ea-readings-felsted-flow-i-900-empty-window`), and a `404`
-"No results found" for a measure that does not exist
-(`uk-ea-measure-felsted-level-daily-mean-absent`).
+`uk_ea-catalogue-2026-12-19-v1` and `uk_ea-series-2026-12-19-v1`. It includes:
+
+- the API reference (`uk-ea-hydrology-reference`);
+- a readings-route `200` with `items: []` for an empty window of an existing
+  measure (`uk-ea-readings-felsted-flow-i-900-empty-window`);
+- a readings-route `200` with `items: []` for a published measure that has no
+  readings (`uk-ea-readings-cosford-temp-m-86400`);
+- a `404` "No results found" for a measure that does not exist, retained from
+  the **measure resource** (`/id/measures/{id}.json`,
+  `uk-ea-measure-felsted-level-daily-mean-absent`), not from its readings route.
+
+Catalogue measure `@id` values are `http://` URIs such as
+`http://environment.data.gov.uk/hydrology/id/measures/{notation}`. They are
+identities, not request routes. Keep the published `@id` as the series
+identity, and send requests over `https://environment.data.gov.uk`, the only
+origin in the `uk_ea.hydrology` service policy.
 
 ## What the source publishes
 
@@ -84,7 +96,8 @@ From the retained API reference, to be rechecked rather than assumed:
 - Readings are "returned in sorted order, earliest to latest".
 - A default limit of 100,000 rows per call, raised with `_limit`, and a hard
   limit of 2,000,000 rows that "cannot be overridden" and "is subject to review".
-  `_offset` paging is documented for list endpoints.
+  `_offset` paging is documented for list endpoints in general; whether the
+  readings endpoints honour it is not established.
 - A queued batch API (`/hydrology/data/batch-readings/batch`) for larger
   requests, returning CSV.
 - Values "are subject to change after publication" (data.gov.uk record).
@@ -98,9 +111,14 @@ without data the normal API cannot supply. Record it in the research record as
 published but unused. Reconsider it only if EA lowers its hard limit so far that
 splitting a request by time no longer works.
 
-**One measure per request.** Request readings through the single-measure route,
-so a `404` for a withdrawn or unknown measure stays distinct from a `200` with
-no readings. Grouping several measures into one `/data/readings` call is a
+**One measure per request.** Request readings through the single-measure route.
+The aim is that a withdrawn or unknown measure stays distinct from an existing
+measure with no readings in the window. The retained `404` comes from the
+measure resource, so first establish what the readings route returns for an
+unknown measure. If it does not tell the two cases apart, keep the distinction
+through another single-measure route, such as the measure resource, or return
+to the maintainer if that is not feasible. Never report an unknown measure as
+an empty window. Grouping several measures into one `/data/readings` call is a
 possible later optimisation, adopted only if evidence shows that a withdrawn
 measure and a truncated response can both still be detected. It is not part of
 this Effort.
@@ -123,7 +141,13 @@ this. Record the observed lag in the research record so the provider page
 them `xsd:int`; every retained response sends strings such as `"9270"`.
 `reading_annotation_columns` currently rejects anything but a string. Change it
 to accept a JSON integer as well, stored as its exact decimal digits (`9270`
-becomes `"9270"`). Keep rejecting every other type, including floats, booleans
+becomes `"9270"`). This changes existing behaviour: update
+`tests/test_uk_ea_series.py::test_a_non_string_reading_field_is_an_unsupported_structure`,
+which asserts that `{"valid": 9166}` raises, and update the module docstring,
+the function docstring and the three field descriptions so they say that EA
+sends these values as strings and that an integer is stored as its decimal
+digits. No genuine integer example exists, so a small synthetic input is the
+right test for this rule. Keep rejecting every other type, including floats, booleans
 (note that a Python `bool` is an `int`) and nested values, as an unsupported
 source structure. The other four fields keep the string-only rule. Never rescale
 these values: their scale is unconfirmed and is question 4 in the unsent EA
@@ -153,17 +177,20 @@ agent, not open questions for the maintainer.
   Providers consume rendered bounds without shifting them. Check the edges that
   could lose rows: daily minimum and maximum readings stamped late in the day
   or on the next calendar day, the `date` filter's relation to `dateTime`, and
-  whether default padding covers them.
+  whether the engine's default ±2-day fetch padding (`WindowDeclaration.fetch_padding`
+  left unset) covers them.
 - **Request sizing and truncation.** Chunk sizes that stay well under the row
   limits, and a defensible way to detect a response that reached its limit,
-  whether by subdividing the window or by `_offset` paging. A truncated answer
+  whether by subdividing the window or, if the readings endpoints honour it, by
+  `_offset` paging. A truncated answer
   must never be reported as complete.
 - **Response meanings.** Map each case to an outcome: a `200` with readings, a
   `200` with `items: []`, a `404` "No results found", other HTTP failures, and
   malformed bodies. A `200` alone does not establish a complete answer.
 - **Measures with no readings.** A published measure with no readings at all
-  (for example 34 of the 41 Qualified daily-mean temperature measures on
-  18 December 2026) returns `200` with `items: []`. Report it truthfully per
+  returns `200` with `items: []` on the readings route
+  (`uk-ea-readings-cosford-temp-m-86400`); 34 of the 41 Qualified daily-mean
+  temperature measures returned no `latest` reading on 18 December 2026. Report it truthfully per
   request, without changing catalogue availability.
 
 Use the shared request-planning contracts named in the guide
@@ -185,7 +212,7 @@ authorization. None of the decisions above depends on its answers.
 
 ## Completion evidence
 
-- **Tracker:** on the provider ports tracker
+- **Tracker (when work starts):** on the provider ports tracker
   ([#870](https://github.com/RivRetrieve/RivRetrieve/issues/870)), change the
   `uk_ea` status note to show Step 4 (#586) in progress on `port/uk-ea`.
   Fetch the latest body first and change only that line.
