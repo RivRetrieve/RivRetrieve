@@ -23,6 +23,7 @@ import re
 from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
+from types import MappingProxyType
 from typing import Literal
 from uuid import uuid4
 
@@ -59,7 +60,11 @@ from rivretrieve._internal.request_planning import (
     WindowSubdivisionSpec,
     failure_targets_for_consumers,
 )
-from rivretrieve._internal.source_acquisition import FailedSourceRequest
+from rivretrieve._internal.source_acquisition import (
+    FailedSourceRequest,
+    SourceResponseMeaning,
+    http_response_meaning,
+)
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
     InventorySnapshot,
@@ -72,7 +77,6 @@ from rivretrieve._internal.source_series import (
 from rivretrieve._internal.transport import (
     HttpMethod,
     TransportFailure,
-    TransportFailureReason,
     TransportRequest,
     TransportResponse,
 )
@@ -87,6 +91,8 @@ _ORIGIN = "https://environment.data.gov.uk"
 _MEASURE_ID_PREFIX = "http://environment.data.gov.uk/hydrology/id/measures/"
 _MEASURE_LOOKUP = "uk_ea_measure"
 _NOT_FOUND_MESSAGE = "No results found"
+# The measure resource answers an unknown measure with 404 "No results found".
+_MEASURE_STATUS_MEANINGS = MappingProxyType({404: SourceResponseMeaning.NO_OBSERVATIONS})
 _HEADERS = {"Accept": "application/json"}
 # Published notations are URL-safe: SUIDs, composite keys and short codes joined by hyphens.
 _NOTATION = re.compile(r"[A-Za-z0-9._~-]+")
@@ -206,15 +212,13 @@ def _resolve_measure(
 
 
 def _is_unknown_measure(failure: TransportFailure | CredentialExchangeError) -> bool:
-    if (
-        not isinstance(failure, TransportFailure)
-        or failure.reason is not TransportFailureReason.HTTP_STATUS
-        or failure.status_code != 404
-        or failure.response is None
-    ):
+    if http_response_meaning(failure, _MEASURE_STATUS_MEANINGS) is not SourceResponseMeaning.NO_OBSERVATIONS:
+        return False
+    response = failure.response if isinstance(failure, TransportFailure) else None
+    if response is None:
         return False
     try:
-        document = json.loads(failure.response.content)
+        document = json.loads(response.content)
     except (UnicodeDecodeError, ValueError):
         return False
     return isinstance(document, dict) and document.get("message") == _NOT_FOUND_MESSAGE
