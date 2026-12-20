@@ -54,10 +54,19 @@ recording support and verifies their exact local bytes. Only those adopted membe
 enter packaged provenance. The full restricted receipt is not a package artifact.
 
 Review the resulting station metadata, provenance, descriptors and distribution
-contents before copying approved products into RivRetrieve. New name mappings need
-both retained-input checks and a separate disclosure decision. Keep candidate field review and disclosure decisions separate from verification
-of adopted mappings. Compare existing area fields with their approved baseline
-without changing scalar values, units or absence states.
+contents before copying approved products into RivRetrieve. Each built-in
+provider's station-metadata review is authored in the private archive at
+`declarations/<provider>/station_metadata.json` and staged uniformly at
+`maintenance/catalogue/<provider>/station_metadata.json` (with the legacy shared
+`maintenance/catalogue/station_metadata/review.json` retained temporarily until
+all built-in providers finish migrating to v4). The shared archive verifier
+discovers all providers in `BUILTIN_PROVIDER_IDS` dynamically and checks exact
+parity against `origins.STATION_METADATA_FIELDS` for both shared core columns
+and provider-specific extra columns. New name mappings need both retained-input
+checks and a separate disclosure decision. Keep candidate field review and
+disclosure decisions separate from verification of adopted mappings. Compare
+existing area fields with their approved baseline without changing scalar values,
+units or absence states.
 
 Use the private archive README to locate each provider's maintained checks:
 
