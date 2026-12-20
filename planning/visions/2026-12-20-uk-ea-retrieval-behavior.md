@@ -143,12 +143,14 @@ them `xsd:int`; every retained response sends strings such as `"9270"`.
 to accept a JSON integer as well, stored as its exact decimal digits (`9270`
 becomes `"9270"`). This changes existing behaviour: update
 `tests/test_uk_ea_series.py::test_a_non_string_reading_field_is_an_unsupported_structure`,
-which asserts that `{"valid": 9166}` raises, and update the module docstring,
+which asserts that `{"valid": 9166}` raises. Keep
+`test_reading_schema_declares_seven_published_string_fields` passing: it checks
+that the `valid` description contains `"xsd:int"` and `"never rescaled"`. Update the module docstring,
 the function docstring and the three field descriptions so they say that EA
 sends these values as strings and that an integer is stored as its decimal
 digits. No genuine integer example exists, so a small synthetic input is the
-right test for this rule. Keep rejecting every other type, including floats, booleans
-(note that a Python `bool` is an `int`) and nested values, as an unsupported
+right test for this rule. Keep rejecting every other type, including floats,
+booleans (note that a Python `bool` is an `int`) and nested values, as an unsupported
 source structure. The other four fields keep the string-only rule. Never rescale
 these values: their scale is unconfirmed and is question 4 in the unsent EA
 draft.
@@ -182,16 +184,15 @@ agent, not open questions for the maintainer.
 - **Request sizing and truncation.** Chunk sizes that stay well under the row
   limits, and a defensible way to detect a response that reached its limit,
   whether by subdividing the window or, if the readings endpoints honour it, by
-  `_offset` paging. A truncated answer
-  must never be reported as complete.
+  `_offset` paging. A truncated answer must never be reported as complete.
 - **Response meanings.** Map each case to an outcome: a `200` with readings, a
   `200` with `items: []`, a `404` "No results found", other HTTP failures, and
   malformed bodies. A `200` alone does not establish a complete answer.
 - **Measures with no readings.** A published measure with no readings at all
   returns `200` with `items: []` on the readings route
   (`uk-ea-readings-cosford-temp-m-86400`); 34 of the 41 Qualified daily-mean
-  temperature measures returned no `latest` reading on 18 December 2026. Report it truthfully per
-  request, without changing catalogue availability.
+  temperature measures returned no `latest` reading on 18 December 2026.
+  Report it truthfully per request, without changing catalogue availability.
 
 Use the shared request-planning contracts named in the guide
 (`SourceRequestPlanner`, `PlannedObservationRequest`, `WindowSubdivisionSpec`,
