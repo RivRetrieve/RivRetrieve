@@ -91,7 +91,9 @@ _ORIGIN = "https://environment.data.gov.uk"
 _MEASURE_ID_PREFIX = "http://environment.data.gov.uk/hydrology/id/measures/"
 _MEASURE_LOOKUP = "uk_ea_measure"
 _NOT_FOUND_MESSAGE = "No results found"
-# The measure resource answers an unknown measure with 404 "No results found".
+# The measure resource answers an unknown measure with 404 "No results found". This mapping only
+# classifies the failure for _is_unknown_measure, which reports no_match. Never pass it as a lookup's
+# response_meanings: the driver treats NO_OBSERVATIONS as an empty answer, which an unknown measure is not.
 _MEASURE_STATUS_MEANINGS = MappingProxyType({404: SourceResponseMeaning.NO_OBSERVATIONS})
 _HEADERS = {"Accept": "application/json"}
 # Published notations are URL-safe: SUIDs, composite keys and short codes joined by hyphens.
@@ -432,7 +434,9 @@ class UkEaRequestPlanner:
         for need in needs:
             measure = _validate_need(need, config)
             resolved = lookups.get((_MEASURE_LOOKUP, need.station, need.product))
-            if resolved is None or isinstance(resolved, LookupFailureResult) or resolved.value != measure:
+            if resolved is None:
+                raise FatalContractError(f"uk_ea measure lookup has no resolution for {need.station}/{need.product}")
+            if isinstance(resolved, LookupFailureResult) or resolved.value != measure:
                 continue
             coordinates = UkEaReadingsCoordinates(str(need.product), measure)
             requests.extend(

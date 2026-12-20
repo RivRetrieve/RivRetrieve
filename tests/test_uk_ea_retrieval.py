@@ -274,13 +274,15 @@ def test_a_missing_reading_stays_a_null_row_with_its_annotations() -> None:
 
 
 def test_an_empty_window_unknown_measure_and_failed_requests_stay_distinct() -> None:
-    a, b, c, d = "a-station", "b-station", "c-station", "d-station"
+    a, b, c, d, e = "a-station", "b-station", "c-station", "d-station", "e-station"
 
     def measures(measure: str, request: TransportRequest) -> TransportResponse:
         if measure.startswith(IDENTITY + b):
             return _response(request, 404, NOT_FOUND)
         if measure.startswith(IDENTITY + c):
             return _response(request, 404, b"<html>Not Found</html>")
+        if measure.startswith(IDENTITY + e):
+            return _response(request, 404, {"error": "Not Found", "message": "Gateway route missing"})
         return _response(request, 200, _measure_body(measure))
 
     def readings(measure: str, request: TransportRequest) -> TransportResponse:
@@ -289,15 +291,15 @@ def test_an_empty_window_unknown_measure_and_failed_requests_stay_distinct() -> 
         return _response(request, 200, _readings(measure, []))
 
     source = _Source(readings, measures)
-    acquired = _fetch(source, (a, b, c, d), (FLOW_MAX,), datetime(2030, 1, 1), datetime(2030, 1, 2))
+    acquired = _fetch(source, (a, b, c, d, e), (FLOW_MAX,), datetime(2030, 1, 1), datetime(2030, 1, 2))
 
     by_station = {outcome.station_id: outcome for outcome in _outcomes(acquired)}
     assert by_station[a].status is OutcomeStatus.EMPTY
     assert by_station[b].status is OutcomeStatus.NO_MATCH
     assert "No results found" in (by_station[b].reason or "")
-    assert c not in by_station and d not in by_station
+    assert c not in by_station and d not in by_station and e not in by_station
     failed = {item.series.station_id: item for item in acquired.failed_requests}
-    assert set(failed) == {c, d}
+    assert set(failed) == {c, d, e}
     assert failed[c].request.url == f"{HOST}{c}-{FLOW_MAX}.json"
     assert failed[d].request.url == f"{HOST}{d}-{FLOW_MAX}/readings.json"
     assert {issue.code for issue in acquired.issues} >= {"source.no_match"}
@@ -310,7 +312,8 @@ def test_an_empty_window_unknown_measure_and_failed_requests_stay_distinct() -> 
 
 
 def test_a_response_at_its_limit_is_split_and_never_reported_complete() -> None:
-    stamps = [f"2026-11-0{day}T{hour:02d}:00:00" for day in (1, 2) for hour in (3, 15)]
+    # 2026-11-02T00:00:00 sits exactly on the split point: it must come back once, from the second half.
+    stamps = ["2026-11-01T00:00:00", "2026-11-01T15:00:00", "2026-11-02T00:00:00", "2026-11-02T15:00:00"]
 
     def readings(measure: str, request: TransportRequest) -> TransportResponse:
         start = datetime.fromisoformat(str(request.params["mineq-dateTime"]).removesuffix("Z"))
@@ -453,6 +456,8 @@ def test_parse_reports_a_payload_at_its_limit_as_failed() -> None:
     )
     parsed = parse(payload, config())
     assert [outcome.status for outcome in parsed.outcomes] == [OutcomeStatus.FAILED]
+    assert parsed.outcomes[0].calls == (payload.acquisition_id,)
+    assert [issue.code for issue in parsed.issues] == ["source.acquisition_incomplete"]
     assert parsed.rows.is_empty()
     unlimited = parse(replace(payload, content=json.dumps(_readings(measure, rows, 3)).encode()), config())
     assert [outcome.status for outcome in unlimited.outcomes] == [OutcomeStatus.SUCCESS]

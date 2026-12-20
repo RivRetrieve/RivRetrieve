@@ -153,6 +153,7 @@ def parse_decoded(payload: Payload, provider_config: ProviderConfig, decoded: De
             station,
             product,
             f"uk_ea readings response reached its limit of {decoded.limit} rows and may be truncated",
+            code="source.acquisition_incomplete",
         )
     annotations = decoded.annotations
     definition = series_definition(
@@ -208,8 +209,10 @@ def parse_decoded(payload: Payload, provider_config: ProviderConfig, decoded: De
     return ParsedSeries(rows, (definition,), (inventory,), (outcome,), (), annotations=bundle)
 
 
-def failed_readings(payload: Payload, station: str, product: str, reason: str) -> ParsedSeries:
-    """Report one readings payload as failed with ``source.unsupported_structure``."""
+def failed_readings(
+    payload: Payload, station: str, product: str, reason: str, *, code: str = "source.unsupported_structure"
+) -> ParsedSeries:
+    """Report one readings payload as failed, linked to its source call."""
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
     outcome = RetrievalOutcome(
         outcome_id=stable_id(payload.acquisition_id, station, product, "failed"),
@@ -220,10 +223,11 @@ def failed_readings(payload: Payload, station: str, product: str, reason: str) -
         status=OutcomeStatus.FAILED,
         reason=reason,
         retrieved_at=retrieved,
+        calls=(payload.acquisition_id,),
     )
     issue = Issue(
         severity="error",
-        code="source.unsupported_structure",
+        code=code,
         message=reason,
         details={"station_id": station, "product_id": product, "outcome_id": outcome.outcome_id},
         provider_id=_PROVIDER_ID,
