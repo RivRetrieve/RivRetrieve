@@ -479,3 +479,74 @@ def test_build_and_write_format_v4_catalogue_roundtrip(tmp_path: Path) -> None:
     assert meta["elevation_datum"].to_list() == ["SNN76", "NHN"]
     assert meta["lizenz"].to_list() == ["cc by-sa 3.0", "dl-by-de/2.0"]
     assert meta["gkz"].to_list() == [9664, None]
+
+
+def test_packaged_de_niwis_offline_discovery_format_v4_metadata_and_catalogue_only() -> None:
+    import rivretrieve as rr
+
+    providers = rr.providers()
+    assert "de_niwis" in providers["provider_id"].to_list()
+    assert sorted(rr.products("de_niwis")) == ["abfluss", "wasserstand"]
+
+    sel = rr.find(provider="de_niwis")
+    assert len(sel.locations) == 395
+    assert {loc.crs for loc in sel.locations} == {"unknown"}
+
+    series_df = rr.series(sel)
+    assert series_df.height == 395 * 2
+    assert set(series_df["product_id"].to_list()) == {"abfluss", "wasserstand"}
+    assert set(series_df["admission"].to_list()) == {"unsupported"}
+
+    q_avail = rr.find(provider="de_niwis", quantity="discharge")
+    w_avail = rr.find(provider="de_niwis", quantity="stage")
+    assert len(q_avail.locations) == 395
+    assert len(w_avail.locations) == 395
+
+    core_meta = rr.metadata(sel)
+    assert core_meta.height == 395
+    assert core_meta["station_name"].null_count() == 0
+    assert core_meta["water_body_name"].null_count() == 0
+    assert core_meta["drainage_area_km2"].null_count() == 0
+    assert core_meta["elevation_m"].null_count() == 0
+    assert core_meta["elevation_datum"].null_count() == 0
+    assert core_meta["elevation_datum"].n_unique() == 16
+
+    extra_meta = rr.metadata(sel, extra=True)
+    assert extra_meta.height == 395
+    for col in (
+        "landcode",
+        "lizenz",
+        "institution",
+        "betreiber",
+        "urlInstitution",
+        "urlBetreiber",
+        "urlMessstelle",
+        "gkz",
+        "lageGewaesser",
+        "bemerkung",
+    ):
+        assert col in extra_meta.columns
+    assert extra_meta.schema["gkz"] == pl.Int64
+    assert extra_meta["gkz"].drop_nulls().len() == 329
+    cc_by_sa = extra_meta.filter(pl.col("lizenz") == "cc by-sa 3.0")
+    assert cc_by_sa.height == 10
+    assert "DESM_DEXX581000" in cc_by_sa["station_id"].to_list()
+
+    fields_df = rr.metadata_fields("de_niwis")
+    assert fields_df.height == 15
+    assert fields_df.filter(pl.col("column") == "gkz").row(0, named=True)["dtype"] == "Int64"
+    assert fields_df.filter(pl.col("column") == "ezgGroesse").row(0, named=True)["source_unit"] == "km²"
+    assert fields_df.filter(pl.col("column") == "hoehePnp").row(0, named=True)["datum_column"] == "hoehensystem"
+
+    descriptor = rr.describe("de_niwis")
+    assert descriptor["name"] == "rivretrieve-de_niwis-catalogue"
+    assert "license" not in descriptor
+    assert "citation" not in descriptor
+
+    policy = rr.policy("de_niwis")
+    assert [svc.service_id for svc in policy.services] == ["de_niwis.api"]
+
+    one = rr.find(provider="de_niwis", station="DESM_DETH252401", quantity="discharge")
+    with pytest.raises(Exception, match="(?i)catalogue|observation|not implemented|unavailable|refus"):
+        rr.fetch(one, start="2026-12-01", end="2026-12-02")
+
