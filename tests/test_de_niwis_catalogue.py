@@ -289,6 +289,7 @@ def test_build_and_write_format_v4_catalogue_roundtrip(tmp_path: Path) -> None:
             facts=(
                 "source.station.messstelle_and_stammdaten",
                 "source.product.niwis_daily_routes",
+                "source.product.series_meaning_witnesses",
                 "source.station_product.abfluss_membership",
                 "source.station_product.wasserstand_membership",
             ),
@@ -398,6 +399,36 @@ def test_build_and_write_format_v4_catalogue_roundtrip(tmp_path: Path) -> None:
                 revision="0" * 40,
                 repository_path="src/rivretrieve/_internal/providers/de_niwis/origins.py",
                 symbol="STATION_METADATA_NOTICE",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_niwis/annotations.py",
+                symbol="DE_NIWIS_OBSERVATION_SCHEMA",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_niwis/series.py",
+                symbol="PRODUCT_SPECS",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_niwis/series.py",
+                symbol="physical_facts",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_niwis/series.py",
+                symbol="catalogue_product_rows",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_niwis/series.py",
+                symbol="describe_associations",
             ),
             CodeReference(
                 repository="https://github.com/RivRetrieve/RivRetrieve",

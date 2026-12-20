@@ -30,7 +30,6 @@ from rivretrieve._internal.catalogues.inputs import (
     selected_supporting_inputs_from_captures,
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, read_native_table, stamp_native_table
-from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
@@ -41,7 +40,6 @@ from rivretrieve._internal.catalogues.schemas import (
     StationCatalog,
     StationProductCatalog,
 )
-from rivretrieve._internal.catalogues.source_descriptions import generic_source_descriptions
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
@@ -50,6 +48,13 @@ from rivretrieve._internal.providers.de_niwis.origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
+)
+from rivretrieve._internal.providers.de_niwis.series import (
+    MISSING_SENTINEL,
+    PRODUCT_SPECS,
+    ProductSpec,
+    catalogue_product_rows,
+    describe_associations,
 )
 
 __all__ = [
@@ -71,40 +76,7 @@ __all__ = [
 PROVIDER_ID = ProviderId("de_niwis")
 PROVIDER_NAME = "Bundesanstalt für Gewässerkunde (BfG) / LAWA NIWIS"
 _SURFACE_WATER_PARAMS = frozenset({"Abfluss", "Wasserstand"})
-_MISSING_SENTINEL = -777.0
-
-
-@dataclass(frozen=True, slots=True)
-class ProductSpec:
-    product_id: str
-    observed_property: str
-    unit: str
-    native_id: str
-    membership_column: str
-    available_reason: str
-    unknown_reason: str
-
-
-PRODUCT_SPECS: tuple[ProductSpec, ...] = (
-    ProductSpec(
-        product_id="abfluss",
-        observed_property="discharge",
-        unit="m3/s",
-        native_id="abfluss",
-        membership_column="has_abfluss",
-        available_reason="Non-sentinel daily discharge witnessed in retained NIWIS two-pass /api/daten/abfluss captures.",
-        unknown_reason="No finite non-sentinel discharge witnessed in retained NIWIS two-pass /api/daten/abfluss captures.",
-    ),
-    ProductSpec(
-        product_id="wasserstand",
-        observed_property="stage",
-        unit="m",
-        native_id="wasserstand",
-        membership_column="has_wasserstand",
-        available_reason="Non-sentinel daily stage witnessed in retained NIWIS two-pass /api/daten/wasserstand captures.",
-        unknown_reason="No finite non-sentinel stage witnessed in retained NIWIS two-pass /api/daten/wasserstand captures.",
-    ),
-)
+_MISSING_SENTINEL = MISSING_SENTINEL
 
 NATIVE_SOURCE_SCHEMA = pl.Schema(
     {
@@ -281,17 +253,7 @@ def station_native_table(
 
 
 def _build_products() -> ProductCatalog:
-    rows = [
-        product_row(
-            PROVIDER_ID,
-            spec.product_id,
-            observed_property=spec.observed_property,
-            unit=spec.unit,
-            native_id=spec.native_id,
-        )
-        for spec in PRODUCT_SPECS
-    ]
-    return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
+    return pl.DataFrame(catalogue_product_rows(), schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
 
 
 def _build_stations(native_table: NativeTable) -> StationCatalog:
@@ -313,7 +275,7 @@ def _build_station_products(native_table: NativeTable, checked_on: date) -> Stat
     rows: list[dict[str, object]] = []
     for row in native_table.data.iter_rows(named=True):
         station_id = row["station_id"]
-        for spec in PRODUCT_SPECS:
+        for spec in PRODUCT_SPECS.values():
             available = bool(row[spec.membership_column])
             rows.append(
                 {
@@ -362,15 +324,8 @@ def build_catalogue(
     products = _build_products()
     station_products = _build_station_products(native_table, checked_on)
     provider_info = _build_provider_info(checked_on, provenance)
-    base_artifact = packaged_catalogue_artifact_from_components(
-        provider_info,
-        products,
-        stations,
-        station_products,
-        acquisition_provenance=provenance,
-        on_issue="raise",
-    )
-    source_descriptions = generic_source_descriptions(base_artifact, None)
+    station_datums = dict(native_table.data.select("station_id", "hoehensystem").iter_rows())
+    source_descriptions = describe_associations(station_datums)
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -445,7 +400,14 @@ def _read_selection_and_originals(
                 raise FatalContractError("de_niwis selection requires exactly one 'messstelle' capture")
             messstelle_payload = json.loads(body_bytes)
             messstelle_retrieved_at = RetrievedAt(rec.retrieved_at)
-        elif kind not in ("terms_nutzungsbedingungen", "terms_datenquellen_lizenzen", "api_docs", "glossar", "ui_chunk"):
+        elif kind not in (
+            "terms_nutzungsbedingungen",
+            "terms_datenquellen_lizenzen",
+            "api_docs",
+            "glossar",
+            "ui_chunk",
+            "faq",
+        ):
             raise FatalContractError(f"Unsupported de_niwis capture kind {kind!r}")
 
     if messstelle_payload is None or messstelle_retrieved_at is None:
