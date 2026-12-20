@@ -352,51 +352,73 @@ def test_projector_rejects_invalid_inputs(fault):
         )
 
 
+def _assert_provider_metadata_declarations(
+    provider: str,
+    fields: tuple[object, ...],
+    declarations: tuple[tuple[str, str | None], ...],
+) -> None:
+    """Validate uniform per-provider station metadata declarations with bounded v3 transition support."""
+    from rivretrieve._internal.catalogues.station_metadata import MetadataField, StationMetadataField
+
+    assert isinstance(fields, tuple)
+    assert (
+        f"src/rivretrieve/_internal/providers/{provider}/origins.py",
+        "STATION_METADATA_FIELDS",
+    ) in declarations
+
+    v4_review = (f"maintenance/catalogue/{provider}/station_metadata.json", None)
+    if v4_review in declarations:
+        assert all(isinstance(field, StationMetadataField) for field in fields)
+        if provider in ("ba_fhmzbih", "fr_hydroportail", "th_thaiwater"):
+            assert all(field.core_column == "drainage_area_km2" for field in fields)
+        return
+
+    legacy_reviews = (
+        ("maintenance/catalogue/station_metadata/review.json", None),
+        (f"maintenance/catalogue/{provider}/official/selection.json", None),
+    )
+    assert any(review in declarations for review in legacy_reviews)
+    assert all(isinstance(field, MetadataField) for field in fields)
+    if provider in ("ba_fhmzbih", "fr_hydroportail", "th_thaiwater"):
+        assert all(field.attribute_role == "drainage_area" for field in fields)
+
+
 def test_metadata_declarations_cover_providers_without_unreviewed_names():
     from importlib import import_module
 
-    from rivretrieve._internal.catalogues.station_metadata import MetadataField
     from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 
     for provider in BUILTIN_PROVIDER_IDS:
         origins = import_module(f"rivretrieve._internal.providers.{provider}.origins")
-        fields = origins.STATION_METADATA_FIELDS
-        review = (
-            "maintenance/catalogue/pe_senamhi/official/selection.json"
-            if provider == "pe_senamhi"
-            else "maintenance/catalogue/at_ehyd/official/selection.json"
-            if provider == "at_ehyd"
-            else "maintenance/catalogue/be_wal/official/selection.json"
-            if provider == "be_wal"
-            else "maintenance/catalogue/bg_nimh/official/selection.json"
-            if provider == "bg_nimh"
-            else "maintenance/catalogue/it_bolzano/official/selection.json"
-            if provider == "it_bolzano"
-            else "maintenance/catalogue/co_ideam/official/selection.json"
-            if provider == "co_ideam"
-            else "maintenance/catalogue/dk_vanda/official/selection.json"
-            if provider == "dk_vanda"
-            else "maintenance/catalogue/ee_est/official/selection.json"
-            if provider == "ee_est"
-            else "maintenance/catalogue/ie_opw/official/selection.json"
-            if provider == "ie_opw"
-            else "maintenance/catalogue/it_arpae/official/selection.json"
-            if provider == "it_arpae"
-            else "maintenance/catalogue/it_piemonte/official/selection.json"
-            if provider == "it_piemonte"
-            else "maintenance/catalogue/si_arso/official/selection.json"
-            if provider == "si_arso"
-            else "maintenance/catalogue/station_metadata/review.json"
+        _assert_provider_metadata_declarations(
+            provider,
+            origins.STATION_METADATA_FIELDS,
+            origins.CATALOGUE_BUILD_DECLARATIONS,
         )
-        assert (review, None) in origins.CATALOGUE_BUILD_DECLARATIONS
-        assert (
-            f"src/rivretrieve/_internal/providers/{provider}/origins.py",
-            "STATION_METADATA_FIELDS",
-        ) in origins.CATALOGUE_BUILD_DECLARATIONS
-        assert isinstance(fields, tuple)
-        assert all(isinstance(field, MetadataField) for field in fields)
-        if provider in ("ba_fhmzbih", "fr_hydroportail", "th_thaiwater"):
-            assert all(field.attribute_role == "drainage_area" for field in fields)
+
+
+def test_metadata_declaration_contract_enforces_per_provider_v4_path_and_transition_guard():
+    from rivretrieve._internal.catalogues.station_metadata import MetadataField, StationMetadataField
+
+    v4_field = StationMetadataField("name", "String", core_column="station_name")
+    v3_field = MetadataField("station_name", "name")
+    origins_ref = ("src/rivretrieve/_internal/providers/example/origins.py", "STATION_METADATA_FIELDS")
+    v4_path = ("maintenance/catalogue/example/station_metadata.json", None)
+    legacy_path = ("maintenance/catalogue/station_metadata/review.json", None)
+
+    _assert_provider_metadata_declarations("example", (v4_field,), (origins_ref, v4_path))
+    _assert_provider_metadata_declarations("example", (), (origins_ref, v4_path))
+    _assert_provider_metadata_declarations("example", (), (origins_ref, legacy_path))
+    _assert_provider_metadata_declarations("example", (v3_field,), (origins_ref, legacy_path))
+
+    with pytest.raises(AssertionError):
+        _assert_provider_metadata_declarations("example", (v4_field,), (origins_ref, legacy_path))
+    with pytest.raises(AssertionError):
+        _assert_provider_metadata_declarations("example", (v3_field,), (origins_ref, v4_path))
+    with pytest.raises(AssertionError):
+        _assert_provider_metadata_declarations("example", (v4_field, v3_field), (origins_ref, v4_path))
+    with pytest.raises(AssertionError):
+        _assert_provider_metadata_declarations("example", (v4_field,), (origins_ref,))
 
 
 @pytest.mark.parametrize(
