@@ -119,10 +119,11 @@ all temporary captures, prepared packages, publication outputs, and independent
     east in southern France, dropped leading zeroes in minutes shifting `9040`,
     `5048`, `5071`, `5053` by 31–58 km, stale latitude shifting `2133` by
     74 km, and `13` `seconds == 60` strings).
-  - Following [si_arso/origins.py](../../src/rivretrieve/_internal/providers/si_arso/origins.py),
-    [dk_vanda/origins.py](../../src/rivretrieve/_internal/providers/dk_vanda/origins.py),
-    and `ee_est/origins.py` precedent, transform `xetrs89` / `yetrs89` offline
-    using `PyprojCrsConversion(source_crs="EPSG:25830", target_crs="EPSG:4326")`
+  - Following [si_arso/origins.py](../../src/rivretrieve/_internal/providers/si_arso/origins.py)
+    (`ConstantCrsConversion`), [dk_vanda/origins.py](../../src/rivretrieve/_internal/providers/dk_vanda/origins.py),
+    and [ee_est/origins.py](../../src/rivretrieve/_internal/providers/ee_est/origins.py)
+    precedent, transform `xetrs89` / `yetrs89` offline using
+    `PyprojCrsConversion(source_crs="EPSG:25830", target_crs="EPSG:4326")`
     and publish `crs = "EPSG:4326"` via `ConstantCrsConversion` (backed by
     `AnuarioMemoria_2021_2022.pdf` p. 24: *"las coordenadas UTM30 para su
     localización en el Datum ETRS89"*). Runtime users remain completely
@@ -153,13 +154,15 @@ and `0` conflicting duplicates across all `1,508` stations on 2026-12-20:
      `core_column="station_name"`
   2. `corriente` (`String`, joined from `cdr.csv` via `num_cuenca`,
      `1,508/1,508`) → `core_column="water_body_name"`
-  3. `suprest` (`Int64` or `Float64`, `source_unit="km²"`, `1,508/1,508`,
-     backed by `Descripción_Tablas_Mto.pdf` p. 5: *"Superficie vertiente a la
-     estación de aforos (km²)"*) → `core_column="drainage_area_km2"`
-  4. `alti` (`Int64` or `Float64`, `source_unit="m"`, `1,501/1,508`, backed by
+  3. `suprest` (`Float64`, `source_unit="km²"`, `1,508/1,508`, backed by
+     `Descripción_Tablas_Mto.pdf` p. 5: *"Superficie vertiente a la estación de
+     aforos (km²)"*; using `Float64` so Format v4 lossless deduplication sets
+     `in_extra=False`) → `core_column="drainage_area_km2"`
+  4. `alti` (`Float64`, `source_unit="m"`, `1,501/1,508`, backed by
      `Descripción_Tablas_Mto.pdf` p. 5: *"Altura de la estación de aforos (m)"*;
-     preserve `1299`'s `0` verbatim without guessing it is missing; no vertical
-     datum published → `datum=None`, `datum_field=None`,
+     preserve `1299`'s `0.0` verbatim without guessing it is missing; using
+     `Float64` so Format v4 lossless deduplication sets `in_extra=False`; no
+     vertical datum published → `datum=None`, `datum_field=None`,
      `elevation_datum=null`) → `core_column="elevation_m"`
 - **Provider-specific extra columns (`9` fields, `core_column=None`, exposed
   via `rr.metadata(sel, extra=True)`):**
@@ -167,12 +170,12 @@ and `0` conflicting duplicates across all `1,508` stations on 2026-12-20:
     `gr_cuenca.csv`), `munombre` (`String`, from `muni.csv`), `prov_nombre`
     (`String`, from `prov.csv`), `serv` (`Int64`: `0` out of service, `1` in
     service), `cod_saih` (`String`, `606/1,508`).
-  - Supplemental physical & caveat fields: `suprcnc` (`Int64` or `Float64`,
+  - Supplemental physical & caveat fields: `suprcnc` (`Float64`,
     `source_unit="km²"`, river-reach basin area per `Descripción_Tablas_Mto.pdf`),
-    `altimax` (`Int64` or `Float64`, `source_unit="m"`, `720/1,508`, max
-    catchment elevation per `Descripción_Tablas_Mto.pdf`), `comentario`
-    (`String`, `597/1,508`), and `observ1` (`String`, `543/1,508`, carrying
-    official rating-curve and revision caveats).
+    `altimax` (`Float64`, `source_unit="m"`, `720/1,508`, max catchment
+    elevation per `Descripción_Tablas_Mto.pdf`), `comentario` (`String`,
+    `597/1,508`), and `observ1` (`String`, `543/1,508`, carrying official
+    rating-curve and revision caveats).
 - **Format v4 build-input & export contract (`publication.py:_bind_catalogue_build_inputs_v4`):**
   Every fact named in `StationMetadataField.support_facts` must resolve to a
   direct (non-transformation), non-runtime source binding listed in
@@ -237,10 +240,12 @@ Per the settled Step 1 vision and [docs/catalogue-provenance.md](../../docs/cata
     `exact_text`).
   - Keep each issuing body's statements strictly on its own `SourceRecord`:
     bind `provider.citation` solely to **MITECO** as statutory owner/issuer
-    (`len({source.issuer ...}) == 1`), and record **CEH–CEDEX** as portal
-    `operator` (or a separate `SourceRecord` whose `aviso_legal.htm` stays on
-    CEH's material rather than merging into MITECO's `provider.citation`
-    binding).
+    (`len({source.issuer ...}) == 1`). If **CEH–CEDEX** is recorded as portal
+    `operator` on MITECO's `SourceRecord` (via
+    `build_selected_acquisition_provenance`), do not attach CEH's
+    `aviso_legal.htm` as a `SourceStatement` on MITECO's `SourceRecord`; use a
+    separate `SourceRecord` for CEH–CEDEX if recording a CEH `SourceStatement`
+    in `provenance.json`.
 - **`STATION_METADATA_NOTICE`:** State MITECO & CEH–CEDEX publisher identity
   (9 *Confederaciones Hidrográficas* + Augas de Galicia), MITECO's free-reuse
   and attribution terms alongside CEH's site-wide legal notice / informative
@@ -277,18 +282,27 @@ Per the settled Step 1 vision and [docs/catalogue-provenance.md](../../docs/cata
      `docs/request-policies.md` so all doc/policy reference checks stay green.
 2. **Tests, Format v4 coexistence, and controlled verification:**
    - Enroll `es_cedex` in `tests/test_catalogue_origin_certification.py`
-     (including `metadata_fields.json` in Format v4 expected names and receipt
-     sets), `tests/_provenance.py`, `tests/test_packaging_carries_catalogues.py`,
-     and `tests/test_internal_catalogue_origins.py`.
-   - Because `port/es-cedex` branches from `4bbf0c57` where existing built-ins
-     remain Format v3, update any shared manifest-wide tests that assume every
-     built-in is Format v3 (`tests/test_catalogue_lazy_pushdown.py`,
-     `tests/test_catalogue_descriptor.py`, `tests/test_station_metadata.py`,
-     `tests/test_station_metadata_areas.py`, `tests/test_catalogue_evidence.py`)
-     to branch cleanly on `catalogue_format_version in {3, 4}` without
-     weakening v3 guarantees for existing providers.
+     (updating Format v4 `expected_names` and `unchanged` parity to include
+     `metadata_fields.json`, adding the `ConstantCrsConversion` branch in
+     `_assert_reviewed_crs`, and updating receipt sets),
+     `tests/test_packaging_carries_catalogues.py`, and
+     `tests/test_internal_catalogue_origins.py`. Do not enroll `es_cedex` in
+     the legacy v3 `tests/_provenance.py` helper; instead, add `es_cedex` to
+     the legacy-projection exclusion sets in `tests/test_catalogue_evidence.py`
+     and cover it via Format v4 metadata-lineage checks.
+   - Update manifest-wide provider/policy count assertions and Format v3/v4
+     coexistence checks on `port/es-cedex` (branched from `4bbf0c57`, where the
+     31 existing built-ins remain Format v3) without weakening v3 guarantees:
+     `tests/test_discovery.py`, `tests/test_frequency.py`,
+     `tests/test_provider_service_policies.py`, `tests/test_documentation.py`,
+     `tests/test_reference_contracts.py`, `tests/test_catalogue_lazy_pushdown.py`,
+     `tests/test_catalogue_descriptor.py` (reading `metadata_fields.json` in
+     `_inputs()` when present), `tests/test_station_metadata.py` (allowing
+     `MetadataField | StationMetadataField` and mapping `es_cedex`'s
+     `selection.json`), and `tests/test_station_metadata_areas.py` (adding
+     `es_cedex` and a Format v4 branch).
    - Add focused offline tests (`tests/test_es_cedex_catalogue.py`) covering
-     `rr.find("es_cedex")`, `rr.metadata(..., extra=False)`,
+     `rr.find(provider="es_cedex")`, `rr.metadata(..., extra=False)`,
      `rr.metadata(..., extra=True)`, `rr.metadata_fields("es_cedex")`,
      `rr.describe("es_cedex")`, `rr.policy("es_cedex")`, `crs="EPSG:4326"`
      coordinate spot-checks (including negative-easting Galicia `1510` and
