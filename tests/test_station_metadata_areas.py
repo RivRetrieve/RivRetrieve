@@ -79,21 +79,27 @@ SOURCE_FIELDS = {
 def test_canadian_example_and_product_deduplication() -> None:
     gauges = rr.find(provider="ca_eccc", station="02GA010", quantity="discharge", frequency="P1D", statistic="mean")
     gauge = rr.pick(gauges, station="02GA010")
-    expected = pl.DataFrame(
-        [
-            ("ca_eccc", "02GA010", "DRAINAGE_AREA_EFFECT", None, "Float64", "km2", "source_null"),
-            ("ca_eccc", "02GA010", "DRAINAGE_AREA_GROSS", "1035.0", "Float64", "km2", "value"),
-        ],
-        schema=AREA_SCHEMA,
-        orient="row",
-    )
-    assert_frame_equal(_areas(gauge), expected)
+    meta = rr.metadata(gauge, extra=True)
+    assert meta.height == 1
+    assert meta["drainage_area_km2"].to_list() == [1035.0]
+    assert meta["DRAINAGE_AREA_EFFECT"].to_list() == [None]
+    fields = rr.metadata_fields(gauge).filter(pl.col("column").is_in(["DRAINAGE_AREA_EFFECT", "DRAINAGE_AREA_GROSS"]))
+    assert dict(fields.select("column", "source_unit").iter_rows()) == {
+        "DRAINAGE_AREA_EFFECT": "km2",
+        "DRAINAGE_AREA_GROSS": "km2",
+    }
+    assert dict(fields.select("column", "core_column").iter_rows()) == {
+        "DRAINAGE_AREA_EFFECT": None,
+        "DRAINAGE_AREA_GROSS": "drainage_area_km2",
+    }
     all_products = rr.find(provider="ca_eccc", station="02GA010")
     assert len(all_products.series) > 1
-    assert_frame_equal(_areas(all_products), expected)
+    assert_frame_equal(rr.metadata(all_products, extra=True), meta)
 
 
 def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.station_metadata import CORE_METADATA_SCHEMA
+
     def forbidden(*args: object, **kwargs: object) -> None:
         raise AssertionError("Drainage lookup must not use network or credentials")
 
@@ -103,50 +109,25 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(discovery, "dotenv_values", forbidden)
     selection = rr.find()
     before = rr.as_frame(selection)
-    source = rr.metadata(selection, view="source")
-    result = _area_columns(source)
-    names = source.filter((pl.col("attribute_role") == "station_name") & (pl.col("state") != "no_metadata"))
-    source_keys = ["provider_id", "station_id", "attribute_role", "source_field", "source_scope"]
-    assert not names.select(source_keys).is_duplicated().any()
-    spellings: dict[tuple[str, str], set[str]] = {}
-    for provider, station, raw in names.select("provider_id", "station_id", "source_value").iter_rows():
-        value = None if raw is None else json.loads(raw)
-        if isinstance(value, str) and value.strip():
-            spellings.setdefault((provider, station), set()).add(value)
-    expected_names = pl.DataFrame(
-        [
-            (provider, station, next(iter(values)) if len(values) == 1 else None)
-            for (provider, station), values in spellings.items()
-        ],
-        schema={"provider_id": pl.String, "station_id": pl.String, "station_name": pl.String},
-        orient="row",
-    )
-    expected_names = (
-        before.select("provider_id", "station_id")
-        .unique()
-        .join(expected_names, on=["provider_id", "station_id"], how="left")
-        .sort("provider_id", "station_id")
-    )
     summary = rr.metadata(selection)
-    assert "station_name_alternatives" not in summary.columns
-    assert_frame_equal(summary.select(expected_names.columns), expected_names)
+    assert summary.schema == CORE_METADATA_SCHEMA
     keys = ["provider_id", "station_id"]
-    assert_frame_equal(result.select(keys).unique().sort(keys), before.select(keys).unique().sort(keys))
-    assert result.select(*keys, "source_field").is_duplicated().sum() == 0
-    assert set(result["provider_id"]) == set(BUILTIN_PROVIDER_IDS)
+    assert_frame_equal(summary.select(keys).sort(keys), before.select(keys).unique().sort(keys))
+    assert set(summary["provider_id"]) == set(BUILTIN_PROVIDER_IDS)
     assert_frame_equal(rr.as_frame(selection), before)
-    # Same station strings in different providers must not collapse.
     overlapping = before.select(keys).unique().group_by("station_id").len().filter(pl.col("len") > 1)
     assert overlapping.height > 0
+    by_provider = rr.metadata_by_provider(selection)
+    assert set(by_provider) == set(BUILTIN_PROVIDER_IDS)
+    assert sum(frame.height for frame in by_provider.values()) == summary.height
+    all_fields = rr.metadata_fields()
     for provider in ("ar_ina", "cl_dga", "co_ideam", "lt_lhmt", "pe_senamhi", "th_thaiwater"):
-        absent = result.filter(pl.col("provider_id") == provider)
-        assert set(absent["state"]) == {"no_metadata"}
-        assert (
-            absent.select("source_field", "source_value", "source_dtype", "source_unit").null_count().row(0)
-            == (absent.height,) * 4
-        )
-    assert "lakeArea" not in result["source_field"]
-    assert "regulationArea" not in result["source_field"]
+        absent = summary.filter(pl.col("provider_id") == provider)
+        assert absent["drainage_area_km2"].null_count() == absent.height
+        prov_fields = all_fields.filter(pl.col("provider_id") == provider)
+        assert "drainage_area_km2" not in prov_fields["core_column"].drop_nulls().to_list()
+    assert "lakeArea" not in all_fields["source_field"]
+    assert "regulationArea" not in all_fields["source_field"]
 
 
 @pytest.mark.parametrize(
@@ -366,29 +347,14 @@ def test_poland_area_unit_is_aligned_and_supported_by_the_retained_workbook(monk
     monkeypatch.setattr(discovery, "_resolve_credentials", forbidden)
     monkeypatch.setattr(discovery, "dotenv_values", forbidden)
     selection = rr.find(provider="pl_imgw")
-    source = _areas(selection).sort("station_id")
-    assert source.height == 1301
-    assert set(source["source_field"]) == {"area"}
-    assert set(source["source_dtype"]) == {"Float64"}
-    assert set(source["source_unit"]) == {"square kilometre"}
-    summary = rr.metadata(selection)
-    aligned = summary.select(
-        "provider_id",
-        "station_id",
-        "drainage_area_field",
-        "drainage_area_value",
-        "drainage_area_unit",
-    ).explode("drainage_area_field", "drainage_area_value", "drainage_area_unit")
-    assert_frame_equal(
-        aligned.rename(
-            {
-                "drainage_area_field": "source_field",
-                "drainage_area_value": "source_value",
-                "drainage_area_unit": "source_unit",
-            }
-        ).sort("station_id"),
-        source.select("provider_id", "station_id", "source_field", "source_value", "source_unit"),
-    )
+    summary = rr.metadata(selection).sort("station_id")
+    assert summary.height == 1301
+    assert summary["drainage_area_km2"].null_count() < 1301
+    area_field = rr.metadata_fields("pl_imgw").filter(pl.col("column") == "area").row(0, named=True)
+    assert area_field["core_column"] == "drainage_area_km2"
+    assert area_field["dtype"] == "Float64"
+    assert area_field["source_unit"] == "square kilometre"
+    assert area_field["in_extra"] is False
     catalogue = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/pl_imgw/catalogue"
     provenance = legacy_document(catalogue / "provenance.json")
     unit_fact = "source.grdc.catchment_area_unit"
@@ -404,28 +370,32 @@ def test_poland_area_unit_is_aligned_and_supported_by_the_retained_workbook(monk
 
 
 def test_formatted_string_is_not_parsed() -> None:
-    result = _areas(rr.find(provider="ba_fhmzbih", station="4510"))
-    assert result["source_value"].item() == '"633.00 km²"'
-    assert result["source_dtype"].item() == "String"
-    assert result["source_unit"].item() == "km²"
+    result = rr.metadata(rr.find(provider="ba_fhmzbih", station="4510"), extra=True)
+    assert result["metadata_CATCHMENT_SIZE"].item() == "633.00 km²"
+    assert result["drainage_area_km2"].item() == 633.0
+    area_field = (
+        rr.metadata_fields("ba_fhmzbih").filter(pl.col("column") == "metadata_CATCHMENT_SIZE").row(0, named=True)
+    )
+    assert area_field["dtype"] == "String"
+    assert area_field["source_unit"] == "km²"
 
 
 def test_blank_area_strings_are_values() -> None:
-    bosnia = _areas(rr.find(provider="ba_fhmzbih"))
-    blanks = bosnia.filter(pl.col("source_value") == '""')
+    bosnia = rr.metadata(rr.find(provider="ba_fhmzbih"), extra=True)
+    blanks = bosnia.filter(pl.col("metadata_CATCHMENT_SIZE") == "")
     assert blanks.height == 10
-    assert set(blanks["state"]) == {"value"}
+    assert blanks["drainage_area_km2"].null_count() == 10
 
 
 def test_station_metadata_is_independent_of_retained_map_coordinates() -> None:
     from dataclasses import replace
 
     selected = rr.find(provider="ca_eccc", station="02GA010", quantity="discharge", frequency="P1D", statistic="mean")
-    expected = _areas(selected)
-    assert expected.height == 2
+    expected = rr.metadata(selected, extra=True)
+    assert expected["drainage_area_km2"].to_list() == [1035.0]
     summary = rr.metadata(selected)
     without_coordinates = replace(selected, locations=())
-    assert_frame_equal(_areas(without_coordinates), expected)
+    assert_frame_equal(rr.metadata(without_coordinates, extra=True), expected)
     assert_frame_equal(rr.metadata(without_coordinates), summary)
 
 
@@ -437,9 +407,8 @@ def test_catalogue_only_station_metadata_without_numeric_admission(monkeypatch: 
     from rivretrieve._internal.providers.uk_nrfa.declaration import declaration
     from rivretrieve._internal.registry import ProviderRegistry
     from rivretrieve._internal.source_series import EvidenceFact, PhysicalFacts, admission, stable_id
+    from rivretrieve._internal.station_metadata import CORE_METADATA_SCHEMA
 
-    # Controlled missing-unit catalogue, not a claim about current NRFA evidence.
-    # Keep real station metadata and pass unadmitted facts through public discovery.
     artifact = load_packaged_catalogue_artifact(declaration.catalogue)
     assert artifact.source_descriptions is not None
     descriptions = []
@@ -467,24 +436,18 @@ def test_catalogue_only_station_metadata_without_numeric_admission(monkeypatch: 
     selected = rr.find(provider="uk_nrfa", station="10001")
     assert not selected.series
     assert len(selected.locations) == 1
-    projection = _area_columns(
-        pl.read_parquet(
-            Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/uk_nrfa/catalogue/station_metadata.parquet"
-        )
-    )
-    expected = projection.filter((pl.col("provider_id") == "uk_nrfa") & (pl.col("station_id") == "10001"))
-    assert expected.height > 0
-    assert_frame_equal(_areas(selected), expected)
+    expected = rr.metadata(selected)
+    assert expected["drainage_area_km2"].null_count() == 0
     without_geometry = replace(selected, locations=())
-    assert_frame_equal(_areas(without_geometry), expected)
-    assert_frame_equal(_areas(rr.pick(selected, quantity="discharge")), expected)
+    assert_frame_equal(rr.metadata(without_geometry), expected)
+    assert_frame_equal(rr.metadata(rr.pick(selected, quantity="discharge")), expected)
     for narrowed in (
         rr.pick(selected, quantity="temperature"),
         rr.pick(selected, variant="unestablished", on_issue="ignore"),
         rr.pick(selected, series_id=[], on_issue="ignore"),
         rr.pick(selected, provider="ch_foen"),
     ):
-        assert_frame_equal(_areas(narrowed), pl.DataFrame(schema=AREA_SCHEMA))
+        assert_frame_equal(rr.metadata(narrowed), pl.DataFrame(schema=CORE_METADATA_SCHEMA))
 
 
 @pytest.mark.derived("src/rivretrieve/_internal/providers/fr_hubeau/catalogue/native.parquet")

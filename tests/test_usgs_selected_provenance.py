@@ -289,12 +289,12 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
         facts=description.facts,
     )
     selection = _Selection(scope=SeriesScope(provider_ids=("usgs_nwis",)), known_series=(series,))
-    source = rr.metadata(selection, view="source")
-    assert source.filter(pl.col("source_field") == "drain_area_va").is_empty()
-    summary = rr.metadata(selection)
+    fields = rr.metadata_fields(selection)
+    assert fields.filter(pl.col("source_field") == "contrib_drain_area_va").height == 1
+    summary = rr.metadata(selection, extra=True)
     assert summary.select("latitude", "longitude").rows() == [(40.0, -75.0)]
-    assert summary["drainage_area_field"].to_list() == [["contrib_drain_area_va"]]
-    assert summary["elevation_value"].to_list() == [['"3"']]
+    assert summary.row(0, named=True).get("drain_area_va") is None
+    assert summary["elevation_m"].to_list() == [pytest.approx(3.0 * 0.3048)]
     descriptor = rr.describe("usgs_nwis")
     from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 

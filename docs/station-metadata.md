@@ -143,19 +143,16 @@ Canada's effective and gross drainage areas remain separate. This station's two
 values are numeric source scalars, stored as JSON text:
 
 ```python
-import json
 import polars as pl
 
 canada = rr.find(provider="ca_eccc", station="05AA003", quantity="discharge")
-summary = rr.metadata(canada)
+summary = rr.metadata(canada, extra=True)
 row = summary.row(0, named=True)
 
-print(row["drainage_area_field"])
-# ['DRAINAGE_AREA_EFFECT', 'DRAINAGE_AREA_GROSS']
-print(row["drainage_area_value"])
-# ['1129.0', '1130.0']
-print(row["drainage_area_unit"])
-# ['km2', 'km2']
+print(row["drainage_area_km2"])
+# 1130.0
+print(row["DRAINAGE_AREA_EFFECT"])
+# 1129.0
 ```
 
 Explode a role's aligned columns together. Exploding them separately can pair a
@@ -164,17 +161,13 @@ and the order of the list does not rank them. Select a particular field by its n
 name rather than taking the first entry:
 
 ```python
-area_columns = ["drainage_area_field", "drainage_area_value", "drainage_area_unit"]
-areas = summary.select("station_id", *area_columns).explode(area_columns)
+fields = rr.metadata_fields("ca_eccc")
+areas = fields.filter(pl.col("column").is_in(["DRAINAGE_AREA_EFFECT", "DRAINAGE_AREA_GROSS"]))
 
-for entry in areas.select(*area_columns).iter_rows():
+for entry in areas.select("column", "core_column", "in_extra", "source_unit").iter_rows():
     print(entry)
-# ('DRAINAGE_AREA_EFFECT', '1129.0', 'km2')
-# ('DRAINAGE_AREA_GROSS', '1130.0', 'km2')
-
-gross = areas.filter(pl.col("drainage_area_field") == "DRAINAGE_AREA_GROSS")
-print(json.loads(gross["drainage_area_value"].item()))
-# 1130.0
+# ('DRAINAGE_AREA_EFFECT', None, True, 'km2')
+# ('DRAINAGE_AREA_GROSS', 'drainage_area_km2', False, 'km2')
 ```
 
 Quantity values use JSON scalar text so that a number and a source string that
@@ -190,14 +183,10 @@ and thousands separators. The unit remains in its source spelling, such as
 
 ```python
 bosnia = rr.find(provider="ba_fhmzbih", station="2010")
-area = rr.metadata(bosnia).row(0, named=True)
+area = rr.metadata(bosnia, extra=True).row(0, named=True)
 
-print(area["drainage_area_value"], area["drainage_area_unit"])
-# ['"1088.00"'] ['km²']
-
-numeric_text = json.loads(area["drainage_area_value"][0])
-print(repr(numeric_text))
-# '1088.00'
+print(area["drainage_area_km2"], repr(area["metadata_CATCHMENT_SIZE"]))
+# 1088.0 '1088.00 km²'
 ```
 
 Numeric text still needs user parsing for arithmetic. Blanks, nulls,
@@ -214,14 +203,14 @@ quantity filter also includes gauges whose listed series are not discharge:
 
 ```python
 norway = rr.find(provider="no_nve")
-water = rr.metadata(rr.pick(norway, station=["1.198.0", "16.24.0"]))
+water = rr.metadata(rr.pick(norway, station=["1.198.0", "16.24.0"]), extra=True)
 
 for entry in water.select(
-    "station_id", "water_body_name_field", "water_body_name_value"
+    "station_id", "water_body_name", "lakeName", "reservoirName", "riverName"
 ).iter_rows():
     print(entry)
-# ('1.198.0', ['lakeName', 'reservoirName', 'riverName'], ['', '', 'Riserelva'])
-# ('16.24.0', ['lakeName', 'reservoirName', 'riverName'], ['Mår', 'MÅRVATN', 'Mår'])
+# ('1.198.0', 'Riserelva', '', '', 'Riserelva')
+# ('16.24.0', None, 'Mår', 'MÅRVATN', 'Mår')
 ```
 
 `Mår` occurs twice because it belongs to two different fields. `MÅRVATN` retains
@@ -233,21 +222,23 @@ The Canadian station `05AA003` from the drainage-area example above has no water
 name field, so its list cells are null:
 
 ```python
-print(row["water_body_name_field"], row["water_body_name_value"])
-# None None
+print(row["water_body_name"])
+# None
 ```
 
 The following Norwegian station has four drainage-area fields, but the source gives
 null for all four. The fields and their unit are kept; only the values are null:
 
 ```python
-missing_areas = rr.metadata(rr.pick(norway, station="16.28.0")).row(0, named=True)
-print(missing_areas["drainage_area_field"])
-# ['drainageBasinArea', 'drainageBasinAreaNorway', 'transferAreaIn', 'transferAreaOut']
-print(missing_areas["drainage_area_value"])
-# [None, None, None, None]
-print(missing_areas["drainage_area_unit"])
-# ['km2', 'km2', 'km2', 'km2']
+missing_areas = rr.metadata(rr.pick(norway, station="16.28.0"), extra=True).row(0, named=True)
+print(missing_areas["drainage_area_km2"])
+# None
+print(
+    missing_areas["drainageBasinAreaNorway"],
+    missing_areas["transferAreaIn"],
+    missing_areas["transferAreaOut"],
+)
+# None None None
 ```
 
 The first case has null list cells. The second keeps the named entries and their
@@ -262,17 +253,11 @@ unchanged. This rule does not apply to other fields.
 
 ```python
 usgs = rr.find(provider="usgs_nwis", station="07374000")
-elevation = rr.metadata(usgs).row(0, named=True)
+elevation = rr.metadata(usgs, extra=True).row(0, named=True)
 
-print(elevation["elevation_field"], elevation["elevation_value"])
-# ['alt_va'] ['"0.00"']
-print(elevation["elevation_unit"], elevation["elevation_datum"])
-# ['feet'] ['NAVD88']
-print(repr(json.loads(elevation["elevation_value"][0])))
-# '0.00'
-
-source = rr.metadata(usgs, view="source").filter(pl.col("source_field") == "alt_va")
-print(repr(json.loads(source["source_value"].item())))
+print(elevation["elevation_m"], elevation["elevation_datum"])
+# 0.0 NAVD88
+print(repr(elevation["alt_va"]))
 # ' 0.00'
 ```
 
@@ -286,16 +271,12 @@ datum:
 
 ```python
 swiss = rr.find(provider="ch_foen", station="2004")
-altitude = rr.metadata(swiss).row(0, named=True)
+altitude = rr.metadata(swiss, extra=True).row(0, named=True)
 
-print(altitude["elevation_field"])
-# ['Station altitude']
-print(altitude["elevation_value"])
-# ['"432"']
-print(altitude["elevation_unit"], altitude["elevation_datum"])
-# ['m'] ['LN02']
-print(json.loads(altitude["elevation_value"][0]))
-# 432
+print(altitude["elevation_m"], altitude["elevation_datum"])
+# 432.0 LN02
+print(repr(altitude["Station altitude"]))
+# '432 m a.s.l.'
 ```
 
 Decoding restores the string `"432"`, not the number `432`. The source view still
@@ -335,13 +316,8 @@ This selects the site's water-body name rather than the station's separate field
 
 ```python
 french = rr.find(provider="fr_hubeau", station="1011000101")
-source = rr.metadata(french, view="source")
-site_name = source.filter(
-    (pl.col("source_scope") == "hydrometrie/referentiel/sites")
-    & (pl.col("source_field") == "libelle_cours_eau")
-)
-
-print(json.loads(site_name["source_value"].item()))
+extra = rr.metadata(french, extra=True)
+print(extra["hydrometrie/referentiel/sites.libelle_cours_eau"].item())
 # Grande Rivière à Goyaves
 ```
 

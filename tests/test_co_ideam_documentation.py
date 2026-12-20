@@ -119,13 +119,15 @@ def test_co_ideam_page_selection_discovery_and_catalogue_claims_are_offline(
     metadata = namespace["metadata"].row(0, named=True)  # type: ignore[attr-defined]
     assert metadata["station_name"] == "AGUASAL [11017010]"
     assert metadata["crs"] == "unknown"
-    assert metadata["water_body_name_field"] == ["Corriente"]
-    assert metadata["water_body_name_value"] == ["ANDAGUEDA"]
-    assert metadata["drainage_area_field"] is None
-    assert metadata["elevation_field"] == ["Altitud"]
-    assert metadata["elevation_value"] == ['"75"']
-    assert metadata["elevation_unit"] == [None]
-    assert metadata["elevation_datum"] == [None]
+    assert metadata["water_body_name"] == "ANDAGUEDA"
+    assert metadata["drainage_area_km2"] is None
+    assert metadata["elevation_m"] is None
+    assert metadata["elevation_datum"] is None
+    extra = rr.metadata(rr.find(provider="co_ideam", station="0011017010"), extra=True).row(0, named=True)
+    assert extra["Altitud"] == "75"
+    fields = rr.metadata_fields("co_ideam")
+    assert fields.filter(fields["core_column"] == "water_body_name")["source_field"].to_list() == ["Corriente"]
+    assert fields.filter(fields["source_field"] == "Altitud")["source_unit"].to_list() == [None]
 
     all_co = rr.find(provider="co_ideam")
     assert len(all_co.locations) == 1372
@@ -167,19 +169,12 @@ def test_co_ideam_page_selection_discovery_and_catalogue_claims_are_offline(
     assert set(stage_series["vertical_reference"].to_list()) == {"gauge_zero"}
     assert set(stage_series["vertical_datum"].to_list()) == {None}
 
-    source_meta = rr.metadata(all_co, view="source").filter(
-        rr.metadata(all_co, view="source")["state"] != "no_metadata"
-    )
-    role_fields = {
-        role: sorted(source_meta.filter(source_meta["attribute_role"] == role)["source_field"].unique().to_list())
-        for role in ("station_name", "water_body_name", "drainage_area", "elevation")
-    }
-    assert role_fields == {
-        "station_name": ["Nombre"],
-        "water_body_name": ["Corriente"],
-        "drainage_area": [],
-        "elevation": ["Altitud"],
-    }
+    co_fields = rr.metadata_fields("co_ideam")
+    assert sorted(co_fields["source_field"].to_list()) == ["Altitud", "Corriente", "Nombre"]
+    assert co_fields.filter(co_fields["source_field"] == "Nombre")["core_column"].to_list() == ["station_name"]
+    assert co_fields.filter(co_fields["source_field"] == "Corriente")["core_column"].to_list() == ["water_body_name"]
+    assert co_fields.filter(co_fields["source_field"] == "Altitud")["core_column"].to_list() == [None]
+    assert "drainage_area_km2" not in co_fields["core_column"].drop_nulls().to_list()
 
     descriptor = rr.describe("co_ideam")
     assert descriptor["license"] == "Creative Commons Attribution | Share Alike 4.0 International"

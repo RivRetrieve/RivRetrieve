@@ -89,7 +89,8 @@ print(stations.select("station_id", "station_name").rows())
 # Output:
 # [('07374000', 'Mississippi River at Baton Rouge, LA')]
 
-source_attributes = rr.metadata(chosen_gauges, view="source")
+source_attributes = rr.metadata(chosen_gauges, extra=True)
+field_guide = rr.metadata_fields(chosen_gauges)
 ```
 
 The station table contains names and coordinates with their CRS, plus lists of

@@ -17,6 +17,7 @@ from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     station_product_availability_key,
 )
+from rivretrieve._internal.catalogues._metadata_v3_shim import SUPPORTED_FORMAT_VERSIONS
 from rivretrieve._internal.catalogues.evidence import (
     CatalogueEvidence,
     EvidenceHeader,
@@ -46,7 +47,7 @@ from rivretrieve._internal.primitives import OnIssue
 from rivretrieve._internal.publication_identity import publication_identity_fields
 from rivretrieve._internal.source_series import PhysicalFacts
 
-CATALOGUE_FORMAT_VERSION = 3
+CATALOGUE_FORMAT_VERSION = 4
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
 REQUIRED_ARTIFACT_FILES = (
@@ -316,7 +317,7 @@ def _validate_format(path: Path, provider_id: object) -> dict[str, object]:
     allowed_keys = {"catalogue_format_version", "provenance_sha256", *identity}
     if (
         type(document.get("catalogue_format_version")) is not int
-        or document.get("catalogue_format_version") != CATALOGUE_FORMAT_VERSION
+        or document.get("catalogue_format_version") not in SUPPORTED_FORMAT_VERSIONS
         or not set(document).issubset(allowed_keys)
     ):
         raise CorruptCatalogArtifactError("Unsupported catalogue format; rebuild with current generator")

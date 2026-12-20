@@ -184,6 +184,7 @@ def test_offline_public_api_mixed_scope(tmp_path, monkeypatch):
         frame = attributes(provider, station)
         directory = tmp_path / provider / "catalogue"
         directory.mkdir(parents=True)
+        (directory / "format.json").write_text(json.dumps({"catalogue_format_version": 3}), encoding="utf-8")
         frame.write_parquet(directory / "station_metadata.parquet")
         pl.DataFrame(
             {
@@ -203,15 +204,13 @@ def test_offline_public_api_mixed_scope(tmp_path, monkeypatch):
         ).write_parquet(directory / "stations.parquet")
         frames.append(frame)
     monkeypatch.setattr(discovery, "files", lambda package: tmp_path)
-    expected = pl.concat(frames).sort(
-        "provider_id", "station_id", "attribute_role", "source_field", "source_value", "support_fact"
-    )
-    assert_frame_equal(rr.metadata(selected, view="source"), expected)
+    from rivretrieve._internal.discovery import MultiProviderSelectionError
+    from rivretrieve._internal.station_metadata import CORE_METADATA_SCHEMA, METADATA_FIELDS_SCHEMA
+
     summary = rr.metadata(selected)
+    assert summary.schema == CORE_METADATA_SCHEMA
     assert summary.height == keys.height == 2
-    assert "station_name_alternatives" not in summary.columns
     assert summary["station_name"].to_list() == [" Gauge "] * 2
-    assert_frame_equal(rr.metadata(replace(selected, locations=()), view="source"), expected)
     expected_geometry = pl.DataFrame(
         {
             "latitude": [None, None],
@@ -222,15 +221,21 @@ def test_offline_public_api_mixed_scope(tmp_path, monkeypatch):
     )
     assert_frame_equal(summary.select("latitude", "longitude", "crs"), expected_geometry)
     assert_frame_equal(rr.metadata(replace(selected, locations=())), summary)
-    for provider in keys["provider_id"]:
-        (tmp_path / provider / "catalogue" / "stations.parquet").unlink()
-    assert_frame_equal(rr.metadata(selected, view="source"), expected)
+    with pytest.raises(MultiProviderSelectionError):
+        rr.metadata(selected, extra=True)
+    by_provider = rr.metadata_by_provider(selected)
+    assert sorted(by_provider) == ["ca_eccc", "usgs_nwis"]
+    for provider, frame in by_provider.items():
+        assert frame.height == 1
+        assert frame["provider_id"].to_list() == [provider]
+        assert frame["station_name"].to_list() == [" Gauge "]
+    fields = rr.metadata_fields(selected)
+    assert fields.schema == METADATA_FIELDS_SCHEMA
+    assert set(fields["provider_id"]) == {"ca_eccc", "usgs_nwis"}
     empty = rr.pick(rr.pick(selected, quantity="discharge"), quantity="stage")
-    assert "station_name_alternatives" not in rr.metadata(empty).columns
-    assert_frame_equal(rr.metadata(empty), pl.DataFrame(schema=STATION_METADATA_SCHEMA))
-    assert_frame_equal(rr.metadata(empty, view="source"), pl.DataFrame(schema=SOURCE_METADATA_SCHEMA))
-    with pytest.raises(ValueError, match="view"):
-        rr.metadata(selected, view="invalid")
+    assert_frame_equal(rr.metadata(empty), pl.DataFrame(schema=CORE_METADATA_SCHEMA))
+    assert rr.metadata_by_provider(empty) == {}
+    assert_frame_equal(rr.metadata_fields(empty), pl.DataFrame(schema=METADATA_FIELDS_SCHEMA))
     with pytest.raises(TypeError, match="RivRetrieve selection"):
         rr.metadata(pl.DataFrame())
 
@@ -518,6 +523,7 @@ def test_public_aligned_lists_preserve_every_source_entry(tmp_path, monkeypatch)
     )
     directory = tmp_path / "ca_eccc" / "catalogue"
     directory.mkdir(parents=True)
+    (directory / "format.json").write_text(json.dumps({"catalogue_format_version": 3}), encoding="utf-8")
     source.write_parquet(directory / "station_metadata.parquet")
     pl.DataFrame(
         {
@@ -529,49 +535,43 @@ def test_public_aligned_lists_preserve_every_source_entry(tmp_path, monkeypatch)
         }
     ).write_parquet(directory / "stations.parquet")
     monkeypatch.setattr(discovery, "files", lambda package: tmp_path)
-    actual = rr.metadata(selected)
-    expected = pl.DataFrame(
-        [
-            {
-                "provider_id": "ca_eccc",
-                "station_id": "02GA010",
-                "station_name": " Gauge ",
-                "latitude": 1.0,
-                "longitude": 2.0,
-                "crs": "source CRS",
-                "water_body_name_field": ["blankName", "lakeName", "nullName", "riverName", "spaceName"],
-                "water_body_name_value": ["", "Mår", None, "Mår", " \u00a0"],
-                "drainage_area_field": ["inlineArea", "numericArea", "stringArea"],
-                "drainage_area_value": ['"633.00 km²"', "0", '"0"'],
-                "drainage_area_unit": [None, "km²", None],
-                "elevation_field": ["blank", "formatted", "height", "missing", "placeholder", "space", "zero"],
-                "elevation_value": ['""', '" 001.20 m"', "10000000.0", None, '"ND"', '" \u00a0"', "0"],
-                "elevation_unit": [None, None, "m", None, None, None, "m"],
-                "elevation_datum": [None, "Published datum", "3", None, None, None, "03"],
-            }
-        ],
-        schema=STATION_METADATA_SCHEMA,
-    )
-    assert_frame_equal(actual, expected)
-    detailed = rr.metadata(selected, view="source")
-    assert_frame_equal(detailed, source)
-    elevation = detailed.filter(pl.col("attribute_role") == "elevation")
-    assert elevation["source_datum_dtype"].to_list() == [None, None, "Int64", "String", None, None, "String"]
-    assert elevation.filter(pl.col("source_field") == "missing").select(
-        "source_datum", "source_datum_field", "datum_support_fact"
-    ).row(0) == (None, "nullCode", "metadata.elevation.missing.datum")
-    exploded = actual.select("elevation_field", "elevation_value", "elevation_unit", "elevation_datum").explode(
-        "elevation_field", "elevation_value", "elevation_unit", "elevation_datum"
-    )
-    assert_frame_equal(
-        exploded,
-        elevation.select(
-            pl.col("source_field").alias("elevation_field"),
-            pl.col("source_value").alias("elevation_value"),
-            pl.col("source_unit").alias("elevation_unit"),
-            pl.col("source_datum").alias("elevation_datum"),
-        ),
-    )
+    actual = rr.metadata(selected, extra=True).row(0, named=True)
+    assert actual["provider_id"] == "ca_eccc"
+    assert actual["station_id"] == "02GA010"
+    assert actual["station_name"] == " Gauge "
+    assert actual["water_body_name"] == "Mår"
+    assert actual["latitude"] == 1.0
+    assert actual["longitude"] == 2.0
+    assert actual["crs"] == "source CRS"
+    assert actual["drainage_area_km2"] is None
+    assert actual["elevation_m"] is None
+    assert actual["elevation_datum"] is None
+    assert actual["blankName"] == ""
+    assert actual["lakeName"] == "Mår"
+    assert actual["nullName"] is None
+    assert actual["riverName"] == "Mår"
+    assert actual["spaceName"] == " \u00a0"
+    assert actual["inlineArea"] == "633.00 km²"
+    assert actual["numericArea"] == 0.0
+    assert actual["stringArea"] == "0"
+    assert actual["blank"] == ""
+    assert actual["formatted"] == " 001.20 m"
+    assert actual["height"] == 10000000.0
+    assert actual["missing"] is None
+    assert actual["placeholder"] == "ND"
+    assert actual["space"] == " \u00a0"
+    assert actual["zero"] == 0.0
+    assert actual["code"] == 3
+    assert actual["codeText"] == "03"
+    assert actual["nullCode"] is None
+    fields = rr.metadata_fields(selected)
+    dtype_by_col = dict(fields.select("column", "dtype").iter_rows())
+    assert dtype_by_col["code"] == "Int64"
+    assert dtype_by_col["codeText"] == "String"
+    assert dtype_by_col["nullCode"] == "String"
+    missing_row = fields.filter(pl.col("column") == "missing").row(0, named=True)
+    assert missing_row["datum_column"] == "nullCode"
+    assert missing_row["datum_support_fact"] == "metadata.elevation.missing.datum"
 
 
 @pytest.mark.parametrize("difference", [{}, {"source_value": '"Different"'}, {"support_fact": "different.support"}])
@@ -740,6 +740,7 @@ def test_public_same_native_field_remains_distinct_between_source_scopes(tmp_pat
         )
     directory = tmp_path / "ca_eccc" / "catalogue"
     directory.mkdir(parents=True)
+    (directory / "format.json").write_text(json.dumps({"catalogue_format_version": 3}), encoding="utf-8")
     pl.concat(frames).write_parquet(directory / "station_metadata.parquet")
     pl.DataFrame(
         {
@@ -751,20 +752,17 @@ def test_public_same_native_field_remains_distinct_between_source_scopes(tmp_pat
         }
     ).write_parquet(directory / "stations.parquet")
     monkeypatch.setattr(discovery, "files", lambda package: tmp_path)
-    expected = pl.DataFrame(
-        {
-            "water_body_name_field": [["river", "river"] if exposed else ["river"]],
-            "water_body_name_value": [[site_value, "River"] if exposed else ["River"]],
-        },
-        schema={"water_body_name_field": pl.List(pl.String), "water_body_name_value": pl.List(pl.String)},
-    )
-    assert_frame_equal(rr.metadata(selected).select(expected.columns), expected)
-    detailed = rr.metadata(selected, view="source").filter(pl.col("attribute_role") == "water_body_name")
-    assert detailed["source_scope"].to_list() == (["site", "station"] if exposed else ["station"])
-    assert detailed["state"].to_list() == (
-        ["source_null" if site_value is None else "value", "value"] if exposed else ["value"]
-    )
-    # A second fact inside one scope remains a conflict, unlike the two scopes.
+    expected_core = None if site_value == "Other river" else "River"
+    meta = rr.metadata(selected, extra=True).row(0, named=True)
+    assert meta["water_body_name"] == expected_core
+    if exposed:
+        assert meta["site.river"] == site_value
+        assert meta["station.river"] == "River"
+    else:
+        assert "site.river" not in meta
+        assert "station.river" not in meta
+    wb_fields = rr.metadata_fields(selected).filter(pl.col("core_column") == "water_body_name")
+    assert wb_fields["source_scope"].to_list() == (["site", "station"] if exposed else ["station"])
     pl.concat([*frames, station]).write_parquet(directory / "station_metadata.parquet")
     with pytest.raises(FatalContractError, match="duplicate source fields"):
         rr.metadata(selected)
@@ -1103,17 +1101,18 @@ def test_public_quantity_presentation_examples_are_offline(
     monkeypatch.setattr(discovery, "_resolve_credentials", forbidden)
     monkeypatch.setattr(discovery, "dotenv_values", forbidden)
     selected = rr.find(provider=provider, station=station)
-    source = rr.metadata(selected, view="source").filter(pl.col("source_field") == field)
-    assert source["source_value"].item() == json.dumps(raw, ensure_ascii=False)
-    assert source["source_dtype"].item() == "String"
-    assert source["source_unit"].item() == unit
-    summary = rr.metadata(selected).row(0, named=True)
-    index = summary[f"{role}_field"].index(field)
-    assert summary[f"{role}_value"][index] == json.dumps(numeric)
-    assert json.loads(summary[f"{role}_value"][index]) == numeric
-    assert summary[f"{role}_unit"][index] == unit
+    field_row = rr.metadata_fields(selected).filter(pl.col("source_field") == field).row(0, named=True)
+    assert field_row["dtype"] == "String"
+    assert field_row["source_unit"] == unit
+    assert field_row["in_extra"] is True
+    meta = rr.metadata(selected, extra=True).row(0, named=True)
+    assert meta[field] == raw
+    expected_num = float(numeric)
     if role == "elevation":
-        assert summary["elevation_datum"][index] == source["source_datum"].item() == datum
+        assert meta["elevation_m"] == pytest.approx(expected_num * (0.3048 if unit == "feet" else 1.0))
+        assert meta["elevation_datum"] == datum
+    else:
+        assert meta["drainage_area_km2"] == pytest.approx(expected_num)
 
 
 @pytest.mark.parametrize(
