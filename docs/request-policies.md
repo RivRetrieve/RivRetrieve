@@ -219,6 +219,10 @@ column.
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.eve_rest` | public | `observations`, `lookup` | 0.25 s | 2 | none | none |
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.dati_simc` | public | `observations` | 0.5 s | 2 | none | none |
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.rt_data` | public | `observations`, `lookup` | 0.5 s | 2 | none | none |
+| [`it_bolzano`](providers/it_bolzano.md) | `it_bolzano.meteo_v1` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
+| [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.meteoidro` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
+| [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.rischi_naturali` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
+| [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.webgis_flora` | public | `observations`, `catalogue_capture` | 0.5 s | 2 | none | none |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `lt_lhmt.meteo_lt` | public | `observations`, `catalogue_capture` | 0.35 s | 2 | none | 180 / min per IP, rolling (publisher); 20,000 / day per IP, rolling (publisher) |
 | [`lv_lvgmc`](providers/lv_lvgmc.md) | `lv_lvgmc.datagovlv_ckan` | public | `observations` | 0.25 s | 2 | none | none |
 | [`nl_rws`](providers/nl_rws.md) | `nl_rws.ddapi20` | public | `observations` | 1 s | 1 | none | none |

@@ -48,6 +48,8 @@ PROVIDER_COUNTRY = {
     "fr_hydroportail": "FRA",
     "ie_opw": "IRL",
     "it_arpae": "ITA",
+    "it_bolzano": "ITA",
+    "it_piemonte": "ITA",
     "lt_lhmt": "LTU",
     "lv_lvgmc": "LVA",
     "nl_rws": "NLD",

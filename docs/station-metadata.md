@@ -76,6 +76,8 @@ of the source view.
 | [`fr_hydroportail`](providers/fr_hydroportail.md) | — | — | — | — |
 | [`ie_opw`](providers/ie_opw.md) | `station_name` | `WTO_OBJECT` | `CATCHMENT_SIZE` (km²) | — |
 | [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) |
+| [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) |
+| [`it_piemonte`](providers/it_piemonte.md) | `station_name` | `water_body_name` | `drainage_area_km2` (km2) | `elevation_m` (m) |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — |
 | [`lv_lvgmc`](providers/lv_lvgmc.md) | `NAME` | — | — | — |
 | [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — |
@@ -405,6 +407,9 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [ARPAE-SIMC's terms](providers/it_arpae.md#terms-and-citation) apply CC BY 4.0 and require
   attribution to `Arpae Emilia-Romagna` (`https://www.arpae.it/`), a link to the licence,
   and indication if modifications were made.
+- [Arpa Piemonte's terms](providers/it_piemonte.md#terms-and-citation) apply CC BY 4.0 and
+  require attribution (`Fonte: Arpa Piemonte - www.arpa.piemonte.it`, and
+  `Arpa Piemonte - Geoportale` for FLORA/RESBA).
 - [LHMT's terms](providers/lt_lhmt.md#terms-and-citation) require source attribution
   and apply CC BY-SA 4.0 unless stated otherwise. Adaptations must follow the licence's share-alike conditions.
 - [SPW Hydrométrie's terms](providers/be_wal.md#terms-and-citation) require attribution
