@@ -90,12 +90,10 @@ def test_uk_nrfa_page_selection_and_metadata_are_offline(monkeypatch: pytest.Mon
 
     metadata = rr.metadata(selection).row(0, named=True)  # type: ignore[arg-type]
     assert metadata["station_name"] == "Thames at Kingston"
-    assert metadata["water_body_name_value"] == ["Thames"]
-    assert metadata["drainage_area_value"] == ["9948.0"]
-    assert metadata["drainage_area_unit"] == ["km²"]
-    assert metadata["elevation_value"] == ["4.7"]
-    assert metadata["elevation_unit"] == ["m"]
-    assert metadata["elevation_datum"] == ["Ordnance Datum"]
+    assert metadata["water_body_name"] == "Thames"
+    assert metadata["drainage_area_km2"] == pytest.approx(9948.0)
+    assert metadata["elevation_m"] == pytest.approx(4.7)
+    assert metadata["elevation_datum"] == "Ordnance Datum"
 
 
 def test_uk_nrfa_page_example_and_documented_edge_behaviors(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -281,9 +279,8 @@ def test_uk_nrfa_page_product_table_catalogue_claims_and_links(monkeypatch: pyte
 
     all_meta = rr.metadata(all_uk)
     assert all_meta.height == 1604
-    assert all_meta.filter(pl.col("elevation_value").list.get(0).is_null()).height == 64
-    elev_source = rr.metadata(all_uk, view="source").filter(pl.col("attribute_role") == "elevation")
-    assert dict(elev_source.group_by("source_datum").len().iter_rows()) == {
+    assert all_meta.filter(pl.col("elevation_m").is_null()).height == 64
+    assert dict(all_meta.group_by("elevation_datum").len().iter_rows()) == {
         "Ordnance Datum": 1550,
         "Malin Head": 54,
     }

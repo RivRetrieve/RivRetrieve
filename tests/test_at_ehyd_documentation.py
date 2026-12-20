@@ -98,10 +98,9 @@ def test_at_ehyd_page_selection_discovery_and_catalogue_claims_are_offline(
 
     metadata = namespace["metadata"].row(0, named=True)  # type: ignore[attr-defined]
     assert metadata["station_name"] == "Böheimkirchen"
-    assert metadata["water_body_name_value"] == ["Perschling", "Perschling"]
-    assert metadata["drainage_area_value"] == ['"55,3"']
-    assert metadata["drainage_area_unit"] == ["km²"]
-    assert metadata["elevation_field"] is None
+    assert metadata["water_body_name"] == "Perschling"
+    assert metadata["drainage_area_km2"] == pytest.approx(55.3)
+    assert metadata["elevation_m"] is None
 
     # Verify packaged catalogue station counts, standard 6-column tables, time zones, and stage references.
     all_at = rr.find(provider="at_ehyd")
@@ -156,12 +155,9 @@ def test_at_ehyd_page_selection_discovery_and_catalogue_claims_are_offline(
 
     all_meta = rr.metadata(all_at)
     assert all_meta.height == 744
-    assert all_meta["elevation_field"].null_count() == 744
+    assert all_meta["elevation_m"].null_count() == 744
     assert all_meta.filter(all_meta["station_name"].is_null()).height == 51
-    source_elev = rr.metadata(all_at, view="source").filter(
-        rr.metadata(all_at, view="source")["attribute_role"] == "elevation"
-    )
-    assert set(source_elev["state"].to_list()) == {"no_metadata"}
+    assert "elevation_m" not in rr.metadata_fields("at_ehyd")["core_column"].drop_nulls().to_list()
 
     descriptor = rr.describe("at_ehyd")
     assert descriptor["license"] == "CC BY 4.0"

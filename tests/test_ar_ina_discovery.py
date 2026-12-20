@@ -61,14 +61,12 @@ def test_ar_ina_offline_discovery_stations_products_and_metadata(monkeypatch: py
     assert meta_summary.height == 1
     meta_row = meta_summary.row(0, named=True)
     assert meta_row["station_name"] == "Paraná"
-    assert meta_row["water_body_name_value"] == ["PARANAINF"]
-    assert meta_row["drainage_area_value"] is None
-    assert meta_row["elevation_value"] is None
+    assert meta_row["water_body_name"] == "PARANAINF"
+    assert meta_row["drainage_area_km2"] is None
+    assert meta_row["elevation_m"] is None
 
-    meta_source = rr.metadata(rr.find(provider="ar_ina", station="5904"), view="source")
-    rio_5904 = meta_source.filter(pl.col("attribute_role") == "water_body_name").row(0, named=True)
-    assert rio_5904["source_value"] == '"null"'
-    assert rio_5904["state"] == "value"
+    meta_5904 = rr.metadata(rr.find(provider="ar_ina", station="5904")).row(0, named=True)
+    assert meta_5904["water_body_name"] == "null"
 
     descriptor = rr.describe("ar_ina")
     assert descriptor["license"] == "Creative Commons Atribución 4.0 Internacional"

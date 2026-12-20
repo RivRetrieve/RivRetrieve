@@ -63,14 +63,14 @@ def test_ie_opw_offline_discovery_stations_products_metadata_and_predicates(
     assert rr.find(provider="ie_opw", station="18121", quantity="temperature", on_issue="ignore").series == ()
 
     # Single-source-per-field metadata at Sandy Mills (01041).
-    meta_01041 = rr.metadata(rr.find(provider="ie_opw", station="01041"))
+    meta_01041 = rr.metadata(rr.find(provider="ie_opw", station="01041"), extra=True)
     assert meta_01041.height == 1
     row_01041 = meta_01041.row(0, named=True)
     assert row_01041["station_name"] == "Sandy Mills"
-    assert row_01041["water_body_name_value"] == ["DEELE"]
-    assert row_01041["drainage_area_value"] == ['"113.00"']
-    assert row_01041["drainage_area_unit"] == ["km²"]
-    assert row_01041["elevation_value"] is None
+    assert row_01041["water_body_name"] == "DEELE"
+    assert row_01041["CATCHMENT_SIZE"] == "113.00 km²"
+    assert row_01041["drainage_area_km2"] == pytest.approx(113.0)
+    assert row_01041["elevation_m"] is None
 
     # Physical predicate filtering, unit normalization, UTC time_zone, and Ordnance Datum stage reference.
     daily_stage = rr.find(provider="ie_opw", quantity="stage", frequency="P1D", statistic="mean")

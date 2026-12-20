@@ -15,6 +15,8 @@ from rivretrieve._internal.discovery import from_bundle as from_bundle
 from rivretrieve._internal.discovery import from_frame as from_frame
 from rivretrieve._internal.discovery import map as map
 from rivretrieve._internal.discovery import metadata as metadata
+from rivretrieve._internal.discovery import metadata_by_provider as metadata_by_provider
+from rivretrieve._internal.discovery import metadata_fields as metadata_fields
 from rivretrieve._internal.discovery import pick as pick
 from rivretrieve._internal.discovery import policy as policy
 from rivretrieve._internal.discovery import products as products
