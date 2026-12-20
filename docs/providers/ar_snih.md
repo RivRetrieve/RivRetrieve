@@ -143,7 +143,11 @@ and never merges:
   annual maximum and minimum of daily mean discharge (`101`) over each station's
   hydrological year, stamped on the first day of the station's `MesHidrologico`
   month (available in the `ar_snih.series` annotation table; for example, month
-  `9` at `10604` Aguas Blancas and month `7` at `11403` and `12001`).
+  `9` at `10604` Aguas Blancas and month `7` at `11403` and `12001`). Because
+  hydrological-year start months vary by station, `frequency` remains unset
+  (`None` / unknown) in `rr.find(...)`; select these series with `variant="105"`
+  or `variant="106"` (or omit `frequency`) rather than filtering by
+  `frequency="P1Y"`.
 - **Sparse water temperature (`206`):** *Temp. Agua* consists of irregular grab
   samples (`frequency=None`), typically a few readings per year.
 - **Excluded routes and codes:** Single-snapshot `LeerDatosActuales`, unlisted
@@ -198,7 +202,10 @@ declared source annotations without modifying `result.data`:
   as `ALTITUD (msnm)` on SNIH station sheets, but `SistemaCota` uses unlabelled
   numeric codes, so `vertical_datum` stays unset. `CeroEscala` (gauge-zero
   height) is withheld, and non-positive `Area` and `Cota` placeholders (`-999`,
-  `-99`, `0`) are mapped to null.
+  `-99`, `0`) are mapped to null. Positive publisher metadata scalars are
+  otherwise preserved verbatim (for example, SNIH's upstream outlier
+  `Area = 10,200,000 km²` on station `12622`, Puesto Jerez on the *Río
+  Pilcomayo*).
 - **Horizontal CRS:** SNIH stores `Latitud` and `Longitud` as positive numbers
   and negates them in `Script/Mapa.js`. RivRetrieve exposes `EPSG:4326`
   southern/western hemisphere decimal degrees (corroborated against `ar_ina`,
@@ -209,8 +216,10 @@ declared source annotations without modifying `result.data`:
   SNIH's `LeerListaAsociaciones` snapshot and does not guarantee non-empty
   observations for every station or window (for example, the six `Tipo='N'` snow
   stations and some `COMIP`/`IBERA`/`RMET` stations returned zero observations
-  in checked windows). Published `Desde`/`Hasta` dates are omitted because SNIH's
-  portal script notes they can clip valid records.
+  in checked windows). Empty responses for windows extending past retrieval time
+  are recorded as `unresolved` rather than permanently empty so future dates are
+  not cached as empty. Published `Desde`/`Hasta` dates are omitted because
+  SNIH's portal script notes they can clip valid records.
 - **Request policy:** SNIH publishes no numeric rate limit. Inspect or adjust
   RivRetrieve's operating recommendation with `rr.policy("ar_snih")`; see
   [Policies by provider](../request-policies.md#policies-by-provider).

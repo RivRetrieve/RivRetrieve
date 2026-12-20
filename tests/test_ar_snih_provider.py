@@ -329,6 +329,67 @@ def test_parse_telemetry_and_error_envelopes() -> None:
     assert bad_json.issues[0].code == "source.unsupported_structure"
 
 
+def test_parse_telemetry_ignores_boolean_codigo() -> None:
+    cfg = config()
+    ur_body = json.dumps(
+        {
+            "d": {
+                "RespuestaOK": True,
+                "MsgErr": "",
+                "Mediciones": [
+                    {
+                        "FechaHora": _ms("2026-12-10T03:00:00"),
+                        "Mediciones": [
+                            {"Codigo": True, "Valor": 99.0},
+                            {"Codigo": 1, "Valor": 4.25},
+                        ],
+                    }
+                ],
+            }
+        }
+    ).encode()
+    res = parse(
+        _make_payload(
+            station="13050",
+            product_id="stage_telemetry_raw",
+            start="2026-12-10T00:00:00",
+            end="2026-12-10T23:59:59",
+            content=ur_body,
+        ),
+        cfg,
+    )
+    assert res.rows["value"].to_list() == pytest.approx([4.25])
+
+
+def test_parse_empty_future_window_is_unresolved_while_past_is_empty() -> None:
+    cfg = config()
+    empty_body = b'{"d":{"RespuestaOK":"True","MsgErr":"","Mediciones":[]}}'
+    # _make_payload uses retrieved_at = 2026-12-18T09:00:00Z
+    past = parse(
+        _make_payload(
+            station="13050",
+            product_id="discharge_daily_mean",
+            start="2026-12-01T00:00:00",
+            end="2026-12-05T23:59:59.999999",
+            content=empty_body,
+        ),
+        cfg,
+    )
+    assert past.outcomes[0].status is OutcomeStatus.EMPTY
+
+    future = parse(
+        _make_payload(
+            station="13050",
+            product_id="discharge_daily_mean",
+            start="2026-12-01T00:00:00",
+            end="2027-01-07T23:59:59.999999",
+            content=empty_body,
+        ),
+        cfg,
+    )
+    assert future.outcomes[0].status is OutcomeStatus.UNRESOLVED
+
+
 def test_station_native_table_filters_stubs_negates_coords_and_nulls_sentinels() -> None:
     redes = json.dumps({"d": [{"Codigo": 1, "Descripcion": "RHN"}, {"Codigo": 99, "Descripcion": "Stub"}]}).encode()
     asoc = json.dumps(

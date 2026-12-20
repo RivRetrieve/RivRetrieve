@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from math import isfinite
 from typing import Literal, cast
 
@@ -286,7 +286,8 @@ def _parse_telemetry(
             if not isinstance(raw_reading, dict):
                 raise UnsupportedSourceStructureError("ar_snih telemetry reading entry must be a JSON object")
             item = cast("dict[str, object]", raw_reading)
-            if item.get("Codigo") != codigo:
+            raw_codigo = item.get("Codigo")
+            if type(raw_codigo) is not int or raw_codigo != codigo:
                 continue
             value = _parse_numeric_value(item.get("Valor"), field="Valor")
             if ts in dedup:
@@ -475,12 +476,24 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
         window=window,
         evidence=(origin_url,),
     )
-    status = OutcomeStatus.EMPTY if frame.is_empty() else OutcomeStatus.SUCCESS
-    reason = (
-        f"SNIH {spec.route} returned no observations for station {station} codigo={spec.codigo} in window"
-        if status is OutcomeStatus.EMPTY
-        else f"Parsed {frame.height} SNIH {spec.route} observation(s)"
+    retrieved_utc = (
+        retrieved.astimezone(UTC).replace(tzinfo=None)
+        if retrieved is not None and retrieved.tzinfo is not None
+        else retrieved
     )
+    if frame.is_empty():
+        if retrieved_utc is not None and window.end > retrieved_utc:
+            status = OutcomeStatus.UNRESOLVED
+            reason = (
+                f"SNIH {spec.route} returned no observations for station {station} codigo={spec.codigo} "
+                "in a window extending past retrieval time"
+            )
+        else:
+            status = OutcomeStatus.EMPTY
+            reason = f"SNIH {spec.route} returned no observations for station {station} codigo={spec.codigo} in window"
+    else:
+        status = OutcomeStatus.SUCCESS
+        reason = f"Parsed {frame.height} SNIH {spec.route} observation(s)"
     outcome = RetrievalOutcome(
         outcome_id=stable_id(
             payload.acquisition_id, definition.series_id, fact.facts_id, window.model_dump_json(), spec.route

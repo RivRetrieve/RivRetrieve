@@ -40,6 +40,7 @@ def _areas(selection) -> pl.DataFrame:
 # Independent source-column expectations, including established units only.
 SOURCE_FIELDS = {
     "ar_ina": ("id", {}),
+    "ar_snih": ("station_id", {"area_km2": "km²"}),
     "at_ehyd": ("hzbnr", {"orogr.Einzugsgebiet [km²]": "km²"}),
     "au_bom": ("station_no", {}),
     "ba_fhmzbih": ("metadata_station_no", {"metadata_CATCHMENT_SIZE": None}),
@@ -157,6 +158,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
             marks=pytest.mark.derived(
                 "maintenance/catalogue/ar_ina/official"
                 if provider == "ar_ina"
+                else "maintenance/catalogue/ar_snih/official/native.parquet"
+                if provider == "ar_snih"
                 else "maintenance/catalogue/at_ehyd/official"
                 if provider == "at_ehyd"
                 else "maintenance/catalogue/be_wal/official"
@@ -199,6 +202,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "usgs_nwis"
         else retained_evidence_root / "maintenance/catalogue/ar_ina/official/native.parquet"
         if provider == "ar_ina"
+        else retained_evidence_root / "maintenance/catalogue/ar_snih/official/native.parquet"
+        if provider == "ar_snih"
         else retained_evidence_root / "maintenance/catalogue/cl_dga/official/native.parquet"
         if provider == "cl_dga"
         else retained_evidence_root / "maintenance/catalogue/co_ideam/official/native.parquet"

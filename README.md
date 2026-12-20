@@ -38,7 +38,7 @@ for how to supply them.
 | Country | Agency | Provider | Stations | Access |
 |---|---|---|---:|---|
 | Argentina | Instituto Nacional del Agua (INA), Alerta5 | `ar_ina` | 829 | Open |
-| Argentina | Subsecretaría de Recursos Hídricos (SsRH), SNIH | `ar_snih` | 778 | Open |
+| Argentina | Subsecretaría de Recursos Hídricos (SSRH), SNIH | `ar_snih` | 778 | Open |
 | Australia | Bureau of Meteorology (BoM) | `au_bom` | 8,120 | Open |
 | Austria | Federal Ministry of Agriculture and Forestry, Climate and Environmental Protection, Regions and Water Management / Bundesministerium für Land- und Forstwirtschaft, Klima- und Umweltschutz, Regionen und Wasserwirtschaft (BMLUK), eHYD | `at_ehyd` | 744 | Open |
 | Belgium (Wallonia) | Service public de Wallonie (SPW), Hydrométrie | `be_wal` | 338 | Open |
