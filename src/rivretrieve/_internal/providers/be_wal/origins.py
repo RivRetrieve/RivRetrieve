@@ -23,7 +23,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 CRS_EVIDENCE_URL = (
     "https://hydrometrie.wallonie.be/services/KiWIS/KiWIS"
@@ -48,23 +48,26 @@ STATION_METADATA_NOTICE = (
     "Attribution: Sources des données : Service public de Wallonie."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "station_name",
-        "station_name",
+        "String",
+        core_column="station_name",
         source_scope="kiwis_station_list",
         source_facts=("source.station.kiwis_station_list",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "river_name",
+        "String",
+        core_column="water_body_name",
         source_scope="kiwis_station_list",
         source_facts=("source.station.kiwis_station_list",),
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "CATCHMENT_SIZE",
-        "km2",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
         source_scope="kiwis_station_list",
         source_facts=("source.station.kiwis_station_list",),
         support_facts=("source.station.catchment_size_unit",),
@@ -143,6 +146,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/be_wal/official/selection.json", None),
+    ("maintenance/catalogue/be_wal/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/be_wal/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/be_wal/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/be_wal/origins.py", "STATION_METADATA_NOTICE"),

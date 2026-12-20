@@ -19,7 +19,7 @@ from rivretrieve._internal.acquisition_provenance import (
     complete_transformed_fact_universe,
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
@@ -33,23 +33,27 @@ STATION_METADATA_NOTICE = (
     "provenance_facts.parquet records their reasons as usgs_sitefile_conflict.<station_id>.<source_field>."
 )
 
-LEGACY_STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("drainage_area", "drain_area_va", "sq mi"),
-    MetadataField(
-        "drainage_area",
+LEGACY_STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField("drain_area_va", "String", core_column="drainage_area_km2", source_unit="sq mi"),
+    StationMetadataField(
         "contrib_drain_area_va",
-        "sq mi",
+        "String",
+        core_column=None,
+        source_unit="sq mi",
         support_facts=("source.usgs.sitefile_drainage_area_definitions",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
         "alt_va",
-        "feet",
+        "String",
+        core_column="elevation_m",
+        source_unit="feet",
+        parse_rule=QuantityParseRule(strip_whitespace=True),
         datum_field="alt_datum_cd",
+        datum_dtype="String",
         support_facts=("source.usgs.sitefile_altitude_definition",),
         datum_support=("source.usgs.sitefile_altitude_datum_definition",),
     ),
-    MetadataField("station_name", "station_nm"),
+    StationMetadataField("station_nm", "String", core_column="station_name"),
 )
 
 _DATUM_TO_CRS = {
@@ -94,25 +98,40 @@ MODERN_STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] =
         name: catalogue_origins.Field(catalogue_origins.NativeColumn(name)) for name in ("latitude", "longitude", "crs")
     },
 }
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name", "monitoring_location_name", source_facts=("source.station.modern_monitoring_locations",)
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "monitoring_location_name",
+        "String",
+        core_column="station_name",
+        source_scope="monitoring_locations",
+        source_facts=("source.station.modern_monitoring_locations",),
     ),
-    MetadataField(
-        "drainage_area", "drain_area_va", "sq mi", source_facts=("source.station.legacy_sitefile_attributes",)
+    StationMetadataField(
+        "drain_area_va",
+        "String",
+        core_column="drainage_area_km2",
+        source_unit="sq mi",
+        source_scope="legacy_sitefile",
+        source_facts=("source.station.legacy_sitefile_attributes",),
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "contrib_drain_area_va",
-        "sq mi",
+        "String",
+        core_column=None,
+        source_unit="sq mi",
+        source_scope="legacy_sitefile",
         source_facts=("source.station.legacy_sitefile_attributes",),
         support_facts=("source.usgs.sitefile_drainage_area_definitions",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
         "alt_va",
-        "feet",
+        "String",
+        core_column="elevation_m",
+        source_unit="feet",
+        parse_rule=QuantityParseRule(strip_whitespace=True),
         datum_field="alt_datum_cd",
+        datum_dtype="String",
+        source_scope="legacy_sitefile_usgs",
         source_facts=("source.station.legacy_sitefile_attributes",),
         support_facts=("source.usgs.sitefile_altitude_definition",),
         datum_support=("source.usgs.sitefile_altitude_datum_definition",),
@@ -475,7 +494,7 @@ def selected_role_inputs(provenance: AcquisitionProvenance, role: str) -> tuple[
     return tuple(reference.fact for reference in inputs)
 
 
-def selected_station_metadata_fields(provenance: AcquisitionProvenance) -> tuple[MetadataField, ...]:
+def selected_station_metadata_fields(provenance: AcquisitionProvenance) -> tuple[StationMetadataField, ...]:
     """Resolve modern names and legacy quantities to their adopted source inputs."""
     from dataclasses import replace
 
@@ -485,7 +504,7 @@ def selected_station_metadata_fields(provenance: AcquisitionProvenance) -> tuple
             source_facts=selected_role_inputs(
                 provenance,
                 "modern_monitoring_locations"
-                if field.attribute_role == "station_name"
+                if field.source_scope == "monitoring_locations"
                 else "legacy_sitefile_attributes",
             ),
         )
@@ -786,7 +805,7 @@ NATIVE_TABLE_ACQUISITION_IDS = (
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/usgs_nwis/station_metadata.json", None),
     ("maintenance/catalogue/usgs_nwis/selected-acquisitions.json", None),
     ("maintenance/catalogue/usgs_nwis/retention.json", None),
     ("src/rivretrieve/_internal/providers/usgs_nwis/catalogue_series.py", "retain_source_descriptions"),

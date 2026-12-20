@@ -1,6 +1,6 @@
 """Offline catalogue transformations for the official Swiss hydrological API."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -18,7 +18,7 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.ch_foen.official_series import (
     ARCHIVE_ROUTES,
@@ -295,6 +295,7 @@ class GeneratedChFoenCatalogue:
     acquisition_provenance: AcquisitionProvenance
     source_descriptions: SourceDescriptions
     station_metadata: pl.DataFrame | None = None
+    metadata_field_catalog: Sequence[Mapping[str, object]] | None = None
 
 
 def build_catalogue(
@@ -305,6 +306,7 @@ def build_catalogue(
     checked_on: date,
     provenance: AcquisitionProvenance,
     station_metadata: pl.DataFrame | None = None,
+    metadata_field_catalog: Sequence[Mapping[str, object]] | None = None,
 ) -> GeneratedChFoenCatalogue:
     """Assemble an official catalogue from selected source-backed associations.
 
@@ -341,6 +343,7 @@ def build_catalogue(
         provenance,
         describe_associations(associations, evidence="catalogue:ch_foen:source.station_product.source_associations"),
         station_metadata,
+        metadata_field_catalog,
     )
 
 
@@ -350,7 +353,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = (),
+    metadata_fields: tuple[StationMetadataField, ...] = (),
 ) -> None:
     """Publish candidate tables through the shared evidence-aware publication path.
 
@@ -376,6 +379,7 @@ def write_catalogue(
         native_table=native_table,
         metadata_fields=metadata_fields,
         station_metadata=catalogue.station_metadata,
+        metadata_field_catalog=catalogue.metadata_field_catalog,
         metadata_implementation=(
             "src/rivretrieve/_internal/providers/ch_foen/station_metadata.py",
             "project_official_station_metadata",
@@ -393,6 +397,7 @@ class CatalogueSources:
     associations: pl.DataFrame
     provenance: AcquisitionProvenance
     station_metadata: pl.DataFrame
+    metadata_field_catalog: Sequence[Mapping[str, object]]
     checked_on: date
 
 
@@ -419,7 +424,6 @@ def read_catalogue_sources(
     from rivretrieve._internal.providers.ch_foen.station_metadata import (
         parse_live_sensor_units,
         project_official_station_metadata,
-        project_station_metadata,
         read_station_metadata_sources,
     )
 
@@ -502,15 +506,15 @@ def read_catalogue_sources(
         pl.lit("ch_foen").alias("provider_id"),
         pl.col("no").alias("station_id"),
     ).sort("station_id")
-    supplementary = project_station_metadata(
+    metadata, field_catalog = project_official_station_metadata(
+        native,
         stations,
         baseline.directory_body,
         {station: content for station, content in baseline.station_pages.items() if station in numbers},
         origins.STATION_REFERENCE_METADATA_FIELDS,
     )
-    metadata = project_official_station_metadata(native, stations, supplementary)
     verify_provenance_statement_recordings(provenance, evidence_root)
-    return CatalogueSources(native, observed, provenance, metadata, checked_on)
+    return CatalogueSources(native, observed, provenance, metadata, field_catalog, checked_on)
 
 
 def selected_supporting_inputs(provenance: AcquisitionProvenance, selection: dict) -> dict[str, tuple[str, ...]]:
@@ -552,6 +556,7 @@ def main(argv: list[str] | None = None) -> int:
         checked_on=sources.checked_on,
         provenance=sources.provenance,
         station_metadata=sources.station_metadata,
+        metadata_field_catalog=sources.metadata_field_catalog,
     )
     write_catalogue(
         catalogue,

@@ -164,15 +164,7 @@ def build_catalogue(output_path: Path) -> None:
         wb_extra_cols = [
             row["column"]
             for row in field_rows.iter_rows(named=True)
-            if row["in_extra"]
-            and (
-                row["core_column"] == "water_body_name"
-                or (
-                    isinstance(row["support_fact"], str)
-                    and row["support_fact"].startswith("metadata.water_body_name.")
-                )
-            )
-            and row["column"] in meta.columns
+            if row["in_extra"] and row["core_column"] == "water_body_name" and row["column"] in meta.columns
         ]
         wb_extra_cols = sorted(wb_extra_cols)
         wb_lists: list[list[str]] = []

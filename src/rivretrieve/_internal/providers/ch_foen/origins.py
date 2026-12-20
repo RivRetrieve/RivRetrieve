@@ -27,34 +27,40 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
-STATION_REFERENCE_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+STATION_REFERENCE_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "data-name",
+        "String",
+        core_column="station_name",
         source_scope="station_directory",
         source_facts=("source.station.foen_directory_identity_and_names",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "data-hydro-body",
+        "String",
+        core_column="water_body_name",
         source_scope="station_directory",
         source_facts=("source.station.foen_directory_identity_and_names",),
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "Catchment size",
-        "km2",
+        "String",
+        core_column="drainage_area_km2",
+        source_unit="km2",
+        parse_rule=QuantityParseRule(inline_suffix="km2"),
         source_scope="station_page",
         source_facts=("source.station.foen_reference_altitude_and_catchment",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
         "Station altitude",
-        "m",
+        "String",
+        core_column="elevation_m",
+        source_unit="m",
+        parse_rule=QuantityParseRule(inline_suffix="m a.s.l."),
         datum="LN02",
         source_scope="station_page",
         source_facts=("source.station.foen_reference_altitude_and_catchment",),
@@ -63,9 +69,9 @@ STATION_REFERENCE_METADATA_FIELDS: tuple[MetadataField, ...] = (
     ),
 )
 
-API_STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("station_name", "name", source_scope="station_api"),
-    MetadataField("water_body_name", "riverName", source_scope="station_api"),
+API_STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField("name", "String", core_column="station_name", source_scope="station_api"),
+    StationMetadataField("riverName", "String", core_column="water_body_name", source_scope="station_api"),
 )
 STATION_METADATA_FIELDS = (*STATION_REFERENCE_METADATA_FIELDS, *API_STATION_METADATA_FIELDS)
 
@@ -331,7 +337,7 @@ CATALOGUE_SUPPORTING_INPUTS = {
 
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/ch_foen/official/selection.json", None),
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/ch_foen/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/ch_foen/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/ch_foen/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/ch_foen/origins.py", "STATION_METADATA_NOTICE"),

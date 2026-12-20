@@ -34,7 +34,7 @@ from rivretrieve._internal.catalogue_origins import (
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.selected_provenance import complete_carrier_fact_groups
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 STATIONS_URL = (
     "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json"
@@ -64,18 +64,20 @@ STATION_CATALOGUE_ORIGINS = {
 # attribute_role (station_name/water_body_name/drainage_area/elevation) and are
 # not forced into one; they remain preserved verbatim in the retained native
 # table instead. See the implementation PR description for this judgment call.
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("station_name", "longname"),
-    MetadataField("station_name", "shortname"),
-    MetadataField("water_body_name", "water_longname"),
-    MetadataField("water_body_name", "water_shortname"),
-    MetadataField(
-        "elevation",
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField("longname", "String", core_column="station_name"),
+    StationMetadataField("shortname", "String"),
+    StationMetadataField("water_longname", "String", core_column="water_body_name"),
+    StationMetadataField("water_shortname", "String"),
+    StationMetadataField(
         "w_gauge_zero_value",
+        "Float64",
+        core_column="elevation_m",
         source_unit="m",
-        support_facts=("source.station.gauge_zero",),
         datum_field="w_gauge_zero_unit",
+        datum_dtype="String",
         datum_support=("source.station.gauge_zero",),
+        support_facts=("source.station.gauge_zero",),
     ),
 )
 
@@ -265,7 +267,7 @@ def build_acquisition_provenance(
 
 
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/de_pegelonline/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/de_pegelonline/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/de_pegelonline/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/de_pegelonline/origins.py", "STATION_METADATA_NOTICE"),

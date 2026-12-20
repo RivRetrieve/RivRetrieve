@@ -11,18 +11,6 @@ from typing import Any, Literal
 import polars as pl
 
 from rivretrieve._internal.catalogue_origins import Field
-from rivretrieve._internal.catalogues._metadata_v3_shim import (
-    MetadataField as MetadataField,
-)
-from rivretrieve._internal.catalogues._metadata_v3_shim import (
-    build_station_metadata as build_station_metadata,
-)
-from rivretrieve._internal.catalogues._metadata_v3_shim import (
-    merge_scoped_metadata as merge_scoped_metadata,
-)
-from rivretrieve._internal.catalogues._metadata_v3_shim import (
-    validate_metadata_fields as validate_metadata_fields,
-)
 from rivretrieve._internal.catalogues.native import NativeTable
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.source_annotations import (

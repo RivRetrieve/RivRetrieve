@@ -24,7 +24,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 PROVIDER_ID = "it_piemonte"
 PROVIDER_NAME = "Arpa Piemonte (Agenzia Regionale per la Protezione Ambientale del Piemonte)"
@@ -57,10 +57,11 @@ STATION_METADATA_NOTICE = (
     "gauges in Liguria and Lombardy), plus 2 real-time-only gauges and 1 FLORA-only gauge."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "station_name",
-        "station_name",
+        "String",
+        core_column="station_name",
         source_scope="arpa_piemonte_hydro_registry",
         source_facts=(
             "source.station.punti_misura_idro",
@@ -69,34 +70,28 @@ STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
             "source.station.flora_layer0",
         ),
     ),
-    MetadataField(
+    StationMetadataField(
         "water_body_name",
-        "water_body_name",
+        "String",
+        core_column="water_body_name",
         source_scope="arpa_piemonte_hydro_registry",
-        source_facts=(
-            "source.station.stazione_idrologica",
-            "source.station.tr_sensors",
-        ),
+        source_facts=("source.station.stazione_idrologica", "source.station.tr_sensors"),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
         "elevation_m",
-        "m",
+        "Float64",
+        core_column="elevation_m",
+        source_unit="m",
         source_scope="arpa_piemonte_hydro_registry",
-        source_facts=(
-            "source.station.stazione_idrologica",
-            "source.station.tr_sensors",
-        ),
+        source_facts=("source.station.stazione_idrologica", "source.station.tr_sensors"),
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "drainage_area_km2",
-        "km2",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
         source_scope="arpa_piemonte_hydro_registry",
-        source_facts=(
-            "source.station.stazione_idrologica",
-            "source.station.tr_sensors",
-        ),
+        source_facts=("source.station.stazione_idrologica", "source.station.tr_sensors"),
     ),
 )
 
@@ -182,6 +177,7 @@ CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 
 CATALOGUE_BUILD_DECLARATIONS: tuple[tuple[str, str | None], ...] = (
     ("maintenance/catalogue/it_piemonte/official/selection.json", None),
+    ("maintenance/catalogue/it_piemonte/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/it_piemonte/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/it_piemonte/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/it_piemonte/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

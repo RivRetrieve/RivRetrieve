@@ -25,7 +25,7 @@ from rivretrieve._internal.acquisition_provenance import (
     complete_transformed_fact_universe,
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
@@ -54,64 +54,112 @@ SITE_DATUM_FACT = "source.station.hubeau_site_altitude_datum_definition"
 SITE_DEFINITION_FACT = "source.station.hubeau_site_metadata_definitions"
 METADATA_TERMS_FACT = "source.provider.hubeau_station_metadata_reuse"
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    *(
-        MetadataField(
-            role,
-            field,
-            source_scope=HYDROMETRY_SCOPE,
-            source_facts=(HYDROMETRY_METADATA_FACT,),
-            support_facts=(HYDROMETRY_DEFINITION_FACT,),
-        )
-        for role, field in (("station_name", "libelle_station"), ("water_body_name", "libelle_cours_eau"))
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "libelle_station",
+        "String",
+        core_column="station_name",
+        source_scope=HYDROMETRY_SCOPE,
+        source_facts=(HYDROMETRY_METADATA_FACT,),
+        support_facts=(HYDROMETRY_DEFINITION_FACT,),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
+        "libelle_cours_eau",
+        "String",
+        core_column="water_body_name",
+        source_scope=HYDROMETRY_SCOPE,
+        source_facts=(HYDROMETRY_METADATA_FACT,),
+        support_facts=(HYDROMETRY_DEFINITION_FACT,),
+    ),
+    StationMetadataField(
         "altitude_ref_alti_station",
-        "m",
+        "Float64",
+        core_column="elevation_m",
+        source_unit="m",
         source_scope=HYDROMETRY_SCOPE,
         datum_field="code_systeme_alti_site",
+        datum_dtype="Int64",
         datum_support=(STATION_DATUM_FACT,),
         source_facts=(HYDROMETRY_METADATA_FACT,),
         support_facts=(HYDROMETRY_DEFINITION_FACT,),
     ),
-    *(
-        MetadataField(
-            role,
-            field,
-            source_scope=TEMPERATURE_SCOPE,
-            source_facts=(TEMPERATURE_METADATA_FACT,),
-            support_facts=(TEMPERATURE_DEFINITION_FACT,),
-        )
-        for role, field in (
-            ("station_name", "libelle_station"),
-            ("water_body_name", "libelle_cours_eau"),
-            ("water_body_name", "libelle_masse_eau"),
-            ("elevation", "altitude"),
-            ("drainage_area", "superficie_topo"),
-            ("drainage_area", "superficie_reelle"),
-        )
+    StationMetadataField(
+        "libelle_station",
+        "String",
+        core_column="station_name",
+        source_scope=TEMPERATURE_SCOPE,
+        source_facts=(TEMPERATURE_METADATA_FACT,),
+        support_facts=(TEMPERATURE_DEFINITION_FACT,),
     ),
-    MetadataField(
-        "elevation",
-        "altitude_site",
-        source_scope=SITE_SCOPE,
-        datum_field="code_systeme_alti_site",
-        datum_support=(SITE_DATUM_FACT,),
-        source_facts=("source.station.hubeau_site_metadata", SITE_ASSOCIATION_FACT),
-        support_facts=(SITE_DEFINITION_FACT,),
-    ),
-    MetadataField(
-        "drainage_area",
-        "surface_bv",
-        "km²",
-        source_scope=SITE_SCOPE,
-        source_facts=("source.station.hubeau_site_metadata", SITE_ASSOCIATION_FACT),
-        support_facts=(SITE_DEFINITION_FACT,),
-    ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "libelle_cours_eau",
+        "String",
+        core_column="water_body_name",
+        source_scope=TEMPERATURE_SCOPE,
+        source_facts=(TEMPERATURE_METADATA_FACT,),
+        support_facts=(TEMPERATURE_DEFINITION_FACT,),
+    ),
+    StationMetadataField(
+        "libelle_masse_eau",
+        "String",
+        core_column="water_body_name",
+        source_scope=TEMPERATURE_SCOPE,
+        source_facts=(TEMPERATURE_METADATA_FACT,),
+        support_facts=(TEMPERATURE_DEFINITION_FACT,),
+    ),
+    StationMetadataField(
+        "altitude",
+        "Float64",
+        core_column=None,
+        source_scope=TEMPERATURE_SCOPE,
+        source_facts=(TEMPERATURE_METADATA_FACT,),
+        support_facts=(TEMPERATURE_DEFINITION_FACT,),
+    ),
+    StationMetadataField(
+        "superficie_topo",
+        "Float64",
+        core_column=None,
+        source_scope=TEMPERATURE_SCOPE,
+        source_facts=(TEMPERATURE_METADATA_FACT,),
+        support_facts=(TEMPERATURE_DEFINITION_FACT,),
+    ),
+    StationMetadataField(
+        "superficie_reelle",
+        "Float64",
+        core_column=None,
+        source_scope=TEMPERATURE_SCOPE,
+        source_facts=(TEMPERATURE_METADATA_FACT,),
+        support_facts=(TEMPERATURE_DEFINITION_FACT,),
+    ),
+    StationMetadataField(
+        "altitude_site",
+        "Float64",
+        core_column=None,
+        source_scope=SITE_SCOPE,
+        source_facts=("source.station.hubeau_site_metadata", SITE_ASSOCIATION_FACT),
+        support_facts=(SITE_DEFINITION_FACT,),
+    ),
+    StationMetadataField(
+        "code_systeme_alti_site",
+        "Int64",
+        core_column=None,
+        source_scope=SITE_SCOPE,
+        source_facts=("source.station.hubeau_site_metadata", SITE_ASSOCIATION_FACT),
+        support_facts=(SITE_DATUM_FACT,),
+    ),
+    StationMetadataField(
+        "surface_bv",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km²",
+        source_scope=SITE_SCOPE,
+        source_facts=("source.station.hubeau_site_metadata", SITE_ASSOCIATION_FACT),
+        support_facts=(SITE_DEFINITION_FACT,),
+    ),
+    StationMetadataField(
+        "libelle_cours_eau",
+        "String",
+        core_column="water_body_name",
         source_scope=SITE_SCOPE,
         source_facts=("source.station.hubeau_site_metadata", SITE_ASSOCIATION_FACT),
         support_facts=(SITE_DEFINITION_FACT,),
@@ -568,7 +616,7 @@ def build_acquisition_provenance(
     )
 
 
-def station_metadata_fields(recording_ids: tuple[str, ...]) -> tuple[MetadataField, ...]:
+def station_metadata_fields(recording_ids: tuple[str, ...]) -> tuple[StationMetadataField, ...]:
     """Bind site values to their selected responses and native station-to-site links."""
     if not recording_ids or len(set(recording_ids)) != len(recording_ids) or any(not item for item in recording_ids):
         raise ValueError("Hub’Eau site metadata requires distinct selected recording identities")
@@ -723,7 +771,7 @@ NATIVE_TABLE_ACQUISITION_IDS = ("hydrometry_catalogue_capture_2026_09_21", "temp
 # Non-source paths identify explicit authored inputs in the restricted handoff.
 # Their code references resolve to the reviewed private declaration owner.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/fr_hubeau/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/fr_hubeau/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/fr_hubeau/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/fr_hubeau/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

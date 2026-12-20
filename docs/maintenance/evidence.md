@@ -57,9 +57,7 @@ Review the resulting station metadata, provenance, descriptors and distribution
 contents before copying approved products into RivRetrieve. Each built-in
 provider's station-metadata review is authored in the private archive at
 `declarations/<provider>/station_metadata.json` and staged uniformly at
-`maintenance/catalogue/<provider>/station_metadata.json` (with the legacy shared
-`maintenance/catalogue/station_metadata/review.json` retained temporarily until
-all built-in providers finish migrating to v4). The shared archive verifier
+`maintenance/catalogue/<provider>/station_metadata.json`. The shared archive verifier
 discovers all providers in `BUILTIN_PROVIDER_IDS` dynamically and checks exact
 parity against `origins.STATION_METADATA_FIELDS` for both shared core columns
 and provider-specific extra columns. New name mappings need both retained-input

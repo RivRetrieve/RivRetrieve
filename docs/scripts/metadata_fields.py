@@ -27,36 +27,30 @@ END = "<!-- fields-by-provider:end -->"
 ROLES = (
     ("station_name", "Station name"),
     ("water_body_name", "Water body"),
-    ("drainage_area", "Drainage area"),
-    ("elevation", "Elevation"),
+    ("drainage_area_km2", "Drainage area"),
+    ("elevation_m", "Elevation"),
+    ("extra", "Extra fields"),
 )
-_CORE_TO_ROLE = {
-    "station_name": "station_name",
-    "water_body_name": "water_body_name",
-    "drainage_area_km2": "drainage_area",
-    "elevation_m": "elevation",
-}
+_CORE_ROLES = frozenset({"station_name", "water_body_name", "drainage_area_km2", "elevation_m"})
 
 
-def _row_role(core_column: str | None, support_fact: str | None) -> str | None:
+def _row_role(column: str, core_column: str | None) -> str | None:
     if core_column == "elevation_datum":
         return None
-    if core_column in _CORE_TO_ROLE:
-        return _CORE_TO_ROLE[core_column]
-    if support_fact is not None and support_fact.startswith("metadata."):
-        candidate = support_fact.split(".", 2)[1]
-        if candidate in _CORE_TO_ROLE.values():
-            return candidate
+    if core_column in _CORE_ROLES:
+        return core_column
+    if core_column is None and column != "source_scopes":
+        return "extra"
     return None
 
 
 def cell(rows: pl.DataFrame, role: str) -> str:
     """List a role's fields, grouped by the unit the source publishes for them."""
     units: dict[str, set[str]] = {}
-    for field, unit, core_column, support_fact in rows.select(
-        "source_field", "source_unit", "core_column", "support_fact"
+    for column, field, unit, core_column in rows.select(
+        "column", "source_field", "source_unit", "core_column"
     ).iter_rows():
-        if _row_role(core_column, support_fact) != role:
+        if field is None or _row_role(column, core_column) != role:
             continue
         units.setdefault(field, set())
         if unit is not None:

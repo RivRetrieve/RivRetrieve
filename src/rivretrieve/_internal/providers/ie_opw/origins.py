@@ -29,7 +29,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     SelectedAcquisitionProvenanceSpec,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
 _CRS_EVIDENCE = Evidence("https://waterlevel.ie/geojson/")
 
@@ -52,26 +52,30 @@ STATION_METADATA_NOTICE = (
     "(source http://waterlevel.ie/hydro-data/ - provided by the Office of Public Works.)."
 )
 
-STATION_METADATA_FIELDS = (
-    MetadataField(
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "station_name",
-        "station_name",
+        "String",
+        core_column="station_name",
         source_scope="hydro_stations",
         source_facts=("source.station.registry",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "WTO_OBJECT",
+        "String",
+        core_column="water_body_name",
         source_scope="hydro_stations",
         source_facts=("source.station.registry",),
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "CATCHMENT_SIZE",
+        "String",
+        core_column="drainage_area_km2",
+        source_unit="km²",
+        parse_rule=QuantityParseRule(inline_suffix="km²"),
         source_scope="hydro_stations",
         source_facts=("source.station.registry",),
         support_facts=("source.station.catchment_size_unit",),
-        inline_unit="km²",
     ),
 )
 
@@ -135,6 +139,7 @@ NATIVE_TABLE_ACQUISITION_IDS = ("opw-hydro-stations-json", "opw-geojson-root")
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/ie_opw/official/selection.json", None),
+    ("maintenance/catalogue/ie_opw/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/ie_opw/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/ie_opw/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/ie_opw/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

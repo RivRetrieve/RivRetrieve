@@ -14,6 +14,7 @@ import json
 import math
 import re
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from html.parser import HTMLParser
@@ -34,7 +35,7 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.si_arso.series import (
     DEFERRED_AMP_COLUMNS,
@@ -271,6 +272,7 @@ class GeneratedSiArsoCatalogue:
     stations: pl.DataFrame
     station_products: pl.DataFrame
     station_metadata: pl.DataFrame
+    metadata_field_catalog: Sequence[Mapping[str, object]]
     acquisition_provenance: AcquisitionProvenance
     source_descriptions: SourceDescriptions
 
@@ -867,7 +869,7 @@ def build_catalogue(
     if provenance is None or provenance.provider_id != "si_arso":
         raise FatalContractError("Official ARSO catalogue requires its selected acquisition provenance")
 
-    station_metadata = project_station_metadata(native_table, stations)
+    station_metadata, metadata_field_catalog = project_station_metadata(native_table, stations)
     statements = {
         statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
     }
@@ -888,6 +890,7 @@ def build_catalogue(
         stations=stations,
         station_products=pairs,
         station_metadata=station_metadata,
+        metadata_field_catalog=metadata_field_catalog,
         acquisition_provenance=provenance,
         source_descriptions=describe_associations(associations),
     )
@@ -899,7 +902,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = (),
+    metadata_fields: tuple[StationMetadataField, ...] = (),
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
@@ -920,6 +923,7 @@ def write_catalogue(
         native_table=native_table,
         metadata_fields=metadata_fields,
         station_metadata=catalogue.station_metadata,
+        metadata_field_catalog=catalogue.metadata_field_catalog,
         metadata_implementation=(
             "src/rivretrieve/_internal/providers/si_arso/station_metadata.py",
             "project_station_metadata",
