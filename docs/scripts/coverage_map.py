@@ -47,6 +47,7 @@ PROVIDER_COUNTRY = {
     "fr_hubeau": "FRA",
     "fr_hydroportail": "FRA",
     "ie_opw": "IRL",
+    "is_imo": "ISL",
     "it_arpae": "ITA",
     "lt_lhmt": "LTU",
     "nl_rws": "NLD",

@@ -2,15 +2,12 @@
 
 [Documentation index](../README.md) · [Usage](../usage.md)
 
-> **Port in progress (Step 4 — Retrieval behavior):** `is_imo` currently
-> exposes the verified offline station catalogue (including verified
-> `station_codes.json` addressing), station metadata, established Step 3
-> physical facts and stream variants (`compiled` / `sensor_*` for stage;
-> `station` / `site` for discharge), observation quality-annotation schema,
-> and the internal Zarr v2 / Blosc1-LZ4 retrieval planner (`rr.find`,
-> `rr.pick`, `rr.series`, `rr.metadata`, `rr.describe`, `rr.provenance`,
-> `rr.policy`). Public `rr.fetch` registration and complete provider
-> documentation follow in Steps 5–7 on `port/is-imo`.
+> **Port in progress (Step 5 — Provider integration):** `is_imo` is now
+> registered for live observation retrieval (`rr.fetch`, `rr.find`, `rr.pick`,
+> `rr.series`, `rr.annotations`, `rr.metadata`, `rr.describe`, `rr.provenance`,
+> `rr.policy`) across all 11 admitted discharge, stage (`compiled` and
+> `sensor_*` variants), and water temperature products. Independent verification
+> and full provider documentation follow in Steps 6–7 on `port/is-imo`.
 
 | | |
 |---|---|
