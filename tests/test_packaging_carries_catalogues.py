@@ -56,6 +56,8 @@ _PROVENANCE_PROVIDER_IDS = {
     "fr_hydroportail",
     "ie_opw",
     "it_arpae",
+    "it_bolzano",
+    "it_piemonte",
     "lt_lhmt",
     "nl_rws",
     "no_nve",

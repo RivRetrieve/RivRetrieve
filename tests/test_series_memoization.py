@@ -149,6 +149,8 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.de_pegelonline import series as de_pegelonline_series
     from rivretrieve._internal.providers.dk_vanda import series as dk_vanda_series
     from rivretrieve._internal.providers.it_arpae import series as it_arpae_series
+    from rivretrieve._internal.providers.it_bolzano import series as it_bolzano_series
+    from rivretrieve._internal.providers.it_piemonte import series as it_piemonte_series
     from rivretrieve._internal.providers.nl_rws import series as nl_rws_series
     from rivretrieve._internal.providers.no_nve import series as no_nve_series
     from rivretrieve._internal.providers.si_arso import series as si_arso_series
@@ -170,6 +172,9 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
 
     bg_spec = bg_nimh_series.PRODUCT_SPECS[0]
     assert bg_nimh_series.physical_facts(bg_spec) is bg_nimh_series.physical_facts(bg_spec)
+
+    bz_spec = it_bolzano_series.PRODUCT_SPECS[0]
+    assert it_bolzano_series.physical_facts(bz_spec) is it_bolzano_series.physical_facts(bz_spec)
 
     br_coords = br_ana_config.BrAnaSourceCoordinates("Vazao_Adotada")
     assert br_ana_series.describe_series("15400000", "discharge_telemetry", br_coords) is (
@@ -214,6 +219,9 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
 
     it_spec = next(iter(it_arpae_series.SPECS_BY_PRODUCT_ID.values()))
     assert it_arpae_series.product_physical_facts(it_spec) is it_arpae_series.product_physical_facts(it_spec)
+
+    pie_spec = next(iter(it_piemonte_series.SPECS_BY_PRODUCT_ID.values()))
+    assert it_piemonte_series.product_physical_facts(pie_spec) is it_piemonte_series.product_physical_facts(pie_spec)
 
     nl_def = nl_rws_series.PRODUCT_DEFINITIONS[0]
     assert nl_rws_series.build_physical_facts(nl_def, time_zone_offset="+01:00") is (

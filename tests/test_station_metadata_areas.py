@@ -57,6 +57,7 @@ SOURCE_FIELDS = {
     "fr_hydroportail": ("bookmarkCode", {}),
     "ie_opw": ("station_no", {"CATCHMENT_SIZE": None}),
     "it_arpae": ("station_id", {}),
+    "it_piemonte": ("station_id", {"drainage_area_km2": "km2"}),
     "lt_lhmt": ("code", {}),
     "no_nve": (
         "stationId",
@@ -176,6 +177,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "ie_opw"
                 else "maintenance/catalogue/it_arpae/official"
                 if provider == "it_arpae"
+                else "maintenance/catalogue/it_piemonte/official"
+                if provider == "it_piemonte"
                 else "maintenance/catalogue/si_arso/official/native.parquet"
                 if provider == "si_arso"
                 else f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"
@@ -210,6 +213,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "ie_opw"
         else retained_evidence_root / "maintenance/catalogue/it_arpae/official/native.parquet"
         if provider == "it_arpae"
+        else retained_evidence_root / "maintenance/catalogue/it_piemonte/official/native.parquet"
+        if provider == "it_piemonte"
         else retained_evidence_root / "maintenance/catalogue/si_arso/official/native.parquet"
         if provider == "si_arso"
         else retained_evidence_root / "src/rivretrieve/_internal/providers" / provider / "catalogue/native.parquet"

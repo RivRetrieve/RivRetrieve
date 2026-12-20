@@ -94,6 +94,8 @@ for provider_id in provider_ids:
         "fr_hubeau",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
+        "it_piemonte",
         "lt_lhmt",
         "no_nve",
         "uk_nrfa",
@@ -253,6 +255,17 @@ assert dict(bg_nimh_source.select("attribute_role", "state").iter_rows()) == {
     "elevation": "no_metadata",
 }
 
+it_bolzano_active = rr.metadata(rr.find(provider="it_bolzano", station="89940PG")).row(0, named=True)
+assert it_bolzano_active["station_name"] == "ADIGE A SALORNO"
+assert it_bolzano_active["elevation_field"] == ["ALT", "ELEVATION"]
+assert it_bolzano_active["elevation_value"] == ["205.57", None]
+it_bolzano_retired = rr.metadata(rr.find(provider="it_bolzano", station="22330PG")).row(0, named=True)
+assert it_bolzano_retired["station_name"] == "PASSIRIO A SALTUSIO"
+assert it_bolzano_retired["elevation_value"] == [None, "471.0"]
+it_bolzano_zero = rr.metadata(rr.find(provider="it_bolzano", station="14750PG")).row(0, named=True)
+assert it_bolzano_zero["station_name"] == "Adige – Stava"
+assert it_bolzano_zero["elevation_value"] == ["0.0", None]
+
 cl_dga_elev_gauge = rr.find(provider="cl_dga", station="01001001")
 cl_dga_elev_source = rr.metadata(cl_dga_elev_gauge, view="source")
 assert cl_dga_elev_source.filter(pl.col("attribute_role") == "station_name")["source_value"].to_list() == [
@@ -332,6 +345,20 @@ assert dict(it_arpae_source.select("attribute_role", "state").iter_rows()) == {
     "drainage_area": "no_metadata",
     "elevation": "value",
 }
+
+it_piemonte_gauge = rr.find(provider="it_piemonte", station="PIE-001058-900")
+it_piemonte_summary = rr.metadata(it_piemonte_gauge).row(0, named=True)
+assert it_piemonte_summary["station_name"] == "CARIGNANO PO"
+assert it_piemonte_summary["water_body_name_field"] == ["water_body_name"]
+assert it_piemonte_summary["water_body_name_value"] == ["PO"]
+assert it_piemonte_summary["drainage_area_field"] == ["drainage_area_km2"]
+assert it_piemonte_summary["drainage_area_value"] == ["3976.0"]
+assert it_piemonte_summary["drainage_area_unit"] == ["km2"]
+assert it_piemonte_summary["elevation_field"] == ["elevation_m"]
+assert it_piemonte_summary["elevation_value"] == ["240.0"]
+assert it_piemonte_summary["elevation_unit"] == ["m"]
+it_piemonte_fallback = rr.find(provider="it_piemonte", station="PIE-004233-901")
+assert rr.metadata(it_piemonte_fallback).row(0, named=True)["drainage_area_value"] == ["213.0"]
 
 thames = rr.find(provider="uk_nrfa", station="39001")
 thames_elev = rr.metadata(thames, view="source").filter(pl.col("attribute_role") == "elevation").row(0, named=True)
