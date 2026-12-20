@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -110,7 +111,7 @@ def test_is_imo_discovery_providers_products_lazy_import_and_parse_contract() ->
                 "assert not eager, eager"
             ),
         ],
-        env={"PYTHONPATH": src_dir, "PYTHONDONTWRITEBYTECODE": "1"},
+        env={**os.environ, "PYTHONPATH": src_dir, "PYTHONDONTWRITEBYTECODE": "1"},
         capture_output=True,
         text=True,
         check=False,
@@ -202,6 +203,7 @@ def test_rr_fetch_all_families_cm_conversion_multi_chunk_nan_and_cache_reuse(
     )
     df_wl = res_wl.to_polars()
     assert df_wl["unit"].unique().to_list() == ["m"]
+    assert df_wl["source_unit"].unique().to_list() == ["cm"]
     assert df_wl["value"].to_list() == pytest.approx([1.4, 1.5, 1.6, 1.7])
     assert df_wl["value"].is_nan().sum() == 0
 
@@ -322,6 +324,7 @@ def test_rr_fetch_empty_all_nan_cache_spa_html_uncatalogued_and_excluded(
     sel_v543 = rr.find(provider="is_imo", station="V543", quantity="stage", variant="compiled")
     res_oor = rr.fetch(sel_v543, start="2020-01-01", end="2020-01-02", cache="bypass", on_issue="ignore")
     assert res_oor.data.is_empty()
+    assert [o.status for o in res_oor.outcomes] == [OutcomeStatus.EMPTY]
     assert [u for u in stub.requested_urls if "/data/" in u and not u.endswith(".zarray")] == []
 
     # 2. All-NaN unmeasured-slot window round-trips through cache="reuse" preserving unmeasured slot!
@@ -354,6 +357,7 @@ def test_rr_fetch_empty_all_nan_cache_spa_html_uncatalogued_and_excluded(
     assert res_spa.data.is_empty()
     assert any(iss.code == "source.unsupported_structure" for iss in res_spa.issues)
     assert [o.status for o in res_spa.outcomes] == [OutcomeStatus.FAILED]
+    assert rr.series(res_spa)["inventory_status"].to_list() == [["incomplete"]]
 
     def _direct_selection(station_id: str, product_id: str) -> _Selection:
         definition = source_series(station_id, product_id)

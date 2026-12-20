@@ -480,20 +480,21 @@ def parse_zarr_chunk(
                 retrieved_at=retrieved,
                 calls=(payload.acquisition_id,),
             )
-            inventory = InventorySnapshot(
-                snapshot_id=stable_id(payload.acquisition_id, station_id, str(product_id), "empty-inventory"),
-                scope=scope,
-                members=(definition.series_id,),
-                member_facts=((definition.series_id, (facts.facts_id,)),),
-                completeness=InventoryCompleteness.COMPLETE,
-                access=f"IMO WISKI Web X Zarr {spec.native_id}",
-                origin="response",
-                acquired_at=retrieved,
-                window=window,
-                evidence=(f"source-call:{payload.acquisition_id}",),
-            )
             outcomes = (outcome,)
-            inventories = (inventory,) if emit_inventory else ()
+            if emit_inventory:
+                inventory = InventorySnapshot(
+                    snapshot_id=stable_id(payload.acquisition_id, station_id, str(product_id), "empty-inventory"),
+                    scope=scope,
+                    members=(definition.series_id,),
+                    member_facts=((definition.series_id, (facts.facts_id,)),),
+                    completeness=InventoryCompleteness.COMPLETE,
+                    access=f"IMO WISKI Web X Zarr {spec.native_id}",
+                    origin="response",
+                    acquired_at=retrieved,
+                    window=window,
+                    evidence=(f"source-call:{payload.acquisition_id}",),
+                )
+                inventories = (inventory,)
         return ParsedSeries(
             rows=pl.DataFrame(schema=RowsSchema.polars_schema),
             series=(definition,),
@@ -597,20 +598,21 @@ def parse_zarr_chunk(
             retrieved_at=retrieved,
             calls=(payload.acquisition_id,),
         )
-        inventory = InventorySnapshot(
-            snapshot_id=stable_id(payload.acquisition_id, station_id, str(product_id), f"{status.value}-inventory"),
-            scope=scope,
-            members=(definition.series_id,),
-            member_facts=((definition.series_id, (facts.facts_id,)),),
-            completeness=InventoryCompleteness.COMPLETE,
-            access=f"IMO WISKI Web X Zarr {spec.native_id}",
-            origin="response",
-            acquired_at=retrieved,
-            window=window,
-            evidence=(f"source-call:{payload.acquisition_id}",),
-        )
         outcomes = (outcome,)
-        inventories = (inventory,) if emit_inventory else ()
+        if emit_inventory:
+            inventory = InventorySnapshot(
+                snapshot_id=stable_id(payload.acquisition_id, station_id, str(product_id), f"{status.value}-inventory"),
+                scope=scope,
+                members=(definition.series_id,),
+                member_facts=((definition.series_id, (facts.facts_id,)),),
+                completeness=InventoryCompleteness.COMPLETE,
+                access=f"IMO WISKI Web X Zarr {spec.native_id}",
+                origin="response",
+                acquired_at=retrieved,
+                window=window,
+                evidence=(f"source-call:{payload.acquisition_id}",),
+            )
+            inventories = (inventory,)
 
     return ParsedSeries(
         rows=rows_df,
