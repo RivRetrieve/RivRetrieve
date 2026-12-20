@@ -16,7 +16,6 @@ import polars as pl
 import pyarrow as pa
 
 from rivretrieve._internal.engine import Payload, RowsSchema, UnknownOriginFact
-from rivretrieve._internal.issues import Issue
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
 from rivretrieve._internal.providers.is_imo.annotations import (
@@ -154,6 +153,9 @@ def decode_zarr_array_meta(
     filters = doc.get("filters")
     if filters not in (None, []):
         raise UnsupportedSourceStructureError(f"IMO Zarr .zarray has unsupported filters: {filters!r}")
+    dim_sep = doc.get("dimension_separator")
+    if dim_sep not in (None, "."):
+        raise UnsupportedSourceStructureError(f"IMO Zarr .zarray requires '.' dimension_separator, got {dim_sep!r}")
 
     compressor = doc.get("compressor")
     if not isinstance(compressor, dict) or compressor.get("id") != "blosc":
@@ -218,8 +220,10 @@ def decode_blosc1_lz4(
         raise UnsupportedSourceStructureError(f"Unsupported Blosc1 filter flags 0x{flags:02x}")
 
     if flags & _BLOSC_FLAG_MEMCPYED:
-        if len(buf) < _BLOSC_HEADER_SIZE + nbytes:
-            raise UnsupportedSourceStructureError("Truncated BLOSC_MEMCPYED chunk payload")
+        if len(buf) != _BLOSC_HEADER_SIZE + nbytes:
+            raise UnsupportedSourceStructureError(
+                f"BLOSC_MEMCPYED chunk size {len(buf)} does not match header+nbytes ({_BLOSC_HEADER_SIZE + nbytes})"
+            )
         return buf[_BLOSC_HEADER_SIZE : _BLOSC_HEADER_SIZE + nbytes]
 
     codec_bits = flags & _BLOSC_CODEC_MASK
@@ -289,8 +293,8 @@ def _read_blosc_stream(mv_buf: memoryview, pos: int, expected_ulen: int, *, labe
         if raw_len != expected_ulen or pos + raw_len > len(mv_buf):
             raise UnsupportedSourceStructureError(f"Invalid uncompressed Blosc1 stream size {csize} at {label}")
         return bytes(mv_buf[pos : pos + raw_len]), pos + raw_len
-    if pos + csize > len(mv_buf):
-        raise UnsupportedSourceStructureError(f"Truncated Blosc1 stream payload at {label}")
+    if csize > expected_ulen or pos + csize > len(mv_buf):
+        raise UnsupportedSourceStructureError(f"Invalid or truncated Blosc1 stream size {csize} at {label}")
     chunk_bytes = bytes(mv_buf[pos : pos + csize])
     pos += csize
     if csize == expected_ulen:
@@ -375,6 +379,10 @@ def decode_filter_parquet(
     missing = sorted(_FILTER_REQUIRED_COLUMNS - set(df.columns))
     if missing:
         raise UnsupportedSourceStructureError(f"IMO filter Parquet missing required columns: {', '.join(missing)}")
+    if df.schema["external_web_visible"] != pl.Boolean:
+        raise UnsupportedSourceStructureError(
+            f"IMO filter Parquet external_web_visible column must be Boolean, got {df.schema['external_web_visible']}"
+        )
 
     entries: dict[tuple[str, str, str], FilterLookupEntry] = {}
     pub = df.filter(pl.col("external_web_visible") == True)  # noqa: E712
@@ -389,7 +397,13 @@ def decode_filter_parquet(
             continue
         if station_no in EXCLUDED_NON_RIVER_STATIONS:
             continue
-        if not isinstance(site_no, str) or not site_no.strip() or not site_no.isascii():
+        if (
+            not isinstance(site_no, str)
+            or not site_no
+            or not site_no.isascii()
+            or site_no.strip() != site_no
+            or any(ch in "/?#" or ch.isspace() for ch in site_no)
+        ):
             raise UnsupportedSourceStructureError(
                 f"IMO filter Parquet station {station_no!r} has invalid site_no: {site_no!r}"
             )
@@ -606,71 +620,6 @@ def parse_zarr_chunk(
     )
 
 
-def failed_zarr_parsed_series(
-    payload: Payload,
-    *,
-    station_id: str,
-    product_id: ProductId,
-    window: SeriesWindow,
-    reason: str,
-    call_refs: tuple[str, ...] = (),
-) -> ParsedSeries:
-    """Build an authoritative ``FAILED`` ``ParsedSeries`` with a ``source.unsupported_structure`` issue."""
-    definition = reuse_known_series(
-        source_series(station_id, product_id),
-        payload.known_series,
-    )
-    facts = definition.facts[0]
-    scope = _default_scope(payload, station_id, product_id)
-    retrieved = _retrieved_at(payload)
-    calls = call_refs or (payload.acquisition_id,)
-    outcome = RetrievalOutcome(
-        outcome_id=stable_id(payload.acquisition_id, station_id, str(product_id), definition.series_id, "failed"),
-        series_id=definition.series_id,
-        station_id=station_id,
-        product_id=str(product_id),
-        window=window,
-        status=OutcomeStatus.FAILED,
-        facts_ids=(facts.facts_id,),
-        reason=reason,
-        retrieved_at=retrieved,
-        calls=calls,
-    )
-    inventory = InventorySnapshot(
-        snapshot_id=stable_id(payload.acquisition_id, station_id, str(product_id), "failed-inventory"),
-        scope=scope,
-        members=(definition.series_id,),
-        member_facts=((definition.series_id, (facts.facts_id,)),),
-        completeness=InventoryCompleteness.INCOMPLETE,
-        access=f"IMO WISKI Web X Zarr {spec_for_product(str(product_id)).native_id}",
-        origin="response",
-        acquired_at=retrieved,
-        window=window,
-        evidence=(f"source-call:{payload.acquisition_id}",),
-        reason=reason,
-    )
-    issue = Issue(
-        severity="error",
-        code="source.unsupported_structure",
-        message=reason,
-        details={
-            "station_id": station_id,
-            "product_id": str(product_id),
-            "series_id": definition.series_id,
-            "outcome_id": outcome.outcome_id,
-        },
-        provider_id=PROVIDER_ID,
-    )
-    return ParsedSeries(
-        rows=pl.DataFrame(schema=RowsSchema.polars_schema),
-        series=(definition,),
-        inventories=(inventory,),
-        outcomes=(outcome,),
-        issues=(issue,),
-        annotations=AnnotationBundle.empty(),
-    )
-
-
 __all__ = [
     "FilterLookupEntry",
     "ZarrArrayMeta",
@@ -680,7 +629,6 @@ __all__ = [
     "decode_time_chunk",
     "decode_zarr_array_meta",
     "decode_zarr_group_attrs",
-    "failed_zarr_parsed_series",
     "is_html_spa_fallback",
     "parse_zarr_chunk",
 ]

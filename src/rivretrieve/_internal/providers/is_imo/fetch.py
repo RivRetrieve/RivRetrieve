@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from array import array
+from bisect import bisect_left, bisect_right
 from collections.abc import Hashable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
-from typing import cast
 
 import polars as pl
 
@@ -38,7 +38,6 @@ from rivretrieve._internal.providers.is_imo.parse import (
     decode_time_chunk,
     decode_zarr_array_meta,
     decode_zarr_group_attrs,
-    failed_zarr_parsed_series,
     parse_zarr_chunk,
 )
 from rivretrieve._internal.providers.is_imo.series import (
@@ -62,6 +61,7 @@ from rivretrieve._internal.request_planning import (
     PlannedObservationRequest,
     ResolvedLookup,
     failure_targets_for_consumers,
+    merge_fetch_windows,
 )
 from rivretrieve._internal.source_annotations import AnnotationBundle
 from rivretrieve._internal.source_series import (
@@ -79,6 +79,14 @@ from rivretrieve._internal.transport import HttpMethod, TransportRequest, Transp
 _SERVICE_ID = "is_imo.wiskiweb"
 _FILTER_LOOKUP_KEY = "is_imo_filter_parquet"
 _HEADERS = {"Accept": "*/*"}
+_UTC_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+@dataclass(frozen=True, slots=True)
+class _FilterLookupResult:
+    entries: Mapping[tuple[str, str, str], FilterLookupEntry]
+    retrieved_at: datetime | None
+
 
 _EMPTY_NON_DATA_PARSED = ParsedSeries(
     rows=pl.DataFrame(schema=RowsSchema.polars_schema),
@@ -90,9 +98,19 @@ _EMPTY_NON_DATA_PARSED = ParsedSeries(
 )
 
 
-def _endpoint_to_utc_epoch(ep: WindowEndpoint) -> int:
-    dt = datetime(ep.year, ep.month, ep.day, ep.hour, ep.minute, ep.second, ep.microsecond, tzinfo=UTC)
-    return int(dt.timestamp())
+def _endpoint_whole_utc_second(ep: WindowEndpoint) -> int:
+    whole_dt = datetime(ep.year, ep.month, ep.day, ep.hour, ep.minute, ep.second, tzinfo=UTC)
+    return (whole_dt - _UTC_EPOCH) // timedelta(seconds=1)
+
+
+def _start_endpoint_to_utc_epoch(ep: WindowEndpoint) -> int:
+    """Round start endpoint up (ceil) to the earliest integer UTC second >= ``ep``."""
+    return _endpoint_whole_utc_second(ep) + (1 if ep.microsecond > 0 else 0)
+
+
+def _end_endpoint_to_utc_epoch(ep: WindowEndpoint) -> int:
+    """Round end endpoint down (floor) to the latest integer UTC second <= ``ep``."""
+    return _endpoint_whole_utc_second(ep)
 
 
 def _window_from_fetch(fw: FetchWindow, need: ConsumerNeed) -> SeriesWindow:
@@ -175,7 +193,10 @@ def _on_filter_parquet_response(
             inventories=tuple(inventories),
             issues=tuple(issues),
         )
-    return ResolvedLookup(value=entries, acquisition_id=acquisition_id)
+    return ResolvedLookup(
+        value=_FilterLookupResult(entries=entries, retrieved_at=response.retrieved_at),
+        acquisition_id=acquisition_id,
+    )
 
 
 @dataclass(slots=True)
@@ -201,7 +222,7 @@ class _ZarrChainState:
     bounds_cache: dict[int, tuple[int, int]] = field(default_factory=dict)
     measured_rows: int = 0
     terminal_empty: bool = False
-    terminal_failed: bool = False
+    terminal_failed_reason: str | None = None
 
 
 def _valid_rows_for_chunk(state: _ZarrChainState, chunk_idx: int) -> int:
@@ -220,27 +241,20 @@ def _init_zarr_chain(consumers: tuple[ConsumerNeed, ...], config: ProviderConfig
         base_url="",
         station_id=station_id,
         product_id=need.product,
-        req_start_epoch=_endpoint_to_utc_epoch(need.fetch_window.start),
-        req_end_epoch=_endpoint_to_utc_epoch(need.fetch_window.end),
+        req_start_epoch=_start_endpoint_to_utc_epoch(need.fetch_window.start),
+        req_end_epoch=_end_endpoint_to_utc_epoch(need.fetch_window.end),
         window=window,
     )
 
 
 def _fail_step(
     state: _ZarrChainState,
-    payload: Payload,
+    non_data_interp: dict[tuple[str, ProductId], ParsedSeries],
     reason: str,
 ) -> BatchPageStep:
-    state.terminal_failed = True
-    failed = failed_zarr_parsed_series(
-        payload,
-        station_id=state.station_id,
-        product_id=state.product_id,
-        window=state.window,
-        reason=reason,
-    )
+    state.terminal_failed_reason = reason
     return BatchPageStep(
-        interpretations={(state.station_id, state.product_id): failed},
+        interpretations=non_data_interp,
         stop_reason=reason,
     )
 
@@ -320,18 +334,24 @@ def _advance_chunk_fetch(
     state: _ZarrChainState,
     interpretations: dict[tuple[str, ProductId], ParsedSeries],
 ) -> BatchPageStep:
-    if state.current_chunk > state.end_chunk:
-        return BatchPageStep(interpretations=interpretations)
-    idx = state.current_chunk
-    if idx not in state.time_cache:
-        state.phase = "fetch_time"
+    while state.current_chunk <= state.end_chunk:
+        idx = state.current_chunk
+        if idx not in state.time_cache:
+            state.phase = "fetch_time"
+            state.pending_chunk = idx
+            url = f"{state.base_url}/time/{idx}"
+            return BatchPageStep(interpretations=interpretations, next_request=_get(url), cursor_key=("time", idx))
+        times = state.time_cache[idx]
+        if bisect_left(times, state.req_start_epoch) >= bisect_right(times, state.req_end_epoch):
+            # Decoded time chunk proves window sits inside a recording gap; skip data/{idx}.0 download!
+            state.time_cache.pop(idx, None)
+            state.current_chunk = idx + 1
+            continue
+        state.phase = "fetch_data"
         state.pending_chunk = idx
-        url = f"{state.base_url}/time/{idx}"
-        return BatchPageStep(interpretations=interpretations, next_request=_get(url), cursor_key=("time", idx))
-    state.phase = "fetch_data"
-    state.pending_chunk = idx
-    url = f"{state.base_url}/data/{idx}.0"
-    return BatchPageStep(interpretations=interpretations, next_request=_get(url), cursor_key=("data", idx))
+        url = f"{state.base_url}/data/{idx}.0"
+        return BatchPageStep(interpretations=interpretations, next_request=_get(url), cursor_key=("data", idx))
+    return BatchPageStep(interpretations=interpretations)
 
 
 def _step_zarr_chain(
@@ -390,7 +410,7 @@ def _step_zarr_chain(
                     f"IMO Zarr data/.zarray shape/chunks {d_meta.shape}/{d_meta.chunks} disagree with "
                     f"time/.zarray ({state_obj.total_rows})/({state_obj.chunk_rows})"
                 )
-            if state_obj.total_rows == 0:
+            if state_obj.total_rows == 0 or state_obj.req_start_epoch > state_obj.req_end_epoch:
                 state_obj.terminal_empty = True
                 return BatchPageStep(interpretations=non_data_interp)
             state_obj.num_chunks = (state_obj.total_rows + state_obj.chunk_rows - 1) // state_obj.chunk_rows
@@ -448,7 +468,7 @@ def _step_zarr_chain(
 
         raise FatalContractError(f"Unexpected is_imo Zarr chain phase: {state_obj.phase!r}")
     except UnsupportedSourceStructureError as error:
-        return _fail_step(state_obj, payload, str(error))
+        return _fail_step(state_obj, non_data_interp, str(error))
 
 
 def _finalize_zarr_chain(
@@ -460,19 +480,67 @@ def _finalize_zarr_chain(
     del config
     assert isinstance(state_obj, _ZarrChainState)
     need = consumers[0]
+    spec = spec_for_product(str(need.product))
+    definition = reuse_known_series(source_series(state_obj.station_id, need.product), need.known_series)
+    facts = definition.facts[0]
+    calls = tuple(dict.fromkeys(page_acq.calls))
 
-    # Non-transport structural stop already emitted a FAILED ParsedSeries; suppress duplicate UNRESOLVED.
-    if state_obj.terminal_failed:
-        return ChainFinalization(suppress_default_unresolved=True)
+    # Non-transport structural stop: emit FAILED outcome + INCOMPLETE inventory + issue here so
+    # SANITIZE_AND_UNRESOLVED sanitizes prior chunks while preserving INCOMPLETE inventory and
+    # suppressing a duplicate synthetic UNRESOLVED outcome.
+    if state_obj.terminal_failed_reason is not None:
+        reason = state_obj.terminal_failed_reason
+        outcome = RetrievalOutcome(
+            outcome_id=stable_id(
+                "is_imo", state_obj.station_id, str(need.product), definition.series_id, "failed", *calls
+            ),
+            series_id=definition.series_id,
+            station_id=state_obj.station_id,
+            product_id=str(need.product),
+            window=state_obj.window,
+            status=OutcomeStatus.FAILED,
+            facts_ids=(facts.facts_id,),
+            reason=reason,
+            retrieved_at=page_acq.retrieved_at,
+            calls=calls,
+        )
+        inventory = InventorySnapshot(
+            snapshot_id=stable_id("is_imo", state_obj.station_id, str(need.product), "failed-inv", *calls),
+            scope=need.scope,
+            members=(definition.series_id,),
+            member_facts=((definition.series_id, (facts.facts_id,)),),
+            completeness=InventoryCompleteness.INCOMPLETE,
+            access=f"IMO WISKI Web X Zarr {spec.native_id}",
+            origin="response",
+            acquired_at=page_acq.retrieved_at,
+            window=state_obj.window,
+            evidence=tuple(f"source-call:{cid}" for cid in calls) or ("is_imo:zarr",),
+            reason=reason,
+        )
+        issue = Issue(
+            severity="error",
+            code="source.unsupported_structure",
+            message=reason,
+            details={
+                "station_id": state_obj.station_id,
+                "product_id": str(need.product),
+                "series_id": definition.series_id,
+                "outcome_id": outcome.outcome_id,
+            },
+            provider_id=PROVIDER_ID,
+        )
+        return ChainFinalization(
+            series=(definition,),
+            inventories=(inventory,),
+            outcomes=(outcome,),
+            issues=(issue,),
+            suppress_default_unresolved=True,
+        )
 
     # Transport failure or cycle stop: let SANITIZE_AND_UNRESOLVED sanitize partial pages cleanly.
     if not page_acq.completed:
         return ChainFinalization()
 
-    spec = spec_for_product(str(need.product))
-    definition = reuse_known_series(source_series(state_obj.station_id, need.product), need.known_series)
-    facts = definition.facts[0]
-    calls = tuple(dict.fromkeys(page_acq.calls))
     status = OutcomeStatus.SUCCESS if state_obj.measured_rows > 0 else OutcomeStatus.EMPTY
     outcome = RetrievalOutcome(
         outcome_id=stable_id(
@@ -537,6 +605,7 @@ def _no_match_evidence(
     access: str,
     evidence: tuple[str, ...],
     acquisition_id: str | None = None,
+    retrieved_at: datetime | None = None,
 ) -> tuple[RetrievalOutcome, InventorySnapshot]:
     calls = (acquisition_id,) if acquisition_id else ()
     outcome = RetrievalOutcome(
@@ -549,6 +618,7 @@ def _no_match_evidence(
         window=need.window,
         status=OutcomeStatus.NO_MATCH,
         reason=reason,
+        retrieved_at=retrieved_at,
         calls=calls,
     )
     inventory = InventorySnapshot(
@@ -560,6 +630,7 @@ def _no_match_evidence(
         completeness=InventoryCompleteness.COMPLETE,
         access=access,
         origin="response" if acquisition_id else "catalogue",
+        acquired_at=retrieved_at,
         window=need.window,
         evidence=evidence,
         reason=reason,
@@ -608,7 +679,7 @@ class IsImoRequestPlanner:
                     consumers=consumers,
                     request=_get(f"{IMO_FILTERS_BASE_URL}/{filter_file}"),
                     source_coordinates=SourceCoordinates(IsImoFilterLookupCoordinates(filter_file)),
-                    fetch_window=consumers[0].fetch_window,
+                    fetch_window=merge_fetch_windows([item.fetch_window for item in consumers]),
                     window_in_identity=False,
                     emit_payload=False,
                     record_auxiliary_call=True,
@@ -658,12 +729,11 @@ class IsImoRequestPlanner:
                 if resolution.value is None:
                     # Malformed Parquet already emitted FAILED outcome + issue in _on_filter_parquet_response.
                     continue
-                entries = resolution.value
-                if not isinstance(entries, Mapping):
-                    raise FatalContractError(f"Invalid is_imo filter Parquet resolution value: {type(entries)!r}")
-                entry = cast("Mapping[tuple[str, str, str], object]", entries).get(
-                    (station_id, spec.stationparameter_name, spec.ts_shortname)
-                )
+                lookup_result = resolution.value
+                if not isinstance(lookup_result, _FilterLookupResult):
+                    raise FatalContractError(f"Invalid is_imo filter Parquet resolution value: {type(lookup_result)!r}")
+                retrieved_at = lookup_result.retrieved_at
+                entry = lookup_result.entries.get((station_id, spec.stationparameter_name, spec.ts_shortname))
                 if not isinstance(entry, FilterLookupEntry):
                     outcome, inv = _no_match_evidence(
                         need,
@@ -673,6 +743,7 @@ class IsImoRequestPlanner:
                         access=f"IMO WISKI Web X {filter_file}",
                         evidence=(f"source-call:{resolution.acquisition_id}",),
                         acquisition_id=resolution.acquisition_id,
+                        retrieved_at=retrieved_at,
                     )
                     outcomes.append(outcome)
                     inventories.append(inv)
@@ -694,6 +765,7 @@ class IsImoRequestPlanner:
                         window=need.window,
                         status=OutcomeStatus.FAILED,
                         reason=reason,
+                        retrieved_at=retrieved_at,
                         calls=(resolution.acquisition_id,),
                     )
                     outcomes.append(outcome)
@@ -707,6 +779,7 @@ class IsImoRequestPlanner:
                             completeness=InventoryCompleteness.INCOMPLETE,
                             access=f"IMO WISKI Web X {filter_file}",
                             origin="response",
+                            acquired_at=retrieved_at,
                             window=need.window,
                             evidence=(f"source-call:{resolution.acquisition_id}",),
                             reason=reason,
@@ -740,6 +813,7 @@ class IsImoRequestPlanner:
                         status=OutcomeStatus.UNSUPPORTED,
                         facts_ids=(definition.facts[0].facts_id,),
                         reason=reason,
+                        retrieved_at=retrieved_at,
                         calls=(resolution.acquisition_id,),
                     )
                     outcomes.append(outcome)
@@ -754,6 +828,7 @@ class IsImoRequestPlanner:
                             completeness=InventoryCompleteness.COMPLETE,
                             access=f"IMO WISKI Web X {filter_file}",
                             origin="response",
+                            acquired_at=retrieved_at,
                             window=need.window,
                             evidence=(f"source-call:{resolution.acquisition_id}",),
                             reason=reason,

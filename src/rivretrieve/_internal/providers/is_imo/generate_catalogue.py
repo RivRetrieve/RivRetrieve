@@ -422,8 +422,14 @@ def write_catalogue(
     for station_id, site_no in native_table.data.select("station_no", "site_no").sort("station_no").iter_rows():
         if not isinstance(station_id, str) or not station_id.strip():
             raise FatalContractError(f"is_imo station_codes.json invalid station_no: {station_id!r}")
-        if not isinstance(site_no, str) or not site_no.strip() or not site_no.isascii():
-            raise FatalContractError(f"is_imo station {station_id!r} lacks valid non-empty ASCII site_no: {site_no!r}")
+        if (
+            not isinstance(site_no, str)
+            or not site_no
+            or not site_no.isascii()
+            or site_no.strip() != site_no
+            or any(ch in "/?#" or ch.isspace() for ch in site_no)
+        ):
+            raise FatalContractError(f"is_imo station {station_id!r} lacks valid URL-safe ASCII site_no: {site_no!r}")
         station_codes[station_id] = site_no
     if len(station_codes) != catalogue.stations.height:
         raise FatalContractError(

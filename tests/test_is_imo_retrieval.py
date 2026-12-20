@@ -730,6 +730,7 @@ def test_planner_gap_empty_all_nan_slot_html_filter_and_station_codes_verificati
         retain_bytes=False,
     )
     assert [o.status for o in acq_gap.outcomes] == [OutcomeStatus.EMPTY]
+    assert [u for u in tr_gap.requested_urls if "/data/" in u and not u.endswith(".zarray")] == []
 
     # 2. Window covers ONLY the IEEE NaN slot at t0+7200 -> 0 measured rows, preserved unmeasured slot, outcome EMPTY
     tr_nan = _FakeTransport(routes)
@@ -802,3 +803,213 @@ def test_planner_gap_empty_all_nan_slot_html_filter_and_station_codes_verificati
     )
     with pytest.raises(FatalContractError, match="invalid site_no"):
         load_station_codes(tmp_path)
+
+
+def test_pre_1970_date_end_subsecond_start_and_empty_subsecond_window() -> None:
+    from rivretrieve._internal.providers.is_imo.config import config, zarr_store_url
+    from rivretrieve._internal.providers.is_imo.fetch import IsImoRequestPlanner
+    from rivretrieve._internal.providers.is_imo.series import spec_for_product
+    from rivretrieve._internal.request_planning import execute_planned_acquisition
+
+    t_1965_01_02 = int(
+        (datetime(1965, 1, 2, 0, 0, 0, tzinfo=UTC) - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(seconds=1)
+    )
+    t_2025_01_01 = int(
+        (datetime(2025, 1, 1, 0, 0, 0, tzinfo=UTC) - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(seconds=1)
+    )
+    base_url = zarr_store_url("vhm10", "V10", spec_for_product("Q_U_FULL_STATION"))
+    routes = _make_zarr_routes(
+        base_url,
+        chunk_rows=4,
+        chunks_data=[([t_1965_01_02, t_2025_01_01, t_2025_01_01 + 60], [(5.0, 40.0), (6.0, 40.0), (7.0, 40.0)])],
+    )
+    planner = IsImoRequestPlanner(station_codes={"V10": "vhm10"})
+
+    # 1. Pre-1970 date-only window 1965-01-01T00:00:00..1965-01-01T23:59:59.999999 must exclude 1965-01-02T00:00:00Z!
+    tr1 = _FakeTransport(routes)
+    acq1 = execute_planned_acquisition(
+        planner,
+        (
+            _make_need(
+                "V10", "Q_U_FULL_STATION", datetime(1965, 1, 1, 0, 0, 0), datetime(1965, 1, 1, 23, 59, 59, 999999)
+            ),
+        ),
+        config(),
+        tr1,
+        retain_bytes=False,
+    )
+    assert [o.status for o in acq1.outcomes] == [OutcomeStatus.EMPTY]
+    assert [u for u in tr1.requested_urls if "/data/" in u and not u.endswith(".zarray")] == []
+
+    # 2. Post-1970 sub-second start 2025-01-01T00:00:00.500000 excludes 2025-01-01T00:00:00Z
+    tr2 = _FakeTransport(routes)
+    acq2 = execute_planned_acquisition(
+        planner,
+        (_make_need("V10", "Q_U_FULL_STATION", datetime(2025, 1, 1, 0, 0, 0, 500000), datetime(2025, 1, 1, 0, 1, 0)),),
+        config(),
+        tr2,
+        retain_bytes=False,
+    )
+    rows2 = pl.concat([ip.parsed.rows for ip in acq2.interpretations if not ip.parsed.rows.is_empty()])
+    assert rows2["value"].to_list() == [7.0]
+
+    # 3. Sub-second window containing no integer second short-circuits to EMPTY with ZERO chunk calls
+    tr3 = _FakeTransport(routes)
+    acq3 = execute_planned_acquisition(
+        planner,
+        (
+            _make_need(
+                "V10",
+                "Q_U_FULL_STATION",
+                datetime(2025, 1, 1, 0, 0, 0, 200000),
+                datetime(2025, 1, 1, 0, 0, 0, 800000),
+            ),
+        ),
+        config(),
+        tr3,
+        retain_bytes=False,
+    )
+    assert [o.status for o in acq3.outcomes] == [OutcomeStatus.EMPTY]
+    assert [u for u in tr3.requested_urls if "/time/" in u and not u.endswith(".zarray")] == []
+
+
+def test_filter_parquet_unsafe_site_no_wrong_product_mid_chain_failed_and_blosc_edges() -> None:
+    import io
+
+    from rivretrieve._internal.providers.is_imo.config import IMO_FILTERS_BASE_URL, config, zarr_store_url
+    from rivretrieve._internal.providers.is_imo.fetch import IsImoRequestPlanner
+    from rivretrieve._internal.providers.is_imo.parse import (
+        decode_blosc1_lz4,
+        decode_zarr_array_meta,
+    )
+    from rivretrieve._internal.providers.is_imo.series import spec_for_product
+    from rivretrieve._internal.request_planning import execute_planned_acquisition
+
+    start = datetime(2025, 6, 1, 0, 0)
+    end = datetime(2025, 6, 1, 10, 0)
+    filter_url = f"{IMO_FILTERS_BASE_URL}/surface_water_level.parquet"
+
+    # 1. URL-unsafe site_no in live filter Parquet settles FAILED (never FatalContractError!)
+    bad_site_df = pl.DataFrame(
+        [
+            {
+                "station_no": "V910",
+                "site_no": "bad/site",
+                "external_web_visible": True,
+                "stationparameter_name": "W",
+                "ts_shortname": "Cmd_L_SK",
+                "unit_symbol": "cm",
+            }
+        ]
+    )
+    b1 = io.BytesIO()
+    bad_site_df.write_parquet(b1)
+    acq_bad_site = execute_planned_acquisition(
+        IsImoRequestPlanner(station_codes={}),
+        (_make_need("V910", "W_L_SK", start, end),),
+        config(),
+        _FakeTransport({filter_url: (b1.getvalue(), "binary/octet-stream")}),
+        retain_bytes=False,
+    )
+    assert [o.status for o in acq_bad_site.outcomes] == [OutcomeStatus.FAILED]
+    assert any(iss.code == "source.unsupported_structure" for iss in acq_bad_site.issues)
+
+    # 2. Non-boolean external_web_visible settles FAILED (never Polars InvalidOperationError)
+    bad_vis_df = pl.DataFrame(
+        [
+            {
+                "station_no": "V911",
+                "site_no": "vhm911",
+                "external_web_visible": "yes",
+                "stationparameter_name": "W",
+                "ts_shortname": "Cmd_L_SK",
+                "unit_symbol": "cm",
+            }
+        ]
+    )
+    b2 = io.BytesIO()
+    bad_vis_df.write_parquet(b2)
+    acq_bad_vis = execute_planned_acquisition(
+        IsImoRequestPlanner(station_codes={}),
+        (_make_need("V911", "W_L_SK", start, end),),
+        config(),
+        _FakeTransport({filter_url: (b2.getvalue(), "binary/octet-stream")}),
+        retain_bytes=False,
+    )
+    assert [o.status for o in acq_bad_vis.outcomes] == [OutcomeStatus.FAILED]
+
+    # 3. Uncatalogued station present in filter Parquet ONLY under a different product -> NO_MATCH with retrieved_at
+    other_prod_df = pl.DataFrame(
+        [
+            {
+                "station_no": "V912",
+                "site_no": "vhm912",
+                "external_web_visible": True,
+                "stationparameter_name": "W",
+                "ts_shortname": "Cmd_L_SK",
+                "unit_symbol": "cm",
+            }
+        ]
+    )
+    b3 = io.BytesIO()
+    other_prod_df.write_parquet(b3)
+    acq_other = execute_planned_acquisition(
+        IsImoRequestPlanner(station_codes={}),
+        (_make_need("V912", "W_L_RD", start, end),),
+        config(),
+        _FakeTransport({filter_url: (b3.getvalue(), "binary/octet-stream")}),
+        retain_bytes=False,
+    )
+    assert [o.status for o in acq_other.outcomes] == [OutcomeStatus.NO_MATCH]
+    assert acq_other.outcomes[0].retrieved_at is not None
+
+    # 4. Mid-chain non-transport FAILED stop on data/1.0 after data/0.0 succeeded:
+    #    sanitizes partial data/0.0 rows, preserves INCOMPLETE inventory, emits single FAILED (zero UNRESOLVED)!
+    t0 = int(datetime(2025, 6, 1, 0, 0, tzinfo=UTC).timestamp())
+    base_url = zarr_store_url("vhm107", "V543", spec_for_product("W_U_FULL_STATION"))
+    mid_routes = _make_zarr_routes(
+        base_url,
+        chunk_rows=4,
+        chunks_data=[
+            ([t0, t0 + 3600, t0 + 7200, t0 + 10800], [(1.0, 40.0)] * 4),
+            ([t0 + 14400, t0 + 18000, t0 + 21600, t0 + 25200], [(2.0, 40.0)] * 4),
+        ],
+    )
+    mid_routes[f"{base_url}/data/1.0"] = (b"<!doctype html><html>SPA</html>", "text/html")
+    acq_mid = execute_planned_acquisition(
+        IsImoRequestPlanner(station_codes={"V543": "vhm107"}),
+        (_make_need("V543", "W_U_FULL_STATION", start, end),),
+        config(),
+        _FakeTransport(mid_routes),
+        retain_bytes=False,
+    )
+    assert [o.status for o in acq_mid.outcomes] == [OutcomeStatus.FAILED]
+    assert len(acq_mid.inventories) == 1
+    assert acq_mid.inventories[0].completeness.value == "incomplete"
+    assert all(ip.parsed.rows.is_empty() for ip in acq_mid.interpretations)
+    assert all(ip.parsed.outcomes == () for ip in acq_mid.interpretations)
+
+    # 5. Blosc1 & Zarr edge-case rejections: truncated cbytes, corrupt LZ4, memcpy trailing bytes, dimension_separator='/'
+    raw = struct.pack("<4q", 1, 2, 3, 4)
+    good_mc = _encode_blosc1_lz4(raw, typesize=8, blocksize=32, memcpyed=True)
+    # Trailing byte on memcpyed chunk (cbytes bumped to match len(buf) so it tests exact nbytes check)
+    bad_mc = struct.pack("<BBBBIII", 2, 1, 0x22, 8, len(raw), 32, 16 + len(raw) + 1) + raw + b"\x00"
+    with pytest.raises(UnsupportedSourceStructureError, match="MEMCPYED"):
+        decode_blosc1_lz4(bad_mc, expected_typesize=8, expected_nbytes=len(raw))
+    assert decode_blosc1_lz4(good_mc, expected_typesize=8, expected_nbytes=len(raw)) == raw
+
+    with pytest.raises(UnsupportedSourceStructureError, match="cbytes"):
+        decode_blosc1_lz4(good_mc[:-2], expected_typesize=8, expected_nbytes=len(raw))
+
+    corrupt_lz4 = (
+        struct.pack("<BBBBIII", 2, 1, 0x21, 8, 32, 64, 16 + 4 + 4 + 3) + struct.pack("<ii", 20, 3) + b"\xff\xff\xff"
+    )
+    with pytest.raises(UnsupportedSourceStructureError, match="Corrupt Blosc1-LZ4"):
+        decode_blosc1_lz4(corrupt_lz4, expected_typesize=8, expected_nbytes=32)
+
+    bad_sep = (
+        b'{"chunks":[250000],"compressor":{"blocksize":0,"clevel":5,"cname":"lz4","id":"blosc","shuffle":1},'
+        b'"dimension_separator":"/","dtype":"<i8","fill_value":0,"filters":null,"order":"C","shape":[0],"zarr_format":2}'
+    )
+    with pytest.raises(UnsupportedSourceStructureError, match="dimension_separator"):
+        decode_zarr_array_meta(bad_sep, content_type="binary/octet-stream", expected_dtype="<i8", expected_ndim=1)
