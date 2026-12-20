@@ -19,7 +19,7 @@ from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.native import RetrievedAt
 from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.registration import CatalogueOnly
+from rivretrieve._internal.providers.registration import LiveStages
 
 LICENSE_TEXT = "CC BY 4.0"
 CITATION_TEXT = (
@@ -538,10 +538,10 @@ def test_build_catalogue_and_metadata_projection() -> None:
     assert meta.filter(pl.col("attribute_role") == "elevation")["state"].unique().to_list() == ["no_metadata"]
 
 
-def test_declaration_is_catalogue_only_with_baseline_policy() -> None:
+def test_declaration_registers_lazy_live_stages_with_policy() -> None:
     from rivretrieve._internal.providers.is_imo.declaration import declaration, load_station_codes
 
-    assert isinstance(declaration.observations, CatalogueOnly)
+    assert isinstance(declaration.observations, LiveStages)
     assert declaration.required_credentials == ()
     assert declaration.optional_credentials == ()
     assert len(declaration.service_policies) == 1

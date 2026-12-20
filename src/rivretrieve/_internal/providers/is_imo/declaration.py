@@ -8,7 +8,7 @@ from types import MappingProxyType
 
 from rivretrieve._internal.catalogues.verified_json import load_verified_catalogue_json
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.registration import CatalogueOnly, ProviderDeclaration
+from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
 _CATALOGUE_DIR = Path(__file__).with_name("catalogue")
@@ -40,6 +40,24 @@ def load_station_codes(catalogue_dir: Path | None = None) -> Mapping[str, str]:
     return MappingProxyType(result)
 
 
+def _load_stages() -> type:
+    from rivretrieve._internal.providers.is_imo.config import config as _config
+    from rivretrieve._internal.providers.is_imo.config import window_declarations as _window_declarations
+    from rivretrieve._internal.providers.is_imo.fetch import IsImoRequestPlanner
+    from rivretrieve._internal.providers.is_imo.parse import parse as _parse
+
+    class _Stages:
+        """Iceland IMO WISKI Web X live observation stages consumed by the shared engine."""
+
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = IsImoRequestPlanner(station_codes=load_station_codes(_CATALOGUE_DIR))
+        parse = staticmethod(_parse)
+
+    return _Stages
+
+
 _WISKIWEB_POLICY = PublisherServicePolicy(
     service_id="is_imo.wiskiweb",
     host_origins=("https://vedurstofa.wiskiweb.kisters.cloud",),
@@ -61,7 +79,7 @@ _WISKIWEB_POLICY = PublisherServicePolicy(
 
 declaration = ProviderDeclaration(
     catalogue=_CATALOGUE_DIR,
-    observations=CatalogueOnly(),
+    observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
     optional_credentials=(),
     service_policies=(_WISKIWEB_POLICY,),

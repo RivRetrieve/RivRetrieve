@@ -15,7 +15,8 @@ from datetime import datetime
 import polars as pl
 import pyarrow as pa
 
-from rivretrieve._internal.engine import Payload, RowsSchema, UnknownOriginFact
+from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, UnknownOriginFact
+from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
 from rivretrieve._internal.providers.is_imo.annotations import (
@@ -442,6 +443,7 @@ def parse_zarr_chunk(
     req_end_epoch: int,
     window: SeriesWindow,
     emit_outcome: bool = False,
+    emit_inventory: bool = True,
 ) -> ParsedSeries:
     """Clip one decoded ``(time, data)`` Zarr chunk to ``[req_start_epoch, req_end_epoch]`` and build ``ParsedSeries``."""
     n_rows = len(times)
@@ -491,7 +493,7 @@ def parse_zarr_chunk(
                 evidence=(f"source-call:{payload.acquisition_id}",),
             )
             outcomes = (outcome,)
-            inventories = (inventory,)
+            inventories = (inventory,) if emit_inventory else ()
         return ParsedSeries(
             rows=pl.DataFrame(schema=RowsSchema.polars_schema),
             series=(definition,),
@@ -608,7 +610,7 @@ def parse_zarr_chunk(
             evidence=(f"source-call:{payload.acquisition_id}",),
         )
         outcomes = (outcome,)
-        inventories = (inventory,)
+        inventories = (inventory,) if emit_inventory else ()
 
     return ParsedSeries(
         rows=rows_df,
@@ -618,6 +620,12 @@ def parse_zarr_chunk(
         issues=(),
         annotations=annotations,
     )
+
+
+def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
+    """Satisfy ``PlannedAcquisitionProvider``; ``is_imo`` interprets paired Zarr chunks in ``IsImoRequestPlanner``."""
+    del payload, config
+    raise FatalContractError("is_imo Zarr observations require paired time/data interpretation via IsImoRequestPlanner")
 
 
 __all__ = [
@@ -630,5 +638,6 @@ __all__ = [
     "decode_zarr_array_meta",
     "decode_zarr_group_attrs",
     "is_html_spa_fallback",
+    "parse",
     "parse_zarr_chunk",
 ]

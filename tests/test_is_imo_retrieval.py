@@ -460,7 +460,8 @@ def test_planner_binary_search_29_chunks_prunes_data_and_releases_bytes() -> Non
     assert all(p.content == b"" for p in acq1.value)  # retain_bytes=False released every non-data + data page!
     all_rows1 = pl.concat([ip.parsed.rows for ip in acq1.interpretations if not ip.parsed.rows.is_empty()])
     assert all_rows1["value"].to_list() == [203.0, 204.0, 205.0, 206.0, 207.0]
-    assert [o.status for o in acq1.outcomes] == [OutcomeStatus.SUCCESS]
+    outcomes1 = [*acq1.outcomes, *(o for ip in acq1.interpretations for o in ip.parsed.outcomes)]
+    assert [o.status for o in outcomes1] == [OutcomeStatus.SUCCESS]
 
     # 2. Boundary-straddling window across chunks 27 and 28 (with NaN/255 in chunk 28)
     t2_start = datetime.fromtimestamp(chunks_data[27][0][14], UTC).replace(tzinfo=None)
@@ -478,7 +479,8 @@ def test_planner_binary_search_29_chunks_prunes_data_and_releases_bytes() -> Non
     all_rows2 = pl.concat([ip.parsed.rows for ip in acq2.interpretations if not ip.parsed.rows.is_empty()])
     # 2 rows from chunk 27 + 7 measured rows from chunk 28 (row 5 is NaN unmeasured slot)
     assert all_rows2.height == 9
-    assert [o.status for o in acq2.outcomes] == [OutcomeStatus.SUCCESS]
+    outcomes2 = [*acq2.outcomes, *(o for ip in acq2.interpretations for o in ip.parsed.outcomes)]
+    assert [o.status for o in outcomes2] == [OutcomeStatus.SUCCESS, OutcomeStatus.SUCCESS]
 
     # 3. Out-of-bounds window (after chunk 28) downloads ZERO data chunks -> EMPTY
     t3_start = datetime.fromtimestamp(chunks_data[28][0][-1] + 7200, UTC).replace(tzinfo=None)
@@ -748,7 +750,8 @@ def test_planner_gap_empty_all_nan_slot_html_filter_and_station_codes_verificati
         tr_nan,
         retain_bytes=False,
     )
-    assert [o.status for o in acq_nan.outcomes] == [OutcomeStatus.EMPTY]
+    outcomes_nan = [*acq_nan.outcomes, *(o for ip in acq_nan.interpretations for o in ip.parsed.outcomes)]
+    assert [o.status for o in outcomes_nan] == [OutcomeStatus.EMPTY]
     assert all(ip.parsed.rows.is_empty() for ip in acq_nan.interpretations)
     ann_tables = [
         ip.parsed.annotations.observation_tables["is_imo.quality"]

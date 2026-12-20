@@ -221,6 +221,7 @@ class _ZarrChainState:
     time_cache: dict[int, array[int]] = field(default_factory=dict)
     bounds_cache: dict[int, tuple[int, int]] = field(default_factory=dict)
     measured_rows: int = 0
+    data_chunks_parsed: int = 0
     terminal_empty: bool = False
     terminal_failed_reason: str | None = None
 
@@ -460,9 +461,11 @@ def _step_zarr_chain(
                 req_start_epoch=state_obj.req_start_epoch,
                 req_end_epoch=state_obj.req_end_epoch,
                 window=state_obj.window,
-                emit_outcome=False,
+                emit_outcome=True,
+                emit_inventory=False,
             )
             state_obj.measured_rows += parsed.rows.height
+            state_obj.data_chunks_parsed += 1
             state_obj.current_chunk = idx + 1
             return _advance_chunk_fetch(state_obj, {pair_key: parsed})
 
@@ -542,19 +545,6 @@ def _finalize_zarr_chain(
         return ChainFinalization()
 
     status = OutcomeStatus.SUCCESS if state_obj.measured_rows > 0 else OutcomeStatus.EMPTY
-    outcome = RetrievalOutcome(
-        outcome_id=stable_id(
-            "is_imo", state_obj.station_id, str(need.product), definition.series_id, status.value, *calls
-        ),
-        series_id=definition.series_id,
-        station_id=state_obj.station_id,
-        product_id=str(need.product),
-        window=state_obj.window,
-        status=status,
-        facts_ids=(facts.facts_id,),
-        retrieved_at=page_acq.retrieved_at,
-        calls=calls,
-    )
     inventory = InventorySnapshot(
         snapshot_id=stable_id("is_imo", state_obj.station_id, str(need.product), f"{status.value}-inv", *calls),
         scope=need.scope,
@@ -566,6 +556,28 @@ def _finalize_zarr_chain(
         acquired_at=page_acq.retrieved_at,
         window=state_obj.window,
         evidence=tuple(f"source-call:{cid}" for cid in calls) or ("is_imo:zarr",),
+    )
+    # When fetch_data chunks ran, each chunk already emitted its ParsedSeries.outcomes entry so the
+    # shared driver admits rows, unmeasured-slot annotations, and cache replacements cleanly. Emit
+    # chain-level EMPTY only when zero data chunks were fetched (shape=[0], out-of-range, or gap).
+    if state_obj.data_chunks_parsed > 0:
+        return ChainFinalization(
+            series=(definition,),
+            inventories=(inventory,),
+            outcomes=(),
+        )
+    outcome = RetrievalOutcome(
+        outcome_id=stable_id(
+            "is_imo", state_obj.station_id, str(need.product), definition.series_id, OutcomeStatus.EMPTY.value, *calls
+        ),
+        series_id=definition.series_id,
+        station_id=state_obj.station_id,
+        product_id=str(need.product),
+        window=state_obj.window,
+        status=OutcomeStatus.EMPTY,
+        facts_ids=(facts.facts_id,),
+        retrieved_at=page_acq.retrieved_at,
+        calls=calls,
     )
     return ChainFinalization(
         series=(definition,),
