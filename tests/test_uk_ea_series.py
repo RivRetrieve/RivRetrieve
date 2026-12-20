@@ -150,9 +150,33 @@ def test_reading_annotations_keep_published_strings_and_absences() -> None:
     ]  # fmt: skip
 
 
-def test_a_non_string_reading_field_is_an_unsupported_structure() -> None:
-    with pytest.raises(UnsupportedSourceStructureError, match="valid"):
-        reading_annotation_columns([{"valid": 9166}])
+def test_percentage_fields_accept_a_json_integer_as_its_decimal_digits() -> None:
+    # No genuine integer example exists; the reference types these fields xsd:int.
+    mapped = reading_annotation_columns([{"valid": 9270, "invalid": 0, "missing": "729"}, {"valid": -1}])
+    frame = pl.DataFrame(mapped.columns)
+    assert frame.select("valid", "invalid", "missing").to_dicts() == [
+        {"valid": "9270", "invalid": "0", "missing": "729"},
+        {"valid": "-1", "invalid": None, "missing": None},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("valid", 92.7),
+        ("valid", True),
+        ("invalid", False),
+        ("missing", [729]),
+        ("missing", {"value": 729}),
+        ("date", 20261101),
+        ("quality", 1),
+        ("completeness", True),
+        ("qcode", ["ExtrapolateUpperPart"]),
+    ],
+)
+def test_other_reading_field_types_are_an_unsupported_structure(field: str, value: object) -> None:
+    with pytest.raises(UnsupportedSourceStructureError, match=field):
+        reading_annotation_columns([{field: value}])
 
 
 def test_facts_agree_with_the_classifying_published_fields() -> None:
