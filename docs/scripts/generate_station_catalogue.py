@@ -19,10 +19,10 @@ import polars as pl
 
 from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
 from rivretrieve._internal.catalogues.source_series import catalogue_series
+from rivretrieve._internal.discovery import _read_provider_metadata_frame
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from rivretrieve._internal.providers.registration import BulkStore, CatalogueOnly, load_manifest
 from rivretrieve._internal.source_series import SourceSeries, admission
-from rivretrieve._internal.station_metadata import source_metadata_frame, station_metadata_frame
 
 FACT_FIELDS = (
     "quantity",
@@ -63,6 +63,7 @@ def encode_catalogue(providers: list[dict], stations: pl.DataFrame, series: Iter
     records = []
     station_indexes: dict[tuple[str, str], int] = {}
     if stations.height:
+        wb_col = "water_body_names" if "water_body_names" in stations.columns else "water_body_name"
         s_cols = stations.select(
             "provider_id",
             "station_id",
@@ -70,33 +71,29 @@ def encode_catalogue(providers: list[dict], stations: pl.DataFrame, series: Iter
             "latitude",
             "longitude",
             "crs",
-            "water_body_name_value",
+            wb_col,
         ).to_dict(as_series=False)
-        for prov, sid, s_name, lat, lon, crs, wb_names in zip(
+        for prov, sid, s_name, lat, lon, crs, wb_val in zip(
             s_cols["provider_id"],
             s_cols["station_id"],
             s_cols["station_name"],
             s_cols["latitude"],
             s_cols["longitude"],
             s_cols["crs"],
-            s_cols["water_body_name_value"],
+            s_cols[wb_col],
             strict=True,
         ):
             key = (prov, sid)
             if key in station_indexes:
                 raise ValueError(f"Duplicate station identity: {key}")
             station_indexes[key] = len(records)
-            records.append(
-                [
-                    provider_indexes[prov],
-                    sid,
-                    s_name,
-                    lat,
-                    lon,
-                    crs,
-                    list(dict.fromkeys(name for name in (wb_names or ()) if name and name.strip())),
-                ]
-            )
+            if isinstance(wb_val, list):
+                wb_names = list(dict.fromkeys(name for name in wb_val if isinstance(name, str) and name.strip()))
+            elif isinstance(wb_val, str) and wb_val.strip():
+                wb_names = [wb_val]
+            else:
+                wb_names = []
+            records.append([provider_indexes[prov], sid, s_name, lat, lon, crs, wb_names])
     facts = []
     fact_indexes: dict[str, int] = {}
     segment_index_cache: dict[int, tuple[object, int]] = {}
@@ -159,9 +156,45 @@ def build_catalogue(output_path: Path) -> None:
                 "credentials": list(declaration.required_credentials),
             }
         )
+        import rivretrieve as rr
+
         keys = artifact.stations.select("provider_id", "station_id")
-        source = source_metadata_frame(keys, pl.read_parquet(declaration.catalogue / "station_metadata.parquet"))
-        frames.append(station_metadata_frame(keys, source, artifact.stations))
+        meta = _read_provider_metadata_frame(declared.provider_id, keys, include_extra=True, requested=None)
+        field_rows = rr.metadata_fields(declared.provider_id)
+        wb_extra_cols = [
+            row["column"]
+            for row in field_rows.iter_rows(named=True)
+            if row["in_extra"]
+            and (
+                row["core_column"] == "water_body_name"
+                or (
+                    isinstance(row["support_fact"], str)
+                    and row["support_fact"].startswith("metadata.water_body_name.")
+                )
+            )
+            and row["column"] in meta.columns
+        ]
+        wb_extra_cols = sorted(wb_extra_cols)
+        wb_lists: list[list[str]] = []
+        if wb_extra_cols:
+            for row in meta.select(wb_extra_cols).iter_rows():
+                names: list[str] = []
+                for cell in row:
+                    if isinstance(cell, str) and cell.strip():
+                        names.append(cell)
+                    elif isinstance(cell, list):
+                        names.extend(item for item in cell if isinstance(item, str) and item.strip())
+                wb_lists.append(list(dict.fromkeys(names)))
+        else:
+            wb_lists = [
+                [val] if isinstance(val, str) and val.strip() else []
+                for val in meta["water_body_name"].to_list()
+            ]
+        frames.append(
+            meta.select("provider_id", "station_id", "station_name", "latitude", "longitude", "crs").with_columns(
+                pl.Series("water_body_names", wb_lists, dtype=pl.List(pl.String))
+            )
+        )
         members, _ = catalogue_series(artifact)
         series.extend(members)
     payload = encode_catalogue(providers, pl.concat(frames), series)

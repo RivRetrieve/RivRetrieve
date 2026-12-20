@@ -850,9 +850,17 @@ def test_publication_requires_explicit_metadata_fields_and_accepts_empty_scope()
         metadata_fields=(),
         source_descriptions=descriptions,
     )
+    from rivretrieve._internal.station_metadata import CORE_METADATA_STORAGE_COLUMNS
+
     frame = pl.read_parquet(BytesIO(metadata["station_metadata.parquet"]))
-    assert frame["state"].to_list() == ["no_metadata"] * 4
-    assert frame["support_fact"].null_count() == 4
+    assert frame.columns == list(CORE_METADATA_STORAGE_COLUMNS)
+    assert frame.height == 1
+    assert frame["station_name"].to_list() == [None]
+    assert frame["water_body_name"].to_list() == [None]
+    assert frame["drainage_area_km2"].to_list() == [None]
+    assert frame["elevation_m"].to_list() == [None]
+    assert frame["elevation_datum"].to_list() == [None]
+    assert json.loads(metadata["metadata_fields.json"]) == []
 
 
 def test_public_consumed_input_rejects_restricted_locator_objects_and_fields():

@@ -36,26 +36,21 @@ def test_discovery_and_metadata_remain_offline(policy, monkeypatch):
     assert set(series["quantity"]) == {"discharge", "stage"}
     assert all(inventory.completeness.value == "incomplete" for inventory in selection.inventories)
 
-    meta_source = rr.metadata(selection, view="source")
-    drainage = meta_source.filter(pl.col("attribute_role") == "drainage_area")
-    assert drainage.height == 1_372
-    assert set(drainage["state"]) == {"no_metadata"}
+    meta_extra = rr.metadata(selection, extra=True)
+    assert meta_extra.height == 1_372
+    assert meta_extra["drainage_area_km2"].null_count() == 1_372
+    assert meta_extra["Altitud"].null_count() == 0
+    assert meta_extra["elevation_m"].null_count() == 1_372
+    assert meta_extra["elevation_datum"].null_count() == 1_372
+    alt_field = rr.metadata_fields("co_ideam").filter(pl.col("column") == "Altitud").row(0, named=True)
+    assert alt_field["source_unit"] is None
+    assert alt_field["datum"] is None
 
-    elevations = meta_source.filter(pl.col("attribute_role") == "elevation")
-    assert elevations.height == 1_372
-    assert set(elevations["state"]) == {"value"}
-    assert set(elevations["source_unit"]) == {None}
-    assert set(elevations["source_datum"]) == {None}
+    blank_waterbody = meta_extra.filter(pl.col("station_id") == "0013085010")
+    assert blank_waterbody["water_body_name"].to_list() == [None]
 
-    blank_waterbody = meta_source.filter(
-        (pl.col("station_id") == "0013085010") & (pl.col("attribute_role") == "water_body_name")
-    )
-    assert blank_waterbody["state"].to_list() == ["source_null"]
-
-    named_waterbody = meta_source.filter(
-        (pl.col("station_id") == "0024017690") & (pl.col("attribute_role") == "water_body_name")
-    )
-    assert named_waterbody["state"].to_list() == ["value"]
+    named_waterbody = meta_extra.filter(pl.col("station_id") == "0024017690")
+    assert named_waterbody["water_body_name"].null_count() == 0
 
     daily_mean_q = rr.find(
         provider="co_ideam",

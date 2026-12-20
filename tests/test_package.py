@@ -44,6 +44,8 @@ def test_init_public_surface_exports_catalogue_and_retrieval_functions() -> None
         "from_frame",
         "map",
         "metadata",
+        "metadata_by_provider",
+        "metadata_fields",
         "pick",
         "policy",
         "products",

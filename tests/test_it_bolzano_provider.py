@@ -114,18 +114,24 @@ def test_it_bolzano_catalogue_counts_and_metadata() -> None:
     assert rr.series(rr.find(provider="it_bolzano", quantity="temperature")).height == 49
 
     # Non-overlapping station_name and elevation scopes give 1 non-null value per gauge.
-    meta = rr.metadata(all_sel)
+    meta = rr.metadata(all_sel, extra=True)
     assert meta.height == 55
     assert meta["station_name"].null_count() == 0
     by_id = {row["station_id"]: row for row in meta.iter_rows(named=True)}
     assert by_id["89940PG"]["station_name"] == "ADIGE A SALORNO"
-    assert by_id["89940PG"]["elevation_value"] == ["205.57", None]
+    assert by_id["89940PG"]["ALT"] == pytest.approx(205.57)
+    assert by_id["89940PG"]["ELEVATION"] is None
+    assert by_id["89940PG"]["elevation_m"] == pytest.approx(205.57)
     assert by_id["22330PG"]["station_name"] == "PASSIRIO A SALTUSIO"
-    assert by_id["22330PG"]["elevation_value"] == [None, "471.0"]
+    assert by_id["22330PG"]["ALT"] is None
+    assert by_id["22330PG"]["ELEVATION"] == pytest.approx(471.0)
+    assert by_id["22330PG"]["elevation_m"] == pytest.approx(471.0)
     assert by_id["36750PG"]["station_name"] == "RIO RIDANNA A VIPITENO"
     assert by_id["91850PG"]["station_name"] == "DRAVA A VERSCIACO"
     assert by_id["14750PG"]["station_name"] == "Adige – Stava"
-    assert by_id["14750PG"]["elevation_value"] == ["0.0", None]
+    assert by_id["14750PG"]["ALT"] == 0.0
+    assert by_id["14750PG"]["ELEVATION"] is None
+    assert by_id["14750PG"]["elevation_m"] == 0.0
 
 
 def test_it_bolzano_fetch_chunking_units_nulls_negatives_dst_and_cache(

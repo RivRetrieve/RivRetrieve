@@ -19,12 +19,16 @@ from rivretrieve._internal.catalogue_origins import (
     OriginDeclarations,
     Withheld,
 )
+from rivretrieve._internal.catalogues._metadata_v3_shim import SOURCE_METADATA_SCHEMA, source_metadata_frame
 from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
 from rivretrieve._internal.catalogues.evidence import EVIDENCE_FILENAMES, EVIDENCE_SCHEMAS, CatalogueEvidence
-from rivretrieve._internal.catalogues.schemas import PROVIDER_INFO_CATALOG_SCHEMA, CatalogueDtype
+from rivretrieve._internal.catalogues.schemas import PROVIDER_INFO_CATALOG_SCHEMA
 from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA, source_metadata_frame
+from rivretrieve._internal.station_metadata import (
+    METADATA_FIELD_CATALOG_FILENAME,
+    validate_v4_metadata_table,
+)
 
 ABSENCE_NAMESPACE = "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-absence.md#"
 
@@ -148,18 +152,50 @@ def _origin_description(origin: object) -> str:
     raise FatalContractError(f"Unsupported catalogue origin: {origin!r}")
 
 
-def _data_type(dtype: CatalogueDtype) -> str:
-    if dtype == pl.Boolean:
+def _data_type(dtype: pl.DataType | type[pl.DataType]) -> str:
+    resolved = dtype() if isinstance(dtype, type) and issubclass(dtype, pl.DataType) else dtype
+    if resolved == pl.Boolean:
         return "sc:Boolean"
-    if dtype.is_float():
+    if resolved.is_float():
         return "sc:Float"
-    if dtype.is_integer():
+    if resolved.is_integer():
         return "sc:Integer"
-    if dtype == pl.Date:
+    if resolved == pl.Date:
         return "sc:Date"
-    if dtype == pl.String or isinstance(dtype, pl.Enum):
+    if isinstance(resolved, pl.Datetime):
+        if resolved.time_zone is not None or resolved.time_unit != "us":
+            raise FatalContractError(f"Croissant requires naive microsecond Datetime, got {resolved}")
+        return "sc:DateTime"
+    if resolved == pl.String or isinstance(resolved, pl.Enum):
         return "sc:Text"
-    raise FatalContractError(f"No Croissant type for catalogue dtype {dtype}")
+    raise FatalContractError(f"No Croissant type for catalogue dtype {resolved}")
+
+
+def _croissant_field_entry(
+    field_id: str,
+    column: str,
+    dtype: pl.DataType | type[pl.DataType],
+    file_object_id: str,
+) -> dict[str, object]:
+    resolved = dtype() if isinstance(dtype, type) and issubclass(dtype, pl.DataType) else dtype
+    if isinstance(resolved, pl.List):
+        inner = resolved.inner
+        if isinstance(inner, pl.List):
+            raise FatalContractError(f"Nested list dtype is unsupported in Croissant: {resolved}")
+        return {
+            "@id": field_id,
+            "@type": "cr:Field",
+            "dataType": _data_type(cast("pl.DataType | type[pl.DataType]", inner)),
+            "isArray": True,
+            "arrayShape": "-1",
+            "source": {"fileObject": _reference(file_object_id), "extract": {"column": column}},
+        }
+    return {
+        "@id": field_id,
+        "@type": "cr:Field",
+        "dataType": _data_type(resolved),
+        "source": {"fileObject": _reference(file_object_id), "extract": {"column": column}},
+    }
 
 
 def build_catalogue_descriptor(
@@ -183,8 +219,11 @@ def build_catalogue_descriptor(
     expected_files = (*REQUIRED_ARTIFACT_FILES, "provenance.json", *EVIDENCE_FILENAMES.values())
     if "format.json" in files or "physical_facts.parquet" in files or "source_series.parquet" in files:
         expected_files += ("format.json", "physical_facts.parquet", "source_series.parquet", "series_claims.parquet")
+    is_v4_metadata = evidence.header.build_inputs is not None and METADATA_FIELD_CATALOG_FILENAME in files
     if evidence.header.build_inputs is not None:
         expected_files += ("station_metadata.parquet",)
+        if is_v4_metadata:
+            expected_files += (METADATA_FIELD_CATALOG_FILENAME,)
     if "monitoring_locations.json" in files:
         expected_files += ("monitoring_locations.json",)
     if "station_codes.json" in files:
@@ -332,27 +371,67 @@ def build_catalogue_descriptor(
     if evidence.header.build_inputs is not None:
         metadata = pl.read_parquet(BytesIO(files["station_metadata.parquet"]))
         keys = tables["stations"].select("provider_id", "station_id")
-        scoped = source_metadata_frame(keys, metadata)
-        if scoped.height != metadata.height:
-            raise FatalContractError("Station metadata contains identities outside the canonical catalogue")
         bound_names = set(evidence.facts.join(evidence.binding_facts, on="fact_id")["name"].to_list())
-        for support_column in ("support_fact", "datum_support_fact"):
-            if not set(metadata[support_column].drop_nulls().to_list()) <= bound_names:
-                raise FatalContractError("Station metadata support facts must resolve bound catalogue facts")
-        fields = []
-        for column, dtype in SOURCE_METADATA_SCHEMA.items():
-            field = {
-                "@id": f"station_metadata/{column}",
-                "@type": "cr:Field",
-                "dataType": _data_type(dtype),
-                "source": {"fileObject": _reference("station_metadata.parquet"), "extract": {"column": column}},
-            }
-            if column in ("support_fact", "datum_support_fact"):
-                field["references"] = {
-                    "fileObject": _reference("provenance_facts.parquet"),
-                    "extract": {"column": "name"},
+        if is_v4_metadata:
+            try:
+                catalog_doc = json.loads(files[METADATA_FIELD_CATALOG_FILENAME].decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise FatalContractError("Packaged metadata_fields.json is invalid JSON") from exc
+            if not isinstance(catalog_doc, list):
+                raise FatalContractError("Packaged metadata_fields.json must contain a JSON array")
+            validate_v4_metadata_table(
+                evidence.header.provider_id,
+                metadata,
+                catalog_doc,
+                expected_stations=keys,
+                exact_stations=True,
+            )
+            by_column = {entry["column"]: entry for entry in catalog_doc}
+            core_support: dict[str, list[str]] = {}
+            for entry in catalog_doc:
+                for fact_key in ("support_fact", "datum_support_fact"):
+                    fact_name = entry[fact_key]
+                    if fact_name is not None and fact_name not in bound_names:
+                        raise FatalContractError("Station metadata support facts must resolve bound catalogue facts")
+                if entry["core_column"] is not None and entry["support_fact"] is not None:
+                    core_support.setdefault(entry["core_column"], []).append(entry["support_fact"])
+                if entry["core_column"] == "elevation_m" and entry["datum_support_fact"] is not None:
+                    core_support.setdefault("elevation_datum", []).append(entry["datum_support_fact"])
+            fields = []
+            for column, dtype in metadata.schema.items():
+                field = _croissant_field_entry(f"station_metadata/{column}", column, dtype, "station_metadata.parquet")
+                entry = by_column.get(column)
+                if entry is not None and entry["in_extra"] and entry["support_fact"] is not None:
+                    field["subjectOf"] = _fact_locator(entry["support_fact"])
+                elif column in core_support:
+                    unique_facts = list(dict.fromkeys(core_support[column]))
+                    field["subjectOf"] = (
+                        _fact_locator(unique_facts[0])
+                        if len(unique_facts) == 1
+                        else [_fact_locator(fact) for fact in unique_facts]
+                    )
+                fields.append(field)
+        else:
+            scoped = source_metadata_frame(keys, metadata)
+            if scoped.height != metadata.height:
+                raise FatalContractError("Station metadata contains identities outside the canonical catalogue")
+            for support_column in ("support_fact", "datum_support_fact"):
+                if not set(metadata[support_column].drop_nulls().to_list()) <= bound_names:
+                    raise FatalContractError("Station metadata support facts must resolve bound catalogue facts")
+            fields = []
+            for column, dtype in SOURCE_METADATA_SCHEMA.items():
+                field = {
+                    "@id": f"station_metadata/{column}",
+                    "@type": "cr:Field",
+                    "dataType": _data_type(dtype),
+                    "source": {"fileObject": _reference("station_metadata.parquet"), "extract": {"column": column}},
                 }
-            fields.append(field)
+                if column in ("support_fact", "datum_support_fact"):
+                    field["references"] = {
+                        "fileObject": _reference("provenance_facts.parquet"),
+                        "extract": {"column": "name"},
+                    }
+                fields.append(field)
         metadata_record: dict[str, object] = {"@id": "station_metadata", "@type": "cr:RecordSet", "field": fields}
         if station_metadata_notice is not None:
             metadata_record["description"] = station_metadata_notice

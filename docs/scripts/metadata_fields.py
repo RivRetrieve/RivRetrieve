@@ -1,7 +1,7 @@
 """metadata_fields : PackagedCatalogue → FieldsByProviderTable.
 
 Print or update the "Fields by provider" table in docs/station-metadata.md from the packaged
-catalogue, so it cannot drift from what `rr.metadata(view="source")` returns:
+catalogue, so it cannot drift from what `rr.metadata_fields()` returns:
 
     uv run python docs/scripts/metadata_fields.py            # print the table
     uv run python docs/scripts/metadata_fields.py --write    # update the page between its markers
@@ -30,18 +30,39 @@ ROLES = (
     ("drainage_area", "Drainage area"),
     ("elevation", "Elevation"),
 )
+_CORE_TO_ROLE = {
+    "station_name": "station_name",
+    "water_body_name": "water_body_name",
+    "drainage_area_km2": "drainage_area",
+    "elevation_m": "elevation",
+}
+
+
+def _row_role(core_column: str | None, support_fact: str | None) -> str | None:
+    if core_column == "elevation_datum":
+        return None
+    if core_column in _CORE_TO_ROLE:
+        return _CORE_TO_ROLE[core_column]
+    if support_fact is not None and support_fact.startswith("metadata."):
+        candidate = support_fact.split(".", 2)[1]
+        if candidate in _CORE_TO_ROLE.values():
+            return candidate
+    return None
 
 
 def cell(rows: pl.DataFrame, role: str) -> str:
     """List a role's fields, grouped by the unit the source publishes for them."""
-    fields = rows.filter(pl.col("attribute_role") == role)
-    if fields.is_empty():
-        return "—"
     units: dict[str, set[str]] = {}
-    for field, unit in fields.select("source_field", "source_unit").unique().iter_rows():
+    for field, unit, core_column, support_fact in rows.select(
+        "source_field", "source_unit", "core_column", "support_fact"
+    ).iter_rows():
+        if _row_role(core_column, support_fact) != role:
+            continue
         units.setdefault(field, set())
         if unit is not None:
             units[field].add(unit)
+    if not units:
+        return "—"
     by_unit: dict[str, list[str]] = {}
     for field in sorted(units):
         by_unit.setdefault(" / ".join(sorted(units[field])), []).append(field)
@@ -53,14 +74,14 @@ def cell(rows: pl.DataFrame, role: str) -> str:
 
 
 def table() -> str:
-    source = rr.metadata(rr.find(), view="source").filter(pl.col("state") != "no_metadata")
+    fields = rr.metadata_fields()
     providers = sorted(rr.as_frame(rr.find())["provider_id"].unique())
     lines = [
         "| Provider | " + " | ".join(label for _, label in ROLES) + " |",
         "|" + "---|" * (len(ROLES) + 1),
     ]
     for provider in providers:
-        rows = source.filter(pl.col("provider_id") == provider)
+        rows = fields.filter(pl.col("provider_id") == provider)
         page = Path(__file__).resolve().parents[1] / "providers" / f"{provider}.md"
         name = f"[`{provider}`](providers/{provider}.md)" if page.exists() else f"`{provider}`"
         lines.append(f"| {name} | " + " | ".join(cell(rows, role) for role, _ in ROLES) + " |")
