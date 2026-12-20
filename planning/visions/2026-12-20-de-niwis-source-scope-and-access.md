@@ -122,7 +122,9 @@ a validation status.
     providers (`de_pegelonline` 30-day, `de_rlp` 2-year) do not. Cross-checks
     on 2026-12-20 confirmed exact ID-suffix overlap on `53/53` `DEBY` gauges
     with `de_bayern` (`port/de-bayern`) and `21/22` `DERP` gauges with `de_rlp`
-    (`port/de-rlp`). Document overlap positioning clearly for users in Step 7.
+    (`port/de-rlp`); these cross-branch checks are background scope rationale
+    only (Step 1 need not check out other port branches). Document overlap
+    positioning clearly for users in Step 7.
 - **Keep all `10` `cc by-sa 3.0` surface-water stations:** Retain all `9`
   `DEMV` gauges plus `DESM_DEXX581000` (*Mirow OP*, `landcode="DEXX"`,
   `institution="WSA Elbe"`, `betreiber="WSV und StALU Seenplatte"`) so
@@ -147,7 +149,7 @@ a validation status.
   deciles, NM7Q, LFI, MNQ, MQ, static/dynamic low-water classifications,
   *Klimaindikator Niedrigwassertage*) because they are derived climatology and
   drought indices rather than primary hydrometric observations. Retain a
-  witness of `/api/daten/abgeleiteteGroesse` in Step 1.
+  witness of `GET /api/daten/abgeleiteteGroesse` (no query parameters) in Step 1.
 - **Water temperature and sub-daily observations:** Not published by NIWIS
   (`/api/daten/wassertemperatur` returned `HTTP 404`). Retain the `404`
   witness in Step 1.
@@ -171,9 +173,11 @@ per-station metadata and the portal's prose licence cards:
     recording).
   - Record exact verbatim German substrings from the retained CMS JSON
     recordings (`NUTZUNGSBEDINGUNGEN` and `DATENQUELLEN_UND_LIZENZEN`) in the
-    private research record so Step 2 `SourceStatement.exact_text`
-    `verified_public_recording` checks pass with byte-exact parity and no
-    paraphrase or translation inside `exact_text`.
+    private research record, checking them against the **raw retained response
+    bytes** (accounting for HTML entities such as `&auml;`/`&uuml;` or JSON
+    escaping inside the CMS JSON payload rather than rendered text) so Step 2
+    `SourceStatement.exact_text` `verified_public_recording` parity checks pass
+    cleanly with no paraphrase or translation inside `exact_text`.
 - **Per-station licence distribution in `/api/daten/messstelle` (395
   surface-water gauges, 0 null):**
   - `dl-zero-de/2.0`: `150` (`DEXX` 70, `DENW` 46, `DEBB` 15, `DEHE` 13, `DESL` 6)
@@ -241,9 +245,11 @@ conventions during Step 1:
    immediately before editing and change only `de_niwis`'s line from `- [ ]` to
    `- [ ] 🚧`, appending a short status note naming `port/de-niwis` and `#1437`
    per [provider-ports.md](../../docs/maintenance/provider-ports.md#keep-the-provider-ports-tracker-current).
-2. **Acquire and archive genuine Step 1 originals:** Capture and intake
-   manifest-bound originals with receipts (validated via `archive validate` and
-   independent fetch check) covering:
+2. **Acquire and archive genuine Step 1 originals:** Capture, publish, and
+   register manifest-bound originals with receipts in
+   `RivRetrieve/verification-evidence` (validated via `python -B -m archive validate`
+   and an independent `python -B -m archive fetch` check per the archive README)
+   covering:
    - `https://niwis-online.de/robots.txt` (`HTTP 404`), `/env-config.js`, and
      an SPA shell witness (e.g., `/redaktion/seite/215`) documenting why CMS
      JSON endpoints are the verbatim public recordings;
@@ -260,10 +266,16 @@ conventions during Step 1:
      operated `cc by-sa 3.0` gauge `DESM_DEXX581000`, a standard `DEXX` federal
      gauge, and a witness of the `/messstelle` vs `/wasserstand` availability
      mismatch such as `DESM_DETH252401`);
-   - boundary and error witnesses: `/api/daten/abgeleiteteGroesse` (excluded
-     derived indicators), `/api/daten/wassertemperatur` (`HTTP 404`), missing
-     `von` (`HTTP 400`), invalid station on `/stammdaten` (`HTTP 404`) and
-     `/abfluss` (`HTTP 200 []`), and a pre-1991 empty window (`HTTP 200 []`).
+   - boundary and error witnesses: `GET /api/daten/abgeleiteteGroesse` (no
+     query parameters; excluded derived indicators), `/api/daten/wassertemperatur`
+     (`HTTP 404`), missing `von` (`HTTP 400`), invalid station on `/stammdaten`
+     (`HTTP 404`) and `/abfluss` (`HTTP 200 []`), and a pre-1991 empty window
+     (`HTTP 200 []`).
+   - If live `/api/daten/messstelle` counts drift slightly on capture day under
+     the same open licence regimes, record the actual retained counts and note
+     the delta against the 2026-12-20 probe; pause and escalate to the
+     maintainer only on a material contradiction (such as a newly restrictive or
+     non-open licence, or a blocked route).
 3. **Create the single continuing private research record:** Author
    `research/de-niwis-source-access.md` in `RivRetrieve/verification-evidence`,
    strictly scoped to Step 1 (verified publisher and access facts, `robots.txt`,
@@ -272,13 +284,14 @@ conventions during Step 1:
    checks, corrections/confirmations against `#1375`, and material unknowns
    with downstream impacts). Later Efforts extend this same file rather than
    creating parallel records.
-4. **Public handoff:** Once the retained Step 1 originals and continuing private
-   research record substantiate every claim above, post a concise, safe public
-   handoff summary on
+4. **Public handoff:** Once the retained Step 1 originals are published and
+   merged alongside `research/de-niwis-source-access.md` in
+   `RivRetrieve/verification-evidence` and substantiate every source, access,
+   terms, and scope claim above, post a concise, safe public handoff summary on
    [#1437](https://github.com/RivRetrieve/RivRetrieve/issues/1437) (keeping
-   private originals out of public issues and this repository), update `#1437`
-   appropriately when verified complete, and ensure `#870` stays `- [ ] 🚧` (not ticked
-   until Step 8 merges into `main`).
+   private originals out of public issues and this repository), mark `#1437`
+   complete (closed), and ensure `#870` stays `- [ ] 🚧` (not ticked until
+   Step 8 merges into `main`).
 
 Step 1 is complete when the manifest-bound Step 1 originals and continuing
 private research record in `RivRetrieve/verification-evidence` substantiate every
