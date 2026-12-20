@@ -313,14 +313,12 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
         )
         start, end = "2025-07-01", "2025-07-10"
     elif provider == "is_imo":
-        import json as _json
-
         from rivretrieve._internal.transport import TransportResponse
 
         ver_dir = retained_evidence_root / "maintenance/observations/is_imo/retrieval/verification_web"
         routes: dict[str, tuple[bytes, str, datetime]] = {}
         for rcpt_path in sorted(ver_dir.glob("is-imo-ver-vhm10-v10-q-u-cmd-u-full-station-*.receipt.json")):
-            rcpt = _json.loads(rcpt_path.read_text("utf-8"))
+            rcpt = json.loads(rcpt_path.read_text("utf-8"))
             body = (ver_dir / f"{rcpt['slug']}.body").read_bytes()
             headers = rcpt["response_headers"]
             ct = next(

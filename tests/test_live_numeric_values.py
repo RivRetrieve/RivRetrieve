@@ -952,6 +952,7 @@ def test_is_imo_numeric_guards_handle_binary_zarr_floats(
     ``FatalContractError``): finite floats succeed, IEEE ``NaN`` becomes a valid
     unmeasured slot in ``is_imo.quality``, and ``±Inf`` is rejected.
     """
+    from array import array
     from datetime import UTC
 
     from rivretrieve._internal.issues import FatalContractError
@@ -1036,7 +1037,7 @@ def test_is_imo_numeric_guards_handle_binary_zarr_floats(
     )
     assert baseline.rows.height == 5
 
-    mutated = list(data_values)
+    mutated = array("d", data_values)
     mutated[0] = {
         "zero": 0.0,
         "finite": 1.25,
