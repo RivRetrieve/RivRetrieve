@@ -50,9 +50,10 @@ only, with zero live HTTP calls during `generate_catalogue.py` execution:
      - `/api/redaktion/215` (API docs), `/api/redaktion/227` (FAQ),
        `robots.txt`, and Step 1 exclusion/error witnesses.
 2. **Capture and archive Step 2 catalogue-metadata and availability inputs:**
-   - Capture anonymously and serially at conservative pacing
-     (`DEFAULT_SERVICE_POLICY`: `>= 1.2 s` minimum interval, `max_in_flight=1`,
-     `User-Agent: RivRetrieve`) against `https://niwis-online.de` and archive
+   - Capture anonymously and serially at pacing at least as conservative as
+     `DEFAULT_SERVICE_POLICY` (`1.0 s` minimum interval, e.g. `>= 1.2 s`,
+     `max_in_flight=1`, `User-Agent: RivRetrieve`) against
+     `https://niwis-online.de` and archive
      into a new private Step 2 collection (e.g.,
      `de_niwis-catalogue-2026-12-20-v1`, validated via `python -B -m archive
      validate` and independent `python -B -m archive fetch`) with paired
@@ -63,7 +64,9 @@ only, with zero live HTTP calls during `generate_catalogue.py` execution:
        licence regimes, record the actual retained counts and note the delta,
        pausing only on a material contradiction);
      - all `395` surface-water `GET /api/daten/stammdaten?messstelleNr=<id>`
-       responses (parameterless `/stammdaten` returns `HTTP 400`);
+       responses (parameterless `/stammdaten` returns `HTTP 400`; retry
+       transient network errors cleanly and record any permanent `404` or
+       missing response honestly rather than fabricating metadata);
      - official metadata unit support recordings:
        - Glossar `GET /api/redaktion/203` (proving `hoehePnp` in metres `m`:
          *"Der Pegelnullpunkt eines Pegels wird auf das amtliche Höhensystem
@@ -82,11 +85,12 @@ only, with zero live HTTP calls during `generate_catalogue.py` execution:
        - **Pass 2 (full-span historical fallback):** for every `(station,
          product)` pair that has **`0` finite non-`-777.0` observations** in
          Pass 1 (empty `[]`, `null`-only, or `-777.0`-sentinel-only), query
-         `von=1991-01-01&bis=2026-12-19` to check whether any genuine
-         historical observation exists (recovering historical series such as
-         `DESM_DENI3615104` Q with `12,053` real rows `1991–2023-12-31` and
-         `DESM_DEBB5873301` W through `2026-06-16`, while ensuring all-`-777.0`
-         placeholder series are never marked `available`).
+         `von=1991-01-01&bis=2026-12-19` (keeping `bis - 1991-01-01 < 15,000`
+         days so the full history fits in one request) to check whether any
+         genuine historical observation exists (recovering historical series
+         such as `DESM_DENI3615104` Q with `12,053` real rows `1991–2023-12-31`
+         and `DESM_DEBB5873301` W through `2026-06-16`, while ensuring
+         all-`-777.0` placeholder series are never marked `available`).
    - Any maintained capture helper placed under
      `src/rivretrieve/_internal/providers/de_niwis/` must respect `TID251`
      (using shared transport helpers, never direct `requests`/`urllib`
@@ -134,13 +138,16 @@ only, with zero live HTTP calls during `generate_catalogue.py` execution:
   - Preserve `stammdaten.breite` as `latitude` (`Float64`) and
     `stammdaten.laenge` as `longitude` (`Float64`), preserving `null` cleanly
     if any station omits coordinates.
-  - Publish **`crs = "unknown"`** (`NotPublished` with evidence referencing the
-    retained API docs / Glossar / frontend recordings), because live inspection
-    on 2026-12-20 confirmed that neither `/api/redaktion/215`, `/227`, `/224`,
-    `/203`, `/207` (which mentions only map mouse coordinates in `EPSG:3857`),
-    nor the Angular bundles declare a CRS for `stammdaten.breite`/`laenge`.
-    Follow RivRetrieve's strict CRS policy (as in `de_bayern`): never guess
-    `EPSG:4326` without an explicit publisher declaration.
+  - Publish **`crs = "unknown"`** using
+    `NotPublished(Evidence("https://niwis-online.de/api/redaktion/215"))`
+    (single absolute HTTPS URL per `catalogue_origins.py`; additional checked
+    sources such as Glossar `/203`, Anwendungshandbuch `/207`, and the frontend
+    chunks are documented in `research/de-niwis-source-access.md` and
+    supporting provenance inputs), because live inspection on 2026-12-20
+    confirmed that none of those NIWIS sources declare a CRS for
+    `stammdaten.breite`/`laenge` (`207` mentions only map mouse coordinates in
+    `EPSG:3857`). Follow RivRetrieve's strict CRS policy (as in `de_bayern`):
+    never guess `EPSG:4326` without an explicit publisher declaration.
 
 ## Format v4 station metadata (`StationMetadataField`)
 
@@ -166,14 +173,22 @@ pass-through `station_metadata.py` wrapper:
   - Attribution, jurisdiction, and licence: `landcode` (`String`), `lizenz`
     (`String`), `institution` (`String`), `betreiber` (`String`).
   - Agency links and hydrological identifiers: `urlInstitution` (`String`),
-    `urlBetreiber` (`String`), `urlMessstelle` (`String`), `gkz` (`Int64` if
-    every non-null value across all `395` stations is an integer; otherwise
-    `String` — verify empirically during Step 2 capture), `lageGewaesser`
-    (`String`), `bemerkung` (`String`).
+    `urlBetreiber` (`String`), `urlMessstelle` (`String`), `gkz` (`Int64` only
+    if every non-null value across all `395` stations is a JSON integer without
+    string leading zeros; keep `String` if the JSON type is string or any value
+    carries leading zeros — verify empirically during Step 2 capture),
+    `lageGewaesser` (`String`), `bemerkung` (`String`).
   - Omit any extra column only if empirical inspection reveals a concrete
     structural defect (record any adjustment in `research/de-niwis-source-access.md`);
     if all values of `bemerkung` or `lageGewaesser` are valid nullable strings,
     keep them declared cleanly.
+- **Format v4 build-input & export contract (`publication.py:_bind_catalogue_build_inputs_v4`):**
+  Every fact named in `StationMetadataField.support_facts` or `datum_support`
+  must resolve to a direct (non-transformation), non-runtime source binding
+  listed in `build_inputs.inputs` (`adopted_facts`). Export
+  `build_acquisition_provenance` and `STATION_METADATA_FIELDS` from
+  `origins.py`, and `build_catalogue` and `write_catalogue` from
+  `generate_catalogue.py`.
 - **Explicitly excluded from station-metadata exposure:**
   - Time-varying summary extremes (`nnw`, `nnwDatum`, `nnq`, `nnqDatum`);
   - Groundwater/spring-only fields (`typKennwert`, `kennwertWasserstand`,
@@ -205,6 +220,11 @@ pass-through `station_metadata.py` wrapper:
     Pass 1 and Pass 2 (empty `[]`, `null`-only, or `-777.0`-sentinel-only). Do
     not mark `unavailable` without an explicit publisher permanence claim, and
     do not copy `/messstelle.messgroesse` into `availability`.
+  - **Published record dates:** Leave `published_record_start_date = null` and
+    `published_record_end_date = null` in `station_products.parquet` (any
+    observed earliest/latest non-sentinel dates may be kept in `native.parquet`
+    for research notes only; pre-1991 reach and `T-1` boundary semantics belong
+    to Step 4 `#1440`).
 
 ## `provider.json`, terms, and verbatim provenance parity
 
@@ -217,11 +237,16 @@ pass-through `station_metadata.py` wrapper:
   `citation` as `null` when no single short provider-wide identifier or static
   citation applies.
 - **Record verbatim `kind="terms"` `SourceStatement`s (`verified_public_recording`):**
-  Bind `NUTZUNGSBEDINGUNGEN` §3.2 and `DATENQUELLEN_UND_LIZENZEN` raw-byte
-  German excerpts (already verified 7/7 in Step 1's `de-niwis-cms-nutzungsbedingungen.body`
-  and `de-niwis-cms-datenquellen-lizenzen.body`) so automatic
-  `verified_public_recording` `exact_text` parity passes cleanly during
-  catalogue builds and origin certification.
+  Bind `NUTZUNGSBEDINGUNGEN` §3.2 and `DATENQUELLEN_UND_LIZENZEN` German
+  excerpts from Step 1's `de-niwis-cms-nutzungsbedingungen.body` and
+  `de-niwis-cms-datenquellen-lizenzen.body`. Note how
+  `verify_provenance_statement_recordings()` (`acquisition_provenance.py`)
+  validates `application/json` recordings: it parses JSON via `json.loads(...)`,
+  joins string values (`_collect_json_strings`), and applies NFKC + whitespace
+  collapse + `.casefold()` **without** decoding HTML entities or stripping HTML
+  tags. Therefore `exact_text` must match the decoded JSON string values
+  (preserving HTML entities such as `&auml;`/`&uuml;` verbatim as present
+  inside the JSON string, without raw JSON backslash escapes).
 - **`STATION_METADATA_NOTICE`:** Clearly state NIWIS's publisher identity, the
   per-station multi-licence structure exposed via `lizenz` and `institution`
   extra columns, the `cc by-sa 3.0` ShareAlike condition on the 10 gauges
@@ -231,35 +256,62 @@ pass-through `station_metadata.py` wrapper:
 
 ## Public integration, verification, and handoff
 
-1. **Provider package and registration on `port/de-niwis`:**
+1. **Provider package, registration, and shared-gate alignment on `port/de-niwis`:**
    - Add `src/rivretrieve/_internal/providers/de_niwis/` (`__init__.py`,
      `origins.py`, `generate_catalogue.py`, `declaration.py` with
-     `CatalogueOnly()`, and the approved packaged Format v4 `catalogue/`
+     `CatalogueOnly()` and baseline `service_policies` using
+     `DEFAULT_SERVICE_POLICY` on `https://niwis-online.de` so `rr.policy("de_niwis")`
+     works immediately, and the approved packaged Format v4 `catalogue/`
      directory: `format.json`, `provider.json`, `products.parquet`,
      `stations.parquet`, `station_products.parquet`, `source_series.parquet`,
      `physical_facts.parquet`, `series_claims.parquet`,
      `station_metadata.parquet`, `metadata_fields.json`, `provenance.json`,
      `provenance_*.parquet`, `croissant.json`).
-   - Register `de_niwis` in `src/rivretrieve/_internal/provider_manifest.py` and
-     keep it `CatalogueOnly()` until Step 5
-     ([#1441](https://github.com/RivRetrieve/RivRetrieve/issues/1441)).
-   - Update any generated reference tables checked by CI (e.g., via
-     `docs/scripts/metadata_fields.py` if required by `tests/test_documentation.py`).
-2. **Tests and controlled verification:**
-   - Enroll `de_niwis` in `tests/test_catalogue_origin_certification.py`
-     (verifying `verified_public_recording` `exact_text` parity, catalogue
-     rebuild, and provenance invariants).
+   - Register `de_niwis` in `src/rivretrieve/_internal/provider_manifest.py`
+     (`CatalogueOnly()` until Step 5 `#1441`),
+     `src/rivretrieve/_internal/catalogue_origins.py`
+     (`ORIGIN_GATE_ENROLLED_PROVIDERS`), and
+     `src/rivretrieve/_internal/catalogues/artifact.py`
+     (`ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS`).
+   - Add a minimal Step 2 placeholder `docs/providers/de_niwis.md` (with the
+     opening summary and `| Request policy |` row so `tests/test_documentation.py`
+     stays green; replaced with full user docs in Step 7 `#1443`) and
+     regenerate `docs/_generated/reference-tables.md` (`scripts/generate_reference.py`),
+     `docs/station-metadata.md` (`docs/scripts/metadata_fields.py`), and
+     `docs/request-policies.md` so all doc/policy reference checks stay green.
+2. **Tests, Format v4 coexistence, and controlled verification:**
+   - Enroll `de_niwis` in `tests/test_catalogue_origin_certification.py` (using
+     the selection-driven recording branch, updating `expected_names` to
+     include `metadata_fields.json` for Format v4 catalogues, and registering
+     `NotPublished(Evidence("https://niwis-online.de/api/redaktion/215"))`
+     together with `tests/test_data/catalogue_origin_evidence_receipts.json` in
+     `RivRetrieve/verification-evidence` and the receipt sets in
+     `tests/test_catalogue_origin_certification.py`), plus `tests/_provenance.py`,
+     `tests/test_packaging_carries_catalogues.py`, and
+     `tests/test_internal_catalogue_origins.py`.
+   - Because `de_niwis` is the first built-in provider packaged in Format v4
+     while the 31 existing built-ins remain on Format v3 until `#1426`, update
+     shared manifest-wide tests that currently assume every built-in provider
+     is Format v3 (`tests/test_catalogue_lazy_pushdown.py`,
+     `tests/test_catalogue_descriptor.py`, `tests/test_station_metadata.py`,
+     `tests/test_station_metadata_areas.py`, and
+     `tests/test_catalogue_evidence.py`) to branch cleanly on
+     `catalogue_format_version in {3, 4}` without weakening any v3 guarantees
+     for existing providers.
    - Add focused offline tests (`tests/test_de_niwis_catalogue.py`) covering
      `rr.find("de_niwis")`, `rr.metadata(..., extra=False)`,
      `rr.metadata(..., extra=True)` (verifying per-station `lizenz`,
      `institution`, `betreiber`, `landcode`, `gkz`, etc.),
-     `rr.metadata_fields("de_niwis")`, `rr.describe("de_niwis")`, `crs="unknown"`,
-     empirical `station_products` availability, and `CatalogueOnly` observation
-     refusal.
+     `rr.metadata_fields("de_niwis")`, `rr.describe("de_niwis")`,
+     `rr.policy("de_niwis")`, `crs="unknown"`, empirical `station_products`
+     availability, and `CatalogueOnly` observation refusal.
    - Verify `tests/test_station_metadata_packaging.py`,
      `tests/test_station_metadata_v4.py`, `tests/test_catalogue_lazy_pushdown.py`,
-     `tests/test_documentation.py`, and `tests/test_package.py` pass on
-     `port/de-niwis`.
+     `tests/test_catalogue_descriptor.py`, `tests/test_station_metadata.py`,
+     `tests/test_station_metadata_areas.py`, `tests/test_catalogue_evidence.py`,
+     `tests/test_provider_service_policies.py`,
+     `tests/test_reference_contracts.py`, `tests/test_documentation.py`, and
+     `tests/test_package.py` pass on `port/de-niwis`.
    - Run controlled `verify.py --catalogue-inputs` from
      `RivRetrieve/verification-evidence` against the exact reviewed SHAs of
      both repositories and confirm all `de_niwis` certification checks pass
