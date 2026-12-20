@@ -50,6 +50,7 @@ SOURCE_FIELDS = {
     "cl_dga": ("CODIGO ESTACION", {}),
     "co_ideam": ("Codigo", {}),
     "cz_chmi": ("objID", {"PLO_STA": "km²"}),
+    "de_niwis": ("station_id", {"ezgGroesse": "km²"}),
     "de_pegelonline": ("uuid", {}),
     "dk_vanda": ("stationId", {"catchmentAreaKm2": "km2"}),
     "ee_est": ("kkr_kood", {"area": "km2"}),
@@ -148,6 +149,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "cl_dga"
                 else "maintenance/catalogue/co_ideam/official/native.parquet"
                 if provider == "co_ideam"
+                else "maintenance/catalogue/de_niwis/official/native.parquet"
+                if provider == "de_niwis"
                 else "maintenance/catalogue/de_pegelonline/official/native.parquet"
                 if provider == "de_pegelonline"
                 else "maintenance/catalogue/dk_vanda/official"
@@ -184,6 +187,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "cl_dga"
         else retained_evidence_root / "maintenance/catalogue/co_ideam/official/native.parquet"
         if provider == "co_ideam"
+        else retained_evidence_root / "maintenance/catalogue/de_niwis/official/native.parquet"
+        if provider == "de_niwis"
         else retained_evidence_root / "maintenance/catalogue/de_pegelonline/official/native.parquet"
         if provider == "de_pegelonline"
         else retained_evidence_root / "maintenance/catalogue/dk_vanda/official/native.parquet"
@@ -203,10 +208,23 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
     native = pl.read_parquet(native_path)
     stations = pl.read_parquet(catalogue / "stations.parquet").select("station_id")
     projection = pl.read_parquet(catalogue / "station_metadata.parquet")
+    identity, fields = SOURCE_FIELDS[provider]
+    if (catalogue / "metadata_fields.json").is_file():
+        field_catalog = json.loads((catalogue / "metadata_fields.json").read_text(encoding="utf-8"))
+        area_entries = [entry for entry in field_catalog if entry.get("core_column") == "drainage_area_km2"]
+        assert {entry["source_field"]: entry["source_unit"] for entry in area_entries} == fields
+        native_aligned = native.join(stations, left_on=identity, right_on="station_id", how="semi").sort(identity)
+        projected_aligned = projection.sort("station_id")
+        assert_frame_equal(projected_aligned.select("station_id"), stations.sort("station_id"))
+        for field in fields:
+            assert_frame_equal(
+                projected_aligned.select(pl.col("station_id").alias(identity), pl.col("drainage_area_km2").alias(field)),
+                native_aligned.select(identity, pl.col(field).cast(pl.Float64)),
+            )
+        return
     # The shared catalogue-origin contract rebuilds the full publication. This
     # check independently compares each adopted area field held in native bytes.
     actual = _area_columns(projection)
-    identity, fields = SOURCE_FIELDS[provider]
     assert_frame_equal(actual.select("station_id").unique().sort("station_id"), stations.sort("station_id"))
     supplementary = {"ch_foen": {"Catchment size"}, "fr_hubeau": {"surface_bv"}}.get(provider, set())
     assert set(actual["source_field"].drop_nulls()) == set(fields) | supplementary
