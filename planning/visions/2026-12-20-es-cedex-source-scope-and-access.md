@@ -67,18 +67,23 @@ verify against retained genuine originals, not adopted authority.
     (**460.36 MB** total: `11.29 MB` Galicia Costa up to `124.72 MB` Ebro)
     returned `HTTP 200` with `Content-Length`, `ETag`, `Last-Modified`, and
     `Accept-Ranges: bytes`.
-- **TLS compatibility constraint (carry forward to Steps 4–5):**
+- **TLS compatibility constraint (applies to Step 1 capture and carries forward
+  to Steps 4–5):**
   - Default OpenSSL 3.5.6 (`requests`) fails against `ceh.cedex.es` with
     `ConnectionResetError(54)` because the server only negotiates **static RSA
     key exchange** (`TLSv1.2`, `AES256-GCM-SHA384`, without ECDHE/DHE).
   - Enabling `DEFAULT:AES256-GCM-SHA384` succeeds on **both** OpenSSL 3.5.6 and
     macOS LibreSSL 2.8.3 without lowering security level to `@SECLEVEL=1`
-    (which fails on LibreSSL with `No cipher can be selected`).
+    (which fails on LibreSSL with `No cipher can be selected`). Step 1 capture
+    needs this cipher setting when probing and archiving `ceh.cedex.es` (and
+    `ceh-flumen64.cedex.es` redirects), whereas Step 2 builds offline from
+    archived inputs.
   - Because `RivRetrieve` enforces `TID251` (no direct HTTP client imports in
     provider modules) and `src/rivretrieve/_internal/transport.py` does not yet
-    expose a host-scoped TLS cipher compatibility option, Steps 4–5 must design
-    a minimal, host-scoped shared-transport / `PublisherServicePolicy`
-    extension rather than adding provider-local HTTP clients.
+    expose a host-scoped TLS cipher compatibility option, Steps 4–5 must add
+    host-scoped TLS cipher compatibility inside shared transport (e.g., via
+    `PublisherServicePolicy` or transport policy) rather than weakening TLS
+    globally or adding provider-local HTTP clients.
 - **Request pacing and published limits:** Neither MITECO nor CEDEX publishes a
   numeric request-rate limit (only general non-abusive use wording in
   `aviso_legal.htm`). Use conservative pacing during Step 1 probes and treat a
@@ -154,12 +159,11 @@ from MITECO alongside restrictive site-wide boilerplate on CEH/CEDEX:
     without prior express authorization provided the source is cited.
 - **CEH/CEDEX site-wide boilerplate and data caveats:**
   - `https://ceh.cedex.es/web/aviso_legal.htm` (linked from `Pie.htm` on
-    `ceh.cedex.es/anuarioaforos/default.asp`, matching
-    `https://www.cedex.es/aviso-legal`) uses restrictive website-copyright
-    boilerplate (*"copias privadas autorizadas siempre que los elementos
-    reproducidos no sean cedidos posteriormente a terceros..."*) with the
-    carve-out *"a menos que se cuente con la autorización del titular de los
-    correspondientes derechos o ello resulte legalmente permitido"*.
+    `ceh.cedex.es/anuarioaforos/default.asp`) uses restrictive
+    website-copyright boilerplate (*"copias privadas autorizadas siempre que
+    los elementos reproducidos no sean cedidos posteriormente a terceros..."*)
+    with the carve-out *"a menos que se cuente con la autorización del titular
+    de los correspondientes derechos o ello resulte legalmente permitido"*.
   - CEDEX pages (`default.asp`, `estaf-datos*.asp`) and
     `AnuarioMemoria_2021_2022.pdf` (§5.1 *Alerta sobre los datos*) warn that
     parts of the data are provisional/informative, subject to later revision,
@@ -180,7 +184,13 @@ from MITECO alongside restrictive site-wide boilerplate on CEH/CEDEX:
     (`Fuente: «© Ministerio para la Transición Ecológica y el Reto Demográfico»`)
     as `kind="citation"`. Verify every substring verbatim against raw retained
     response bytes so `verified_public_recording` `exact_text` parity passes
-    with no paraphrase or translation inside `exact_text`.
+    with no paraphrase or translation inside `exact_text`. Per
+    `docs/catalogue-provenance.md`, keep each issuing body's statements on that
+    body's own `SourceRecord` in Step 2: bind `provider.citation` solely to
+    MITECO as statutory owner/issuer, and keep CEH–CEDEX as portal `operator`
+    or a separate `SourceRecord` whose `aviso_legal.htm` stays on CEH's
+    material rather than being merged into MITECO's `provider.citation`
+    binding.
   - Retain verbatim recordings of **both** MITECO (`anuario-de-aforos.html`,
     `aviso-legal.html`) and CEH/CEDEX (`aviso_legal.htm`, `default.asp`,
     `estaf-datos.asp?indroea=1080`,
@@ -227,7 +237,9 @@ conventions during Step 1:
    immediately before editing and change only `es_cedex`'s line from `- [ ]` to
    `- [ ] 🚧`, appending a short status note naming `port/es-cedex` and `#1451`
    per [provider-ports.md](../../docs/maintenance/provider-ports.md#keep-the-provider-ports-tracker-current).
-2. **Acquire and archive genuine Step 1 originals:** Capture, publish, and
+2. **Acquire and archive genuine Step 1 originals:** Stage temporary captures
+   and the independent `archive fetch` validation directory **outside source
+   checkouts** per `docs/maintenance/evidence.md`. Capture, publish, and
    register manifest-bound originals with receipts in
    `RivRetrieve/verification-evidence` (validated via `python -B -m archive validate`
    and an independent `python -B -m archive fetch` check per the archive README)
@@ -250,7 +262,9 @@ conventions during Step 1:
    - Official CEDEX documentation: `Descripción_Tablas_Mto.pdf` and
      `AnuarioMemoria_2021_2022.pdf`;
    - All 10 basin CSV index pages (`GALICIA COSTA_csv.asp` through
-     `TAJO_csv.asp`, including `MINO_SIL.asp`), plus live reachability and
+     `TAJO_csv.asp`, including `MINO_SIL.asp`) — confirming the presence of
+     links to companion lookup CSVs (`cdr.csv`, `gr_cuenca.csv`, `muni.csv`,
+     `prov.csv`; full download deferred to Step 2) — plus live reachability and
      metadata receipts (`HEAD` or bounded range probes recording `HTTP 200`,
      `Content-Length`, `ETag`, `Last-Modified`, `Accept-Ranges`, URL
      normalization, and TLS handshake behavior) across all 10 `estaf.csv` and
