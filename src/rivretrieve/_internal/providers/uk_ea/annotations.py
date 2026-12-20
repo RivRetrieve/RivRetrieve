@@ -2,8 +2,10 @@
 
 Seven per-reading fields are kept as the strings EA publishes. Their
 vocabularies are observed, not closed: an unseen string is kept, never rejected.
-Quality codes are never ranked or used to drop or null a value, and the
-``valid``/``invalid``/``missing`` strings are never rescaled.
+Quality codes are never ranked or used to drop or null a value. EA sends
+``valid``/``invalid``/``missing`` as strings, although the reference types them
+``xsd:int``; a JSON integer in one of these three fields is stored as its exact
+decimal digits. They are never rescaled.
 """
 
 from __future__ import annotations
@@ -19,10 +21,13 @@ __all__ = ["READING_FIELDS", "UK_EA_READINGS_SCHEMA", "reading_annotation_column
 
 REFERENCE_URL = "https://environment.data.gov.uk/hydrology/doc/reference"
 
+_INTEGER_FIELDS = frozenset({"valid", "invalid", "missing"})
+
 _PERCENTAGE = (
     "Hydrology API reference: 'Percentage of data points for aggregate value (e.g. daily mean) which were {0}', "
-    "typed xsd:int and listed under the full view; default-view daily responses also carry it. Responses carry it "
-    "as a string, such as '9166'; it is kept as published and never rescaled."
+    "typed xsd:int and listed under the full view; default-view daily responses also carry it. EA sends it as a "
+    "string, such as '9166', kept as published; a JSON integer is stored as its decimal digits (9270 becomes "
+    "'9270'). It is never rescaled."
 )
 
 READING_FIELDS: tuple[AnnotationField, ...] = (
@@ -84,15 +89,21 @@ UK_EA_READINGS_SCHEMA = AnnotationSchema(
 def reading_annotation_columns(items: Sequence[Mapping[str, object]]) -> MappedAnnotationColumns:
     """Align the seven published reading fields 1:1 with ``items``; an absent field stays null.
 
-    A field published as anything other than a string is an unsupported source structure.
+    EA sends every field as a string. ``valid``, ``invalid`` and ``missing`` may
+    also arrive as a JSON integer, stored as its exact decimal digits. Any other
+    type, including a float or boolean, is an unsupported source structure.
     """
     columns: dict[str, list[str | None]] = {field.name: [] for field in READING_FIELDS}
     for item in items:
         for name, values in columns.items():
             value = item.get(name)
-            if value is not None and not isinstance(value, str):
-                raise UnsupportedSourceStructureError(f"uk_ea reading field {name!r} is not a string: {value!r}")
-            values.append(value)
+            if value is None or isinstance(value, str):
+                values.append(value)
+            elif name in _INTEGER_FIELDS and type(value) is int:
+                values.append(str(value))
+            else:
+                expected = "a string or integer" if name in _INTEGER_FIELDS else "a string"
+                raise UnsupportedSourceStructureError(f"uk_ea reading field {name!r} is not {expected}: {value!r}")
     return MappedAnnotationColumns(
         schema=UK_EA_READINGS_SCHEMA,
         columns={name: pl.Series(name, values, dtype=pl.String) for name, values in columns.items()},
