@@ -169,6 +169,7 @@ def test_public_nve_failed_explicit_version_survives_physical_predicate(
         pytest.param("co_ideam", marks=pytest.mark.recorded("maintenance/observations/co_ideam/retrieval")),
         pytest.param("ee_est", marks=pytest.mark.recorded("maintenance/observations/ee_est/retrieval")),
         pytest.param("ie_opw", marks=pytest.mark.recorded("maintenance/observations/ie_opw/retrieval")),
+        pytest.param("is_imo", marks=pytest.mark.recorded("maintenance/observations/is_imo/retrieval")),
         pytest.param("it_arpae", marks=pytest.mark.recorded("maintenance/observations/it_arpae/retrieval")),
         pytest.param("uk_nrfa", marks=pytest.mark.recorded("maintenance/observations/uk_nrfa/retrieval")),
     ],
@@ -311,6 +312,46 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
             statistic="mean",
         )
         start, end = "2025-07-01", "2025-07-10"
+    elif provider == "is_imo":
+        from rivretrieve._internal.transport import TransportResponse
+
+        ver_dir = retained_evidence_root / "maintenance/observations/is_imo/retrieval/verification_web"
+        routes: dict[str, tuple[bytes, str, datetime]] = {}
+        for rcpt_path in sorted(ver_dir.glob("is-imo-ver-vhm10-v10-q-u-cmd-u-full-station-*.receipt.json")):
+            rcpt = json.loads(rcpt_path.read_text("utf-8"))
+            body = (ver_dir / f"{rcpt['slug']}.body").read_bytes()
+            headers = rcpt["response_headers"]
+            ct = next(
+                (str(v) for k, v in headers.items() if str(k).lower() == "content-type"),
+                "binary/octet-stream",
+            )
+            routes[str(rcpt["url"])] = (
+                body,
+                ct,
+                datetime.fromisoformat(str(rcpt["acquired_at"]).replace("Z", "+00:00")).astimezone(UTC),
+            )
+
+        class _IsImoReplay:
+            def send(self, req):
+                body_b, ct_s, ts = routes[req.url]
+                return TransportResponse(
+                    content=body_b,
+                    status_code=200,
+                    retrieved_at=ts,
+                    content_type=ct_s,
+                    url=req.url,
+                    request_parameters={},
+                )
+
+            def close(self) -> None:
+                return None
+
+        monkeypatch.setattr(discovery, "HttpClient", _IsImoReplay)
+        selection = rr.pick(
+            rr.find(provider=provider, station="V10", quantity="discharge"),
+            variant="station",
+        )
+        start, end = "1932-09-01", "1932-09-10"
     elif provider == "it_arpae":
         from tests.test_it_arpae_recorded_public import _response_matching_request
 

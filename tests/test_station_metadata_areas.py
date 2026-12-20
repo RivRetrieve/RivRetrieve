@@ -56,6 +56,7 @@ SOURCE_FIELDS = {
     "fr_hubeau": ("code_station", {"superficie_topo": None, "superficie_reelle": None}),
     "fr_hydroportail": ("bookmarkCode", {}),
     "ie_opw": ("station_no", {"CATCHMENT_SIZE": None}),
+    "is_imo": ("station_no", {}),
     "it_arpae": ("station_id", {}),
     "lt_lhmt": ("code", {}),
     "no_nve": (
@@ -174,6 +175,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "ee_est"
                 else "maintenance/catalogue/ie_opw/official"
                 if provider == "ie_opw"
+                else "maintenance/catalogue/is_imo/official"
+                if provider == "is_imo"
                 else "maintenance/catalogue/it_arpae/official"
                 if provider == "it_arpae"
                 else "maintenance/catalogue/si_arso/official/native.parquet"
@@ -208,6 +211,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "ee_est"
         else retained_evidence_root / "maintenance/catalogue/ie_opw/official/native.parquet"
         if provider == "ie_opw"
+        else retained_evidence_root / "maintenance/catalogue/is_imo/official/native.parquet"
+        if provider == "is_imo"
         else retained_evidence_root / "maintenance/catalogue/it_arpae/official/native.parquet"
         if provider == "it_arpae"
         else retained_evidence_root / "maintenance/catalogue/si_arso/official/native.parquet"
