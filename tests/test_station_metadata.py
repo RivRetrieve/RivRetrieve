@@ -355,7 +355,7 @@ def test_projector_rejects_invalid_inputs(fault):
 def test_metadata_declarations_cover_providers_without_unreviewed_names():
     from importlib import import_module
 
-    from rivretrieve._internal.catalogues.station_metadata import MetadataField
+    from rivretrieve._internal.catalogues.station_metadata import MetadataField, StationMetadataField
     from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 
     for provider in BUILTIN_PROVIDER_IDS:
@@ -374,6 +374,8 @@ def test_metadata_declarations_cover_providers_without_unreviewed_names():
             if provider == "it_bolzano"
             else "maintenance/catalogue/co_ideam/official/selection.json"
             if provider == "co_ideam"
+            else "maintenance/catalogue/de_niwis/official/selection.json"
+            if provider == "de_niwis"
             else "maintenance/catalogue/dk_vanda/official/selection.json"
             if provider == "dk_vanda"
             else "maintenance/catalogue/ee_est/official/selection.json"
@@ -394,7 +396,7 @@ def test_metadata_declarations_cover_providers_without_unreviewed_names():
             "STATION_METADATA_FIELDS",
         ) in origins.CATALOGUE_BUILD_DECLARATIONS
         assert isinstance(fields, tuple)
-        assert all(isinstance(field, MetadataField) for field in fields)
+        assert all(isinstance(field, (MetadataField, StationMetadataField)) for field in fields)
         if provider in ("ba_fhmzbih", "fr_hydroportail", "th_thaiwater"):
             assert all(field.attribute_role == "drainage_area" for field in fields)
 
