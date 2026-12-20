@@ -162,7 +162,10 @@ NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("de-niwis-catalogue-2026-12-20"
 
 _CATALOGUE_SOURCE_FACTS = {
     "station": ("source.station.messstelle_and_stammdaten",),
-    "product": ("source.product.niwis_daily_routes",),
+    "product": (
+        "source.product.niwis_daily_routes",
+        "source.product.series_meaning_witnesses",
+    ),
     "station_product": (
         "source.station.messstelle_and_stammdaten",
         "source.station_product.abfluss_membership",
@@ -188,7 +191,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     required_statements=(StatementRequirement("terms", require_fact=True),),
     forbidden_statement_kinds=("license", "citation"),
     carrier_transformation_name=(
-        "BfG/LAWA NIWIS source facts to canonical {carrier}; unestablished Step 3 facts remain unknown"
+        "BfG/LAWA NIWIS source facts to canonical {carrier}; unestablished temporal facts remain source-silent"
     ),
     terms_transformation_name="Selected BfG/LAWA NIWIS multi-licence terms and attribution notice",
     provider_transformation_name="RivRetrieve de_niwis identity and offline catalogue capabilities",
@@ -220,6 +223,11 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/de_niwis/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/de_niwis/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/de_niwis/origins.py", "STATION_METADATA_NOTICE"),
+    ("src/rivretrieve/_internal/providers/de_niwis/annotations.py", "DE_NIWIS_OBSERVATION_SCHEMA"),
+    ("src/rivretrieve/_internal/providers/de_niwis/series.py", "PRODUCT_SPECS"),
+    ("src/rivretrieve/_internal/providers/de_niwis/series.py", "physical_facts"),
+    ("src/rivretrieve/_internal/providers/de_niwis/series.py", "catalogue_product_rows"),
+    ("src/rivretrieve/_internal/providers/de_niwis/series.py", "describe_associations"),
     ("src/rivretrieve/_internal/providers/de_niwis/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/de_niwis/generate_catalogue.py", "read_catalogue_sources"),
 )

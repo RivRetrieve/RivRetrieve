@@ -289,6 +289,7 @@ def test_build_and_write_format_v4_catalogue_roundtrip(tmp_path: Path) -> None:
             facts=(
                 "source.station.messstelle_and_stammdaten",
                 "source.product.niwis_daily_routes",
+                "source.product.series_meaning_witnesses",
                 "source.station_product.abfluss_membership",
                 "source.station_product.wasserstand_membership",
             ),
@@ -402,6 +403,36 @@ def test_build_and_write_format_v4_catalogue_roundtrip(tmp_path: Path) -> None:
             CodeReference(
                 repository="https://github.com/RivRetrieve/RivRetrieve",
                 revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_niwis/annotations.py",
+                symbol="DE_NIWIS_OBSERVATION_SCHEMA",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_niwis/series.py",
+                symbol="PRODUCT_SPECS",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_niwis/series.py",
+                symbol="physical_facts",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_niwis/series.py",
+                symbol="catalogue_product_rows",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_niwis/series.py",
+                symbol="describe_associations",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
                 repository_path="src/rivretrieve/_internal/providers/de_niwis/generate_catalogue.py",
                 symbol="build_catalogue",
             ),
@@ -495,12 +526,18 @@ def test_packaged_de_niwis_offline_discovery_format_v4_metadata_and_catalogue_on
     series_df = rr.series(sel)
     assert series_df.height == 395 * 2
     assert set(series_df["product_id"].to_list()) == {"abfluss", "wasserstand"}
-    assert set(series_df["admission"].to_list()) == {"unsupported"}
+    assert set(series_df["admission"].to_list()) == {"supported"}
 
-    q_avail = rr.find(provider="de_niwis", quantity="discharge")
-    w_avail = rr.find(provider="de_niwis", quantity="stage")
+    q_avail = rr.find(provider="de_niwis", quantity="discharge", frequency="P1D", statistic="mean")
+    w_avail = rr.find(provider="de_niwis", quantity="stage", frequency="P1D", statistic="mean")
     assert len(q_avail.locations) == 395
     assert len(w_avail.locations) == 395
+    assert len(q_avail.known_series) == 395
+    assert len(w_avail.known_series) == 395
+    assert {s.facts[0].vertical_datum.value for s in w_avail.known_series} == set(
+        rr.metadata(sel)["elevation_datum"].unique().to_list()
+    )
+    assert all(s.facts[0].label_time is None for s in (*q_avail.known_series, *w_avail.known_series))
 
     packaged_sp = pl.read_parquet(
         Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/de_niwis/catalogue/station_products.parquet"
