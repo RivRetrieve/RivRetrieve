@@ -379,7 +379,13 @@ def build_catalogue_descriptor(
                 raise FatalContractError("Packaged metadata_fields.json is invalid JSON") from exc
             if not isinstance(catalog_doc, list):
                 raise FatalContractError("Packaged metadata_fields.json must contain a JSON array")
-            validate_v4_metadata_table(evidence.header.provider_id, metadata, catalog_doc, expected_stations=keys)
+            validate_v4_metadata_table(
+                evidence.header.provider_id,
+                metadata,
+                catalog_doc,
+                expected_stations=keys,
+                exact_stations=True,
+            )
             by_column = {entry["column"]: entry for entry in catalog_doc}
             core_support: dict[str, list[str]] = {}
             for entry in catalog_doc:
@@ -389,6 +395,8 @@ def build_catalogue_descriptor(
                         raise FatalContractError("Station metadata support facts must resolve bound catalogue facts")
                 if entry["core_column"] is not None and entry["support_fact"] is not None:
                     core_support.setdefault(entry["core_column"], []).append(entry["support_fact"])
+                if entry["core_column"] == "elevation_m" and entry["datum_support_fact"] is not None:
+                    core_support.setdefault("elevation_datum", []).append(entry["datum_support_fact"])
             fields = []
             for column, dtype in metadata.schema.items():
                 field = _croissant_field_entry(f"station_metadata/{column}", column, dtype, "station_metadata.parquet")

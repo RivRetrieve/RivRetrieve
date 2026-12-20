@@ -205,6 +205,7 @@ def validate_v4_metadata_table(
     catalog: Sequence[Mapping[str, Any]],
     *,
     expected_stations: pl.DataFrame | None = None,
+    exact_stations: bool = False,
 ) -> pl.DataFrame:
     """Validate a v4 wide station_metadata table against its field catalog and optional station keys."""
     if not provider_id:
@@ -248,6 +249,16 @@ def validate_v4_metadata_table(
             )
             if missing.height:
                 raise FatalContractError("Selected station is absent from packaged station metadata")
+        if exact_stations and table.height != required_keys.height:
+            raise FatalContractError("Packaged v4 station metadata contains identities outside the canonical catalogue")
+        if exact_stations and table.height:
+            extra = table.select("provider_id", "station_id").join(
+                required_keys, on=["provider_id", "station_id"], how="anti"
+            )
+            if extra.height:
+                raise FatalContractError(
+                    "Packaged v4 station metadata contains identities outside the canonical catalogue"
+                )
     return table
 
 

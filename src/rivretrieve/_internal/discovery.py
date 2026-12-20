@@ -1062,8 +1062,10 @@ def _read_provider_metadata_frame(
     )
     from rivretrieve._internal.station_metadata import (
         CORE_METADATA_STORAGE_COLUMNS,
+        CORE_METADATA_STORAGE_SCHEMA,
         assemble_core_metadata_frame,
         metadata_fields_frame_from_catalog,
+        parse_polars_dtype,
         validate_v4_metadata_table,
     )
 
@@ -1083,8 +1085,10 @@ def _read_provider_metadata_frame(
     if isinstance(meta_path, Path) and meta_path.is_symlink():
         raise FatalContractError(f"Catalogue files cannot be symlinks: {meta_path}")
     projected_cols = [*CORE_METADATA_STORAGE_COLUMNS, *extra_cols]
-    expected_extra_names = [str(entry["column"]) for entry in catalog if entry["in_extra"]]
-    expected_all_cols = [*CORE_METADATA_STORAGE_COLUMNS, *expected_extra_names]
+    expected_all_schema = {
+        **CORE_METADATA_STORAGE_SCHEMA,
+        **{str(entry["column"]): parse_polars_dtype(entry["dtype"])[1] for entry in catalog if entry["in_extra"]},
+    }
     try:
         if isinstance(meta_path, Path):
             actual_schema = pl.scan_parquet(meta_path, low_memory=True).collect_schema()
@@ -1093,9 +1097,9 @@ def _read_provider_metadata_frame(
                 actual_schema = pl.read_parquet_schema(stream)
     except (OSError, pl.exceptions.PolarsError) as exc:
         raise FatalContractError(f"Unable to read station_metadata.parquet for {provider!r}") from exc
-    if actual_schema.names() != expected_all_cols:
+    if actual_schema.names() != list(expected_all_schema) or dict(actual_schema) != expected_all_schema:
         raise FatalContractError(
-            f"Packaged v4 station metadata columns mismatch for {provider!r}: expected {expected_all_cols}, got {actual_schema.names()}"
+            f"Packaged v4 station metadata schema mismatch for {provider!r}: expected {expected_all_schema}, got {dict(actual_schema)}"
         )
     storage = _scan_catalogue_table(catalogue, "station_metadata.parquet", station_ids, columns=projected_cols)
     if not extra_cols and fields_df.height == 0:

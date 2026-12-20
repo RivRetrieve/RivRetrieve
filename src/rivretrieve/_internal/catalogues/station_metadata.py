@@ -43,7 +43,7 @@ from rivretrieve._internal.station_metadata import (
 
 type CoreMetadataTarget = Literal["station_name", "water_body_name", "drainage_area_km2", "elevation_m"]
 _CORE_TARGETS: frozenset[str] = frozenset({"station_name", "water_body_name", "drainage_area_km2", "elevation_m"})
-_NUMERIC_BODY_RE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)")
+_NUMERIC_BODY_RE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
 _HSPACE = r"[ \t\u00a0]"
 
 
@@ -100,8 +100,8 @@ class QuantityParseRule:
         if self.thousands_separator is not None:
             sep = re.escape(self.thousands_separator)
             dec = re.escape(self.decimal_separator)
-            grouped = re.compile(rf"^[+-]?[0-9]{{1,3}}(?:{sep}[0-9]{{3}})+(?:{dec}[0-9]+)?$")
-            plain = re.compile(rf"^[+-]?(?:[0-9]+(?:{dec}[0-9]+)?|{dec}[0-9]+)$")
+            grouped = re.compile(rf"^[+-]?[0-9]{{1,3}}(?:{sep}[0-9]{{3}})+(?:{dec}[0-9]*)?$")
+            plain = re.compile(rf"^[+-]?(?:[0-9]+(?:{dec}[0-9]*)?|{dec}[0-9]+)$")
             if grouped.fullmatch(text) is not None:
                 text = text.replace(self.thousands_separator, "")
             elif plain.fullmatch(text) is None:
@@ -756,8 +756,11 @@ def validate_station_metadata_fields(
         if field.datum_field is not None:
             datum_owners.setdefault((field.source_scope, field.datum_field), []).append(field)
 
+    elev_field_count = sum(1 for field in fields if field.core_column == "elevation_m")
     seen_fields: set[tuple[str | None, str]] = set()
     seen_datums: set[tuple[str | None, str]] = set()
+    datum_col_by_key: dict[tuple[str | None, str], str] = {}
+    field_datum_cols: dict[tuple[str | None, str], str | None] = {}
     for entry in catalog:
         if entry["source_field"] == SOURCE_SCOPES_COLUMN and entry["source_scope"] is None:
             if not allow_source_scopes or entry["dtype"] != "List(String)" or not entry["in_extra"]:
@@ -770,9 +773,20 @@ def validate_station_metadata_fields(
                 entry["dtype"] != owner.datum_dtype
                 or entry["support_fact"]
                 != f"{metadata_field_support_fact(owner.source_field, owner.source_scope)}.datum"
+                or entry["source_unit"] is not None
+                or entry["datum"] is not None
+                or entry["datum_column"] is not None
+                or entry["datum_support_fact"] is not None
+                or entry["description"] is not None
+                or entry["reference_url"] is not None
+                or (
+                    not entry["in_extra"]
+                    and (owner.datum_dtype != "String" or len(datum_owners) != 1 or elev_field_count != 1)
+                )
             ):
                 raise FatalContractError("Metadata datum catalog entry conflicts with its declaration")
             seen_datums.add(key)
+            datum_col_by_key[key] = str(entry["column"])
             continue
         field = declared_by_key.get(key)
         if field is None:
@@ -791,6 +805,14 @@ def validate_station_metadata_fields(
         ):
             raise FatalContractError(f"Metadata field catalog entry {key!r} conflicts with its declaration")
         seen_fields.add(key)
+        field_datum_cols[key] = entry["datum_column"]
 
     if seen_fields != set(declared_by_key) or seen_datums != set(datum_owners):
         raise FatalContractError("Station metadata field catalog does not match publication declarations")
+    for field in fields:
+        fkey = (field.source_scope, field.source_field)
+        expected_datum_col = (
+            datum_col_by_key[(field.source_scope, field.datum_field)] if field.datum_field is not None else None
+        )
+        if field_datum_cols[fkey] != expected_datum_col:
+            raise FatalContractError(f"Metadata field catalog entry {fkey!r} has invalid datum_column linkage")

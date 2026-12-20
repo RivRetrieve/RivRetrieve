@@ -893,8 +893,8 @@ def _v3_parse_float(
     if thousands_separator is not None:
         sep = re.escape(thousands_separator)
         dec = re.escape(decimal_separator)
-        grouped = re.compile(rf"^[+-]?[0-9]{{1,3}}(?:{sep}[0-9]{{3}})+(?:{dec}[0-9]+)?$")
-        plain = re.compile(rf"^[+-]?(?:[0-9]+(?:{dec}[0-9]+)?|{dec}[0-9]+)$")
+        grouped = re.compile(rf"^[+-]?[0-9]{{1,3}}(?:{sep}[0-9]{{3}})+(?:{dec}[0-9]*)?$")
+        plain = re.compile(rf"^[+-]?(?:[0-9]+(?:{dec}[0-9]*)?|{dec}[0-9]+)$")
         if grouped.fullmatch(text) is not None:
             text = text.replace(thousands_separator, "")
         elif plain.fullmatch(text) is None:
@@ -903,7 +903,7 @@ def _v3_parse_float(
         if "." in text:
             return None
         text = text.replace(",", ".")
-    if re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", text) is None:
+    if re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)", text) is None:
         return None
     converted = float(text) * factor
     return converted if math.isfinite(converted) else None
@@ -956,16 +956,25 @@ def _v3_provider_plan(provider_id: str, meta_path: object) -> tuple[list[dict[st
     )
 
     stat_key = None
-    if isinstance(meta_path, Path):
-        st = meta_path.stat()
-        stat_key = (provider_id, str(meta_path), st.st_mtime_ns, st.st_size)
-        cached = _V3_CATALOG_CACHE.get(stat_key)
-        if cached is not None:
-            return cached
-        full = pl.scan_parquet(meta_path, low_memory=True).collect(engine="streaming")
-    else:
-        with cast("Any", meta_path).open("rb") as stream:
-            full = pl.read_parquet(stream, low_memory=True)
+    try:
+        if isinstance(meta_path, Path):
+            if meta_path.is_symlink():
+                raise FatalContractError(f"Catalogue files cannot be symlinks: {meta_path}")
+            st = meta_path.stat()
+            stat_key = (provider_id, str(meta_path), st.st_mtime_ns, st.st_size)
+            cached = _V3_CATALOG_CACHE.get(stat_key)
+            if cached is not None:
+                return cached
+            full = pl.scan_parquet(meta_path, low_memory=True).collect(engine="streaming")
+        else:
+            with cast("Any", meta_path).open("rb") as stream:
+                full = pl.read_parquet(stream, low_memory=True)
+    except FatalContractError:
+        raise
+    except (OSError, pl.exceptions.PolarsError) as exc:
+        raise FatalContractError(f"Unable to read station_metadata.parquet for {provider_id!r}") from exc
+    if full.schema != SOURCE_METADATA_SCHEMA:
+        raise FatalContractError(f"Packaged station metadata schema mismatch for {provider_id!r}")
 
     exposed = full.filter(pl.col("state") != "no_metadata")
     if exposed.is_empty():
@@ -1235,15 +1244,22 @@ def read_v3_metadata_frame(
     station_ids = selected_keys["station_id"].unique().sort().to_list()
     target = cast("Any", catalogue).joinpath("station_metadata.parquet")
     catalog, plan = _v3_provider_plan(provider_id, target)
-    if isinstance(target, Path):
-        packaged = (
-            pl.scan_parquet(target, low_memory=True)
-            .filter(pl.col("station_id").is_in(station_ids))
-            .collect(engine="streaming")
-        )
-    else:
-        with target.open("rb") as stream:
-            packaged = pl.read_parquet(stream, low_memory=True).filter(pl.col("station_id").is_in(station_ids))
+    try:
+        if isinstance(target, Path):
+            if target.is_symlink():
+                raise FatalContractError(f"Catalogue files cannot be symlinks: {target}")
+            packaged = (
+                pl.scan_parquet(target, low_memory=True)
+                .filter(pl.col("station_id").is_in(station_ids))
+                .collect(engine="streaming")
+            )
+        else:
+            with target.open("rb") as stream:
+                packaged = pl.read_parquet(stream, low_memory=True).filter(pl.col("station_id").is_in(station_ids))
+    except FatalContractError:
+        raise
+    except (OSError, pl.exceptions.PolarsError) as exc:
+        raise FatalContractError(f"Unable to read station_metadata.parquet for {provider_id!r}") from exc
     validated = source_metadata_frame(selected_keys, packaged)
     exposed = validated.filter(pl.col("state") != "no_metadata")
 

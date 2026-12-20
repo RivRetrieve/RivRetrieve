@@ -1054,3 +1054,198 @@ assert not forbidden, f"Unexpected imports: {forbidden}"
 """
     proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
+
+
+def test_trailing_decimal_point_quantities_and_usgs_coverage() -> None:
+    import rivretrieve as rr
+
+    plain = QuantityParseRule()
+    assert plain.parse_float("1002.") == 1002.0
+    assert plain.parse_float("0.") == 0.0
+    assert plain.parse_float("-1.") == -1.0
+    assert plain.parse_float(".") is None
+    assert plain.parse_float("-.") is None
+    assert plain.parse_float("") is None
+    assert plain.parse_float("ND") is None
+    ws = QuantityParseRule(strip_whitespace=True)
+    assert ws.parse_float(" 100.") == 100.0
+    assert ws.parse_float(" -1.") == -1.0
+    grouped = QuantityParseRule(thousands_separator=",")
+    assert grouped.parse_float("1,002.") == 1002.0
+    assert grouped.parse_float("1,02.") is None
+
+    usgs = rr.metadata(rr.find(provider="usgs_nwis"), extra=True)
+    drain_dot = usgs.filter(pl.col("drain_area_va").str.strip_chars().str.ends_with("."))
+    assert drain_dot.height >= 90
+    assert drain_dot["drainage_area_km2"].null_count() == 0
+    alt_dot = usgs.filter(pl.col("alt_va").str.strip_chars().str.ends_with("."))
+    assert alt_dot.height >= 667
+    assert alt_dot["elevation_m"].null_count() == 0
+
+
+def test_validate_station_metadata_fields_datum_and_link_invariants() -> None:
+    from datetime import UTC, datetime
+
+    from rivretrieve._internal.catalogues.native import RetrievedAt, stamp_native_table
+    from rivretrieve._internal.catalogues.station_metadata import (
+        build_station_metadata_v4,
+        validate_station_metadata_fields,
+    )
+
+    native = stamp_native_table(
+        pl.DataFrame({"station_id": ["1"], "elev": [12.0], "datum_cd": pl.Series([4], dtype=pl.Int64)}),
+        RetrievedAt(datetime(2026, 1, 1, tzinfo=UTC)),
+    )
+    fields = (
+        StationMetadataField(
+            "elev",
+            "Float64",
+            core_column="elevation_m",
+            source_unit="m",
+            datum_field="datum_cd",
+            datum_dtype="Int64",
+            datum_support=("source.datum",),
+        ),
+    )
+    table, catalog = build_station_metadata_v4(
+        "p_datum",
+        native,
+        pl.DataFrame({"station_id": ["1"]}),
+        Field(NativeColumn("station_id")),
+        fields,
+    )
+    validate_station_metadata_fields("p_datum", table, catalog, fields)
+
+    bad_datum_extra = [
+        {**entry, "in_extra": False} if entry["core_column"] == "elevation_datum" else dict(entry) for entry in catalog
+    ]
+    with pytest.raises(FatalContractError):
+        validate_station_metadata_fields("p_datum", table.drop("datum_cd"), bad_datum_extra, fields)
+
+    bad_datum_unit = [
+        {**entry, "source_unit": "m"} if entry["core_column"] == "elevation_datum" else dict(entry) for entry in catalog
+    ]
+    with pytest.raises(FatalContractError):
+        validate_station_metadata_fields("p_datum", table, bad_datum_unit, fields)
+
+    bad_link = [
+        {**entry, "datum_column": "wrong_col"} if entry["source_field"] == "elev" else dict(entry) for entry in catalog
+    ]
+    with pytest.raises(FatalContractError):
+        validate_station_metadata_fields("p_datum", table, bad_link, fields)
+
+
+def test_exact_stations_and_constant_datum_subject_of(tmp_path) -> None:
+    import json
+    from io import BytesIO
+
+    from rivretrieve._internal.catalogue_origins import Field
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+    from rivretrieve._internal.station_metadata import validate_v4_metadata_table
+
+    out = tmp_path / "const_datum"
+    stations_df = _pilot_stations("pilot_const", ["1"])
+    fields = (
+        StationMetadataField(
+            "elev",
+            "Float64",
+            core_column="elevation_m",
+            source_unit="m",
+            datum="NAVD88",
+            datum_support=("source.datum",),
+        ),
+    )
+    _write_v4_catalogue(
+        out,
+        provider_id="pilot_const",
+        stations_df=stations_df,
+        native_df=pl.DataFrame({"station_id": ["1"], "elev": [10.0]}),
+        metadata_fields=fields,
+        extra_source_facts=("source.datum",),
+    )
+    artifact = load_packaged_catalogue_artifact(out)
+    assert artifact.acquisition_provenance is not None
+    descriptor = json.loads((out / "croissant.json").read_text(encoding="utf-8"))
+    meta_record = next(item for item in descriptor["recordSet"] if item["@id"] == "station_metadata")
+    datum_field = next(item for item in meta_record["field"] if item["@id"] == "station_metadata/elevation_datum")
+    assert datum_field.get("subjectOf") is not None
+
+    catalog = json.loads((out / "metadata_fields.json").read_text(encoding="utf-8"))
+    meta_df = pl.read_parquet(out / "station_metadata.parquet")
+    with pytest.raises(FatalContractError):
+        validate_v4_metadata_table(
+            "pilot_const",
+            meta_df,
+            catalog,
+            expected_stations=pl.DataFrame(schema={"provider_id": pl.String, "station_id": pl.String}),
+            exact_stations=True,
+        )
+    extra_row = pl.concat([meta_df, meta_df.with_columns(pl.lit("999").alias("station_id"))])
+    with pytest.raises(FatalContractError):
+        validate_v4_metadata_table(
+            "pilot_const",
+            extra_row,
+            catalog,
+            expected_stations=stations_df.select("provider_id", "station_id"),
+            exact_stations=True,
+        )
+    files = {p.name: p.read_bytes() for p in out.iterdir() if p.is_file() and p.name != "croissant.json"}
+    buf = BytesIO()
+    extra_row.write_parquet(buf)
+    files["station_metadata.parquet"] = buf.getvalue()
+    origins = ({col: Field(NativeColumn(col)) for col in stations_df.columns},)
+    with pytest.raises(FatalContractError):
+        build_catalogue_descriptor(artifact.acquisition_provenance, origins, files)
+
+
+def test_v3_symlink_corrupt_schema_and_v4_unprojected_dtype_mismatch(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import shutil
+    from importlib.resources import files
+    from pathlib import Path
+
+    import rivretrieve as rr
+    import rivretrieve._internal.discovery as discovery
+
+    v3_src = Path(str(files("rivretrieve._internal.providers").joinpath("uk_nrfa", "catalogue")))
+    v3_sym = tmp_path / "uk_nrfa_sym"
+    shutil.copytree(v3_src, v3_sym)
+    real_meta = tmp_path / "real_v3.parquet"
+    real_meta.write_bytes((v3_sym / "station_metadata.parquet").read_bytes())
+    (v3_sym / "station_metadata.parquet").unlink()
+    (v3_sym / "station_metadata.parquet").symlink_to(real_meta)
+
+    orig_dir_fn = discovery._catalogue_dir_for_provider
+    monkeypatch.setattr(
+        discovery, "_catalogue_dir_for_provider", lambda p: v3_sym if p == "uk_nrfa" else orig_dir_fn(p)
+    )
+    with pytest.raises(FatalContractError, match="symlink"):
+        rr.metadata_fields("uk_nrfa")
+    with pytest.raises(FatalContractError, match="symlink"):
+        rr.metadata(rr.find(provider="uk_nrfa", station="39001"))
+
+    v3_bad = tmp_path / "uk_nrfa_bad"
+    shutil.copytree(v3_src, v3_bad)
+    pl.DataFrame({"wrong": [1]}).write_parquet(v3_bad / "station_metadata.parquet")
+    monkeypatch.setattr(
+        discovery, "_catalogue_dir_for_provider", lambda p: v3_bad if p == "uk_nrfa" else orig_dir_fn(p)
+    )
+    with pytest.raises(FatalContractError):
+        rr.metadata_fields("uk_nrfa")
+
+    v4_dir = tmp_path / "v4_bad_dtype"
+    _write_v4_catalogue(
+        v4_dir,
+        provider_id="pilot_dtype",
+        stations_df=_pilot_stations("pilot_dtype", ["1"]),
+        native_df=pl.DataFrame({"station_id": ["1"], "label": ["One"]}),
+        metadata_fields=(StationMetadataField("label", "String"),),
+    )
+    pl.read_parquet(v4_dir / "station_metadata.parquet").with_columns(
+        pl.lit(1, dtype=pl.Int64).alias("label")
+    ).write_parquet(v4_dir / "station_metadata.parquet")
+    monkeypatch.setattr(
+        discovery, "_catalogue_dir_for_provider", lambda p: v4_dir if p == "pilot_dtype" else orig_dir_fn(p)
+    )
+    with pytest.raises(FatalContractError):
+        rr.metadata(_pilot_selection("pilot_dtype", ["1"]), extra=False)
