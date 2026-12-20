@@ -502,6 +502,16 @@ def test_packaged_de_niwis_offline_discovery_format_v4_metadata_and_catalogue_on
     assert len(q_avail.locations) == 395
     assert len(w_avail.locations) == 395
 
+    packaged_sp = pl.read_parquet(
+        Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/de_niwis/catalogue/station_products.parquet"
+    )
+    assert packaged_sp.filter((pl.col("product_id") == "abfluss") & (pl.col("availability") == "available")).height == 390
+    assert packaged_sp.filter((pl.col("product_id") == "abfluss") & (pl.col("availability") == "unknown")).height == 5
+    assert (
+        packaged_sp.filter((pl.col("product_id") == "wasserstand") & (pl.col("availability") == "available")).height
+        == 395
+    )
+
     core_meta = rr.metadata(sel)
     assert core_meta.height == 395
     assert core_meta["station_name"].null_count() == 0

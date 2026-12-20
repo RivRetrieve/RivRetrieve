@@ -982,7 +982,7 @@ def test_receipt_discovery_schema_order_urls_and_statuses_fail_closed(retained_e
     }
     in_progress_port_evidence = {
         ("de_bayern", "stations", "crs", "https://www.gkd.bayern.de/de/fluesse/abfluss"),
-        ("ie_epa", "stations", "crs", "https://epawebapp.epa.ie/Hydronet/output/internet/stations/index.json"),
+        ("ie_epa", "stations", "crs", "https://epawebapp.epa.ie/Hydronet/output/internet/stations/stations.json"),
     }
     assert (
         keys
