@@ -375,6 +375,18 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             "project_official_station_metadata",
         ),
         "fr_hubeau": ("src/rivretrieve/_internal/providers/fr_hubeau/station_metadata.py", "project_station_metadata"),
+        "fr_hydroportail": (
+            "src/rivretrieve/_internal/providers/fr_hydroportail/station_metadata.py",
+            "project_station_metadata",
+        ),
+        "it_bolzano": (
+            "src/rivretrieve/_internal/providers/it_bolzano/station_metadata.py",
+            "project_station_metadata",
+        ),
+        "it_piemonte": (
+            "src/rivretrieve/_internal/providers/it_piemonte/station_metadata.py",
+            "project_station_metadata",
+        ),
         "pe_senamhi": (
             "src/rivretrieve/_internal/providers/pe_senamhi/station_metadata.py",
             "project_station_metadata",

@@ -39,7 +39,7 @@ def _assert_provider_metadata_declarations(
     assert per_provider_review in declarations
     assert legacy_review not in declarations
     assert all(isinstance(field, StationMetadataField) for field in fields)
-    if provider in ("ba_fhmzbih", "fr_hydroportail", "th_thaiwater"):
+    if provider == "th_thaiwater":
         assert all(field.core_column not in {"station_name", "water_body_name"} for field in fields)
 
 
