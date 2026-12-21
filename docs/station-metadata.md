@@ -145,6 +145,7 @@ established. A dash means the provider declares no field for that role.
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | `oldStationNumber`, `operatorCvr`, `operatorName`, `operatorStationId`, `stationOwnerCvr`, `stationOwnerName`, `stationUid` |
 | [`ee_est`](providers/ee_est.md) | `nimi` | `veekogu_nimi` | `area` (km2) | — | `alg_kpv`, `ehak_tekst`, `kood`, `lopp_kpv`, `seisund`, `veekogu_kkr_kood`, `veekogu_tyyp_selg`, `veekogum_nimi`; `suudmest` (km) |
+| [`es_cedex`](providers/es_cedex.md) | `lugar` | `corriente` | `suprest` (km²) | `alti` (m) | `altimax` (m); `cod_saih`, `comentario`, `gr_cuenca`, `munombre`, `observ1`, `prov_nombre`, `serv`; `suprcnc` (km²) |
 | [`fi_syke`](providers/fi_syke.md) | `Nimi` | — | — | — | `JarviNimi`, `JarviNro`, `KuntaNimi`, `Nro`, `PaaVesalNimi`, `Tila_Id`, `VesalNimi` |
 | [`fr_hubeau`](providers/fr_hubeau.md) | `libelle_station` | `libelle_cours_eau`, `libelle_masse_eau` | `surface_bv` (km²) | `altitude_ref_alti_station` (m) | `altitude`, `altitude_site`, `code_bassin`, `code_commune`, `code_commune_station`, `code_cours_eau`, `code_departement`, `code_eu_bassin`, `code_eu_masse_eau`, `code_finalite_station`, `code_masse_eau`, `code_regime_station`, `code_region`, `code_sandre_reseau_station`, `code_site`, `code_sous_bassin`, `code_systeme_alti_site`, `code_troncon_hydro`, `date_fermeture_station`, `date_mise_en_service`, `date_mise_hors_service`, `date_ouverture_station`, `en_service`, `influence_locale_station`, `libelle_bassin`, `libelle_commune`, `libelle_departement`, `libelle_region`, `libelle_site`, `libelle_sous_bassin`, `nature_station`, `qualification_donnees_station`, `superficie_reelle`, `superficie_topo`, `type_entite_hydro`, `type_station` |
 | [`fr_hydroportail`](providers/fr_hydroportail.md) | `label` | — | — | — | `entityStatus`, `site_bookmarkCode`, `site_label` |
@@ -493,6 +494,27 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `lopp_kpv` | - | Yes | `Date` | - | `f_seirejaamad_hj` | End date of station operation in f_seirejaamad, when closed. | [Agency docs](https://keskkonnaandmed.envir.ee/) |
 | `seisund` | - | Yes | `String` | - | `f_seirejaamad_hj` | Operational status of the monitoring station in Estonian. | [Agency docs](https://keskkonnaandmed.envir.ee/) |
 | `area` | `drainage_area_km2` | No | `Float64` | `km2` | `estmodel_stations` | Not documented | - |
+
+</details>
+
+<details>
+<summary><code>es_cedex</code> (13 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `lugar` | `station_name` | No | `String` | - | `cedex_estaf` | Gauging station location name in CEDEX estaf.csv (blank on station 5913). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `corriente` | `water_body_name` | No | `String` | - | `cedex_estaf` | Watercourse name joined from CEDEX basin lookup table cdr.csv via num_cuenca. | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `suprest` | `drainage_area_km2` | No | `Float64` | `km²` | `cedex_estaf` | Catchment area draining to the gauging station (Superficie cuenca estación, km²). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `alti` | `elevation_m` | No | `Float64` | `m` | `cedex_estaf` | Station elevation in metres (Altitud estación; vertical datum not published). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `gr_cuenca` | - | Yes | `String` | - | `cedex_estaf` | Spanish hydrographic demarcation name joined from basin gr_cuenca.csv. | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `munombre` | - | Yes | `String` | - | `cedex_estaf` | Municipality name joined from basin muni.csv via muni_id. | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `prov_nombre` | - | Yes | `String` | - | `cedex_estaf` | Province name joined from basin prov.csv via muni.csv. | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `serv` | - | Yes | `Int64` | - | `cedex_estaf` | Operational status flag in estaf.csv (1 = in service, 0 = historical/discontinued). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `cod_saih` | - | Yes | `String` | - | `cedex_estaf` | Co-located SAIH real-time telemetry station code when published in estaf.csv. | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `suprcnc` | - | Yes | `Float64` | `km²` | `cedex_estaf` | Total watercourse catchment area (Superficie cuenca río, km²), distinct from station area suprest. | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `altimax` | - | Yes | `Float64` | `m` | `cedex_estaf` | Maximum catchment elevation in metres (Altitud máxima cuenca; vertical datum not published). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `comentario` | - | Yes | `String` | - | `cedex_estaf` | Verbatim CEDEX station commentary (including 8 A 8 hydrological-day notices on 31 stations). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `observ1` | - | Yes | `String` | - | `cedex_estaf` | Verbatim CEDEX data-quality and revision alert (provisional years, modified records, rating-curve notes). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
 
 </details>
 

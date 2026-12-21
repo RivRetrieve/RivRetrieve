@@ -89,9 +89,7 @@ def _run_documented_examples(
     return namespace
 
 
-def test_es_cedex_page_catalogue_links_and_offline_examples(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_es_cedex_page_catalogue_links_and_offline_examples(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     def denied(*args: object, **kwargs: object) -> None:
         pytest.fail("Spain CEDEX offline documentation test attempted network access")
 
@@ -212,7 +210,7 @@ def test_es_cedex_page_catalogue_links_and_offline_examples(
     assert "| [`es_cedex`](providers/es_cedex.md) | `lugar` | `corriente` | `suprest` (km²) | `alti` (m) |" in (
         station_metadata_doc
     )
-    assert "(providers/es_cedex.md#terms-and-citation)" in station_metadata_doc
+    assert "<summary><code>es_cedex</code> (13 fields)</summary>" in station_metadata_doc
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "| Spain | MITECO & CEDEX (Anuario de Aforos) | `es_cedex` | 1,479 | Bulk download |" in readme_text
     assert "https://rivretrieve.github.io/providers/es_cedex/" in readme_text
