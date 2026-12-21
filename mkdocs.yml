@@ -131,6 +131,7 @@ nav:
       - Peru (SENAMHI): providers/pe_senamhi.md
       - Poland (IMGW-PIB): providers/pl_imgw.md
       - Slovenia (ARSO): providers/si_arso.md
+      - Spain (MITECO & CEDEX): providers/es_cedex.md
       - Switzerland (FOEN): providers/ch_foen.md
       - Thailand (ThaiWater): providers/th_thaiwater.md
       - United Kingdom (NRFA): providers/uk_nrfa.md
