@@ -182,10 +182,11 @@ and the shared catalogue publication helpers:
 - **Publication and verification:** `publish_catalogue_dir` and
   `build_catalogue_metadata(..., extra_files=...)` in
   [`publication.py`](../../src/rivretrieve/_internal/catalogues/publication.py) write
-  format version 3 (`format.json` with `provenance_sha256`), columnar discovery and
+  format version 4 (`format.json` with `provenance_sha256`), columnar discovery and
   series Parquets (`products.parquet`, `stations.parquet`, `station_products.parquet`,
-  `source_series.parquet`, `physical_facts.parquet`, `series_claims.parquet`),
-  `provider.json`, `provenance.json`, the five `provenance_*.parquet` relation tables,
+  `source_series.parquet`, `physical_facts.parquet`, `series_claims.parquet`,
+  `station_metadata.parquet`), `metadata_fields.json`, `provider.json`,
+  `provenance.json`, the five `provenance_*.parquet` relation tables,
   and `croissant.json`. Use `load_verified_catalogue_json` in
   [`verified_json.py`](../../src/rivretrieve/_internal/catalogues/verified_json.py) to
   read extra packaged JSON files verified against `croissant.json`.
@@ -197,12 +198,49 @@ and the shared catalogue publication helpers:
   `read_verified_input_bytes`, `selected_supporting_inputs_from_captures`,
   `verify_terminal_http_receipt`, `read_fixture_json`, and `read_live_json`) for
   verified archive inputs and guarded output directories.
-- **Station metadata:** omit pass-through `station_metadata.py` wrappers when every
-  `MetadataField` column already exists on `native_table`, because
-  `build_catalogue_metadata` builds station metadata automatically. Use
-  `merge_scoped_metadata` in
+- **Station metadata:** declare native fields in `origins.py` as
+  `StationMetadataField` entries using
   [`station_metadata.py`](../../src/rivretrieve/_internal/catalogues/station_metadata.py)
-  for multi-scope or multi-source metadata partitions.
+  and omit pass-through `station_metadata.py` wrappers when every declared
+  column already exists on `native_table` (`build_catalogue_metadata` builds
+  wide `station_metadata.parquet` and `metadata_fields.json` automatically).
+  Use `merge_scoped_station_metadata` for multi-scope or multi-source metadata
+  partitions. Follow these v4 authoring rules:
+  - **Shared core vs. verbatim extra columns:** `core_column` accepts only the
+    four targets `station_name`, `water_body_name`, `drainage_area_km2` (total
+    or gross catchment area with a convertible `source_unit` only), and
+    `elevation_m` (with a convertible `source_unit`). Leave `core_column=None`
+    for provider-specific columns, sub-areas, transferred areas, and quantities
+    with unknown units; preserve native field names verbatim in original
+    spelling and language without adding unit suffixes.
+  - **String quantities and vertical datums:** declare `QuantityParseRule` on
+    string-encoded `drainage_area_km2` or `elevation_m` fields (for inline unit
+    suffixes, decimal or thousands separators, or whitespace stripping); the
+    original source string stays verbatim in `extra=True`. Populate core
+    `elevation_datum` exclusively via `datum=` (documented constant datum) or
+    `datum_field=` (with `datum_dtype=` as `String` or an 8-to-64-bit integer
+    dtype) paired with `datum_support=` on an `elevation_m` field; never assign
+    `core_column="elevation_datum"` directly.
+  - **Types, scope collisions, and `source_scopes`:** declare supported Polars
+    scalar dtypes (including `Date` and naive `Datetime`) or single-level
+    `List(<scalar>)` for multi-valued native fields. When distinct
+    `source_scope` partitions reuse the same `source_field`, extra columns are
+    qualified as `<source_scope>.<source_field>`, and partial multi-source
+    providers automatically attach `source_scopes: List(String)`.
+  - **Provider-column documentation policy:** author a concise plain-English
+    convenience summary in `StationMetadataField.description` (never
+    placeholder text) and link official agency documentation in
+    `StationMetadataField.reference_url` (`http` or `https`) whenever the
+    agency documents a field. Leave `description` unset (`None`) when the
+    agency publishes no documentation rather than guessing from the field name.
+  - **Unified review declaration:** author each provider's station-metadata
+    review declaration in the private
+    [verification-evidence](https://github.com/RivRetrieve/verification-evidence)
+    repository at `declarations/<provider>/station_metadata.json` (staged at
+    `maintenance/catalogue/<provider>/station_metadata.json`). Do not embed
+    `station_metadata_review` in `catalogue.json`. Follow
+    `docs/station-metadata-review.md` in `verification-evidence` for the full
+    closed schema.
 - **Origins, provenance, and catalogue series:** use
   `SelectedAcquisitionProvenanceSpec` and `build_selected_acquisition_provenance` in
   [`selected_provenance.py`](../../src/rivretrieve/_internal/catalogues/selected_provenance.py)
@@ -466,6 +504,13 @@ which automatically verifies `verified_public_recording` `exact_text` parity aga
 retained recordings across every enrolled provider.
 Verify genuine retained responses for distinct supported routes and independently
 established expected results. Check identities, timestamps and values together.
+Verify station metadata parity through the private `verification-evidence`
+repository's dynamic per-provider check
+(`tests/source/test_station_metadata_sources.py` against
+`declarations/<provider>/station_metadata.json`), and run
+`uv run python docs/scripts/metadata_fields.py --check` in `RivRetrieve` to
+confirm `docs/station-metadata.md` matches the packaged `metadata_fields.json`
+catalogs.
 Verify relevant cache/store behavior, catalogue lineage, lazy declaration imports,
 columnar pushdown contracts in `tests/test_catalogue_lazy_pushdown.py`, and
 distribution contents. When discovery or catalogue layout changes, also check
@@ -540,6 +585,16 @@ Follow [documentation guidance](../AGENTS.md) and use existing
 than repeat it. Do not present a successful example as proof of continuous coverage.
 
 Reuse shared layout verbatim rather than inventing a new shape per provider.
+Keep the opening `Station metadata` summary row linking to
+`../station-metadata.md#fields-by-provider`. Keep station-metadata body prose
+on the provider page short and focused on material hydrological caveats and
+limits (such as sentinel codes, elevation reference-point or datum traps,
+unknown-unit extra columns, missing concepts, or multi-valued fields), and
+direct readers to `rr.metadata_fields("<provider>")`. Do not hand-duplicate
+field glossaries already authored on `StationMetadataField` and surfaced
+automatically through `rr.metadata_fields()` and the generated field guides in
+`docs/station-metadata.md`.
+
 Include a `Request policy` row in the opening summary table (directly after
 `Credentials`, mirroring `Station metadata`) stating the one-line source rate-limit
 or access-bound fact, the offline inspection call `rr.policy("<provider>")`, and

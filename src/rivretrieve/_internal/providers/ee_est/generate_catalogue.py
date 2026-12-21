@@ -28,7 +28,7 @@ from rivretrieve._internal.catalogues.schemas import (
     validate_catalogue,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.ee_est.origins import LEST97_TO_WGS84_CONVERSION
 from rivretrieve._internal.providers.ee_est.series import (
@@ -467,7 +467,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = (),
+    metadata_fields: tuple[StationMetadataField, ...] = (),
 ) -> None:
     """Publish deterministic candidate tables through shared publication metadata builder."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir

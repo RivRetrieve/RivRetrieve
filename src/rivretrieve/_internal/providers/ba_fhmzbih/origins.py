@@ -32,12 +32,18 @@ from rivretrieve._internal.catalogue_origins import (
     NotPublished,
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("drainage_area", "metadata_CATCHMENT_SIZE", inline_unit="km²"),
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "metadata_CATCHMENT_SIZE",
+        "String",
+        core_column="drainage_area_km2",
+        source_unit="km²",
+        parse_rule=QuantityParseRule(inline_suffix="km²"),
+    ),
 )
 
 STATION_CATALOGUE_ORIGINS = {
@@ -423,7 +429,7 @@ NATIVE_TABLE_ACQUISITION_IDS = ("catalogue_capture_2026_08_02",)
 # Non-source paths identify explicit authored inputs in the restricted handoff.
 # Their code references resolve to the reviewed private declaration owner.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/ba_fhmzbih/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/ba_fhmzbih/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/ba_fhmzbih/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/ba_fhmzbih/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

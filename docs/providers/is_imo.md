@@ -154,7 +154,8 @@ Station metadata (`rr.metadata(selection)`) exposes two native fields:
 - `water_body_name` from `river` (`52/67` stations; placeholder `"---"` values at `V486`,
   `V574`, and `V633` are normalized to `null` alongside `12` source nulls)
 
-`drainage_area` and `elevation` are withheld (`no_metadata` across all `67` stations). IMO's
+Core `drainage_area_km2`, `elevation_m`, and `elevation_datum` are `null`, and
+`rr.metadata_fields("is_imo")` declares no drainage-area or elevation fields: IMO's
 upstream `catchment_size` column contains repeated copy-paste values across unrelated
 catchments and `0.0` placeholders, and `station_elevation` omits both unit and vertical
 datum while containing `0.0` placeholders on inland gauges.

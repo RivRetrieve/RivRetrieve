@@ -76,8 +76,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "cf53384c96419de3794f83a5a2b91037c8ee001f77a5a2d6a754ebf70edcc7cd",
-      "contentSize": "821402 B"
+      "sha256": "fecf0f2b91aa61bb966808d804346fe2cf707d293c3f462785d852d1df00535e",
+      "contentSize": "821411 B"
     },
     {
       "@id": "provenance_facts.parquet",
@@ -124,7 +124,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "3789ef3734ca626023ddc169bb09246f2163dd930f36e1986ab94fa3201dce19",
+      "sha256": "722b37d241901d7cd06c15a5f2333d76abc0d76f8ee5d63ebb87ea439452e3e3",
       "contentSize": "118 B"
     },
     {
@@ -156,8 +156,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "ac681e597bab4d2da6bc84ebd37793481dcd6621d3d1680cc020dfeae6cc7827",
-      "contentSize": "46773 B"
+      "sha256": "61cf46434caa042029366f1c90a3d9371e2824f507fb0f04c4a18fe62bd61462",
+      "contentSize": "20296 B"
+    },
+    {
+      "@id": "metadata_fields.json",
+      "@type": "cr:FileObject",
+      "contentUrl": "metadata_fields.json",
+      "encodingFormat": "application/json",
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "contentSize": "3 B"
     }
   ],
   "recordSet": [
@@ -869,7 +877,7 @@
           }
         },
         {
-          "@id": "station_metadata/source_field",
+          "@id": "station_metadata/station_name",
           "@type": "cr:Field",
           "dataType": "sc:Text",
           "source": {
@@ -877,12 +885,12 @@
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "source_field"
+              "column": "station_name"
             }
           }
         },
         {
-          "@id": "station_metadata/source_scope",
+          "@id": "station_metadata/water_body_name",
           "@type": "cr:Field",
           "dataType": "sc:Text",
           "source": {
@@ -890,38 +898,38 @@
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "source_scope"
+              "column": "water_body_name"
             }
           }
         },
         {
-          "@id": "station_metadata/source_value",
+          "@id": "station_metadata/drainage_area_km2",
           "@type": "cr:Field",
-          "dataType": "sc:Text",
+          "dataType": "sc:Float",
           "source": {
             "fileObject": {
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "source_value"
+              "column": "drainage_area_km2"
             }
           }
         },
         {
-          "@id": "station_metadata/source_dtype",
+          "@id": "station_metadata/elevation_m",
           "@type": "cr:Field",
-          "dataType": "sc:Text",
+          "dataType": "sc:Float",
           "source": {
             "fileObject": {
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "source_dtype"
+              "column": "elevation_m"
             }
           }
         },
         {
-          "@id": "station_metadata/source_unit",
+          "@id": "station_metadata/elevation_datum",
           "@type": "cr:Field",
           "dataType": "sc:Text",
           "source": {
@@ -929,114 +937,7 @@
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "source_unit"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/state",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "state"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/attribute_role",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "attribute_role"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/support_fact",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "support_fact"
-            }
-          },
-          "references": {
-            "fileObject": {
-              "@id": "provenance_facts.parquet"
-            },
-            "extract": {
-              "column": "name"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_datum",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_datum"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_datum_field",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_datum_field"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_datum_dtype",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_datum_dtype"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/datum_support_fact",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "datum_support_fact"
-            }
-          },
-          "references": {
-            "fileObject": {
-              "@id": "provenance_facts.parquet"
-            },
-            "extract": {
-              "column": "name"
+              "column": "elevation_datum"
             }
           }
         }

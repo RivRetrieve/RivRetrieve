@@ -26,7 +26,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     SelectedAcquisitionProvenanceSpec,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 _NULLABLE_COORDINATE = NullableFloatConversion(ConversionName("float"), allow_none=True, allow_blank=False)
 
@@ -42,15 +42,26 @@ STATION_METADATA_NOTICE = (
     "El uso que se le da a esta información es de mi (nuestra) entera responsabilidad."
 )
 
-STATION_METADATA_FIELDS = (
-    MetadataField("station_name", "name", source_scope="station_registry", source_facts=("source.station.registry",)),
-    MetadataField(
-        "water_body_name", "waterBody", source_scope="phisis_detail", source_facts=("source.station.phisis_detail",)
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "name",
+        "String",
+        core_column="station_name",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
+        "waterBody",
+        "String",
+        core_column="water_body_name",
+        source_scope="phisis_detail",
+        source_facts=("source.station.phisis_detail",),
+    ),
+    StationMetadataField(
         "altitude",
-        "m",
+        "Float64",
+        core_column="elevation_m",
+        source_unit="m",
         source_scope="station_registry",
         source_facts=("source.station.registry",),
         support_facts=("source.station.altitude_unit",),
@@ -130,6 +141,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/pe_senamhi/official/selection.json", None),
+    ("maintenance/catalogue/pe_senamhi/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/pe_senamhi/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/pe_senamhi/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/pe_senamhi/origins.py", "STATION_METADATA_NOTICE"),

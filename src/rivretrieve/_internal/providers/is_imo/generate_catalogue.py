@@ -45,7 +45,7 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.is_imo.origins import (
     STATION_CATALOGUE_ORIGINS,
@@ -415,9 +415,9 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: Sequence[MetadataField] = STATION_METADATA_FIELDS,
+    metadata_fields: Sequence[StationMetadataField] = STATION_METADATA_FIELDS,
 ) -> None:
-    """Publish verified format-v3 ``is_imo`` catalogue artifacts and ``station_codes.json`` to ``destination``."""
+    """Publish verified format-v4 ``is_imo`` catalogue artifacts and ``station_codes.json`` to ``destination``."""
     station_codes: dict[str, str] = {}
     for station_id, site_no in native_table.data.select("station_no", "site_no").sort("station_no").iter_rows():
         if not isinstance(station_id, str) or not station_id.strip():

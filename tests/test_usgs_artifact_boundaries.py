@@ -105,7 +105,7 @@ def test_legacy_bundle_refused_before_values(identity, kind, tmp_path, monkeypat
 
 @pytest.mark.parametrize("identity", [None, "nwis", "usgs-waterdata-v0"])
 def test_legacy_catalogue_refusal_is_non_destructive(identity, tmp_path):
-    document = {"catalogue_format_version": 3}
+    document = {"catalogue_format_version": 4}
     if identity is not None:
         document["usgs_publication_service"] = identity
     path = tmp_path / "format.json"
@@ -118,7 +118,7 @@ def test_legacy_catalogue_refusal_is_non_destructive(identity, tmp_path):
 
 def test_modern_catalogue_format(tmp_path):
     (tmp_path / "format.json").write_text(
-        json.dumps({"catalogue_format_version": 3, "usgs_publication_service": "usgs-waterdata-v1"})
+        json.dumps({"catalogue_format_version": 4, "usgs_publication_service": "usgs-waterdata-v1"})
     )
     _validate_format(tmp_path, "usgs_nwis")
 

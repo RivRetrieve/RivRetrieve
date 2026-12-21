@@ -17,7 +17,7 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.native import RetrievedAt
-from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.registration import LiveStages
 
@@ -524,18 +524,21 @@ def test_build_catalogue_and_metadata_projection() -> None:
     assert cat.provider_info["bulk_observations"] == "none"
 
     # Metadata projects station_name and water_body_name only; drainage_area & elevation withheld
-    meta = build_station_metadata(
+    meta, field_catalog = build_station_metadata_v4(
         "is_imo",
         native,
         cat.stations,
         Field(NativeColumn("station_no")),
         STATION_METADATA_FIELDS,
     )
-    assert meta.filter((pl.col("attribute_role") == "station_name") & (pl.col("state") == "value")).height == 4
-    assert meta.filter((pl.col("attribute_role") == "water_body_name") & (pl.col("state") == "value")).height == 1
-    assert meta.filter((pl.col("attribute_role") == "water_body_name") & (pl.col("state") == "source_null")).height == 3
-    assert meta.filter(pl.col("attribute_role") == "drainage_area")["state"].unique().to_list() == ["no_metadata"]
-    assert meta.filter(pl.col("attribute_role") == "elevation")["state"].unique().to_list() == ["no_metadata"]
+    assert meta.height == 4
+    assert meta.columns == ["provider_id", "station_id", "station_name", "water_body_name"]
+    assert [entry["column"] for entry in field_catalog] == ["station_name", "water_body_name"]
+    assert meta["station_name"].null_count() == 0
+    assert meta["water_body_name"].drop_nulls().len() == 1
+    assert meta["water_body_name"].null_count() == 3
+    assert "drainage_area_km2" not in meta.columns
+    assert "elevation_m" not in meta.columns
 
 
 def test_declaration_registers_lazy_live_stages_with_policy() -> None:
@@ -597,37 +600,25 @@ def test_packaged_catalogue_discovery_and_metadata_contracts() -> None:
     assert {"V321", "V68"} <= station_ids  # Active '0 mælir' benchmark gauges retained
     assert artifact.stations["crs"].unique().to_list() == ["EPSG:4326"]
 
-    # Station metadata summary & source views: 67 station_name, 52 water_body_name (+ 15 source_null incl. '---'),
-    # drainage_area and elevation explicitly withheld (no_metadata)
+    # Station metadata v4 core columns & field catalog: 67 station_name, 52 water_body_name (+ 15 nulls incl. '---'),
+    # drainage_area_km2, elevation_m, and elevation_datum withheld (all null)
     summary = rr.metadata(selection)
     assert summary.height == 67
     assert summary["station_name"].null_count() == 0
-    assert summary["water_body_name_value"].list.first().drop_nulls().len() == 52
-    assert summary["drainage_area_value"].list.first().null_count() == 67
-    assert summary["elevation_value"].list.first().null_count() == 67
+    assert summary["water_body_name"].drop_nulls().len() == 52
+    assert summary["water_body_name"].null_count() == 15
+    assert summary["drainage_area_km2"].null_count() == 67
+    assert summary["elevation_m"].null_count() == 67
+    assert summary["elevation_datum"].null_count() == 67
     assert summary["crs"].unique().to_list() == ["EPSG:4326"]
-
-    source_meta = rr.metadata(selection, view="source")
-    assert source_meta.filter((pl.col("attribute_role") == "station_name") & (pl.col("state") == "value")).height == 67
-    assert (
-        source_meta.filter((pl.col("attribute_role") == "water_body_name") & (pl.col("state") == "value")).height == 52
-    )
-    assert (
-        source_meta.filter((pl.col("attribute_role") == "water_body_name") & (pl.col("state") == "source_null")).height
-        == 15
-    )
     for placeholder_station in ("V486", "V574", "V633"):
-        wb = source_meta.filter(
-            (pl.col("station_id") == placeholder_station) & (pl.col("attribute_role") == "water_body_name")
-        )
-        assert wb.height == 1
-        assert wb.row(0, named=True)["state"] == "source_null"
-        assert wb.row(0, named=True)["source_value"] is None
+        row = summary.filter(pl.col("station_id") == placeholder_station)
+        assert row.height == 1
+        assert row.row(0, named=True)["water_body_name"] is None
 
-    assert source_meta.filter(pl.col("attribute_role") == "drainage_area")["state"].unique().to_list() == [
-        "no_metadata"
-    ]
-    assert source_meta.filter(pl.col("attribute_role") == "elevation")["state"].unique().to_list() == ["no_metadata"]
+    fields_df = rr.metadata_fields("is_imo")
+    assert fields_df["column"].to_list() == ["station_name", "water_body_name"]
+    assert fields_df["source_field"].to_list() == ["station_name", "river"]
 
     # Policy and provenance public APIs work cleanly offline
     policy = rr.policy("is_imo")

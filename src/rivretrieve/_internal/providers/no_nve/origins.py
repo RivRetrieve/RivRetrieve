@@ -26,7 +26,7 @@ from rivretrieve._internal.catalogue_origins import (
     NotPublished,
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
@@ -38,25 +38,37 @@ STATION_METADATA_NOTICE = (
     "publication of this projection: RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("drainage_area", "drainageBasinArea", "km2"),
-    MetadataField("drainage_area", "drainageBasinAreaNorway", "km2"),
-    MetadataField("station_name", "stationName"),
-    MetadataField("water_body_name", "riverName"),
-    MetadataField("water_body_name", "lakeName"),
-    MetadataField(
-        "water_body_name", "reservoirName", None, support_facts=("source.station_catalogue.reservoirName_definition",)
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField("drainageBasinArea", "Float64", core_column="drainage_area_km2", source_unit="km2"),
+    StationMetadataField("drainageBasinAreaNorway", "Float64", source_unit="km2"),
+    StationMetadataField("stationName", "String", core_column="station_name"),
+    StationMetadataField("riverName", "String", core_column="water_body_name"),
+    StationMetadataField("lakeName", "String", core_column="water_body_name"),
+    StationMetadataField(
+        "reservoirName",
+        "String",
+        core_column="water_body_name",
+        support_facts=("source.station_catalogue.reservoirName_definition",),
     ),
-    MetadataField(
-        "drainage_area", "transferAreaIn", "km2", support_facts=("source.station_catalogue.transferAreaIn_definition",)
+    StationMetadataField(
+        "transferAreaIn",
+        "Float64",
+        source_unit="km2",
+        support_facts=("source.station_catalogue.transferAreaIn_definition",),
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "transferAreaOut",
-        "km2",
+        "Float64",
+        source_unit="km2",
         support_facts=("source.station_catalogue.transferAreaOut_definition",),
     ),
-    MetadataField("elevation", "masl", "m", support_facts=("source.station_catalogue.masl_definition",)),
+    StationMetadataField(
+        "masl",
+        "Int64",
+        core_column="elevation_m",
+        source_unit="m",
+        support_facts=("source.station_catalogue.masl_definition",),
+    ),
 )
 
 STATION_CATALOGUE_ORIGINS = {
@@ -351,7 +363,7 @@ NATIVE_TABLE_ACQUISITION_IDS = ("stations_active_1_capture_2026_09_04", "station
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/no_nve/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/no_nve/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/no_nve/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/no_nve/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

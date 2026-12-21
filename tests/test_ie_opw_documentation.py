@@ -97,26 +97,20 @@ def test_ie_opw_guide_is_linked_plain_and_matches_packaged_catalogue() -> None:
         with pytest.raises(UnknownStationError):
             rr.find(provider="ie_opw", station=excluded)
 
-    meta_source = rr.metadata(selected, view="source")
-    counts = dict(
-        meta_source.group_by("attribute_role", "state")
-        .len()
-        .select(pl.concat_str(["attribute_role", "state"], separator=":"), "len")
-        .iter_rows()
-    )
-    assert counts["station_name:value"] == 385
-    assert counts["water_body_name:value"] == 383
-    assert counts["water_body_name:source_null"] == 2
-    assert counts["drainage_area:value"] == 380
-    assert counts["drainage_area:source_null"] == 5
-    assert counts["elevation:no_metadata"] == 385
+    meta_all = rr.metadata(selected, extra=True)
+    assert meta_all.filter(pl.col("station_name").is_not_null()).height == 385
+    assert meta_all.filter(pl.col("water_body_name").is_not_null()).height == 383
+    assert meta_all.filter(pl.col("water_body_name").is_null()).height == 2
+    assert meta_all.filter(pl.col("drainage_area_km2").is_not_null()).height == 380
+    assert meta_all.filter(pl.col("drainage_area_km2").is_null()).height == 5
+    assert meta_all.filter(pl.col("elevation_m").is_null()).height == 385
 
-    station_01041 = rr.metadata(rr.find(provider="ie_opw", station="01041")).row(0, named=True)
+    station_01041 = meta_all.filter(pl.col("station_id") == "01041").row(0, named=True)
     assert station_01041["station_name"] == "Sandy Mills"
-    assert station_01041["water_body_name_value"] == ["DEELE"]
-    assert station_01041["drainage_area_value"] == ['"113.00"']
-    assert station_01041["drainage_area_unit"] == ["km²"]
-    assert station_01041["elevation_value"] is None
+    assert station_01041["water_body_name"] == "DEELE"
+    assert station_01041["CATCHMENT_SIZE"] == "113.00 km²"
+    assert station_01041["drainage_area_km2"] == pytest.approx(113.0)
+    assert station_01041["elevation_m"] is None
 
     descriptor = rr.describe("ie_opw")
     assert descriptor["license"] == "CC BY 4.0"

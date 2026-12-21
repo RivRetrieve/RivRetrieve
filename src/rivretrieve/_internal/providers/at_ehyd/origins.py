@@ -22,7 +22,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
 CRS_EVIDENCE_URL = "https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson"
 
@@ -41,44 +41,50 @@ STATION_METADATA_NOTICE = (
     "this metadata projection is produced by RivRetrieve."
 )
 
-OWF_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+OWF_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "name",
+        "String",
+        core_column="station_name",
         source_scope="messstellen_owf",
         source_facts=("source.station.owf_registry",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "gewaesser",
+        "String",
+        core_column="water_body_name",
         source_scope="messstellen_owf",
         source_facts=("source.station.owf_registry",),
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "orogr.Einzugsgebiet [km²]",
-        "km²",
+        "String",
+        core_column="drainage_area_km2",
+        source_unit="km²",
+        parse_rule=QuantityParseRule(decimal_separator=","),
         source_scope="owf_stammdaten",
         source_facts=("source.station.owf_stammdaten",),
     ),
 )
 
-PEGEL_AKTUELL_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+PEGEL_AKTUELL_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "messstelle",
+        "String",
+        core_column="station_name",
         source_scope="pegel_aktuell",
         source_facts=("source.station.pegel_aktuell_registry",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "gewasser",
+        "String",
+        core_column="water_body_name",
         source_scope="pegel_aktuell",
         source_facts=("source.station.pegel_aktuell_registry",),
     ),
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     *OWF_METADATA_FIELDS,
     *PEGEL_AKTUELL_METADATA_FIELDS,
 )
@@ -161,6 +167,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/at_ehyd/official/selection.json", None),
+    ("maintenance/catalogue/at_ehyd/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/at_ehyd/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/at_ehyd/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/at_ehyd/origins.py", "STATION_METADATA_NOTICE"),

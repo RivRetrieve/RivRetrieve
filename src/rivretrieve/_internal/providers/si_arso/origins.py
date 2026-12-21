@@ -36,7 +36,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 _D48GK_TO_WGS84 = PyprojCrsConversion(
     ConversionName("d48gk_epsg3912_to_wgs84"),
@@ -75,23 +75,26 @@ STATION_METADATA_NOTICE = (
     "and absence states remain unchanged."
 )
 
-SPISEK_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+SPISEK_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "VODOMERNA POSTAJA",
+        "String",
+        core_column="station_name",
         source_scope="spisek_vodomernih_postaj",
         source_facts=("source.station.spisek_registry",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "VODOTOK",
+        "String",
+        core_column="water_body_name",
         source_scope="spisek_vodomernih_postaj",
         source_facts=("source.station.spisek_registry",),
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "ZALEDJE - F (km2)",
-        "km2",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
         source_scope="spisek_vodomernih_postaj",
         source_facts=("source.station.spisek_registry",),
         support_facts=(
@@ -101,23 +104,26 @@ SPISEK_METADATA_FIELDS: tuple[MetadataField, ...] = (
     ),
 )
 
-Q_STATS_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+Q_STATS_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "Postaja",
+        "String",
+        core_column="station_name",
         source_scope="q_obdobne_stat",
         source_facts=("source.station.q_stats_rescue",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "Vodotok",
+        "String",
+        core_column="water_body_name",
         source_scope="q_obdobne_stat",
         source_facts=("source.station.q_stats_rescue",),
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "F (km2)",
-        "km2",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
         source_scope="q_obdobne_stat",
         source_facts=("source.station.q_stats_rescue",),
         support_facts=(
@@ -127,22 +133,24 @@ Q_STATS_METADATA_FIELDS: tuple[MetadataField, ...] = (
     ),
 )
 
-DROPDOWN_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+DROPDOWN_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "dropdown_postaja",
+        "String",
+        core_column="station_name",
         source_scope="pov_arhiv_dropdown",
         source_facts=("source.station.hidarhiv_dropdown",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "dropdown_vodotok",
+        "String",
+        core_column="water_body_name",
         source_scope="pov_arhiv_dropdown",
         source_facts=("source.station.hidarhiv_dropdown",),
     ),
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     *SPISEK_METADATA_FIELDS,
     *Q_STATS_METADATA_FIELDS,
     *DROPDOWN_METADATA_FIELDS,
@@ -222,6 +230,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/si_arso/official/selection.json", None),
+    ("maintenance/catalogue/si_arso/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/si_arso/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/si_arso/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/si_arso/origins.py", "STATION_METADATA_NOTICE"),

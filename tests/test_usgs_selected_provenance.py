@@ -79,7 +79,7 @@ def test_two_original_events_support_stable_roles_and_direct_metadata_leaves():
         "original-1",
     ]
     fields = origins.selected_station_metadata_fields(graph)
-    name = next(field for field in fields if field.attribute_role == "station_name")
+    name = next(field for field in fields if field.core_column == "station_name")
     assert name.source_facts == tuple(ref.fact for ref in modern.transformation.external_inputs)
     assert bindings["source.station.baseline_identity"].acquisition_id == "baseline-git"
     assert "source.station.nwis_identity_location_datum" not in graph.fact_universe
@@ -252,9 +252,10 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
     ]
     assert loaded.provider_info["provider_id"] == "usgs_nwis"
     metadata = pl.read_parquet(tmp_path / "station_metadata.parquet")
-    assert metadata.filter((pl.col("station_id") == "001") & (pl.col("attribute_role") == "drainage_area")).select(
-        "source_field", "source_value"
-    ).rows() == [("contrib_drain_area_va", '""')]
+    row_001 = metadata.filter(pl.col("station_id") == "001").row(0, named=True)
+    assert row_001["drain_area_va"] is None
+    assert row_001["contrib_drain_area_va"] == ""
+    assert row_001["drainage_area_km2"] is None
     from rivretrieve._internal.catalogues.evidence_graph import FactSelection, resolve_evidence
 
     fact = "usgs_sitefile_conflict.001.drain_area_va"
@@ -289,12 +290,12 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
         facts=description.facts,
     )
     selection = _Selection(scope=SeriesScope(provider_ids=("usgs_nwis",)), known_series=(series,))
-    source = rr.metadata(selection, view="source")
-    assert source.filter(pl.col("source_field") == "drain_area_va").is_empty()
-    summary = rr.metadata(selection)
+    fields = rr.metadata_fields(selection)
+    assert fields.filter(pl.col("source_field") == "contrib_drain_area_va").height == 1
+    summary = rr.metadata(selection, extra=True)
     assert summary.select("latitude", "longitude").rows() == [(40.0, -75.0)]
-    assert summary["drainage_area_field"].to_list() == [["contrib_drain_area_va"]]
-    assert summary["elevation_value"].to_list() == [['"3"']]
+    assert summary.row(0, named=True).get("drain_area_va") is None
+    assert summary["elevation_m"].to_list() == [pytest.approx(3.0 * 0.3048)]
     descriptor = rr.describe("usgs_nwis")
     from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 

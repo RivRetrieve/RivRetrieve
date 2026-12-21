@@ -1,0 +1,1 @@
+[{"provider_id":"nl_rws","column":"Naam","source_field":"Naam","core_column":"station_name","in_extra":false,"dtype":"String","source_unit":null,"datum":null,"datum_column":null,"source_scope":null,"support_fact":"metadata.Naam","datum_support_fact":null,"description":null,"reference_url":null}]

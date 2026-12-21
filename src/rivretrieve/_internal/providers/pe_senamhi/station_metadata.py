@@ -1,13 +1,15 @@
 """Exact-identity PHISIS enrichment and shared station metadata projection."""
 
+from __future__ import annotations
+
 from collections.abc import Mapping, Sequence
-from typing import cast
+from typing import Any, cast
 
 import polars as pl
 
 from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.native import NativeTable
-from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.pe_senamhi.origins import STATION_METADATA_FIELDS
 
@@ -40,8 +42,8 @@ def enrich_station_metadata(native: NativeTable, details: Sequence[Mapping[str, 
     return NativeTable(native.data.join(supplementary, on="stationId", how="left").sort("stationId"))
 
 
-def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> pl.DataFrame:
+def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> tuple[pl.DataFrame, list[dict[str, Any]]]:
     """Publish supported names and elevations with unknown datum and nulls intact."""
-    return build_station_metadata(
+    return build_station_metadata_v4(
         "pe_senamhi", native, stations, Field(NativeColumn("stationId")), STATION_METADATA_FIELDS
     )

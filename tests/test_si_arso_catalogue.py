@@ -57,38 +57,30 @@ def test_si_arso_packaged_catalogue_counts_and_coordinate_rescues() -> None:
 
 def test_si_arso_station_metadata_sentinels_and_partitions() -> None:
     sel = rr.find(provider="si_arso", station=["1060", "2070", "3105", "4450", "6310"])
-    meta = rr.metadata(sel)
-    source = rr.metadata(sel, view="source")
+    meta = rr.metadata(sel, extra=True)
 
     row_1060 = meta.filter(meta["station_id"] == "1060").row(0, named=True)
-    assert float(row_1060["drainage_area_value"][0]) == pytest.approx(10197.2)
+    assert row_1060["drainage_area_km2"] == pytest.approx(10197.2)
 
     row_2070 = meta.filter(meta["station_id"] == "2070").row(0, named=True)
-    assert row_2070["drainage_area_field"] == ["F (km2)"]
-    assert float(row_2070["drainage_area_value"][0]) == pytest.approx(13423.02)
+    assert row_2070["F (km2)"] == pytest.approx(13423.02)
+    assert row_2070["ZALEDJE - F (km2)"] is None
+    assert row_2070["drainage_area_km2"] == pytest.approx(13423.02)
 
     row_4450 = meta.filter(meta["station_id"] == "4450").row(0, named=True)
-    assert float(row_4450["drainage_area_value"][0]) == pytest.approx(99999.99)
+    assert row_4450["drainage_area_km2"] == pytest.approx(99999.99)
 
     row_3105 = meta.filter(meta["station_id"] == "3105").row(0, named=True)
-    assert row_3105["drainage_area_value"] == [None]
+    assert row_3105["drainage_area_km2"] is None
+    assert row_3105["F (km2)"] is None
+    assert row_3105["ZALEDJE - F (km2)"] is None
 
     row_6310 = meta.filter(meta["station_id"] == "6310").row(0, named=True)
     assert row_6310["station_name"] == "Šmartno I"
-    assert row_6310["water_body_name_value"] == ["Paka"]
-    assert row_6310["drainage_area_field"] is None
-    assert row_6310["drainage_area_value"] is None
+    assert row_6310["water_body_name"] == "Paka"
+    assert row_6310["drainage_area_km2"] is None
 
-    assert meta.filter(meta["elevation_value"].is_not_null()).height == 0
-
-    src_6310_area = source.filter((source["station_id"] == "6310") & (source["attribute_role"] == "drainage_area")).row(
-        0, named=True
-    )
-    assert src_6310_area["state"] == "no_metadata"
-    src_3105_area = source.filter((source["station_id"] == "3105") & (source["attribute_role"] == "drainage_area")).row(
-        0, named=True
-    )
-    assert src_3105_area["state"] == "source_null"
+    assert meta.filter(meta["elevation_m"].is_not_null()).height == 0
 
 
 def test_si_arso_canonical_iso_frequencies_and_legacy_refusal() -> None:

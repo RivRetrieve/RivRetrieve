@@ -32,7 +32,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 _UNSIGNED_DMS_7 = re.compile(r"\d{7}")
 
@@ -119,17 +119,19 @@ STATION_METADATA_NOTICE = (
     "Processing and projection: RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "NOMBRE ESTACION",
+        "String",
+        core_column="station_name",
         source_scope="mapas2_historico",
         source_facts=("source.station.zip_metadata",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
         "ALTITUD",
-        "m",
+        "Int64",
+        core_column="elevation_m",
+        source_unit="m",
         source_scope="mapas2_historico",
         source_facts=("source.station.zip_metadata",),
         support_facts=("source.station.altitud_unit",),
@@ -224,7 +226,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/cl_dga/official/selection.json", None),
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/cl_dga/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/cl_dga/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/cl_dga/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/cl_dga/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

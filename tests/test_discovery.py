@@ -314,6 +314,38 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_subdaily_telemetry",
         "water_temperature_subdaily_realtime",
     ],
+    "it_bolzano": [
+        "Q",
+        "W",
+        "WT",
+    ],
+    "it_piemonte": [
+        "discharge_annual_max",
+        "discharge_annual_mean",
+        "discharge_annual_min",
+        "discharge_annual_peak",
+        "discharge_canal_daily_mean",
+        "discharge_daily_mean",
+        "discharge_monthly_max",
+        "discharge_monthly_mean",
+        "discharge_monthly_min",
+        "discharge_natural_annual_max",
+        "discharge_natural_annual_mean",
+        "discharge_natural_annual_min",
+        "discharge_natural_daily_mean",
+        "discharge_natural_monthly_max",
+        "discharge_natural_monthly_mean",
+        "discharge_natural_monthly_min",
+        "discharge_river_annual_max",
+        "discharge_river_annual_mean",
+        "discharge_river_annual_min",
+        "discharge_river_monthly_max",
+        "discharge_river_monthly_mean",
+        "discharge_river_monthly_min",
+        "stage_canal_daily",
+        "stage_daily",
+        "stage_hourly_realtime",
+    ],
     "lt_lhmt": [
         "discharge_daily_mean",
         "stage_daily_mean",
@@ -414,6 +446,7 @@ EXPECTED_PRODUCT_IDS = sorted(
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["at_ehyd"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["be_wal"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["bg_nimh"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_bolzano"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_pegelonline"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ch_foen"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["co_ideam"])
@@ -424,6 +457,7 @@ EXPECTED_PRODUCT_IDS = sorted(
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ie_opw"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["is_imo"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_arpae"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_piemonte"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["nl_rws"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["si_arso"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["uk_nrfa"])
@@ -477,6 +511,8 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "ie_opw",
         "is_imo",
         "it_arpae",
+        "it_bolzano",
+        "it_piemonte",
         "lt_lhmt",
         "nl_rws",
         "no_nve",

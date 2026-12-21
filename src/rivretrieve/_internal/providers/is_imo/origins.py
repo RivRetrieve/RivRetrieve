@@ -31,7 +31,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 CRS_EVIDENCE_URL = "https://vedurstofa.wiskiweb.kisters.cloud/config/config.json"
 
@@ -63,16 +63,18 @@ STATION_METADATA_NOTICE = (
     "and 0.0 is used as a missing sentinel on inland gauges. Source names and remaining absence states stay unchanged."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "station_name",
-        "station_name",
+        "String",
+        core_column="station_name",
         source_scope="wiskiweb_surface_water_filters",
         source_facts=("source.station.filter_catalogues",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "river",
+        "String",
+        core_column="water_body_name",
         source_scope="wiskiweb_surface_water_filters",
         source_facts=("source.station.filter_catalogues",),
     ),
@@ -152,6 +154,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/is_imo/official/selection.json", None),
+    ("maintenance/catalogue/is_imo/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/is_imo/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/is_imo/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/is_imo/origins.py", "STATION_METADATA_NOTICE"),

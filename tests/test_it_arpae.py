@@ -127,7 +127,7 @@ def test_it_arpae_discovery_catalogue_and_exclusions():
     meta = rr.metadata(sel)
     assert meta.height == 380
     assert meta["station_name"].null_count() == 0
-    assert meta["water_body_name_value"].null_count() == 0
+    assert meta["water_body_name"].null_count() == 0
 
 
 def test_it_arpae_station_codes_verified_and_policies_declared():
