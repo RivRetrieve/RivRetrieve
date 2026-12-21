@@ -142,6 +142,7 @@ established. A dash means the provider declares no field for that role.
 | [`cl_dga`](providers/cl_dga.md) | `NOMBRE ESTACION` | — | — | `ALTITUD` (m) | `COD_REGION`, `COMUNA`, `Cuenca`, `Fecha Instalación`, `Provincia`, `REGION`, `SubCuenca`, `SubSubCuenca`, `Tipo de Estación`, `estado_estacion` |
 | [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud`, `Area_Hidrografica`, `Area_Operativa`, `Categoria`, `Departamento`, `Entidad`, `Estado`, `Fecha_instalacion`, `Fecha_suspension`, `Municipio`, `Red`, `Subred`, `Subzona_Hidrografica`, `Tecnologia`, `Zona_Hidrografica` |
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | `DBC`, `HLGP4` |
+| [`de_bayern`](providers/de_bayern.md) | `n` | `g` | `Einzugsgebiet` (km2) | `gauge_zero_m` (m) | `Beobachtet seit`, `Betreiber`, `Gemeinde`, `Landkreis`; `Flusskilometer` (km); `Geländehöhe`, `Pegelnullpunktshöhe` (m) |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | `oldStationNumber`, `operatorCvr`, `operatorName`, `operatorStationId`, `stationOwnerCvr`, `stationOwnerName`, `stationUid` |
 | [`ee_est`](providers/ee_est.md) | `nimi` | `veekogu_nimi` | `area` (km2) | — | `alg_kpv`, `ehak_tekst`, `kood`, `lopp_kpv`, `seisund`, `veekogu_kkr_kood`, `veekogu_tyyp_selg`, `veekogum_nimi`; `suudmest` (km) |
@@ -439,6 +440,27 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `STREAM_NAME` | `water_body_name` | No | `String` | - | Watercourse name (Czech: Název toku). | [Agency docs](https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf) |
 | `DBC` | - | Yes | `String` | - | CHMI database object number (Czech: Databázové číslo objektu v databázi ČHMÚ). | [Agency docs](https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf) |
 | `HLGP4` | - | Yes | `String` | - | Fourth-order hydrological catchment code (Czech: Hydrologické povodí IV. řádu). | [Agency docs](https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf) |
+
+</details>
+
+<details>
+<summary><code>de_bayern</code> (13 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Datum | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `n` | `station_name` | No | `String` | - | - | `gkd_map_pointer` | Station name from the GKD Bayern river map index (wasserstand, else abfluss, else wassertemperatur for temperature-only sites). | [Agency docs](https://www.gkd.bayern.de/de/fluesse) |
+| `g` | `water_body_name` | No | `String` | - | - | `gkd_map_pointer` | Water body name from the GKD Bayern river map index (matches Stammdaten Gewässer across all stations). | [Agency docs](https://www.gkd.bayern.de/de/fluesse) |
+| `Betreiber` | - | Yes | `String` | - | - | `gkd_stammdaten` | Responsible operating authority or agency for the gauging station (German: Betreiber). | [Agency docs](https://www.gkd.bayern.de/de/fluesse) |
+| `Gemeinde` | - | Yes | `String` | - | - | `gkd_stammdaten` | Municipality where the gauging station is located (German: Gemeinde). | [Agency docs](https://www.gkd.bayern.de/de/fluesse) |
+| `Landkreis` | - | Yes | `String` | - | - | `gkd_stammdaten` | Administrative district or independent city containing the station (German: Landkreis). | [Agency docs](https://www.gkd.bayern.de/de/fluesse) |
+| `Einzugsgebiet` | `drainage_area_km2` | Yes | `String` | `km2` | - | `gkd_stammdaten_hydrometric` | Catchment area in square kilometres published in the hydrometric Stammdaten sheet (German decimal format with inline km2 unit; '--' when unpublished). | [Agency docs](https://www.gkd.bayern.de/de/fluesse/abfluss) |
+| `gauge_zero_m` | `elevation_m` | No | `Float64` | `m` | from `gauge_zero_unit` | `gkd_stammdaten_hydrometric` | Gauge-zero altitude (Pegelnullpunktshöhe) in metres parsed from the hydrometric Stammdaten sheet above the station's published vertical datum, not ground elevation. | [Agency docs](https://www.gkd.bayern.de/de/fluesse/wasserstand) |
+| `Pegelnullpunktshöhe` | - | Yes | `String` | `m` | - | `gkd_stammdaten_hydrometric` | Verbatim gauge-zero altitude string from the hydrometric Stammdaten sheet combining value, metre unit, and vertical datum (m NHN (DHHN2016), m NN (DHHN12), or m NN (Alt_System); '--' when unpublished). | [Agency docs](https://www.gkd.bayern.de/de/fluesse/wasserstand) |
+| `Flusskilometer` | - | Yes | `String` | `km` | - | `gkd_stammdaten_hydrometric` | Verbatim river kilometre string along the watercourse from the hydrometric Stammdaten sheet (German decimal format with inline km unit; '--' when unpublished). | [Agency docs](https://www.gkd.bayern.de/de/fluesse/wasserstand) |
+| `Geländehöhe` | - | Yes | `String` | `m` | - | `gkd_stammdaten_wassertemperatur` | Verbatim ground elevation string from the water-temperature-only Stammdaten sheet (metres above historic NN, m ü. NN); kept separate from core elevation_m because it is ground height rather than gauge-zero altitude. | [Agency docs](https://www.gkd.bayern.de/de/fluesse/wassertemperatur) |
+| `Beobachtet seit` | - | Yes | `String` | - | - | `gkd_stammdaten_wassertemperatur` | Year observations began as published on the water-temperature-only Stammdaten sheet (German: Beobachtet seit; null when blank). | [Agency docs](https://www.gkd.bayern.de/de/fluesse/wassertemperatur) |
+| `gauge_zero_unit` | `elevation_datum` | No | `String` | - | - | `gkd_stammdaten_hydrometric` | Not documented | - |
+| `source_scopes` | - | Yes | `List(String)` | - | - | - | Source scopes containing this station record. | - |
 
 </details>
 
@@ -1140,6 +1162,9 @@ packaged catalogue descriptor offline; metadata notices appear in its
   the station inventory and excluded from RivRetrieve's MIT licence.
 - [IDEAM's terms](providers/co_ideam.md#terms-and-citation) require source attribution
   to IDEAM and apply CC BY-SA 4.0. Adaptations must follow the licence's share-alike conditions.
+- [LfU / GKD Bayern's terms](providers/de_bayern.md#terms-and-citation) apply CC BY 4.0 to
+  downloadable hydrological data and require attribution
+  (`Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de`).
 - [Keskkonnaagentuur's terms](providers/ee_est.md#terms-and-citation) apply CC BY 4.0 and
   require source attribution under Section 13(4) of Estonia's Environmental Monitoring Act
   (*Keskkonnaseire seadus* § 13(4)).

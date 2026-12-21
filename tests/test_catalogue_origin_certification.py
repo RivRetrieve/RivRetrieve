@@ -172,7 +172,7 @@ def _adapter(
                 "station_metadata": sources.station_metadata,
                 "metadata_field_catalog": sources.metadata_field_catalog,
             }
-            if provider in {"cl_dga", "de_bayern"}
+            if provider == "cl_dga"
             else {}
         )
         build = partial(

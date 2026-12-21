@@ -610,7 +610,7 @@ def test_packaged_catalogue_offline_discovery_and_metadata() -> None:
         "gkd_stammdaten_wassertemperatur",
     ]
     fields = rr.metadata_fields("de_bayern")
-    assert fields.height == 11
+    assert fields.height == 13
 
     descriptor = rr.describe("de_bayern")
     assert descriptor["license"] == VERIFIED_LICENSE
@@ -618,7 +618,7 @@ def test_packaged_catalogue_offline_discovery_and_metadata() -> None:
     assert descriptor["version"] == "2026-12-04"
     provenance = rr.provenance("de_bayern")
     assert provenance.header.provider_id == "de_bayern"
-    assert provenance.facts.height == 49
+    assert provenance.facts.height == 56
 
 
 def test_packaged_de_bayern_station_codes_verified_against_croissant() -> None:
