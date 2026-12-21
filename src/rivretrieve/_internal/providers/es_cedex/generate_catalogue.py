@@ -21,7 +21,6 @@ from rivretrieve._internal.acquisition_provenance import (
     verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
-from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
 from rivretrieve._internal.catalogues.inputs import (
     guard_catalogue_output_dir,
     read_original_recording,
@@ -30,7 +29,6 @@ from rivretrieve._internal.catalogues.inputs import (
     selected_supporting_inputs_from_captures,
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, read_native_table, stamp_native_table
-from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
@@ -41,7 +39,6 @@ from rivretrieve._internal.catalogues.schemas import (
     StationCatalog,
     StationProductCatalog,
 )
-from rivretrieve._internal.catalogues.source_descriptions import generic_source_descriptions
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
@@ -50,6 +47,12 @@ from rivretrieve._internal.providers.es_cedex.origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
+)
+from rivretrieve._internal.providers.es_cedex.series import (
+    PRODUCT_SPECS,
+    ProductSpec,
+    catalogue_product_rows,
+    describe_associations,
 )
 
 __all__ = [
@@ -83,45 +86,6 @@ BASIN_SLUGS: tuple[str, ...] = (
     "mino-sil",
     "segura",
     "tajo",
-)
-
-
-@dataclass(frozen=True, slots=True)
-class ProductSpec:
-    product_id: str
-    observed_property: str
-    unit: str
-    native_id: str
-    membership_column: str
-    available_reason: str
-    unavailable_reason: str
-
-
-PRODUCT_SPECS: tuple[ProductSpec, ...] = (
-    ProductSpec(
-        product_id="caudal",
-        observed_property="discharge",
-        unit="m3/s",
-        native_id="caudal",
-        membership_column="has_caudal",
-        available_reason=(
-            "Station has non-empty daily discharge values in the retained 2021-2022 CEDEX afliq.csv snapshot; "
-            "continuous coverage across requested periods is not implied."
-        ),
-        unavailable_reason="Station has zero non-empty daily discharge values in the retained 2021-2022 CEDEX afliq.csv snapshot.",
-    ),
-    ProductSpec(
-        product_id="altura",
-        observed_property="stage",
-        unit="m",
-        native_id="altura",
-        membership_column="has_altura",
-        available_reason=(
-            "Station has non-empty daily stage values in the retained 2021-2022 CEDEX afliq.csv snapshot; "
-            "continuous coverage across requested periods is not implied."
-        ),
-        unavailable_reason="Station has zero non-empty daily stage values in the retained 2021-2022 CEDEX afliq.csv snapshot.",
-    ),
 )
 
 NATIVE_SOURCE_SCHEMA = pl.Schema(
@@ -429,20 +393,7 @@ def station_native_table(
 
 def _build_products() -> ProductCatalog:
     return pl.DataFrame(
-        [
-            product_row(
-                PROVIDER_ID,
-                spec.product_id,
-                spec.native_id,
-                observed_property=spec.observed_property,
-                unit=spec.unit,
-                frequency="unknown",
-                statistic="unknown",
-                period_type="unknown",
-                period_anchor="unknown",
-            )
-            for spec in PRODUCT_SPECS
-        ],
+        catalogue_product_rows(),
         schema=PRODUCT_CATALOG_SCHEMA.polars_schema,
     ).sort("product_id")
 
@@ -513,14 +464,7 @@ def build_catalogue(
         "license": terms.get("license"),
         "citation": terms.get("citation"),
     }
-    artifact = packaged_catalogue_artifact_from_components(
-        provider_info,
-        products,
-        stations,
-        station_products,
-        acquisition_provenance=provenance,
-    )
-    source_descriptions = generic_source_descriptions(artifact, None)
+    source_descriptions = describe_associations()
     return GeneratedEsCedexCatalogue(
         provider_info=provider_info,
         products=products,

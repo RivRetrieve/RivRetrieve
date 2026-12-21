@@ -221,7 +221,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     ),
     forbidden_statement_kinds=("license",),
     carrier_transformation_name=(
-        "MITECO / CEH-CEDEX source facts to canonical {carrier}; unestablished Step 3 facts remain unknown"
+        "MITECO / CEH-CEDEX source facts to canonical {carrier}; unpublished temporal/vertical facts remain source_silent"
     ),
     terms_transformation_name="Selected MITECO Anuario de Aforos free-reuse and attribution terms",
     provider_transformation_name="RivRetrieve es_cedex identity and offline catalogue capabilities",
@@ -250,9 +250,14 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/es_cedex/official/selection.json", None),
+    ("src/rivretrieve/_internal/providers/es_cedex/annotations.py", "ES_CEDEX_SERIES_SCHEMA"),
     ("src/rivretrieve/_internal/providers/es_cedex/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/es_cedex/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/es_cedex/origins.py", "STATION_METADATA_NOTICE"),
+    ("src/rivretrieve/_internal/providers/es_cedex/series.py", "PRODUCT_SPECS"),
+    ("src/rivretrieve/_internal/providers/es_cedex/series.py", "physical_facts"),
+    ("src/rivretrieve/_internal/providers/es_cedex/series.py", "catalogue_product_rows"),
+    ("src/rivretrieve/_internal/providers/es_cedex/series.py", "describe_associations"),
     ("src/rivretrieve/_internal/providers/es_cedex/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/es_cedex/generate_catalogue.py", "read_catalogue_sources"),
 )

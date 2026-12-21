@@ -262,8 +262,14 @@ def test_build_catalogue_projects_etrs89_utm30_and_v4_metadata() -> None:
 
     assert set(catalogue.products["product_id"].to_list()) == {"caudal", "altura"}
     for row in catalogue.products.to_dicts():
-        assert row["frequency"] == "unknown"
-        assert row["statistic"] == "unknown"
+        assert row["frequency"] == "P1D"
+        assert row["statistic"] == "mean"
+        assert row["period_type"] == "unknown"
+        assert row["period_anchor"] == "unknown"
+
+    assert catalogue.source_descriptions is not None
+    assert [d.product_id for d in catalogue.source_descriptions.descriptions] == ["altura", "caudal"]
+    assert all(d.identity.namespace == "es_cedex.anuarioaforos.afliq" for d in catalogue.source_descriptions.descriptions)
 
     pairs = {(r["station_id"], r["product_id"]): r for r in catalogue.station_products.to_dicts()}
     assert pairs[("1510", "caudal")]["availability"] == "available"
