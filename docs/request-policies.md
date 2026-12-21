@@ -171,11 +171,12 @@ and omitted from the per-service table below:
 - `max_pending_results`: `8` completed worker responses buffered in memory.
 - `max_quota_wait_seconds`: `None` (unbounded for known-reset quotas).
 
-Streaming defaults for bulk downloads differ on three services:
+Streaming defaults for bulk downloads differ on four services:
 `stream_read_timeout_seconds` is `120.0` s on `ca_eccc.hydat`,
-`cl_dga.mop_bulk`, and `pl_imgw.danepubliczne` (`60.0` s elsewhere), and
-`stream_chunk_bytes` is `262,144` bytes on `ca_eccc.hydat` and
-`cl_dga.mop_bulk` (`65,536` bytes elsewhere).
+`cl_dga.mop_bulk`, `es_cedex.cedex_portal`, and `pl_imgw.danepubliczne`
+(`60.0` s elsewhere), and `stream_chunk_bytes` is `262,144` bytes on
+`ca_eccc.hydat`, `cl_dga.mop_bulk`, and `es_cedex.cedex_portal` (`65,536` bytes
+elsewhere).
 
 Header-guided rate-limit feedback (`rate_limit_feedback`) is currently declared
 only by `usgs_nwis.waterdata`, which reads `X-RateLimit-Limit`,
@@ -212,7 +213,7 @@ column.
 | [`dk_vanda`](providers/dk_vanda.md) | `dk_vanda.vanda` | public | `observations` | 0.25 s | 2 | none | none |
 | [`ee_est`](providers/ee_est.md) | `ee_est.estmodel` | public | `observations` | 0.2 s | 4 | window 25 y | none |
 | [`ee_est`](providers/ee_est.md) | `ee_est.keskkonnaandmed` | public | `observations`, `lookup` | 0.25 s | 2 | page max 20,000 (publisher); window 365 d | none |
-| [`es_cedex`](providers/es_cedex.md) | `es_cedex.cedex_portal` | public | `catalogue_capture` | 1 s | 1 | none | none |
+| [`es_cedex`](providers/es_cedex.md) | `es_cedex.cedex_portal` | public | `bulk_index`, `bulk_download`, `catalogue_capture` | 0.5 s | 2 | none | none |
 | [`fi_syke`](providers/fi_syke.md) | `fi_syke.odata` | public | `observations` | 0.25 s | 2 | page 500 (correctness) | none |
 | [`fr_hubeau`](providers/fr_hubeau.md) | `fr_hubeau.api` | public | `observations` | 0.2 s | 4 | batch 50; page 2,500 (publisher max 20,000) | none |
 | [`fr_hydroportail`](providers/fr_hydroportail.md) | `fr_hydroportail.ajax` | public | `observations` | 0.5 s | 2 | window 1,000 d | none |

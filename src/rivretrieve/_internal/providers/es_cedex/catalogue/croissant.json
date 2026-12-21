@@ -45,8 +45,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provider.json",
       "encodingFormat": "application/json",
-      "sha256": "dbcd3391f02c5c0bfc6bc873fafe21dd2077ba6be94f39d3d0057d613758b651",
-      "contentSize": "335 B"
+      "sha256": "e8b2d39c1f60a6522f38bd6adbba0e234eeddac013059e3977cdd5898dff51bc",
+      "contentSize": "559 B"
     },
     {
       "@id": "products.parquet",
@@ -77,7 +77,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "301d15c245924a54a7c64856e15b665022da8cf5bc4ea5b29f53880ef4fa4192",
+      "sha256": "06205b28c7a2b91009cd1d564d7a99ea1bd11ced229eaacc33e1da19fad75cdf",
       "contentSize": "15336 B"
     },
     {
@@ -125,7 +125,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "09a218fa6eab8290ab0026dc8dc6a34fa3e73f1acca54c8347e8d7d4321b9ea8",
+      "sha256": "8d90fbfb75e3d92432fff59a5e5ac84c631f5f885cdb07f0c25ece11ad5a06e4",
       "contentSize": "118 B"
     },
     {

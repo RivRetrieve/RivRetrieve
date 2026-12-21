@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 
@@ -248,7 +249,7 @@ def test_build_catalogue_projects_etrs89_utm30_and_v4_metadata() -> None:
 
     assert catalogue.provider_info["license"] is None
     assert catalogue.provider_info["citation"] == MITECO_CITATION_TEXT
-    assert catalogue.provider_info["bulk_observations"] == "none"
+    assert str(catalogue.provider_info["bulk_observations"]).startswith("true:")
 
     stations = {r["station_id"]: r for r in catalogue.stations.to_dicts()}
     assert stations["1510"]["crs"] == "EPSG:4326"
@@ -322,12 +323,15 @@ def test_station_native_table_fails_closed_on_missing_lookup_key() -> None:
 
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
-def test_packaged_catalogue_discovery_metadata_policy_and_observation_refusal() -> None:
-    from pathlib import Path
-
+def test_packaged_catalogue_discovery_metadata_policy_and_observation_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import polars as pl
 
     import rivretrieve as rr
+    from rivretrieve._internal.issues import IssuePolicyError
+
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "empty-cache"))
 
     providers = rr.providers()
     row = providers.filter(pl.col("provider_id") == "es_cedex").row(0, named=True)
@@ -455,11 +459,17 @@ def test_packaged_catalogue_discovery_metadata_policy_and_observation_refusal() 
     assert descriptor["name"] == "rivretrieve-es_cedex-catalogue"
     assert descriptor["citation"] == MITECO_CITATION_TEXT
     assert "license" not in descriptor
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+    from rivretrieve._internal.providers.es_cedex.declaration import declaration as es_cedex_declaration
+
+    packaged_art = load_packaged_catalogue_artifact(es_cedex_declaration.catalogue, on_issue="raise")
+    assert str(packaged_art.provider_info["bulk_observations"]).startswith("true:")
     policy = rr.policy("es_cedex")
     assert [s.service_id for s in policy.services] == ["es_cedex.cedex_portal"]
     assert policy.service("es_cedex.cedex_portal").tls_ciphers == "DEFAULT:AES256-GCM-SHA384"
 
-    # Step 2 CatalogueOnly refuses live observation retrieval
+    # BulkStore refuses implicit observation retrieval before rivretrieve.download("es_cedex")
     one = rr.find(provider="es_cedex", station="1510", quantity="discharge")
-    with pytest.raises(Exception, match="(?i)catalogue|observation|not implemented|unavailable|unsupported|refus"):
-        rr.fetch(one, start="2020-01-01", end="2020-01-05")
+    with pytest.raises(IssuePolicyError) as err:
+        rr.fetch(one, start="2020-01-01", end="2020-01-05", on_issue="raise")
+    assert any('rivretrieve.download("es_cedex")' in issue.message for issue in err.value.issues)
