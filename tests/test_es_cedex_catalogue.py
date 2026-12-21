@@ -262,8 +262,14 @@ def test_build_catalogue_projects_etrs89_utm30_and_v4_metadata() -> None:
 
     assert set(catalogue.products["product_id"].to_list()) == {"caudal", "altura"}
     for row in catalogue.products.to_dicts():
-        assert row["frequency"] == "unknown"
-        assert row["statistic"] == "unknown"
+        assert row["frequency"] == "P1D"
+        assert row["statistic"] == "mean"
+        assert row["period_type"] == "unknown"
+        assert row["period_anchor"] == "unknown"
+
+    assert catalogue.source_descriptions is not None
+    assert [d.product_id for d in catalogue.source_descriptions.descriptions] == ["altura", "caudal"]
+    assert all(d.identity.namespace == "es_cedex.anuarioaforos.afliq" for d in catalogue.source_descriptions.descriptions)
 
     pairs = {(r["station_id"], r["product_id"]): r for r in catalogue.station_products.to_dicts()}
     assert pairs[("1510", "caudal")]["availability"] == "available"
@@ -337,7 +343,36 @@ def test_packaged_catalogue_discovery_metadata_policy_and_observation_refusal() 
     series_df = rr.series(sel)
     assert series_df.height == 2_832  # 1,428 caudal + 1,404 altura (excludes 184 unavailable pairs)
     assert set(series_df["product_id"].to_list()) == {"altura", "caudal"}
-    assert set(series_df["admission"].to_list()) == {"unsupported"}
+    assert set(series_df["admission"].to_list()) == {"supported"}
+    assert set(series_df["frequency"].to_list()) == {"P1D"}
+    assert set(series_df["statistic"].to_list()) == {"mean"}
+    assert set(series_df["identity_namespace"].to_list()) == {"es_cedex.anuarioaforos.afliq"}
+    for col in ("temporal_support", "day_definition", "timestamp_anchor", "time_zone"):
+        assert series_df[col].null_count() == 2_832
+        assert set(series_df[f"{col}_state"].to_list()) == {"source_silent"}
+
+    altura_series = series_df.filter(pl.col("product_id") == "altura")
+    caudal_series = series_df.filter(pl.col("product_id") == "caudal")
+    assert altura_series["vertical_reference"].null_count() == 1_404
+    assert altura_series["vertical_datum"].null_count() == 1_404
+    assert set(altura_series["vertical_reference_state"].to_list()) == {"source_silent"}
+    assert set(altura_series["vertical_datum_state"].to_list()) == {"source_silent"}
+    assert caudal_series["vertical_reference"].null_count() == 1_428
+    assert caudal_series["vertical_datum"].null_count() == 1_428
+    assert set(caudal_series["vertical_reference_state"].to_list()) == {"not_established"}
+    assert set(caudal_series["vertical_datum_state"].to_list()) == {"not_established"}
+
+    # Confirm rr.find physical filtering and exact series_id agreement with es_cedex.series.source_series
+    from rivretrieve._internal.providers.es_cedex.series import source_series
+
+    q_found = rr.find(provider="es_cedex", quantity="discharge", frequency="P1D", statistic="mean")
+    h_found = rr.find(provider="es_cedex", quantity="stage", frequency="P1D", statistic="mean")
+    assert len(q_found.locations) == 1_428
+    assert len(h_found.locations) == 1_404
+    row_1510_q = series_df.filter((pl.col("station_id") == "1510") & (pl.col("product_id") == "caudal")).row(0, named=True)
+    assert row_1510_q["series_id"] == source_series("1510", "caudal").series_id
+    row_1510_h = series_df.filter((pl.col("station_id") == "1510") & (pl.col("product_id") == "altura")).row(0, named=True)
+    assert row_1510_h["series_id"] == source_series("1510", "altura").series_id
 
     # Spot-check EPSG:25830 -> EPSG:4326 projection against known upstream longwgs84 bugs
     by_sid = {loc.station_id: loc for loc in sel.locations}
