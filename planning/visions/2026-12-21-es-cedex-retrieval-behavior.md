@@ -48,8 +48,9 @@ Engine inspection on `port/es-cedex` established:
     scoped temporary directory (zero provider-local HTTP clients, compliant
     with `TID251`), exemplified by `providers/pl_imgw/bulk.py`.
   - Native `AnnotationScope.SERIES` compilation and querying in
-    `store/compiler.py` (`AnnotationBundle.series_tables`) and
-    `store/reader.py`, so `es_cedex.series` needs no store-engine changes.
+    `store/compiler.py` (`AnnotationBundle.series_tables` and
+    `ObservationBatchStream.series_annotations`) and `store/reader.py`, so
+    `es_cedex.series` needs no store-engine changes.
   - `ClippingAxis.CALENDAR_DATE` with unknown/`source_silent` temporal facts
     and naive calendar-date carriers, matching `cl_dga` precedent.
 - **Single shared-engine gap to resolve in Step 4:**
@@ -91,11 +92,15 @@ transport dependency to Step 5:
   `_RealHttpClient`), and `build_publisher_transport(resolve_service_policy(...))`.
 - Update `_CEDEX_PORTAL_POLICY` in
   `src/rivretrieve/_internal/providers/es_cedex/declaration.py` to declare
-  `DEFAULT:AES256-GCM-SHA384` for `https://ceh.cedex.es` (with conservative
-  bulk operating recommendations verified by live probe, keeping
-  `observations=CatalogueOnly()` during Step 4). Regenerate
-  `docs/request-policies.md` via `scripts/generate_reference.py` if rendered
-  policy output changes. Do **not** rebuild `es_cedex/catalogue/` (Step 3
+  `DEFAULT:AES256-GCM-SHA384` for `https://ceh.cedex.es`, keeping
+  `observations=CatalogueOnly()` and Step 2's `DEFAULT_SERVICE_POLICY.recommendations`
+  during Step 4 (deferring bulk-download `stream_read_timeout_seconds` /
+  `stream_chunk_bytes` overrides and the matching hand-written prose update at
+  `docs/request-policies.md:174-178` to Step 5 when `BulkStore` is wired).
+  Regenerate `docs/request-policies.md` via `scripts/generate_reference.py` if
+  rendered policy tables change, and update `docs/reference.md`
+  (`EffectiveServicePolicy` members) if a new public attribute is exposed on
+  `EffectiveServicePolicy`. Do **not** rebuild `es_cedex/catalogue/` (Step 3
   catalogue artifacts remain unchanged because `declaration.py` is not in
   `CATALOGUE_BUILD_DECLARATIONS`).
 
@@ -131,8 +136,8 @@ call directly:
 - **Fail-closed edition & completeness checks:**
   - Parse the verbatim edition identifier (`YYYY-YYYY`, e.g., `"2021-2022"`)
     from each artifact's `anuario-YYYY-YYYY` path segment.
-  - Fail closed (`UnsupportedSourceStructureError` or `ValueError` consistent
-    with `pl_imgw/bulk.py`) if any of the 10 expected basins is missing or
+  - Fail closed (`ValueError`, matching `pl_imgw/bulk.py` and `cl_dga/bulk.py`
+    bulk-download contracts) if any of the 10 expected basins is missing or
     duplicated, if any basin lacks either `estaf.csv` or `afliq.csv`, if
     discovered `anuario-YYYY-YYYY` editions disagree across any of the 20
     artifacts, or if an unrecognized basin page appears unexpectedly without
@@ -186,14 +191,23 @@ so Step 5 (`#1455`) implements it without re-researching:
     date carriers with `SOURCE_SILENT` temporal/vertical states: inclusive
     calendar-date bounds across leap days, year boundaries, and hydrological
     years (`1912-01-01`..`2022-09-30` in edition `2021–2022`).
-  - Preserve strict distinctions among:
-    1. **Published empty cell (`""`):** unmeasured (`measured = False`), omitted
-       from `ObservationResult.data` (including stage-only, discharge-only, and
-       dual-empty rows).
-    2. **Absent calendar date:** no row published for `(indroea, fecha)`; never
-       gap-filled.
+  - Preserve strict revision-12 `BulkStore` distinctions
+    (`docs/design/observation-store-layout.md`, matching `cl_dga/bulk.py` and
+    `pl_imgw/bulk.py`, superseding Step 3's live-parser `measured = False`
+    phrasing because `es_cedex` uses `BulkStore` with no observation-grain
+    annotation schema):
+    1. **Published empty cell (`""`):** emit a present physical row with
+       `value_state = ValueState.PUBLISHED_BLANK` and `value = None` (returned
+       with `value = null` in `ObservationResult.data`), preserving all
+       stage-only (`578,021`), discharge-only (`2,170,097`), and dual-empty
+       (`142,071`) `afliq.csv` rows verbatim across both `caudal` and `altura`
+       products (zero `ValueState.PUBLISHED_NULL` rows, since Step 3 proved `0`
+       numeric sentinels).
+    2. **Absent calendar date:** no row published for `(indroea, fecha)`; no
+       physical row emitted (distinguishable from `published_blank` via row
+       absence; never gap-filled).
     3. **Empty station/window selection:** valid empty result from a validated
-       store (e.g., date window outside a station's active years or an
+       store (e.g., date window outside a station's published dates or an
        unavailable product), never treated as a failure.
     4. **Acquisition/integrity/schema failure:** HTTP non-2xx, TLS/network
        reset, truncated stream, missing basin, edition mismatch, bad header,
@@ -247,7 +261,10 @@ Step 4 is complete when all of the following are verified on merged targets:
      HTML parsing, `MINO_SIL.asp`, `ceh-flumen64.cedex.es` → `ceh.cedex.es`,
      `\` → `/`, space/`Ñ` percent-encoding, 20-artifact edition consistency,
      and all fail-closed error cases.
-   - `tests/test_transport.py` (and related policy tests),
+   - `tests/test_internal_transport.py`,
+     `tests/test_transport_policy_and_streaming.py`,
+     `tests/test_request_policy.py`, `tests/test_provider_service_policies.py`,
+     `tests/test_public_policy_wiring.py`, `tests/test_reference_contracts.py`,
      `tests/test_es_cedex_catalogue.py`, `tests/test_es_cedex_series.py`,
      `tests/test_documentation.py`, `tests/test_provider_architecture_contracts.py`,
      and `ruff check` all pass cleanly.
