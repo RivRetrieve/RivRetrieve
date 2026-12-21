@@ -151,6 +151,7 @@ established. A dash means the provider declares no field for that role.
 | [`no_nve`](providers/no_nve.md) | `stationName` | `lakeName`, `reservoirName`, `riverName` | `drainageBasinArea` (km2) | `masl` (m) | `drainageBasinAreaNorway`, `transferAreaIn`, `transferAreaOut` (km2) |
 | [`pe_senamhi`](providers/pe_senamhi.md) | `name` | `waterBody` | — | `altitude` (m) | `automaticCode`, `categoryAbbreviation`, `categoryDescription`, `categoryId`, `classId`, `conditionId`, `conventionalCode`, `departmentId`, `districtId`, `legacyStationId`, `levelType`, `provinceId`, `receptionTypeDescription`, `receptionTypeId`, `subTypeDescription`, `subTypeId`, `typeDescription`, `typeId`, `waterBodyType`, `zonalDirectionId` |
 | [`pl_imgw`](providers/pl_imgw.md) | — | — | `area` (square kilometre) | `gauge_altitude` (m) | — |
+| [`se_smhi`](providers/se_smhi.md) | `name` | — | `catchmentSize` (km2) | — | `active`, `catchmentName`, `catchmentNumber`, `measuringStations`, `owner` |
 | [`si_arso`](providers/si_arso.md) | `Postaja`, `VODOMERNA POSTAJA`, `dropdown_postaja` | `VODOTOK`, `Vodotok`, `dropdown_vodotok` | `F (km2)`, `ZALEDJE - F (km2)` (km2) | — | `AKTIVNOST`, `H_do`, `H_od`, `Q_do`, `Q_od`, `T_do`, `T_od`; `STACIONAŽA (km)`, `Stacionaža (km)` (km) |
 | [`th_thaiwater`](providers/th_thaiwater.md) | — | — | — | — | — |
 | [`uk_nrfa`](providers/uk_nrfa.md) | `name` | `river` | `catchment-area` (km²) | `station-level` (m) | — |
@@ -559,6 +560,21 @@ No provider-specific station metadata fields are declared in the packaged catalo
 | `area` | `drainage_area_km2` | No | `Float64` | `square kilometre` | - | Not documented | - |
 | `gauge_altitude` | `elevation_m` | Yes | `String` | `m` | from `Vertical reference system` | Not documented | - |
 | `Vertical reference system` | `elevation_datum` | No | `String` | - | - | Not documented | - |
+
+</details>
+
+<details>
+<summary><code>se_smhi</code> (7 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `name` | `station_name` | No | `String` | - | `smhi_hydroobs_parameters` | Not documented | - |
+| `catchmentSize` | `drainage_area_km2` | No | `Float64` | `km2` | `smhi_hydroobs_parameters` | Drainage area in km² from SMHI HydroObs parameter listings; upstream sentinels -9999.0 and 0.0 are masked to null. | [Agency docs](https://www.smhi.se/data/hitta-data-for-en-plats/ladda-ner-observationer-fran-sjoar-och-vattendrag) |
+| `catchmentName` | - | Yes | `String` | - | `smhi_hydroobs_parameters` | Main river basin name (huvudavrinningsområde), not necessarily the local river at the gauge; empty source strings are normalized to null. | [Agency docs](https://opendata.smhi.se/xsd/hydroobs_v1.xsd) |
+| `catchmentNumber` | - | Yes | `Int64` | - | `smhi_hydroobs_parameters` | SMHI catchment identifier code (huvudavrinningsområdesnummer or coastal basin code). | [Agency docs](https://opendata.smhi.se/xsd/hydroobs_v1.xsd) |
+| `owner` | - | Yes | `String` | - | `smhi_hydroobs_parameters` | Station operator or data owner (SMHI, Extern, Extern/SMHI, or '-' verbatim on 176 historical water-temperature stations with unspecified third-party owners). | [Agency docs](https://opendata.smhi.se/hydroobs/resources/station) |
+| `measuringStations` | - | Yes | `String` | - | `smhi_hydroobs_parameters` | SMHI network classification: CORE (SMHIs stationsnät, maintained and quality-checked by SMHI) or ADDITIONAL (Övriga stationer, third-party agreement stations). | [Agency docs](https://opendata.smhi.se/hydroobs/resources/station) |
+| `active` | - | Yes | `Boolean` | - | `smhi_hydroobs_parameters` | Whether SMHI marks the station as currently active ('live') in the HydroObs listing. | [Agency docs](https://opendata.smhi.se/hydroobs/resources/station) |
 
 </details>
 

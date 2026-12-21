@@ -28,6 +28,7 @@ BUILTIN_PROVIDER_IDS = (
     "no_nve",
     "pe_senamhi",
     "pl_imgw",
+    "se_smhi",
     "si_arso",
     "th_thaiwater",
     "uk_nrfa",

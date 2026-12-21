@@ -380,6 +380,12 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_daily",
         "water_temperature_daily",
     ],
+    "se_smhi": [
+        "discharge_15min",
+        "discharge_daily",
+        "discharge_monthly",
+        "water_temperature",
+    ],
     "si_arso": [
         "archive_discharge_daily",
         "archive_discharge_monthly_max",
@@ -445,6 +451,7 @@ EXPECTED_PRODUCT_IDS = sorted(
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_arpae"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_piemonte"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["nl_rws"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["se_smhi"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["si_arso"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["uk_nrfa"])
 )
@@ -503,6 +510,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "no_nve",
         "pe_senamhi",
         "pl_imgw",
+        "se_smhi",
         "si_arso",
         "th_thaiwater",
         "uk_nrfa",
