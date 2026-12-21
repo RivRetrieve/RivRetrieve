@@ -44,6 +44,10 @@ STATION_METADATA_NOTICE = (
     "and elevations remain unchanged. Processing and publication of this projection: RivRetrieve."
 )
 
+_CATALOGO_REFERENCE_URL = (
+    "https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu"
+)
+
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField(
         "Nombre",
@@ -51,6 +55,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="station_name",
         source_scope="catalogo_estaciones",
         source_facts=("source.station.catalogo_registry",),
+        description="Station name in the IDEAM national station catalogue.",
+        reference_url=_CATALOGO_REFERENCE_URL,
     ),
     StationMetadataField(
         "Corriente",
@@ -58,6 +64,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="water_body_name",
         source_scope="catalogo_estaciones",
         source_facts=("source.station.catalogo_registry",),
+        description="Watercourse on which the station is located.",
+        reference_url=_CATALOGO_REFERENCE_URL,
     ),
     StationMetadataField(
         "Altitud",
@@ -65,6 +73,116 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_scope="catalogo_estaciones",
         source_facts=("source.station.catalogo_registry",),
         support_facts=("source.station.altitud_field_context",),
+        description="Reported height above sea level of the measurement station; unit and datum are not declared.",
+        reference_url=_CATALOGO_REFERENCE_URL,
+    ),
+    StationMetadataField(
+        "Categoria",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
+        description="Station category according to its measurement class.",
+        reference_url=_CATALOGO_REFERENCE_URL,
+    ),
+    StationMetadataField(
+        "Tecnologia",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
+        description="Measurement technology (conventional, automatic with telemetry, or automatic without telemetry).",
+        reference_url=_CATALOGO_REFERENCE_URL,
+    ),
+    StationMetadataField(
+        "Estado",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
+        description="Operational status of the measurement station.",
+        reference_url=_CATALOGO_REFERENCE_URL,
+    ),
+    StationMetadataField(
+        "Fecha_instalacion",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
+        description="Installation timestamp or date string of the monitoring station.",
+        reference_url=_CATALOGO_REFERENCE_URL,
+    ),
+    StationMetadataField(
+        "Fecha_suspension",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
+        description="Suspension timestamp or date string when the station was suspended.",
+        reference_url=_CATALOGO_REFERENCE_URL,
+    ),
+    StationMetadataField(
+        "Departamento",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
+        description="Department where the station is located.",
+        reference_url=_CATALOGO_REFERENCE_URL,
+    ),
+    StationMetadataField(
+        "Municipio",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
+        description="Municipality where the station is located.",
+        reference_url=_CATALOGO_REFERENCE_URL,
+    ),
+    StationMetadataField(
+        "Area_Operativa",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
+        description="IDEAM operational area.",
+        reference_url=_CATALOGO_REFERENCE_URL,
+    ),
+    StationMetadataField(
+        "Area_Hidrografica",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
+        description="Hydrographic area where the station is located.",
+        reference_url=_CATALOGO_REFERENCE_URL,
+    ),
+    StationMetadataField(
+        "Zona_Hidrografica",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
+        description="Hydrographic zone where the station is located.",
+        reference_url=_CATALOGO_REFERENCE_URL,
+    ),
+    StationMetadataField(
+        "Subzona_Hidrografica",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
+        description="Hydrographic subzone where the station is located.",
+        reference_url=_CATALOGO_REFERENCE_URL,
+    ),
+    StationMetadataField(
+        "Entidad",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
+        description="Entity owning the station.",
+        reference_url=_CATALOGO_REFERENCE_URL,
+    ),
+    StationMetadataField(
+        "Red",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
+    ),
+    StationMetadataField(
+        "Subred",
+        "String",
+        source_scope="catalogo_estaciones",
+        source_facts=("source.station.catalogo_registry",),
     ),
 )
 

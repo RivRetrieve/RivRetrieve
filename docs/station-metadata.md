@@ -130,17 +130,17 @@ established. A dash means the provider declares no field for that role.
 <!-- fields-by-provider:start -->
 | Provider | Station name | Water body | Drainage area | Elevation | Extra fields |
 |---|---|---|---|---|---|
-| [`ar_ina`](providers/ar_ina.md) | `nombre` | `rio` | — | — | — |
+| [`ar_ina`](providers/ar_ina.md) | `nombre` | `rio` | — | — | `abreviatura`, `automatica`, `habilitar`, `id_externo`, `localidad`, `pais`, `propietario`, `provincia`, `tabla`, `tipo` |
 | [`at_ehyd`](providers/at_ehyd.md) | `messstelle`, `name` | `gewaesser`, `gewasser` | `orogr.Einzugsgebiet [km²]` (km²) | — | `aufgelassen`, `dienststelle`, `errichtet`, `hd`, `messstellenart` |
-| [`au_bom`](providers/au_bom.md) | `station_name` | — | — | — | — |
+| [`au_bom`](providers/au_bom.md) | `station_name` | — | — | — | `DATA_OWNER`, `DATA_OWNER_NAME`, `REGULATION_NAME`, `WDTF_REGULATION`, `site_no`, `station_georefsystem`, `station_longname` |
 | [`ba_fhmzbih`](providers/ba_fhmzbih.md) | `metadata_station_name` | `metadata_river_name` | `metadata_CATCHMENT_SIZE` (km²) | — | `metadata_catchment_name`, `metadata_site_no` |
 | [`be_wal`](providers/be_wal.md) | `station_name` | `river_name` | `CATCHMENT_SIZE` (km2) | — | `ADMINISTRATEUR`, `BASSIN_GESTION_WEB`, `BV_DCE`, `CATEGORIE_COURS_DEAU`, `COMMUNE_LOCALITE`, `DISTHYDRO`, `ISIN_COMMUNE`, `PAYS`, `PROVINCE`, `REGION`, `RESEAUX`, `STABILITE_JAUGE`, `STATEL`, `STA_PUBINT`, `TYPE_STATION`, `object_type`, `river_code`, `site_name`, `site_no`, `station_longname`, `station_status`, `station_timezone` |
 | [`bg_nimh`](providers/bg_nimh.md) | `пункт` | `река` | — | — | `БАСЕЙН`, `водно тяло`, `стар № ХМС`, `честота (воден стоеж)` |
-| [`br_ana`](providers/br_ana.md) | `Estacao_Nome` | `Rio_Nome` | — | — | `Altitude`, `Area_Drenagem` |
-| [`ca_eccc`](providers/ca_eccc.md) | `STATION_NAME` | — | `DRAINAGE_AREA_GROSS` (km2) | — | `DRAINAGE_AREA_EFFECT` (km2) |
+| [`br_ana`](providers/br_ana.md) | `Estacao_Nome` | `Rio_Nome` | — | — | `Altitude`, `Area_Drenagem`, `Bacia_Nome`, `Codigo_Adicional`, `Municipio_Codigo`, `Municipio_Nome`, `Operadora_Codigo`, `Operadora_Sigla`, `Operando`, `Responsavel_Codigo`, `Responsavel_Sigla`, `Rio_Codigo`, `Sub_Bacia_Codigo`, `Sub_Bacia_Nome`, `Tipo_Estacao_Desc_Liquida`, `Tipo_Estacao_Escala`, `Tipo_Estacao_Qual_Agua`, `Tipo_Estacao_Registrador_Nivel`, `Tipo_Estacao_Sedimentos`, `Tipo_Estacao_Telemetrica`, `Tipo_Rede_Basica`, `Tipo_Rede_Captacao`, `Tipo_Rede_Classe_Vazao`, `Tipo_Rede_Curso_Dagua`, `Tipo_Rede_Energetica`, `Tipo_Rede_Estrategica`, `Tipo_Rede_Navegacao`, `Tipo_Rede_Qual_Agua`, `Tipo_Rede_Sedimentos`, `UF_Estacao`, `UF_Nome_Estacao`, `codigobacia` |
+| [`ca_eccc`](providers/ca_eccc.md) | `STATION_NAME` | — | `DRAINAGE_AREA_GROSS` (km2) | — | `CONTRIBUTOR_EN`, `CONTRIBUTOR_FR`, `PROV_TERR_STATE_LOC`, `REAL_TIME`, `RHBN`, `STATUS_EN`, `STATUS_FR`, `VERTICAL_DATUM`; `DRAINAGE_AREA_EFFECT` (km2) |
 | [`ch_foen`](providers/ch_foen.md) | `data-name`, `name` | `data-hydro-body`, `riverName` | `Catchment size` (km2) | `Station altitude`, `elevation` (m) | `Glacial area` (%); `Mean catchment altitude` (m); `adminLevel`, `adminName`, `catchmentName`, `coverageFrom`, `coverageTo`, `status` |
-| [`cl_dga`](providers/cl_dga.md) | `NOMBRE ESTACION` | — | — | `ALTITUD` (m) | — |
-| [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud` |
+| [`cl_dga`](providers/cl_dga.md) | `NOMBRE ESTACION` | — | — | `ALTITUD` (m) | `COD_REGION`, `COMUNA`, `Cuenca`, `Fecha Instalación`, `Provincia`, `REGION`, `SubCuenca`, `SubSubCuenca`, `Tipo de Estación`, `estado_estacion` |
+| [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud`, `Area_Hidrografica`, `Area_Operativa`, `Categoria`, `Departamento`, `Entidad`, `Estado`, `Fecha_instalacion`, `Fecha_suspension`, `Municipio`, `Red`, `Subred`, `Subzona_Hidrografica`, `Tecnologia`, `Zona_Hidrografica` |
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | `DBC`, `HLGP4` |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | `oldStationNumber`, `operatorCvr`, `operatorName`, `operatorStationId`, `stationOwnerCvr`, `stationOwnerName`, `stationUid` |
@@ -184,12 +184,22 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 
 <!-- field-guides-by-provider:start -->
 <details>
-<summary><code>ar_ina</code> (2 fields)</summary>
+<summary><code>ar_ina</code> (12 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- |
-| `nombre` | `station_name` | No | `String` | Not documented | - |
-| `rio` | `water_body_name` | No | `String` | Not documented | - |
+| `nombre` | `station_name` | No | `String` | Station name. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
+| `rio` | `water_body_name` | No | `String` | Watercourse name for the station. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
+| `tabla` | - | Yes | `String` | Alphanumeric identifier of the source network table containing the station. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
+| `propietario` | - | Yes | `String` | Station owner or operating organization. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
+| `pais` | - | Yes | `String` | First-order jurisdiction (country) where the station is located. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
+| `provincia` | - | Yes | `String` | Not documented | - |
+| `localidad` | - | Yes | `String` | Locality where the station is located. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
+| `id_externo` | - | Yes | `String` | External station identifier from the contributing network. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
+| `abreviatura` | - | Yes | `String` | Not documented | - |
+| `tipo` | - | Yes | `String` | Station type code. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
+| `automatica` | - | Yes | `Boolean` | Whether the station is automated. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
+| `habilitar` | - | Yes | `Boolean` | Whether the station is enabled. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
 
 </details>
 
@@ -213,11 +223,18 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
-<summary><code>au_bom</code> (1 field)</summary>
+<summary><code>au_bom</code> (8 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- |
 | `station_name` | `station_name` | No | `String` | Not documented | - |
+| `station_longname` | - | Yes | `String` | Not documented | - |
+| `station_georefsystem` | - | Yes | `String` | Not documented | - |
+| `site_no` | - | Yes | `String` | Not documented | - |
+| `DATA_OWNER` | - | Yes | `String` | Not documented | - |
+| `DATA_OWNER_NAME` | - | Yes | `String` | Not documented | - |
+| `WDTF_REGULATION` | - | Yes | `String` | Not documented | - |
+| `REGULATION_NAME` | - | Yes | `String` | Not documented | - |
 
 </details>
 
@@ -282,25 +299,63 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
-<summary><code>br_ana</code> (4 fields)</summary>
+<summary><code>br_ana</code> (34 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- |
+| `Estacao_Nome` | `station_name` | No | `String` | Station name. | [Agency docs](https://www.gov.br/ana/pt-br/assuntos/monitoramento-e-eventos-criticos/monitoramento-hidrologico/orientacoes-manuais/manuais/manual-hidrowebservice_publica.pdf) |
+| `Rio_Nome` | `water_body_name` | No | `String` | Not documented | - |
 | `Area_Drenagem` | - | Yes | `String` | Not documented | - |
 | `Altitude` | - | Yes | `String` | Not documented | - |
-| `Estacao_Nome` | `station_name` | No | `String` | Not documented | - |
-| `Rio_Nome` | `water_body_name` | No | `String` | Not documented | - |
+| `Codigo_Adicional` | - | Yes | `String` | Not documented | - |
+| `Rio_Codigo` | - | Yes | `String` | Not documented | - |
+| `codigobacia` | - | Yes | `String` | Hydrographic basin code (1 to 9). | [Agency docs](https://www.gov.br/ana/pt-br/assuntos/monitoramento-e-eventos-criticos/monitoramento-hidrologico/orientacoes-manuais/manuais/manual-hidrowebservice_publica.pdf) |
+| `Bacia_Nome` | - | Yes | `String` | Not documented | - |
+| `Sub_Bacia_Codigo` | - | Yes | `String` | Not documented | - |
+| `Sub_Bacia_Nome` | - | Yes | `String` | Not documented | - |
+| `UF_Estacao` | - | Yes | `String` | Federative unit (state) abbreviation where the station is located. | [Agency docs](https://www.gov.br/ana/pt-br/assuntos/monitoramento-e-eventos-criticos/monitoramento-hidrologico/orientacoes-manuais/manuais/manual-hidrowebservice_publica.pdf) |
+| `UF_Nome_Estacao` | - | Yes | `String` | Not documented | - |
+| `Municipio_Codigo` | - | Yes | `String` | Hydrological municipality code. | [Agency docs](https://www.gov.br/ana/pt-br/assuntos/monitoramento-e-eventos-criticos/monitoramento-hidrologico/orientacoes-manuais/manuais/manual-hidrowebservice_publica.pdf) |
+| `Municipio_Nome` | - | Yes | `String` | Municipality name. | [Agency docs](https://www.gov.br/ana/pt-br/assuntos/monitoramento-e-eventos-criticos/monitoramento-hidrologico/orientacoes-manuais/manuais/manual-hidrowebservice_publica.pdf) |
+| `Responsavel_Codigo` | - | Yes | `String` | Not documented | - |
+| `Responsavel_Sigla` | - | Yes | `String` | Agency responsible for the station. | [Agency docs](https://www.gov.br/ana/pt-br/assuntos/monitoramento-e-eventos-criticos/monitoramento-hidrologico/orientacoes-manuais/manuais/manual-hidrowebservice_publica.pdf) |
+| `Operadora_Codigo` | - | Yes | `String` | Operating agency code. | [Agency docs](https://www.gov.br/ana/pt-br/assuntos/monitoramento-e-eventos-criticos/monitoramento-hidrologico/orientacoes-manuais/manuais/manual-hidrowebservice_publica.pdf) |
+| `Operadora_Sigla` | - | Yes | `String` | Agency operating and maintaining the station. | [Agency docs](https://www.gov.br/ana/pt-br/assuntos/monitoramento-e-eventos-criticos/monitoramento-hidrologico/orientacoes-manuais/manuais/manual-hidrowebservice_publica.pdf) |
+| `Operando` | - | Yes | `String` | Operational status indicator (1 = active). | [Agency docs](https://www.gov.br/ana/pt-br/assuntos/monitoramento-e-eventos-criticos/monitoramento-hidrologico/orientacoes-manuais/manuais/manual-hidrowebservice_publica.pdf) |
+| `Tipo_Estacao_Escala` | - | Yes | `String` | Not documented | - |
+| `Tipo_Estacao_Registrador_Nivel` | - | Yes | `String` | Not documented | - |
+| `Tipo_Estacao_Desc_Liquida` | - | Yes | `String` | Not documented | - |
+| `Tipo_Estacao_Sedimentos` | - | Yes | `String` | Not documented | - |
+| `Tipo_Estacao_Qual_Agua` | - | Yes | `String` | Not documented | - |
+| `Tipo_Estacao_Telemetrica` | - | Yes | `String` | Not documented | - |
+| `Tipo_Rede_Basica` | - | Yes | `String` | Not documented | - |
+| `Tipo_Rede_Energetica` | - | Yes | `String` | Not documented | - |
+| `Tipo_Rede_Estrategica` | - | Yes | `String` | Not documented | - |
+| `Tipo_Rede_Navegacao` | - | Yes | `String` | Not documented | - |
+| `Tipo_Rede_Sedimentos` | - | Yes | `String` | Not documented | - |
+| `Tipo_Rede_Qual_Agua` | - | Yes | `String` | Not documented | - |
+| `Tipo_Rede_Captacao` | - | Yes | `String` | Not documented | - |
+| `Tipo_Rede_Classe_Vazao` | - | Yes | `String` | Not documented | - |
+| `Tipo_Rede_Curso_Dagua` | - | Yes | `String` | Not documented | - |
 
 </details>
 
 <details>
-<summary><code>ca_eccc</code> (3 fields)</summary>
+<summary><code>ca_eccc</code> (11 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- |
-| `DRAINAGE_AREA_GROSS` | `drainage_area_km2` | No | `Float64` | `km2` | Not documented | - |
-| `DRAINAGE_AREA_EFFECT` | - | Yes | `Float64` | `km2` | Not documented | - |
-| `STATION_NAME` | `station_name` | No | `String` | - | Not documented | - |
+| `STATION_NAME` | `station_name` | No | `String` | - | Official station name used for hydrometric station identification. | [Agency docs](https://collaboration.cmc.ec.gc.ca/cmc/hydrometrics/www/HYDAT_Definition_EN.pdf) |
+| `DRAINAGE_AREA_GROSS` | `drainage_area_km2` | No | `Float64` | `km2` | Total surface area draining to the gauge site in square kilometres. | [Agency docs](https://collaboration.cmc.ec.gc.ca/cmc/hydrometrics/www/HYDAT_Definition_EN.pdf) |
+| `DRAINAGE_AREA_EFFECT` | - | Yes | `Float64` | `km2` | Effective drainage area contributing runoff to the gauge site in square kilometres. | [Agency docs](https://collaboration.cmc.ec.gc.ca/cmc/hydrometrics/www/HYDAT_Definition_EN.pdf) |
+| `PROV_TERR_STATE_LOC` | - | Yes | `String` | - | Two-character province, territory, or state code where the station is located. | [Agency docs](https://collaboration.cmc.ec.gc.ca/cmc/hydrometrics/www/HYDAT_Definition_EN.pdf) |
+| `STATUS_EN` | - | Yes | `String` | - | English hydrometric data collection status (Active or Discontinued). | [Agency docs](https://collaboration.cmc.ec.gc.ca/cmc/hydrometrics/www/HYDAT_Definition_EN.pdf) |
+| `STATUS_FR` | - | Yes | `String` | - | French hydrometric data collection status. | [Agency docs](https://collaboration.cmc.ec.gc.ca/cmc/hydrometrics/www/HYDAT_Definition_EN.pdf) |
+| `CONTRIBUTOR_EN` | - | Yes | `String` | - | English name of the non-WSC agency contributing data to HYDAT. | [Agency docs](https://collaboration.cmc.ec.gc.ca/cmc/hydrometrics/www/HYDAT_Definition_EN.pdf) |
+| `CONTRIBUTOR_FR` | - | Yes | `String` | - | French name of the non-WSC agency contributing data to HYDAT. | [Agency docs](https://collaboration.cmc.ec.gc.ca/cmc/hydrometrics/www/HYDAT_Definition_EN.pdf) |
+| `VERTICAL_DATUM` | - | Yes | `String` | - | English descriptive name of the gauge vertical datum in HYDAT. | [Agency docs](https://collaboration.cmc.ec.gc.ca/cmc/hydrometrics/www/HYDAT_Definition_EN.pdf) |
+| `REAL_TIME` | - | Yes | `Int64` | - | Indicator (1 or 0) of whether the station can deliver real-time or near-real-time data. | [Agency docs](https://collaboration.cmc.ec.gc.ca/cmc/hydrometrics/www/HYDAT_Definition_EN.pdf) |
+| `RHBN` | - | Yes | `Int64` | - | Indicator (1 or 0) of Reference Hydrometric Basin Network membership. | [Agency docs](https://collaboration.cmc.ec.gc.ca/cmc/hydrometrics/www/HYDAT_Definition_EN.pdf) |
 
 </details>
 
@@ -329,23 +384,48 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
-<summary><code>cl_dga</code> (2 fields)</summary>
+<summary><code>cl_dga</code> (13 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `NOMBRE ESTACION` | `station_name` | No | `String` | - | `mapas2_historico` | Not documented | - |
 | `ALTITUD` | `elevation_m` | Yes | `Int64` | `m` | `mapas2_historico` | Not documented | - |
+| `COD_REGION` | - | Yes | `String` | - | `mapas2_historico` | Not documented | - |
+| `REGION` | - | Yes | `String` | - | `mapas2_historico` | Not documented | - |
+| `COMUNA` | - | Yes | `String` | - | `mapas2_historico` | Not documented | - |
+| `Cuenca` | - | Yes | `String` | - | `informe_nacional` | Not documented | - |
+| `SubCuenca` | - | Yes | `String` | - | `informe_nacional` | Not documented | - |
+| `SubSubCuenca` | - | Yes | `String` | - | `informe_nacional` | Not documented | - |
+| `Provincia` | - | Yes | `List(String)` | - | `informe_nacional` | Not documented | - |
+| `Fecha Instalación` | - | Yes | `Date` | - | `informe_nacional` | Not documented | - |
+| `Tipo de Estación` | - | Yes | `String` | - | `informe_nacional` | Not documented | - |
+| `estado_estacion` | - | Yes | `String` | - | `mapas2_visor` | Not documented | - |
+| `source_scopes` | - | Yes | `List(String)` | - | - | Source scopes containing this station record. | - |
 
 </details>
 
 <details>
-<summary><code>co_ideam</code> (3 fields)</summary>
+<summary><code>co_ideam</code> (17 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- |
-| `Nombre` | `station_name` | No | `String` | `catalogo_estaciones` | Not documented | - |
-| `Corriente` | `water_body_name` | No | `String` | `catalogo_estaciones` | Not documented | - |
-| `Altitud` | - | Yes | `String` | `catalogo_estaciones` | Not documented | - |
+| `Nombre` | `station_name` | No | `String` | `catalogo_estaciones` | Station name in the IDEAM national station catalogue. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Corriente` | `water_body_name` | No | `String` | `catalogo_estaciones` | Watercourse on which the station is located. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Altitud` | - | Yes | `String` | `catalogo_estaciones` | Reported height above sea level of the measurement station; unit and datum are not declared. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Categoria` | - | Yes | `String` | `catalogo_estaciones` | Station category according to its measurement class. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Tecnologia` | - | Yes | `String` | `catalogo_estaciones` | Measurement technology (conventional, automatic with telemetry, or automatic without telemetry). | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Estado` | - | Yes | `String` | `catalogo_estaciones` | Operational status of the measurement station. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Fecha_instalacion` | - | Yes | `String` | `catalogo_estaciones` | Installation timestamp or date string of the monitoring station. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Fecha_suspension` | - | Yes | `String` | `catalogo_estaciones` | Suspension timestamp or date string when the station was suspended. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Departamento` | - | Yes | `String` | `catalogo_estaciones` | Department where the station is located. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Municipio` | - | Yes | `String` | `catalogo_estaciones` | Municipality where the station is located. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Area_Operativa` | - | Yes | `String` | `catalogo_estaciones` | IDEAM operational area. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Area_Hidrografica` | - | Yes | `String` | `catalogo_estaciones` | Hydrographic area where the station is located. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Zona_Hidrografica` | - | Yes | `String` | `catalogo_estaciones` | Hydrographic zone where the station is located. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Subzona_Hidrografica` | - | Yes | `String` | `catalogo_estaciones` | Hydrographic subzone where the station is located. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Entidad` | - | Yes | `String` | `catalogo_estaciones` | Entity owning the station. | [Agency docs](https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu) |
+| `Red` | - | Yes | `String` | `catalogo_estaciones` | Not documented | - |
+| `Subred` | - | Yes | `String` | `catalogo_estaciones` | Not documented | - |
 
 </details>
 

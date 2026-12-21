@@ -150,6 +150,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "ar_ina"
                 else "maintenance/catalogue/at_ehyd/official"
                 if provider == "at_ehyd"
+                else "maintenance/catalogue/au_bom/official"
+                if provider == "au_bom"
                 else "maintenance/catalogue/be_wal/official"
                 if provider == "be_wal"
                 else "maintenance/catalogue/bg_nimh/official"
@@ -192,6 +194,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
     native_path = (
         retained_evidence_root / "maintenance/catalogue/at_ehyd/official/native.parquet"
         if provider == "at_ehyd"
+        else retained_evidence_root / "maintenance/catalogue/au_bom/official/native.parquet"
+        if provider == "au_bom"
         else retained_evidence_root / "maintenance/catalogue/be_wal/official/native.parquet"
         if provider == "be_wal"
         else retained_evidence_root / "maintenance/catalogue/bg_nimh/official/native.parquet"

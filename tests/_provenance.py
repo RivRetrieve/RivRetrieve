@@ -374,6 +374,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             "src/rivretrieve/_internal/providers/ch_foen/station_metadata.py",
             "project_official_station_metadata",
         ),
+        "cl_dga": ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "project_station_metadata"),
         "fr_hubeau": ("src/rivretrieve/_internal/providers/fr_hubeau/station_metadata.py", "project_station_metadata"),
         "fr_hydroportail": (
             "src/rivretrieve/_internal/providers/fr_hydroportail/station_metadata.py",

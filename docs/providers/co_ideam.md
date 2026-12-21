@@ -10,7 +10,7 @@
 | Read from | IDEAM Open Data historical S3 archive (`datos.ideam.gov.co`) |
 | Quantities | Discharge, stage |
 | Stations in the catalogue | 1,372 river gauges. Availability depends on station, quantity, series and period |
-| Station metadata | Station name and water-body name in core; verbatim `Altitud` (unknown unit) in `extra=True`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name and water-body name in core; verbatim `Altitud` (unknown unit) plus classification, status, dates, administrative area, hydrographic hierarchy, and agency fields in `extra=True`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("co_ideam")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by IDEAM | Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0); source attribution required |
@@ -185,14 +185,18 @@ relocations. As a result, `vertical_datum` is unknown on all stage series. Do
 not add a station's general elevation (`Altitud`) to `gauge_zero` stage readings
 to estimate water-surface elevation above sea level.
 
-Station metadata (`rr.metadata(selection)`) exposes three fields from IDEAM's
-station catalogue (`catalogo.csv`):
+Station metadata (`rr.metadata(selection)`) exposes two core fields and fifteen
+extra fields (`extra=True`) from IDEAM's station catalogue (`catalogo.csv`):
 
 - `Nombre` in core `station_name`
 - `Corriente` in core `water_body_name`
 - `Altitud` as a verbatim string column in `rr.metadata(selection, extra=True)`
   (published as numeric text without an explicit unit or vertical datum in
   `catalogo.csv`, so core `elevation_m` and `elevation_datum` remain `null`)
+- fourteen additional string fields in `rr.metadata(selection, extra=True)`:
+  `Categoria`, `Tecnologia`, `Estado`, `Fecha_instalacion`, `Fecha_suspension`,
+  `Departamento`, `Municipio`, `Area_Operativa`, `Area_Hidrografica`,
+  `Zona_Hidrografica`, `Subzona_Hidrografica`, `Entidad`, `Red`, and `Subred`
 
 IDEAM's station catalogue does not publish catchment drainage areas, so core
 `drainage_area_km2` is `null` and no drainage-area field is declared in
@@ -328,11 +332,11 @@ Publisher portals, metadata cards, and manuals checked on 2026-11-06 through
 
 - [IDEAM Open Data portal (`datos.ideam.gov.co`)](https://datos.ideam.gov.co/)
   and the `s3-estacionesideam` historical CSV archive
-  (`observaciones/historicos/csv/` and `aire/emisiones/` metadata tables
-  `catalogo.csv` and `variables.csv`): station registry, twenty hydrological
+  (`observaciones/historicos/csv/`, `catalogo/estaciones/csv/catalogo.csv`, and
+  `catalogo/variables/csv/variables.csv`): station registry, twenty hydrological
   series codes, units, and `nivelAprobacion` status labels.
 - [Datos Abiertos Colombia (`datos.gov.co`)](https://www.datos.gov.co/): Socrata
-  station catalogue (`n6vw-vkfe`) and series metadata cards declaring CC BY-SA
+  station catalogue (`hp9r-jxuu`) and series metadata cards declaring CC BY-SA
   4.0 (`CC_40_BY_SA`) licensing and IDEAM attribution, as well as legacy `HIS_*`
   dataset scope.
 - IDEAM hydrometric manuals *Operación de estaciones hidrológicas*
