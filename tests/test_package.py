@@ -91,6 +91,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "cz_chmi": (4_155, 0, 0),
         "de_pegelonline": (3_820, 0, 0),
         "ee_est": (1_080, 0, 0),
+        "es_cedex": (3_016, 0, 0),
         # Native inventories acquired 2026-09-21; these are snapshot checks.
         "fr_hubeau": (20_297, 0, 0),
         "fr_hydroportail": (12_818, 0, 0),
@@ -131,6 +132,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "cz_chmi",
         "de_pegelonline",
         "ee_est",
+        "es_cedex",
         "fr_hubeau",
         "fr_hydroportail",
         "ie_opw",
@@ -169,6 +171,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["ee_est"] = (
         "CC-BY 4.0",
         "Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile.",
+    )
+    expected_provider_terms["es_cedex"] = (
+        None,
+        "Fuente: «© Ministerio para la Transición Ecológica y el Reto Demográfico»",
     )
     expected_provider_terms["ca_eccc"] = (
         "Use of any Information indicates your acceptance of the terms below. The Information Provider grants you a worldwide, royalty-free, perpetual, non-exclusive licence to use the Information, including for commercial purposes, subject to the terms below.",

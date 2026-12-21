@@ -437,6 +437,8 @@ def test_manifest_declarations_define_every_observation_product_obligation() -> 
         (ProviderId("ee_est"), ProductId("water_temperature_hourly_max")),
         (ProviderId("ee_est"), ProductId("water_temperature_hourly_mean")),
         (ProviderId("ee_est"), ProductId("water_temperature_hourly_min")),
+        (ProviderId("es_cedex"), ProductId("altura")),
+        (ProviderId("es_cedex"), ProductId("caudal")),
         (ProviderId("fi_syke"), ProductId("discharge_reported")),
         (ProviderId("fi_syke"), ProductId("stage_reported")),
         (ProviderId("fi_syke"), ProductId("water_temperature_reported")),
