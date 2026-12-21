@@ -48,7 +48,7 @@ time,time_zone,value,unit
 ()
 ```
 
-The request returned 170 discharge observations in m³/s from IMO's `Q_U/Cmd_U_FULL_STATION`
+The request returned 170 discharge observations in m³/s from IMO's `Q.U/Cmd_U_FULL_STATION`
 series, with zero issues. The preview shows the first three hourly timestamps in UTC
 (`+00:00`).
 
@@ -201,9 +201,9 @@ published in `internet/metadata/w7/qualities.parquet`:
 - `254`: `errorValue`
 
 RivRetrieve never filters or ranks rows by quality code (including `120` `Suspect` and
-`254` `errorValue`) and exposes both columns under observation annotation schema
-`is_imo.quality` (`quality_key` as `Int64`, `quality_code` as `String`). Any unmapped
-integer quality key (such as `255`) is kept verbatim in `quality_key` with
+`254` `errorValue`) and exposes the numeric key and published label under observation
+annotation schema `is_imo.quality` (`quality_key` as `Int64`, `quality_code` as `String`).
+Any unmapped integer quality key (such as `255`) is kept verbatim in `quality_key` with
 `quality_code=None`.
 
 When IMO publishes a `NaN` value at a timestamp (for example, an unmeasured slot paired
