@@ -293,7 +293,10 @@ def test_projector_preserves_native_scalar_types(dtype, values, role):
 
     from rivretrieve._internal.catalogue_origins import Field, NativeColumn
     from rivretrieve._internal.catalogues.native import RetrievedAt, stamp_native_table
-    from rivretrieve._internal.catalogues.station_metadata import MetadataField, build_station_metadata
+    from rivretrieve._internal.catalogues.station_metadata import (
+        MetadataField,
+        build_station_metadata,
+    )
 
     native = stamp_native_table(
         pl.DataFrame(
@@ -331,7 +334,10 @@ def test_projector_rejects_invalid_inputs(fault):
 
     from rivretrieve._internal.catalogue_origins import Field, NativeColumn
     from rivretrieve._internal.catalogues.native import RetrievedAt, stamp_native_table
-    from rivretrieve._internal.catalogues.station_metadata import MetadataField, build_station_metadata
+    from rivretrieve._internal.catalogues.station_metadata import (
+        MetadataField,
+        build_station_metadata,
+    )
 
     source = pl.DataFrame({"id": ["001"], "area": [1.0]})
     fields = (MetadataField("drainage_area", "area"),)
@@ -355,7 +361,7 @@ def test_projector_rejects_invalid_inputs(fault):
 def test_metadata_declarations_cover_providers_without_unreviewed_names():
     from importlib import import_module
 
-    from rivretrieve._internal.catalogues.station_metadata import MetadataField
+    from rivretrieve._internal.catalogues.station_metadata import MetadataField, StationMetadataField
     from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 
     for provider in BUILTIN_PROVIDER_IDS:
@@ -378,6 +384,8 @@ def test_metadata_declarations_cover_providers_without_unreviewed_names():
             if provider == "dk_vanda"
             else "maintenance/catalogue/ee_est/official/selection.json"
             if provider == "ee_est"
+            else "maintenance/catalogue/es_cedex/official/selection.json"
+            if provider == "es_cedex"
             else "maintenance/catalogue/ie_opw/official/selection.json"
             if provider == "ie_opw"
             else "maintenance/catalogue/it_arpae/official/selection.json"
@@ -394,7 +402,7 @@ def test_metadata_declarations_cover_providers_without_unreviewed_names():
             "STATION_METADATA_FIELDS",
         ) in origins.CATALOGUE_BUILD_DECLARATIONS
         assert isinstance(fields, tuple)
-        assert all(isinstance(field, MetadataField) for field in fields)
+        assert all(isinstance(field, (MetadataField, StationMetadataField)) for field in fields)
         if provider in ("ba_fhmzbih", "fr_hydroportail", "th_thaiwater"):
             assert all(field.attribute_role == "drainage_area" for field in fields)
 
@@ -468,7 +476,10 @@ def test_public_aligned_lists_preserve_every_source_entry(tmp_path, monkeypatch)
 
     from rivretrieve._internal.catalogue_origins import Field, NativeColumn
     from rivretrieve._internal.catalogues.native import RetrievedAt, stamp_native_table
-    from rivretrieve._internal.catalogues.station_metadata import MetadataField, build_station_metadata
+    from rivretrieve._internal.catalogues.station_metadata import (
+        MetadataField,
+        build_station_metadata,
+    )
 
     selected = rr.find(provider="ca_eccc", station="02GA010")
     assert len(selected.series) > 1

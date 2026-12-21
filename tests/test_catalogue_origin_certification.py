@@ -160,7 +160,7 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider in {"bg_nimh", "cl_dga", "it_bolzano"}:
+    if provider in {"bg_nimh", "cl_dga", "es_cedex", "it_bolzano"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -302,6 +302,7 @@ def _adapter(
         "ch_foen",
         "co_ideam",
         "ee_est",
+        "es_cedex",
         "ie_opw",
         "it_arpae",
         "it_bolzano",
@@ -434,6 +435,7 @@ DECLARATIONS = {
         "de_pegelonline",
         "dk_vanda",
         "ee_est",
+        "es_cedex",
         "fi_syke",
         "fr_hydroportail",
         "ie_opw",
@@ -484,6 +486,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "de_pegelonline",
             "dk_vanda",
             "ee_est",
+            "es_cedex",
             "fi_syke",
             "ie_opw",
             "it_arpae",
@@ -538,6 +541,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "de_pegelonline",
             "dk_vanda",
             "ee_est",
+            "es_cedex",
             "fi_syke",
             "ie_opw",
             "it_arpae",
@@ -640,6 +644,23 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         ConversionName("d48gk_to_wgs84_crs"),
         crs="EPSG:4326",
         coordinate_columns=(NativeColumn("gky"), NativeColumn("gkx")),
+        on_missing="unknown",
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    es_cedex_proj = PyprojCrsConversion(
+        ConversionName("etrs89_utm30n_to_wgs84"),
+        source_crs="EPSG:25830",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("xetrs89"),
+        y_column=NativeColumn("yetrs89"),
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    es_cedex_crs = ConstantCrsConversion(
+        ConversionName("etrs89_utm30n_to_wgs84_crs"),
+        crs="EPSG:4326",
+        coordinate_columns=(NativeColumn("xetrs89"), NativeColumn("yetrs89")),
         on_missing="unknown",
         require_complete_pair=True,
         strict_numeric=True,
@@ -837,6 +858,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("kesk_y", ee_est_proj),
             "longitude": field("kesk_x", ee_est_proj),
             "crs": documented("https://keskkonnaandmed.envir.ee/f_seirejaamad"),
+        },
+        (ProviderId("es_cedex"), "stations"): {
+            "provider_id": authored("es_cedex"),
+            "station_id": field("station_id"),
+            "latitude": field("yetrs89", es_cedex_proj),
+            "longitude": field("xetrs89", es_cedex_proj),
+            "crs": field("xetrs89", es_cedex_crs),
         },
         (ProviderId("it_arpae"), "stations"): {
             "provider_id": authored("it_arpae"),
@@ -1196,6 +1224,11 @@ def _assert_reviewed_crs(
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "Coordinatenstelsel"
         assert stations["crs"].unique().to_list() == ["EPSG:4258"]
+    elif adapter.provider_id == ProviderId("es_cedex"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "xetrs89"
+        assert stations.height == 1_508
+        assert stations["crs"].unique().to_list() == ["EPSG:4326"]
     elif adapter.provider_id == ProviderId("si_arso"):
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "gky"
@@ -1383,6 +1416,13 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ee_est/official",
                 "maintenance/catalogue/ee_est/official/selection.json",
+            ),
+        ),
+        pytest.param(
+            "es_cedex",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/es_cedex/official",
+                "maintenance/catalogue/es_cedex/official/selection.json",
             ),
         ),
         pytest.param(
@@ -1605,6 +1645,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_pegelonline",
         "dk_vanda",
         "ee_est",
+        "es_cedex",
         "fi_syke",
         "ie_opw",
         "it_arpae",
@@ -1630,6 +1671,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_pegelonline",
         "dk_vanda",
         "ee_est",
+        "es_cedex",
         "ie_opw",
         "it_arpae",
         "it_bolzano",
@@ -1700,6 +1742,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_pegelonline",
         "dk_vanda",
         "ee_est",
+        "es_cedex",
         "fi_syke",
         "ie_opw",
         "it_arpae",
@@ -1739,6 +1782,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_pegelonline",
         "dk_vanda",
         "ee_est",
+        "es_cedex",
         "fi_syke",
         "fr_hubeau",
         "ie_opw",
@@ -1758,6 +1802,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "bg_nimh",
         "co_ideam",
         "ee_est",
+        "es_cedex",
         "ie_opw",
         "it_arpae",
         "it_bolzano",
@@ -1893,6 +1938,9 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     elif adapter.provider_id in {"ee_est", "it_arpae", "it_piemonte"}:
         expected_names.add("station_codes.json")
     expected_names.add("station_metadata.parquet")
+    is_v4 = json.loads((output / "format.json").read_text())["catalogue_format_version"] == 4
+    if is_v4:
+        expected_names.add("metadata_fields.json")
     assert rebuilt_names == expected_names
     from polars.testing import assert_frame_equal
 
@@ -1919,6 +1967,8 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         unchanged.add("monitoring_locations.json")
     elif adapter.provider_id in {"ee_est", "it_arpae", "it_piemonte"}:
         unchanged.add("station_codes.json")
+    if is_v4:
+        unchanged.add("metadata_fields.json")
     for name in unchanged:
         committed = (catalogue_dir / name).read_bytes()
         rebuilt = (output / name).read_bytes()

@@ -47,6 +47,8 @@ def _descriptor(provider: str) -> dict:
 def _inputs(provider: str):
     directory = _path(provider).absolute()
     extra_files = ("station_metadata.parquet",) + (
+        ("metadata_fields.json",) if (directory / "metadata_fields.json").is_file() else ()
+    ) + (
         ("monitoring_locations.json",)
         if provider == "usgs_nwis"
         else ("station_codes.json",)
@@ -94,6 +96,8 @@ def _inputs(provider: str):
     }
     if provenance.header.build_inputs is not None:
         files["station_metadata.parquet"] = (directory / "station_metadata.parquet").read_bytes()
+    if (directory / "metadata_fields.json").is_file():
+        files["metadata_fields.json"] = (directory / "metadata_fields.json").read_bytes()
     if provider == "usgs_nwis":
         files["monitoring_locations.json"] = (directory / "monitoring_locations.json").read_bytes()
     if provider in {"ee_est", "it_arpae", "it_piemonte"}:
@@ -152,18 +156,25 @@ def test_every_committed_descriptor_passes_reference_validator_without_network(p
             if record["@id"] in {"provider", "products", "stations", "station_products"}:
                 assert "subjectOf" in field or "rr:absence" in field
         if record["@id"] == "station_metadata":
+            is_v4 = (_path(provider) / "metadata_fields.json").is_file()
+            expected_columns = (
+                tuple(pl.read_parquet(_path(provider) / "station_metadata.parquet").columns)
+                if is_v4
+                else tuple(SOURCE_METADATA_SCHEMA)
+            )
             assert [field["@id"] for field in record["field"]] == [
-                f"station_metadata/{column}" for column in SOURCE_METADATA_SCHEMA
+                f"station_metadata/{column}" for column in expected_columns
             ]
             for field in record["field"]:
                 assert field["source"] == {
                     "fileObject": {"@id": "station_metadata.parquet"},
                     "extract": {"column": field["@id"].partition("/")[2]},
                 }
-            assert _field(descriptor, "station_metadata/support_fact")["references"] == {
-                "fileObject": {"@id": "provenance_facts.parquet"},
-                "extract": {"column": "name"},
-            }
+            if not is_v4:
+                assert _field(descriptor, "station_metadata/support_fact")["references"] == {
+                    "fileObject": {"@id": "provenance_facts.parquet"},
+                    "extract": {"column": "name"},
+                }
             assert record.get("description") == _station_metadata_notice(provider)
 
 
@@ -464,6 +475,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                     "de_pegelonline": "maintenance/catalogue/de_pegelonline/official/native.parquet",
                     "dk_vanda": "maintenance/catalogue/dk_vanda/official",
                     "ee_est": "maintenance/catalogue/ee_est/official/native.parquet",
+                    "es_cedex": "maintenance/catalogue/es_cedex/official/native.parquet",
                     "fi_syke": "maintenance/catalogue/fi_syke/official",
                     "ie_opw": "maintenance/catalogue/ie_opw/official/native.parquet",
                     "it_arpae": "maintenance/catalogue/it_arpae/official/native.parquet",
