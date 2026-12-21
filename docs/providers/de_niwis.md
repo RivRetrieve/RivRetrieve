@@ -2,11 +2,11 @@
 
 [Documentation index](../README.md) · [Usage](../usage.md)
 
-> **Port in progress (Step 2 — Catalogue only):** `de_niwis` currently exposes the
-> verified offline Format v4 station catalogue and station metadata (`rr.find`,
-> `rr.metadata`, `rr.metadata_fields`, `rr.describe`, `rr.provenance`). Series
-> physical semantics, observation retrieval, and complete provider documentation
-> will follow in subsequent steps on `port/de-niwis`.
+> **Port in progress (Step 5 — Live retrieval in progress):** `de_niwis` exposes
+> the verified Format v4 station catalogue and live daily discharge (`abfluss`)
+> and stage (`wasserstand`) retrieval (`rr.fetch`). Stratified multi-jurisdiction
+> verification (Step 6) and complete user documentation (Step 7) will follow on
+> `port/de-niwis`.
 
 | | |
 |---|---|

@@ -592,8 +592,9 @@ def test_packaged_de_niwis_offline_discovery_format_v4_metadata_and_catalogue_on
 
     policy = rr.policy("de_niwis")
     assert [svc.service_id for svc in policy.services] == ["de_niwis.api"]
-
-    one = rr.find(provider="de_niwis", station="DESM_DETH252401", quantity="discharge")
-    with pytest.raises(Exception, match="(?i)catalogue|observation|not implemented|unavailable|refus"):
-        rr.fetch(one, start="2026-12-01", end="2026-12-02")
+    svc = policy.services[0]
+    assert svc.operations == ("observations", "catalogue_capture")
+    assert svc.minimum_interval_seconds == 0.5
+    assert svc.max_in_flight == 2
+    assert svc.request_window_days == 14_000
 
