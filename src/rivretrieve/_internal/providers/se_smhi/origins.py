@@ -151,7 +151,12 @@ NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("se-smhi-parameter-listings-202
 
 _CATALOGUE_SOURCE_FACTS = {
     "station": ("source.station.parameter_listings",),
-    "product": ("source.product.parameter_listings",),
+    "product": (
+        "source.product.parameter_listings",
+        "source.series.iso_metadata",
+        "source.series.hydroobs_docs",
+        "source.series.multistation_witnesses",
+    ),
     "station_product": (
         "source.station_product.parameter_listings",
         "source.station_product.observation_witnesses",
@@ -168,6 +173,9 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         "source.station.crs_epsg4326",
         "source.station.catchment_size_unit_and_sentinels",
         "source.station.schema_and_docs",
+        "source.series.iso_metadata",
+        "source.series.hydroobs_docs",
+        "source.series.multistation_witnesses",
         "source.provider.license",
         "source.provider.terms",
         "source.provider.datapolicy",
@@ -226,6 +234,8 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/se_smhi/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/se_smhi/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/se_smhi/origins.py", "STATION_METADATA_NOTICE"),
+    ("src/rivretrieve/_internal/providers/se_smhi/series.py", "product_facts"),
+    ("src/rivretrieve/_internal/providers/se_smhi/series.py", "source_descriptions"),
     ("src/rivretrieve/_internal/providers/se_smhi/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/se_smhi/generate_catalogue.py", "read_catalogue_sources"),
 )

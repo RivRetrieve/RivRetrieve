@@ -40,7 +40,6 @@ from rivretrieve._internal.catalogues.schemas import (
     StationCatalog,
     StationProductCatalog,
 )
-from rivretrieve._internal.catalogues.source_descriptions import generic_source_descriptions
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
@@ -49,6 +48,12 @@ from rivretrieve._internal.providers.se_smhi.origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
+)
+from rivretrieve._internal.providers.se_smhi.series import (
+    product_facts,
+)
+from rivretrieve._internal.providers.se_smhi.series import (
+    source_descriptions as se_smhi_source_descriptions,
 )
 
 __all__ = [
@@ -90,8 +95,6 @@ _CROSS_PARAM_META_FIELDS: tuple[str, ...] = (
 @dataclass(frozen=True, slots=True)
 class ProductSpec:
     product_id: str
-    observed_property: str
-    unit: str
     native_id: str
     listed_col: str
     witnessed_col: str
@@ -99,12 +102,10 @@ class ProductSpec:
 
 
 PRODUCT_SPECS: tuple[ProductSpec, ...] = (
-    ProductSpec("discharge_daily", "discharge", "m3/s", "1", "listed_p1", "witnessed_p1", "witnessed_empty_p1"),
-    ProductSpec("discharge_15min", "discharge", "m3/s", "2", "listed_p2", "witnessed_p2", "witnessed_empty_p2"),
-    ProductSpec("discharge_monthly", "discharge", "m3/s", "10", "listed_p10", "witnessed_p10", "witnessed_empty_p10"),
-    ProductSpec(
-        "water_temperature", "water_temperature", "degC", "4", "listed_p4", "witnessed_p4", "witnessed_empty_p4"
-    ),
+    ProductSpec("discharge_daily", "1", "listed_p1", "witnessed_p1", "witnessed_empty_p1"),
+    ProductSpec("discharge_15min", "2", "listed_p2", "witnessed_p2", "witnessed_empty_p2"),
+    ProductSpec("discharge_monthly", "10", "listed_p10", "witnessed_p10", "witnessed_empty_p10"),
+    ProductSpec("water_temperature", "4", "listed_p4", "witnessed_p4", "witnessed_empty_p4"),
 )
 
 NATIVE_SOURCE_SCHEMA = pl.Schema(
@@ -372,13 +373,8 @@ def _build_products() -> ProductCatalog:
         product_row(
             PROVIDER_ID,
             spec.product_id,
-            observed_property=spec.observed_property,
-            frequency="unknown",
-            statistic="unknown",
-            period_type="unknown",
-            period_anchor="unknown",
-            unit=spec.unit,
-            native_id=spec.native_id,
+            spec.native_id,
+            product_facts(spec.product_id),
         )
         for spec in PRODUCT_SPECS
     ]
@@ -456,15 +452,7 @@ def build_catalogue(
     products = _build_products()
     station_products = _build_station_products(native_table, checked_on)
     provider_info = _build_provider_info(checked_on, provenance)
-    provisional = packaged_catalogue_artifact_from_components(
-        provider_info,
-        products,
-        stations,
-        station_products,
-        acquisition_provenance=provenance,
-        on_issue="raise",
-    )
-    source_descriptions = generic_source_descriptions(provisional, None)
+    source_descriptions = se_smhi_source_descriptions()
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -536,6 +524,19 @@ def _read_selection_and_originals(
             "xsd_hydroobs_v1",
             "xsd_portal",
             "docs_station_chunk_js",
+            "docs_hydroobs_index_js",
+            "docs_hydroobs_intro_js",
+            "docs_hydroobs_common_js",
+            "docs_hydroobs_parameter_js",
+            "docs_hydroobs_period_js",
+            "docs_hydroobs_data_js",
+            "series_p4_s80278_csv",
+            "series_p4_s80267_csv",
+            "series_p4_s80288_csv",
+            "series_p1_s1069_csv",
+            "series_p10_s1069_csv",
+            "series_p10_s10357_csv",
+            "series_p10_s1890_csv",
         }
     )
 
