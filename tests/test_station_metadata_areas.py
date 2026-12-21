@@ -36,12 +36,14 @@ SOURCE_FIELDS = {
     "de_pegelonline": ("uuid", {}),
     "dk_vanda": ("stationId", {"catchmentAreaKm2": "km2"}),
     "ee_est": ("kkr_kood", {"area": "km2"}),
+    "fi_syke": ("Paikka_Id", {}),
     "fr_hubeau": ("code_station", {"superficie_topo": None, "superficie_reelle": None}),
     "fr_hydroportail": ("bookmarkCode", {}),
     "ie_opw": ("station_no", {"CATCHMENT_SIZE": "km²"}),
     "it_arpae": ("station_id", {}),
     "it_piemonte": ("station_id", {"drainage_area_km2": "km2"}),
     "lt_lhmt": ("code", {}),
+    "nl_rws": ("Code", {}),
     "no_nve": (
         "stationId",
         {
@@ -49,6 +51,12 @@ SOURCE_FIELDS = {
             "drainageBasinAreaNorway": "km2",
             "transferAreaIn": "km2",
             "transferAreaOut": "km2",
+            "lakeArea": "km2",
+            "regulationArea": "km2",
+            "remainingArea": "km2",
+            "areaReservoirs": "km2",
+            "reservoirAreaIn": "km2",
+            "reservoirAreaOut": "km2",
         },
     ),
     "pl_imgw": ("gauge_id", {"area": "square kilometre"}),
@@ -154,12 +162,16 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "dk_vanda"
                 else "maintenance/catalogue/ee_est/official"
                 if provider == "ee_est"
+                else "maintenance/catalogue/fi_syke/official"
+                if provider == "fi_syke"
                 else "maintenance/catalogue/ie_opw/official"
                 if provider == "ie_opw"
                 else "maintenance/catalogue/it_arpae/official"
                 if provider == "it_arpae"
                 else "maintenance/catalogue/it_piemonte/official"
                 if provider == "it_piemonte"
+                else "maintenance/catalogue/nl_rws/official"
+                if provider == "nl_rws"
                 else "maintenance/catalogue/si_arso/official/native.parquet"
                 if provider == "si_arso"
                 else f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"
@@ -190,12 +202,16 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "dk_vanda"
         else retained_evidence_root / "maintenance/catalogue/ee_est/official/native.parquet"
         if provider == "ee_est"
+        else retained_evidence_root / "maintenance/catalogue/fi_syke/official/native.parquet"
+        if provider == "fi_syke"
         else retained_evidence_root / "maintenance/catalogue/ie_opw/official/native.parquet"
         if provider == "ie_opw"
         else retained_evidence_root / "maintenance/catalogue/it_arpae/official/native.parquet"
         if provider == "it_arpae"
         else retained_evidence_root / "maintenance/catalogue/it_piemonte/official/native.parquet"
         if provider == "it_piemonte"
+        else retained_evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet"
+        if provider == "nl_rws"
         else retained_evidence_root / "maintenance/catalogue/si_arso/official/native.parquet"
         if provider == "si_arso"
         else retained_evidence_root / "src/rivretrieve/_internal/providers" / provider / "catalogue/native.parquet"

@@ -338,8 +338,8 @@ referencing and DOI citation requirements.
 
 ## Sources
 
-Official publisher pages and references checked during this port (2026-11-06 and
-2026-11-16) and verified reachable on 2026-11-18:
+Official publisher pages and references checked during this port (2026-11-06,
+2026-11-16, and 2026-12-21) and verified reachable on 2026-11-18 and 2026-12-21:
 
 - [NRFA API help](https://nrfaapps.ceh.ac.uk/nrfa/nrfa-api.html): `/station-ids`, `/station-info`, `/time-series`, `data-type` metadata, UTC note, and `E`/`S` flags.
 - [NRFA API terms and conditions](https://eidc.ceh.ac.uk/licences/nrfa-data-terms-and-conditions-for-api-access-to-time-series-data-and-metadata/): 30-day cache limit, rolling data updates, and attribution requirements.
