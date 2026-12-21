@@ -24,7 +24,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 PROVIDER_ID = "it_arpae"
 PROVIDER_NAME = "Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC)"
@@ -50,32 +50,87 @@ STATION_CATALOGUE_ORIGINS = {
 
 STATION_METADATA_NOTICE = (
     "Station metadata from Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (https://www.arpae.it/), "
-    "published via apps.arpae.it/REST/meteo_opendata_stazioni and enriched with basin/subbasin names "
-    "from simc.arpae.it/meteozen/rt_data/stations under Creative Commons Attribuzione 4.0 Internazionale "
-    "(CC BY 4.0, https://creativecommons.org/licenses/by/4.0/deed.it). RivRetrieve preserves published "
-    "station names, subbasin water-body names, and station elevations (m a.s.l.) verbatim; drainage area "
-    "is not published in ARPAE JSON APIs and remains absent."
+    "published via apps.arpae.it/REST/meteo_opendata_stazioni and enriched with basin, subbasin, "
+    "macroarea, and administrative geography from simc.arpae.it/meteozen/rt_data/stations under "
+    "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0, "
+    "https://creativecommons.org/licenses/by/4.0/deed.it). RivRetrieve preserves published station "
+    "names, subbasin water-body names, station elevations (m a.s.l.), basin and administrative "
+    "names (underscore-flattened from nested rt_data objects), owner, maintainer (populated from "
+    "rt_data manager.name on the 4 fidupo Po gauges), and verbatim river_gauge_datum (m a.s.l. "
+    "where published on Eve); drainage area is not published in ARPAE JSON APIs and remains absent."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "name",
+        "String",
+        core_column="station_name",
         source_scope="arpae_station_registry",
         source_facts=("source.station.eve_stations", "source.station.rt_data_stations"),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "subbasin_name",
+        "String",
+        core_column="water_body_name",
         source_scope="arpae_station_registry",
         source_facts=("source.station.rt_data_stations",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
         "height",
-        "m",
+        "Float64",
+        core_column="elevation_m",
+        source_unit="m",
         source_scope="arpae_station_registry",
         source_facts=("source.station.eve_stations", "source.station.rt_data_stations"),
+    ),
+    StationMetadataField(
+        "basin_name",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.rt_data_stations",),
+    ),
+    StationMetadataField(
+        "macroarea_name",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.rt_data_stations",),
+    ),
+    StationMetadataField(
+        "region_name",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.rt_data_stations",),
+    ),
+    StationMetadataField(
+        "province_name",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.rt_data_stations",),
+    ),
+    StationMetadataField(
+        "municipality_name",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.rt_data_stations",),
+    ),
+    StationMetadataField(
+        "owner",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.eve_stations", "source.station.rt_data_stations"),
+    ),
+    StationMetadataField(
+        "maintainer",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.eve_stations", "source.station.rt_data_stations"),
+    ),
+    StationMetadataField(
+        "river_gauge_datum",
+        "Float64",
+        source_unit="m",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.eve_stations",),
     ),
 )
 
@@ -147,6 +202,7 @@ CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 
 CATALOGUE_BUILD_DECLARATIONS: tuple[tuple[str, str | None], ...] = (
     ("maintenance/catalogue/it_arpae/official/selection.json", None),
+    ("maintenance/catalogue/it_arpae/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

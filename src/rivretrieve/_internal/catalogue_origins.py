@@ -541,6 +541,8 @@ ORIGIN_GATE_ENROLLED_PROVIDERS = frozenset(
         ProviderId("ie_opw"),
         ProviderId("il_iwa"),
         ProviderId("it_arpae"),
+        ProviderId("it_bolzano"),
+        ProviderId("it_piemonte"),
         ProviderId("lt_lhmt"),
         ProviderId("nl_rws"),
         ProviderId("no_nve"),

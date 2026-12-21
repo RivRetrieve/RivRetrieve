@@ -49,6 +49,8 @@ PROVIDER_COUNTRY = {
     "ie_opw": "IRL",
     "il_iwa": "ISR",
     "it_arpae": "ITA",
+    "it_bolzano": "ITA",
+    "it_piemonte": "ITA",
     "lt_lhmt": "LTU",
     "nl_rws": "NLD",
     "no_nve": "NOR",

@@ -124,6 +124,8 @@ nav:
       - Ireland (OPW): providers/ie_opw.md
       - Israel (Water Authority): providers/il_iwa.md
       - Italy (Emilia-Romagna, ARPAE): providers/it_arpae.md
+      - Italy (South Tyrol, Bolzano): providers/it_bolzano.md
+      - Italy (Piedmont, ARPA Piemonte): providers/it_piemonte.md
       - Lithuania (LHMT): providers/lt_lhmt.md
       - Netherlands (Rijkswaterstaat): providers/nl_rws.md
       - Norway (NVE): providers/no_nve.md

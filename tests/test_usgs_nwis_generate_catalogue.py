@@ -777,7 +777,7 @@ def test_missing_legacy_enrichment_leaves_publication_destination_untouched(tmp_
 
     catalogue = SimpleNamespace(source_descriptions=object(), retained_series_ids=())
     output = tmp_path / "catalogue"
-    with pytest.raises(FatalContractError, match="explicit legacy enrichment"):
+    with pytest.raises(FatalContractError, match="explicit legacy claims input"):
         generator.write_catalogue(
             catalogue, output, build_inputs=object(), native_table=_native_table(), acquisition_provenance=object()
         )

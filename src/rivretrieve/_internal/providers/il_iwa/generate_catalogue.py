@@ -42,7 +42,7 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.il_iwa.origins import (
@@ -414,9 +414,9 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = STATION_METADATA_FIELDS,
+    metadata_fields: tuple[StationMetadataField, ...] = STATION_METADATA_FIELDS,
 ) -> None:
-    """Publish verified format-v3 ``il_iwa`` catalogue artifacts to ``destination``."""
+    """Publish verified format-v4 ``il_iwa`` catalogue artifacts to ``destination``."""
     publish_catalogue_dir(
         Path(destination),
         provider_info=catalogue.provider_info,

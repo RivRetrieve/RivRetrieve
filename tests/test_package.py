@@ -44,6 +44,8 @@ def test_init_public_surface_exports_catalogue_and_retrieval_functions() -> None
         "from_frame",
         "map",
         "metadata",
+        "metadata_by_provider",
+        "metadata_fields",
         "pick",
         "policy",
         "products",
@@ -80,6 +82,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "ba_fhmzbih": (180, 0, 0),
         "be_wal": (20_956, 0, 0),
         "bg_nimh": (136, 0, 0),
+        "it_bolzano": (150, 0, 0),
         "br_ana": (107_484, 0, 0),
         "ca_eccc": (16_114, 0, 0),
         "ch_foen": (48_276, 0, 0),
@@ -93,6 +96,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "fr_hydroportail": (12_818, 0, 0),
         "ie_opw": (4_620, 0, 0),
         "it_arpae": (525, 496, 525),
+        "it_piemonte": (1_334, 1_219, 1_219),
         "lt_lhmt": (194, 0, 0),
         "nl_rws": (5_512, 0, 0),
         "no_nve": (44_118, 0, 0),
@@ -100,7 +104,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "si_arso": (11_142, 4_038, 4_038),
         "th_thaiwater": (1_650, 0, 0),
         # Modern metadata UTC ranges do not establish calendar observation support.
-        "usgs_nwis": (177_852, 0, 0),
+        "usgs_nwis": (177_750, 0, 0),
         "uk_nrfa": (9_052, 0, 0),
     }
     expected_station_product_columns = (
@@ -131,6 +135,8 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "fr_hydroportail",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
+        "it_piemonte",
         "lt_lhmt",
         "nl_rws",
         "no_nve",
@@ -150,6 +156,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["bg_nimh"] = (
         None,
         "При всяко публикуване, разпространение или интегриране на данните — независимо от формата и целта — потребителят е длъжен ясно и видимо да посочи НИМХ като източник на първичните данни, включително когато данните са обработени, агрегирани или комбинирани с други източници.",
+    )
+    expected_provider_terms["it_bolzano"] = (
+        "Creative Commons CC0 1.0 Universale - Public Domain Dedication (CC0 1.0)",
+        None,
     )
     expected_provider_terms["ch_foen"] = ("Freie Nutzung. Quellenangabe ist Pflicht.", None)
     expected_provider_terms["co_ideam"] = (
@@ -195,6 +205,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["it_arpae"] = (
         "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
         "citare la fonte, indicando “Arpae Emilia-Romagna” e l’indirizzo URL: https://www.arpae.it/, e segnalare se sono state apportate modifiche; fornire un link alla licenza (https://creativecommons.org/licenses/by/4.0/deed.it)",
+    )
+    expected_provider_terms["it_piemonte"] = (
+        "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
+        "Fonte: Arpa Piemonte - www.arpa.piemonte.it",
     )
     expected_provider_terms["nl_rws"] = (
         "Op de inhoud van deze website is de Creative Commons zero verklaring (CC0) van toepassing. Dit houdt in dat hergebruik van de inhoud van deze site is toegestaan, tenzij bij een bepaald onderdeel staat aangegeven dat een auteursrechtelijke uitzondering van toepassing is.",

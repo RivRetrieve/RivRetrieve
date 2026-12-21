@@ -10,7 +10,7 @@
 | Read from | Israel National Open Data Portal CKAN DataStore (`data.gov.il/api/3/action/`) |
 | Quantities | Discharge and stage |
 | Stations in the catalogue | 459 gauges from `hydro_station` (248 with verified non-null observations). Availability depends on quantity and period |
-| Station metadata | Hebrew station name, main drainage basin, and catchment area (`km2`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Hebrew station name, catchment drainage area (`km2`), plus six Hebrew extra fields (`extra=True`). Inspect with `rr.metadata_fields("il_iwa")`; see [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("il_iwa")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | History available | Multi-period archive from hydrological year 1943/1944 to 2023/2024, plus annual-volume-only rows from 1921/1922; updated periodically rather than real-time |
@@ -93,11 +93,18 @@ gauge has data for a given quantity or period.
 Station coordinates for 458 gauges are converted from Israel's statutory national
 grid (Israeli Transverse Mercator, `EPSG:2039`, which is unstated in the CKAN
 field metadata) to `EPSG:4326`. Station `17141` has missing coordinates in
-`hydro_station` and is packaged with `crs="unknown"`. Station metadata preserves
-the source catchment area (`שטח היקוות (קמ''ר)`) verbatim in km², including
-undocumented values `99999` at karst headwater gauges `30110` (Banyas) and
-`30131` (Dan) and `0` at gauge `23103` (Haro'a); 15 stations also carry a
-shared-catchment flag (`שטח משותף`) in the source registry.
+`hydro_station` and is packaged with `crs="unknown"`. Station metadata leaves
+core `water_body_name` and `elevation_m` null because `hydro_station` publishes
+a main-stream drainage basin (`תחום התנקזות של נחל ראשי`) instead of an
+individual watercourse and includes no station elevation column. Catchment area
+(`שטח היקוות (קמ''ר)`) is preserved verbatim in km², including undocumented
+values `99999` at karst headwater gauges `30110` (Banyas) and `30131` (Dan) and
+`0` at gauge `23103` (Haro'a). Pass `extra=True` to `rr.metadata(...)` for the
+six verbatim Hebrew extra columns, including the `שטח משותף` artificial
+disturbance flag (15 stations with at least 20% reservoir or diversion
+influence) and the informational-only operational status (`סטטוס תחנה נוכחי`,
+reflecting the 18 December 2026 snapshot). Call `rr.metadata_fields("il_iwa")`
+to inspect exact column names, types, and publisher notes.
 
 Current scope covers river discharge and stage from `level_discharge`,
 `hidrograph`, and `maxdischarge_yearlyvolume`. Springs (`spring_discharge`,

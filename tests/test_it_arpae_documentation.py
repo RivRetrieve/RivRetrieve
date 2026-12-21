@@ -70,11 +70,12 @@ def test_it_arpae_page_selection_discovery_and_catalogue_claims_are_offline(
     assert len(series_table) == 3  # type: ignore[arg-type]
     metadata = namespace["station_info"].row(0, named=True)  # type: ignore[attr-defined]
     assert metadata["station_name"] == "Bobbio"
-    assert metadata["water_body_name_value"] == ["TREBBIA"]
-    assert metadata["drainage_area_value"] is None
-    assert metadata["elevation_field"] == ["height"]
-    assert metadata["elevation_value"] == ["272.0"]
-    assert metadata["elevation_unit"] == ["m"]
+    assert metadata["water_body_name"] == "TREBBIA"
+    assert metadata["drainage_area_km2"] is None
+    assert metadata["elevation_m"] == pytest.approx(272.0)
+    elev_field = rr.metadata_fields("it_arpae").filter(pl.col("core_column") == "elevation_m").row(0, named=True)
+    assert elev_field["source_field"] == "height"
+    assert elev_field["source_unit"] == "m"
 
     policy = namespace["request_policy"]
     assert {item.service_id for item in policy.services} == {  # type: ignore[attr-defined]
@@ -143,7 +144,7 @@ def test_it_arpae_page_selection_discovery_and_catalogue_claims_are_offline(
     assert "providers/it_arpae.md" in (ROOT / "mkdocs.yml").read_text()
     assert "[`it_arpae`](providers/it_arpae.md)" in (ROOT / "docs/station-metadata.md").read_text()
     assert (
-        "| Italy (Emilia-Romagna) | Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC) | `it_arpae` | 380 | Open |"
+        "| Italy | Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC) | `it_arpae` | 380 | Open |"
         in (ROOT / "README.md").read_text()
     )
 

@@ -45,25 +45,18 @@ def test_be_wal_offline_discovery_stations_products_metadata_and_predicates(
     assert meta_1046.height == 1
     row_1046 = meta_1046.row(0, named=True)
     assert row_1046["station_name"] == "BIERGES"
-    assert row_1046["water_body_name_value"] == ["Dyle"]
-    assert row_1046["drainage_area_value"] == ["310.19"]
-    assert row_1046["drainage_area_unit"] == ["km2"]
-    assert row_1046["elevation_value"] is None
+    assert row_1046["water_body_name"] == "Dyle"
+    assert row_1046["drainage_area_km2"] == pytest.approx(310.19)
+    assert row_1046["elevation_m"] is None
 
-    source_meta_7102 = rr.metadata(rr.find(provider="be_wal", station="7102"), view="source")
-    assert source_meta_7102.filter(pl.col("attribute_role") == "drainage_area")["state"].to_list() == ["source_null"]
-    assert source_meta_7102.filter(pl.col("attribute_role") == "elevation")["state"].to_list() == ["no_metadata"]
+    meta_7102 = rr.metadata(rr.find(provider="be_wal", station="7102")).row(0, named=True)
+    assert meta_7102["drainage_area_km2"] is None
+    assert meta_7102["elevation_m"] is None
 
-    all_source_meta = rr.metadata(selection, view="source")
-    assert (
-        all_source_meta.filter(
-            (pl.col("attribute_role") == "drainage_area") & (pl.col("state") == "source_null")
-        ).height
-        == 81
-    )
-    assert all_source_meta.filter(pl.col("attribute_role") == "elevation")["state"].unique().to_list() == [
-        "no_metadata"
-    ]
+    all_meta = rr.metadata(selection)
+    assert all_meta.filter(pl.col("drainage_area_km2").is_null()).height == 81
+    assert all_meta.filter(pl.col("elevation_m").is_not_null()).height == 0
+    assert "elevation_m" not in rr.metadata_fields("be_wal")["core_column"].drop_nulls().to_list()
 
     # Physical predicate filtering: gauge-zero vs above-sea-level stage and complete cadence facts.
     daily_stage = rr.find(provider="be_wal", quantity="stage", frequency="P1D", statistic="mean")
