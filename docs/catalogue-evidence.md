@@ -110,9 +110,12 @@ entry stores `provider_id`, `column`, `source_field`, `core_column`, `in_extra`,
 is listed in `croissant.json`'s `distribution`.
 
 For each declared field, `support_fact` names an exact `metadata.<source_field>`
-fact, or `metadata.<source_scope>.<source_field>` for a scoped field.
-`datum_support_fact`, when present, names the corresponding fact with a `.datum`
-suffix. The synthesized `source_scopes` column carries `support_fact=null`. In
+fact, or `metadata.<source_scope>.<source_field>` for a scoped field; native
+datum-field rows (`core_column="elevation_datum"`) reference their owning
+elevation field's `.datum` fact (`metadata.<elevation_source_field>.datum` or
+`metadata.<source_scope>.<elevation_source_field>.datum`).
+`datum_support_fact`, when present on an `elevation_m` row, names that same
+`.datum` fact. The synthesized `source_scopes` column carries `support_fact=null`. In
 `croissant.json`, each supported `cr:Field` in the `station_metadata` RecordSet
 carries a `subjectOf` CreativeWork fact locator (or list of locators when
 multiple source fields map into one shared core column) pointing to

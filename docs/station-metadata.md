@@ -47,7 +47,7 @@ or metadata value does not guarantee observations for a quantity or period.
 | `water_body_name` | `String` | The single distinct nonblank supported water-body name, or null when absent or conflicting. |
 | `latitude` | `Float64` | Latitude from the packaged station catalogue, unchanged. |
 | `longitude` | `Float64` | Longitude from the packaged station catalogue, unchanged. |
-| `crs` | `String` | The coordinate reference system of the coordinates, such as `EPSG:4269`, or `unknown` when unstated. |
+| `crs` | `String` | The coordinate reference system of the coordinates, such as `EPSG:4326`, or `unknown` when unstated. |
 | `drainage_area_km2` | `Float64` | Total or gross catchment drainage area converted to square kilometres (`km²`), or null when absent, unconvertible, or conflicting. |
 | `elevation_m` | `Float64` | Station or gauge elevation converted to metres (`m`), or null when absent, unconvertible, or conflicting. |
 | `elevation_datum` | `String` | Published vertical datum label or code associated with `elevation_m` (such as `NAVD88`), kept verbatim, or null when unstated. |
@@ -736,7 +736,7 @@ replaces per-row attribute inspection with a 14-column schema-level table:
 | `datum` | `String` | Documented constant datum label for an elevation field, or null. |
 | `datum_column` | `String` | Native datum column paired with an elevation field, or null. |
 | `source_scope` | `String` | Source endpoint or table scope where declared, or null. |
-| `support_fact` | `String` | Provenance fact name in `provenance_facts.parquet` (`metadata.<source_field>` or `metadata.<source_scope>.<source_field>`), or null for synthesized `source_scopes`. |
+| `support_fact` | `String` | Provenance fact name in `provenance_facts.parquet` (`metadata.<source_field>`, `metadata.<source_scope>.<source_field>`, or the owning elevation field's `.datum` fact for native `elevation_datum` rows), or null for synthesized `source_scopes`. |
 | `datum_support_fact` | `String` | Provenance fact name supporting the datum association (`.datum` suffix), or null. |
 | `description` | `String` | Plain-English convenience summary of official agency documentation, or null when undocumented. |
 | `reference_url` | `String` | Authoritative official agency documentation URL, or null when none is linked. |

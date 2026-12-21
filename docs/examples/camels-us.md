@@ -136,7 +136,7 @@ catalogue offline without making a network request.
 ```python
 meta = rr.metadata(camels, extra=True)
 
-with pl.Config(fmt_str_lengths=60, tbl_width_chars=140):
+with pl.Config(fmt_str_lengths=60, tbl_width_chars=160):
     print(
         meta.select(
             "station_id",

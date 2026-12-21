@@ -48,6 +48,13 @@ def _escape_cell(text: str) -> str:
     return " ".join(text.split()).replace("|", r"\|")
 
 
+def _link_cell(url: str | None) -> str:
+    if url is None:
+        return "-"
+    encoded = url.replace("(", "%28").replace(")", "%29").replace("|", "%7C")
+    return f"[Agency docs]({encoded})"
+
+
 def _code_cell(text: str | None) -> str:
     if text is None:
         return "-"
@@ -158,7 +165,7 @@ def render_field_guides(fields: pl.DataFrame, providers: Sequence[str]) -> str:
             description = row["description"]
             values.append(_escape_cell(description) if description is not None else "Not documented")
             reference_url = row["reference_url"]
-            values.append(f"[Agency docs]({reference_url})" if reference_url is not None else "-")
+            values.append(_link_cell(reference_url))
             table_lines.append("| " + " | ".join(values) + " |")
 
         blocks.append(

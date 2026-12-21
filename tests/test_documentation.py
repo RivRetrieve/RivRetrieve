@@ -50,18 +50,19 @@ def test_camels_example_selects_documented_gauges_without_network(monkeypatch, c
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
 def test_camels_example_metadata_block_runs_offline(capsys):
-    blocks = python_blocks(ROOT / "docs/examples/camels-us.md")
-    metadata_block = next(block for block in blocks if "rr.metadata(" in block)
+    text = (ROOT / "docs/examples/camels-us.md").read_text(encoding="utf-8")
+    match = re.search(
+        r"```python\n(meta = rr\.metadata\(.*?)```\n\nOutput:\n\n```text\n(.*?)```",
+        text,
+        re.DOTALL,
+    )
+    assert match is not None
+    metadata_block, expected_output = match.groups()
     gauges = rr.find(provider="usgs_nwis", quantity="discharge", frequency="P1D", statistic="mean")
     camels = rr.pick(gauges, station=["01013500", "01022500", "01030500"])
     scope = {"pl": pl, "rr": rr, "camels": camels}
     exec(compile(metadata_block, "camels-us.md:metadata", "exec"), scope)
-    output = capsys.readouterr().out
-    assert "drainage_area_km2" in output
-    assert "01013500" in output
-    assert "2253.289656" in output
-    assert "drain_area_va" in output
-    assert "contrib_drain_area_va" in output
+    assert capsys.readouterr().out == expected_output
 
 
 PAGES = [
@@ -403,7 +404,7 @@ def test_metadata_field_guides_render_all_providers_and_populated_docs():
                 "support_fact": "metadata.legacy_sitefile.alt_va",
                 "datum_support_fact": "metadata.legacy_sitefile.alt_va.datum",
                 "description": "Gage | land-surface altitude.",
-                "reference_url": "https://example.org/docs/alt_va",
+                "reference_url": "https://example.org/docs/alt_(va)|1",
             },
             {
                 "provider_id": "demo_minimal",
@@ -429,7 +430,7 @@ def test_metadata_field_guides_render_all_providers_and_populated_docs():
         ["demo_documented", "demo_empty", "demo_minimal"],
     )
     assert r"Gage \| land-surface altitude." in sample
-    assert "[Agency docs](https://example.org/docs/alt_va)" in sample
+    assert "[Agency docs](https://example.org/docs/alt_%28va%29%7C1)" in sample
     assert "from `alt_datum_cd`" in sample
     assert "<summary><code>demo_empty</code> (0 fields)</summary>" in sample
     minimal_section = sample.split("<summary><code>demo_minimal</code> (1 field)</summary>", 1)[1]
