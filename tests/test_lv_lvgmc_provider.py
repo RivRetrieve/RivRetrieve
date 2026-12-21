@@ -397,3 +397,32 @@ def test_catalogue_builder_validation_and_metadata_withholding() -> None:
     dup_csv = stations_csv + b"HD073548,Dup,2000,3999,56,23,1,1,23.5,56.5,1.0\n"
     with pytest.raises(FatalContractError):
         station_native_table(dup_csv, assoc, retrieved_at=RetrievedAt(_RETRIEVED))
+
+
+@pytest.mark.usefixtures("reuse_packaged_catalogues")
+def test_packaged_station_metadata_v4_fields_and_values() -> None:
+    import rivretrieve as rr
+
+    selection = rr.find(provider="lv_lvgmc")
+    core = rr.metadata(selection)
+    assert core.height == 74
+    assert core["station_name"].null_count() == 0
+    assert core["water_body_name"].null_count() == 74
+    assert core["drainage_area_km2"].null_count() == 74
+    assert core["elevation_m"].null_count() == 74
+    assert core["elevation_datum"].null_count() == 74
+
+    extra = rr.metadata(selection, extra=True)
+    assert "BEGIN_DATE" in extra.columns
+    assert "END_DATE" not in extra.columns
+    assert "ELEVATION" not in extra.columns
+    assert extra["BEGIN_DATE"].null_count() == 0
+    assert extra.filter(extra["station_id"] == "HD073151")["BEGIN_DATE"].to_list() == ["1906.08.02 00:00:00"]
+
+    fields = rr.metadata_fields("lv_lvgmc")
+    assert fields.select("column", "source_field", "core_column", "in_extra", "dtype").rows() == [
+        ("NAME", "NAME", "station_name", False, "String"),
+        ("BEGIN_DATE", "BEGIN_DATE", None, True, "String"),
+    ]
+    assert fields["reference_url"].to_list() == [STATIONS_RESOURCE_URL, STATIONS_RESOURCE_URL]
+    assert fields["description"].null_count() == 0

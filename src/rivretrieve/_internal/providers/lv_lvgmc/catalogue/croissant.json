@@ -77,16 +77,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "1c35e17085da4468d040c5a4180b871c15f340a1526c3fed923202bf54ade57c",
-      "contentSize": "12706 B"
+      "sha256": "28df5954317d39295f6bf2a89e713f0ed349eb8a3353e3dc2c1ff5c063aec9d7",
+      "contentSize": "12711 B"
     },
     {
       "@id": "provenance_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "59bbfb0daf5f6f4a82fcefb0d31849e185efbbc6d4b3cfe8566a402fc0120440",
-      "contentSize": "2618 B"
+      "sha256": "2d6b29a8ea75c19ec9eec80e4e15c9c8db7f20bd7916d94cb4841cf655baebe5",
+      "contentSize": "2610 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -101,31 +101,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "cd99fe6847db0cd86ae3164edb873fd941fc3859fd3fa3204b1cbdb14e850fcd",
-      "contentSize": "2295 B"
+      "sha256": "72db729cd5a4834c276bcded413e2ee7e1c55ec1205bfced99b06df1c0b5d957",
+      "contentSize": "2257 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "2131480080bb1a45ed14d63f8d96fcab4f9b04d57fa85195a354f28d6f657731",
-      "contentSize": "1348 B"
+      "sha256": "4f39a34620f1cd6f560609289da0f3fc10fa3a756ab96c93a0f9b314728179bc",
+      "contentSize": "1367 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "c8744a424793a0461acfd2c5ef1a890f2122d09c2f6d2c33df821b64ab92cd46",
-      "contentSize": "1557 B"
+      "sha256": "df0d1fa8fb74133e64c6948ec920ac770c15578ba954b0bbab01ba9e641a816f",
+      "contentSize": "1561 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "b388961a4f64b582e9a115590d54c8f4be6e68b821c43c30a04a0437167b918a",
+      "sha256": "53264db412de1f29da6a38503175e12bf8a1cec3c442f57dcff57f21a3a95bf9",
       "contentSize": "118 B"
     },
     {
@@ -157,8 +157,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "3d1ecdc92b53d29fa57948b774986c09115b756759026b810f202691c49301c9",
-      "contentSize": "6692 B"
+      "sha256": "ab28bcf0f1dd8674b9308cb01d603a63f533f82b76e23e2684942f4084cf880d",
+      "contentSize": "4166 B"
+    },
+    {
+      "@id": "metadata_fields.json",
+      "@type": "cr:FileObject",
+      "contentUrl": "metadata_fields.json",
+      "encodingFormat": "application/json",
+      "sha256": "5429f60457f825abf3bf5d515059f307838d5dd069175c08abfc5d4ff0a1f53d",
+      "contentSize": "1071 B"
     }
   ],
   "recordSet": [
@@ -870,7 +878,7 @@
           }
         },
         {
-          "@id": "station_metadata/source_field",
+          "@id": "station_metadata/station_name",
           "@type": "cr:Field",
           "dataType": "sc:Text",
           "source": {
@@ -878,111 +886,19 @@
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "source_field"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_scope",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_scope"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_value",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_value"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_dtype",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_dtype"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_unit",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_unit"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/state",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "state"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/attribute_role",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "attribute_role"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/support_fact",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "support_fact"
+              "column": "station_name"
             }
           },
-          "references": {
-            "fileObject": {
-              "@id": "provenance_facts.parquet"
-            },
-            "extract": {
-              "column": "name"
-            }
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.NAME",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
           }
         },
         {
-          "@id": "station_metadata/source_datum",
+          "@id": "station_metadata/water_body_name",
           "@type": "cr:Field",
           "dataType": "sc:Text",
           "source": {
@@ -990,12 +906,38 @@
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "source_datum"
+              "column": "water_body_name"
             }
           }
         },
         {
-          "@id": "station_metadata/source_datum_field",
+          "@id": "station_metadata/drainage_area_km2",
+          "@type": "cr:Field",
+          "dataType": "sc:Float",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "drainage_area_km2"
+            }
+          }
+        },
+        {
+          "@id": "station_metadata/elevation_m",
+          "@type": "cr:Field",
+          "dataType": "sc:Float",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "elevation_m"
+            }
+          }
+        },
+        {
+          "@id": "station_metadata/elevation_datum",
           "@type": "cr:Field",
           "dataType": "sc:Text",
           "source": {
@@ -1003,12 +945,12 @@
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "source_datum_field"
+              "column": "elevation_datum"
             }
           }
         },
         {
-          "@id": "station_metadata/source_datum_dtype",
+          "@id": "station_metadata/BEGIN_DATE",
           "@type": "cr:Field",
           "dataType": "sc:Text",
           "source": {
@@ -1016,33 +958,19 @@
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "source_datum_dtype"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/datum_support_fact",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "datum_support_fact"
+              "column": "BEGIN_DATE"
             }
           },
-          "references": {
-            "fileObject": {
-              "@id": "provenance_facts.parquet"
-            },
-            "extract": {
-              "column": "name"
-            }
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.BEGIN_DATE",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
           }
         }
       ],
-      "description": "Station names from VSIA \"Latvijas Vides, ģeoloģijas un meteoroloģijas centrs\" (LVĢMC) published under CC0-1.0 on Latvia's Open Data Portal (https://data.gov.lv/dati/lv/dataset/hidrometeorologiskie-noverojumi). The 74 retained HD* stations are LVĢMC surface-water stations covering rivers, lakes, and reservoirs (no water-body type column is published in hidro_stacijas.csv); the 10 coastal sea stations (SEHL/SEDUT) are excluded. The source ELEVATION column is intentionally withheld from canonical station metadata because seven below-sea-level stations lack minus signs in hidro_stacijas.csv relative to LVĢMC's own archive and PRIS station tables, two further stations differ in value, and no vertical datum is stated for ELEVATION. It remains preserved verbatim in the retained native table."
+      "description": "Station metadata from VSIA \"Latvijas Vides, ģeoloģijas un meteoroloģijas centrs\" (LVĢMC) published under CC0-1.0 on Latvia's Open Data Portal (https://data.gov.lv/dati/lv/dataset/hidrometeorologiskie-noverojumi), from hidro_stacijas.csv (last modified 2025-03-31, retrieved 2026-12-18). The 74 retained HD* stations are LVĢMC inland surface-water stations covering rivers, lakes, and reservoirs; the 10 coastal sea stations (SEHL/SEDUT) are excluded, and hidro_stacijas.csv publishes no water-body name, water-body type, or drainage-area column. BEGIN_DATE is preserved verbatim as YYYY.MM.DD HH:MM:SS with no stated time zone (all 74 stations carry 00:00:00) and records the station operating start date rather than coverage in the rolling 365-day observation archive. END_DATE is withheld because all 74 retained stations carry LVĢMC's documented active-station sentinel 3999.12.31 23:59:00 in this snapshot. ELEVATION is withheld because seven below-sea-level inland stations lack minus signs in hidro_stacijas.csv relative to LVĢMC's archive and PRIS station tables, two further stations differ in value, and no named vertical datum is stated."
     },
     {
       "@id": "provenance_facts",
