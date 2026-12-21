@@ -21,7 +21,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 # SYKE's own TauluKuvaus/SarakeKuvaus description fields are null for every one of
 # Paikka's coordinate columns (confirmed live 2026-11-07) -- the source never labels
@@ -57,10 +57,10 @@ STATION_METADATA_NOTICE = (
     "metadata projection is produced by RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("station_name", "Nimi"),
-    MetadataField("water_body_name", "VesalNimi"),
-    MetadataField("water_body_name", "PaaVesalNimi"),
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField("Nimi", "String", core_column="station_name"),
+    StationMetadataField("VesalNimi", "String", core_column="water_body_name"),
+    StationMetadataField("PaaVesalNimi", "String", core_column="water_body_name"),
 )
 
 NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("paikka_site_list",)
@@ -126,7 +126,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/fi_syke/official/catalogue.json", None),
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/fi_syke/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/fi_syke/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/fi_syke/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/fi_syke/origins.py", "STATION_METADATA_NOTICE"),

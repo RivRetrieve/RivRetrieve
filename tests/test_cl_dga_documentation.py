@@ -157,27 +157,24 @@ def test_cl_dga_page_catalogue_links_and_offline_selection(monkeypatch: pytest.M
         ("discharge_monthly_mean", "Caudal_Medio_mensual", "P1M", "mean")
     ]
 
-    source_meta = rr.metadata(all_cl, view="source").filter(
-        rr.metadata(all_cl, view="source")["state"] != "no_metadata"
-    )
+    fields = rr.metadata_fields("cl_dga")
     role_fields = {
-        role: sorted(source_meta.filter(source_meta["attribute_role"] == role)["source_field"].unique().to_list())
-        for role in ("station_name", "water_body_name", "drainage_area", "elevation")
+        core: sorted(fields.filter(fields["core_column"] == core)["source_field"].to_list())
+        for core in ("station_name", "water_body_name", "drainage_area_km2", "elevation_m")
     }
     assert role_fields == {
         "station_name": ["NOMBRE ESTACION"],
         "water_body_name": [],
-        "drainage_area": [],
-        "elevation": ["ALTITUD"],
+        "drainage_area_km2": [],
+        "elevation_m": ["ALTITUD"],
     }
-    zero_elev = source_meta.filter(
-        (source_meta["station_id"] == "01001002") & (source_meta["attribute_role"] == "elevation")
-    ).row(0, named=True)
-    assert zero_elev["state"] == "source_null"
-    assert zero_elev["source_datum"] is None
-    elev_rows = source_meta.filter(source_meta["attribute_role"] == "elevation")
-    assert elev_rows.filter(elev_rows["state"] == "value").height == 700
-    assert elev_rows.filter(elev_rows["state"] == "source_null").height == 84
+    cl_meta = rr.metadata(all_cl, extra=True)
+    zero_elev = cl_meta.filter(cl_meta["station_id"] == "01001002").row(0, named=True)
+    assert zero_elev["ALTITUD"] is None
+    assert zero_elev["elevation_m"] is None
+    assert zero_elev["elevation_datum"] is None
+    assert cl_meta.filter(cl_meta["elevation_m"].is_not_null()).height == 700
+    assert cl_meta.filter(cl_meta["elevation_m"].is_null()).height == 84
 
     descriptor = rr.describe("cl_dga")
     assert descriptor["name"] == "rivretrieve-cl_dga-catalogue"

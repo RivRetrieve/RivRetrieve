@@ -16,7 +16,7 @@
 | Stations in the catalogue | 2,984 stations listed with at least one discharge, river level or Qualified water temperature series, whether Active, Suspended or Closed (19 December 2026) |
 | Availability | Every station-product is `unknown`. The Environment Agency lists the series for the station, but RivRetrieve has not checked that readings exist, and some listed series have none |
 | Coordinates | Latitude and longitude as published. The Environment Agency does not state their reference system, so `crs` is `unknown` |
-| Station metadata | Station name, water-body name and drainage area (km²); no elevation. A station that publishes more than one name or river name has no value for that field. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name and drainage area (km²); no elevation. Where a station publishes more than one name or river name, that shared column is empty and `rr.metadata(selection, extra=True)` lists every published value. It also gives opening and closing dates, other agency identifiers, and station status and notes as listed on 19 December 2026. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | One request in flight, as the Environment Agency asks, and at least 1 second between request starts, a conservative RivRetrieve choice because no numeric rate is published. You can override both with `rr.RequestPolicy`. Inspect with `rr.policy("uk_ea")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by publisher | [Open Government Licence v3](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) (`OGL 3`) |

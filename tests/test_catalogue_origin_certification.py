@@ -142,6 +142,7 @@ def _adapter(
         "ee_est",
         "ie_opw",
         "it_arpae",
+        "it_piemonte",
         "pe_senamhi",
         "si_arso",
     }:
@@ -159,7 +160,7 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider in {"bg_nimh", "cl_dga", "uk_ea"}:
+    if provider in {"bg_nimh", "cl_dga", "it_bolzano", "uk_ea"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -303,6 +304,8 @@ def _adapter(
         "ee_est",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
+        "it_piemonte",
         "pe_senamhi",
         "si_arso",
         "uk_ea",
@@ -436,6 +439,8 @@ DECLARATIONS = {
         "fr_hydroportail",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
+        "it_piemonte",
         "lt_lhmt",
         "nl_rws",
         "no_nve",
@@ -484,6 +489,8 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "fi_syke",
             "ie_opw",
             "it_arpae",
+            "it_bolzano",
+            "it_piemonte",
             "nl_rws",
             "pe_senamhi",
             "si_arso",
@@ -537,6 +544,8 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "fi_syke",
             "ie_opw",
             "it_arpae",
+            "it_bolzano",
+            "it_piemonte",
             "nl_rws",
             "pe_senamhi",
             "si_arso",
@@ -696,6 +705,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("longitude", FloatConversion()),
             "crs": documented("https://www.danubehis.org/results/BG16850_HYDRO"),
         },
+        (ProviderId("it_bolzano"), "stations"): {
+            "provider_id": authored("it_bolzano"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude", FloatConversion()),
+            "longitude": field("longitude", FloatConversion()),
+            "crs": documented("https://geoservices.buergernetz.bz.it/services/meteo/v1/stations?coord_sys=EPSG:4326"),
+        },
         (ProviderId("ca_eccc"), "stations"): {
             "provider_id": authored("ca_eccc"),
             "station_id": field("STATION_NUMBER"),
@@ -839,6 +855,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("latitude"),
             "longitude": field("longitude"),
             "crs": documented("https://apps.arpae.it/REST/meteo_opendata_stazioni"),
+        },
+        (ProviderId("it_piemonte"), "stations"): {
+            "provider_id": authored("it_piemonte"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude"),
+            "longitude": field("longitude"),
+            "crs": documented("https://utility.arpa.piemonte.it/meteoidro/stazione_idrologica/"),
         },
         (ProviderId("pl_imgw"), "stations"): {
             "provider_id": authored("pl_imgw"),
@@ -1099,6 +1122,8 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("fr_hydroportail"), "stations"): (6_409, "EPSG:4326"),
     (ProviderId("ie_opw"), "stations"): (385, "EPSG:4326"),
     (ProviderId("it_arpae"), "stations"): (380, "EPSG:4326"),
+    (ProviderId("it_bolzano"), "stations"): (55, "EPSG:4326"),
+    (ProviderId("it_piemonte"), "stations"): (144, "EPSG:4326"),
     (ProviderId("lt_lhmt"), "stations"): (97, "EPSG:4326"),
     (ProviderId("uk_ea"), "stations"): (2_984, "unknown"),
     (ProviderId("uk_nrfa"), "stations"): (1_604, "EPSG:4326"),
@@ -1234,7 +1259,7 @@ def _catalogue_recording_paths(provider: str, *, scopes: tuple[str, ...] = ()) -
                 if not any(evidence["recording"]["repository_path"].startswith(scope + "/") for scope in scopes)
             }
             | {path for path in declared_support if not any(path.startswith(scope + "/") for scope in scopes)}
-            | ({"maintenance/catalogue/station_metadata/review.json"} if origins is not None else set())
+            | ({f"maintenance/catalogue/{provider}/station_metadata.json"} if origins is not None else set())
             | set(scopes)
         )
     )
@@ -1278,7 +1303,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/au_bom/official",
                 "maintenance/catalogue/au_bom/official/catalogue.json",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/au_bom/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1286,7 +1311,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/fi_syke/official",
                 "maintenance/catalogue/fi_syke/official/catalogue.json",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/fi_syke/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1328,6 +1353,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/pe_senamhi/official",
                 "maintenance/catalogue/pe_senamhi/official/selection.json",
+                "maintenance/catalogue/pe_senamhi/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1335,6 +1361,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/at_ehyd/official",
                 "maintenance/catalogue/at_ehyd/official/selection.json",
+                "maintenance/catalogue/at_ehyd/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1342,6 +1369,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/be_wal/official",
                 "maintenance/catalogue/be_wal/official/selection.json",
+                "maintenance/catalogue/be_wal/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1349,6 +1377,15 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/bg_nimh/official",
                 "maintenance/catalogue/bg_nimh/official/selection.json",
+                "maintenance/catalogue/bg_nimh/station_metadata.json",
+            ),
+        ),
+        pytest.param(
+            "it_bolzano",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/it_bolzano/official",
+                "maintenance/catalogue/it_bolzano/official/selection.json",
+                "maintenance/catalogue/it_bolzano/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1356,6 +1393,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/dk_vanda/official",
                 "maintenance/catalogue/dk_vanda/official/selection.json",
+                "maintenance/catalogue/dk_vanda/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1363,6 +1401,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ee_est/official",
                 "maintenance/catalogue/ee_est/official/selection.json",
+                "maintenance/catalogue/ee_est/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1370,6 +1409,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ie_opw/official",
                 "maintenance/catalogue/ie_opw/official/selection.json",
+                "maintenance/catalogue/ie_opw/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1377,6 +1417,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/uk_ea/official",
                 "maintenance/catalogue/uk_ea/official/selection.json",
+                "maintenance/catalogue/uk_ea/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1384,20 +1425,29 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/it_arpae/official",
                 "maintenance/catalogue/it_arpae/official/selection.json",
+                "maintenance/catalogue/it_arpae/station_metadata.json",
+            ),
+        ),
+        pytest.param(
+            "it_piemonte",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/it_piemonte/official",
+                "maintenance/catalogue/it_piemonte/official/selection.json",
+                "maintenance/catalogue/it_piemonte/station_metadata.json",
             ),
         ),
         pytest.param(
             "de_pegelonline",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/de_pegelonline/official",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/de_pegelonline/station_metadata.json",
             ),
         ),
         pytest.param(
             "nl_rws",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/nl_rws/official",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/nl_rws/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1405,14 +1455,14 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ch_foen/official",
                 "maintenance/catalogue/station_metadata/sources/ch_foen",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/ch_foen/station_metadata.json",
             ),
         ),
         pytest.param(
             "cl_dga",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/cl_dga/official",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/cl_dga/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1420,6 +1470,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/co_ideam/official",
                 "maintenance/catalogue/co_ideam/official/selection.json",
+                "maintenance/catalogue/co_ideam/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1450,7 +1501,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
                 "maintenance/catalogue/uk_nrfa/inputs",
                 "maintenance/catalogue/uk_nrfa/inputs/crs-clarification.eml",
                 "maintenance/catalogue/uk_nrfa/series-identity",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/uk_nrfa/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1521,7 +1572,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ar_ina/official",
                 "maintenance/catalogue/ar_ina/official/selection.json",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/ar_ina/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1529,6 +1580,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/si_arso/official",
                 "maintenance/catalogue/si_arso/official/selection.json",
+                "maintenance/catalogue/si_arso/station_metadata.json",
             ),
         ),
     ],
@@ -1588,6 +1640,8 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fi_syke",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
+        "it_piemonte",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1611,6 +1665,8 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
+        "it_piemonte",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1681,6 +1737,8 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fi_syke",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
+        "it_piemonte",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1720,6 +1778,8 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fr_hubeau",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
+        "it_piemonte",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1736,6 +1796,8 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
+        "it_piemonte",
         "pe_senamhi",
         "si_arso",
         "uk_ea",
@@ -1865,9 +1927,10 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     }
     if adapter.provider_id == "usgs_nwis":
         expected_names.add("monitoring_locations.json")
-    elif adapter.provider_id in {"ee_est", "it_arpae"}:
+    elif adapter.provider_id in {"ee_est", "it_arpae", "it_piemonte"}:
         expected_names.add("station_codes.json")
     expected_names.add("station_metadata.parquet")
+    expected_names.add("metadata_fields.json")
     assert rebuilt_names == expected_names
     from polars.testing import assert_frame_equal
 
@@ -1889,10 +1952,11 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "physical_facts.parquet",
         "source_series.parquet",
         "series_claims.parquet",
+        "metadata_fields.json",
     }
     if adapter.provider_id == "usgs_nwis":
         unchanged.add("monitoring_locations.json")
-    elif adapter.provider_id in {"ee_est", "it_arpae"}:
+    elif adapter.provider_id in {"ee_est", "it_arpae", "it_piemonte"}:
         unchanged.add("station_codes.json")
     for name in unchanged:
         committed = (catalogue_dir / name).read_bytes()

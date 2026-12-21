@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 
+import polars as pl
 import polars.testing as pl_testing
 import pytest
 
@@ -104,6 +105,49 @@ def install(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[_Sourc
         return source
 
     return _install
+
+
+def test_packaged_station_metadata_keeps_every_published_value() -> None:
+    selection = rr.find(provider="uk_ea")
+    metadata = rr.metadata(selection, extra=True)
+    # (stations with a value, stations with several) in the 19 December 2026 listing.
+    expected = {
+        "label": (2984, 1),
+        "riverName": (2759, 83),
+        "dateOpened": (2983, 0),
+        "dateClosed": (47, 1),
+        "stationGuid": (2984, 1),
+        "wiskiID": (2984, 2),
+        "stationReference": (2238, 0),
+        "RLOIid": (1805, 52),
+        "nrfaStationID": (850, 0),
+        "colocatedStation": (217, 45),
+        "status": (2984, 59),
+        "statusReason": (105, 0),
+        "dataQualityMessage": (17, 0),
+    }
+    assert metadata.height == 2984
+    counts = {
+        field: (
+            metadata[field].drop_nulls().len(),
+            metadata.filter(pl.col(field).list.len() > 1).height if metadata.schema[field] == pl.List else 0,
+        )
+        for field in expected
+    }
+    assert counts == expected
+    assert metadata["drainage_area_km2"].drop_nulls().len() == 731
+    assert metadata["elevation_m"].null_count() == metadata.height
+
+    def station(station_id: str) -> dict[str, object]:
+        return metadata.row(by_predicate=pl.col("station_id") == station_id, named=True)
+
+    two_labels = station("fcdd7420-c000-4db7-99fa-3835a65372fe")
+    assert two_labels["label"] == ["Beach's Mill", "Beach'S Mill"]
+    assert two_labels["station_name"] is None
+    two_rivers = station("0147a8fb-fb06-4f3e-bdcd-01ed17d6af3f")
+    assert two_rivers["riverName"] == ["Hampshire Avon", "River Avon"]
+    assert (two_rivers["station_name"], two_rivers["water_body_name"]) == ("Knapp Mill", None)
+    assert two_rivers["status"] == ["Closed"]
 
 
 def test_all_eleven_products_keep_identity_time_value_unit_and_annotations(install) -> None:

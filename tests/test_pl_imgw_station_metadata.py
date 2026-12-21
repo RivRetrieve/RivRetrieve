@@ -12,7 +12,6 @@ from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, st
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.pl_imgw.origins import STATION_METADATA_FIELDS
 from rivretrieve._internal.providers.pl_imgw.station_metadata import GaugeZeroElevation, build_station_metadata
-from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA, station_metadata_frame
 
 
 @pytest.fixture
@@ -22,7 +21,7 @@ def gauge_metadata():
             {
                 "gauge_id": ["900000001", "900000002", "900000003"],
                 "gauge_altitude": ["1.2300", "2.50", "ND"],
-                "area": ["10.00", "20", "ND"],
+                "area": [10.0, 20.0, None],
             }
         ),
         RetrievedAt(datetime(2026, 1, 1, tzinfo=UTC)),
@@ -40,54 +39,21 @@ def gauge_metadata():
 def test_station_references_preserve_native_strings_and_aligned_lists(gauge_metadata):
     native, stations, elevations = gauge_metadata
     before = native.data.clone()
-    source = build_station_metadata(native, stations, elevations)
-    actual = source.filter(pl.col("attribute_role") == "elevation").select(
-        "station_id",
-        "source_field",
-        "source_value",
-        "source_dtype",
-        "source_unit",
-        "state",
-        "source_datum",
-        "source_datum_field",
-        "source_datum_dtype",
-        "support_fact",
-        "datum_support_fact",
-    )
-    expected = pl.DataFrame(
-        {
-            "station_id": ["900000001", "900000002", "900000003"],
-            "source_field": ["gauge_altitude"] * 3,
-            "source_value": ['"1.2300"', '"2.50"', '"ND"'],
-            "source_dtype": ["String"] * 3,
-            "source_unit": ["m"] * 3,
-            "state": ["value"] * 3,
-            "source_datum": ["Kronsztadt", "EVRF2007", "ND"],
-            "source_datum_field": ["Vertical reference system"] * 3,
-            "source_datum_dtype": ["String"] * 3,
-            "support_fact": ["metadata.elevation.gauge_altitude"] * 3,
-            "datum_support_fact": ["metadata.elevation.gauge_altitude.datum"] * 3,
-        }
-    )
-    assert_frame_equal(actual, expected.cast({"state": SOURCE_METADATA_SCHEMA["state"]}))
-    summary = station_metadata_frame(stations, source, pl.DataFrame()).sort("station_id")
-    assert_frame_equal(
-        summary.select("station_id", "elevation_field", "elevation_value", "elevation_unit", "elevation_datum"),
-        pl.DataFrame(
-            {
-                "station_id": ["900000001", "900000002", "900000003"],
-                "elevation_field": [["gauge_altitude"]] * 3,
-                "elevation_value": [['"1.2300"'], ['"2.50"'], ['"ND"']],
-                "elevation_unit": [["m"]] * 3,
-                "elevation_datum": [["Kronsztadt"], ["EVRF2007"], ["ND"]],
-            }
-        ),
-    )
+    metadata, catalog = build_station_metadata(native, stations, elevations)
+    actual = metadata.sort("station_id")
+    assert actual["station_id"].to_list() == ["900000001", "900000002", "900000003"]
+    assert actual["gauge_altitude"].to_list() == ["1.2300", "2.50", "ND"]
+    assert actual["elevation_m"].to_list() == [1.23, 2.5, None]
+    assert actual["elevation_datum"].to_list() == ["Kronsztadt", "EVRF2007", "ND"]
+    assert actual["drainage_area_km2"].to_list() == [10.0, 20.0, None]
+    assert "area" not in actual.columns
     assert_frame_equal(native.data, before)
-    areas = source.filter(pl.col("attribute_role") == "drainage_area")
-    assert areas["source_value"].to_list() == ['"10.00"', '"20"', '"ND"']
-    assert areas["source_unit"].to_list() == ["square kilometre"] * 3
-    (field,) = (field for field in STATION_METADATA_FIELDS if field.attribute_role == "elevation")
+    by_field = {entry["source_field"]: entry for entry in catalog if entry["source_field"] is not None}
+    assert by_field["gauge_altitude"]["source_unit"] == "m"
+    assert by_field["gauge_altitude"]["support_fact"] == "metadata.gauge_altitude"
+    assert by_field["gauge_altitude"]["datum_support_fact"] == "metadata.gauge_altitude.datum"
+    assert by_field["area"]["source_unit"] == "square kilometre"
+    (field,) = (field for field in STATION_METADATA_FIELDS if field.core_column == "elevation_m")
     assert field.source_facts == ("native.gauge_altitude",)
     assert field.support_facts == ("source.grdc.gauge_zero_height_unit",)
     assert field.datum_support == ("source.grdc.vertical_reference",)

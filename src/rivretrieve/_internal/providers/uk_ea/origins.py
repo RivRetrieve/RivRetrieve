@@ -35,7 +35,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import CoreMetadataTarget, StationMetadataField
 
 REFERENCE_URL = "https://environment.data.gov.uk/hydrology/doc/reference"
 
@@ -51,33 +51,91 @@ STATION_METADATA_NOTICE = (
     "Station metadata from the Environment Agency Hydrology API station listing "
     "(https://environment.data.gov.uk/hydrology/id/stations.json), published under the "
     "Open Government Licence v3 (OGL 3). Station name is the station label and water-body "
-    "name is riverName. Where a station publishes more than one label or riverName, "
-    "RivRetrieve publishes no value for that role rather than choosing, joining or encoding "
-    "the published values. Drainage area is catchmentArea, which the Hydrology API reference "
-    "defines in km2. No elevation is published for these stations. Source names and absence "
-    "remain unchanged."
+    "name is riverName, each only where a station publishes exactly one; every published value "
+    "is kept in the label and riverName columns. Drainage area is catchmentArea, which the "
+    "Hydrology API reference defines in km2. No elevation is published for these stations. "
+    "status, statusReason and dataQualityMessage describe each station as listed on "
+    "19 December 2026 and may since have changed. Source names and absence remain unchanged."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
-        "label",
-        source_scope="hydrology_station_listing",
+_LISTING_SCOPE = "hydrology_station_listing"
+_AS_LISTED = "As listed on 19 December 2026; may since have changed."
+
+
+def _listed(
+    source_field: str,
+    dtype: str,
+    description: str,
+    *,
+    core_column: CoreMetadataTarget | None = None,
+    source_unit: str | None = None,
+    support_fact: str = "source.station.metadata_definitions",
+) -> StationMetadataField:
+    return StationMetadataField(
+        source_field,
+        dtype,
+        core_column=core_column,
+        source_unit=source_unit,
+        source_scope=_LISTING_SCOPE,
         source_facts=("source.station.listing",),
-    ),
-    MetadataField(
-        "water_body_name",
+        support_facts=(support_fact,),
+        description=description,
+        reference_url=REFERENCE_URL,
+    )
+
+
+#: A field that any catalogue station publishes more than once is a list at every station.
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    _listed("label", "List(String)", "Published name or names of the station.", core_column="station_name"),
+    _listed(
         "riverName",
-        source_scope="hydrology_station_listing",
-        source_facts=("source.station.listing",),
+        "List(String)",
+        "Name or names of the river, or other water body, associated with the station.",
+        core_column="water_body_name",
     ),
-    MetadataField(
-        "drainage_area",
+    _listed(
         "catchmentArea",
-        "km2",
-        source_scope="hydrology_station_listing",
-        source_facts=("source.station.listing",),
-        support_facts=("source.station.catchment_area_definition",),
+        "Float64",
+        "Area of the catchment related to this sampling point.",
+        core_column="drainage_area_km2",
+        source_unit="km2",
+        support_fact="source.station.catchment_area_definition",
+    ),
+    _listed("dateOpened", "Date", "Date on which the station opened."),
+    _listed("dateClosed", "List(Date)", "Date or dates on which the station closed."),
+    _listed(
+        "stationGuid",
+        "List(String)",
+        "Station unique identifier; may differ from station_id where the identifier was ambiguous.",
+    ),
+    _listed("wiskiID", "List(String)", "Identifier for the station in the WISKI hydrology dataset."),
+    _listed(
+        "stationReference",
+        "String",
+        "Identifier for the telemetry feed used by the Environment Agency's National Flood Forecasting System.",
+    ),
+    _listed("RLOIid", "List(String)", "Identifier for the station, as used by River Levels On the Internet."),
+    _listed("nrfaStationID", "String", "ID of the corresponding station in the National River Flow Archive (NRFA)."),
+    _listed(
+        "colocatedStation",
+        "List(String)",
+        "Identifiers of stations at the same location, in the same form as station_id. The agency publishes "
+        "web links; RivRetrieve gives the identifier of each linked station, which may be outside this catalogue.",
+    ),
+    _listed(
+        "status",
+        "List(String)",
+        f"Labels indicating whether the station is active, suspended or closed. {_AS_LISTED}",
+    ),
+    _listed(
+        "statusReason",
+        "String",
+        f"Some explanation of the status, or change in status, of the station. {_AS_LISTED}",
+    ),
+    _listed(
+        "dataQualityMessage",
+        "String",
+        f"Some explanation of the data quality statement of the station. {_AS_LISTED}",
     ),
 )
 
@@ -112,6 +170,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
     extra_required_facts=(
         "source.station.catchment_area_definition",
+        "source.station.metadata_definitions",
         "source.series.field_definitions",
         "source.series.recorded_in_gmt",
         "source.series.dataset_gmt_note",
@@ -154,10 +213,10 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/uk_ea/official/selection.json", None),
+    ("maintenance/catalogue/uk_ea/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/uk_ea/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/uk_ea/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/uk_ea/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/uk_ea/station_metadata.py", "project_station_metadata"),
     ("src/rivretrieve/_internal/providers/uk_ea/series.py", "PRODUCT_FACTS"),
     ("src/rivretrieve/_internal/providers/uk_ea/series.py", "physical_facts"),
     ("src/rivretrieve/_internal/providers/uk_ea/annotations.py", "UK_EA_READINGS_SCHEMA"),

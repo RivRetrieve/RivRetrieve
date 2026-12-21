@@ -31,7 +31,7 @@ from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.dk_vanda.series import (
     EXAMINATION_PRODUCTS,
@@ -377,7 +377,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = (),
+    metadata_fields: tuple[StationMetadataField, ...] = (),
 ) -> None:
     """Publish candidate tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir

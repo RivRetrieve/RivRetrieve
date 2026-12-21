@@ -27,7 +27,7 @@ from rivretrieve._internal.catalogue_origins import (
     NativeColumn,
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
@@ -45,10 +45,29 @@ _DRAINAGE_AREA_SUPPORT = (
     "source.provider.geomet_source_project",
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("drainage_area", "DRAINAGE_AREA_GROSS", "km2", support_facts=_DRAINAGE_AREA_SUPPORT),
-    MetadataField("drainage_area", "DRAINAGE_AREA_EFFECT", "km2", support_facts=_DRAINAGE_AREA_SUPPORT),
-    MetadataField("station_name", "STATION_NAME"),
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "DRAINAGE_AREA_GROSS",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
+        support_facts=(
+            "source.station.hydat_drainage_area_definitions",
+            "source.station.geomet_hydat_field_mapping",
+            "source.provider.geomet_source_project",
+        ),
+    ),
+    StationMetadataField(
+        "DRAINAGE_AREA_EFFECT",
+        "Float64",
+        source_unit="km2",
+        support_facts=(
+            "source.station.hydat_drainage_area_definitions",
+            "source.station.geomet_hydat_field_mapping",
+            "source.provider.geomet_source_project",
+        ),
+    ),
+    StationMetadataField("STATION_NAME", "String", core_column="station_name"),
 )
 
 CRS_EVIDENCE_URL = "https://api.weather.gc.ca/collections/hydrometric-stations?f=json"
@@ -399,7 +418,7 @@ NATIVE_TABLE_ACQUISITION_IDS = ("station_registry_capture_2026_08_02",)
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/ca_eccc/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/ca_eccc/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/ca_eccc/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/ca_eccc/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

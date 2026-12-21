@@ -292,7 +292,7 @@ def test_variables_and_s3_prefix_listings_enforce_pagination_and_integrity():
 
 def test_metadata_projection_and_source_descriptions_preserve_units_and_null_corriente():
     from rivretrieve._internal.catalogue_origins import Field, NativeColumn
-    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
     from rivretrieve._internal.providers.co_ideam.origins import STATION_METADATA_FIELDS
     from rivretrieve._internal.source_series import admission
 
@@ -317,26 +317,19 @@ def test_metadata_projection_and_source_descriptions_preserve_units_and_null_cor
     assert pairs.filter(pl.col("availability") == "available").height == 21
     assert pairs.filter(pl.col("availability") == "unavailable").height == 19
 
-    metadata = build_station_metadata(
+    metadata, catalog = build_station_metadata_v4(
         "co_ideam", native, stations, Field(NativeColumn("Codigo")), STATION_METADATA_FIELDS
     )
-    wb_doctrina = metadata.filter(
-        (pl.col("station_id") == "0013085010") & (pl.col("attribute_role") == "water_body_name")
-    )
-    assert wb_doctrina["state"].to_list() == ["source_null"]
-    wb_portillo = metadata.filter(
-        (pl.col("station_id") == "0021207010") & (pl.col("attribute_role") == "water_body_name")
-    )
-    assert wb_portillo.select("source_value", "state").row(0) == ('"BOGOTÁ"', "value")
-
-    elev = metadata.filter((pl.col("station_id") == "0021207010") & (pl.col("attribute_role") == "elevation")).row(
-        0, named=True
-    )
-    assert elev["source_value"] == '"320"'
-    assert elev["source_unit"] is None
-    assert elev["source_datum"] is None
-    assert elev["state"] == "value"
-    assert metadata.filter(pl.col("attribute_role") == "drainage_area")["state"].unique().to_list() == ["no_metadata"]
+    rows = {row["station_id"]: row for row in metadata.iter_rows(named=True)}
+    assert rows["0013085010"]["water_body_name"] is None
+    assert rows["0021207010"]["water_body_name"] == "BOGOTÁ"
+    assert rows["0021207010"]["Altitud"] == "320"
+    assert rows["0021207010"]["elevation_m"] is None
+    assert rows["0021207010"]["elevation_datum"] is None
+    assert rows["0021207010"]["drainage_area_km2"] is None
+    alt_entry = next(entry for entry in catalog if entry["source_field"] == "Altitud")
+    assert alt_entry["source_unit"] is None
+    assert alt_entry["core_column"] is None
 
     descriptions = {item.product_id: item for item in describe_associations(associations).descriptions}
     q_facts = descriptions["q_media_d"].facts[0]
@@ -581,6 +574,7 @@ def test_provenance_offline_publication_and_cli_checkout_guard(tmp_path: Path):
 @pytest.mark.governing(
     "maintenance/catalogue/co_ideam/official",
     "maintenance/catalogue/co_ideam/official/selection.json",
+    "maintenance/catalogue/co_ideam/station_metadata.json",
 )
 def test_selected_inputs_publish_deterministic_catalogue(
     retained_evidence_root, catalogue_input_receipt, catalogue_build_inputs, tmp_path

@@ -160,7 +160,7 @@ def test_native_preparation_preserves_source_fields_and_reconciles_inventory():
 
 
 def test_metadata_projection_preserves_source_values_nulls_units_and_datum():
-    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
     from rivretrieve._internal.providers.uk_nrfa.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
 
     native = stamp_native_table(
@@ -178,20 +178,18 @@ def test_metadata_projection_preserves_source_values_nulls_units_and_datum():
         ),
         RetrievedAt(datetime(2026, 11, 6, tzinfo=UTC)),
     )
-    metadata = build_station_metadata(
+    metadata, catalog = build_station_metadata_v4(
         "uk_nrfa", native, build_stations(native), STATION_CATALOGUE_ORIGINS["station_id"], STATION_METADATA_FIELDS
     )
-    altitude = metadata.filter(pl.col("attribute_role") == "elevation").sort("station_id")
-    assert altitude["source_value"].to_list() == [None, "2.0"]
-    assert altitude["source_dtype"].to_list() == ["Float64", "Float64"]
-    assert altitude["source_unit"].to_list() == ["m", "m"]
-    assert altitude["state"].to_list() == ["source_null", "value"]
-    assert altitude["source_datum"].to_list() == ["Ordnance Datum", "Malin Head"]
-    area = metadata.filter(pl.col("attribute_role") == "drainage_area").sort("station_id")
-    assert area["source_value"].to_list() == ["12.5", "8.0"]
-    assert area["source_unit"].to_list() == ["km²", "km²"]
-    names = metadata.filter(pl.col("attribute_role") == "station_name").sort("station_id")
-    assert names["source_value"].to_list() == ['"Example Gauge"', '"Closed Gauge"']
+    metadata = metadata.sort("station_id")
+    assert metadata["elevation_m"].to_list() == [None, 2.0]
+    assert metadata["elevation_datum"].to_list() == ["Ordnance Datum", "Malin Head"]
+    assert metadata["drainage_area_km2"].to_list() == [12.5, 8.0]
+    assert metadata["station_name"].to_list() == ["Example Gauge", "Closed Gauge"]
+    by_field = {entry["source_field"]: entry for entry in catalog if entry["source_field"] is not None}
+    assert by_field["station-level"]["dtype"] == "Float64"
+    assert by_field["station-level"]["source_unit"] == "m"
+    assert by_field["catchment-area"]["source_unit"] == "km²"
 
 
 def test_native_preparation_refuses_lossy_scalar_inference():
@@ -341,4 +339,4 @@ def test_publication_encodes_catalogue_only_descriptions_and_crs_support(tmp_pat
     assert len(selection.known_series) == 10
     assert "source.station.documented_crs" in generated.acquisition_provenance.fact_universe
     metadata = pl.read_parquet(tmp_path / "station_metadata.parquet")
-    assert metadata.filter(pl.col("attribute_role") == "elevation")["source_datum"].item() == "Ordnance Datum"
+    assert metadata["elevation_datum"].item() == "Ordnance Datum"
