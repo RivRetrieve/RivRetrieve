@@ -115,9 +115,6 @@ def _make_payload(
 
 def test_se_smhi_config_and_window_declarations() -> None:
     from rivretrieve._internal.providers.se_smhi.config import (
-        LIVE_MAX_IN_FLIGHT,
-        LIVE_MINIMUM_INTERVAL_SECONDS,
-        LIVE_TIMEOUT_SECONDS,
         SERVICE_ID,
         SeSmhiRouteCoordinates,
         config,
@@ -127,9 +124,6 @@ def test_se_smhi_config_and_window_declarations() -> None:
     cfg = config()
     decls = window_declarations()
     assert SERVICE_ID == "se_smhi.hydroobs"
-    assert LIVE_MINIMUM_INTERVAL_SECONDS == 1.0
-    assert LIVE_MAX_IN_FLIGHT == 1
-    assert LIVE_TIMEOUT_SECONDS == 120.0
     assert set(cfg.products) == {
         ProductId("discharge_daily"),
         ProductId("discharge_15min"),

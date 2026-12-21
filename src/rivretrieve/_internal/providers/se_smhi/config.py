@@ -30,12 +30,6 @@ type SmhiPeriod = Literal["corrected-archive", "latest-day", "latest-hour"]
 
 API_BASE_URL = "https://opendata-download-hydroobs.smhi.se/api/version/1.0"
 SERVICE_ID = "se_smhi.hydroobs"
-
-# Conservative live-retrieval operating-recommendation constants for SMHI HydroObs
-# (wired into declaration.py alongside LiveStages in Step 5).
-LIVE_MINIMUM_INTERVAL_SECONDS = 1.0
-LIVE_MAX_IN_FLIGHT = 1
-LIVE_TIMEOUT_SECONDS = 120.0
 ROLLING_HORIZON_DAYS = 3
 
 ROLLING_PERIODS_BY_PRODUCT: dict[str, tuple[SmhiPeriod, ...]] = {
@@ -129,9 +123,6 @@ def window_declarations() -> ProductWindowDeclarations:
 
 __all__ = [
     "API_BASE_URL",
-    "LIVE_MAX_IN_FLIGHT",
-    "LIVE_MINIMUM_INTERVAL_SECONDS",
-    "LIVE_TIMEOUT_SECONDS",
     "ROLLING_HORIZON_DAYS",
     "ROLLING_PERIODS_BY_PRODUCT",
     "SERVICE_ID",
