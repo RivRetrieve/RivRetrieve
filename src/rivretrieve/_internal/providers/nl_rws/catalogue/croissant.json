@@ -77,16 +77,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "72f7f8987ae8834364fb87b4bd28487d195b7caf2c7ce2640b3df74de75fbb88",
-      "contentSize": "10079 B"
+      "sha256": "b3c9308a9cef32c7cfe4ffd9b76cf84b3a5fd29ed4d4b873eb39c801d8fbe7ff",
+      "contentSize": "10080 B"
     },
     {
       "@id": "provenance_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "71350030dc8807b7735f1325563ab9dd6927edb840cd2fb8150f7696d0882cae",
-      "contentSize": "2509 B"
+      "sha256": "081184523fd13bfecec91f9867975dac190343d02d65cabaf28fe75efac0bd4f",
+      "contentSize": "2522 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -101,31 +101,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "9b8788b50486ae0594bc75134c99fd06be4fc2e6b8650357dc1f7a082b6407f0",
-      "contentSize": "2190 B"
+      "sha256": "3718de7c2dd419e6e4d62f962f653a2719e7d94f75eb9e202154c03fc7bcdff4",
+      "contentSize": "2221 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "14cd3f501bbfac7d9c4e2941bdbd39dc0ff2165035456d57652566a61c428a16",
-      "contentSize": "1326 B"
+      "sha256": "0c359a41e0198fdcd5ab4c8dabc8978400b2d897512f177999ff866975875417",
+      "contentSize": "1337 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "09075847060f4fc460c39be65d7a740b6d5dc1e634a9b451aaa4a6d9cefd158f",
-      "contentSize": "1549 B"
+      "sha256": "d1369d23078ba62ac0afe4583446ccaad5ef4f634ccb073a8cd16918d0bc9cb5",
+      "contentSize": "1553 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "2bbe6e8b5a0b2d05306fbdc6b516106201d99802382f1f022f92a6e9c3e86120",
+      "sha256": "7e714bb8e87cefa25e79092165819ffb6fe47f5649a762546d7aeff8fb8a1893",
       "contentSize": "118 B"
     },
     {
@@ -157,16 +157,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "86c095849e937f7eb6da02052e1db0728fd3b4be3d408f265902a1f59e41cc85",
-      "contentSize": "13418 B"
+      "sha256": "e622c413d496c08732e432edafa17d9d9a8f2151cdcb7bba1927eae532ab47b6",
+      "contentSize": "19525 B"
     },
     {
       "@id": "metadata_fields.json",
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "7777b0e27be0b1b66e684b2f007b4ca026c0c9b1b4f7cca09d2d353e1d66d1d1",
-      "contentSize": "297 B"
+      "sha256": "4b90d4cba3bfba1ab57a76628b2f54b6812bd2d92693b5670489a400c8b2563f",
+      "contentSize": "605 B"
     }
   ],
   "recordSet": [
@@ -948,9 +948,29 @@
               "column": "elevation_datum"
             }
           }
+        },
+        {
+          "@id": "station_metadata/Omschrijving",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "Omschrijving"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.Omschrijving",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
         }
       ],
-      "description": "Station metadata from Rijkswaterstaat Waterwebservices DDAPI 2.0 (https://ddapi20-waterwebservices.rijkswaterstaat.nl). Published under Public Domain Mark 1.0 / CC0 1.0 (https://www.rijkswaterstaat.nl/copyright, https://data.overheid.nl/dataset/9442-waterinfo-rijkswateren); recommended attribution is 'Bron: Rijkswaterstaat – Waterwebservices'. Source station names remain unchanged; this metadata projection is produced by RivRetrieve."
+      "description": "Station metadata from Rijkswaterstaat Waterwebservices DDAPI 2.0 (https://ddapi20-waterwebservices.rijkswaterstaat.nl). Published under Public Domain Mark 1.0 / CC0 1.0 (https://www.rijkswaterstaat.nl/copyright, https://data.overheid.nl/dataset/9442-waterinfo-rijkswateren); recommended attribution is 'Bron: Rijkswaterstaat – Waterwebservices'. Source station names and descriptions remain unchanged; this metadata projection is produced by RivRetrieve."
     },
     {
       "@id": "provenance_facts",

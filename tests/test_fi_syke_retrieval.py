@@ -284,6 +284,7 @@ def test_parse_rejects_boolean_arvo(bad_value: bool) -> None:
     [
         {"Paikka_Id": True},
         {"Suure_Id": True},
+        {"Tila_Id": True},
         {"KoordErTmIta": True},
         {"KoordErTmPohj": False},
     ],

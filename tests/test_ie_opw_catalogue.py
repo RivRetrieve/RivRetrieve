@@ -196,6 +196,13 @@ def test_native_table_rejects_bad_coords_bad_units_and_geojson_mismatch() -> Non
             _geojson({"01041": (54.83831806, -7.575758056)}),
             retrieved_at=RetrievedAt(datetime(2026, 11, 23, tzinfo=UTC)),
         )
+    bad_datum = {**_opw_station("01041"), "station_gauge_datum": "not-a-number"}
+    with pytest.raises(FatalContractError, match="Invalid OPW station_gauge_datum"):
+        station_native_table(
+            [bad_datum],
+            _geojson({"01041": (54.83831806, -7.575758056)}),
+            retrieved_at=RetrievedAt(datetime(2026, 11, 23, tzinfo=UTC)),
+        )
 
 
 def test_catalogue_projects_metadata_nulls_inline_units_and_witnesses() -> None:

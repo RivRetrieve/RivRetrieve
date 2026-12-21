@@ -44,7 +44,7 @@ def test_station_metadata_markdown():
     assert missing["drainageBasinAreaNorway"] is None
     assert missing["transferAreaIn"] is None
     assert missing["transferAreaOut"] is None
-    assert rr.metadata_fields("no_nve").filter(pl.col("source_unit") == "km2").height == 4
+    assert rr.metadata_fields("no_nve").filter(pl.col("source_unit") == "km2").height == 10
 
 
 def test_catalogue_evidence_markdown():

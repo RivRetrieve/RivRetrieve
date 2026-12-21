@@ -78,7 +78,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "931595b4acf2d4a316312f845b96f7dda884f45ae72a0333678b7a18888360a0",
+      "sha256": "c361063956a7cab2e6eb8b5d6070869eb444bef91e7902f5341a4a597962b55c",
       "contentSize": "25801 B"
     },
     {
@@ -86,8 +86,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "a6fc9cec50eedf4e515574529dd0810303add8d6b96e349bdd9f39e7d76b8203",
-      "contentSize": "2559 B"
+      "sha256": "65e0bb94f1cddc51f5547cc0cbc7baf838a1c59dbf8a99e9e1604883a0cc558b",
+      "contentSize": "2620 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -102,31 +102,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "09158bf14c8c9ab58f4a391041477260198809fe888edec3602167944a9849ff",
-      "contentSize": "2282 B"
+      "sha256": "37c1f4b5d1cb69611de4d69a96165707a2a12ce66156770068418ecf9aab5c76",
+      "contentSize": "2317 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "792fe0deb63c7340abdc69efce23abbf1389267c47f2801e1cb9d1f388754713",
-      "contentSize": "1375 B"
+      "sha256": "4ad897d457a8835255b1b2ef764c9ddf945f6f079b257fc26da1bc18851c52c6",
+      "contentSize": "1365 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "ecb16ed729fb723f8c86df097bdd3235b15fd79597e78e01f5671a031c036224",
-      "contentSize": "1561 B"
+      "sha256": "43c1ea3ae43a282a5a27b13685df702accef9ef85325178dbe9a3cee3dd45985",
+      "contentSize": "1605 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "51fd9936ef097c19abd94333c1b3cbb6c4d2d776896073a7a875213af9102af5",
+      "sha256": "bdc5ed9a15f284a2586db66d111e9e800a85a82e529cb568a09dc3f64a1aac04",
       "contentSize": "118 B"
     },
     {
@@ -158,16 +158,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "ecb9ac501e2b191e408202563ad03de3f9c51a8f8705e43e0bdf3aa50ae029ff",
-      "contentSize": "34598 B"
+      "sha256": "c1531d137160915ee333ff112b1e7f6f9bf0b9d180ecbfd7d39ce1d2b115d7da",
+      "contentSize": "61073 B"
     },
     {
       "@id": "metadata_fields.json",
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "d6afdefc9f69d745a8175a39f557c9b1f356901f121881d52a4c0c6310bca4dc",
-      "contentSize": "933 B"
+      "sha256": "5c85d464e7217b192b675ddfdc17cab9a1a10efc411122ae97fdd5c74b036a67",
+      "contentSize": "2583 B"
     }
   ],
   "recordSet": [
@@ -909,23 +909,7 @@
             "extract": {
               "column": "water_body_name"
             }
-          },
-          "subjectOf": [
-            {
-              "@type": "sc:CreativeWork",
-              "identifier": "metadata.VesalNimi",
-              "url": "provenance_facts.parquet",
-              "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
-              "description": "Select the exact name key in provenance_facts."
-            },
-            {
-              "@type": "sc:CreativeWork",
-              "identifier": "metadata.PaaVesalNimi",
-              "url": "provenance_facts.parquet",
-              "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
-              "description": "Select the exact name key in provenance_facts."
-            }
-          ]
+          }
         },
         {
           "@id": "station_metadata/drainage_area_km2",
@@ -967,6 +951,46 @@
           }
         },
         {
+          "@id": "station_metadata/Nro",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "Nro"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.Nro",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/KuntaNimi",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "KuntaNimi"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.KuntaNimi",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
           "@id": "station_metadata/VesalNimi",
           "@type": "cr:Field",
           "dataType": "sc:Text",
@@ -1001,6 +1025,66 @@
           "subjectOf": {
             "@type": "sc:CreativeWork",
             "identifier": "metadata.PaaVesalNimi",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/JarviNimi",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "JarviNimi"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.JarviNimi",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/JarviNro",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "JarviNro"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.JarviNro",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/Tila_Id",
+          "@type": "cr:Field",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "Tila_Id"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.Tila_Id",
             "url": "provenance_facts.parquet",
             "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
             "description": "Select the exact name key in provenance_facts."
@@ -1545,8 +1629,8 @@
     "@type": "sc:MediaObject",
     "identifier": "fi_syke-native-table",
     "name": "Adopted retained input",
-    "sha256": "defbe9b27636084f20075839ee2c42a02c2afce3c8ae2b6fe94c3c2aca457ca8",
-    "contentSize": "123359 B",
+    "sha256": "9d796fd2bcbb92c14fa6f6c2bc6bb003385424789a4c101586006c82ba7755e2",
+    "contentSize": "138661 B",
     "additionalProperty": [
       {
         "@type": "sc:PropertyValue",
@@ -1556,12 +1640,12 @@
       {
         "@type": "sc:PropertyValue",
         "name": "collection_id",
-        "value": "fi_syke-catalogue-native-2026-11-07-v3"
+        "value": "fi_syke-catalogue-native-2026-12-21-v1"
       },
       {
         "@type": "sc:PropertyValue",
         "name": "manifest_sha256",
-        "value": "571ad88dfcfd55847ebe54f799c3ad83547761e7ddc6b892fcf9aad257f2b03a"
+        "value": "57601c7a8e1bfc85e47d968e5a066343969ffbadde292cd899f5feb7f84c82a6"
       },
       {
         "@type": "sc:PropertyValue",

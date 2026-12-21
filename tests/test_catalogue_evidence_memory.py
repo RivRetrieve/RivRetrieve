@@ -9,6 +9,7 @@ import polars.testing as pl_testing
 
 from rivretrieve._internal.catalogues import evidence as evidence_module
 from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+from rivretrieve._internal.providers.br_ana.origins import STATION_METADATA_FIELDS as BR_ANA_METADATA_FIELDS
 from tests._provenance import legacy_provenance
 
 
@@ -46,12 +47,7 @@ def test_national_normalization_releases_row_buffers_before_closure(monkeypatch)
     result = evidence_module.normalize_provenance(
         provenance, stations=artifact.stations, station_products=artifact.station_products
     )
-    metadata_facts = {
-        "metadata.Area_Drenagem",
-        "metadata.Estacao_Nome",
-        "metadata.Rio_Nome",
-        "metadata.Altitude",
-    }
+    metadata_facts = {f"metadata.{field.source_field}" for field in BR_ANA_METADATA_FIELDS}
     actual_metadata_facts = {name for name in expected.facts["name"] if name.startswith("metadata.")}
     assert actual_metadata_facts == metadata_facts
     source_metadata_extensions = {"source.ana.station_elevation_field_context"}
