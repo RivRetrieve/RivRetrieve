@@ -43,6 +43,11 @@ NATIVE_SOURCE_SCHEMA = pl.Schema(
         "station_latitude": pl.Float64,
         "station_longitude": pl.Float64,
         "station_georefsystem": pl.String,
+        "site_no": pl.String,
+        "DATA_OWNER": pl.String,
+        "DATA_OWNER_NAME": pl.String,
+        "WDTF_REGULATION": pl.String,
+        "REGULATION_NAME": pl.String,
     }
 )
 NATIVE_SCHEMA = pl.Schema({**NATIVE_SOURCE_SCHEMA, "retrieved_at": pl.Datetime(time_unit="us", time_zone="UTC")})
@@ -94,6 +99,11 @@ def station_native_table(
                 "station_latitude": float(record["station_latitude"]) if record.get("station_latitude") else None,
                 "station_longitude": float(record["station_longitude"]) if record.get("station_longitude") else None,
                 "station_georefsystem": record.get("station_georefsystem") or None,
+                "site_no": record.get("site_no") or None,
+                "DATA_OWNER": record.get("DATA_OWNER") or None,
+                "DATA_OWNER_NAME": record.get("DATA_OWNER_NAME") or None,
+                "WDTF_REGULATION": record.get("WDTF_REGULATION") or None,
+                "REGULATION_NAME": record.get("REGULATION_NAME") or None,
             }
             existing = rows_by_station.get(station_no)
             if existing is None:

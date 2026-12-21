@@ -9,7 +9,7 @@
 | Published by | HydroPortail (`hydro.eaufrance.fr`), Service Central Vigicrues |
 | Variables | Instantaneous discharge and stage |
 | Stations in the catalogue | 6,409. Availability depends on quantity, source selection and period |
-| Station metadata | Coordinates only. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name (`label`), operational status (`entityStatus`), and parent site identifiers (`site_bookmarkCode`, `site_label`) in `extra=True` (excluded from MIT). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("fr_hydroportail")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms | Reuse licence and standard citation not established |

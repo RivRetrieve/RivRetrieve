@@ -204,17 +204,19 @@ Packaged metadata (`rr.metadata(selection)`) preserves ARSO's published values:
 
 - `station_name`: ARSO station name (*Merilno mesto*, for example `"Gornja Radgona I"`).
 - `water_body_name`: watercourse name (*VODOTOK* / *Vodotok*, for example `"Mura"`).
-- `drainage_area`: catchment area in `km2` (*ZALEDJE - F (km2)* / *F (km2)*)
-  when published, kept verbatim including ARSO's documented sentinel placeholders:
-  `88888.88` (`36` packaged stations) denotes unmeasurable karst catchments, and
-  `99999.99` (`7` packaged stations such as `4450` on the *Mlinščica* canal)
-  denotes canals, bifurcations, or indeterminable divides. Filter
-  `drainage_area < 88888` before converting discharge to specific runoff.
+- `drainage_area_km2`: catchment area in `km2` (`ZALEDJE - F (km2)` / `F (km2)`,
+  also available individually in `extra=True`) when published, kept verbatim
+  including ARSO's documented sentinel placeholders: `88888.88` (`36` packaged
+  stations) denotes unmeasurable karst catchments, and `99999.99` (`7` packaged
+  stations such as `4450` on the *Mlinščica* canal) denotes canals, bifurcations,
+  or indeterminable divides. Filter `drainage_area_km2 < 88888` before
+  converting discharge to specific runoff.
 
 Stage datum (`Kota "0"`) is documented in multi-epoch station histories and
 periodic tables across `SVS2000` (Trieste datum) and mixed historical leveling
 epochs rather than in ARSO's time-series exports. RivRetrieve therefore leaves
-`elevation_*` fields null in station metadata and marks stage series as
+core `elevation_m` and `elevation_datum` null in station metadata (no elevation
+field is declared in `rr.metadata_fields("si_arso")`) and marks stage series as
 `vertical_reference="gauge_zero"` with `vertical_datum=None`.
 
 ## Time and data status

@@ -90,6 +90,10 @@ STATION_METADATA_NOTICE = (
     "as an extra column; elevation_m maps alti (m) with no published vertical datum."
 )
 
+_CEDEX_TABLES_DOC_URL = (
+    "https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf"
+)
+
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField(
         "lugar",
@@ -97,6 +101,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="station_name",
         source_scope="cedex_estaf",
         source_facts=("source.station.estaf_and_lookups",),
+        description="Gauging station location name in CEDEX estaf.csv (blank on station 5913).",
+        reference_url=_CEDEX_TABLES_DOC_URL,
     ),
     StationMetadataField(
         "corriente",
@@ -104,6 +110,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="water_body_name",
         source_scope="cedex_estaf",
         source_facts=("source.station.estaf_and_lookups",),
+        description="Watercourse name joined from CEDEX basin lookup table cdr.csv via num_cuenca.",
+        reference_url=_CEDEX_TABLES_DOC_URL,
     ),
     StationMetadataField(
         "suprest",
@@ -113,6 +121,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_scope="cedex_estaf",
         source_facts=("source.station.estaf_and_lookups",),
         support_facts=("source.station.metadata_units",),
+        description="Catchment area draining to the gauging station (Superficie cuenca estación, km²).",
+        reference_url=_CEDEX_TABLES_DOC_URL,
     ),
     StationMetadataField(
         "alti",
@@ -122,36 +132,48 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_scope="cedex_estaf",
         source_facts=("source.station.estaf_and_lookups",),
         support_facts=("source.station.metadata_units",),
+        description="Station elevation in metres (Altitud estación; vertical datum not published).",
+        reference_url=_CEDEX_TABLES_DOC_URL,
     ),
     StationMetadataField(
         "gr_cuenca",
         "String",
         source_scope="cedex_estaf",
         source_facts=("source.station.estaf_and_lookups",),
+        description="Spanish hydrographic demarcation name joined from basin gr_cuenca.csv.",
+        reference_url=_CEDEX_TABLES_DOC_URL,
     ),
     StationMetadataField(
         "munombre",
         "String",
         source_scope="cedex_estaf",
         source_facts=("source.station.estaf_and_lookups",),
+        description="Municipality name joined from basin muni.csv via muni_id.",
+        reference_url=_CEDEX_TABLES_DOC_URL,
     ),
     StationMetadataField(
         "prov_nombre",
         "String",
         source_scope="cedex_estaf",
         source_facts=("source.station.estaf_and_lookups",),
+        description="Province name joined from basin prov.csv via muni.csv.",
+        reference_url=_CEDEX_TABLES_DOC_URL,
     ),
     StationMetadataField(
         "serv",
         "Int64",
         source_scope="cedex_estaf",
         source_facts=("source.station.estaf_and_lookups",),
+        description="Operational status flag in estaf.csv (1 = in service, 0 = historical/discontinued).",
+        reference_url=_CEDEX_TABLES_DOC_URL,
     ),
     StationMetadataField(
         "cod_saih",
         "String",
         source_scope="cedex_estaf",
         source_facts=("source.station.estaf_and_lookups",),
+        description="Co-located SAIH real-time telemetry station code when published in estaf.csv.",
+        reference_url=_CEDEX_TABLES_DOC_URL,
     ),
     StationMetadataField(
         "suprcnc",
@@ -160,6 +182,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_scope="cedex_estaf",
         source_facts=("source.station.estaf_and_lookups",),
         support_facts=("source.station.metadata_units",),
+        description="Total watercourse catchment area (Superficie cuenca río, km²), distinct from station area suprest.",
+        reference_url=_CEDEX_TABLES_DOC_URL,
     ),
     StationMetadataField(
         "altimax",
@@ -168,18 +192,24 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_scope="cedex_estaf",
         source_facts=("source.station.estaf_and_lookups",),
         support_facts=("source.station.metadata_units",),
+        description="Maximum catchment elevation in metres (Altitud máxima cuenca; vertical datum not published).",
+        reference_url=_CEDEX_TABLES_DOC_URL,
     ),
     StationMetadataField(
         "comentario",
         "String",
         source_scope="cedex_estaf",
         source_facts=("source.station.estaf_and_lookups",),
+        description="Verbatim CEDEX station commentary (including 8 A 8 hydrological-day notices on 31 stations).",
+        reference_url=_CEDEX_TABLES_DOC_URL,
     ),
     StationMetadataField(
         "observ1",
         "String",
         source_scope="cedex_estaf",
         source_facts=("source.station.estaf_and_lookups",),
+        description="Verbatim CEDEX data-quality and revision alert (provisional years, modified records, rating-curve notes).",
+        reference_url=_CEDEX_TABLES_DOC_URL,
     ),
 )
 
@@ -250,6 +280,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/es_cedex/official/selection.json", None),
+    ("maintenance/catalogue/es_cedex/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/es_cedex/annotations.py", "ES_CEDEX_SERIES_SCHEMA"),
     ("src/rivretrieve/_internal/providers/es_cedex/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/es_cedex/origins.py", "STATION_METADATA_FIELDS"),

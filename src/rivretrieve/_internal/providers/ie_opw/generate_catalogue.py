@@ -31,7 +31,7 @@ from rivretrieve._internal.catalogues.schemas import (
     validate_catalogue,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.ie_opw.series import (
     COMPLETE_ZIP_BY_PARAM,
@@ -148,6 +148,10 @@ NATIVE_SCHEMA = pl.Schema(
         "CATCHMENT_SIZE": pl.String,
         "Stn_Class": pl.String,
         "station_status": pl.String,
+        "RBD": pl.String,
+        "catchment_name": pl.String,
+        "FFWS": pl.String,
+        "station_gauge_datum": pl.Float64,
         "station_gauge_datum_unit": pl.String,
         "GAUGE_DATUM": pl.String,
     }
@@ -180,6 +184,19 @@ def _blank_to_none(value: object) -> str | None:
         raise FatalContractError(f"Expected string or null metadata value, got {type(value).__name__}")
     stripped = value.strip()
     return stripped if stripped else None
+
+
+def _parse_optional_float(value: object, *, field_name: str, station_no: str) -> float | None:
+    text = _blank_to_none(value)
+    if text is None:
+        return None
+    try:
+        parsed = float(text)
+    except ValueError as error:
+        raise FatalContractError(f"Invalid OPW {field_name} on {station_no}: {value!r}") from error
+    if not math.isfinite(parsed):
+        raise FatalContractError(f"Non-finite OPW {field_name} on {station_no}: {value!r}")
+    return parsed
 
 
 _LAKE_WTO_RE = re.compile(r"(?:^|\s)L\.?\s+\S")
@@ -304,6 +321,12 @@ def station_native_table(
                 "CATCHMENT_SIZE": catchment,
                 "Stn_Class": str(item.get("Stn_Class") or ""),
                 "station_status": _blank_to_none(item.get("station_status")),
+                "RBD": _blank_to_none(item.get("RBD")),
+                "catchment_name": _blank_to_none(item.get("catchment_name")),
+                "FFWS": _blank_to_none(item.get("FFWS")),
+                "station_gauge_datum": _parse_optional_float(
+                    item.get("station_gauge_datum"), field_name="station_gauge_datum", station_no=sno
+                ),
                 "station_gauge_datum_unit": _blank_to_none(item.get("station_gauge_datum_unit")),
                 "GAUGE_DATUM": _blank_to_none(item.get("GAUGE_DATUM")),
             }
@@ -571,7 +594,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = (),
+    metadata_fields: tuple[StationMetadataField, ...] = (),
 ) -> None:
     """Publish deterministic candidate tables through shared publication metadata builder."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir

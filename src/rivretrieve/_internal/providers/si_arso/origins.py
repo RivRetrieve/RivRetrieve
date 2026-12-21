@@ -36,7 +36,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 _D48GK_TO_WGS84 = PyprojCrsConversion(
     ConversionName("d48gk_epsg3912_to_wgs84"),
@@ -70,79 +70,178 @@ STATION_METADATA_NOTICE = (
     "hydrological archive (https://vode.arso.gov.si/hidarhiv/) and listed on Open Data Slovenia "
     "(https://podatki.gov.si/) under Creative Commons Attribution 4.0 International (CC BY 4.0) with "
     "required attribution to Agencija Republike Slovenije za okolje (ARSO). RivRetrieve selected the "
-    "declared station-name, water-body-name, and drainage-area scalars (preserving documented ARSO "
-    "indeterminable-catchment codes 88888.88 and 99999.99 verbatim as native values); source strings "
-    "and absence states remain unchanged."
+    "declared station metadata fields (preserving documented ARSO indeterminable-catchment codes "
+    "88888.88 and 99999.99 verbatim as native values); source strings and absence states remain unchanged."
 )
 
-SPISEK_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+_ARSO_ARCHIVE_URL = "https://vode.arso.gov.si/hidarhiv/"
+
+SPISEK_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "VODOMERNA POSTAJA",
+        "String",
+        core_column="station_name",
         source_scope="spisek_vodomernih_postaj",
         source_facts=("source.station.spisek_registry",),
+        description="Gauging station name in the ARSO Spisek vodomernih postaj workbook.",
+        reference_url=_ARSO_ARCHIVE_URL,
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "VODOTOK",
+        "String",
+        core_column="water_body_name",
         source_scope="spisek_vodomernih_postaj",
         source_facts=("source.station.spisek_registry",),
+        description="Watercourse name in the ARSO Spisek vodomernih postaj workbook.",
+        reference_url=_ARSO_ARCHIVE_URL,
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "ZALEDJE - F (km2)",
-        "km2",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
         source_scope="spisek_vodomernih_postaj",
         source_facts=("source.station.spisek_registry",),
         support_facts=(
             "source.station.spisek_legenda_sentinels",
             "source.station.program_2021_sentinels",
         ),
+        description="Catchment area in square kilometres from ARSO Spisek (88888.88 and 99999.99 indicate indeterminable area per LEGENDA).",
+        reference_url=_ARSO_ARCHIVE_URL,
+    ),
+    StationMetadataField(
+        "STACIONAŽA (km)",
+        "Float64",
+        source_unit="km",
+        source_scope="spisek_vodomernih_postaj",
+        source_facts=("source.station.spisek_registry",),
+        description="River chainage (distance along the watercourse) in kilometres from ARSO Spisek.",
+        reference_url=_ARSO_ARCHIVE_URL,
+    ),
+    StationMetadataField(
+        "AKTIVNOST",
+        "String",
+        source_scope="spisek_vodomernih_postaj",
+        source_facts=("source.station.spisek_registry",),
+        description="Station operational status code in ARSO Spisek (D for active, N for inactive or decommissioned).",
+        reference_url=_ARSO_ARCHIVE_URL,
+    ),
+    StationMetadataField(
+        "H_od",
+        "Int64",
+        source_scope="spisek_vodomernih_postaj",
+        source_facts=("source.station.spisek_registry",),
+        description="First year with water-level (H) data in the ARSO database per Spisek LEGENDA.",
+        reference_url=_ARSO_ARCHIVE_URL,
+    ),
+    StationMetadataField(
+        "H_do",
+        "Int64",
+        source_scope="spisek_vodomernih_postaj",
+        source_facts=("source.station.spisek_registry",),
+        description="Last year with water-level (H) data in the ARSO database per Spisek LEGENDA.",
+        reference_url=_ARSO_ARCHIVE_URL,
+    ),
+    StationMetadataField(
+        "Q_od",
+        "Int64",
+        source_scope="spisek_vodomernih_postaj",
+        source_facts=("source.station.spisek_registry",),
+        description="First year with discharge (Q) data in the ARSO database per Spisek LEGENDA.",
+        reference_url=_ARSO_ARCHIVE_URL,
+    ),
+    StationMetadataField(
+        "Q_do",
+        "Int64",
+        source_scope="spisek_vodomernih_postaj",
+        source_facts=("source.station.spisek_registry",),
+        description="Last year with discharge (Q) data in the ARSO database per Spisek LEGENDA.",
+        reference_url=_ARSO_ARCHIVE_URL,
+    ),
+    StationMetadataField(
+        "T_od",
+        "Int64",
+        source_scope="spisek_vodomernih_postaj",
+        source_facts=("source.station.spisek_registry",),
+        description="First year with water-temperature (T) data in the ARSO database per Spisek LEGENDA.",
+        reference_url=_ARSO_ARCHIVE_URL,
+    ),
+    StationMetadataField(
+        "T_do",
+        "Int64",
+        source_scope="spisek_vodomernih_postaj",
+        source_facts=("source.station.spisek_registry",),
+        description="Last year with water-temperature (T) data in the ARSO database per Spisek LEGENDA.",
+        reference_url=_ARSO_ARCHIVE_URL,
     ),
 )
 
-Q_STATS_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+Q_STATS_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "Postaja",
+        "String",
+        core_column="station_name",
         source_scope="q_obdobne_stat",
         source_facts=("source.station.q_stats_rescue",),
+        description="Station name in the ARSO periodic discharge-statistics workbook.",
+        reference_url=_ARSO_ARCHIVE_URL,
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "Vodotok",
+        "String",
+        core_column="water_body_name",
         source_scope="q_obdobne_stat",
         source_facts=("source.station.q_stats_rescue",),
+        description="Watercourse name in the ARSO periodic discharge-statistics workbook.",
+        reference_url=_ARSO_ARCHIVE_URL,
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "F (km2)",
-        "km2",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
         source_scope="q_obdobne_stat",
         source_facts=("source.station.q_stats_rescue",),
         support_facts=(
             "source.station.spisek_legenda_sentinels",
             "source.station.program_2021_sentinels",
         ),
+        description="Catchment area in square kilometres from the ARSO periodic discharge-statistics workbook.",
+        reference_url=_ARSO_ARCHIVE_URL,
+    ),
+    StationMetadataField(
+        "Stacionaža (km)",
+        "Float64",
+        source_unit="km",
+        source_scope="q_obdobne_stat",
+        source_facts=("source.station.q_stats_rescue",),
+        description="River chainage in kilometres from the ARSO periodic discharge-statistics workbook.",
+        reference_url=_ARSO_ARCHIVE_URL,
     ),
 )
 
-DROPDOWN_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+DROPDOWN_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "dropdown_postaja",
+        "String",
+        core_column="station_name",
         source_scope="pov_arhiv_dropdown",
         source_facts=("source.station.hidarhiv_dropdown",),
+        description="Station label from the ARSO hydrological archive dropdown selector.",
+        reference_url=_ARSO_ARCHIVE_URL,
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "dropdown_vodotok",
+        "String",
+        core_column="water_body_name",
         source_scope="pov_arhiv_dropdown",
         source_facts=("source.station.hidarhiv_dropdown",),
+        description="Watercourse label from the ARSO hydrological archive dropdown selector.",
+        reference_url=_ARSO_ARCHIVE_URL,
     ),
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     *SPISEK_METADATA_FIELDS,
     *Q_STATS_METADATA_FIELDS,
     *DROPDOWN_METADATA_FIELDS,
@@ -222,6 +321,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/si_arso/official/selection.json", None),
+    ("maintenance/catalogue/si_arso/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/si_arso/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/si_arso/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/si_arso/origins.py", "STATION_METADATA_NOTICE"),

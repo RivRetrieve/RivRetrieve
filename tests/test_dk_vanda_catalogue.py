@@ -213,6 +213,7 @@ def test_catalogue_enrollment_is_now_declared():
 @pytest.mark.governing(
     "maintenance/catalogue/dk_vanda/official",
     "maintenance/catalogue/dk_vanda/official/selection.json",
+    "maintenance/catalogue/dk_vanda/station_metadata.json",
 )
 def test_selected_inputs_publish_deterministic_catalogue(
     retained_evidence_root, catalogue_input_receipt, catalogue_build_inputs, tmp_path

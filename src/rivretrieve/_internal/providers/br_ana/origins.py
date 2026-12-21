@@ -27,7 +27,7 @@ from rivretrieve._internal.catalogue_origins import (
     Withheld,
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.br_ana.capture import (
     AdoptedTelemetryEvidence,
@@ -46,11 +46,92 @@ STATION_METADATA_NOTICE = (
     "and publication of this projection: RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("drainage_area", "Area_Drenagem"),
-    MetadataField("elevation", "Altitude", support_facts=("source.ana.station_elevation_field_context",)),
-    MetadataField("station_name", "Estacao_Nome"),
-    MetadataField("water_body_name", "Rio_Nome"),
+_ANA_MANUAL_URL = (
+    "https://www.gov.br/ana/pt-br/assuntos/monitoramento-e-eventos-criticos/"
+    "monitoramento-hidrologico/orientacoes-manuais/manuais/manual-hidrowebservice_publica.pdf"
+)
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "Estacao_Nome",
+        "String",
+        core_column="station_name",
+        description="Station name.",
+        reference_url=_ANA_MANUAL_URL,
+    ),
+    StationMetadataField("Rio_Nome", "String", core_column="water_body_name"),
+    StationMetadataField("Area_Drenagem", "String"),
+    StationMetadataField("Altitude", "String", support_facts=("source.ana.station_elevation_field_context",)),
+    StationMetadataField("Codigo_Adicional", "String"),
+    StationMetadataField("Rio_Codigo", "String"),
+    StationMetadataField(
+        "codigobacia",
+        "String",
+        description="Hydrographic basin code (1 to 9).",
+        reference_url=_ANA_MANUAL_URL,
+    ),
+    StationMetadataField("Bacia_Nome", "String"),
+    StationMetadataField("Sub_Bacia_Codigo", "String"),
+    StationMetadataField("Sub_Bacia_Nome", "String"),
+    StationMetadataField(
+        "UF_Estacao",
+        "String",
+        description="Federative unit (state) abbreviation where the station is located.",
+        reference_url=_ANA_MANUAL_URL,
+    ),
+    StationMetadataField("UF_Nome_Estacao", "String"),
+    StationMetadataField(
+        "Municipio_Codigo",
+        "String",
+        description="Hydrological municipality code.",
+        reference_url=_ANA_MANUAL_URL,
+    ),
+    StationMetadataField(
+        "Municipio_Nome",
+        "String",
+        description="Municipality name.",
+        reference_url=_ANA_MANUAL_URL,
+    ),
+    StationMetadataField("Responsavel_Codigo", "String"),
+    StationMetadataField(
+        "Responsavel_Sigla",
+        "String",
+        description="Agency responsible for the station.",
+        reference_url=_ANA_MANUAL_URL,
+    ),
+    StationMetadataField(
+        "Operadora_Codigo",
+        "String",
+        description="Operating agency code.",
+        reference_url=_ANA_MANUAL_URL,
+    ),
+    StationMetadataField(
+        "Operadora_Sigla",
+        "String",
+        description="Agency operating and maintaining the station.",
+        reference_url=_ANA_MANUAL_URL,
+    ),
+    StationMetadataField(
+        "Operando",
+        "String",
+        description="Operational status indicator (1 = active).",
+        reference_url=_ANA_MANUAL_URL,
+    ),
+    StationMetadataField("Tipo_Estacao_Escala", "String"),
+    StationMetadataField("Tipo_Estacao_Registrador_Nivel", "String"),
+    StationMetadataField("Tipo_Estacao_Desc_Liquida", "String"),
+    StationMetadataField("Tipo_Estacao_Sedimentos", "String"),
+    StationMetadataField("Tipo_Estacao_Qual_Agua", "String"),
+    StationMetadataField("Tipo_Estacao_Telemetrica", "String"),
+    StationMetadataField("Tipo_Rede_Basica", "String"),
+    StationMetadataField("Tipo_Rede_Energetica", "String"),
+    StationMetadataField("Tipo_Rede_Estrategica", "String"),
+    StationMetadataField("Tipo_Rede_Navegacao", "String"),
+    StationMetadataField("Tipo_Rede_Sedimentos", "String"),
+    StationMetadataField("Tipo_Rede_Qual_Agua", "String"),
+    StationMetadataField("Tipo_Rede_Captacao", "String"),
+    StationMetadataField("Tipo_Rede_Classe_Vazao", "String"),
+    StationMetadataField("Tipo_Rede_Curso_Dagua", "String"),
 )
 
 STATION_CATALOGUE_ORIGINS = {
@@ -645,7 +726,7 @@ NATIVE_TABLE_ACQUISITION_IDS = (
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/br_ana/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/br_ana/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/br_ana/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/br_ana/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

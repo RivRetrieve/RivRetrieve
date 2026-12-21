@@ -10,7 +10,7 @@
 | Read from | ARPAE OpenData Python-Eve REST API (`apps.arpae.it/REST/`), static Po instantaneous feed (`dati-simc.arpae.it`), and Meteozen `rt_data` (`simc.arpae.it/meteozen/rt_data/`) |
 | Quantities | Discharge, stage, water temperature |
 | Stations in the catalogue | 380 flowing-water river and canal gauges (525 selectable series). Availability depends on station, quantity, variant, and period |
-| Station metadata | Station name, water-body name, and elevation (drainage area is not published). See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, elevation, and basin, administrative, operator, and gauge-zero (`river_gauge_datum`) fields in `extra=True` (drainage area is not published). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit (separate pacing across `eve_rest`, `dati_simc`, and `rt_data`). Inspect with `rr.policy("it_arpae")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by ARPAE | Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0); mandatory attribution (`Arpae Emilia-Romagna`, `https://www.arpae.it/`, licence link, and modification notice) |
@@ -214,13 +214,17 @@ and published gauge-zero elevation as declared series annotations while leaving
   physical readings below local gauge zero and are preserved verbatim. Because
   ARPAE does not publish a named vertical datum code in its JSON APIs,
   `vertical_datum` remains unset (`None`). Do not add general station
-  `elevation` (`height`) from `rr.metadata(...)` to `gauge_zero` stage readings;
+  `elevation_m` (`height`) from `rr.metadata(...)` to `gauge_zero` stage readings;
   use the `river_gauge_datum_m` series annotation where published.
 - **Horizontal CRS and metadata:** All `380` station coordinates are published
   in `EPSG:4326` (WGS84). Station metadata (`rr.metadata(...)`) exposes station
   name (`name`), water-body name (`subbasin_name`), and station elevation
-  (`height`, in `m`); `drainage_area` is not published in ARPAE's JSON APIs and
-  remains absent.
+  (`height`, in `m`) in core `elevation_m`; `drainage_area_km2` is `null`
+  because drainage area is not published in ARPAE's JSON APIs (no drainage-area
+  field is declared in `rr.metadata_fields("it_arpae")`). Passing `extra=True`
+  appends `basin_name`, `macroarea_name`, `region_name`, `province_name`,
+  `municipality_name`, `owner`, `maintainer`, and `river_gauge_datum` (in `m`,
+  with no named vertical datum).
 - **Rolling feeds are snapshot-bounded:** `discharge_subdaily_realtime` covers
   only the latest 10 days, while `discharge_daily_mean_realtime` and
   `water_temperature_subdaily_realtime` cover only the latest 15 days. Queries

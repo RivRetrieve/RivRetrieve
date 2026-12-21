@@ -54,10 +54,18 @@ recording support and verifies their exact local bytes. Only those adopted membe
 enter packaged provenance. The full restricted receipt is not a package artifact.
 
 Review the resulting station metadata, provenance, descriptors and distribution
-contents before copying approved products into RivRetrieve. New name mappings need
-both retained-input checks and a separate disclosure decision. Keep candidate field review and disclosure decisions separate from verification
-of adopted mappings. Compare existing area fields with their approved baseline
-without changing scalar values, units or absence states.
+contents before copying approved products into RivRetrieve. Each built-in
+provider's station-metadata review is authored in the private archive at
+`declarations/<provider>/station_metadata.json` and staged uniformly at
+`maintenance/catalogue/<provider>/station_metadata.json`. The shared archive verifier
+discovers all providers in `BUILTIN_PROVIDER_IDS` dynamically and checks exact
+parity against `origins.STATION_METADATA_FIELDS` for both shared core columns
+and provider-specific extra columns. New name mappings need both retained-input
+checks and a separate disclosure decision. Keep candidate field review and
+disclosure decisions separate from verification of adopted mappings. Verify
+existing metadata fields against their approved baseline without altering
+verbatim native values, units, core conversions, or null and sub-source absence
+states.
 
 Use the private archive README to locate each provider's maintained checks:
 
@@ -157,8 +165,9 @@ than reconstructing a verification run from historical acceptance records.
 ## Rebuild Hub’Eau from original responses
 
 The offline module `rivretrieve._internal.providers.fr_hubeau.rebuild_catalogue`
-reconstructs the native table and capture record, then publishes catalogue tables
-including station metadata. Follow the private archive README for the maintained
+reconstructs the native table and capture record, then publishes v4 catalogue
+tables including wide `station_metadata.parquet` and `metadata_fields.json`.
+Follow the private archive README for the maintained
 command and reviewed input selection. Supply `--input-receipt` with the verified
 `RetainedInputReceipt` JSON, in addition to `--build-inputs`, `--evidence-root`,
 `--availability-ledger`, `--revision`, `--out` and `--capture-output`.
@@ -199,8 +208,9 @@ for the runtime and catalogue boundaries.
 
 USGS discovery builds from complete modern time-series metadata and explicitly
 selected monitoring-location recordings. Supply `--modern-metadata`,
-`--monitoring-locations` (the archive's `locations.json`), `--retention-manifest`
-and `--evidence-root`. The retention declaration has `schema_version: 2`,
+`--monitoring-locations` (the archive's `locations.json`),
+`--retention-manifest`, `--baseline-locations`, `--baseline-sha256`, and
+`--evidence-root`. The retention declaration has `schema_version: 2`,
 `historical_sources` and agency-qualified `retained_station_ids`. Each historical
 source names a `consumer_directory` relative to the evidence root and its exact
 `series_ids`. Each series must resolve in its assigned source without overlapping

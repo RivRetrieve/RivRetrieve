@@ -28,7 +28,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 VERIFIED_LICENSE = "Creative Commons CC0 1.0 Universale - Public Domain Dedication (CC0 1.0)"
 
@@ -48,46 +48,114 @@ STATION_METADATA_NOTICE = (
     "(Agenzia per la Protezione civile — Ufficio Idrologia e dighe), published under CC0 1.0 "
     "(Creative Commons CC0 1.0 Universale - Public Domain Dedication). "
     "Combines 52 active river-gauging ('*PG') stations from the Open Meteo Data v1/stations endpoint "
-    "(source_scope='v1_stations', mapping verbatim Italian NAME_I and ALT in metres) with 3 retired '*PG' "
-    "stations (22330PG, 36750PG, 91850PG) retained as distinct station IDs from the official WFS "
-    "p_bz-Hydrology:GaugingStations layer (source_scope='wfs_gauging_stations', mapping verbatim NAME_IT and "
-    "ELEVATION in metres). Non-overlapping scopes preserve a single scalar station_name and elevation per gauge "
-    "in summary view; German, Ladin, and English name fields remain verbatim in the retained native table. "
+    "(source_scope='v1_stations', exposing verbatim NAME_I, NAME_D, NAME_L, NAME_E, and ALT in metres) "
+    "with 3 retired '*PG' stations (22330PG, 36750PG, 91850PG) retained as distinct station IDs from "
+    "the official WFS p_bz-Hydrology:GaugingStations layer (source_scope='wfs_gauging_stations', "
+    "exposing verbatim NAME_IT, NAME_DE, NAME_LD, NAME_EN, and ELEVATION in metres) together with "
+    "source_scopes. Non-overlapping scopes preserve a single scalar station_name and elevation_m per "
+    "gauge in core view while exposing German, Ladin, and English names in extra=True. "
     "No vertical datum is stated in the source API or WFS metadata (API docs state only 'metri sul livello "
     "del mare' / 'Meter über dem Meeresspiegel'). Station 14750PG (Adige – Stava) carries the verbatim source "
-    "value ALT=0 (and WFS ELEVATION=0), which is preserved unchanged without synthesis. Active v1/stations ALT "
-    "differs from WFS ELEVATION on 37 of 52 active stations by up to 14.0 m; active rows expose v1/stations ALT."
+    "value ALT=0 (and WFS ELEVATION=0), and retired station 22330PG carries the literal WFS string "
+    "NAME_EN='NULL'; both are preserved unchanged without synthesis. Active v1/stations ALT differs from "
+    "WFS ELEVATION on 37 of 52 active stations by up to 14.0 m; active rows expose v1/stations ALT."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+_V1_API_DOC_IT_URL = (
+    "https://data.civis.bz.it/de/dataset/1512fa49-3e97-40d7-9bdb-2fc76c9efe3c/"
+    "resource/54aaa7f3-5bd2-4fe5-a242-75dd15c21c49/download/dokumentationopendatameteoitmm.pdf"
+)
+_WFS_CKAN_URL = "https://daten.buergernetz.bz.it/de/dataset/stazioni-idrometriche"
+
+V1_STATIONS_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "NAME_I",
+        "String",
+        core_column="station_name",
         source_scope="v1_stations",
         source_facts=("source.station.v1_stations",),
+        description="Italian station name in Open Meteo Data v1/stations (falls back to NAME_D when unavailable).",
+        reference_url=_V1_API_DOC_IT_URL,
     ),
-    MetadataField(
-        "station_name",
-        "NAME_IT",
-        source_scope="wfs_gauging_stations",
-        source_facts=("source.station.wfs_gauging_stations",),
+    StationMetadataField(
+        "NAME_D",
+        "String",
+        source_scope="v1_stations",
+        source_facts=("source.station.v1_stations",),
+        description="German station name in Open Meteo Data v1/stations.",
+        reference_url=_V1_API_DOC_IT_URL,
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
+        "NAME_L",
+        "String",
+        source_scope="v1_stations",
+        source_facts=("source.station.v1_stations",),
+        description="Ladin station name in Open Meteo Data v1/stations (falls back to NAME_D when unavailable).",
+        reference_url=_V1_API_DOC_IT_URL,
+    ),
+    StationMetadataField(
+        "NAME_E",
+        "String",
+        source_scope="v1_stations",
+        source_facts=("source.station.v1_stations",),
+        description="English station name in Open Meteo Data v1/stations (falls back to NAME_D when unavailable).",
+        reference_url=_V1_API_DOC_IT_URL,
+    ),
+    StationMetadataField(
         "ALT",
+        "Float64",
+        core_column="elevation_m",
         source_unit="m",
         source_scope="v1_stations",
         source_facts=("source.station.v1_stations",),
         support_facts=("source.product.api_documentation",),
+        description="Station elevation in metres above sea level in Open Meteo Data v1/stations (no named vertical datum).",
+        reference_url=_V1_API_DOC_IT_URL,
     ),
-    MetadataField(
-        "elevation",
+)
+
+WFS_GAUGING_STATIONS_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "NAME_IT",
+        "String",
+        core_column="station_name",
+        source_scope="wfs_gauging_stations",
+        source_facts=("source.station.wfs_gauging_stations",),
+    ),
+    StationMetadataField(
+        "NAME_DE",
+        "String",
+        source_scope="wfs_gauging_stations",
+        source_facts=("source.station.wfs_gauging_stations",),
+    ),
+    StationMetadataField(
+        "NAME_LD",
+        "String",
+        source_scope="wfs_gauging_stations",
+        source_facts=("source.station.wfs_gauging_stations",),
+    ),
+    StationMetadataField(
+        "NAME_EN",
+        "String",
+        source_scope="wfs_gauging_stations",
+        source_facts=("source.station.wfs_gauging_stations",),
+    ),
+    StationMetadataField(
         "ELEVATION",
+        "Float64",
+        core_column="elevation_m",
         source_unit="m",
         source_scope="wfs_gauging_stations",
         source_facts=("source.station.wfs_gauging_stations",),
         support_facts=("source.station.ckan_gauging_stations",),
+        description="Retired station elevation in metres above sea level from the WFS GaugingStations layer (no named vertical datum).",
+        reference_url=_WFS_CKAN_URL,
     ),
+)
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    *V1_STATIONS_METADATA_FIELDS,
+    *WFS_GAUGING_STATIONS_METADATA_FIELDS,
 )
 
 NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = (
@@ -180,9 +248,11 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/it_bolzano/official/selection.json", None),
+    ("maintenance/catalogue/it_bolzano/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/it_bolzano/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/it_bolzano/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/it_bolzano/origins.py", "STATION_METADATA_NOTICE"),
+    ("src/rivretrieve/_internal/providers/it_bolzano/station_metadata.py", "project_station_metadata"),
     ("src/rivretrieve/_internal/providers/it_bolzano/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/it_bolzano/generate_catalogue.py", "read_catalogue_sources"),
     ("src/rivretrieve/_internal/providers/it_bolzano/series.py", "PRODUCT_SPECS"),

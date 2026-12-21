@@ -27,7 +27,7 @@ from rivretrieve._internal.catalogue_origins import (
     validate_catalogue_origins,
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt, write_native_table
-from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.ie_opw.generate_catalogue import (
@@ -196,6 +196,13 @@ def test_native_table_rejects_bad_coords_bad_units_and_geojson_mismatch() -> Non
             _geojson({"01041": (54.83831806, -7.575758056)}),
             retrieved_at=RetrievedAt(datetime(2026, 11, 23, tzinfo=UTC)),
         )
+    bad_datum = {**_opw_station("01041"), "station_gauge_datum": "not-a-number"}
+    with pytest.raises(FatalContractError, match="Invalid OPW station_gauge_datum"):
+        station_native_table(
+            [bad_datum],
+            _geojson({"01041": (54.83831806, -7.575758056)}),
+            retrieved_at=RetrievedAt(datetime(2026, 11, 23, tzinfo=UTC)),
+        )
 
 
 def test_catalogue_projects_metadata_nulls_inline_units_and_witnesses() -> None:
@@ -252,13 +259,16 @@ def test_catalogue_projects_metadata_nulls_inline_units_and_witnesses() -> None:
             stations,
         )
 
-    meta = build_station_metadata(
+    meta, catalog = build_station_metadata_v4(
         "ie_opw", native, stations, Field(NativeColumn("station_no")), STATION_METADATA_FIELDS
     )
-    areas = meta.filter(pl.col("attribute_role") == "drainage_area").sort("station_id")
-    assert areas["state"].to_list() == ["value", "source_null"]
-    assert areas["source_unit"].to_list() == ["km²", None]
-    assert meta.filter(pl.col("attribute_role") == "elevation")["state"].to_list() == ["no_metadata", "no_metadata"]
+    meta = meta.sort("station_id")
+    assert meta["drainage_area_km2"].null_count() == 1
+    assert meta["drainage_area_km2"][0] is not None
+    assert meta["elevation_m"].to_list() == [None, None]
+    area_entry = next(entry for entry in catalog if entry["source_field"] == "CATCHMENT_SIZE")
+    assert area_entry["source_unit"] == "km²"
+    assert area_entry["core_column"] == "drainage_area_km2"
 
     desc = describe_associations()
     assert len(desc.descriptions) == 12

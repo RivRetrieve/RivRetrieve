@@ -57,28 +57,43 @@ def _estacion(
     lat: float | None = -32.652,
     tabla: str = "alturas_prefe",
     pais: str | None = "ARGENTINA",
+    provincia: str | None = "Santa Fe",
+    localidad: str | None = "Timbúes",
     propietario: str | None = "PNA",
+    id_externo: str | None = "29",
+    abreviatura: str | None = "TIMB",
     tipo: str | None = "A",
+    automatica: bool | None = True,
+    habilitar: bool | None = True,
     cero_ign: float | None = 3.19,
     altitud: float | None = 12.0,
     real: bool | None = True,
     has_obs: bool | None = True,
+    include_provincia: bool = True,
 ) -> dict[str, object]:
     geom = None if lon is None or lat is None else {"type": "Point", "coordinates": [lon, lat]}
-    return {
+    record: dict[str, object] = {
         "id": station_id,
         "nombre": nombre,
         "rio": rio,
         "geom": geom,
         "tabla": tabla,
         "pais": pais,
+        "localidad": localidad,
         "propietario": propietario,
+        "id_externo": id_externo,
+        "abreviatura": abreviatura,
         "tipo": tipo,
+        "automatica": automatica,
+        "habilitar": habilitar,
         "cero_ign": cero_ign,
         "altitud": altitud,
         "real": real,
         "has_obs": has_obs,
     }
+    if include_provincia:
+        record["provincia"] = provincia
+    return record
 
 
 def _serie(
@@ -124,9 +139,23 @@ def _empty_series_map() -> dict[int, object]:
 
 
 def test_station_native_table_filters_virtual_mareographic_and_simulated_while_retaining_null_geom():
-    gauge_main = _estacion(29, nombre="  Timbúes ", rio="null")
-    gauge_uruguay = _estacion(1699, nombre="Nueva Palmira", rio="Uruguay", pais="URUGUAY")
-    gauge_null_geom = _estacion(96, nombre="Colorado", rio="BERMEJO", lon=None, lat=None, cero_ign=None)
+    gauge_main = _estacion(29, nombre="  Timbúes ", rio="null", provincia="Santa Fe")
+    gauge_main_embedded = {key: value for key, value in gauge_main.items() if key != "provincia"}
+    gauge_uruguay = _estacion(1699, nombre="Nueva Palmira", rio="Uruguay", pais="URUGUAY", provincia=None)
+    gauge_null_geom = _estacion(
+        96,
+        nombre="Colorado",
+        rio="BERMEJO",
+        lon=None,
+        lat=None,
+        cero_ign=None,
+        localidad=None,
+        id_externo=None,
+        abreviatura=None,
+        automatica=False,
+        habilitar=True,
+        include_provincia=False,
+    )
     virtual_false = _estacion(350, nombre=None, tabla="estaciones_virtuales", real=False, tipo="V")
     virtual_tipo = _estacion(900, nombre="Nodo Modelo", tabla="sat2", real=True, tipo="V")
     mareographic_shn = _estacion(801, nombre="Buenos Aires SHN", tabla="estaciones_shn")
@@ -145,7 +174,7 @@ def test_station_native_table_filters_virtual_mareographic_and_simulated_while_r
     series_map = _empty_series_map()
     series_map[40] = {
         "rows": [
-            _serie(1001, gauge_main, var_id=40),
+            _serie(1001, gauge_main_embedded, var_id=40),
             # Simulated procedure 4 is out of scope even on a physical gauge.
             _serie(1002, unwitnessed_gauge, var_id=40, proc_id=4, unit_id=999, unit_abrev="ignored"),
             # Undated shell (timestart=None) is out of scope.
@@ -159,7 +188,7 @@ def test_station_native_table_filters_virtual_mareographic_and_simulated_while_r
     }
     series_map[39] = {
         "rows": [
-            _serie(2001, gauge_main, var_id=39),
+            _serie(2001, gauge_main_embedded, var_id=39),
             _serie(2002, gauge_uruguay, var_id=39),
             _serie(2003, gauge_null_geom, var_id=39),
         ]
@@ -176,11 +205,21 @@ def test_station_native_table_filters_virtual_mareographic_and_simulated_while_r
     row_29 = native.data.filter(pl.col("id") == "29").row(0, named=True)
     assert row_29["nombre"] == "  Timbúes "
     assert row_29["rio"] == "null"
+    assert row_29["provincia"] == "Santa Fe"
+    assert row_29["localidad"] == "Timbúes"
+    assert row_29["id_externo"] == "29"
+    assert row_29["abreviatura"] == "TIMB"
+    assert row_29["automatica"] is True
+    assert row_29["habilitar"] is True
     assert row_29["in_estaciones_endpoint"] is True
 
     row_96 = native.data.filter(pl.col("id") == "96").row(0, named=True)
     assert row_96["latitude"] is None
     assert row_96["longitude"] is None
+    assert row_96["provincia"] is None
+    assert row_96["localidad"] is None
+    assert row_96["automatica"] is False
+    assert row_96["habilitar"] is True
     assert row_96["in_estaciones_endpoint"] is False
 
     assert associations.select("station_id", "product_id", "series_id").rows() == [
@@ -231,8 +270,8 @@ def test_station_native_table_fails_closed_on_upstream_contract_drift():
 
 
 def test_build_and_write_catalogue_packages_stage_gauge_zero_and_metadata_projection(tmp_path):
-    gauge_29 = _estacion(29, nombre="  Timbúes ", rio="null")
-    gauge_96 = _estacion(96, nombre="Colorado", rio=None, lon=None, lat=None)
+    gauge_29 = _estacion(29, nombre="  Timbúes ", rio="null", provincia="Santa Fe")
+    gauge_96 = _estacion(96, nombre="Colorado", rio=None, lon=None, lat=None, include_provincia=False)
     series_map = _empty_series_map()
     series_map[40] = {"rows": [_serie(1001, gauge_29, var_id=40)]}
     series_map[39] = {"rows": [_serie(2001, gauge_29, var_id=39), _serie(2002, gauge_96, var_id=39)]}
@@ -377,26 +416,49 @@ def test_build_and_write_catalogue_packages_stage_gauge_zero_and_metadata_projec
     assert loaded.stations["station_id"].to_list() == ["29", "96"]
     assert loaded.stations["crs"].to_list() == ["EPSG:4326", "EPSG:4326"]
     assert loaded.source_descriptions == descriptions
-    assert json.loads((out_dir / "format.json").read_bytes())["catalogue_format_version"] == 3
+    assert json.loads((out_dir / "format.json").read_bytes())["catalogue_format_version"] == 4
     assert (out_dir / "physical_facts.parquet").is_file()
     assert (out_dir / "source_series.parquet").is_file()
+    assert (out_dir / "metadata_fields.json").is_file()
     assert not (out_dir / "source_series.json").exists()
     assert STATION_METADATA_NOTICE in (out_dir / "croissant.json").read_text("utf-8")
 
     metadata_df = pl.read_parquet(out_dir / "station_metadata.parquet")
-    row_29_rio = metadata_df.filter(
-        (pl.col("station_id") == "29") & (pl.col("attribute_role") == "water_body_name")
-    ).row(0, named=True)
-    assert row_29_rio["state"] == "value"
-    assert json.loads(str(row_29_rio["source_value"])) == "null"
-    row_96_rio = metadata_df.filter(
-        (pl.col("station_id") == "96") & (pl.col("attribute_role") == "water_body_name")
-    ).row(0, named=True)
-    assert row_96_rio["state"] == "source_null"
-    row_96_area = metadata_df.filter(
-        (pl.col("station_id") == "96") & (pl.col("attribute_role") == "drainage_area")
-    ).row(0, named=True)
-    assert row_96_area["state"] == "no_metadata"
+    rows = {row["station_id"]: row for row in metadata_df.iter_rows(named=True)}
+    assert rows["29"]["water_body_name"] == "null"
+    assert rows["29"]["tabla"] == "alturas_prefe"
+    assert rows["29"]["provincia"] == "Santa Fe"
+    assert rows["29"]["automatica"] is True
+    assert rows["29"]["habilitar"] is True
+    assert rows["96"]["water_body_name"] is None
+    assert rows["96"]["provincia"] is None
+    assert rows["96"]["drainage_area_km2"] is None
+    assert "cero_ign" not in metadata_df.columns
+    assert "altitud" not in metadata_df.columns
+
+    field_catalog = json.loads((out_dir / "metadata_fields.json").read_bytes())
+    by_source = {entry["source_field"]: entry for entry in field_catalog}
+    assert set(by_source) == {
+        "nombre",
+        "rio",
+        "tabla",
+        "propietario",
+        "pais",
+        "provincia",
+        "localidad",
+        "id_externo",
+        "abreviatura",
+        "tipo",
+        "automatica",
+        "habilitar",
+    }
+    assert by_source["automatica"]["dtype"] == "Boolean"
+    assert by_source["habilitar"]["dtype"] == "Boolean"
+    assert by_source["nombre"]["reference_url"] == "https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml"
+    assert by_source["provincia"]["description"] is None
+    assert by_source["provincia"]["reference_url"] is None
+    assert by_source["abreviatura"]["description"] is None
+    assert by_source["abreviatura"]["reference_url"] is None
 
 
 def test_read_sources_and_cli_enforce_selection_and_output_boundaries(tmp_path):
@@ -722,7 +784,7 @@ def test_read_sources_and_cli_enforce_selection_and_output_boundaries(tmp_path):
 @pytest.mark.governing(
     "maintenance/catalogue/ar_ina/official",
     "maintenance/catalogue/ar_ina/official/selection.json",
-    "maintenance/catalogue/station_metadata/review.json",
+    "maintenance/catalogue/ar_ina/station_metadata.json",
 )
 def test_selected_inputs_publish_deterministic_catalogue(
     retained_evidence_root, catalogue_input_receipt, catalogue_build_inputs, tmp_path
