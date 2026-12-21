@@ -145,6 +145,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "it_piemonte"
                 else "maintenance/catalogue/si_arso/official/native.parquet"
                 if provider == "si_arso"
+                else "maintenance/catalogue/uk_ea/official/native.parquet"
+                if provider == "uk_ea"
                 else f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"
             ),
         )
@@ -181,6 +183,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "it_piemonte"
         else retained_evidence_root / "maintenance/catalogue/si_arso/official/native.parquet"
         if provider == "si_arso"
+        else retained_evidence_root / "maintenance/catalogue/uk_ea/official/native.parquet"
+        if provider == "uk_ea"
         else retained_evidence_root / "src/rivretrieve/_internal/providers" / provider / "catalogue/native.parquet"
     )
     native = pl.read_parquet(native_path)
