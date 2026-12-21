@@ -1,0 +1,331 @@
+"""Unit tests for the offline Sweden SMHI (``se_smhi``) Step 2 station catalogue builder."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from rivretrieve._internal.acquisition_provenance import (
+    AcquisitionRecord,
+    FactBinding,
+    NativeTableIdentity,
+    RecordingReference,
+    SourceStatement,
+)
+from rivretrieve._internal.catalogue_origins import Field, NativeColumn
+from rivretrieve._internal.catalogues.native import RetrievedAt
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
+from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.providers.se_smhi.generate_catalogue import (
+    build_catalogue,
+    csv_has_observations,
+    station_native_table,
+)
+from rivretrieve._internal.providers.se_smhi.origins import (
+    STATION_CATALOGUE_ORIGINS,
+    STATION_METADATA_FIELDS,
+    VERIFIED_LICENSE,
+    build_acquisition_provenance,
+)
+
+_RETRIEVED_AT = RetrievedAt(datetime(2026, 12, 21, 12, 12, 29, tzinfo=UTC))
+_CHECKED_ON = date(2026, 12, 21)
+
+_SAMPLE_NONEMPTY_CSV = (
+    "\ufeffStationsnamn;StationsId;Stationsnät;Stationens latitud;Stationens longitud\n"
+    "ABISKO;2357;SMHIs stationsnät;68.1936;19.9859\n"
+    "\n"
+    "Parameternamn;Enhet\n"
+    "Vattenföring (Dygn);m³/s\n"
+    "\n"
+    "Datum (svensk sommartid);Vattenföring (Dygn);Kvalitet;;\n"
+    "1984-08-17;107;G;;;Tidsperiod (fr.o.m.) = 1983-12-31\n"
+).encode("utf-8")
+
+_SAMPLE_EMPTY_CSV = (
+    "\ufeffStationsnamn;StationsId;Stationsnät;Stationens latitud;Stationens longitud\n"
+    "Hörnefors VM;90038;SMHIs stationsnät;63.6356;19.9133\n"
+    "\n"
+    "Parameternamn;Enhet\n"
+    "Vattenföring (15 min);m³/s\n"
+    "\n"
+    "Datum Tid (UTC);Vattenföring (15 min);Kvalitet;;\n"
+    ";;;;;Tidsperiod (fr.o.m.) = 2010-10-31 11:30:00 (UTC)\n"
+    ";;;;;Tidsperiod (t.o.m.) = 2015-04-15 06:45:00 (UTC)\n"
+).encode("utf-8")
+
+
+def _station(
+    sid: int,
+    name: str,
+    *,
+    lat: float = 68.1936,
+    lon: float = 19.9859,
+    catchment_name: str = "TORNEÄLVEN",
+    catchment_number: int = 1000,
+    catchment_size: float = 3350.0,
+    region: int = 1,
+    owner: str = "SMHI",
+    measuring_stations: str = "CORE",
+    active: bool = True,
+    start_ms: int = 441676800000,
+    end_ms: int = 1797811200000,
+) -> dict[str, object]:
+    return {
+        "id": sid,
+        "key": str(sid),
+        "name": name,
+        "latitude": lat,
+        "longitude": lon,
+        "catchmentName": catchment_name,
+        "catchmentNumber": catchment_number,
+        "catchmentSize": catchment_size,
+        "region": region,
+        "owner": owner,
+        "measuringStations": measuring_stations,
+        "active": active,
+        "from": start_ms,
+        "to": end_ms,
+        "updated": end_ms,
+        "title": name,
+        "summary": "",
+        "link": [],
+    }
+
+
+def _synthetic_param_payloads() -> dict[str, dict[str, object]]:
+    s_abisko = _station(2357, "ABISKO")
+    s_zero_coord = _station(10434, "BARLINGBO", lat=0.0, lon=0.0, active=False, owner="Extern", measuring_stations="ADDITIONAL")
+    s_zero_area = _station(90050, "Hestadbäcken HE 30 VM", lat=58.4654, lon=15.9936, catchment_size=0.0, catchment_name="", region=-9999)
+    s_neg_area = _station(2755, "AVERSTADÅN", lat=59.1, lon=13.5, catchment_size=-9999.0, region=-9999)
+    s_p2_empty = _station(90038, "Hörnefors VM", lat=63.6356, lon=19.9133, catchment_name="", catchment_size=388.967, active=False)
+    s_temp = _station(80057, "ALBY KRV TEMP", lat=62.4917, lon=15.4780, catchment_size=-9999.0, owner="-", measuring_stations="ADDITIONAL", active=False)
+    return {
+        "1": {"station": [s_abisko, s_zero_coord, s_zero_area, s_neg_area]},
+        "2": {"station": [s_abisko, s_p2_empty]},
+        "10": {"station": [s_abisko]},
+        "4": {"station": [s_temp]},
+    }
+
+
+def _synthetic_provenance(native_sha: str = "a" * 64) -> object:
+    rec_terms = RecordingReference(
+        recording_id="se-smhi-terms-villkor",
+        repository_path="maintenance/catalogue/se_smhi/official/access_web/se-smhi-terms-villkor.body",
+        source_url="https://www.smhi.se/data/om-smhis-data/villkor-for-anvandning",
+        retrieved_at="2026-12-21T12:12:17+00:00",
+        media_type="text/html",
+        sha256="b" * 64,
+    )
+    rec_params = RecordingReference(
+        recording_id="se-smhi-param-1-stations",
+        repository_path="maintenance/catalogue/se_smhi/official/access_web/se-smhi-param-1-stations.body",
+        source_url="https://opendata-download-hydroobs.smhi.se/api/version/1.0/parameter/1.json",
+        retrieved_at="2026-12-21T12:12:29+00:00",
+        media_type="application/json",
+        sha256="c" * 64,
+    )
+    acquisitions = (
+        AcquisitionRecord(
+            acquisition_id="se-smhi-param-1-stations",
+            method="http_request",
+            instant_type="retrieval",
+            description="SMHI HydroObs parameter station listings",
+            requested_from=("https://opendata-download-hydroobs.smhi.se/api/version/1.0/parameter/1.json",),
+            retrieved_at_start="2026-12-21T12:12:29+00:00",
+            recording_ids=("se-smhi-param-1-stations",),
+        ),
+        AcquisitionRecord(
+            acquisition_id="se-smhi-terms-villkor",
+            method="http_request",
+            instant_type="retrieval",
+            description="SMHI Villkor för användning",
+            requested_from=("https://www.smhi.se/data/om-smhis-data/villkor-for-anvandning",),
+            retrieved_at_start="2026-12-21T12:12:17+00:00",
+            recording_ids=("se-smhi-terms-villkor",),
+        ),
+    )
+    bindings = (
+        FactBinding(
+            fact_group="parameter_listings",
+            facts=(
+                "source.station.parameter_listings",
+                "source.station.crs_epsg4326",
+                "source.station.catchment_size_unit_and_sentinels",
+                "source.station.schema_and_docs",
+                "source.product.parameter_listings",
+                "source.station_product.parameter_listings",
+                "source.station_product.observation_witnesses",
+            ),
+            source_id="se_smhi",
+            acquisition_id="se-smhi-param-1-stations",
+        ),
+        FactBinding(
+            fact_group="terms_villkor",
+            facts=("source.provider.license", "source.provider.terms"),
+            source_id="se_smhi",
+            acquisition_id="se-smhi-terms-villkor",
+        ),
+    )
+    statements = (
+        SourceStatement(
+            kind="license",
+            exact_text=VERIFIED_LICENSE,
+            verification_status="verified_public_recording",
+            recording_id="se-smhi-terms-villkor",
+            fact="source.provider.license",
+        ),
+    )
+    return build_acquisition_provenance(
+        NativeTableIdentity(
+            location_kind="retained",
+            repository_path="maintenance/catalogue/se_smhi/official/native.parquet",
+            revision="0" * 40,
+            sha256=native_sha,
+            byte_size=1234,
+        ),
+        (rec_params, rec_terms),
+        acquisitions=acquisitions,
+        source_bindings=bindings,
+        statements=statements,
+    )
+
+
+def test_csv_has_observations_distinguishes_data_from_header_only() -> None:
+    assert csv_has_observations(_SAMPLE_NONEMPTY_CSV) is True
+    assert csv_has_observations(_SAMPLE_EMPTY_CSV) is False
+
+
+def test_station_native_table_masks_sentinels_and_preserves_raw_companions() -> None:
+    payloads = _synthetic_param_payloads()
+    native = station_native_table(
+        payloads,
+        witnessed_nonempty={("2357", "1"), ("10434", "1"), ("90050", "1")},
+        witnessed_empty={("90038", "2")},
+        retrieved_at=_RETRIEVED_AT,
+    )
+    df = native.data
+    assert df.height == 6
+    by_id = {row["station_id"]: row for row in df.to_dicts()}
+
+    # (0.0, 0.0) masked to null with raw companions preserved
+    assert by_id["10434"]["latitude"] is None
+    assert by_id["10434"]["longitude"] is None
+    assert by_id["10434"]["latitude_raw"] == 0.0
+    assert by_id["10434"]["longitude_raw"] == 0.0
+
+    # catchmentSize <= 0 (-9999.0 and 0.0) masked to null with raw companions preserved
+    assert by_id["2755"]["catchmentSize"] is None
+    assert by_id["2755"]["catchmentSize_raw"] == -9999.0
+    assert by_id["90050"]["catchmentSize"] is None
+    assert by_id["90050"]["catchmentSize_raw"] == 0.0
+    assert by_id["2357"]["catchmentSize"] == 3350.0
+
+    # Empty catchmentName normalized to null with raw companion preserved
+    assert by_id["90050"]["catchmentName"] is None
+    assert by_id["90050"]["catchmentName_raw"] == ""
+
+    # owner "-" preserved verbatim on historical water-temp station
+    assert by_id["80057"]["owner"] == "-"
+    assert by_id["80057"]["measuringStations"] == "ADDITIONAL"
+    assert by_id["80057"]["active"] is False
+
+    # Witnessed availability flags
+    assert by_id["2357"]["witnessed_p1"] is True
+    assert by_id["2357"]["witnessed_p2"] is False
+    assert by_id["90038"]["witnessed_empty_p2"] is True
+
+
+def test_station_native_table_rejects_cross_parameter_drift() -> None:
+    payloads = _synthetic_param_payloads()
+    # Mutate station 2357 name in param 2 to trigger cross-parameter drift check
+    payloads["2"]["station"][0] = {**payloads["2"]["station"][0], "name": "ABISKO DRIFT"}
+    with pytest.raises(FatalContractError, match="differs across parameters"):
+        station_native_table(
+            payloads,
+            witnessed_nonempty=set(),
+            witnessed_empty=set(),
+            retrieved_at=_RETRIEVED_AT,
+        )
+
+
+def test_build_catalogue_and_v4_metadata_contract() -> None:
+    payloads = _synthetic_param_payloads()
+    native = station_native_table(
+        payloads,
+        witnessed_nonempty={("2357", "1"), ("10434", "1"), ("90050", "1")},
+        witnessed_empty={("90038", "2")},
+        retrieved_at=_RETRIEVED_AT,
+    )
+    provenance = _synthetic_provenance()
+    cat = build_catalogue(
+        native,
+        STATION_CATALOGUE_ORIGINS,
+        checked_on=_CHECKED_ON,
+        provenance=provenance,
+    )
+
+    assert cat.stations.height == 6
+    assert cat.stations["crs"].unique().to_list() == ["EPSG:4326"]
+    assert cat.stations.filter(pl.col("station_id") == "10434")["latitude"].item() is None
+
+    assert cat.products.height == 4
+    assert set(cat.products["product_id"].to_list()) == {
+        "discharge_daily",
+        "discharge_15min",
+        "discharge_monthly",
+        "water_temperature",
+    }
+    assert set(cat.products["frequency"].to_list()) == {"unknown"}
+    assert set(cat.products["statistic"].to_list()) == {"unknown"}
+
+    # Listed pairs: 4 in p1 + 2 in p2 + 1 in p10 + 1 in p4 = 8
+    assert cat.station_products.height == 8
+    assert cat.station_products["published_record_start_date"].null_count() == 8
+    assert cat.station_products["published_record_end_date"].null_count() == 8
+    avail = set(
+        cat.station_products.filter(pl.col("availability") == "available")
+        .select("station_id", "product_id")
+        .iter_rows()
+    )
+    assert avail == {
+        ("2357", "discharge_daily"),
+        ("10434", "discharge_daily"),
+        ("90050", "discharge_daily"),
+    }
+    row_90038 = cat.station_products.filter(
+        (pl.col("station_id") == "90038") & (pl.col("product_id") == "discharge_15min")
+    ).to_dicts()[0]
+    assert row_90038["availability"] == "unknown"
+    assert "header-only" in row_90038["availability_reason"]
+
+    assert cat.provider_info["license"] == VERIFIED_LICENSE
+    assert cat.provider_info["citation"] is None
+
+    # Format v4 station metadata projection
+    meta_table, meta_catalog = build_station_metadata_v4(
+        "se_smhi",
+        native,
+        cat.stations,
+        Field(NativeColumn("station_id")),
+        STATION_METADATA_FIELDS,
+    )
+    assert meta_table.height == 6
+    assert meta_table["water_body_name"].null_count() == 6
+    assert meta_table["elevation_m"].null_count() == 6
+    assert meta_table.filter(pl.col("station_id") == "2755")["drainage_area_km2"].item() is None
+    assert meta_table.filter(pl.col("station_id") == "90050")["drainage_area_km2"].item() is None
+    assert meta_table.filter(pl.col("station_id") == "2357")["drainage_area_km2"].item() == 3350.0
+    assert meta_table.filter(pl.col("station_id") == "80057")["owner"].item() == "-"
+    extra_cols = [c["column"] for c in meta_catalog if c["in_extra"]]
+    assert extra_cols == [
+        "catchmentName",
+        "catchmentNumber",
+        "owner",
+        "measuringStations",
+        "active",
+    ]
+    assert "region" not in meta_table.columns

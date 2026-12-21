@@ -160,7 +160,7 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider in {"bg_nimh", "cl_dga", "it_bolzano"}:
+    if provider in {"bg_nimh", "cl_dga", "it_bolzano", "se_smhi"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -307,6 +307,7 @@ def _adapter(
         "it_bolzano",
         "it_piemonte",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
     ],
 )
@@ -445,6 +446,7 @@ DECLARATIONS = {
         "no_nve",
         "pe_senamhi",
         "pl_imgw",
+        "se_smhi",
         "si_arso",
         "th_thaiwater",
         "usgs_nwis",
@@ -491,6 +493,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "it_piemonte",
             "nl_rws",
             "pe_senamhi",
+            "se_smhi",
             "si_arso",
         }
         else [f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"]
@@ -545,6 +548,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "it_piemonte",
             "nl_rws",
             "pe_senamhi",
+            "se_smhi",
             "si_arso",
             "usgs_nwis",
         }
@@ -707,6 +711,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("latitude", FloatConversion()),
             "longitude": field("longitude", FloatConversion()),
             "crs": documented("https://geoservices.buergernetz.bz.it/services/meteo/v1/stations?coord_sys=EPSG:4326"),
+        },
+        (ProviderId("se_smhi"), "stations"): {
+            "provider_id": authored("se_smhi"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude", NullableFloatConversion()),
+            "longitude": field("longitude", NullableFloatConversion()),
+            "crs": documented("https://opendata-catalog.smhi.se/md/ba15aad9-1b42-4224-bec7-428e592bed14"),
         },
         (ProviderId("ca_eccc"), "stations"): {
             "provider_id": authored("ca_eccc"),
@@ -1114,6 +1125,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("it_bolzano"), "stations"): (55, "EPSG:4326"),
     (ProviderId("it_piemonte"), "stations"): (144, "EPSG:4326"),
     (ProviderId("lt_lhmt"), "stations"): (97, "EPSG:4326"),
+    (ProviderId("se_smhi"), "stations"): (878, "EPSG:4326"),
     (ProviderId("uk_nrfa"), "stations"): (1_604, "EPSG:4326"),
     (ProviderId("no_nve"), "stations"): (4_902, "unknown"),
     (ProviderId("pl_imgw"), "stations"): (1_301, "unknown"),
@@ -1417,6 +1429,14 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "se_smhi",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/se_smhi/official",
+                "maintenance/catalogue/se_smhi/official/selection.json",
+                "maintenance/catalogue/se_smhi/station_metadata.json",
+            ),
+        ),
+        pytest.param(
             "de_pegelonline",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/de_pegelonline/official",
@@ -1624,6 +1644,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_piemonte",
         "nl_rws",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
     }:
         output.mkdir(mode=0o700)
@@ -1648,6 +1669,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_piemonte",
         "nl_rws",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
     }:
         generated = _build(adapter)
@@ -1719,6 +1741,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_piemonte",
         "nl_rws",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
     }:
         arguments.extend(("--native", str(adapter.native_path)))
@@ -1759,6 +1782,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_piemonte",
         "nl_rws",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
     }:
         selected_receipt = product_root / f"{adapter.provider_id}.input-receipt.json"
@@ -1775,6 +1799,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_bolzano",
         "it_piemonte",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
     }:
         arguments.extend(
