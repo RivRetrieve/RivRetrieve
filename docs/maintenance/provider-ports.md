@@ -208,10 +208,14 @@ and the shared catalogue publication helpers:
   partitions. Follow these v4 authoring rules:
   - **Curated subset policy:** `extra=True` exposes a curated subset of each
     agency's published station metadata, omitting redundant or unverified raw
-    fields. Expose fields that carry verified hydrological, geographic,
-    administrative, or operational station value, and record withheld raw fields
-    with reasons in `declarations/<provider>/station_metadata.json` in
-    `verification-evidence`.
+    fields. Expose station-and-basin discovery facts that carry verified
+    hydrological, geographic, administrative, basin-hierarchy, regulation, or
+    operational station value. Withhold bulk catchment-characterisation tables
+    (such as hypsometry percentiles, land-cover fractions, geology, or climate
+    normals), statistical flow or flood-frequency summaries, redundant
+    projected coordinates, internal surrogate keys, and free-text notes; record
+    withheld raw fields with reasons in `declarations/<provider>/station_metadata.json`
+    in `verification-evidence`.
   - **Shared core vs. verbatim extra columns:** `core_column` accepts only the
     four targets `station_name`, `water_body_name`, `drainage_area_km2` (total
     or gross catchment area with a convertible `source_unit` only), and

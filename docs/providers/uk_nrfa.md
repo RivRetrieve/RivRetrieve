@@ -10,7 +10,7 @@
 | Read from | NRFA web service API (`nrfaapps.ceh.ac.uk/nrfa/ws`) |
 | Quantities | Discharge and stage (ten published flow and stage products) |
 | Stations in the catalogue | 1,604 (all have at least one selectable series; availability varies by product and period) |
-| Station metadata | Station name, water-body name, catchment area, and station altitude. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, catchment area, station altitude, plus location, authority, hydrometric area, and network-flag extra fields. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("uk_nrfa")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms | Click-Through Licence for NRFA API access (30-day client cache limit; attribution required). See [Terms and citation](#terms-and-citation) |
@@ -164,7 +164,7 @@ details.
 
 ## Availability and archive updates
 
-The packaged catalogue snapshot (2026-11-06) retains 1,604 stations, including
+The packaged catalogue snapshot (2026-12-21) retains 1,604 stations, including
 closed stations, and 9,052 positively advertised station-product associations.
 Only positively advertised products appear in the catalogue; an omitted product
 is not declared unavailable, and a station listing does not guarantee
@@ -199,7 +199,11 @@ Northern Ireland, and closed stations.
 `rr.metadata(selection)` returns offline station attributes from the packaged
 snapshot: `station_name` (`name`), `water_body_name` (`river`),
 `drainage_area_km2` (`catchment-area` in `km²`), and `elevation_m`
-(`station-level` in `m`, which is `null` at 64 stations in the snapshot). See
+(`station-level` in `m`, which is `null` at 64 stations in the snapshot). Pass
+`extra=True` to include curated station-discovery fields (`location`,
+`measuring-authority-id`, `measuring-authority-station-id`, `hydrometric-area`,
+`opened`, `closed`, `station-type`, `factors-affecting-runoff`, `benchmark`,
+`nhmp`, `feh-pooling`, `feh-qmed`, and `live-data`). See
 [Station metadata](../station-metadata.md) and `rr.metadata_fields("uk_nrfa")`
 for column structure.
 
@@ -334,18 +338,18 @@ referencing and DOI citation requirements.
 
 ## Sources
 
-Official publisher pages and references checked during this port (2026-11-06 and
-2026-11-16) and verified reachable on 2026-11-18:
+Official publisher pages and references checked during this port (2026-11-06,
+2026-11-16, and 2026-12-21) and verified reachable on 2026-11-18 and 2026-12-21:
 
 - [NRFA API help](https://nrfaapps.ceh.ac.uk/nrfa/nrfa-api.html): `/station-ids`, `/station-info`, `/time-series`, `data-type` metadata, UTC note, and `E`/`S` flags.
 - [NRFA API terms and conditions](https://eidc.ceh.ac.uk/licences/nrfa-data-terms-and-conditions-for-api-access-to-time-series-data-and-metadata/): 30-day cache limit, rolling data updates, and attribution requirements.
 - [Gauged daily flow data](https://nrfa.ceh.ac.uk/data/about-data/daily-flow-data/gauged-daily-flow-data) and [Naturalised flow series](https://nrfa.ceh.ac.uk/data/about-data/daily-flow-data/naturalised-flow-series): daily flow definitions and 09:00 GMT water-day conventions.
 - [Derived data series](https://nrfa.ceh.ac.uk/data/about-data/daily-flow-data/derived-data-series): gauged and naturalised monthly mean flows.
 - [Annual maximum](https://nrfa.ceh.ac.uk/data/about-data/peak-flow-data/data-types/annual-maximum), [Peaks over threshold](https://nrfa.ceh.ac.uk/data/about-data/peak-flow-data/data-types/peaks-over-threshold-pot), [Missing and rejected data](https://nrfa.ceh.ac.uk/data/about-data/peak-flow-data/data-types/missing-and-rejected-data), and [Ratings and datums](https://nrfa.ceh.ac.uk/data/about-data/peak-flow-data/data-types/ratings-datums): peak-flow selection, water years, rejection metadata, and gauge-zero references.
-- [Hydrometric information](https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/hydrometric-information), [Locational information](https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/locational-information), [Station number](https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/station-number), [Hydrometric areas](https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/hydrometric-areas), and [NRFA glossary](https://nrfa.ceh.ac.uk/help/nrfa-glossary): station numbering, bank altitudes, Ordnance Datum / Malin Head, and check gaugings.
+- [Hydrometric information](https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/hydrometric-information), [Locational information](https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/locational-information), [Measuring authorities](https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/measuring-authorities), [Station number](https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/station-number), [Hydrometric areas](https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/hydrometric-areas), [UK Benchmark Network](https://nrfa.ceh.ac.uk/data/uk-benchmark-network), [NHMP](https://nrfa.ceh.ac.uk/nhmp), and [NRFA glossary](https://nrfa.ceh.ac.uk/help/nrfa-glossary): station numbering, authorities, network designations, bank altitudes, Ordnance Datum / Malin Head, and check gaugings.
 - Coxon et al. (2020), CAMELS-GB (*Earth System Science Data* 12, 2459-2483, [doi:10.5194/essd-12-2459-2020](https://doi.org/10.5194/essd-12-2459-2020)): ten-gauge shared-source consistency check of `gdf` against pre-2020 NRFA extracts (not independent measurement validation or coverage of the other nine products).
 
 The station and product counts describe the packaged catalogue snapshot
-(2026-11-06). The opening example was checked live on 2026-11-18 and does not
+(2026-12-21). The opening example was checked live on 2026-11-18 and does not
 establish continuous coverage. Detailed verification records remain in the
 [private verification archive](https://github.com/RivRetrieve/verification-evidence#readme).
