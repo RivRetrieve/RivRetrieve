@@ -333,6 +333,11 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_daily",
         "stage_hourly_realtime",
     ],
+    "it_sir": [
+        "discharge_daily",
+        "stage_daily",
+        "stage_daily_historical",
+    ],
     "lt_lhmt": [
         "discharge_daily_mean",
         "stage_daily_mean",
@@ -444,6 +449,7 @@ EXPECTED_PRODUCT_IDS = sorted(
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ie_opw"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_arpae"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_piemonte"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_sir"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["nl_rws"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["si_arso"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["uk_nrfa"])
@@ -498,6 +504,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lt_lhmt",
         "nl_rws",
         "no_nve",
