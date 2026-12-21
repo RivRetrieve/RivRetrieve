@@ -191,10 +191,20 @@ def product_identity(product_id: str) -> SourceIdentity:
 def product_facts(product_id: str) -> PhysicalFacts:
     """Return the independently evidenced ``PhysicalFacts`` for one in-scope ``se_smhi`` product."""
     spec = _spec_for_product(product_id)
-    core_evidence = (_PARAM_LISTINGS_EVIDENCE, _ISO_EVIDENCE, _WITNESS_EVIDENCE, _MULTISTATION_EVIDENCE)
+    has_multistation = spec.parameter_id in {"1", "10", "4"}
+    core_evidence = (
+        (_PARAM_LISTINGS_EVIDENCE, _ISO_EVIDENCE, _WITNESS_EVIDENCE, _MULTISTATION_EVIDENCE)
+        if has_multistation
+        else (_PARAM_LISTINGS_EVIDENCE, _ISO_EVIDENCE, _WITNESS_EVIDENCE)
+    )
 
+    temporal_support_evidence = (
+        (_ISO_EVIDENCE, _WITNESS_EVIDENCE, _MULTISTATION_EVIDENCE)
+        if spec.parameter_id == "10"
+        else (_ISO_EVIDENCE, _WITNESS_EVIDENCE)
+    )
     temporal_support = (
-        _known(spec.temporal_support, _ISO_EVIDENCE, _WITNESS_EVIDENCE)
+        _known(spec.temporal_support, *temporal_support_evidence)
         if spec.temporal_support is not None
         else (_silent() if spec.temporal_support_silent else EvidenceFact())
     )
@@ -208,11 +218,16 @@ def product_facts(product_id: str) -> PhysicalFacts:
         if spec.timestamp_anchor is not None
         else (_silent() if spec.timestamp_anchor_silent else EvidenceFact())
     )
-    time_zone = (
-        _known(spec.time_zone, _ISO_EVIDENCE, _WITNESS_EVIDENCE, _MULTISTATION_EVIDENCE)
-        if spec.time_zone is not None
-        else EvidenceFact()
-    )
+    if spec.time_zone is not None:
+        if spec.parameter_id == "4":
+            tz_evidence: tuple[str, ...] = (_PARAM_LISTINGS_EVIDENCE, _WITNESS_EVIDENCE, _MULTISTATION_EVIDENCE)
+        elif has_multistation:
+            tz_evidence = (_ISO_EVIDENCE, _WITNESS_EVIDENCE, _MULTISTATION_EVIDENCE)
+        else:
+            tz_evidence = (_ISO_EVIDENCE, _WITNESS_EVIDENCE)
+        time_zone = _known(spec.time_zone, *tz_evidence)
+    else:
+        time_zone = EvidenceFact()
 
     facts = PhysicalFacts(
         facts_id="unidentified",
@@ -235,7 +250,7 @@ def source_series(station_id: str, product_id: str) -> SourceSeries:
     """Return the canonical ``SourceSeries`` for one ``se_smhi`` station and product."""
     identity = product_identity(product_id)
     facts = product_facts(product_id)
-    series_id = stable_id(f"{PROVIDER_ID}|{station_id}|{product_id}|{identity.namespace}|{identity.published_id}|")
+    series_id = stable_id(PROVIDER_ID, station_id, identity.namespace, identity.published_id)
     return SourceSeries(
         series_id=series_id,
         provider_id=PROVIDER_ID,

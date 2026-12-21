@@ -95,8 +95,6 @@ _CROSS_PARAM_META_FIELDS: tuple[str, ...] = (
 @dataclass(frozen=True, slots=True)
 class ProductSpec:
     product_id: str
-    observed_property: str
-    unit: str
     native_id: str
     listed_col: str
     witnessed_col: str
@@ -104,12 +102,10 @@ class ProductSpec:
 
 
 PRODUCT_SPECS: tuple[ProductSpec, ...] = (
-    ProductSpec("discharge_daily", "discharge", "m3/s", "1", "listed_p1", "witnessed_p1", "witnessed_empty_p1"),
-    ProductSpec("discharge_15min", "discharge", "m3/s", "2", "listed_p2", "witnessed_p2", "witnessed_empty_p2"),
-    ProductSpec("discharge_monthly", "discharge", "m3/s", "10", "listed_p10", "witnessed_p10", "witnessed_empty_p10"),
-    ProductSpec(
-        "water_temperature", "water_temperature", "degC", "4", "listed_p4", "witnessed_p4", "witnessed_empty_p4"
-    ),
+    ProductSpec("discharge_daily", "1", "listed_p1", "witnessed_p1", "witnessed_empty_p1"),
+    ProductSpec("discharge_15min", "2", "listed_p2", "witnessed_p2", "witnessed_empty_p2"),
+    ProductSpec("discharge_monthly", "10", "listed_p10", "witnessed_p10", "witnessed_empty_p10"),
+    ProductSpec("water_temperature", "4", "listed_p4", "witnessed_p4", "witnessed_empty_p4"),
 )
 
 NATIVE_SOURCE_SCHEMA = pl.Schema(

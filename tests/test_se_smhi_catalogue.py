@@ -596,3 +596,22 @@ def test_packaged_se_smhi_catalogue_supports_offline_discovery() -> None:
     assert temp_row["day_definition_state"] == "source_silent"
     assert temp_row["timestamp_anchor_state"] == "source_silent"
     assert temp_row["temporal_support_state"] == "source_silent"
+
+    # source_series() IDs and facts_ids must match packaged catalogue materialization & reuse_known_series()
+    from rivretrieve._internal.providers.se_smhi.series import source_series
+    from rivretrieve._internal.source_series import reuse_known_series
+
+    for sid, pid, row in (
+        ("2357", "discharge_daily", daily_row),
+        ("2773", "discharge_15min", q15_row),
+        ("2357", "discharge_monthly", mon_row),
+        ("80057", "water_temperature", temp_row),
+    ):
+        built = source_series(sid, pid)
+        assert built.series_id == row["series_id"]
+        assert built.facts[0].facts_id == row["facts_id"]
+        known_tuple = tuple(s for s in selection.source_series if s.station_id == sid and s.product_id == pid)
+        assert len(known_tuple) == 1
+        reused = reuse_known_series(built, known_tuple)
+        assert reused.series_id == known_tuple[0].series_id
+        assert reused.facts[0].facts_id == known_tuple[0].facts[0].facts_id

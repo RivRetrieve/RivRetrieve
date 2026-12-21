@@ -72,6 +72,8 @@ def test_se_smhi_series_identities_physical_facts_and_admission() -> None:
     assert admission(f_15m).status == "supported"
     assert admission(f_15m).target_unit == "m3/s"
     assert f_15m.frequency.value == "PT15M"
+    assert "catalogue:se_smhi:source.series.multistation_witnesses" not in f_15m.frequency.evidence
+    assert "catalogue:se_smhi:source.series.multistation_witnesses" not in f_15m.time_zone.evidence
     assert f_15m.statistic.state is EvidenceState.SOURCE_SILENT
     assert f_15m.temporal_support.state is EvidenceState.SOURCE_SILENT
     assert f_15m.day_definition.state is EvidenceState.NOT_ESTABLISHED
@@ -108,6 +110,9 @@ def test_se_smhi_series_identities_physical_facts_and_admission() -> None:
     assert f_temp.day_definition.state is EvidenceState.SOURCE_SILENT
     assert f_temp.timestamp_anchor.state is EvidenceState.SOURCE_SILENT
     assert f_temp.time_zone.value == "+02:00"
+    assert "catalogue:se_smhi:source.series.iso_metadata" not in f_temp.time_zone.evidence
+    assert "catalogue:se_smhi:source.product.parameter_listings" in f_temp.time_zone.evidence
+    assert "catalogue:se_smhi:source.series.multistation_witnesses" in f_temp.time_zone.evidence
     assert f_temp.clipping_axis is ClippingAxis.CALENDAR_DATE
     assert f_temp.label_time == "00:00"
 
