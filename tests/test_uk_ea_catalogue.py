@@ -62,6 +62,13 @@ def _station(notation: str, measures: list[dict[str, object]], **fields: object)
     return {"@id": STATIONS + notation, "notation": notation, "measures": measures, **fields}
 
 
+def _status(label: str) -> dict[str, object]:
+    return {
+        "@id": "http://environment.data.gov.uk/flood-monitoring/def/core/status" + label.replace(" ", ""),
+        "label": label,
+    }
+
+
 def _payloads() -> tuple[dict[str, object], list[dict[str, object]]]:
     """A listing covering membership, identity, names and coordinates, with its inventories."""
     flow = [
@@ -80,7 +87,13 @@ def _payloads() -> tuple[dict[str, object], list[dict[str, object]]]:
             lat=51.85,
             long=0.44,
             catchmentArea=133.9,
-            status=[{"label": "Active"}],
+            dateOpened="1932-10-01",
+            stationGuid="bf679fd0",
+            wiskiID="E21856",
+            stationReference="E21856",
+            RLOIid="6109",
+            nrfaStationID="37020",
+            status=[_status("Active")],
         ),
         _station(
             "loudsmill_2044",
@@ -89,13 +102,23 @@ def _payloads() -> tuple[dict[str, object], list[dict[str, object]]]:
             riverName=["Afon Tanat", "River Tanat"],
             lat=50.7,
             long=-2.4,
-            status=[{"label": "Closed"}],
+            dateOpened="1998-01-01",
+            dateClosed=["2015-01-31", "2024-03-14"],
+            stationGuid=["loudsmill", "loudsmill-b"],
+            wiskiID=["44201", "44202"],
+            RLOIid=["3060", "3287"],
+            colocatedStation=[{"@id": STATIONS + "loudsmill_2045"}, {"@id": STATIONS + "loudsmill_2046"}],
+            status=[_status("Closed")],
         ),
         _station(
             "cosford",
             [_embedded("cosford-t", "TEMPERATURE", 86400, "mean")],
             label="Cosford",
-            status=[{"label": "Suspended"}],
+            stationGuid="cosford",
+            wiskiID="2134",
+            status=[_status("Level Suspended"), _status("Suspended")],
+            statusReason="Data Temporarily Suspended",
+            dataQualityMessage="High flows should be treated with caution.",
         ),
         _station("raingauge", [_embedded("rain-1", "rainfall", 900, "total")], label="Rain"),
         _station("borehole", [_embedded("gw-1", "level", None, "instantaneous")], label="Borehole"),
@@ -148,22 +171,20 @@ def test_membership_is_every_station_with_an_in_scope_measure_whatever_its_statu
     assert (cosford["lat"], cosford["long"]) == (None, None)
 
 
-def test_names_keep_their_published_value_count() -> None:
-    native = _native().data
-    counts = {
-        row["notation"]: (
-            row["label"],
-            row["label_published_count"],
-            row["riverName"],
-            row["riverName_published_count"],
-        )
-        for row in native.iter_rows(named=True)
-    }
-    assert counts == {
-        "bf679fd0": ("Felsted", 1, "River Chelmer", 1),
-        "cosford": ("Cosford", 1, None, 0),
-        "loudsmill_2044": (None, 2, None, 2),
-    }
+def _station_metadata(native=None):
+    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
+    from rivretrieve._internal.providers.uk_ea.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
+
+    built, catalogue = _catalogue()
+    table, fields = build_station_metadata_v4(
+        "uk_ea",
+        built if native is None else native,
+        catalogue.stations,
+        STATION_CATALOGUE_ORIGINS["station_id"],
+        STATION_METADATA_FIELDS,
+    )
+    rows = {row["station_id"]: row for row in table.iter_rows(named=True)}
+    return rows, {field["source_field"]: field for field in fields}
 
 
 def test_measures_are_classified_from_inventory_fields_not_notation() -> None:
@@ -220,6 +241,12 @@ def test_measures_are_classified_from_inventory_fields_not_notation() -> None:
         (lambda listing, inv: inv[2]["meta"].update(limit=2), "may be truncated"),
         (lambda listing, inv: listing["items"][0].update(lat=None), "only one coordinate"),
         (lambda listing, inv: listing["items"][0].update(riverName=[]), "unsupported riverName"),
+        (lambda listing, inv: listing["items"][0].update(wiskiID=["E21856", None]), "unsupported wiskiID"),
+        (lambda listing, inv: listing["items"][0].update(statusReason=["a", "b"]), "unsupported statusReason"),
+        (lambda listing, inv: listing["items"][0].update(dateOpened="1932"), "unsupported dateOpened"),
+        (lambda listing, inv: listing["items"][0].update(dateClosed="closed"), "unsupported dateClosed"),
+        (lambda listing, inv: listing["items"][0].update(status=[{"@id": "x"}]), "unsupported status"),
+        (lambda listing, inv: listing["items"][0].update(colocatedStation=["x"]), "unsupported colocatedStation"),
     ],
 )
 def test_unclassifiable_or_ambiguous_inputs_fail_the_build(mutate, message: str) -> None:
@@ -296,6 +323,7 @@ def _provenance():
                 reference,
                 "source.station.crs_not_published",
                 "source.station.catchment_area_definition",
+                "source.station.metadata_definitions",
                 "source.series.field_definitions",
             ),
             bind(attribution, "source.provider.citation", "source.series.dataset_gmt_note"),
@@ -422,39 +450,93 @@ def test_last_catalogue_check_must_be_the_listing_retrieval_date() -> None:
         build_catalogue(_native(), STATION_CATALOGUE_ORIGINS, checked_on=date(2026, 12, 20), provenance=_provenance())
 
 
-def test_multi_valued_names_are_unpublished_not_source_null() -> None:
-    _, catalogue = _catalogue()
-    states = {
-        (row["station_id"], row["attribute_role"]): (row["state"], row["source_value"], row["source_unit"])
-        for row in catalogue.station_metadata.iter_rows(named=True)
+def test_shared_columns_hold_a_name_only_where_exactly_one_is_published() -> None:
+    rows, _ = _station_metadata()
+    shared = {
+        station: (row["station_name"], row["water_body_name"], row["drainage_area_km2"], row["elevation_m"])
+        for station, row in rows.items()
     }
-    assert states[("loudsmill_2044", "station_name")] == ("no_metadata", None, None)
-    assert states[("loudsmill_2044", "water_body_name")] == ("no_metadata", None, None)
-    assert states[("bf679fd0", "station_name")] == ("value", '"Felsted"', None)
-    assert states[("bf679fd0", "water_body_name")] == ("value", '"River Chelmer"', None)
-    assert states[("cosford", "water_body_name")] == ("source_null", None, None)
-    assert states[("bf679fd0", "drainage_area")] == ("value", "133.9", "km2")
-    assert states[("cosford", "drainage_area")] == ("source_null", None, "km2")
-    assert {states[(station, "elevation")][0] for station in ("bf679fd0", "cosford", "loudsmill_2044")} == {
-        "no_metadata"
+    assert shared == {
+        "bf679fd0": ("Felsted", "River Chelmer", 133.9, None),
+        "cosford": ("Cosford", None, None, None),
+        "loudsmill_2044": (None, None, None, None),
     }
 
 
-def test_metadata_projection_rejects_a_name_inconsistent_with_its_count() -> None:
-    from rivretrieve._internal.catalogues.native import NativeTable
-    from rivretrieve._internal.providers.uk_ea.station_metadata import project_station_metadata
-
-    native, catalogue = _catalogue()
-    broken = NativeTable(
-        native.data.with_columns(
-            pl.when(pl.col("notation") == "loudsmill_2044")
-            .then(pl.lit("Beach's Mill"))
-            .otherwise(pl.col("label"))
-            .alias("label")
-        )
+def test_agency_fields_keep_every_published_value_in_published_order() -> None:
+    rows, _ = _station_metadata()
+    agency_fields = (
+        "label",
+        "riverName",
+        "dateOpened",
+        "dateClosed",
+        "stationGuid",
+        "wiskiID",
+        "stationReference",
+        "RLOIid",
+        "nrfaStationID",
+        "colocatedStation",
+        "status",
+        "statusReason",
+        "dataQualityMessage",
     )
-    with pytest.raises(FatalContractError, match="published-value count"):
-        project_station_metadata(broken, catalogue.stations)
+    assert {station: tuple(row[field] for field in agency_fields) for station, row in rows.items()} == {
+        "bf679fd0": (
+            ["Felsted"],
+            ["River Chelmer"],
+            date(1932, 10, 1),
+            None,
+            ["bf679fd0"],
+            ["E21856"],
+            "E21856",
+            ["6109"],
+            "37020",
+            None,
+            ["Active"],
+            None,
+            None,
+        ),
+        "cosford": (
+            ["Cosford"],
+            None,
+            None,
+            None,
+            ["cosford"],
+            ["2134"],
+            None,
+            None,
+            None,
+            None,
+            ["Level Suspended", "Suspended"],
+            "Data Temporarily Suspended",
+            "High flows should be treated with caution.",
+        ),
+        "loudsmill_2044": (
+            ["Beach's Mill", "Beach'S Mill"],
+            ["Afon Tanat", "River Tanat"],
+            date(1998, 1, 1),
+            [date(2015, 1, 31), date(2024, 3, 14)],
+            ["loudsmill", "loudsmill-b"],
+            ["44201", "44202"],
+            None,
+            ["3060", "3287"],
+            None,
+            [STATIONS + "loudsmill_2045", STATIONS + "loudsmill_2046"],
+            ["Closed"],
+            None,
+            None,
+        ),
+    }
+
+
+def test_station_condition_fields_state_their_snapshot_date() -> None:
+    from rivretrieve._internal.providers.uk_ea.origins import STATION_METADATA_NOTICE
+
+    _, fields = _station_metadata()
+    for name in ("status", "statusReason", "dataQualityMessage"):
+        assert "19 December 2026" in fields[name]["description"]
+    assert "19 December 2026" in STATION_METADATA_NOTICE
+    assert all(field["description"] and field["reference_url"] for field in fields.values())
 
 
 def test_declaration_is_live_without_credentials_and_recommends_one_request_in_flight() -> None:

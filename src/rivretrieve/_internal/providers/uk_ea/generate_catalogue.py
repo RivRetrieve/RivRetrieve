@@ -16,6 +16,8 @@ inventories for flow, level and temperature. It makes no live calls.
 - **Series:** each listed measure is one source series identified by its ``@id``.
   An in-scope measure that carries a ``qualifier`` fails the build rather than
   being merged with, or chosen over, another publication.
+- **Station metadata:** agency fields keep every published value, in published
+  order. A field that any station publishes more than once is a list throughout.
 - **Physical facts:** each product's evidenced facts come from
   :mod:`rivretrieve._internal.providers.uk_ea.series`.
 """
@@ -25,7 +27,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import cast
 
@@ -65,7 +67,7 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.uk_ea.origins import (
@@ -74,7 +76,6 @@ from rivretrieve._internal.providers.uk_ea.origins import (
     STATION_METADATA_NOTICE,
 )
 from rivretrieve._internal.providers.uk_ea.series import physical_facts
-from rivretrieve._internal.providers.uk_ea.station_metadata import project_station_metadata
 from rivretrieve._internal.source_series import SourceIdentity
 
 __all__ = [
@@ -174,13 +175,22 @@ def _is_published_out_of_scope(inventory: Mapping[str, object]) -> bool:
 NATIVE_SOURCE_SCHEMA = pl.Schema(
     {
         "notation": pl.String,
-        "label": pl.String,
-        "label_published_count": pl.Int64,
-        "riverName": pl.String,
-        "riverName_published_count": pl.Int64,
+        "label": pl.List(pl.String),
+        "riverName": pl.List(pl.String),
         "lat": pl.Float64,
         "long": pl.Float64,
         "catchmentArea": pl.Float64,
+        "dateOpened": pl.Date,
+        "dateClosed": pl.List(pl.Date),
+        "stationGuid": pl.List(pl.String),
+        "wiskiID": pl.List(pl.String),
+        "stationReference": pl.String,
+        "RLOIid": pl.List(pl.String),
+        "nrfaStationID": pl.String,
+        "colocatedStation": pl.List(pl.String),
+        "status": pl.List(pl.String),
+        "statusReason": pl.String,
+        "dataQualityMessage": pl.String,
         **{spec.measure_column: pl.String for spec in PRODUCT_SPECS},
     }
 )
@@ -201,7 +211,6 @@ class GeneratedUkEaCatalogue:
     station_products: StationProductCatalog
     acquisition_provenance: AcquisitionProvenance
     source_descriptions: SourceDescriptions
-    station_metadata: pl.DataFrame
 
 
 def _reference_id(value: object) -> str | None:
@@ -281,15 +290,62 @@ def _classify(measure: dict[str, object], station: str, inventory: Mapping[str, 
     return spec, identity
 
 
-def _names(value: object, *, field: str, station: str) -> tuple[str | None, int]:
-    """Return a single published name and the count of published values."""
+def _published_strings(
+    station: Mapping[str, object], field: str, notation: str, *, key: str | None
+) -> list[str] | None:
+    """Return every published string of a field in published order, ``None`` when it is absent.
+
+    ``key`` names the member that holds the string where the source publishes objects.
+    """
+    value = station.get(field)
     if value is None:
-        return None, 0
-    if isinstance(value, str):
-        return value, 1
-    if isinstance(value, list) and value and all(isinstance(item, str) for item in value):
-        return (value[0], 1) if len(value) == 1 else (None, len(value))
-    raise FatalContractError(f"uk_ea station {station!r} has an unsupported {field} value")
+        return None
+    items = value if isinstance(value, list) else [value]
+    if key is not None:
+        items = [cast("dict[str, object]", item).get(key) if isinstance(item, dict) else None for item in items]
+    if not items or any(not isinstance(item, str) for item in items):
+        raise FatalContractError(f"uk_ea station {notation!r} has an unsupported {field} value")
+    return cast("list[str]", items)
+
+
+def _published_dates(station: Mapping[str, object], field: str, notation: str) -> list[date] | None:
+    values = _published_strings(station, field, notation, key=None)
+    if values is None:
+        return None
+    try:
+        return [datetime.strptime(value, "%Y-%m-%d").date() for value in values]
+    except ValueError as error:
+        raise FatalContractError(f"uk_ea station {notation!r} has an unsupported {field} value") from error
+
+
+def _single[T](values: list[T] | None, field: str, notation: str) -> T | None:
+    if values is None:
+        return None
+    if len(values) != 1:
+        raise FatalContractError(f"uk_ea station {notation!r} has an unsupported {field} value")
+    return values[0]
+
+
+def _descriptive_values(station: Mapping[str, object], notation: str) -> dict[str, object]:
+    """Read the descriptive station fields without choosing, joining or dropping a value."""
+    listed_keys = {
+        "label": None,
+        "riverName": None,
+        "stationGuid": None,
+        "wiskiID": None,
+        "RLOIid": None,
+        "colocatedStation": "@id",
+        "status": "label",
+    }
+    return {
+        **{field: _published_strings(station, field, notation, key=key) for field, key in listed_keys.items()},
+        **{
+            field: _single(_published_strings(station, field, notation, key=None), field, notation)
+            for field in ("stationReference", "nrfaStationID", "statusReason", "dataQualityMessage")
+        },
+        "dateOpened": _single(_published_dates(station, "dateOpened", notation), "dateOpened", notation),
+        "dateClosed": _published_dates(station, "dateClosed", notation),
+    }
 
 
 def _number(value: object, *, field: str, station: str) -> float | None:
@@ -333,21 +389,16 @@ def station_native_table(listing: object, inventories: Sequence[object], *, retr
             selected[spec.product_id] = measure_id
         if not selected:
             continue
-        label, label_count = _names(station.get("label"), field="label", station=notation)
-        river, river_count = _names(station.get("riverName"), field="riverName", station=notation)
         lat = _number(station.get("lat"), field="lat", station=notation)
         lon = _number(station.get("long"), field="long", station=notation)
         if (lat is None) != (lon is None):
             raise FatalContractError(f"uk_ea station {notation!r} publishes only one coordinate")
         rows[notation] = {
             "notation": notation,
-            "label": label,
-            "label_published_count": label_count,
-            "riverName": river,
-            "riverName_published_count": river_count,
             "lat": lat,
             "long": lon,
             "catchmentArea": _number(station.get("catchmentArea"), field="catchmentArea", station=notation),
+            **_descriptive_values(station, notation),
             **{spec.measure_column: selected.get(spec.product_id) for spec in PRODUCT_SPECS},
         }
     frame = pl.DataFrame(list(rows.values()), schema=NATIVE_SOURCE_SCHEMA).sort("notation")
@@ -478,7 +529,6 @@ def build_catalogue(
         station_products=station_products,
         acquisition_provenance=provenance,
         source_descriptions=source_descriptions,
-        station_metadata=project_station_metadata(native_table, stations),
     )
 
 
@@ -488,7 +538,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: Sequence[MetadataField] = STATION_METADATA_FIELDS,
+    metadata_fields: Sequence[StationMetadataField] = STATION_METADATA_FIELDS,
 ) -> None:
     """Publish verified ``uk_ea`` catalogue artifacts to ``destination``."""
     publish_catalogue_dir(
@@ -502,11 +552,6 @@ def write_catalogue(
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=tuple(metadata_fields),
-        station_metadata=catalogue.station_metadata,
-        metadata_implementation=(
-            "src/rivretrieve/_internal/providers/uk_ea/station_metadata.py",
-            "project_station_metadata",
-        ),
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
     )
