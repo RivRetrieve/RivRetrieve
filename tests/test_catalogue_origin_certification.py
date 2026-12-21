@@ -1417,6 +1417,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/is_imo/official",
                 "maintenance/catalogue/is_imo/official/selection.json",
+                "maintenance/catalogue/is_imo/station_metadata.json",
             ),
         ),
         pytest.param(
