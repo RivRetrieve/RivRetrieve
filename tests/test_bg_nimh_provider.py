@@ -320,7 +320,7 @@ def test_catalogue_homoglyph_normalization_and_reki_const_parser() -> None:
         "Дунавски басейн,16850,Огоста,Мизия,2.000,18.273,735.000\n"
     ).encode()
     parsed = parse_reki_const(reki_sample)
-    assert parsed == {"16850": {"basin_district": "Дунавски басейн"}}
+    assert parsed == {"16850": {"БАСЕЙН": "Дунавски басейн"}}
 
     # SourceSeries deterministic IDs and content-identified facts_id across both products
     ids = {source_series("16850", spec).series_id for spec in PRODUCT_SPECS}
