@@ -198,10 +198,10 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `dienststelle` | - | Yes | `String` | - | `messstellen_owf` | Responsible Austrian hydrographic service office operating the station. | [Agency docs](https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson) |
 | `errichtet` | - | Yes | `Int64` | - | `messstellen_owf` | Year the surface-water station was established. | [Agency docs](https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson) |
 | `aufgelassen` | - | Yes | `Int64` | - | `messstellen_owf` | Year the surface-water station was decommissioned, when applicable. | [Agency docs](https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson) |
-| `orogr.Einzugsgebiet [km²]` | `drainage_area_km2` | Yes | `String` | `km²` | `owf_stammdaten` | Orographic catchment area in square kilometres from the eHYD station Stammdaten file. | [Agency docs](https://ehyd.gv.at/eHYD/Dokumente/eHYD_Allgemein.pdf) |
-| `messstelle` | `station_name` | Yes | `String` | - | `pegel_aktuell` | Station name in the eHYD Pegel Aktuell live telemetry feed. | [Agency docs](https://ehyd.gv.at/eHYD/Dokumente/Aktuelle_Daten.pdf) |
-| `gewasser` | `water_body_name` | Yes | `String` | - | `pegel_aktuell` | Water body name in the eHYD Pegel Aktuell live telemetry feed. | [Agency docs](https://ehyd.gv.at/eHYD/Dokumente/Aktuelle_Daten.pdf) |
-| `hd` | - | Yes | `String` | - | `pegel_aktuell` | Provincial hydrographic service (Hydrographischer Dienst) reporting the live telemetry station. | [Agency docs](https://ehyd.gv.at/eHYD/Dokumente/Aktuelle_Daten.pdf) |
+| `orogr.Einzugsgebiet [km²]` | `drainage_area_km2` | Yes | `String` | `km²` | `owf_stammdaten` | Orographic catchment area in square kilometres from the eHYD station Stammdaten file. | [Agency docs](https://ehyd.gv.at/assets/documents/eHYD_Allgemein.pdf) |
+| `messstelle` | `station_name` | Yes | `String` | - | `pegel_aktuell` | Station name in the eHYD Pegel Aktuell live telemetry feed. | [Agency docs](https://ehyd.gv.at/assets/documents/Aktuelle_Daten.pdf) |
+| `gewasser` | `water_body_name` | Yes | `String` | - | `pegel_aktuell` | Water body name in the eHYD Pegel Aktuell live telemetry feed. | [Agency docs](https://ehyd.gv.at/assets/documents/Aktuelle_Daten.pdf) |
+| `hd` | - | Yes | `String` | - | `pegel_aktuell` | Provincial hydrographic service (Hydrographischer Dienst) reporting the live telemetry station. | [Agency docs](https://ehyd.gv.at/assets/documents/Aktuelle_Daten.pdf) |
 | `source_scopes` | - | Yes | `List(String)` | - | - | Source scopes containing this station record. | - |
 
 </details>
@@ -396,31 +396,31 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `hydrometrie/referentiel/stations.libelle_departement` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | Full name of the department where the hydrometric station is located. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
 | `hydrometrie/referentiel/stations.code_region` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | INSEE code of the region where the hydrometric station is located. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
 | `hydrometrie/referentiel/stations.libelle_region` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | Full name of the region where the hydrometric station is located. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
-| `temperature/station.libelle_station` | `station_name` | Yes | `String` | - | - | `temperature/station` | SANDRE label of the river-temperature measuring station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `temperature/station.libelle_cours_eau` | `water_body_name` | Yes | `String` | - | - | `temperature/station` | SANDRE label of the hydrographic entity associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `libelle_masse_eau` | `water_body_name` | Yes | `String` | - | - | `temperature/station` | Name of the water body associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `altitude` | - | Yes | `Float64` | - | - | `temperature/station` | Altitude of the characteristic point of the temperature station (unit and datum unspecified in API). | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `superficie_topo` | - | Yes | `Float64` | - | - | `temperature/station` | Topographic catchment area of the temperature station (unit unspecified in API). | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `superficie_reelle` | - | Yes | `Float64` | - | - | `temperature/station` | Actual catchment area of the temperature station (unit unspecified in API). | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `temperature/station.code_cours_eau` | - | Yes | `String` | - | - | `temperature/station` | SANDRE code of the hydrographic entity associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `code_troncon_hydro` | - | Yes | `String` | - | - | `temperature/station` | SANDRE code of the hydrographic reach associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `code_masse_eau` | - | Yes | `String` | - | - | `temperature/station` | National water-body code associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `code_eu_masse_eau` | - | Yes | `String` | - | - | `temperature/station` | European water-body code associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `code_bassin` | - | Yes | `String` | - | - | `temperature/station` | National WFD (DCE) basin code for the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `libelle_bassin` | - | Yes | `String` | - | - | `temperature/station` | Name of the WFD (DCE) basin for the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `code_eu_bassin` | - | Yes | `String` | - | - | `temperature/station` | Not documented | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `code_sous_bassin` | - | Yes | `String` | - | - | `temperature/station` | European administrative WFD (DCE) sub-basin code for the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `libelle_sous_bassin` | - | Yes | `String` | - | - | `temperature/station` | Name of the administrative WFD (DCE) sub-basin for the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `nature_station` | - | Yes | `String` | - | - | `temperature/station` | SANDRE code for the nature of the temperature measuring station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `type_entite_hydro` | - | Yes | `String` | - | - | `temperature/station` | SANDRE code for the type of hydrographic entity associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `date_mise_en_service` | - | Yes | `String` | - | - | `temperature/station` | Commissioning date of the temperature measuring station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `date_mise_hors_service` | - | Yes | `String` | - | - | `temperature/station` | Decommissioning date of the temperature measuring station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `code_commune` | - | Yes | `String` | - | - | `temperature/station` | INSEE code of the commune to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `temperature/station.libelle_commune` | - | Yes | `String` | - | - | `temperature/station` | Name of the commune to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `temperature/station.code_departement` | - | Yes | `String` | - | - | `temperature/station` | INSEE code of the department to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `temperature/station.libelle_departement` | - | Yes | `String` | - | - | `temperature/station` | Name of the department to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `temperature/station.code_region` | - | Yes | `String` | - | - | `temperature/station` | INSEE code of the region to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
-| `temperature/station.libelle_region` | - | Yes | `String` | - | - | `temperature/station` | INSEE name of the region to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-cours-eau) |
+| `temperature/station.libelle_station` | `station_name` | Yes | `String` | - | - | `temperature/station` | SANDRE label of the river-temperature measuring station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.libelle_cours_eau` | `water_body_name` | Yes | `String` | - | - | `temperature/station` | SANDRE label of the hydrographic entity associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `libelle_masse_eau` | `water_body_name` | Yes | `String` | - | - | `temperature/station` | Name of the water body associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `altitude` | - | Yes | `Float64` | - | - | `temperature/station` | Altitude of the characteristic point of the temperature station (unit and datum unspecified in API). | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `superficie_topo` | - | Yes | `Float64` | - | - | `temperature/station` | Topographic catchment area of the temperature station (unit unspecified in API). | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `superficie_reelle` | - | Yes | `Float64` | - | - | `temperature/station` | Actual catchment area of the temperature station (unit unspecified in API). | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.code_cours_eau` | - | Yes | `String` | - | - | `temperature/station` | SANDRE code of the hydrographic entity associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_troncon_hydro` | - | Yes | `String` | - | - | `temperature/station` | SANDRE code of the hydrographic reach associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_masse_eau` | - | Yes | `String` | - | - | `temperature/station` | National water-body code associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_eu_masse_eau` | - | Yes | `String` | - | - | `temperature/station` | European water-body code associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_bassin` | - | Yes | `String` | - | - | `temperature/station` | National WFD (DCE) basin code for the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `libelle_bassin` | - | Yes | `String` | - | - | `temperature/station` | Name of the WFD (DCE) basin for the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_eu_bassin` | - | Yes | `String` | - | - | `temperature/station` | Not documented | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_sous_bassin` | - | Yes | `String` | - | - | `temperature/station` | European administrative WFD (DCE) sub-basin code for the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `libelle_sous_bassin` | - | Yes | `String` | - | - | `temperature/station` | Name of the administrative WFD (DCE) sub-basin for the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `nature_station` | - | Yes | `String` | - | - | `temperature/station` | SANDRE code for the nature of the temperature measuring station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `type_entite_hydro` | - | Yes | `String` | - | - | `temperature/station` | SANDRE code for the type of hydrographic entity associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `date_mise_en_service` | - | Yes | `String` | - | - | `temperature/station` | Commissioning date of the temperature measuring station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `date_mise_hors_service` | - | Yes | `String` | - | - | `temperature/station` | Decommissioning date of the temperature measuring station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_commune` | - | Yes | `String` | - | - | `temperature/station` | INSEE code of the commune to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.libelle_commune` | - | Yes | `String` | - | - | `temperature/station` | Name of the commune to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.code_departement` | - | Yes | `String` | - | - | `temperature/station` | INSEE code of the department to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.libelle_departement` | - | Yes | `String` | - | - | `temperature/station` | Name of the department to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.code_region` | - | Yes | `String` | - | - | `temperature/station` | INSEE code of the region to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.libelle_region` | - | Yes | `String` | - | - | `temperature/station` | INSEE name of the region to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
 | `altitude_site` | - | Yes | `Float64` | - | - | `hydrometrie/referentiel/sites` | Site altitude from the Hub'Eau hydrometric sites reference endpoint (unit unspecified in API). | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
 | `hydrometrie/referentiel/sites.code_systeme_alti_site` | - | Yes | `Int64` | - | - | `hydrometrie/referentiel/sites` | SANDRE vertical reference system code for the hydrometric site altitude. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
 | `surface_bv` | `drainage_area_km2` | No | `Float64` | `km²` | - | `hydrometrie/referentiel/sites` | Catchment drainage area of the hydrometric site in square kilometres. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
@@ -524,24 +524,24 @@ No provider-specific station metadata fields are declared in the packaged catalo
 
 | Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `name` | `station_name` | No | `String` | - | `station_registry` | Station name in the SENAMHI station registry. | [Agency docs](https://servicios.senamhi.gob.pe/api/management/catalog) |
-| `altitude` | `elevation_m` | No | `Float64` | `m` | `station_registry` | Station elevation in metres in the SENAMHI station registry (vertical datum unspecified). | [Agency docs](https://servicios.senamhi.gob.pe/api/management/catalog) |
+| `name` | `station_name` | No | `String` | - | `station_registry` | Not documented | - |
+| `altitude` | `elevation_m` | No | `Float64` | `m` | `station_registry` | Not documented | - |
 | `legacyStationId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
-| `typeId` | - | Yes | `String` | - | `station_registry` | SENAMHI station type code (for example H for hydrological, M for meteorological). | [Agency docs](https://servicios.senamhi.gob.pe/api/management/catalog) |
+| `typeId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
 | `typeDescription` | - | Yes | `String` | - | `station_registry` | Not documented | - |
 | `categoryId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
 | `categoryDescription` | - | Yes | `String` | - | `station_registry` | Not documented | - |
 | `categoryAbbreviation` | - | Yes | `String` | - | `station_registry` | Not documented | - |
-| `conditionId` | - | Yes | `String` | - | `station_registry` | Operational condition code of the station in the SENAMHI catalog. | [Agency docs](https://servicios.senamhi.gob.pe/api/management/catalog) |
-| `subTypeId` | - | Yes | `String` | - | `station_registry` | SENAMHI station subtype code (A for automatic, C for conventional). | [Agency docs](https://servicios.senamhi.gob.pe/api/management/catalog) |
+| `conditionId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `subTypeId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
 | `subTypeDescription` | - | Yes | `String` | - | `station_registry` | Not documented | - |
-| `classId` | - | Yes | `String` | - | `station_registry` | Equipment class code in the SENAMHI station catalog. | [Agency docs](https://servicios.senamhi.gob.pe/api/management/catalog) |
+| `classId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
 | `receptionTypeId` | - | Yes | `Int64` | - | `station_registry` | Not documented | - |
 | `receptionTypeDescription` | - | Yes | `String` | - | `station_registry` | Not documented | - |
 | `departmentId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
 | `provinceId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
 | `districtId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
-| `zonalDirectionId` | - | Yes | `String` | - | `station_registry` | SENAMHI regional zonal directorate identifier. | [Agency docs](https://servicios.senamhi.gob.pe/api/management/catalog) |
+| `zonalDirectionId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
 | `waterBody` | `water_body_name` | No | `String` | - | `phisis_detail` | Not documented | - |
 | `waterBodyType` | - | Yes | `String` | - | `phisis_detail` | Not documented | - |
 | `levelType` | - | Yes | `String` | - | `phisis_detail` | Not documented | - |

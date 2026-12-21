@@ -78,7 +78,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "5406d2af3254a3b9b341352d3b1dd270c608bd27c9996f604c5fe668365e43c5",
+      "sha256": "7e78f01fe7c13ea3e3bda911c68face8cfd4daf385daba3cb0a5602480f381af",
       "contentSize": "3283951 B"
     },
     {
@@ -126,7 +126,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "ea39a28f8c903a657b10420bb7a14f9d891e1a6c7103695cbdf4108ef925e188",
+      "sha256": "1e70a48621fcff0c0fbcf50cbe56711da2f65934ad739ef6b8b3d1c418519194",
       "contentSize": "118 B"
     },
     {
