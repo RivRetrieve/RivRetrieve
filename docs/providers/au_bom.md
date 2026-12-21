@@ -9,7 +9,7 @@
 | Published by | Bureau of Meteorology (BoM), Water Data Online |
 | Quantities | Discharge, stage, water temperature |
 | Stations in the catalogue | 8,120 river-gauge stations, all with at least one selectable series |
-| Station metadata | Station name only. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name in core; site identifier, long name, georeference system, collecting agency, and WDTF regulation attributes in `extra=True`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("au_bom")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by BoM | Creative Commons Attribution (see [Terms and citation](#terms-and-citation)) |
@@ -60,8 +60,12 @@ stated `+10:00` offset. This output was checked on 2026-11-29. See
 BoM operates Australia's national water-data service, Water Data Online,
 which republishes discharge, stage and water temperature records collected
 by BoM and by state and territory water agencies across the country.
-RivRetrieve reads Water Data Online's public web service (KiWIS); it does
-not identify, station by station, which agency originally collected a record.
+RivRetrieve reads Water Data Online's public web service (KiWIS). Station-level
+collecting agency codes and names (`DATA_OWNER`, `DATA_OWNER_NAME`), together
+with WDTF regulation codes and names (`WDTF_REGULATION`, `REGULATION_NAME`),
+are available through `rr.metadata(selection, extra=True)`. Where BoM's station
+list returns more than one row for the same `station_no`, RivRetrieve retains
+the first returned row.
 
 ## What you can retrieve
 

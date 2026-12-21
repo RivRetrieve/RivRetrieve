@@ -14,6 +14,7 @@ import json
 import math
 import re
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from html.parser import HTMLParser
@@ -34,7 +35,7 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.si_arso.series import (
     DEFERRED_AMP_COLUMNS,
@@ -108,9 +109,18 @@ STATION_SOURCE_SCHEMA = pl.Schema(
         "gky": pl.Float64,
         "gkx": pl.Float64,
         "ZALEDJE - F (km2)": pl.Float64,
+        "STACIONAŽA (km)": pl.Float64,
+        "AKTIVNOST": pl.String,
+        "H_od": pl.Int64,
+        "H_do": pl.Int64,
+        "Q_od": pl.Int64,
+        "Q_do": pl.Int64,
+        "T_od": pl.Int64,
+        "T_do": pl.Int64,
         "Postaja": pl.String,
         "Vodotok": pl.String,
         "F (km2)": pl.Float64,
+        "Stacionaža (km)": pl.Float64,
         "dropdown_postaja": pl.String,
         "dropdown_vodotok": pl.String,
         "in_spisek": pl.Boolean,
@@ -142,6 +152,16 @@ _SPISEK_EXPECTED_PREFIX = (
     "LON",
     "LAT",
     "ZALEDJE - F (km2)",
+    "STACIONAŽA (km)",
+    'KOTA "0"',
+    'DATUM kote "0"',
+    "H_od",
+    "H_do",
+    "Q_od",
+    "Q_do",
+    "T_od",
+    "T_do",
+    "AKTIVNOST",
 )
 
 
@@ -251,6 +271,14 @@ class _SpisekEntry:
     gky: float | None
     gkx: float | None
     drainage_area: float | None
+    chainage_km: float | None
+    activity: str | None
+    h_from: int | None
+    h_to: int | None
+    q_from: int | None
+    q_to: int | None
+    t_from: int | None
+    t_to: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,6 +288,7 @@ class _QStatsEntry:
     gky: float | None
     gkx: float | None
     drainage_area: float | None
+    chainage_km: float | None
 
 
 @dataclass(frozen=True)
@@ -271,6 +300,7 @@ class GeneratedSiArsoCatalogue:
     stations: pl.DataFrame
     station_products: pl.DataFrame
     station_metadata: pl.DataFrame
+    metadata_field_catalog: Sequence[Mapping[str, object]]
     acquisition_provenance: AcquisitionProvenance
     source_descriptions: SourceDescriptions
 
@@ -290,6 +320,21 @@ def _as_clean_str(value: object) -> str | None:
         return None
     text = " ".join(str(value).split())
     return text if text else None
+
+
+def _as_int(value: object, *, label: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise FatalContractError(f"Unexpected boolean scalar for {label}")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        return int(text)
+    raise FatalContractError(f"Unsupported integer scalar type for {label}: {type(value).__name__}")
 
 
 def _as_float(value: object, *, label: str) -> float | None:
@@ -374,6 +419,14 @@ def _parse_spisek_workbook(raw: bytes) -> dict[str, _SpisekEntry]:
             gky=gky,
             gkx=gkx,
             drainage_area=_as_float(row[7], label=f"Spisek {code} ZALEDJE - F (km2)"),
+            chainage_km=_as_float(row[8], label=f"Spisek {code} STACIONAŽA (km)"),
+            activity=_as_clean_str(row[17]),
+            h_from=_as_int(row[11], label=f"Spisek {code} H_od"),
+            h_to=_as_int(row[12], label=f"Spisek {code} H_do"),
+            q_from=_as_int(row[13], label=f"Spisek {code} Q_od"),
+            q_to=_as_int(row[14], label=f"Spisek {code} Q_do"),
+            t_from=_as_int(row[15], label=f"Spisek {code} T_od"),
+            t_to=_as_int(row[16], label=f"Spisek {code} T_do"),
         )
     if not entries:
         raise FatalContractError("Spisek VSE_VP yielded zero stations")
@@ -400,6 +453,7 @@ def _parse_q_stats_workbook(raw: bytes) -> dict[str, _QStatsEntry]:
         station_name: str | None = None
         water_body_name: str | None = None
         drainage_area: float | None = None
+        chainage_km: float | None = None
         gky: float | None = None
         gkx: float | None = None
         for line in lines:
@@ -413,6 +467,8 @@ def _parse_q_stats_workbook(raw: bytes) -> dict[str, _QStatsEntry]:
                     raise FatalContractError(f"Q_stats sheet {sid} declares mismatched Šifra postaje {declared!r}")
             elif line.startswith("F (km2):"):
                 drainage_area = _as_float(line.split(":", 1)[1], label=f"Q_stats {sid} F (km2)")
+            elif line.startswith("Stacionaža (km):"):
+                chainage_km = _as_float(line.split(":", 1)[1], label=f"Q_stats {sid} Stacionaža (km)")
             elif "X koordinata:" in line:
                 match_x = _COORD_X_RE.search(line)
                 match_y = _COORD_Y_RE.search(line)
@@ -428,6 +484,7 @@ def _parse_q_stats_workbook(raw: bytes) -> dict[str, _QStatsEntry]:
             gky=gky,
             gkx=gkx,
             drainage_area=drainage_area,
+            chainage_km=chainage_km,
         )
     return entries
 
@@ -687,9 +744,18 @@ def station_native_table(
                 "gky": gky,
                 "gkx": gkx,
                 "ZALEDJE - F (km2)": sp.drainage_area if sp is not None else None,
+                "STACIONAŽA (km)": sp.chainage_km if sp is not None else None,
+                "AKTIVNOST": sp.activity if sp is not None else None,
+                "H_od": sp.h_from if sp is not None else None,
+                "H_do": sp.h_to if sp is not None else None,
+                "Q_od": sp.q_from if sp is not None else None,
+                "Q_do": sp.q_to if sp is not None else None,
+                "T_od": sp.t_from if sp is not None else None,
+                "T_do": sp.t_to if sp is not None else None,
                 "Postaja": qs.station_name if qs is not None else None,
                 "Vodotok": qs.water_body_name if qs is not None else None,
                 "F (km2)": qs.drainage_area if qs is not None else None,
+                "Stacionaža (km)": qs.chainage_km if qs is not None else None,
                 "dropdown_postaja": " / ".join(dd_names),
                 "dropdown_vodotok": " / ".join(dd_rivers),
                 "in_spisek": sp is not None,
@@ -867,7 +933,7 @@ def build_catalogue(
     if provenance is None or provenance.provider_id != "si_arso":
         raise FatalContractError("Official ARSO catalogue requires its selected acquisition provenance")
 
-    station_metadata = project_station_metadata(native_table, stations)
+    station_metadata, metadata_field_catalog = project_station_metadata(native_table, stations)
     statements = {
         statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
     }
@@ -888,6 +954,7 @@ def build_catalogue(
         stations=stations,
         station_products=pairs,
         station_metadata=station_metadata,
+        metadata_field_catalog=metadata_field_catalog,
         acquisition_provenance=provenance,
         source_descriptions=describe_associations(associations),
     )
@@ -899,7 +966,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = (),
+    metadata_fields: tuple[StationMetadataField, ...] = (),
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
@@ -920,6 +987,7 @@ def write_catalogue(
         native_table=native_table,
         metadata_fields=metadata_fields,
         station_metadata=catalogue.station_metadata,
+        metadata_field_catalog=catalogue.metadata_field_catalog,
         metadata_implementation=(
             "src/rivretrieve/_internal/providers/si_arso/station_metadata.py",
             "project_station_metadata",

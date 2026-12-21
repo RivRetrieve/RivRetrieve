@@ -25,7 +25,7 @@ def test_compact_catalogue_preserves_identity_unknowns_and_fact_segments():
             "latitude": [1.123456789, None, 3.0],
             "longitude": [2.0, None, 4.0],
             "crs": ["unknown", None, "EPSG:4326"],
-            "water_body_name_value": [["Mår", "MÅRVATN", "Mår", None, "  ", " Mår "], None, [None, "\t"]],
+            "water_body_names": [["Mår", "MÅRVATN", "Mår", None, "  ", " Mår "], None, [None, "\t"]],
         }
     )
     providers = [
@@ -96,7 +96,7 @@ def test_compact_catalogue_rejects_duplicate_station_identities():
             "latitude": [1.0, 1.0],
             "longitude": [2.0, 2.0],
             "crs": ["EPSG:4326", "EPSG:4326"],
-            "water_body_name_value": [[], []],
+            "water_body_names": [[], []],
         }
     )
     providers = [{"provider_id": "a", "name": "a", "retrieval": True, "bulk": False, "credentials": []}]
@@ -143,10 +143,48 @@ def test_export_uses_declared_capabilities_and_never_credential_values(tmp_path,
             ),
         )
 
+    def fake_read(provider, keys, *, include_extra=False, requested=None):
+        return pl.DataFrame(
+            {
+                "provider_id": [provider],
+                "station_id": ["001"],
+                "station_name": [None],
+                "water_body_name": ["Murtensee"],
+                "latitude": [None],
+                "longitude": [None],
+                "crs": ["unknown"],
+                "drainage_area_km2": [None],
+                "elevation_m": [None],
+                "elevation_datum": [None],
+            }
+        )
+
+    import rivretrieve as rr
+
     monkeypatch.setattr(exporter, "load_packaged_catalogue_artifact", load)
-    monkeypatch.setattr(exporter.pl, "read_parquet", lambda _: pl.DataFrame())
-    monkeypatch.setattr(exporter, "source_metadata_frame", lambda keys, source: source)
-    monkeypatch.setattr(exporter, "station_metadata_frame", lambda keys, source, locations: locations)
+    monkeypatch.setattr(exporter, "_read_provider_metadata_frame", fake_read)
+    monkeypatch.setattr(
+        rr,
+        "metadata_fields",
+        lambda provider: pl.DataFrame(
+            schema={
+                "provider_id": pl.String,
+                "column": pl.String,
+                "source_field": pl.String,
+                "core_column": pl.String,
+                "in_extra": pl.Boolean,
+                "dtype": pl.String,
+                "source_unit": pl.String,
+                "datum": pl.String,
+                "datum_column": pl.String,
+                "source_scope": pl.String,
+                "support_fact": pl.String,
+                "datum_support_fact": pl.String,
+                "description": pl.String,
+                "reference_url": pl.String,
+            }
+        ),
+    )
     monkeypatch.setattr(exporter, "catalogue_series", lambda _: ((), ()))
     path = tmp_path / "public" / "catalogue.json"
     exporter.build_catalogue(path)

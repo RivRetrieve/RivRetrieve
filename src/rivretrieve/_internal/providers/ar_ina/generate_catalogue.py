@@ -22,7 +22,7 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.ar_ina.series import (
     IN_SCOPE_SERIES_SPECS,
@@ -74,8 +74,14 @@ STATION_SOURCE_SCHEMA = pl.Schema(
         "longitude": pl.Float64,
         "tabla": pl.String,
         "pais": pl.String,
+        "provincia": pl.String,
+        "localidad": pl.String,
         "propietario": pl.String,
+        "id_externo": pl.String,
+        "abreviatura": pl.String,
         "tipo": pl.String,
+        "automatica": pl.Boolean,
+        "habilitar": pl.Boolean,
         "cero_ign": pl.Float64,
         "altitud": pl.Float64,
         "real": pl.Boolean,
@@ -173,8 +179,14 @@ def _normalize_estacion_row(raw: object, *, in_estaciones_endpoint: bool) -> dic
         "longitude": lon,
         "tabla": tabla,
         "pais": _optional_str(row.get("pais"), "INA Estacion.pais must be a string or null"),
+        "provincia": _optional_str(row.get("provincia"), "INA Estacion.provincia must be a string or null"),
+        "localidad": _optional_str(row.get("localidad"), "INA Estacion.localidad must be a string or null"),
         "propietario": _optional_str(row.get("propietario"), "INA Estacion.propietario must be a string or null"),
+        "id_externo": _optional_str(row.get("id_externo"), "INA Estacion.id_externo must be a string or null"),
+        "abreviatura": _optional_str(row.get("abreviatura"), "INA Estacion.abreviatura must be a string or null"),
         "tipo": _optional_str(row.get("tipo"), "INA Estacion.tipo must be a string or null"),
+        "automatica": _optional_bool(row.get("automatica"), "INA Estacion.automatica must be a boolean or null"),
+        "habilitar": _optional_bool(row.get("habilitar"), "INA Estacion.habilitar must be a boolean or null"),
         "cero_ign": _optional_float(row.get("cero_ign"), "INA Estacion.cero_ign must be a finite number or null"),
         "altitud": _optional_float(row.get("altitud"), "INA Estacion.altitud must be a finite number or null"),
         "real": _optional_bool(row.get("real"), "INA Estacion.real must be a boolean or null"),
@@ -203,7 +215,7 @@ def _extract_series_rows(payload: object, var_id: int) -> list[dict[str, object]
 
 
 def _shared_estacion_fields(row: Mapping[str, object]) -> dict[str, object]:
-    return {key: value for key, value in row.items() if key != "in_estaciones_endpoint"}
+    return {key: value for key, value in row.items() if key not in {"in_estaciones_endpoint", "provincia"}}
 
 
 def station_native_table_and_associations(
@@ -496,7 +508,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] | None = None,
+    metadata_fields: tuple[StationMetadataField, ...] | None = None,
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir

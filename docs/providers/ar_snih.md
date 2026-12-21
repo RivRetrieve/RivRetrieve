@@ -10,7 +10,7 @@
 | Read from | Official SNIH portal ASP.NET JSON `POST` WebMethods (`snih.hidricosargentina.gob.ar`) |
 | Quantities | Discharge, stage, temperature |
 | Stations in the catalogue | 778 hydrometric stations (585 active, 193 inactive historical). Availability depends on station, quantity, series and period |
-| Station metadata | Station name, water-body name, drainage area (`km²`), and elevation (`m`, vertical datum unset). See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, drainage area (`km²`), elevation (`m`, vertical datum unset), plus curated SNIH hierarchy, location, and operational fields via `rr.metadata(..., extra=True)`. Inspect field definitions with `rr.metadata_fields("ar_snih")`; see [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("ar_snih")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms stated by SNIH | Custom permissive open-data terms ([`Terminos.aspx`](https://snih.hidricosargentina.gob.ar/Terminos.aspx), Sections 4 and 7); commercial use, derivatives, and redistribution permitted; mandatory attribution to SIPH and contributing networks, plus last-update date |
@@ -195,17 +195,23 @@ declared source annotations without modifying `result.data`:
   regions (central Buenos Aires serialization). Because of these shifts,
   `day_definition`, `label_time`, and aggregate `timestamp_anchor` remain unset
   (`not_established`).
-- **Vertical reference and station elevation datum:** Stage (`H`) is measured
-  relative to each station's local gauge zero (`vertical_reference="gauge_zero"`);
-  negative stage readings (for example `-0.04 m` at `13050` in July 2021) are
-  physically valid and preserved. Station `Cota` (`elevation`, `m`) is documented
-  as `ALTITUD (msnm)` on SNIH station sheets, but `SistemaCota` uses unlabelled
-  numeric codes, so `vertical_datum` stays unset. `CeroEscala` (gauge-zero
-  height) is withheld, and non-positive `Area` and `Cota` placeholders (`-999`,
-  `-99`, `0`) are mapped to null. Positive publisher metadata scalars are
-  otherwise preserved verbatim (for example, SNIH's upstream outlier
-  `Area = 10,200,000 km²` on station `12622`, Puesto Jerez on the *Río
-  Pilcomayo*).
+- **Vertical reference, station elevation datum, and metadata caveats:** Stage
+  (`H`) is measured relative to each station's local gauge zero
+  (`vertical_reference="gauge_zero"`); negative stage readings (for example
+  `-0.04 m` at `13050` in July 2021) are physically valid and preserved. Station
+  `Cota` (`elevation_m`, `m`) is documented as `ALTITUD (msnm)` on SNIH station
+  sheets, but `SistemaCota` uses unlabelled numeric codes, so `elevation_datum`
+  stays unset. `CeroEscala` (gauge-zero height) and `SistemaCota` are withheld.
+  RivRetrieve preserves SNIH station metadata values verbatim without filtering:
+  `Area` includes `-999` (274 stations), `0` (97 stations), and upstream outlier
+  `10,200,000 km²` (station `12622`, Puesto Jerez on the *Río Pilcomayo*);
+  `Cota` includes `-999` (107 stations), `-99` (station `13413`), and `0` (39
+  stations); `Rio` includes literal `"NA"` on two stations (`12627`, `282338`);
+  `Alta` includes `1901-01-01` on two stations (`12095`, `13402`); and `Baja`
+  uses `2200-12-31` as SNIH's open/active sentinel (585 active, 193 inactive).
+  Operational extra columns (`Tipo`, `Transmision`, `Baja`) reflect the
+  2026-12-18 listing snapshot and are informational only. Inspect all exposed
+  columns and definitions offline with `rr.metadata_fields("ar_snih")`.
 - **Horizontal CRS:** SNIH stores `Latitud` and `Longitud` as positive numbers
   and negates them in `Script/Mapa.js`. RivRetrieve exposes `EPSG:4326`
   southern/western hemisphere decimal degrees (corroborated against `ar_ina`,
@@ -244,8 +250,9 @@ unrestricted redistribution) is permitted provided that users:
 
 RivRetrieve normalises unit labels `m3/seg` → `m3/s` and `ºC` → `degC` without
 rescaling numeric values, negates positive-stored `Latitud`/`Longitud` to
-`EPSG:4326`, and replaces placeholder sentinels (`< -998.999` in observations;
-`<= 0` in `Area`/`Cota`; `"NA"` in `Rio`) with nulls.
+`EPSG:4326`, and omits observation gap sentinels (`< -998.999`) from
+`result.data` while preserving station metadata values (`Area`, `Cota`, `Rio`)
+verbatim.
 
 Suggested citation:
 
@@ -262,6 +269,7 @@ Publisher portal, client scripts, methodology documents, and terms checked on
 
 - [SNIH portal (`snih.hidricosargentina.gob.ar`)](https://snih.hidricosargentina.gob.ar/):
   metadata WebMethods (`Filtros.aspx/LeerEstaciones`, `leerListaRedes`,
+  `leerListaSistemas`, `leerListaCuencas`,
   `MuestraDatos.aspx/LeerListaAsociaciones`, `LeerCodigosMedicion`), observation
   WebMethods (`LeerDatosHistoricos`, `LeerUltimosRegistros`), and
   [terms (`Terminos.aspx`)](https://snih.hidricosargentina.gob.ar/Terminos.aspx).

@@ -10,7 +10,7 @@
 | Read from | Public OPW Hydro-Data service (`waterlevel.ie/hydro-data`) |
 | Quantities | Discharge, stage, water temperature |
 | Stations in the catalogue | 385 river gauges (`00001..41000`). Availability depends on station and quantity |
-| Station metadata | Station name, water-body name, and drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, drainage area, plus basin, class, status, and staff-gauge datum extra fields. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit; OPW asks regular automated systems to notify `waterlevel@opw.ie`. Inspect with `rr.policy("ie_opw")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by OPW | Creative Commons Attribution 4.0 International (CC BY 4.0); source attribution required |
@@ -110,13 +110,17 @@ filtered from `571` entries in OPW's static `stations.json` snapshot (2026-11-23
   live chart API (`waterlevel.ie/data/`) are outside RivRetrieve's scope.
 
 Station metadata across the `385` river gauges exposes `station_name` (`385` gauges),
-`WTO_OBJECT` as `water_body_name` (`383` present, `2` blank as `source_null` at
-`09045` and `14124`), and `CATCHMENT_SIZE` in inline `km²` as `drainage_area`
-(`380` present, including verbatim `"0.00 km²"` preserved at `25340`, `27011`, and
-`30017`; `5` blank as `source_null`). `elevation` is omitted (`no_metadata`)
-because `station_elevation` is blank across river stations and `station_gauge_datum`
+`WTO_OBJECT` in core `water_body_name` (`383` present, `2` blank as `null` at
+`09045` and `14124`), and `CATCHMENT_SIZE` in inline `km²` parsed into core
+`drainage_area_km2` (`380` present, including `0.0` at `25340`, `27011`, and
+`30017`, with verbatim strings such as `"0.00 km²"` preserved in `extra=True`;
+`5` blank as `null`). Core `elevation_m` and `elevation_datum` are `null` (no
+elevation field is declared in `rr.metadata_fields("ie_opw")`) because
+`station_elevation` is blank across river stations and `station_gauge_datum`
 records local staff-gauge zero height above Ordnance Datum rather than station
-elevation.
+elevation. Pass `extra=True` to `rr.metadata(...)` to access curated station
+columns including `Stn_Class`, `station_status`, `RBD`, `catchment_name`,
+`FFWS`, `station_gauge_datum`, and `station_gauge_datum_unit`.
 
 ## What you can retrieve
 

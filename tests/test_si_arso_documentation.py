@@ -91,12 +91,10 @@ def test_si_arso_page_selection_discovery_and_catalogue_claims_are_offline(
 
     metadata = namespace["metadata"].row(0, named=True)  # type: ignore[attr-defined]
     assert metadata["station_name"] == "Gornja Radgona I"
-    assert metadata["water_body_name_value"] == ["Mura"]
-    assert metadata["drainage_area_value"] == ["10197.2"]
-    assert metadata["drainage_area_unit"] == ["km2"]
-    assert metadata["elevation_field"] is None
+    assert metadata["water_body_name"] == "Mura"
+    assert metadata["drainage_area_km2"] == pytest.approx(10197.2)
+    assert metadata["elevation_m"] is None
 
-    # Verify packaged catalogue station counts, CRS/sentinel counts, tables, time zones, and stage references.
     all_si = rr.find(provider="si_arso")
     assert len(all_si.locations) == 619
     assert sum(1 for loc in all_si.locations if loc.crs == "EPSG:4326") == 612
@@ -112,8 +110,8 @@ def test_si_arso_page_selection_discovery_and_catalogue_claims_are_offline(
     assert unselectable == {"5400", "5410", "5420", "9060"}
 
     all_meta = rr.metadata(all_si)
-    assert all_meta.filter(pl.col("drainage_area_value").list.first() == "88888.88").height == 36
-    assert all_meta.filter(pl.col("drainage_area_value").list.first() == "99999.99").height == 7
+    assert all_meta.filter(pl.col("drainage_area_km2") == 88888.88).height == 36
+    assert all_meta.filter(pl.col("drainage_area_km2") == 99999.99).height == 7
 
     expected_archive_header = (
         "| Quantity filter | Source column (`published_id`) | Frequency | Statistic | Source unit | Returned unit |"
