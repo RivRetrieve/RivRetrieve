@@ -94,11 +94,20 @@ supplemental originals needed to settle remaining Step 3 questions:
        knowledge-bank pages documenting hydrological discharge/water-temperature
        aggregation or temporal conventions;
      - a small targeted set of additional CSV witnesses across `CORE` and
-       `ADDITIONAL` stations (in particular, 2–3 additional `water_temperature`
-       parameter `4` stations to verify whether `G`/`Y` codes or sub-zero
-       values occur in `4`, and 1–2 additional `discharge_daily` /
-       `discharge_monthly` stations in another region/network to confirm CSV
-       header, unit, and date-format consistency across Sweden).
+       `ADDITIONAL` stations (2–3 additional `water_temperature` parameter `4`
+       stations explicitly verifying consistent `Datum (svensk sommartid)`
+       headers, `YYYY-MM-DD` date format, `°C` units, `G`/`Y`/`O` quality codes,
+       and sub-zero values; plus 1–2 additional `discharge_daily` /
+       `discharge_monthly` stations in another region/network verifying header,
+       unit, date-format, and monthly period timestamp consistency across
+       Sweden).
+   - Bind these supplemental Step 3 CSV witnesses under `captures` (as
+     series-meaning support facts in `declarations/se_smhi/catalogue.json`,
+     extending `allowed_other_kinds` in `generate_catalogue.py`) rather than
+     `observation_witnesses`, so Step 2's certified
+     `se_smhi-catalogue-native-2026-12-21-v1` (`native.parquet`) and
+     `available == 7` counts remain stable without republishing Step 2's native
+     archive.
    - Keep all raw captures, receipts, and detailed investigation notes inside
      `RivRetrieve/verification-evidence` (extending the single continuing
      research record `research/se-smhi-source-access.md`).
@@ -112,12 +121,18 @@ supplemental originals needed to settle remaining Step 3 questions:
 - `corrected-archive` already contains mixed `G`/`Y`/`O` quality codes within
   a single file, and `latest-day` / `latest-hour` serve the same parameter
   stream's recent rows. Period-level overlap deduplication belongs to Step 4.
-- Define one shared `SeriesMapping` per product in
+- Define one shared product/series contract in
   `src/rivretrieve/_internal/providers/se_smhi/series.py` under one SMHI
   HydroObs v1.0 namespace (`published_id` = native parameter ID `"1"`, `"2"`,
-  `"10"`, `"4"`; verbatim SMHI parameter title as description). Reuse
-  `SeriesMapping` and `reuse_known_series` across catalogue publication and
-  future Step 5 parsing.
+  `"10"`, `"4"`). Construct `SourceIdentity` (carrying verbatim SMHI parameter
+  titles as `description`) and `PhysicalFacts` directly (following
+  `dk_vanda/series.py` and `si_arso/series.py`) so `EvidenceState.SOURCE_SILENT`
+  (with explicit silence evidence) and `SourceIdentity.description` are
+  supported cleanly — note that `SeriesMapping` omits `description` and maps
+  all unset fields strictly to `NOT_ESTABLISHED` (so `SeriesMapping` may be
+  used only if neither `description` nor `SOURCE_SILENT` is required). Future
+  Step 5 runtime parsing will reuse these `series.py` definitions alongside
+  `reuse_known_series`.
 
 ### 2. Quantities, native units, and admission
 All four products have established quantities and native units and admit with
@@ -153,8 +168,8 @@ Represent canonical observation timestamps and `PhysicalFacts` as follows:
 |---|---|---|---|---|---|---|---|
 | `discharge_daily` (`1`) | `P1D` | `CALENDAR_DATE` | `YYYY-MM-DDT00:00:00`, `+02:00` | `"00:00"` | `"+02:00"` | `"start"` | `"calendar_day"` |
 | `discharge_15min` (`2`) | `PT15M` | `SOURCE_TIMESTAMP` | `YYYY-MM-DDTHH:MM:00`, `+00:00` | `None` | `not_established` | `"start"` | `"interval"` if explicitly documented, else `not_established` |
-| `discharge_monthly` (`10`) | `P1M` | `CALENDAR_MONTH` | `YYYY-MM-01T00:00:00`, `+00:00` | `"00:00"` | `not_established` | `not_established` unless explicitly documented | `"calendar_month"` |
-| `water_temperature` (`4`) | `P1D` | `CALENDAR_DATE` | `YYYY-MM-DDT00:00:00`, `+02:00` | `"00:00"` | `not_established` unless explicitly documented | `not_established` unless explicitly documented | `not_established` unless explicitly documented |
+| `discharge_monthly` (`10`) | `P1M` | `CALENDAR_MONTH` | `YYYY-MM-01T00:00:00`, `+00:00` *(gated on Step 3 timestamp check)* | `"00:00"` *(gated)* | `not_established` | `not_established` unless explicitly documented | `"calendar_month"` |
+| `water_temperature` (`4`) | `P1D` | `CALENDAR_DATE` | `YYYY-MM-DDT00:00:00`, `+02:00` *(gated on multi-station `p4` check)* | `"00:00"` *(gated)* | `not_established` unless explicitly documented | `not_established` unless explicitly documented | `not_established` unless explicitly documented |
 
 Key evidence basis and invariants:
 - **`discharge_daily` (`1`):** ISO 19139 states *"Dygnsvärden anges i svensk
@@ -166,15 +181,26 @@ Key evidence basis and invariants:
 - **`discharge_15min` (`2`):** CSV commentary states *"Tidstämpeln anger
   starttidpunkten på tidssteget i UTC."* and ISO 19139 states *"Tidstämpeln
   anges i UTC."* Verified `96` rows/day across both Swedish DST transitions.
-- **`discharge_monthly` (`10`):** CSV publishes `Månad` (`YYYY-MM`) and ISO
-  19139 states *"Tidstämpeln anges i UTC."* Leave `timestamp_anchor`
-  `not_established` unless captured SMHI docs explicitly define a month anchor.
-- **`water_temperature` (`4`):** CSV header verbatim specifies `Datum (svensk
-  sommartid)` (`YYYY-MM-DD`) and ISO 19139 specifies *"Daglig uppgift om
-  vattendragstemperaturer i vattendrag i Sverige."* Because the ISO abstract
-  omits the `kl 22 UTC` day-boundary statement, keep `day_definition`,
-  `timestamp_anchor`, and `temporal_support` as `not_established` unless
-  captured SMHI docs explicitly establish them for parameter `4`.
+- **`discharge_monthly` (`10`):** CSV publishes `Månad` (`YYYY-MM`, no clock
+  time or timezone header) and ISO 19139 states *"Tidstämpeln anges i UTC."*
+  During Step 3 capture, check SMHI's HydroObs docs and parameter `10` period
+  metadata timestamps before locking `time_zone="+00:00"` and
+  `label_time="00:00"` (confirming no contradiction with `22:00:00Z` Swedish
+  summer time or month-end anchors); if unestablished or conflicting, leave
+  `time_zone`/`label_time` as `not_established`/`None` (matching `cl_dga` and
+  `uk_nrfa`), and keep `timestamp_anchor` as `not_established` unless
+  explicitly documented.
+- **`water_temperature` (`4`):** Retained station `p4/80057` emits CSV header
+  `Datum (svensk sommartid)` (`YYYY-MM-DD`) and ISO 19139 specifies *"Daglig
+  uppgift om vattendragstemperaturer i vattendrag i Sverige."* Before locking
+  `time_zone="+02:00"` and `label_time="00:00"` provider-wide, verify
+  consistent `Datum (svensk sommartid)` headers, `YYYY-MM-DD` date format, and
+  `°C` units across the 2–3 additional `p4` stations captured in Step 3 (if any
+  station diverges, leave `time_zone`/`label_time` unset). Because the ISO
+  abstract omits the `kl 22 UTC` day-boundary statement, keep
+  `day_definition`, `timestamp_anchor`, and `temporal_support` as
+  `not_established` unless captured SMHI docs explicitly establish them for
+  parameter `4`.
 
 ### 5. Declared `AnnotationSchema` (`se_smhi.quality`)
 - Declare one observation-level schema `se_smhi.quality`
@@ -227,42 +253,53 @@ Key evidence basis and invariants:
 ### `RivRetrieve/RivRetrieve` (PR targeting `port/se-smhi`, never `main`)
 1. `src/rivretrieve/_internal/providers/se_smhi/series.py` and
    `src/rivretrieve/_internal/providers/se_smhi/annotations.py` implementing the
-   settled Step 3 `SeriesMapping`s and `se_smhi.quality` `AnnotationSchema`.
+   settled Step 3 series/physical-facts definitions and `se_smhi.quality`
+   `AnnotationSchema`.
 2. `src/rivretrieve/_internal/providers/se_smhi/origins.py` and
    `generate_catalogue.py` updated to publish the established Step 3
-   `PhysicalFacts`, `SourceIdentity`, and `products.parquet` rows via
-   `SeriesMapping` / `product_row` / `describe_mapped_products` (or
-   `build_catalogue_metadata` source mappings).
+   `PhysicalFacts`, `SourceIdentity`, and `products.parquet` rows by passing
+   explicit `source_descriptions` (either explicit `SourceDescriptions` built
+   from `series.py` or `describe_mapped_products(...)` if using
+   `SeriesMapping`) and projecting `products.parquet` via `product_row(...)`.
+   Include the declared `series.py` symbol(s) in `origins.py`'s
+   `CATALOGUE_BUILD_DECLARATIONS` so `provenance.json` pins `series.py` at the
+   reviewed code revision.
 3. Refreshed packaged **Format v4** catalogue under
    `src/rivretrieve/_internal/providers/se_smhi/catalogue/` built via
    controlled `verify.py --catalogue-inputs` against the committed code SHA so
    `build_inputs.build.revision` has zero subsequent diff on `origins.py`,
    `series.py`, `annotations.py`, or `generate_catalogue.py`, and all adopted
    Step 3 archive inputs are recorded in `provenance.json`.
-4. Synced `docs/_generated/reference-tables.md` (via
-   `scripts/generate_reference.py`) and any affected docs checks passing
-   (`docs/scripts/metadata_fields.py --check`,
-   `scripts/generate_reference.py --check`).
+4. Verify `docs/_generated/reference-tables.md` and `docs/station-metadata.md`
+   stay current (`scripts/generate_reference.py --check` and
+   `docs/scripts/metadata_fields.py --check`; re-sync if anything changed).
 5. Unit and contract tests in `tests/test_se_smhi_catalogue.py` (or a dedicated
    `tests/test_se_smhi_series.py`) covering:
-   - all four `SeriesMapping`s (`PhysicalFacts`, `SourceIdentity`, `admission`,
-     `clipping_axis`, `label_time`, `variant=None`),
+   - all four product definitions (`PhysicalFacts`, `SourceIdentity`,
+     `admission`, `clipping_axis`, `label_time`, `variant=None`),
    - `se_smhi.quality` `AnnotationSchema` validation (valid `G`/`Y`/`O`
      construction, schema metadata, description/URL rules),
    - offline discovery filtering via `rr.find(provider="se_smhi", ...)` by
      `quantity` (`discharge`, `temperature`) and `frequency` (`P1D`, `PT15M`,
-     `P1M`), plus `rr.series(rr.find(provider="se_smhi"))` returning the
-     established Step 3 physical facts rather than `"unknown"`.
+     `P1M`), plus `rr.series(rr.find(provider="se_smhi"))` returning
+     `admission == "supported"` and the established Step 3 `PhysicalFacts`
+     values/states, and `products.parquet` projecting the established
+     non-`"unknown"` columns.
 6. **Required checks passing before merge:**
    - Controlled `verify.py --catalogue-inputs` passing across both
      `tests/test_catalogue_origin_certification.py` and
      `tests/test_catalogue_descriptor.py` (`-k se_smhi`), plus all private
      source tests (`tests/source/test_se_smhi_catalogue.py` and
      `tests/source/test_station_metadata_sources.py`).
-   - Public `pytest` suites (catalogue, discovery, frequency, documentation,
-     reference contracts, `se_smhi` unit/discovery tests), `ruff check`,
+   - Public `uv run pytest --logic-only` (covering architecture contracts,
+     catalogue lazy pushdown, discovery, frequency, documentation, reference
+     contracts, and `se_smhi` unit/discovery tests), `ruff check`,
      `ruff format --check`, and `ty check` (`0` diagnostics).
    - Independent reviews on both PRs returning `APPROVED`.
+7. **Safe public handoff on `#1486`:** After both PRs merge and targets are
+   verified, post a safe public Step 3 completion summary on `#1486` (keeping
+   private archive contents out of the public issue), close `#1486` as
+   `COMPLETED`, keep `#870` as `- [ ] 🚧`, and stop before Step 4 (`#1487`).
 
 ## Open to implementation
 - Exact internal namespace string (e.g., `"se_smhi.hydroobs.v1"` or
