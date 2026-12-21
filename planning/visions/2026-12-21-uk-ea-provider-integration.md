@@ -106,7 +106,7 @@ library use. Focused tests through the public API show that:
 - cache reuse and refresh return the same observations and annotations as a
   direct fetch.
 
-`tests/test_uk_nrfa_public.py` on `main` shows a suitable shape for these tests.
+`tests/test_uk_nrfa_public.py` shows a suitable shape for these tests.
 Reuse the planner-level coverage in `tests/test_uk_ea_retrieval.py` rather than
 repeating every case.
 
@@ -115,13 +115,28 @@ Also required:
 - **Genuine evidence:** retained EA responses replay through the public path
   under the private archive's reviewed process. The collection
   `uk_ea-retrieval-2026-12-20-v1` already backs
-  `tests/test_uk_ea_retrieval_evidence.py`. Unavailable mandatory evidence is a
-  blocker, not a pass.
+  `tests/test_uk_ea_retrieval_evidence.py`. The engine pads each public request
+  by 2 days on either side, so choose public windows whose padded requests match
+  a retained response. The long 15-minute flow, November 2026 daily flow and
+  empty temperature captures should allow this. Do not change `fetch_padding` to
+  fit the evidence. Captures that are too short to request publicly, and the
+  unknown measure, which is not in the catalogue, stay covered by the existing
+  planner-level replay, with synthetic inputs for the public tests of those
+  cases. This Effort does not require a new capture. Evidence that this replay
+  needs but cannot obtain is a blocker, not a pass.
 - **Checks:** `uv run pytest --logic-only`, formatting, lint, type checks and
-  the applicable controlled verification pass against reviewed revisions.
+  the applicable controlled verification pass against reviewed revisions. Here
+  that means the `uk_ea` catalogue, series, retrieval and new public tests.
+  Archive `main` dropped the earlier station-metadata review file in `00de190`,
+  which tests for other providers on this branch still read. If a wider run is
+  needed, use an archive revision that has both that file and the `uk_ea`
+  evidence, such as its parent `2e758e8`. Do not merge `main` to work around
+  this.
 - **Accurate public text:** update whatever registration makes false, such as
-  the "catalogue only" notice in `docs/providers/uk_ea.md`, the generated
-  reference tables, and tests that assert `CatalogueOnly`. The full provider
+  the "catalogue only" notice in `docs/providers/uk_ea.md`, the README provider
+  table and count, the coverage map's provider list, the generated reference
+  tables, and tests that assert `CatalogueOnly`. The service policy's
+  `operations` should also name the measure lookup. The full provider
   page stays in #585.
 - **Records:** a Step 5 section and updated handoff table in the private
   research record; the `uk_ea` line on the
