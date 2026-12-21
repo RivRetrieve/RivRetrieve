@@ -149,17 +149,17 @@ assert list(by_provider) == ["ca_eccc"]
 canada = by_provider["ca_eccc"].row(0, named=True)
 assert canada["drainage_area_km2"] == 1035.0
 assert canada["DRAINAGE_AREA_EFFECT"] is None
-for provider, station, field, role, raw, expected_num, unit, datum in [
-    ("usgs_nwis", "07374000", "alt_va", "elevation", " 0.00", 0.0, "feet", "NAVD88"),
-    ("ba_fhmzbih", "4024", "metadata_CATCHMENT_SIZE", "drainage_area", "1600.00 km²", 1600.0, "km²", None),
-    ("ch_foen", "2004", "Catchment size", "drainage_area", "713 km2", 713.0, "km2", None),
-    ("ch_foen", "2004", "Station altitude", "elevation", "432 m a.s.l.", 432.0, "m", "LN02"),
-    ("at_ehyd", "209486", "orogr.Einzugsgebiet [km²]", "drainage_area", "55,3", 55.3, "km²", None),
+for provider, station, field, dtype, role, raw, expected_num, unit, datum in [
+    ("usgs_nwis", "07374000", "altitude", "Float64", "elevation", 0.0, 0.0, "feet", "NAVD88"),
+    ("ba_fhmzbih", "4024", "metadata_CATCHMENT_SIZE", "String", "drainage_area", "1600.00 km²", 1600.0, "km²", None),
+    ("ch_foen", "2004", "Catchment size", "String", "drainage_area", "713 km2", 713.0, "km2", None),
+    ("ch_foen", "2004", "Station altitude", "String", "elevation", "432 m a.s.l.", 432.0, "m", "LN02"),
+    ("at_ehyd", "209486", "orogr.Einzugsgebiet [km²]", "String", "drainage_area", "55,3", 55.3, "km²", None),
 ]:
     gauge = rr.find(provider=provider, station=station)
     field_row = rr.metadata_fields(gauge).filter(pl.col("source_field") == field).row(0, named=True)
     summary = rr.metadata(gauge, extra=True).row(0, named=True)
-    assert field_row["dtype"] == "String"
+    assert field_row["dtype"] == dtype
     assert field_row["source_unit"] == unit
     assert summary[field] == raw
     if role == "elevation":

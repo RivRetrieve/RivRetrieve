@@ -20,8 +20,8 @@ def test_usgs_provenance_names_nwis_and_verified_source_words() -> None:
     source = provenance.header.source_records[0]
     assert source.issuer == "U.S. Geological Survey"
     assert {statement.kind for statement in source.statements} == {"license", "citation"}
-    assert provenance.header.native_table.sha256 == "677e418d89c603207429f5999585120bcc2290d48bfadfd5b68efa30f741048a"
-    assert provenance.header.native_table.byte_size == 1_046_088
+    assert provenance.header.native_table.sha256 == "8b5ed4e90e421a6af464e74277084cda26ea47883471c5bbf9e2b6e88235f911"
+    assert provenance.header.native_table.byte_size == 1_573_983
     assert provenance.header.withheld_facts == ()
 
 

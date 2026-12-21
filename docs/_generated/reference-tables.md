@@ -185,7 +185,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `si_arso` | live | none | 619 | 5628 | 0 | 5514 |
 | `th_thaiwater` | live | none | 825 | 1096 | 554 | 0 |
 | `uk_nrfa` | live | none | 1604 | 9052 | 0 | 0 |
-| `usgs_nwis` | live | none | 29642 | 63502 | 0 | 114350 |
+| `usgs_nwis` | live | none | 29625 | 63469 | 0 | 114281 |
 
 ### Packaged access coordinates
 

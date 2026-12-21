@@ -58,7 +58,7 @@ where the source establishes an unambiguous meaning and convertible unit:
 
 - `drainage_area_km2` accepts only total or gross catchment area with a known
   convertible unit. Sub-areas or transferred areas (such as Canada's
-  `DRAINAGE_AREA_EFFECT`, USGS's `contrib_drain_area_va`, or Norway's
+  `DRAINAGE_AREA_EFFECT`, USGS's `contributing_drainage_area`, or Norway's
   `transferAreaIn` and `transferAreaOut`) and fields with unknown units stay out
   of the core column and remain verbatim in `extra=True`.
 - `elevation_m` converts numeric or declaratively parsed source elevations with a
@@ -76,9 +76,11 @@ where the source establishes an unambiguous meaning and convertible unit:
 ## Extra columns and multi-provider queries
 
 Pass `extra=True` to `rr.metadata(selection, extra=True)` on a single-provider
-selection to append provider-specific columns in their verbatim native spelling
-and Polars types. You can also select specific extra columns by name with
-`extra="col"` or `extra=["col1", "col2"]`.
+selection to append a curated subset of each agency's published station metadata
+in verbatim native spelling and Polars types. RivRetrieve withholds redundant
+projected coordinates, internal system timestamps, raw URIs, unverified units or
+datums, and fields outside each provider's publication scope. You can also select
+specific extra columns by name with `extra="col"` or `extra=["col1", "col2"]`.
 
 - **Lossless core copies are omitted from `extra=True`:** If a single source
   field maps 1:1 into a core column without type change, unit conversion, text
@@ -123,14 +125,14 @@ established. A dash means the provider declares no field for that role.
 | Provider | Station name | Water body | Drainage area | Elevation | Extra fields |
 |---|---|---|---|---|---|
 | [`ar_ina`](providers/ar_ina.md) | `nombre` | `rio` | — | — | — |
-| [`at_ehyd`](providers/at_ehyd.md) | `messstelle`, `name` | `gewaesser`, `gewasser` | `orogr.Einzugsgebiet [km²]` (km²) | — | — |
+| [`at_ehyd`](providers/at_ehyd.md) | `messstelle`, `name` | `gewaesser`, `gewasser` | `orogr.Einzugsgebiet [km²]` (km²) | — | `aufgelassen`, `dienststelle`, `errichtet`, `hd`, `messstellenart` |
 | [`au_bom`](providers/au_bom.md) | `station_name` | — | — | — | — |
 | [`ba_fhmzbih`](providers/ba_fhmzbih.md) | — | — | `metadata_CATCHMENT_SIZE` (km²) | — | — |
 | [`be_wal`](providers/be_wal.md) | `station_name` | `river_name` | `CATCHMENT_SIZE` (km2) | — | — |
 | [`bg_nimh`](providers/bg_nimh.md) | `station_name` | `river_name` | — | — | — |
 | [`br_ana`](providers/br_ana.md) | `Estacao_Nome` | `Rio_Nome` | — | — | `Altitude`, `Area_Drenagem` |
 | [`ca_eccc`](providers/ca_eccc.md) | `STATION_NAME` | — | `DRAINAGE_AREA_GROSS` (km2) | — | `DRAINAGE_AREA_EFFECT` (km2) |
-| [`ch_foen`](providers/ch_foen.md) | `data-name`, `name` | `data-hydro-body`, `riverName` | `Catchment size` (km2) | `Station altitude` (m) | — |
+| [`ch_foen`](providers/ch_foen.md) | `data-name`, `name` | `data-hydro-body`, `riverName` | `Catchment size` (km2) | `Station altitude`, `elevation` (m) | `Glacial area` (%); `Mean catchment altitude` (m); `adminLevel`, `adminName`, `catchmentName`, `coverageFrom`, `coverageTo`, `status` |
 | [`cl_dga`](providers/cl_dga.md) | `NOMBRE ESTACION` | — | — | `ALTITUD` (m) | — |
 | [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud` |
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | — |
@@ -138,7 +140,7 @@ established. A dash means the provider declares no field for that role.
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | — |
 | [`ee_est`](providers/ee_est.md) | `nimi` | `veekogu_nimi` | `area` (km2) | — | — |
 | [`fi_syke`](providers/fi_syke.md) | `Nimi` | `PaaVesalNimi`, `VesalNimi` | — | — | — |
-| [`fr_hubeau`](providers/fr_hubeau.md) | `libelle_station` | `libelle_cours_eau`, `libelle_masse_eau` | `surface_bv` (km²) | `altitude_ref_alti_station` (m) | `altitude`, `altitude_site`, `code_systeme_alti_site`, `superficie_reelle`, `superficie_topo` |
+| [`fr_hubeau`](providers/fr_hubeau.md) | `libelle_station` | `libelle_cours_eau`, `libelle_masse_eau` | `surface_bv` (km²) | `altitude_ref_alti_station` (m) | `altitude`, `altitude_site`, `code_bassin`, `code_commune`, `code_commune_station`, `code_cours_eau`, `code_departement`, `code_eu_bassin`, `code_eu_masse_eau`, `code_finalite_station`, `code_masse_eau`, `code_regime_station`, `code_region`, `code_sandre_reseau_station`, `code_site`, `code_sous_bassin`, `code_systeme_alti_site`, `code_troncon_hydro`, `date_fermeture_station`, `date_mise_en_service`, `date_mise_hors_service`, `date_ouverture_station`, `en_service`, `influence_locale_station`, `libelle_bassin`, `libelle_commune`, `libelle_departement`, `libelle_region`, `libelle_site`, `libelle_sous_bassin`, `nature_station`, `qualification_donnees_station`, `superficie_reelle`, `superficie_topo`, `type_entite_hydro`, `type_station` |
 | [`fr_hydroportail`](providers/fr_hydroportail.md) | — | — | — | — | — |
 | [`ie_opw`](providers/ie_opw.md) | `station_name` | `WTO_OBJECT` | `CATCHMENT_SIZE` (km²) | — | — |
 | [`is_imo`](providers/is_imo.md) | `station_name` | `river` | — | — | — |
@@ -148,12 +150,12 @@ established. A dash means the provider declares no field for that role.
 | [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — | — |
 | [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — | — |
 | [`no_nve`](providers/no_nve.md) | `stationName` | `lakeName`, `reservoirName`, `riverName` | `drainageBasinArea` (km2) | `masl` (m) | `drainageBasinAreaNorway`, `transferAreaIn`, `transferAreaOut` (km2) |
-| [`pe_senamhi`](providers/pe_senamhi.md) | `name` | `waterBody` | — | `altitude` (m) | — |
+| [`pe_senamhi`](providers/pe_senamhi.md) | `name` | `waterBody` | — | `altitude` (m) | `automaticCode`, `categoryAbbreviation`, `categoryDescription`, `categoryId`, `classId`, `conditionId`, `conventionalCode`, `departmentId`, `districtId`, `legacyStationId`, `levelType`, `provinceId`, `receptionTypeDescription`, `receptionTypeId`, `subTypeDescription`, `subTypeId`, `typeDescription`, `typeId`, `waterBodyType`, `zonalDirectionId` |
 | [`pl_imgw`](providers/pl_imgw.md) | — | — | `area` (square kilometre) | `gauge_altitude` (m) | — |
-| [`si_arso`](providers/si_arso.md) | `Postaja`, `VODOMERNA POSTAJA`, `dropdown_postaja` | `VODOTOK`, `Vodotok`, `dropdown_vodotok` | `F (km2)`, `ZALEDJE - F (km2)` (km2) | — | — |
+| [`si_arso`](providers/si_arso.md) | `Postaja`, `VODOMERNA POSTAJA`, `dropdown_postaja` | `VODOTOK`, `Vodotok`, `dropdown_vodotok` | `F (km2)`, `ZALEDJE - F (km2)` (km2) | — | `AKTIVNOST`, `H_do`, `H_od`, `Q_do`, `Q_od`, `T_do`, `T_od`; `STACIONAŽA (km)`, `Stacionaža (km)` (km) |
 | [`th_thaiwater`](providers/th_thaiwater.md) | — | — | — | — | — |
 | [`uk_nrfa`](providers/uk_nrfa.md) | `name` | `river` | `catchment-area` (km²) | `station-level` (m) | — |
-| [`usgs_nwis`](providers/usgs_nwis.md) | `monitoring_location_name` | — | `drain_area_va` (sq mi) | `alt_va` (feet) | `contrib_drain_area_va` (sq mi) |
+| [`usgs_nwis`](providers/usgs_nwis.md) | `monitoring_location_name` | — | `drainage_area` (sq mi) | `altitude` (feet) | `altitude_accuracy` (feet); `altitude_method_code`, `altitude_method_name`, `basin_code`, `country_code`, `county_code`, `county_name`, `district_code`, `horizontal_position_method_code`, `horizontal_positional_accuracy_code`, `hydrologic_unit_code`, `id`, `original_horizontal_datum`, `site_type`, `site_type_code`, `state_code`, `state_name`, `time_zone_abbreviation`, `uses_daylight_savings`, `vertical_datum_name`; `contributing_drainage_area` (sq mi) |
 <!-- fields-by-provider:end -->
 
 The overview table lists field names and units only. What a field means is defined
@@ -187,15 +189,20 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
-<summary><code>at_ehyd</code> (6 fields)</summary>
+<summary><code>at_ehyd</code> (11 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `name` | `station_name` | Yes | `String` | - | `messstellen_owf` | Not documented | - |
-| `gewaesser` | `water_body_name` | Yes | `String` | - | `messstellen_owf` | Not documented | - |
-| `orogr.Einzugsgebiet [km²]` | `drainage_area_km2` | Yes | `String` | `km²` | `owf_stammdaten` | Not documented | - |
-| `messstelle` | `station_name` | Yes | `String` | - | `pegel_aktuell` | Not documented | - |
-| `gewasser` | `water_body_name` | Yes | `String` | - | `pegel_aktuell` | Not documented | - |
+| `name` | `station_name` | Yes | `String` | - | `messstellen_owf` | Official station name in the eHYD surface-water (OWF) registry. | [Agency docs](https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson) |
+| `gewaesser` | `water_body_name` | Yes | `String` | - | `messstellen_owf` | Water body name in the eHYD surface-water (OWF) registry. | [Agency docs](https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson) |
+| `messstellenart` | - | Yes | `String` | - | `messstellen_owf` | eHYD station type classification in the surface-water registry. | [Agency docs](https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson) |
+| `dienststelle` | - | Yes | `String` | - | `messstellen_owf` | Responsible Austrian hydrographic service office operating the station. | [Agency docs](https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson) |
+| `errichtet` | - | Yes | `Int64` | - | `messstellen_owf` | Year the surface-water station was established. | [Agency docs](https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson) |
+| `aufgelassen` | - | Yes | `Int64` | - | `messstellen_owf` | Year the surface-water station was decommissioned, when applicable. | [Agency docs](https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson) |
+| `orogr.Einzugsgebiet [km²]` | `drainage_area_km2` | Yes | `String` | `km²` | `owf_stammdaten` | Orographic catchment area in square kilometres from the eHYD station Stammdaten file. | [Agency docs](https://ehyd.gv.at/assets/documents/eHYD_Allgemein.pdf) |
+| `messstelle` | `station_name` | Yes | `String` | - | `pegel_aktuell` | Station name in the eHYD Pegel Aktuell live telemetry feed. | [Agency docs](https://ehyd.gv.at/assets/documents/Aktuelle_Daten.pdf) |
+| `gewasser` | `water_body_name` | Yes | `String` | - | `pegel_aktuell` | Water body name in the eHYD Pegel Aktuell live telemetry feed. | [Agency docs](https://ehyd.gv.at/assets/documents/Aktuelle_Daten.pdf) |
+| `hd` | - | Yes | `String` | - | `pegel_aktuell` | Provincial hydrographic service (Hydrographischer Dienst) reporting the live telemetry station. | [Agency docs](https://ehyd.gv.at/assets/documents/Aktuelle_Daten.pdf) |
 | `source_scopes` | - | Yes | `List(String)` | - | - | Source scopes containing this station record. | - |
 
 </details>
@@ -263,16 +270,25 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
-<summary><code>ch_foen</code> (7 fields)</summary>
+<summary><code>ch_foen</code> (16 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Datum | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `data-name` | `station_name` | Yes | `String` | - | - | `station_directory` | Not documented | - |
-| `data-hydro-body` | `water_body_name` | Yes | `String` | - | - | `station_directory` | Not documented | - |
-| `Catchment size` | `drainage_area_km2` | Yes | `String` | `km2` | - | `station_page` | Not documented | - |
-| `Station altitude` | `elevation_m` | Yes | `String` | `m` | `LN02` | `station_page` | Not documented | - |
-| `name` | `station_name` | Yes | `String` | - | - | `station_api` | Not documented | - |
-| `riverName` | `water_body_name` | Yes | `String` | - | - | `station_api` | Not documented | - |
+| `data-name` | `station_name` | Yes | `String` | - | - | `station_directory` | Station name published in the FOEN hydrodaten.admin.ch station directory. | [Agency docs](https://www.hydrodaten.admin.ch/en/seen-und-fluesse/stations) |
+| `data-hydro-body` | `water_body_name` | Yes | `String` | - | - | `station_directory` | Water body name published in the FOEN hydrodaten.admin.ch station directory. | [Agency docs](https://www.hydrodaten.admin.ch/en/seen-und-fluesse/stations) |
+| `Catchment size` | `drainage_area_km2` | Yes | `String` | `km2` | - | `station_page` | Surface catchment area shown on the FOEN station information page (in km2). | [Agency docs](https://www.hydrodaten.admin.ch/en/seen-und-fluesse/stations) |
+| `Station altitude` | `elevation_m` | Yes | `String` | `m` | `LN02` | `station_page` | Station altitude in metres above sea level (Swiss LN02) shown on the FOEN station page. | [Agency docs](https://www.hydrodaten.admin.ch/en/questions) |
+| `Mean catchment altitude` | - | Yes | `String` | `m` | - | `station_page` | Mean elevation of the station catchment in metres above sea level shown on the FOEN station page. | [Agency docs](https://www.hydrodaten.admin.ch/en/seen-und-fluesse/stations) |
+| `Glacial area` | - | Yes | `String` | `%` | - | `station_page` | Glacierized share of the station catchment in percent shown on the FOEN station page. | [Agency docs](https://www.hydrodaten.admin.ch/en/seen-und-fluesse/stations) |
+| `name` | `station_name` | Yes | `String` | - | - | `station_api` | Station name returned by the FOEN Water Observations GraphQL API. | [Agency docs](https://data.bafu.admin.ch/dataproduct-water-observations) |
+| `riverName` | `water_body_name` | Yes | `String` | - | - | `station_api` | Water body name returned by the FOEN Water Observations GraphQL API. | [Agency docs](https://data.bafu.admin.ch/dataproduct-water-observations) |
+| `catchmentName` | - | Yes | `String` | - | - | `station_api` | Catchment name returned by the FOEN Water Observations GraphQL API. | [Agency docs](https://data.bafu.admin.ch/dataproduct-water-observations) |
+| `status` | - | Yes | `String` | - | - | `station_api` | Operational status of the station (Aufgebaut for active, Aufgehoben for decommissioned). | [Agency docs](https://data.bafu.admin.ch/dataproduct-water-observations) |
+| `adminName` | - | Yes | `String` | - | - | `station_api` | Name of the administrative unit for the station. | [Agency docs](https://data.bafu.admin.ch/dataproduct-water-observations) |
+| `adminLevel` | - | Yes | `String` | - | - | `station_api` | Administrative level classification for adminName. | [Agency docs](https://data.bafu.admin.ch/dataproduct-water-observations) |
+| `coverageFrom` | - | Yes | `String` | - | - | `station_api` | Earliest timestamp with available data reported by the FOEN API (ISO-8601 UTC). | [Agency docs](https://data.bafu.admin.ch/dataproduct-water-observations) |
+| `coverageTo` | - | Yes | `String` | - | - | `station_api` | Latest timestamp with available data reported by the FOEN API (ISO-8601 UTC). | [Agency docs](https://data.bafu.admin.ch/dataproduct-water-observations) |
+| `elevation` | `elevation_m` | Yes | `Float64` | `m` | - | `station_api` | Station elevation in metres above sea level returned by the FOEN Water Observations API (vertical datum unspecified). | [Agency docs](https://data.bafu.admin.ch/dataproduct-water-observations) |
 | `source_scopes` | - | Yes | `List(String)` | - | - | - | Source scopes containing this station record. | - |
 
 </details>
@@ -356,23 +372,60 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
-<summary><code>fr_hubeau</code> (15 fields)</summary>
+<summary><code>fr_hubeau</code> (52 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Datum | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `hydrometrie/referentiel/stations.libelle_station` | `station_name` | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | Not documented | - |
-| `hydrometrie/referentiel/stations.libelle_cours_eau` | `water_body_name` | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | Not documented | - |
-| `altitude_ref_alti_station` | `elevation_m` | No | `Float64` | `m` | from `hydrometrie/referentiel/stations.code_systeme_alti_site` | `hydrometrie/referentiel/stations` | Not documented | - |
-| `temperature/station.libelle_station` | `station_name` | Yes | `String` | - | - | `temperature/station` | Not documented | - |
-| `temperature/station.libelle_cours_eau` | `water_body_name` | Yes | `String` | - | - | `temperature/station` | Not documented | - |
-| `libelle_masse_eau` | `water_body_name` | Yes | `String` | - | - | `temperature/station` | Not documented | - |
-| `altitude` | - | Yes | `Float64` | - | - | `temperature/station` | Not documented | - |
-| `superficie_topo` | - | Yes | `Float64` | - | - | `temperature/station` | Not documented | - |
-| `superficie_reelle` | - | Yes | `Float64` | - | - | `temperature/station` | Not documented | - |
-| `altitude_site` | - | Yes | `Float64` | - | - | `hydrometrie/referentiel/sites` | Not documented | - |
-| `hydrometrie/referentiel/sites.code_systeme_alti_site` | - | Yes | `Int64` | - | - | `hydrometrie/referentiel/sites` | Not documented | - |
-| `surface_bv` | `drainage_area_km2` | No | `Float64` | `km²` | - | `hydrometrie/referentiel/sites` | Not documented | - |
-| `hydrometrie/referentiel/sites.libelle_cours_eau` | `water_body_name` | Yes | `String` | - | - | `hydrometrie/referentiel/sites` | Not documented | - |
+| `hydrometrie/referentiel/stations.libelle_station` | `station_name` | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | Common name of the hydrometric station within its measuring site. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `hydrometrie/referentiel/stations.libelle_cours_eau` | `water_body_name` | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | Full name of the watercourse associated with the hydrometric station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `altitude_ref_alti_station` | `elevation_m` | No | `Float64` | `m` | from `hydrometrie/referentiel/stations.code_systeme_alti_site` | `hydrometrie/referentiel/stations` | Gauge-zero altitude in metres in the specified vertical reference system. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `code_site` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | National code uniquely identifying the parent hydrometric site. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `libelle_site` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | Reference title of the parent hydrometric site. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `hydrometrie/referentiel/stations.code_cours_eau` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | SANDRE watercourse code associated with the hydrometric station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `type_station` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | Hydrometric station category indicating the installed instrument type (such as LIMNI or DEB). | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `en_service` | - | Yes | `Boolean` | - | - | `hydrometrie/referentiel/stations` | Whether the hydrometric station is currently in service. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `date_ouverture_station` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | Commissioning timestamp (UTC) when the hydrometric station began operating. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `date_fermeture_station` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | Decommissioning timestamp (UTC) when the hydrometric station ceased operating. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `influence_locale_station` | - | Yes | `Int64` | - | - | `hydrometrie/referentiel/stations` | Code indicating local upstream or downstream hydraulic influence at the station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `code_regime_station` | - | Yes | `Int64` | - | - | `hydrometrie/referentiel/stations` | Flow-regime code (1 to 3) specifying the regime to which station data qualification applies. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `code_finalite_station` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | SANDRE purpose code describing the hydrological role of the station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `qualification_donnees_station` | - | Yes | `Int64` | - | - | `hydrometrie/referentiel/stations` | Overall data quality qualification code for the hydrometric station by flow regime. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `code_sandre_reseau_station` | - | Yes | `List(String)` | - | - | `hydrometrie/referentiel/stations` | SANDRE codes of the monitoring networks collecting data from the station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `code_commune_station` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | INSEE code of the commune where the hydrometric station is located. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `hydrometrie/referentiel/stations.libelle_commune` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | Full name of the commune where the hydrometric station is located. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `hydrometrie/referentiel/stations.code_departement` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | INSEE code of the department where the hydrometric station is located. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `hydrometrie/referentiel/stations.libelle_departement` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | Full name of the department where the hydrometric station is located. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `hydrometrie/referentiel/stations.code_region` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | INSEE code of the region where the hydrometric station is located. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `hydrometrie/referentiel/stations.libelle_region` | - | Yes | `String` | - | - | `hydrometrie/referentiel/stations` | Full name of the region where the hydrometric station is located. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `temperature/station.libelle_station` | `station_name` | Yes | `String` | - | - | `temperature/station` | SANDRE label of the river-temperature measuring station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.libelle_cours_eau` | `water_body_name` | Yes | `String` | - | - | `temperature/station` | SANDRE label of the hydrographic entity associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `libelle_masse_eau` | `water_body_name` | Yes | `String` | - | - | `temperature/station` | Name of the water body associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `altitude` | - | Yes | `Float64` | - | - | `temperature/station` | Altitude of the characteristic point of the temperature station (unit and datum unspecified in API). | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `superficie_topo` | - | Yes | `Float64` | - | - | `temperature/station` | Topographic catchment area of the temperature station (unit unspecified in API). | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `superficie_reelle` | - | Yes | `Float64` | - | - | `temperature/station` | Actual catchment area of the temperature station (unit unspecified in API). | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.code_cours_eau` | - | Yes | `String` | - | - | `temperature/station` | SANDRE code of the hydrographic entity associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_troncon_hydro` | - | Yes | `String` | - | - | `temperature/station` | SANDRE code of the hydrographic reach associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_masse_eau` | - | Yes | `String` | - | - | `temperature/station` | National water-body code associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_eu_masse_eau` | - | Yes | `String` | - | - | `temperature/station` | European water-body code associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_bassin` | - | Yes | `String` | - | - | `temperature/station` | National WFD (DCE) basin code for the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `libelle_bassin` | - | Yes | `String` | - | - | `temperature/station` | Name of the WFD (DCE) basin for the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_eu_bassin` | - | Yes | `String` | - | - | `temperature/station` | Not documented | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_sous_bassin` | - | Yes | `String` | - | - | `temperature/station` | European administrative WFD (DCE) sub-basin code for the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `libelle_sous_bassin` | - | Yes | `String` | - | - | `temperature/station` | Name of the administrative WFD (DCE) sub-basin for the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `nature_station` | - | Yes | `String` | - | - | `temperature/station` | SANDRE code for the nature of the temperature measuring station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `type_entite_hydro` | - | Yes | `String` | - | - | `temperature/station` | SANDRE code for the type of hydrographic entity associated with the temperature station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `date_mise_en_service` | - | Yes | `String` | - | - | `temperature/station` | Commissioning date of the temperature measuring station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `date_mise_hors_service` | - | Yes | `String` | - | - | `temperature/station` | Decommissioning date of the temperature measuring station. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `code_commune` | - | Yes | `String` | - | - | `temperature/station` | INSEE code of the commune to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.libelle_commune` | - | Yes | `String` | - | - | `temperature/station` | Name of the commune to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.code_departement` | - | Yes | `String` | - | - | `temperature/station` | INSEE code of the department to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.libelle_departement` | - | Yes | `String` | - | - | `temperature/station` | Name of the department to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.code_region` | - | Yes | `String` | - | - | `temperature/station` | INSEE code of the region to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `temperature/station.libelle_region` | - | Yes | `String` | - | - | `temperature/station` | INSEE name of the region to which the temperature station belongs. | [Agency docs](https://hubeau.eaufrance.fr/page/api-temperature-continu) |
+| `altitude_site` | - | Yes | `Float64` | - | - | `hydrometrie/referentiel/sites` | Site altitude from the Hub'Eau hydrometric sites reference endpoint (unit unspecified in API). | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `hydrometrie/referentiel/sites.code_systeme_alti_site` | - | Yes | `Int64` | - | - | `hydrometrie/referentiel/sites` | SANDRE vertical reference system code for the hydrometric site altitude. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `surface_bv` | `drainage_area_km2` | No | `Float64` | `km²` | - | `hydrometrie/referentiel/sites` | Catchment drainage area of the hydrometric site in square kilometres. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
+| `hydrometrie/referentiel/sites.libelle_cours_eau` | `water_body_name` | Yes | `String` | - | - | `hydrometrie/referentiel/sites` | Full name of the watercourse associated with the hydrometric site. | [Agency docs](https://hubeau.eaufrance.fr/page/api-hydrometrie) |
 | `hydrometrie/referentiel/stations.code_systeme_alti_site` | `elevation_datum` | Yes | `Int64` | - | - | `hydrometrie/referentiel/stations` | Not documented | - |
 | `source_scopes` | - | Yes | `List(String)` | - | - | - | Source scopes containing this station record. | - |
 
@@ -468,13 +521,34 @@ No provider-specific station metadata fields are declared in the packaged catalo
 </details>
 
 <details>
-<summary><code>pe_senamhi</code> (3 fields)</summary>
+<summary><code>pe_senamhi</code> (24 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `name` | `station_name` | No | `String` | - | `station_registry` | Not documented | - |
-| `waterBody` | `water_body_name` | No | `String` | - | `phisis_detail` | Not documented | - |
 | `altitude` | `elevation_m` | No | `Float64` | `m` | `station_registry` | Not documented | - |
+| `legacyStationId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `typeId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `typeDescription` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `categoryId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `categoryDescription` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `categoryAbbreviation` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `conditionId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `subTypeId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `subTypeDescription` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `classId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `receptionTypeId` | - | Yes | `Int64` | - | `station_registry` | Not documented | - |
+| `receptionTypeDescription` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `departmentId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `provinceId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `districtId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `zonalDirectionId` | - | Yes | `String` | - | `station_registry` | Not documented | - |
+| `waterBody` | `water_body_name` | No | `String` | - | `phisis_detail` | Not documented | - |
+| `waterBodyType` | - | Yes | `String` | - | `phisis_detail` | Not documented | - |
+| `levelType` | - | Yes | `String` | - | `phisis_detail` | Not documented | - |
+| `automaticCode` | - | Yes | `String` | - | `phisis_detail` | Not documented | - |
+| `conventionalCode` | - | Yes | `String` | - | `phisis_detail` | Not documented | - |
+| `source_scopes` | - | Yes | `List(String)` | - | - | Source scopes containing this station record. | - |
 
 </details>
 
@@ -490,18 +564,27 @@ No provider-specific station metadata fields are declared in the packaged catalo
 </details>
 
 <details>
-<summary><code>si_arso</code> (9 fields)</summary>
+<summary><code>si_arso</code> (18 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `VODOMERNA POSTAJA` | `station_name` | Yes | `String` | - | `spisek_vodomernih_postaj` | Not documented | - |
-| `VODOTOK` | `water_body_name` | Yes | `String` | - | `spisek_vodomernih_postaj` | Not documented | - |
-| `ZALEDJE - F (km2)` | `drainage_area_km2` | Yes | `Float64` | `km2` | `spisek_vodomernih_postaj` | Not documented | - |
-| `Postaja` | `station_name` | Yes | `String` | - | `q_obdobne_stat` | Not documented | - |
-| `Vodotok` | `water_body_name` | Yes | `String` | - | `q_obdobne_stat` | Not documented | - |
-| `F (km2)` | `drainage_area_km2` | Yes | `Float64` | `km2` | `q_obdobne_stat` | Not documented | - |
-| `dropdown_postaja` | `station_name` | Yes | `String` | - | `pov_arhiv_dropdown` | Not documented | - |
-| `dropdown_vodotok` | `water_body_name` | Yes | `String` | - | `pov_arhiv_dropdown` | Not documented | - |
+| `VODOMERNA POSTAJA` | `station_name` | Yes | `String` | - | `spisek_vodomernih_postaj` | Gauging station name in the ARSO Spisek vodomernih postaj workbook. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `VODOTOK` | `water_body_name` | Yes | `String` | - | `spisek_vodomernih_postaj` | Watercourse name in the ARSO Spisek vodomernih postaj workbook. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `ZALEDJE - F (km2)` | `drainage_area_km2` | Yes | `Float64` | `km2` | `spisek_vodomernih_postaj` | Catchment area in square kilometres from ARSO Spisek (88888.88 and 99999.99 indicate indeterminable area per LEGENDA). | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `STACIONAŽA (km)` | - | Yes | `Float64` | `km` | `spisek_vodomernih_postaj` | River chainage (distance along the watercourse) in kilometres from ARSO Spisek. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `AKTIVNOST` | - | Yes | `String` | - | `spisek_vodomernih_postaj` | Station operational status code in ARSO Spisek (D for active, N for inactive or decommissioned). | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `H_od` | - | Yes | `Int64` | - | `spisek_vodomernih_postaj` | First year with water-level (H) data in the ARSO database per Spisek LEGENDA. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `H_do` | - | Yes | `Int64` | - | `spisek_vodomernih_postaj` | Last year with water-level (H) data in the ARSO database per Spisek LEGENDA. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `Q_od` | - | Yes | `Int64` | - | `spisek_vodomernih_postaj` | First year with discharge (Q) data in the ARSO database per Spisek LEGENDA. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `Q_do` | - | Yes | `Int64` | - | `spisek_vodomernih_postaj` | Last year with discharge (Q) data in the ARSO database per Spisek LEGENDA. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `T_od` | - | Yes | `Int64` | - | `spisek_vodomernih_postaj` | First year with water-temperature (T) data in the ARSO database per Spisek LEGENDA. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `T_do` | - | Yes | `Int64` | - | `spisek_vodomernih_postaj` | Last year with water-temperature (T) data in the ARSO database per Spisek LEGENDA. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `Postaja` | `station_name` | Yes | `String` | - | `q_obdobne_stat` | Station name in the ARSO periodic discharge-statistics workbook. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `Vodotok` | `water_body_name` | Yes | `String` | - | `q_obdobne_stat` | Watercourse name in the ARSO periodic discharge-statistics workbook. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `F (km2)` | `drainage_area_km2` | Yes | `Float64` | `km2` | `q_obdobne_stat` | Catchment area in square kilometres from the ARSO periodic discharge-statistics workbook. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `Stacionaža (km)` | - | Yes | `Float64` | `km` | `q_obdobne_stat` | River chainage in kilometres from the ARSO periodic discharge-statistics workbook. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `dropdown_postaja` | `station_name` | Yes | `String` | - | `pov_arhiv_dropdown` | Station label from the ARSO hydrological archive dropdown selector. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
+| `dropdown_vodotok` | `water_body_name` | Yes | `String` | - | `pov_arhiv_dropdown` | Watercourse label from the ARSO hydrological archive dropdown selector. | [Agency docs](https://vode.arso.gov.si/hidarhiv/) |
 | `source_scopes` | - | Yes | `List(String)` | - | - | Source scopes containing this station record. | - |
 
 </details>
@@ -527,16 +610,35 @@ No provider-specific station metadata fields are declared in the packaged catalo
 </details>
 
 <details>
-<summary><code>usgs_nwis</code> (6 fields)</summary>
+<summary><code>usgs_nwis</code> (25 fields)</summary>
 
-| Column | Core mapping | In extra | Dtype | Source unit | Datum | Source scope | Summary | Source docs |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `monitoring_location_name` | `station_name` | No | `String` | - | - | `monitoring_locations` | Not documented | - |
-| `drain_area_va` | `drainage_area_km2` | Yes | `String` | `sq mi` | - | `legacy_sitefile` | Not documented | - |
-| `contrib_drain_area_va` | - | Yes | `String` | `sq mi` | - | `legacy_sitefile` | Not documented | - |
-| `alt_va` | `elevation_m` | Yes | `String` | `feet` | from `alt_datum_cd` | `legacy_sitefile_usgs` | Not documented | - |
-| `alt_datum_cd` | `elevation_datum` | No | `String` | - | - | `legacy_sitefile_usgs` | Not documented | - |
-| `source_scopes` | - | Yes | `List(String)` | - | - | - | Source scopes containing this station record. | - |
+| Column | Core mapping | In extra | Dtype | Source unit | Datum | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `monitoring_location_name` | `station_name` | No | `String` | - | - | Official name of the monitoring location in the USGS database. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `drainage_area` | `drainage_area_km2` | Yes | `Float64` | `sq mi` | - | Total topographic drainage area above the monitoring location, in square miles. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `altitude` | `elevation_m` | Yes | `Float64` | `feet` | from `vertical_datum` | Altitude of the monitoring location in feet referenced to vertical_datum. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `id` | - | Yes | `String` | - | - | Unique monitoring location identifier combining agency code and location number (for example USGS-01646500). | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `site_type_code` | - | Yes | `String` | - | - | Code describing the hydrologic setting of the monitoring location. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `site_type` | - | Yes | `String` | - | - | Description of the hydrologic setting of the monitoring location. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `hydrologic_unit_code` | - | Yes | `String` | - | - | Hydrologic unit code (HUC) for the monitoring location. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `basin_code` | - | Yes | `String` | - | - | Two-digit USGS State Office drainage basin code subdividing the 8-digit HUC. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `contributing_drainage_area` | - | Yes | `Float64` | `sq mi` | - | Contributing drainage area in square miles when different from total drainage area. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `vertical_datum_name` | - | Yes | `String` | - | - | Full name of the vertical datum used for altitude at the monitoring location. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `altitude_accuracy` | - | Yes | `Float64` | `feet` | - | Accuracy of the monitoring location altitude, in feet. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `altitude_method_code` | - | Yes | `String` | - | - | Code representing the method used to measure altitude. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `altitude_method_name` | - | Yes | `String` | - | - | Name of the method used to measure altitude. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `horizontal_positional_accuracy_code` | - | Yes | `String` | - | - | Code indicating the horizontal accuracy of the latitude and longitude values. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `horizontal_position_method_code` | - | Yes | `String` | - | - | Code indicating the method used to determine latitude and longitude values. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `original_horizontal_datum` | - | Yes | `String` | - | - | Original horizontal datum used to determine coordinates prior to conversion to EPSG:4326. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `country_code` | - | Yes | `String` | - | - | Code for the country in which the monitoring location is situated. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `state_code` | - | Yes | `String` | - | - | Two-digit ANSI (formerly FIPS) code for the state or equivalent subdivision. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `state_name` | - | Yes | `String` | - | - | Name of the state or equivalent subdivision in which the monitoring location is situated. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `county_code` | - | Yes | `String` | - | - | ANSI code for the county or county equivalent in which the monitoring location is situated. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `county_name` | - | Yes | `String` | - | - | Name of the county or county equivalent in which the monitoring location is situated. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `district_code` | - | Yes | `String` | - | - | FIPS state code identifying the USGS Water Science Center managing the monitoring location. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `time_zone_abbreviation` | - | Yes | `String` | - | - | Short abbreviation describing the time zone used by the monitoring location. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `uses_daylight_savings` | - | Yes | `String` | - | - | Flag indicating whether the monitoring location observes daylight saving time. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
+| `vertical_datum` | `elevation_datum` | No | `String` | - | - | Not documented | - |
 
 </details>
 <!-- field-guides-by-provider:end -->
@@ -665,9 +767,9 @@ Core `elevation_m` converts recognised elevations with an established length uni
 to metres (`Float64`), while `extra=True` preserves the verbatim native source
 column whenever conversion, text parsing, or multi-field merging occurred.
 
-For USGS `alt_va`, core `elevation_m` parses padded numeric strings from feet to
-metres and pairs them with `elevation_datum` (from `alt_datum_cd`), while
-`extra=True` retains the raw padded string in `alt_va`:
+For USGS `altitude`, core `elevation_m` converts published feet values to metres
+and pairs them with `elevation_datum` (from `vertical_datum`), while `extra=True`
+retains the raw `Float64` value in feet in `altitude`:
 
 ```python
 usgs = rr.find(provider="usgs_nwis", station="07374000")
@@ -676,12 +778,12 @@ elevation = rr.metadata(usgs, extra=True).row(0, named=True)
 print(elevation["elevation_m"], elevation["elevation_datum"])
 # 0.0 NAVD88
 
-print(repr(elevation["alt_va"]))
-# ' 0.00'
+print(elevation["altitude"])
+# 0.0
 ```
 
-Parsing `alt_va` into `elevation_m` does not assess whether zero is plausible or
-change the elevation's physical reference point, unit, or datum.
+Converting `altitude` into `elevation_m` does not assess whether zero is
+plausible or change the elevation's physical reference point, unit, or datum.
 
 Switzerland's FOEN publishes station altitude as text with an inline unit
 (`m a.s.l.`) and documents the `LN02` datum. Core `elevation_m` parses the numeric

@@ -1075,12 +1075,14 @@ def test_trailing_decimal_point_quantities_and_usgs_coverage() -> None:
     assert grouped.parse_float("1,02.") is None
 
     usgs = rr.metadata(rr.find(provider="usgs_nwis"), extra=True)
-    drain_dot = usgs.filter(pl.col("drain_area_va").str.strip_chars().str.ends_with("."))
-    assert drain_dot.height >= 90
-    assert drain_dot["drainage_area_km2"].null_count() == 0
-    alt_dot = usgs.filter(pl.col("alt_va").str.strip_chars().str.ends_with("."))
-    assert alt_dot.height >= 667
-    assert alt_dot["elevation_m"].null_count() == 0
+    assert usgs.schema["drainage_area"] == pl.Float64
+    assert usgs.schema["altitude"] == pl.Float64
+    drain_non_null = usgs.filter(pl.col("drainage_area").is_not_null())
+    assert drain_non_null.height >= 24_000
+    assert drain_non_null["drainage_area_km2"].null_count() == 0
+    alt_non_null = usgs.filter(pl.col("altitude").is_not_null())
+    assert alt_non_null.height >= 23_500
+    assert alt_non_null["elevation_m"].null_count() == 0
 
 
 def test_validate_station_metadata_fields_datum_and_link_invariants() -> None:
