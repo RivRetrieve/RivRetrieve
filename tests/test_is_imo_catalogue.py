@@ -532,13 +532,23 @@ def test_build_catalogue_and_metadata_projection() -> None:
         STATION_METADATA_FIELDS,
     )
     assert meta.height == 4
-    assert meta.columns == ["provider_id", "station_id", "station_name", "water_body_name"]
-    assert [entry["column"] for entry in field_catalog] == ["station_name", "water_body_name"]
+    assert meta.columns == [
+        "provider_id",
+        "station_id",
+        "station_name",
+        "water_body_name",
+        "drainage_area_km2",
+        "elevation_m",
+        "elevation_datum",
+    ]
+    assert [entry["core_column"] for entry in field_catalog] == ["station_name", "water_body_name"]
+    assert [entry["source_field"] for entry in field_catalog] == ["station_name", "river"]
     assert meta["station_name"].null_count() == 0
     assert meta["water_body_name"].drop_nulls().len() == 1
     assert meta["water_body_name"].null_count() == 3
-    assert "drainage_area_km2" not in meta.columns
-    assert "elevation_m" not in meta.columns
+    assert meta["drainage_area_km2"].null_count() == 4
+    assert meta["elevation_m"].null_count() == 4
+    assert meta["elevation_datum"].null_count() == 4
 
 
 def test_declaration_registers_lazy_live_stages_with_policy() -> None:
@@ -617,7 +627,7 @@ def test_packaged_catalogue_discovery_and_metadata_contracts() -> None:
         assert row.row(0, named=True)["water_body_name"] is None
 
     fields_df = rr.metadata_fields("is_imo")
-    assert fields_df["column"].to_list() == ["station_name", "water_body_name"]
+    assert fields_df["core_column"].to_list() == ["station_name", "water_body_name"]
     assert fields_df["source_field"].to_list() == ["station_name", "river"]
 
     # Policy and provenance public APIs work cleanly offline
