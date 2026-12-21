@@ -16,6 +16,7 @@ BUILTIN_PROVIDER_IDS = (
     "de_pegelonline",
     "dk_vanda",
     "ee_est",
+    "es_cedex",
     "fi_syke",
     "fr_hubeau",
     "fr_hydroportail",

@@ -73,6 +73,7 @@ ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(
         "cz_chmi",
         "de_pegelonline",
         "ee_est",
+        "es_cedex",
         "fi_syke",
         "fr_hubeau",
         "fr_hydroportail",

@@ -90,6 +90,7 @@ for provider_id in provider_ids:
         "cz_chmi",
         "de_pegelonline",
         "ee_est",
+        "es_cedex",
         "fr_hubeau",
         "ie_opw",
         "it_arpae",
