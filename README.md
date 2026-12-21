@@ -68,7 +68,7 @@ for how to supply them.
 | Switzerland | Federal Office for the Environment (FOEN) | `ch_foen` | 558 | Open |
 | Thailand | Hydro-Informatics Institute (HII), ThaiWater | `th_thaiwater` | 825 | Open |
 | United Kingdom | UK National River Flow Archive (UK Centre for Ecology & Hydrology) | `uk_nrfa` | 1,604 | Open |
-| United States | U.S. Geological Survey (USGS) | `usgs_nwis` | 29,387 | Open |
+| United States | U.S. Geological Survey (USGS) | `usgs_nwis` | 29,370 | Open |
 
 Station counts show gauges with supported series in the packaged catalogues, not guaranteed current data availability.
 See the [Argentine provider guide](https://rivretrieve.github.io/providers/ar_ina/) for `ar_ina` network scope, stage references and limitations.

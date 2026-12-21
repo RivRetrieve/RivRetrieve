@@ -60,10 +60,9 @@ def test_ee_est_offline_discovery_stations_products_metadata_and_predicates(
     assert meta_ahja.height == 1
     ahja_row = meta_ahja.row(0, named=True)
     assert ahja_row["station_name"] == "Ahja HJ"
-    assert ahja_row["water_body_name_value"] == ["Ahja jõgi"]
-    assert ahja_row["drainage_area_value"] == ["896.51"]
-    assert ahja_row["drainage_area_unit"] == ["km2"]
-    assert ahja_row["elevation_value"] is None
+    assert ahja_row["water_body_name"] == "Ahja jõgi"
+    assert ahja_row["drainage_area_km2"] == pytest.approx(896.51)
+    assert ahja_row["elevation_m"] is None
 
     # Physical predicate filtering and vertical reference / time_zone facts.
     daily_stage = rr.find(provider="ee_est", quantity="stage", frequency="P1D", statistic="mean")

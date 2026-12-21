@@ -717,6 +717,7 @@ class GeneratedFrHubeauCatalogue:
     acquisition_provenance: AcquisitionProvenance
     public_artifact: PackagedCatalogArtifact
     station_metadata: pl.DataFrame | None = None
+    metadata_field_catalog: Sequence[Mapping[str, object]] | None = None
     metadata_sources: StationMetadataSources | None = None
 
 
@@ -1006,10 +1007,11 @@ def build_catalogue(
         native_capture=native_capture,
     )
     metadata = None
+    field_catalog = None
     if metadata_sources is not None:
         acquisition_provenance = with_station_metadata_sources(acquisition_provenance, metadata_sources.site_recordings)
         fields = station_metadata_fields(tuple(item.recording_id for item in metadata_sources.site_recordings))
-        metadata = project_station_metadata(native_table, stations, metadata_sources, fields)
+        metadata, field_catalog = project_station_metadata(native_table, stations, metadata_sources, fields)
     artifact = validate_generated_catalogue(provider_info, products, stations, station_products, acquisition_provenance)
     return GeneratedFrHubeauCatalogue(
         provider_info,
@@ -1019,6 +1021,7 @@ def build_catalogue(
         acquisition_provenance,
         artifact,
         metadata,
+        field_catalog,
         metadata_sources,
     )
 
@@ -1220,7 +1223,11 @@ def write_catalogue(
     if build_inputs is None or native_table is None:
         raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
 
-    if catalogue.metadata_sources is None or catalogue.station_metadata is None:
+    if (
+        catalogue.metadata_sources is None
+        or catalogue.station_metadata is None
+        or catalogue.metadata_field_catalog is None
+    ):
         raise FatalContractError("France metadata publication requires its selected original site responses")
     verify_adopted_station_metadata(catalogue.metadata_sources, build_inputs.inputs)
     fields = station_metadata_fields(tuple(item.recording_id for item in catalogue.metadata_sources.site_recordings))
@@ -1240,6 +1247,7 @@ def write_catalogue(
         native_table=native_table,
         metadata_fields=fields,
         station_metadata=catalogue.station_metadata,
+        metadata_field_catalog=catalogue.metadata_field_catalog,
         metadata_implementation=(
             "src/rivretrieve/_internal/providers/fr_hubeau/station_metadata.py",
             "project_station_metadata",

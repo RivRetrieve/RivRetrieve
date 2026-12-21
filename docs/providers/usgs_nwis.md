@@ -8,7 +8,7 @@
 | Country | United States, 50 states and District of Columbia |
 | Published by | U.S. Geological Survey, through Water Data for the Nation |
 | Quantities | Discharge and stage |
-| Selectable stations | 29,387 in the packaged catalogue. Availability depends on quantity and period |
+| Selectable stations | 29,370 in the packaged catalogue. Availability depends on quantity and period |
 | Station metadata | Station name, drainage area and elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | No personal credentials required for modest public requests; optional `USGS_API_KEY` |
 | Request policy | 50,000-row page cap; unpublished anonymous IP limit; 1,000 requests/hour per `USGS_API_KEY` account. Inspect with `rr.policy("usgs_nwis")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
@@ -121,9 +121,9 @@ retrieval. These IDs identify individual published time series. They are not a
 provider-wide menu of processing categories or measurement methods.
 
 Most stations have one matching series for a given quantity, frequency and
-statistic. In the packaged catalogue, 717 of 29,387 selectable stations (about
+statistic. In the packaged catalogue, 717 of 29,370 selectable stations (about
 2.4%) have multiple matching series for at least one such combination. For daily
-mean discharge, this occurs at 147 of 25,343 stations (about 0.58%). These counts
+mean discharge, this occurs at 147 of 25,335 stations (about 0.58%). These counts
 do not establish overlapping observations or current availability. A populated
 `variant` field alone does not mean that alternatives exist.
 
@@ -286,6 +286,6 @@ form, with the bracketed dates replaced for the data used:
 ## Sources
 
 Example source recordings: 2026-09-22. Catalogue counts and documentation
-checks: 2026-11-06. Counts describe the packaged catalogue. The
+checks: 2026-12-21. Counts describe the packaged catalogue. The
 [private verification archive](https://github.com/RivRetrieve/verification-evidence#readme)
 retains the evidence, execution details and limits.

@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
@@ -25,6 +25,7 @@ from rivretrieve._internal.acquisition_provenance import (
     Transformation,
 )
 from rivretrieve._internal.catalogue_origins import Field, OriginDeclarations
+from rivretrieve._internal.catalogues.artifact import CATALOGUE_FORMAT_VERSION
 from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
 from rivretrieve._internal.catalogues.evidence import CatalogueEvidence, normalize_provenance
 from rivretrieve._internal.catalogues.evidence_encoding import encode_catalogue_evidence, reconstruct_provenance
@@ -32,14 +33,19 @@ from rivretrieve._internal.catalogues.native import NativeTable
 from rivretrieve._internal.catalogues.schemas import CATALOGUE_SERIES_CLAIMS_SCHEMA
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions, encode_source_descriptions_parquet
 from rivretrieve._internal.catalogues.station_metadata import (
-    MetadataField,
-    build_station_metadata,
-    validate_metadata_fields,
+    StationMetadataField,
+    build_station_metadata_v4,
+    metadata_field_support_fact,
+    validate_station_metadata_fields,
 )
 from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.publication_identity import publication_identity_fields
-from rivretrieve._internal.station_metadata import metadata_support_fact, source_metadata_frame
+from rivretrieve._internal.station_metadata import (
+    METADATA_FIELD_CATALOG_FILENAME,
+    SOURCE_SCOPES_COLUMN,
+    validate_v4_metadata_table,
+)
 
 
 def build_catalogue_metadata(
@@ -49,8 +55,9 @@ def build_catalogue_metadata(
     *,
     build_inputs: CatalogueBuildInputs | None = None,
     native_table: NativeTable | None = None,
-    metadata_fields: tuple[MetadataField, ...] | None = None,
+    metadata_fields: tuple[StationMetadataField, ...] | None = None,
     station_metadata: pl.DataFrame | None = None,
+    metadata_field_catalog: Sequence[Mapping[str, Any]] | None = None,
     metadata_implementation: tuple[str, str] | None = None,
     station_metadata_notice: str | None = None,
     transformation_implementations: Mapping[str, tuple[str, str]] | None = None,
@@ -61,32 +68,7 @@ def build_catalogue_metadata(
     catalogue_claims: pl.DataFrame | None = None,
     extra_files: Mapping[str, bytes] | None = None,
 ) -> dict[str, bytes]:
-    """Encode catalogue evidence, metadata and the descriptor from explicit inputs.
-
-    ``build_inputs``, ``native_table`` and ``metadata_fields`` are required for every new publication.
-    Historical provenance remains readable without these build-only inputs.
-    ``station_metadata`` can supply an explicit source projection when a provider
-    combines supplementary sources. Its canonical scope, value states and field
-    declarations are validated here. Exposed fields without explicit source facts
-    must match the historical native projection, including scalar types and datum
-    associations. Provider projection code establishes actual
-    source exposure; each alternative source uses ``MetadataField.source_facts``.
-    An explicit projection requires ``metadata_implementation``, the exact
-    (repository path, symbol) of its producer in ``build_inputs.declarations``.
-    Without this projection, fields whose columns exist on ``native_table`` and
-    whose ``source_facts`` resolve within the adopted native-table facts are built
-    by the shared implementation; an alternate implementation cannot be supplied.
-    ``transformation_implementations`` maps exact non-catalogue fact groups to
-    declared code locations. It records operation responsibility without running
-    those observation operations. ``station_metadata_notice`` is retained verbatim
-    on the descriptor's station-metadata record set, separate from source terms.
-    ``extra_files`` supplies additional packaged files to include in ``croissant.json``
-    in a single pass; collisions with core or generated metadata files raise
-    ``FatalContractError``. Returned bytes include only generated metadata files.
-    Missing inputs, unresolved responsibilities or
-    ambiguous station identity declarations raise ``FatalContractError`` before
-    publication.
-    """
+    """Encode catalogue evidence, metadata and the descriptor from explicit inputs."""
     if build_inputs is None or native_table is None:
         raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
     if metadata_fields is None:
@@ -100,9 +82,13 @@ def build_catalogue_metadata(
     provider_id = (
         provenance.provider_id if isinstance(provenance, AcquisitionProvenance) else provenance.header.provider_id
     )
+    if any(not isinstance(item, StationMetadataField) for item in metadata_fields):
+        raise FatalContractError("Catalogue publication requires StationMetadataField declarations")
     if station_metadata is None:
         if metadata_implementation is not None:
             raise FatalContractError("A metadata implementation requires an explicit station metadata projection")
+        if metadata_field_catalog is not None:
+            raise FatalContractError("A metadata field catalog requires an explicit station metadata projection")
         native_uses = tuple(item for item in build_inputs.inputs if item.usage == "native_table")
         native_fact_set = set(native_uses[0].facts) if len(native_uses) == 1 else set()
         for field in metadata_fields:
@@ -116,15 +102,27 @@ def build_catalogue_metadata(
                 )
             if field.source_facts and not set(field.source_facts) <= native_fact_set:
                 raise FatalContractError("Alternate metadata sources require an explicit station metadata projection")
-        station_metadata = build_station_metadata(provider_id, native_table, stations, station_origin, metadata_fields)
+        station_metadata, built_catalog = build_station_metadata_v4(
+            provider_id, native_table, stations, station_origin, metadata_fields
+        )
+        field_catalog: Sequence[Mapping[str, Any]] = built_catalog
     else:
         if metadata_implementation is None:
             raise FatalContractError("An explicit station metadata projection requires its implementation declaration")
-        validated = source_metadata_frame(stations.select("provider_id", "station_id"), station_metadata)
-        if validated.height != station_metadata.height:
+        if metadata_field_catalog is None:
+            raise FatalContractError("An explicit v4 station metadata projection requires metadata_field_catalog")
+        station_metadata = validate_v4_metadata_table(
+            provider_id,
+            station_metadata,
+            metadata_field_catalog,
+            expected_stations=stations.select("provider_id", "station_id"),
+        )
+        if station_metadata.height != stations.select("provider_id", "station_id").unique().height:
             raise FatalContractError("Station metadata contains identities outside the canonical catalogue")
-        station_metadata = validated
-    validate_metadata_fields(station_metadata, metadata_fields)
+        field_catalog = metadata_field_catalog
+    validate_station_metadata_fields(
+        provider_id, station_metadata, field_catalog, metadata_fields, allow_source_scopes=True
+    )
     for field in metadata_fields:
         if not field.source_facts and any(
             name not in native_table.data.columns
@@ -136,16 +134,20 @@ def build_catalogue_metadata(
             )
     if metadata_implementation is not None:
         _validate_native_metadata_projection(
-            provider_id, native_table, stations, station_origin, metadata_fields, station_metadata
+            provider_id, native_table, stations, station_origin, metadata_fields, station_metadata, field_catalog
         )
     bound = _bind_catalogue_build_inputs(
         provenance,
         build_inputs,
-        station_metadata,
+        field_catalog,
         metadata_fields=metadata_fields,
         metadata_implementation=metadata_implementation,
         transformation_implementations=transformation_implementations,
     )
+    field_catalog_bytes = (json.dumps(list(field_catalog), ensure_ascii=False, separators=(",", ":")) + "\n").encode(
+        "utf-8"
+    )
+    format_version = CATALOGUE_FORMAT_VERSION
     evidence = normalize_provenance(
         bound,
         stations=stations,
@@ -167,6 +169,7 @@ def build_catalogue_metadata(
     buffer = BytesIO()
     station_metadata.write_parquet(buffer, compression="zstd", statistics=True)
     metadata["station_metadata.parquet"] = buffer.getvalue()
+    metadata[METADATA_FIELD_CATALOG_FILENAME] = field_catalog_bytes
     if source_descriptions is None:
         from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
         from rivretrieve._internal.catalogues.source_descriptions import (
@@ -194,7 +197,7 @@ def build_catalogue_metadata(
     metadata["physical_facts.parquet"] = physical_facts_bytes
     metadata["source_series.parquet"] = source_series_bytes
     format_identity: dict[str, object] = {
-        "catalogue_format_version": 3,
+        "catalogue_format_version": format_version,
         "provenance_sha256": sha256(metadata["provenance.json"]).hexdigest(),
     }
     format_identity.update(publication_identity_fields((evidence.header.provider_id,)))
@@ -232,8 +235,9 @@ def publish_catalogue_dir(
     origins: Sequence[OriginDeclarations],
     build_inputs: CatalogueBuildInputs | None,
     native_table: NativeTable | None,
-    metadata_fields: tuple[MetadataField, ...] | None,
+    metadata_fields: tuple[StationMetadataField, ...] | None,
     station_metadata: pl.DataFrame | None = None,
+    metadata_field_catalog: Sequence[Mapping[str, Any]] | None = None,
     metadata_implementation: tuple[str, str] | None = None,
     station_metadata_notice: str | None = None,
     transformation_implementations: Mapping[str, tuple[str, str]] | None = None,
@@ -272,6 +276,7 @@ def publish_catalogue_dir(
         native_table=native_table,
         metadata_fields=metadata_fields,
         station_metadata=station_metadata,
+        metadata_field_catalog=metadata_field_catalog,
         metadata_implementation=metadata_implementation,
         station_metadata_notice=station_metadata_notice,
         transformation_implementations=transformation_implementations,
@@ -295,35 +300,63 @@ def _validate_native_metadata_projection(
     native_table: NativeTable,
     stations: pl.DataFrame,
     station_origin: Field,
-    fields: tuple[MetadataField, ...],
+    fields: tuple[StationMetadataField, ...],
     metadata: pl.DataFrame,
+    field_catalog: Sequence[Mapping[str, Any]],
 ) -> None:
-    """Check historical-native support only where a declared field is exposed."""
+    by_key = {
+        (entry["source_scope"], entry["source_field"]): entry
+        for entry in field_catalog
+        if entry["source_field"] != SOURCE_SCOPES_COLUMN
+    }
     for field in fields:
         if field.source_facts:
             continue
-        exposed = metadata.filter(
-            (pl.col("state") != "no_metadata")
-            & (pl.col("attribute_role") == field.attribute_role)
-            & pl.col("source_scope").eq_missing(field.source_scope)
-            & (pl.col("source_field") == field.source_field)
+        projected, projected_catalog = build_station_metadata_v4(
+            provider_id, native_table, stations, station_origin, (field,)
         )
-        if exposed.is_empty():
+        entry = by_key.get((field.source_scope, field.source_field))
+        if entry is None:
             continue
-        selected_stations = stations.join(exposed.select("station_id"), on="station_id", how="semi")
-        projected = build_station_metadata(provider_id, native_table, selected_stations, station_origin, (field,))
-        expected = {
-            row["station_id"]: row for row in projected.filter(pl.col("state") != "no_metadata").iter_rows(named=True)
-        }
-        for row in exposed.iter_rows(named=True):
-            native_row = expected[row["station_id"]]
-            # Compare JSON scalars, not incidental whitespace or escape spelling.
-            encoded = row.pop("source_value")
-            native_encoded = native_row.pop("source_value")
-            value = json.loads(encoded) if encoded is not None else None
-            native_value = json.loads(native_encoded) if native_encoded is not None else None
-            if row != native_row or type(value) is not type(native_value) or value != native_value:
+        if entry["in_extra"]:
+            expected_col = projected_catalog[0]["column"]
+            actual_series = metadata[entry["column"]]
+            expected_series = (
+                projected[expected_col]
+                if projected_catalog[0]["in_extra"]
+                else projected[cast("str", field.core_column)]
+            )
+            if not actual_series.eq_missing(expected_series).all():
                 raise FatalContractError("Station metadata conflicts with its historical native projection")
+        elif (
+            field.core_column is not None
+            and not metadata[field.core_column].eq_missing(projected[field.core_column]).all()
+        ):
+            raise FatalContractError("Station metadata conflicts with its historical native projection")
+        if field.datum_field is not None:
+            datum_entry = by_key.get((field.source_scope, field.datum_field))
+            datum_proj_entry = next(
+                item
+                for item in projected_catalog
+                if item["source_field"] == field.datum_field and item["source_scope"] == field.source_scope
+            )
+            if datum_entry is not None:
+                actual_datum = (
+                    metadata[datum_entry["column"]] if datum_entry["in_extra"] else metadata["elevation_datum"]
+                )
+                expected_datum = (
+                    projected[datum_proj_entry["column"]]
+                    if datum_proj_entry["in_extra"]
+                    else projected["elevation_datum"]
+                )
+                if not actual_datum.eq_missing(expected_datum).all():
+                    raise FatalContractError("Station metadata datum conflicts with its historical native projection")
+                if (
+                    datum_entry["in_extra"]
+                    and sum(1 for item in fields if item.core_column == "elevation_m") == 1
+                    and not metadata["elevation_datum"].eq_missing(projected["elevation_datum"]).all()
+                ):
+                    raise FatalContractError("Station metadata datum conflicts with its historical native projection")
 
 
 _METADATA_MODULE = "src/rivretrieve/_internal/catalogues/station_metadata.py"
@@ -332,20 +365,12 @@ _METADATA_MODULE = "src/rivretrieve/_internal/catalogues/station_metadata.py"
 def _bind_catalogue_build_inputs(
     provenance: AcquisitionProvenance | CatalogueEvidence,
     build_inputs: CatalogueBuildInputs,
-    metadata: pl.DataFrame,
+    field_catalog: Sequence[Mapping[str, Any]],
     *,
-    metadata_fields: tuple[MetadataField, ...] = (),
+    metadata_fields: tuple[StationMetadataField, ...] = (),
     metadata_implementation: tuple[str, str] | None = None,
     transformation_implementations: Mapping[str, tuple[str, str]] | None = None,
 ) -> AcquisitionProvenance:
-    """Bind each transformation to its implementation and authored declaration.
-
-    Catalogue conversion, observation operations and metadata projection retain
-    separate implementation references. Authored constants have no executable
-    reference. Non-catalogue operations require an explicit fact-group mapping.
-    Runtime references identify implementations, not build-time runs.
-    Historical source acquisitions, native identities and times remain unchanged.
-    """
     original = reconstruct_provenance(provenance) if isinstance(provenance, CatalogueEvidence) else provenance
     build_inputs = CatalogueBuildInputs.model_validate(build_inputs.model_dump(mode="python"))
     native_uses = tuple(item for item in build_inputs.inputs if item.usage == "native_table")
@@ -369,8 +394,6 @@ def _bind_catalogue_build_inputs(
         raise FatalContractError("Catalogue publication requires one exact origins declaration reference")
     payload = original.model_dump(mode="python")
     payload["build_inputs"] = build_inputs
-    # Metadata is a replaceable leaf projection. Never remove acquired facts or
-    # a projection that another catalogue transformation depends on.
     prior_metadata = {fact for fact in original.fact_universe if fact.startswith("metadata.")}
     bindings = []
     for binding in payload["fact_bindings"]:
@@ -456,12 +479,12 @@ def _bind_catalogue_build_inputs(
                 symbol=implementation.symbol,
             )
             transformation["declaration"] = declarations[0]
-    supported = (
-        metadata.filter(pl.col("support_fact").is_not_null())
-        .select("attribute_role", "source_scope", "source_field", "support_fact")
-        .unique(maintain_order=True)
-    )
-    if supported.height:
+    supported_entries = [
+        entry
+        for entry in field_catalog
+        if entry["support_fact"] is not None and entry["core_column"] != "elevation_datum"
+    ]
+    if supported_entries:
         mapping_declarations = tuple(
             reference
             for reference in build_inputs.declarations
@@ -495,11 +518,9 @@ def _bind_catalogue_build_inputs(
             repository=build_inputs.build.repository,
             revision=build_inputs.build.revision,
             repository_path=_METADATA_MODULE if metadata_producer is None else metadata_producer.repository_path,
-            symbol="build_station_metadata" if metadata_producer is None else metadata_producer.symbol,
+            symbol="build_station_metadata_v4" if metadata_producer is None else metadata_producer.symbol,
         )
-        declared_fields = {
-            (field.attribute_role, field.source_scope, field.source_field): field for field in metadata_fields
-        }
+        declared_fields = {(field.source_scope, field.source_field): field for field in metadata_fields}
         adopted_facts = {fact for item in build_inputs.inputs for fact in item.facts}
 
         def supported_inputs(
@@ -524,9 +545,12 @@ def _bind_catalogue_build_inputs(
             return tuple(references)
 
         facts = list(payload["fact_universe"])
-        for role, scope, field, fact in supported.iter_rows():
-            declaration = declared_fields.get((role, scope, field))
-            if field is None or fact != metadata_support_fact(role, field, scope) or fact in facts:
+        for entry in supported_entries:
+            scope = entry["source_scope"]
+            field_name = entry["source_field"]
+            fact = entry["support_fact"]
+            declaration = declared_fields.get((scope, field_name))
+            if declaration is None or fact != metadata_field_support_fact(field_name, scope) or fact in facts:
                 raise FatalContractError("Metadata support facts must be exact, unique projection outputs")
             facts.append(fact)
             bindings.append(
@@ -537,40 +561,36 @@ def _bind_catalogue_build_inputs(
                     acquisition_id=None,
                     transformation=Transformation(
                         name="project_station_metadata",
-                        external_inputs=supported_inputs(
-                            declaration.support_facts if declaration is not None else (),
-                            declaration.source_facts if declaration is not None else (),
-                        ),
+                        external_inputs=supported_inputs(declaration.support_facts, declaration.source_facts),
                         executable=executable,
                         declaration=mapping_declarations[0],
                     ),
                 ).model_dump(mode="python")
             )
-        datum_rows = (
-            metadata.filter(pl.col("datum_support_fact").is_not_null())
-            .select("source_scope", "source_field", "source_datum_field", "datum_support_fact")
-            .unique(maintain_order=True)
-        )
-        for scope, field_name, datum_field, fact in datum_rows.iter_rows():
-            field = declared_fields.get(("elevation", scope, field_name))
+        for entry in supported_entries:
+            datum_fact = entry["datum_support_fact"]
+            if datum_fact is None:
+                continue
+            scope = entry["source_scope"]
+            field_name = entry["source_field"]
+            declaration = declared_fields.get((scope, field_name))
             if (
-                field is None
-                or not field.datum_support
-                or field.datum_field != datum_field
-                or fact != f"{metadata_support_fact('elevation', field_name, scope)}.datum"
-                or fact in facts
+                declaration is None
+                or not declaration.datum_support
+                or datum_fact != f"{metadata_field_support_fact(field_name, scope)}.datum"
+                or datum_fact in facts
             ):
                 raise FatalContractError("Metadata datum association requires its exact field declaration")
-            facts.append(fact)
+            facts.append(datum_fact)
             bindings.append(
                 FactBinding(
-                    fact_group=fact,
-                    facts=(fact,),
+                    fact_group=datum_fact,
+                    facts=(datum_fact,),
                     source_id=None,
                     acquisition_id=None,
                     transformation=Transformation(
                         name="associate_elevation_datum",
-                        external_inputs=supported_inputs(field.datum_support, field.source_facts),
+                        external_inputs=supported_inputs(declaration.datum_support, declaration.source_facts),
                         executable=executable,
                         declaration=mapping_declarations[0],
                     ),

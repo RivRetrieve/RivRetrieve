@@ -625,7 +625,8 @@ def test_all_packaged_catalogues_v3_and_terms_parity() -> None:
         assert (cat_dir / "source_series.parquet").is_file(), f"Missing source_series.parquet for {pid}"
 
         fmt = json.loads((cat_dir / "format.json").read_text(encoding="utf-8"))
-        assert fmt["catalogue_format_version"] == 3, f"Unexpected format version for {pid}: {fmt}"
+        assert fmt["catalogue_format_version"] == 4, f"Unexpected format version for {pid}: {fmt}"
+        assert (cat_dir / "metadata_fields.json").is_file(), f"Missing metadata_fields.json for {pid}"
         expected_sha = hashlib.sha256((cat_dir / "provenance.json").read_bytes()).hexdigest()
         assert fmt["provenance_sha256"] == expected_sha, f"provenance_sha256 mismatch for {pid}"
 

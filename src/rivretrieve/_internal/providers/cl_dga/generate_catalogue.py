@@ -6,11 +6,11 @@ import io
 import json
 import re
 import zipfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import openpyxl
 import polars as pl
@@ -22,11 +22,14 @@ from rivretrieve._internal.acquisition_provenance import (
     RetainedInputReceipt,
     verify_provenance_statement_recordings,
 )
-from rivretrieve._internal.catalogue_origins import OriginDeclarations
+from rivretrieve._internal.catalogue_origins import Field, NativeColumn, OriginDeclarations
 from rivretrieve._internal.catalogues.evidence import CatalogueEvidence
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import (
+    StationMetadataField,
+    merge_scoped_station_metadata,
+)
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.cl_dga.config import (
     DAILY_HEADER as DAILY_HEADER,
@@ -440,6 +443,158 @@ def describe_products(
     )
 
 
+_INFORME_FECHA_RE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})$")
+
+
+def _clean_optional_text(value: object, *, label: str, station_code: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise FatalContractError(f"DGA station {station_code!r} has non-string {label}: {value!r}")
+    stripped = value.strip()
+    return stripped or None
+
+
+def _parse_informe_fecha(value: object, *, station_code: str) -> date | None:
+    text = _clean_optional_text(value, label="Fecha Instalación", station_code=station_code)
+    if text is None:
+        return None
+    match = _INFORME_FECHA_RE.fullmatch(text)
+    if match is None:
+        raise FatalContractError(
+            f"DGA station {station_code!r} has malformed Fecha Instalación {text!r}; expected DD/MM/YYYY"
+        )
+    day, month, year = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    try:
+        return date(year, month, day)
+    except ValueError as error:
+        raise FatalContractError(f"DGA station {station_code!r} has invalid Fecha Instalación {text!r}") from error
+
+
+def _single_informe_value(
+    records: Sequence[Mapping[str, object]],
+    field_name: str,
+    *,
+    station_code: str,
+) -> str | None:
+    values: set[str | None] = {
+        _clean_optional_text(record.get(field_name), label=field_name, station_code=station_code) for record in records
+    }
+    if len(values) > 1:
+        raise FatalContractError(
+            f"Informe Nacional rows for station {station_code!r} disagree on {field_name}: {sorted(v or '' for v in values)!r}"
+        )
+    return next(iter(values))
+
+
+def project_station_metadata(
+    native_table: NativeTable,
+    stations: pl.DataFrame,
+    *,
+    informe_rows: Mapping[str, Sequence[Mapping[str, object]]],
+    mapas2_stations: Mapping[str, Mapping[str, object]],
+    fields: tuple[StationMetadataField, ...] | None = None,
+) -> tuple[pl.DataFrame, list[dict[str, Any]]]:
+    """Project verified DGA multi-scope station metadata across historical ZIPs, Informe Nacional, and mapas2."""
+    from rivretrieve._internal.providers.cl_dga.origins import STATION_METADATA_FIELDS
+
+    declared = STATION_METADATA_FIELDS if fields is None else fields
+    station_ids = sorted(stations["station_id"].to_list())
+    station_id_set = set(station_ids)
+    raw_max = (
+        native_table.data["retrieved_at"].max()
+        if "retrieved_at" in native_table.data.columns and not native_table.data.is_empty()
+        else None
+    )
+    retrieved_at = RetrievedAt(
+        raw_max if isinstance(raw_max, datetime) else datetime.fromisoformat("2026-11-18T00:00:00+00:00")
+    )
+
+    informe_projected_rows: list[dict[str, object]] = []
+    for code in station_ids:
+        records = informe_rows.get(code)
+        if not records:
+            continue
+        fechas = {_parse_informe_fecha(record.get("Fecha Instalación"), station_code=code) for record in records}
+        if len(fechas) > 1:
+            raise FatalContractError(f"Informe Nacional rows for station {code!r} disagree on Fecha Instalación")
+        provinces = sorted(
+            {
+                prov
+                for record in records
+                if (prov := _clean_optional_text(record.get("Provincia"), label="Provincia", station_code=code))
+                is not None
+            }
+        )
+        informe_projected_rows.append(
+            {
+                "CODIGO ESTACION": code,
+                "Cuenca": _single_informe_value(records, "Cuenca", station_code=code),
+                "SubCuenca": _single_informe_value(records, "SubCuenca", station_code=code),
+                "SubSubCuenca": _single_informe_value(records, "SubSubCuenca", station_code=code),
+                "Provincia": provinces if provinces else None,
+                "Fecha Instalación": next(iter(fechas)),
+                "Tipo de Estación": _single_informe_value(records, "Tipo de Estación", station_code=code),
+            }
+        )
+    informe_native = stamp_native_table(
+        pl.DataFrame(
+            informe_projected_rows,
+            schema={
+                "CODIGO ESTACION": pl.String,
+                "Cuenca": pl.String,
+                "SubCuenca": pl.String,
+                "SubSubCuenca": pl.String,
+                "Provincia": pl.List(pl.String),
+                "Fecha Instalación": pl.Date,
+                "Tipo de Estación": pl.String,
+            },
+        ),
+        retrieved_at,
+    )
+
+    mapas2_projected_rows = [
+        {
+            "CODIGO ESTACION": code,
+            "estado_estacion": _clean_optional_text(
+                mapas2_stations[code].get("estado_estacion"), label="estado_estacion", station_code=code
+            ),
+        }
+        for code in station_ids
+        if code in mapas2_stations and code in station_id_set
+    ]
+    mapas2_native = stamp_native_table(
+        pl.DataFrame(
+            mapas2_projected_rows,
+            schema={"CODIGO ESTACION": pl.String, "estado_estacion": pl.String},
+        ),
+        retrieved_at,
+    )
+
+    origin = Field(NativeColumn("CODIGO ESTACION"))
+    sources = (
+        (
+            "mapas2_historico",
+            native_table,
+            origin,
+            tuple(field for field in declared if field.source_scope == "mapas2_historico"),
+        ),
+        (
+            "informe_nacional",
+            informe_native,
+            origin,
+            tuple(field for field in declared if field.source_scope == "informe_nacional"),
+        ),
+        (
+            "mapas2_visor",
+            mapas2_native,
+            origin,
+            tuple(field for field in declared if field.source_scope == "mapas2_visor"),
+        ),
+    )
+    return merge_scoped_station_metadata("cl_dga", stations, sources, include_source_scopes=True)
+
+
 @dataclass(frozen=True)
 class GeneratedClDgaCatalogue:
     provider_info: dict[str, object]
@@ -449,6 +604,7 @@ class GeneratedClDgaCatalogue:
     acquisition_provenance: AcquisitionProvenance
     source_descriptions: SourceDescriptions
     station_metadata: pl.DataFrame | None = None
+    metadata_field_catalog: Sequence[Mapping[str, Any]] | None = None
 
 
 def build_catalogue(
@@ -458,6 +614,7 @@ def build_catalogue(
     checked_on: date,
     provenance: AcquisitionProvenance,
     station_metadata: pl.DataFrame | None = None,
+    metadata_field_catalog: Sequence[Mapping[str, Any]] | None = None,
 ) -> GeneratedClDgaCatalogue:
     """Assemble the offline DGA station catalogue from verified ZIP-backed native rows."""
     from rivretrieve._internal.acquisition_provenance import verified_provider_terms
@@ -492,6 +649,7 @@ def build_catalogue(
         provenance,
         describe_products(products, acquisition_provenance=provenance),
         station_metadata,
+        metadata_field_catalog,
     )
 
 
@@ -501,7 +659,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = (),
+    metadata_fields: tuple[StationMetadataField, ...] = (),
 ) -> None:
     """Publish candidate tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
@@ -521,6 +679,14 @@ def write_catalogue(
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=metadata_fields,
+        station_metadata=catalogue.station_metadata,
+        metadata_field_catalog=catalogue.metadata_field_catalog,
+        metadata_implementation=(
+            "src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py",
+            "project_station_metadata",
+        )
+        if catalogue.station_metadata is not None
+        else None,
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
     )
@@ -531,6 +697,8 @@ class CatalogueSources:
     native_table: NativeTable
     provenance: AcquisitionProvenance
     checked_on: date
+    station_metadata: pl.DataFrame
+    metadata_field_catalog: Sequence[Mapping[str, Any]]
 
 
 def _verify_selected_member(
@@ -550,7 +718,12 @@ def _read_selection(evidence_root: Path, selection_path: str, input_receipt: Ret
 
 def _selected_native(
     evidence_root: Path, selection: dict, input_receipt: RetainedInputReceipt
-) -> tuple[NativeTable, tuple[RecordingReference, ...]]:
+) -> tuple[
+    NativeTable,
+    tuple[RecordingReference, ...],
+    dict[str, dict[str, object]],
+    dict[str, list[dict[str, object]]],
+]:
     captures_by_kind: dict[str, dict] = {}
     recordings: list[RecordingReference] = []
     for capture in selection["captures"]:
@@ -587,7 +760,7 @@ def _selected_native(
         informe,
         retrieved_at=RetrievedAt(max(station_times)),
     )
-    return native, tuple(recordings)
+    return native, tuple(recordings), mapas2, informe
 
 
 def read_native_sources(
@@ -595,7 +768,7 @@ def read_native_sources(
 ) -> NativeTable:
     """Derive the verified native station table from selected retained originals."""
     selection = _read_selection(evidence_root, selection_path, input_receipt)
-    native, _ = _selected_native(evidence_root, selection, input_receipt)
+    native, _, _, _ = _selected_native(evidence_root, selection, input_receipt)
     return native
 
 
@@ -621,7 +794,7 @@ def read_catalogue_sources(
     native = read_native_table(
         evidence_root / native_path, expected_sha256=member.sha256, expected_byte_size=member.byte_size
     )
-    reconstructed, recordings = _selected_native(evidence_root, selection, input_receipt)
+    reconstructed, recordings, mapas2, informe = _selected_native(evidence_root, selection, input_receipt)
     if not native.data.equals(reconstructed.data):
         raise FatalContractError("DGA retained native differs from selected original reconstruction")
     for capture in selection["captures"]:
@@ -642,7 +815,17 @@ def read_catalogue_sources(
     )
     verify_provenance_statement_recordings(provenance, evidence_root)
     checked_on = date.fromisoformat(selection["checked_on"])
-    return CatalogueSources(native, provenance, checked_on)
+    stations = native.data.select(
+        pl.lit("cl_dga").alias("provider_id"),
+        pl.col("CODIGO ESTACION").alias("station_id"),
+    ).sort("station_id")
+    station_metadata, metadata_field_catalog = project_station_metadata(
+        native,
+        stations,
+        informe_rows=informe,
+        mapas2_stations=mapas2,
+    )
+    return CatalogueSources(native, provenance, checked_on, station_metadata, metadata_field_catalog)
 
 
 def selected_supporting_inputs(provenance: AcquisitionProvenance, selection: dict) -> dict[str, tuple[str, ...]]:
@@ -683,6 +866,8 @@ def main(argv: list[str] | None = None) -> int:
             STATION_CATALOGUE_ORIGINS,
             checked_on=sources.checked_on,
             provenance=sources.provenance,
+            station_metadata=sources.station_metadata,
+            metadata_field_catalog=sources.metadata_field_catalog,
         )
         write_catalogue(
             catalogue,

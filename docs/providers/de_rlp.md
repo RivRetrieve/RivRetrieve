@@ -10,7 +10,7 @@
 | Read from | LfU RLP REST API v01 (`restdienste.rlp-umwelt.de/webservices/lfu/v01/`) |
 | Quantities | Discharge, stage |
 | Stations in the catalogue | 138 state river gauges. Availability depends on station and quantity |
-| Station metadata | Station name, water-body name, and gauge-zero elevation (`m`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, gauge-zero elevation (`m`), and verbatim gauge-zero text (`pnp` in `extra=True`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("de_rlp")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by publisher | [Creative Commons Namensnennung 4.0 International](https://creativecommons.org/licenses/by/4.0/deed.de) (`CC BY 4.0`) on [Wasserportal Lizenz & Quellenangaben](https://wasserportal.rlp-umwelt.de/service/lizenz-und-quellenangaben) |
@@ -117,8 +117,8 @@ altenahr = rr.find(provider="de_rlp", station="2718040300")
 series_table = rr.series(altenahr).select(
     "published_id", "quantity", "frequency", "statistic", "source_unit", "unit", "vertical_datum"
 )
-station_info = rr.metadata(altenahr).select(
-    "station_name", "water_body_name_value", "elevation_value", "elevation_unit", "elevation_datum"
+station_info = rr.metadata(altenahr, extra=True).select(
+    "station_name", "water_body_name", "elevation_m", "elevation_datum", "pnp"
 )
 ```
 
@@ -127,10 +127,13 @@ For stage series (`PTM/W` and `P15/W`), `vertical_reference` is `"gauge_zero"` a
 `DHHN2016`, 4 gauges publish `DHHN92` (`2392060000`, `2393030800`, `2540080400`, and
 `2546060200`, all currently zero-product in the rolling catalogue), and 6 gauges have
 no stated datum (4 publish `(-)` and 2 publish null `pnp`). In `rr.metadata(...)`,
-`elevation_value` exposes this gauge-zero altitude (`pnp_value_m` in metres), not
-ground level. Station `2698070000` (*Burgen 2*, *Baybach*) publishes
+core `elevation_m` and `elevation_datum` expose this gauge-zero altitude
+(*Pegelnullpunkt* in metres) and vertical datum rather than ground level, while
+`rr.metadata(..., extra=True)` preserves LfU RLP's verbatim `pnp` string (including
+`(-)` datum markers). Station `2698070000` (*Burgen 2*, *Baybach*) publishes
 `88977(DHHN2016)` (an apparent missing decimal separator for `88.977 m`), which
-RivRetrieve preserves verbatim as `88977.0`.
+RivRetrieve preserves verbatim as `88977.0` in `elevation_m` and `88977(DHHN2016)` in
+`pnp`. Inspect all declared fields offline with `rr.metadata_fields("de_rlp")`.
 
 All REST v01 observations are unchecked raw operational data (*ungeprüfte Rohdaten*)
 that can change retrospectively or contain sensor glitches. RivRetrieve preserves the

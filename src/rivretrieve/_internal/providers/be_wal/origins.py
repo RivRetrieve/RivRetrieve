@@ -23,7 +23,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 CRS_EVIDENCE_URL = (
     "https://hydrometrie.wallonie.be/services/KiWIS/KiWIS"
@@ -43,31 +43,168 @@ STATION_METADATA_NOTICE = (
     "Station metadata from Service public de Wallonie (SPW) — Hydrométrie "
     "(https://hydrometrie.wallonie.be/mentions-legales.html; DataSPW-CGU.pdf v1.1). "
     "This metadata projection is excluded from RivRetrieve's MIT software licence. "
-    "Source names, water-body names, and catchment areas remain unchanged; third-party "
-    "redistribution or commercial diffusion requires SPW authorization. "
+    "Curated non-PII station-and-basin discovery attributes from KiWIS getStationList "
+    "(names, catchment areas, station types, network/administrator descriptors, "
+    "administrative geography, basin hierarchy, and status flags) remain unchanged; "
+    "third-party redistribution or commercial diffusion requires SPW authorization. "
     "Attribution: Sources des données : Service public de Wallonie."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "station_name",
-        "station_name",
+        "String",
+        core_column="station_name",
         source_scope="kiwis_station_list",
         source_facts=("source.station.kiwis_station_list",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "river_name",
+        "String",
+        core_column="water_body_name",
         source_scope="kiwis_station_list",
         source_facts=("source.station.kiwis_station_list",),
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "CATCHMENT_SIZE",
-        "km2",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
         source_scope="kiwis_station_list",
         source_facts=("source.station.kiwis_station_list",),
         support_facts=("source.station.catchment_size_unit",),
+    ),
+    StationMetadataField(
+        "station_longname",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "TYPE_STATION",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "ADMINISTRATEUR",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "RESEAUX",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "site_no",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "site_name",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "object_type",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "station_status",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "PAYS",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "REGION",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "PROVINCE",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "COMMUNE_LOCALITE",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "ISIN_COMMUNE",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "DISTHYDRO",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "BV_DCE",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "BASSIN_GESTION_WEB",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "CATEGORIE_COURS_DEAU",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "river_code",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "STA_PUBINT",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "STATEL",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "STABILITE_JAUGE",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
+    ),
+    StationMetadataField(
+        "station_timezone",
+        "String",
+        source_scope="kiwis_station_list",
+        source_facts=("source.station.kiwis_station_list",),
     ),
 )
 
@@ -143,6 +280,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/be_wal/official/selection.json", None),
+    ("maintenance/catalogue/be_wal/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/be_wal/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/be_wal/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/be_wal/origins.py", "STATION_METADATA_NOTICE"),

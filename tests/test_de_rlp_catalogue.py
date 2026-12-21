@@ -83,7 +83,10 @@ def test_parse_pnp_preserves_datums_maps_dash_to_none_and_keeps_outlier_verbatim
 
 
 def test_station_native_table_and_build_catalogue_project_all_stations_products_and_metadata(tmp_path: Path) -> None:
-    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+    from rivretrieve._internal.catalogues.station_metadata import (
+        build_station_metadata_v4,
+        validate_station_metadata_fields,
+    )
     from rivretrieve._internal.providers.de_rlp.generate_catalogue import build_catalogue, station_native_table
     from rivretrieve._internal.providers.de_rlp.origins import (
         STATION_CATALOGUE_ORIGINS,
@@ -207,24 +210,40 @@ def test_station_native_table_and_build_catalogue_project_all_stations_products_
     station_origin = STATION_CATALOGUE_ORIGINS["station_id"]
     assert isinstance(station_origin, Field)
     assert station_origin == Field(NativeColumn("station_id"))
-    metadata = build_station_metadata(
+    metadata, field_catalog = build_station_metadata_v4(
         "de_rlp",
         native,
         catalogue.stations,
         station_origin,
         STATION_METADATA_FIELDS,
     )
-    elev_burgen = metadata.filter((pl.col("station_id") == "2698070000") & (pl.col("attribute_role") == "elevation"))
-    assert elev_burgen["source_value"].to_list() == ["88977.0"]
-    assert elev_burgen["source_datum"].to_list() == ["DHHN2016"]
-    assert elev_burgen["source_unit"].to_list() == ["m"]
+    validate_station_metadata_fields("de_rlp", metadata, field_catalog, STATION_METADATA_FIELDS)
+    assert [entry["column"] for entry in field_catalog if entry["in_extra"]] == ["pnp"]
+    assert {entry["source_field"] for entry in field_catalog} == {
+        "messstelle",
+        "gewaesser",
+        "pnp_value_m",
+        "pnp_datum",
+        "pnp",
+    }
 
-    elev_sieb = metadata.filter((pl.col("station_id") == "2377050700") & (pl.col("attribute_role") == "elevation"))
-    assert elev_sieb["source_value"].to_list() == ["153.06"]
-    assert elev_sieb["source_datum"].to_list() == [None]
+    burgen_meta = metadata.filter(pl.col("station_id") == "2698070000").row(0, named=True)
+    assert burgen_meta["station_name"] == "Burgen 2"
+    assert burgen_meta["water_body_name"] == "Baybach"
+    assert burgen_meta["drainage_area_km2"] is None
+    assert burgen_meta["elevation_m"] == 88977.0
+    assert burgen_meta["elevation_datum"] == "DHHN2016"
+    assert burgen_meta["pnp"] == "88977(DHHN2016)"
 
-    elev_meng = metadata.filter((pl.col("station_id") == "2544070800") & (pl.col("attribute_role") == "elevation"))
-    assert elev_meng["state"].to_list() == ["source_null"]
+    sieb_meta = metadata.filter(pl.col("station_id") == "2377050700").row(0, named=True)
+    assert sieb_meta["elevation_m"] == 153.06
+    assert sieb_meta["elevation_datum"] is None
+    assert sieb_meta["pnp"] == "153,06(-)"
+
+    meng_meta = metadata.filter(pl.col("station_id") == "2544070800").row(0, named=True)
+    assert meng_meta["elevation_m"] is None
+    assert meng_meta["elevation_datum"] is None
+    assert meng_meta["pnp"] is None
 
 
 def test_station_native_table_rejects_duplicate_ids_and_out_of_bounds_coordinates() -> None:
@@ -417,36 +436,58 @@ def test_packaged_de_rlp_catalogue_discovery_metadata_and_policy() -> None:
     meta = rr.metadata(selection)
     assert meta.height == 138
     assert meta["station_name"].null_count() == 0
-    assert meta["water_body_name_value"].null_count() == 0
-    assert meta["drainage_area_value"].null_count() == 138
-    elev_first = pl.col("elevation_value").list.first()
-    datum_first = pl.col("elevation_datum").list.first()
-    assert meta.filter(elev_first.is_not_null()).height == 136
-    assert meta.filter(elev_first.is_null())["station_id"].sort().to_list() == [
+    assert meta["water_body_name"].null_count() == 0
+    assert meta["drainage_area_km2"].null_count() == 138
+    assert meta.filter(pl.col("elevation_m").is_not_null()).height == 136
+    assert meta.filter(pl.col("elevation_m").is_null())["station_id"].sort().to_list() == [
         "2544070800",
         "2679060200",
     ]
-    assert meta.filter(datum_first == "DHHN2016").height == 128
-    assert meta.filter(datum_first == "DHHN92").height == 4
-    dash_rows = meta.filter(elev_first.is_not_null() & datum_first.is_null())
+    assert meta.filter(pl.col("elevation_datum") == "DHHN2016").height == 128
+    assert meta.filter(pl.col("elevation_datum") == "DHHN92").height == 4
+    dash_rows = meta.filter(pl.col("elevation_m").is_not_null() & pl.col("elevation_datum").is_null())
     assert dash_rows["station_id"].sort().to_list() == [
         "2377050700",
         "2378050000",
         "2391020900",
         "2683080900",
     ]
-    burgen = meta.filter(pl.col("station_id") == "2698070000")
-    assert burgen["elevation_value"].to_list() == [["88977.0"]]
-    assert burgen["elevation_unit"].to_list() == [["m"]]
-    assert burgen["elevation_datum"].to_list() == [["DHHN2016"]]
+
+    meta_extra = rr.metadata(selection, extra=True)
+    assert "pnp" in meta_extra.columns
+    assert meta_extra["pnp"].null_count() == 2
+    burgen = meta_extra.filter(pl.col("station_id") == "2698070000").row(0, named=True)
+    assert burgen["elevation_m"] == 88977.0
+    assert burgen["elevation_datum"] == "DHHN2016"
+    assert burgen["pnp"] == "88977(DHHN2016)"
     assert "88977(DHHN2016)" in STATION_METADATA_NOTICE
 
-    # Raw station_metadata.parquet distinguishes source_null vs no_metadata
+    fields_df = rr.metadata_fields("de_rlp")
+    assert set(fields_df["source_field"]) == {"messstelle", "gewaesser", "pnp_value_m", "pnp_datum", "pnp"}
+    assert fields_df.filter(pl.col("in_extra"))["column"].to_list() == ["pnp"]
+    assert fields_df["reference_url"].null_count() == fields_df.height
+    pnp_val_row = fields_df.filter(pl.col("source_field") == "pnp_value_m").row(0, named=True)
+    assert pnp_val_row["core_column"] == "elevation_m"
+    assert pnp_val_row["source_unit"] == "m"
+    assert pnp_val_row["datum_column"] == "pnp_datum"
+    assert pnp_val_row["in_extra"] is False
+
     raw_meta = pl.read_parquet(catalogue_dir / "station_metadata.parquet")
-    assert raw_meta.filter(pl.col("attribute_role") == "drainage_area")["state"].unique().to_list() == ["no_metadata"]
-    assert raw_meta.filter((pl.col("attribute_role") == "elevation") & (pl.col("state") == "source_null"))[
-        "station_id"
-    ].sort().to_list() == ["2544070800", "2679060200"]
+    assert raw_meta.columns == [
+        "provider_id",
+        "station_id",
+        "station_name",
+        "water_body_name",
+        "drainage_area_km2",
+        "elevation_m",
+        "elevation_datum",
+        "pnp",
+    ]
+    assert raw_meta["drainage_area_km2"].null_count() == 138
+    assert raw_meta.filter(pl.col("elevation_m").is_null())["station_id"].sort().to_list() == [
+        "2544070800",
+        "2679060200",
+    ]
 
     policy = rr.policy("de_rlp")
     assert len(policy.services) == 1

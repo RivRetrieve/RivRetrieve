@@ -16,34 +16,18 @@ from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
-AREA_SCHEMA = pl.Schema(
-    {
-        "provider_id": pl.String,
-        "station_id": pl.String,
-        "source_field": pl.String,
-        "source_value": pl.String,
-        "source_dtype": pl.String,
-        "source_unit": pl.String,
-        "state": pl.Enum(["value", "source_null", "no_metadata"]),
-    }
-)
+
+def _projected_column(entry: dict[str, object]) -> str:
+    return str(entry["column"]) if entry["in_extra"] else str(entry["core_column"])
 
 
-def _area_columns(source: pl.DataFrame) -> pl.DataFrame:
-    return source.filter(pl.col("attribute_role") == "drainage_area").select(AREA_SCHEMA.names())
-
-
-def _areas(selection) -> pl.DataFrame:
-    return _area_columns(rr.metadata(selection, view="source"))
-
-
-# Independent source-column expectations, including established units only.
 SOURCE_FIELDS = {
     "ar_ina": ("id", {}),
     "at_ehyd": ("hzbnr", {"orogr.Einzugsgebiet [km²]": "km²"}),
     "au_bom": ("station_no", {}),
-    "ba_fhmzbih": ("metadata_station_no", {"metadata_CATCHMENT_SIZE": None}),
+    "ba_fhmzbih": ("metadata_station_no", {"metadata_CATCHMENT_SIZE": "km²"}),
     "be_wal": ("station_no", {"CATCHMENT_SIZE": "km2"}),
+    "bg_nimh": ("station_id", {}),
     "br_ana": ("codigoestacao", {"Area_Drenagem": None}),
     "ca_eccc": ("STATION_NUMBER", {"DRAINAGE_AREA_GROSS": "km2", "DRAINAGE_AREA_EFFECT": "km2"}),
     "ch_foen": ("name", {}),
@@ -54,12 +38,15 @@ SOURCE_FIELDS = {
     "de_rlp": ("station_id", {}),
     "dk_vanda": ("stationId", {"catchmentAreaKm2": "km2"}),
     "ee_est": ("kkr_kood", {"area": "km2"}),
+    "fi_syke": ("Paikka_Id", {}),
     "fr_hubeau": ("code_station", {"superficie_topo": None, "superficie_reelle": None}),
     "fr_hydroportail": ("bookmarkCode", {}),
-    "ie_opw": ("station_no", {"CATCHMENT_SIZE": None}),
+    "ie_opw": ("station_no", {"CATCHMENT_SIZE": "km²"}),
     "it_arpae": ("station_id", {}),
-    "it_piemonte": ("station_id", {"drainage_area_km2": "km2"}),
+    "it_bolzano": ("station_id", {}),
+    "it_piemonte": ("station_id", {"superficie_bacino": "km2", "basin_surface": "km2"}),
     "lt_lhmt": ("code", {}),
+    "nl_rws": ("Code", {}),
     "no_nve": (
         "stationId",
         {
@@ -67,12 +54,18 @@ SOURCE_FIELDS = {
             "drainageBasinAreaNorway": "km2",
             "transferAreaIn": "km2",
             "transferAreaOut": "km2",
+            "lakeArea": "km2",
+            "regulationArea": "km2",
+            "remainingArea": "km2",
+            "areaReservoirs": "km2",
+            "reservoirAreaIn": "km2",
+            "reservoirAreaOut": "km2",
         },
     ),
     "pl_imgw": ("gauge_id", {"area": "square kilometre"}),
     "si_arso": ("sifra", {"ZALEDJE - F (km2)": "km2", "F (km2)": "km2"}),
     "th_thaiwater": ("station.id", {}),
-    "usgs_nwis": ("site_no", {"drain_area_va": "sq mi", "contrib_drain_area_va": "sq mi"}),
+    "usgs_nwis": ("station_id", {"drainage_area": "sq mi", "contributing_drainage_area": "sq mi"}),
     "uk_nrfa": ("station_id", {"catchment-area": "km²"}),
 }
 
@@ -80,21 +73,27 @@ SOURCE_FIELDS = {
 def test_canadian_example_and_product_deduplication() -> None:
     gauges = rr.find(provider="ca_eccc", station="02GA010", quantity="discharge", frequency="P1D", statistic="mean")
     gauge = rr.pick(gauges, station="02GA010")
-    expected = pl.DataFrame(
-        [
-            ("ca_eccc", "02GA010", "DRAINAGE_AREA_EFFECT", None, "Float64", "km2", "source_null"),
-            ("ca_eccc", "02GA010", "DRAINAGE_AREA_GROSS", "1035.0", "Float64", "km2", "value"),
-        ],
-        schema=AREA_SCHEMA,
-        orient="row",
-    )
-    assert_frame_equal(_areas(gauge), expected)
+    meta = rr.metadata(gauge, extra=True)
+    assert meta.height == 1
+    assert meta["drainage_area_km2"].to_list() == [1035.0]
+    assert meta["DRAINAGE_AREA_EFFECT"].to_list() == [None]
+    fields = rr.metadata_fields(gauge).filter(pl.col("column").is_in(["DRAINAGE_AREA_EFFECT", "DRAINAGE_AREA_GROSS"]))
+    assert dict(fields.select("column", "source_unit").iter_rows()) == {
+        "DRAINAGE_AREA_EFFECT": "km2",
+        "DRAINAGE_AREA_GROSS": "km2",
+    }
+    assert dict(fields.select("column", "core_column").iter_rows()) == {
+        "DRAINAGE_AREA_EFFECT": None,
+        "DRAINAGE_AREA_GROSS": "drainage_area_km2",
+    }
     all_products = rr.find(provider="ca_eccc", station="02GA010")
     assert len(all_products.series) > 1
-    assert_frame_equal(_areas(all_products), expected)
+    assert_frame_equal(rr.metadata(all_products, extra=True), meta)
 
 
 def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.station_metadata import CORE_METADATA_SCHEMA
+
     def forbidden(*args: object, **kwargs: object) -> None:
         raise AssertionError("Drainage lookup must not use network or credentials")
 
@@ -104,50 +103,42 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(discovery, "dotenv_values", forbidden)
     selection = rr.find()
     before = rr.as_frame(selection)
-    source = rr.metadata(selection, view="source")
-    result = _area_columns(source)
-    names = source.filter((pl.col("attribute_role") == "station_name") & (pl.col("state") != "no_metadata"))
-    source_keys = ["provider_id", "station_id", "attribute_role", "source_field", "source_scope"]
-    assert not names.select(source_keys).is_duplicated().any()
-    spellings: dict[tuple[str, str], set[str]] = {}
-    for provider, station, raw in names.select("provider_id", "station_id", "source_value").iter_rows():
-        value = None if raw is None else json.loads(raw)
-        if isinstance(value, str) and value.strip():
-            spellings.setdefault((provider, station), set()).add(value)
-    expected_names = pl.DataFrame(
-        [
-            (provider, station, next(iter(values)) if len(values) == 1 else None)
-            for (provider, station), values in spellings.items()
-        ],
-        schema={"provider_id": pl.String, "station_id": pl.String, "station_name": pl.String},
-        orient="row",
-    )
-    expected_names = (
-        before.select("provider_id", "station_id")
-        .unique()
-        .join(expected_names, on=["provider_id", "station_id"], how="left")
-        .sort("provider_id", "station_id")
-    )
     summary = rr.metadata(selection)
-    assert "station_name_alternatives" not in summary.columns
-    assert_frame_equal(summary.select(expected_names.columns), expected_names)
+    assert summary.schema == CORE_METADATA_SCHEMA
     keys = ["provider_id", "station_id"]
-    assert_frame_equal(result.select(keys).unique().sort(keys), before.select(keys).unique().sort(keys))
-    assert result.select(*keys, "source_field").is_duplicated().sum() == 0
-    assert set(result["provider_id"]) == set(BUILTIN_PROVIDER_IDS)
+    assert_frame_equal(summary.select(keys).sort(keys), before.select(keys).unique().sort(keys))
+    assert set(summary["provider_id"]) == set(BUILTIN_PROVIDER_IDS)
     assert_frame_equal(rr.as_frame(selection), before)
-    # Same station strings in different providers must not collapse.
     overlapping = before.select(keys).unique().group_by("station_id").len().filter(pl.col("len") > 1)
     assert overlapping.height > 0
+    by_provider = rr.metadata_by_provider(selection)
+    assert set(by_provider) == set(BUILTIN_PROVIDER_IDS)
+    assert sum(frame.height for frame in by_provider.values()) == summary.height
+    all_fields = rr.metadata_fields()
     for provider in ("ar_ina", "cl_dga", "co_ideam", "lt_lhmt", "pe_senamhi", "th_thaiwater"):
-        absent = result.filter(pl.col("provider_id") == provider)
-        assert set(absent["state"]) == {"no_metadata"}
-        assert (
-            absent.select("source_field", "source_value", "source_dtype", "source_unit").null_count().row(0)
-            == (absent.height,) * 4
-        )
-    assert "lakeArea" not in result["source_field"]
-    assert "regulationArea" not in result["source_field"]
+        absent = summary.filter(pl.col("provider_id") == provider)
+        assert absent["drainage_area_km2"].null_count() == absent.height
+        prov_fields = all_fields.filter(pl.col("provider_id") == provider)
+        assert "drainage_area_km2" not in prov_fields["core_column"].drop_nulls().to_list()
+    nve_extra_areas = all_fields.filter(
+        (pl.col("provider_id") == "no_nve") & pl.col("source_field").is_in(["lakeArea", "regulationArea"])
+    )
+    assert nve_extra_areas.height == 2
+    assert nve_extra_areas["core_column"].is_null().all()
+    assert "annualRunoff" not in all_fields["source_field"]
+    assert "heightHypso50" not in all_fields["source_field"]
+
+    syke_fields = all_fields.filter(pl.col("provider_id") == "fi_syke")
+    assert "water_body_name" not in syke_fields["core_column"].drop_nulls().to_list()
+    assert {"VesalNimi", "PaaVesalNimi", "JarviNimi", "Tila_Id"} <= set(syke_fields["source_field"])
+    assert "Omschrijving" in set(all_fields.filter(pl.col("provider_id") == "nl_rws")["source_field"])
+    assert {"stationOwnerName", "operatorName", "stationUid"} <= set(
+        all_fields.filter(pl.col("provider_id") == "dk_vanda")["source_field"]
+    )
+    assert {"benchmark", "nhmp", "hydrometric-area", "opened"} <= set(
+        all_fields.filter(pl.col("provider_id") == "uk_nrfa")["source_field"]
+    )
+    assert "station_id" not in set(all_fields.filter(pl.col("provider_id") == "ie_opw")["source_field"])
 
 
 @pytest.mark.parametrize(
@@ -160,8 +151,12 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "ar_ina"
                 else "maintenance/catalogue/at_ehyd/official"
                 if provider == "at_ehyd"
+                else "maintenance/catalogue/au_bom/official"
+                if provider == "au_bom"
                 else "maintenance/catalogue/be_wal/official"
                 if provider == "be_wal"
+                else "maintenance/catalogue/bg_nimh/official"
+                if provider == "bg_nimh"
                 else "maintenance/catalogue/usgs_nwis"
                 if provider == "usgs_nwis"
                 else "maintenance/catalogue/cl_dga/official/native.parquet"
@@ -176,12 +171,18 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "dk_vanda"
                 else "maintenance/catalogue/ee_est/official"
                 if provider == "ee_est"
+                else "maintenance/catalogue/fi_syke/official"
+                if provider == "fi_syke"
                 else "maintenance/catalogue/ie_opw/official"
                 if provider == "ie_opw"
                 else "maintenance/catalogue/it_arpae/official"
                 if provider == "it_arpae"
+                else "maintenance/catalogue/it_bolzano/official"
+                if provider == "it_bolzano"
                 else "maintenance/catalogue/it_piemonte/official"
                 if provider == "it_piemonte"
+                else "maintenance/catalogue/nl_rws/official"
+                if provider == "nl_rws"
                 else "maintenance/catalogue/si_arso/official/native.parquet"
                 if provider == "si_arso"
                 else f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"
@@ -196,9 +197,13 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
     native_path = (
         retained_evidence_root / "maintenance/catalogue/at_ehyd/official/native.parquet"
         if provider == "at_ehyd"
+        else retained_evidence_root / "maintenance/catalogue/au_bom/official/native.parquet"
+        if provider == "au_bom"
         else retained_evidence_root / "maintenance/catalogue/be_wal/official/native.parquet"
         if provider == "be_wal"
-        else retained_evidence_root / "maintenance/catalogue/usgs_nwis/legacy-native.parquet"
+        else retained_evidence_root / "maintenance/catalogue/bg_nimh/official/native.parquet"
+        if provider == "bg_nimh"
+        else retained_evidence_root / "maintenance/catalogue/usgs_nwis/modern-native.parquet"
         if provider == "usgs_nwis"
         else retained_evidence_root / "maintenance/catalogue/ar_ina/official/native.parquet"
         if provider == "ar_ina"
@@ -214,150 +219,107 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "dk_vanda"
         else retained_evidence_root / "maintenance/catalogue/ee_est/official/native.parquet"
         if provider == "ee_est"
+        else retained_evidence_root / "maintenance/catalogue/fi_syke/official/native.parquet"
+        if provider == "fi_syke"
         else retained_evidence_root / "maintenance/catalogue/ie_opw/official/native.parquet"
         if provider == "ie_opw"
         else retained_evidence_root / "maintenance/catalogue/it_arpae/official/native.parquet"
         if provider == "it_arpae"
+        else retained_evidence_root / "maintenance/catalogue/it_bolzano/official/native.parquet"
+        if provider == "it_bolzano"
         else retained_evidence_root / "maintenance/catalogue/it_piemonte/official/native.parquet"
         if provider == "it_piemonte"
+        else retained_evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet"
+        if provider == "nl_rws"
         else retained_evidence_root / "maintenance/catalogue/si_arso/official/native.parquet"
         if provider == "si_arso"
         else retained_evidence_root / "src/rivretrieve/_internal/providers" / provider / "catalogue/native.parquet"
     )
     native = pl.read_parquet(native_path)
     stations = pl.read_parquet(catalogue / "stations.parquet").select("station_id")
-    projection = pl.read_parquet(catalogue / "station_metadata.parquet")
-    # The shared catalogue-origin contract rebuilds the full publication. This
-    # check independently compares each adopted area field held in native bytes.
-    actual = _area_columns(projection)
+    projection = pl.read_parquet(catalogue / "station_metadata.parquet").sort("station_id")
+    catalog = json.loads((catalogue / "metadata_fields.json").read_bytes())
+    by_source = {entry["source_field"]: entry for entry in catalog}
     identity, fields = SOURCE_FIELDS[provider]
-    assert_frame_equal(actual.select("station_id").unique().sort("station_id"), stations.sort("station_id"))
+    assert_frame_equal(projection.select("station_id"), stations.sort("station_id"))
     supplementary = {"ch_foen": {"Catchment size"}, "fr_hubeau": {"surface_bv"}}.get(provider, set())
-    assert set(actual["source_field"].drop_nulls()) == set(fields) | supplementary
+    expected_area_fields = set(fields) | supplementary
+    core_area_fields = {entry["source_field"] for entry in catalog if entry["core_column"] == "drainage_area_km2"}
+    assert expected_area_fields <= set(by_source)
+    assert core_area_fields <= expected_area_fields
     if provider == "ch_foen":
-        direct = actual.filter(pl.col("source_field") == "Catchment size")
-        assert set(direct["source_dtype"]) == {"String"}
-        assert set(direct["source_unit"]) == {"km2"}
-        assert set(direct["state"]) == {"value"}
+        direct = by_source["Catchment size"]
+        assert direct["dtype"] == "String"
+        assert direct["source_unit"] == "km2"
+        assert direct["source_scope"] == "station_page"
+        assert projection["Catchment size"].null_count() < projection.height
+        return
     elif provider == "fr_hubeau":
-        # The site response owns surface_bv; the separate original-site test
-        # compares its values. Native union padding is not field exposure.
-        native = native.filter(pl.col("source_endpoint") == "temperature/station")
         for field in fields:
-            assert set(projection.filter(pl.col("source_field") == field)["source_scope"]) == {"temperature/station"}
-        site = projection.filter(pl.col("source_field") == "surface_bv")
-        assert set(site["source_scope"]) == {"hydrometrie/referentiel/sites"}
-        assert set(site["source_dtype"]) == {"Float64"}
-        assert set(site["source_unit"]) == {"km²"}
+            assert by_source[field]["source_scope"] == "temperature/station"
+            assert by_source[field]["dtype"] == str(native.schema[field])
+            assert by_source[field]["source_unit"] == fields[field]
+        site = by_source["surface_bv"]
+        assert site["source_scope"] == "hydrometrie/referentiel/sites"
+        assert site["dtype"] == "Float64"
+        assert site["source_unit"] == "km²"
+        temp_native = (
+            native.filter(pl.col("source_endpoint") == "temperature/station")
+            .join(stations, left_on=identity, right_on="station_id", how="semi")
+            .sort(identity)
+        )
+        temp_proj = projection.filter(pl.col("source_scopes").list.contains("temperature/station")).sort("station_id")
+        non_temp_proj = projection.filter(~pl.col("source_scopes").list.contains("temperature/station"))
+        for field in fields:
+            col = _projected_column(by_source[field])
+            assert non_temp_proj[col].null_count() == non_temp_proj.height
+            assert_frame_equal(
+                temp_proj.select(pl.col("station_id").alias(identity), pl.col(col).alias(field)),
+                temp_native.select(identity, field),
+            )
+        return
     elif provider == "at_ehyd":
         telemetry_only = native.filter(~pl.col("in_owf"))["hzbnr"]
-        absent = actual.filter(pl.col("station_id").is_in(telemetry_only.implode()))
+        absent = projection.filter(pl.col("station_id").is_in(telemetry_only.implode()))
         assert absent.height == 7
-        assert set(absent["state"]) == {"no_metadata"}
+        assert absent.filter(pl.col("source_scopes").list.contains("owf_stammdaten")).is_empty()
+        for field in fields:
+            assert absent[_projected_column(by_source[field])].null_count() == 7
+            assert by_source[field]["source_scope"] == "owf_stammdaten"
         native = native.filter(pl.col("in_owf"))
-        assert set(projection.filter(pl.col("source_field").is_in(list(fields)))["source_scope"]) == {"owf_stammdaten"}
+        projection = projection.filter(pl.col("source_scopes").list.contains("owf_stammdaten")).sort("station_id")
     elif provider == "si_arso":
         native_scoped = native.join(stations, left_on=identity, right_on="station_id", how="semi").sort(identity)
         no_meta = native_scoped.filter(~pl.col("in_spisek") & ~pl.col("in_q_stats"))[identity]
-        absent = actual.filter(pl.col("station_id").is_in(no_meta.implode()))
+        absent = projection.filter(pl.col("station_id").is_in(no_meta.implode()))
         assert absent.height == 1
-        assert set(absent["state"]) == {"no_metadata"}
-        assert (
-            absent.select("source_field", "source_value", "source_dtype", "source_unit").null_count().row(0)
-            == (absent.height,) * 4
-        )
+        assert absent["drainage_area_km2"].null_count() == 1
         for scope, field, mask in (
             ("spisek_vodomernih_postaj", "ZALEDJE - F (km2)", pl.col("in_spisek")),
             ("q_obdobne_stat", "F (km2)", ~pl.col("in_spisek") & pl.col("in_q_stats")),
         ):
+            entry = by_source[field]
+            assert entry["source_scope"] == scope
+            assert entry["dtype"] == str(native.schema[field])
+            assert entry["source_unit"] == fields[field]
+            col = _projected_column(entry)
             subset = native_scoped.filter(mask).sort(identity)
-            rows = actual.filter(pl.col("source_field") == field).sort("station_id")
-            assert set(projection.filter(pl.col("source_field") == field)["source_scope"]) == {scope}
-            decoded = [None if value is None else json.loads(value) for value in rows["source_value"]]
-            restored = pl.DataFrame(
-                {identity: rows["station_id"], field: pl.Series(field, decoded, dtype=native.schema[field])}
+            rows = projection.filter(pl.col("station_id").is_in(subset[identity].implode())).sort("station_id")
+            assert_frame_equal(
+                rows.select(pl.col("station_id").alias(identity), pl.col(col).alias(field)),
+                subset.select(identity, field),
             )
-            assert_frame_equal(restored, subset.select(identity, field))
-            assert set(rows["source_dtype"]) == {str(native.schema[field])}
-            assert set(rows["source_unit"]) == {fields[field]}
-            assert rows["state"].to_list() == ["source_null" if value is None else "value" for value in subset[field]]
         return
-    elif provider == "usgs_nwis":
-        modern = pl.read_parquet(retained_evidence_root / "maintenance/catalogue/usgs_nwis/modern-native.parquet")
-        # Independently compare exact native scalars under agency-qualified identities.
-        legacy_by_identity = {}
-        for row in native.select("agency_cd", "site_no", *fields).iter_rows(named=True):
-            legacy_by_identity.setdefault((row["agency_cd"], row["site_no"]), []).append(row)
-        expected = []
-        for agency, number, station in modern.select(
-            "agency_code", "monitoring_location_number", "station_id"
-        ).iter_rows():
-            candidates = legacy_by_identity.get((agency, number), [])
-            for field, unit in fields.items():
-                values = {row[field] for row in candidates}
-                if len(values) == 1:
-                    value = values.pop()
-                    expected.append(
-                        (
-                            station,
-                            field,
-                            value,
-                            str(native.schema[field]),
-                            unit,
-                            "source_null" if value is None else "value",
-                        )
-                    )
-        schema = {
-            "station_id": pl.String,
-            "source_field": pl.String,
-            "value": pl.String,
-            "source_dtype": pl.String,
-            "source_unit": pl.String,
-            "state": pl.String,
-        }
-        expected_frame = pl.DataFrame(expected, schema=schema, orient="row").sort("station_id", "source_field")
-        exposed = actual.filter(pl.col("state") != "no_metadata")
-        decoded = (
-            exposed.with_columns(
-                pl.Series(
-                    "value",
-                    [None if value is None else json.loads(value) for value in exposed["source_value"]],
-                    dtype=pl.String,
-                )
-            )
-            .select(*schema)
-            .cast(schema)
-            .sort("station_id", "source_field")
-        )
-        assert_frame_equal(decoded, expected_frame)
-        missing = actual.filter(pl.col("state") == "no_metadata")
-        expected_missing = set(modern["station_id"]) - {row[0] for row in expected}
-        assert set(missing["station_id"]) == expected_missing
-        assert (
-            missing.select("source_field", "source_value", "source_dtype", "source_unit").null_count().row(0)
-            == (missing.height,) * 4
-        )
-        return
-    # Canonical scope excludes native-only gauges (notably Brazil).
     native = native.join(stations, left_on=identity, right_on="station_id", how="semi").sort(identity)
     for field, unit in fields.items():
-        rows = actual.filter(pl.col("source_field") == field).sort("station_id")
-        decoded = [None if value is None else json.loads(value) for value in rows["source_value"]]
-        restored = pl.DataFrame(
-            {identity: rows["station_id"], field: pl.Series(field, decoded, dtype=native.schema[field])}
+        entry = by_source[field]
+        assert entry["dtype"] == str(native.schema[field])
+        assert entry["source_unit"] == unit
+        col = _projected_column(entry)
+        assert_frame_equal(
+            projection.select(pl.col("station_id").alias(identity), pl.col(col).alias(field)),
+            native.select(identity, field),
         )
-        assert_frame_equal(restored, native.select(identity, field))
-        assert set(rows["source_dtype"]) == {str(native.schema[field])}
-        if provider in {"ba_fhmzbih", "ie_opw"}:
-            # These retained native area columns contain only complete quantities
-            # or blanks/nulls. This check does not certify missing source originals.
-            assert rows["source_unit"].to_list() == [
-                "km²" if value is not None and value.strip() else None for value in native[field]
-            ]
-        else:
-            assert set(rows["source_unit"]) == {unit}
-        expected_states = ["source_null" if value is None else "value" for value in native[field]]
-        assert rows["state"].to_list() == expected_states
 
 
 def test_poland_area_unit_is_aligned_and_supported_by_the_retained_workbook(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -371,35 +333,18 @@ def test_poland_area_unit_is_aligned_and_supported_by_the_retained_workbook(monk
     monkeypatch.setattr(discovery, "_resolve_credentials", forbidden)
     monkeypatch.setattr(discovery, "dotenv_values", forbidden)
     selection = rr.find(provider="pl_imgw")
-    source = _areas(selection).sort("station_id")
-    assert source.height == 1301
-    assert set(source["source_field"]) == {"area"}
-    assert set(source["source_dtype"]) == {"Float64"}
-    assert set(source["source_unit"]) == {"square kilometre"}
-    summary = rr.metadata(selection)
-    aligned = summary.select(
-        "provider_id",
-        "station_id",
-        "drainage_area_field",
-        "drainage_area_value",
-        "drainage_area_unit",
-    ).explode("drainage_area_field", "drainage_area_value", "drainage_area_unit")
-    assert_frame_equal(
-        aligned.rename(
-            {
-                "drainage_area_field": "source_field",
-                "drainage_area_value": "source_value",
-                "drainage_area_unit": "source_unit",
-            }
-        ).sort("station_id"),
-        source.select("provider_id", "station_id", "source_field", "source_value", "source_unit"),
-    )
+    summary = rr.metadata(selection).sort("station_id")
+    assert summary.height == 1301
+    assert summary["drainage_area_km2"].null_count() < 1301
+    area_field = rr.metadata_fields("pl_imgw").filter(pl.col("column") == "area").row(0, named=True)
+    assert area_field["core_column"] == "drainage_area_km2"
+    assert area_field["dtype"] == "Float64"
+    assert area_field["source_unit"] == "square kilometre"
+    assert area_field["in_extra"] is False
     catalogue = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/pl_imgw/catalogue"
     provenance = legacy_document(catalogue / "provenance.json")
     unit_fact = "source.grdc.catchment_area_unit"
-    projection = next(
-        binding for binding in provenance["fact_bindings"] if "metadata.drainage_area.area" in binding["facts"]
-    )
+    projection = next(binding for binding in provenance["fact_bindings"] if "metadata.area" in binding["facts"])
     assert {"source_id": "sr.pl.grdc", "fact": unit_fact} in projection["transformation"]["external_inputs"]
     adopted = [item for item in provenance["build_inputs"]["inputs"] if unit_fact in item["facts"]]
     assert len(adopted) == 1
@@ -409,28 +354,32 @@ def test_poland_area_unit_is_aligned_and_supported_by_the_retained_workbook(monk
 
 
 def test_formatted_string_is_not_parsed() -> None:
-    result = _areas(rr.find(provider="ba_fhmzbih", station="4510"))
-    assert result["source_value"].item() == '"633.00 km²"'
-    assert result["source_dtype"].item() == "String"
-    assert result["source_unit"].item() == "km²"
+    result = rr.metadata(rr.find(provider="ba_fhmzbih", station="4510"), extra=True)
+    assert result["metadata_CATCHMENT_SIZE"].item() == "633.00 km²"
+    assert result["drainage_area_km2"].item() == 633.0
+    area_field = (
+        rr.metadata_fields("ba_fhmzbih").filter(pl.col("column") == "metadata_CATCHMENT_SIZE").row(0, named=True)
+    )
+    assert area_field["dtype"] == "String"
+    assert area_field["source_unit"] == "km²"
 
 
 def test_blank_area_strings_are_values() -> None:
-    bosnia = _areas(rr.find(provider="ba_fhmzbih"))
-    blanks = bosnia.filter(pl.col("source_value") == '""')
+    bosnia = rr.metadata(rr.find(provider="ba_fhmzbih"), extra=True)
+    blanks = bosnia.filter(pl.col("metadata_CATCHMENT_SIZE") == "")
     assert blanks.height == 10
-    assert set(blanks["state"]) == {"value"}
+    assert blanks["drainage_area_km2"].null_count() == 10
 
 
 def test_station_metadata_is_independent_of_retained_map_coordinates() -> None:
     from dataclasses import replace
 
     selected = rr.find(provider="ca_eccc", station="02GA010", quantity="discharge", frequency="P1D", statistic="mean")
-    expected = _areas(selected)
-    assert expected.height == 2
+    expected = rr.metadata(selected, extra=True)
+    assert expected["drainage_area_km2"].to_list() == [1035.0]
     summary = rr.metadata(selected)
     without_coordinates = replace(selected, locations=())
-    assert_frame_equal(_areas(without_coordinates), expected)
+    assert_frame_equal(rr.metadata(without_coordinates, extra=True), expected)
     assert_frame_equal(rr.metadata(without_coordinates), summary)
 
 
@@ -442,9 +391,8 @@ def test_catalogue_only_station_metadata_without_numeric_admission(monkeypatch: 
     from rivretrieve._internal.providers.uk_nrfa.declaration import declaration
     from rivretrieve._internal.registry import ProviderRegistry
     from rivretrieve._internal.source_series import EvidenceFact, PhysicalFacts, admission, stable_id
+    from rivretrieve._internal.station_metadata import CORE_METADATA_SCHEMA
 
-    # Controlled missing-unit catalogue, not a claim about current NRFA evidence.
-    # Keep real station metadata and pass unadmitted facts through public discovery.
     artifact = load_packaged_catalogue_artifact(declaration.catalogue)
     assert artifact.source_descriptions is not None
     descriptions = []
@@ -472,24 +420,18 @@ def test_catalogue_only_station_metadata_without_numeric_admission(monkeypatch: 
     selected = rr.find(provider="uk_nrfa", station="10001")
     assert not selected.series
     assert len(selected.locations) == 1
-    projection = _area_columns(
-        pl.read_parquet(
-            Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/uk_nrfa/catalogue/station_metadata.parquet"
-        )
-    )
-    expected = projection.filter((pl.col("provider_id") == "uk_nrfa") & (pl.col("station_id") == "10001"))
-    assert expected.height > 0
-    assert_frame_equal(_areas(selected), expected)
+    expected = rr.metadata(selected)
+    assert expected["drainage_area_km2"].null_count() == 0
     without_geometry = replace(selected, locations=())
-    assert_frame_equal(_areas(without_geometry), expected)
-    assert_frame_equal(_areas(rr.pick(selected, quantity="discharge")), expected)
+    assert_frame_equal(rr.metadata(without_geometry), expected)
+    assert_frame_equal(rr.metadata(rr.pick(selected, quantity="discharge")), expected)
     for narrowed in (
         rr.pick(selected, quantity="temperature"),
         rr.pick(selected, variant="unestablished", on_issue="ignore"),
         rr.pick(selected, series_id=[], on_issue="ignore"),
         rr.pick(selected, provider="ch_foen"),
     ):
-        assert_frame_equal(_areas(narrowed), pl.DataFrame(schema=AREA_SCHEMA))
+        assert_frame_equal(rr.metadata(narrowed), pl.DataFrame(schema=CORE_METADATA_SCHEMA))
 
 
 @pytest.mark.derived("src/rivretrieve/_internal/providers/fr_hubeau/catalogue/native.parquet")
@@ -538,37 +480,24 @@ def test_france_site_area_values_match_original_responses_and_native_site_links(
         .select("station_id", "surface_bv")
         .sort("station_id")
     )
-    source = pl.read_parquet(catalogue / "station_metadata.parquet")
-    actual = source.filter(
-        (pl.col("attribute_role") == "drainage_area")
-        & (pl.col("source_scope") == "hydrometrie/referentiel/sites")
-        & (pl.col("source_field") == "surface_bv")
-    ).sort("station_id")
-    restored = pl.DataFrame(
-        {
-            "station_id": actual["station_id"],
-            "surface_bv": pl.Series(
-                [None if value is None else json.loads(value) for value in actual["source_value"]],
-                dtype=pl.Float64,
-            ),
-        }
-    )
-    assert_frame_equal(restored, expected)
-    assert set(actual["source_dtype"]) == {"Float64"}
-    assert set(actual["source_unit"]) == {"km²"}
-    assert actual["state"].to_list() == [
-        "source_null" if value is None else "value" for value in expected["surface_bv"]
-    ]
+    source = pl.read_parquet(catalogue / "station_metadata.parquet").sort("station_id")
+    catalog = json.loads((catalogue / "metadata_fields.json").read_bytes())
+    site_entry = next(entry for entry in catalog if entry["source_field"] == "surface_bv")
+    assert site_entry["source_scope"] == "hydrometrie/referentiel/sites"
+    assert site_entry["dtype"] == "Float64"
+    assert site_entry["source_unit"] == "km²"
+    col = _projected_column(site_entry)
+    actual = source.filter(pl.col("source_scopes").list.contains("hydrometrie/referentiel/sites")).sort("station_id")
+    assert_frame_equal(actual.select("station_id", pl.col(col).alias("surface_bv")), expected)
     missing = associations.join(sites.select("code_site"), on="code_site", how="anti")["station_id"]
     assert source.filter(
-        pl.col("station_id").is_in(missing.implode()) & (pl.col("source_scope") == "hydrometrie/referentiel/sites")
+        pl.col("station_id").is_in(missing.implode())
+        & pl.col("source_scopes").list.contains("hydrometrie/referentiel/sites")
     ).is_empty()
 
 
 @pytest.mark.parametrize("fault", [None, "hydrometry_padding", "wrong_scope", "changed_scalar", "null_as_zero"])
 def test_native_area_expectation_respects_france_endpoint_exposure(monkeypatch, tmp_path, fault):
-    from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA
-
     native = pl.DataFrame(
         {
             "code_station": ["H", "T"],
@@ -583,59 +512,102 @@ def test_native_area_expectation_respects_france_endpoint_exposure(monkeypatch, 
             "superficie_reelle": pl.Float64,
         },
     )
-    rows = [
+    h_topo = 1.25 if fault == "hydrometry_padding" else None
+    t_topo = 1.5 if fault == "changed_scalar" else 1.25
+    t_reelle = 0.0 if fault == "null_as_zero" else None
+    projection = pl.DataFrame(
         {
-            "station_id": "H",
+            "provider_id": ["fr_hubeau", "fr_hubeau"],
+            "station_id": ["H", "T"],
+            "station_name": [None, None],
+            "water_body_name": [None, None],
+            "drainage_area_km2": [2.5, None],
+            "elevation_m": [None, None],
+            "elevation_datum": [None, None],
+            "superficie_topo": [h_topo, t_topo],
+            "superficie_reelle": [None, t_reelle],
+            "source_scopes": [
+                ["hydrometrie/referentiel/sites", "hydrometrie/referentiel/stations"],
+                ["temperature/station"],
+            ],
+        },
+        schema={
+            "provider_id": pl.String,
+            "station_id": pl.String,
+            "station_name": pl.String,
+            "water_body_name": pl.String,
+            "drainage_area_km2": pl.Float64,
+            "elevation_m": pl.Float64,
+            "elevation_datum": pl.String,
+            "superficie_topo": pl.Float64,
+            "superficie_reelle": pl.Float64,
+            "source_scopes": pl.List(pl.String),
+        },
+    )
+    catalog = [
+        {
+            "provider_id": "fr_hubeau",
+            "column": "surface_bv",
             "source_field": "surface_bv",
-            "source_value": "2.5",
+            "core_column": "drainage_area_km2",
+            "in_extra": False,
+            "dtype": "Float64",
             "source_unit": "km²",
+            "datum": None,
+            "datum_column": None,
             "source_scope": "hydrometrie/referentiel/sites",
-            "state": "value",
+            "support_fact": "metadata.hydrometrie/referentiel/sites.surface_bv",
+            "datum_support_fact": None,
+            "description": None,
+            "reference_url": None,
         },
         {
-            "station_id": "T",
+            "provider_id": "fr_hubeau",
+            "column": "superficie_topo",
             "source_field": "superficie_topo",
-            "source_value": "1.25",
-            "source_scope": "temperature/station",
-            "state": "value",
+            "core_column": None,
+            "in_extra": True,
+            "dtype": "Float64",
+            "source_unit": None,
+            "datum": None,
+            "datum_column": None,
+            "source_scope": "hydrometrie/referentiel/stations" if fault == "wrong_scope" else "temperature/station",
+            "support_fact": "metadata.temperature/station.superficie_topo",
+            "datum_support_fact": None,
+            "description": None,
+            "reference_url": None,
         },
         {
-            "station_id": "T",
+            "provider_id": "fr_hubeau",
+            "column": "superficie_reelle",
             "source_field": "superficie_reelle",
-            "source_value": None,
+            "core_column": None,
+            "in_extra": True,
+            "dtype": "Float64",
+            "source_unit": None,
+            "datum": None,
+            "datum_column": None,
             "source_scope": "temperature/station",
-            "state": "source_null",
+            "support_fact": "metadata.temperature/station.superficie_reelle",
+            "datum_support_fact": None,
+            "description": None,
+            "reference_url": None,
         },
     ]
-    if fault == "hydrometry_padding":
-        rows.append(
-            {
-                **rows[1],
-                "station_id": "H",
-                "source_value": None,
-                "source_scope": "temperature/station",
-                "state": "source_null",
-            }
-        )
-    elif fault == "wrong_scope":
-        rows[1]["source_scope"] = "hydrometrie/referentiel/stations"
-    elif fault == "changed_scalar":
-        rows[1]["source_value"] = "1.5"
-    elif fault == "null_as_zero":
-        rows[2].update(source_value="0.0", state="value")
-    projection = pl.DataFrame(
-        [
-            {**row, "provider_id": "fr_hubeau", "attribute_role": "drainage_area", "source_dtype": "Float64"}
-            for row in rows
-        ],
-        schema=SOURCE_METADATA_SCHEMA,
-    )
     tables = {
         "native.parquet": native,
         "stations.parquet": pl.DataFrame({"station_id": ["H", "T"]}),
         "station_metadata.parquet": projection,
     }
     monkeypatch.setattr(pl, "read_parquet", lambda path: tables[Path(path).name].clone())
+    orig_read_bytes = Path.read_bytes
+
+    def fake_read_bytes(self):
+        if self.name == "metadata_fields.json":
+            return json.dumps(catalog).encode("utf-8")
+        return orig_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", fake_read_bytes)
     if fault is None:
         test_projection_preserves_every_native_scalar("fr_hubeau", tmp_path)
     else:

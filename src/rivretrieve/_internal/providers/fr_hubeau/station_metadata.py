@@ -19,7 +19,7 @@ from rivretrieve._internal.acquisition_provenance import RecordingReference, Ret
 from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
 from rivretrieve._internal.catalogues.native import RETRIEVED_AT_DTYPE, NativeTable
-from rivretrieve._internal.catalogues.station_metadata import MetadataField, build_station_metadata
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField, merge_scoped_station_metadata
 from rivretrieve._internal.issues import FatalContractError
 
 SITE_ENDPOINT = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/referentiel/sites"
@@ -336,8 +336,8 @@ def project_station_metadata(
     native_table: NativeTable,
     stations: pl.DataFrame,
     sources: StationMetadataSources,
-    fields: tuple[MetadataField, ...],
-) -> pl.DataFrame:
+    fields: tuple[StationMetadataField, ...],
+) -> tuple[pl.DataFrame, list[dict[str, Any]]]:
     """Project genuinely exposed partition fields and exact native site associations.
 
     Site rows attach only to hydrometry stations through their native code_site.
@@ -385,7 +385,8 @@ def project_station_metadata(
     expected = [code for codes in sources.expected_site_codes.values() for code in codes]
     if len(set(expected)) != len(expected) or not set(hydro["code_site"].drop_nulls()) <= set(expected):
         raise FatalContractError("Hub’Eau native site association is outside the selected request scope")
-    frames = []
+    origin = Field(NativeColumn("code_station"))
+    scoped_sources: list[tuple[str, NativeTable, Field, tuple[StationMetadataField, ...]]] = []
     for scope in (HYDROMETRY_SCOPE, TEMPERATURE_SCOPE, SITE_SCOPE):
         selected = tuple(item for item in fields if item.source_scope == scope)
         if not selected:
@@ -395,13 +396,5 @@ def project_station_metadata(
             if scope == SITE_SCOPE
             else matched.filter(pl.col("source_endpoint") == scope)
         )
-        if partition.is_empty():
-            continue
-        canonical = stations.filter(pl.col("station_id").is_in(partition["code_station"].implode()))
-        projected = build_station_metadata(
-            "fr_hubeau", NativeTable(partition), canonical, Field(NativeColumn("code_station")), selected
-        )
-        frames.append(projected.filter(pl.col("state") != "no_metadata"))
-    from rivretrieve._internal.catalogues.station_metadata import merge_scoped_metadata
-
-    return merge_scoped_metadata("fr_hubeau", stations, frames)
+        scoped_sources.append((scope, NativeTable(partition), origin, selected))
+    return merge_scoped_station_metadata("fr_hubeau", stations, scoped_sources, include_source_scopes=True)

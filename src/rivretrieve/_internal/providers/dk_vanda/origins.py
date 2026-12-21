@@ -32,7 +32,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     SelectedAcquisitionProvenanceSpec,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 _UTM32_TO_WGS84 = PyprojCrsConversion(
     ConversionName("utm32n_etrs89_to_wgs84"),
@@ -64,15 +64,84 @@ STATION_METADATA_NOTICE = (
     "continuing research record's 'Terms and attribution: resolved' section)."
 )
 
-STATION_METADATA_FIELDS = (
-    MetadataField("station_name", "name", source_scope="station_registry", source_facts=("source.station.registry",)),
-    MetadataField(
-        "drainage_area",
+_SWAGGER_URL = "https://vandah.miljoeportal.dk/api/swagger/index.html"
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "name",
+        "String",
+        core_column="station_name",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="Station name in the VandA station registry.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
         "catchmentAreaKm2",
-        "km2",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
         source_scope="station_registry",
         source_facts=("source.station.registry",),
         support_facts=("source.station.catchment_area_unit",),
+        description="Catchment area (oplandsareal) of the hydrometric station in square kilometres.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "stationOwnerName",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="Name of the organisation that owns the station.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "stationOwnerCvr",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="Danish CVR business register number of the station owner.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "operatorName",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="Name of the organisation operating the station.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "operatorCvr",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="Danish CVR business register number of the station operator.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "operatorStationId",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="Station identifier assigned by the field operator.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "oldStationNumber",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="Legacy station number recorded in VandA.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "stationUid",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="VandA station GUID identifier.",
+        reference_url=_SWAGGER_URL,
     ),
 )
 
@@ -139,6 +208,7 @@ NATIVE_TABLE_ACQUISITION_IDS = ("dk-vanda-catalogue-stations",)
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/dk_vanda/official/selection.json", None),
+    ("maintenance/catalogue/dk_vanda/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/dk_vanda/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/dk_vanda/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/dk_vanda/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

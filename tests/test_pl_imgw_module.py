@@ -50,6 +50,7 @@ def test_pl_imgw_station_products_and_artifacts() -> None:
         "source_series.parquet",
         "series_claims.parquet",
         "station_metadata.parquet",
+        "metadata_fields.json",
     }
 
 

@@ -37,7 +37,7 @@ from rivretrieve._internal.catalogues.schemas import (
     validate_catalogue,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.it_piemonte.origins import (
     PROVIDER_ID,
@@ -90,19 +90,44 @@ FLORA_COORD_TOLERANCE_DEG = 1e-6
 NATIVE_STATION_SCHEMA = pl.Schema(
     {
         "station_id": pl.String,
-        "station_name": pl.String,
-        "water_body_name": pl.String,
-        "elevation_m": pl.Float64,
-        "drainage_area_km2": pl.Float64,
         "latitude": pl.Float64,
         "longitude": pl.Float64,
-        "station_code": pl.String,
-        "gauge_zero_m": pl.Float64,
-        "has_datum_shift_note": pl.Boolean,
-        "weir_backwater_note": pl.String,
         "source_registry": pl.String,
+        "has_datum_shift_note": pl.Boolean,
         "record_start_date": pl.Date,
         "record_end_date": pl.Date,
+        "denominazione": pl.String,
+        "corso_acqua": pl.String,
+        "quota_stazione": pl.Float64,
+        "superficie_bacino": pl.Float64,
+        "codice_stazione": pl.String,
+        "zero_idrometrico": pl.Float64,
+        "bacino_idrografico": pl.String,
+        "comune": pl.String,
+        "codice_istat_comune": pl.String,
+        "sigla_prov": pl.String,
+        "indirizzo_localita": pl.String,
+        "tipo_staz": pl.String,
+        "data_inizio_dati": pl.Date,
+        "data_fine_dati": pl.Date,
+        "note": pl.String,
+        "name": pl.String,
+        "river": pl.String,
+        "quote": pl.Float64,
+        "basin_surface": pl.Float64,
+        "zero_hydrometric": pl.Float64,
+        "basin": pl.String,
+        "municipality": pl.String,
+        "province": pl.String,
+        "province_sign": pl.String,
+        "region": pl.String,
+        "area": pl.String,
+        "locality": pl.String,
+        "station_type": pl.String,
+        "date_start_publication": pl.String,
+        "stazione": pl.String,
+        "flora_comune": pl.String,
+        "periodo": pl.String,
     }
 )
 
@@ -351,22 +376,49 @@ def _build_native_rows(
         if station_name is None:
             raise FatalContractError(f"it_piemonte station {pid!r} lacks denominazione")
 
+        data_inizio_dati = _opt_date(pm.get("data_inizio_dati"), label=f"{pid}.data_inizio_dati")
+        data_fine_dati = _opt_date(pm.get("data_fine_dati"), label=f"{pid}.data_fine_dati")
         native_rows.append(
             {
                 "station_id": pid,
-                "station_name": station_name,
-                "water_body_name": _opt_str(latest.get("corso_acqua"), label=f"{pid}.corso_acqua"),
-                "elevation_m": _opt_float(latest.get("quota_stazione"), label=f"{pid}.quota_stazione"),
-                "drainage_area_km2": area_km2,
                 "latitude": _req_float(latest.get("latitudine_n_wgs84_d"), label=f"{pid}.latitude"),
                 "longitude": _req_float(latest.get("longitudine_e_wgs84_d"), label=f"{pid}.longitude"),
-                "station_code": _opt_str(latest.get("codice_stazione"), label=f"{pid}.codice_stazione"),
-                "gauge_zero_m": _opt_float(latest.get("zero_idrometrico"), label=f"{pid}.zero_idrometrico"),
-                "has_datum_shift_note": has_datum_shift,
-                "weir_backwater_note": weir_note,
                 "source_registry": "meteoidro",
-                "record_start_date": _opt_date(pm.get("data_inizio_dati"), label=f"{pid}.data_inizio_dati"),
-                "record_end_date": _opt_date(pm.get("data_fine_dati"), label=f"{pid}.data_fine_dati"),
+                "has_datum_shift_note": has_datum_shift,
+                "record_start_date": data_inizio_dati,
+                "record_end_date": data_fine_dati,
+                "denominazione": station_name,
+                "corso_acqua": _opt_str(latest.get("corso_acqua"), label=f"{pid}.corso_acqua"),
+                "quota_stazione": _opt_float(latest.get("quota_stazione"), label=f"{pid}.quota_stazione"),
+                "superficie_bacino": area_km2,
+                "codice_stazione": _opt_str(latest.get("codice_stazione"), label=f"{pid}.codice_stazione"),
+                "zero_idrometrico": _opt_float(latest.get("zero_idrometrico"), label=f"{pid}.zero_idrometrico"),
+                "bacino_idrografico": _opt_str(latest.get("bacino_idrografico"), label=f"{pid}.bacino_idrografico"),
+                "comune": _opt_str(latest.get("comune"), label=f"{pid}.comune"),
+                "codice_istat_comune": _opt_str(latest.get("codice_istat_comune"), label=f"{pid}.codice_istat_comune"),
+                "sigla_prov": _opt_str(latest.get("sigla_prov"), label=f"{pid}.sigla_prov"),
+                "indirizzo_localita": _opt_str(latest.get("indirizzo_localita"), label=f"{pid}.indirizzo_localita"),
+                "tipo_staz": _opt_str(latest.get("tipo_staz"), label=f"{pid}.tipo_staz"),
+                "data_inizio_dati": data_inizio_dati,
+                "data_fine_dati": data_fine_dati,
+                "note": weir_note,
+                "name": None,
+                "river": None,
+                "quote": None,
+                "basin_surface": None,
+                "zero_hydrometric": None,
+                "basin": None,
+                "municipality": None,
+                "province": None,
+                "province_sign": None,
+                "region": None,
+                "area": None,
+                "locality": None,
+                "station_type": None,
+                "date_start_publication": None,
+                "stazione": None,
+                "flora_comune": None,
+                "periodo": None,
             }
         )
 
@@ -410,19 +462,46 @@ def _build_native_rows(
         native_rows.append(
             {
                 "station_id": pid,
-                "station_name": station_name,
-                "water_body_name": _opt_str(props.get("river"), label=f"{pid}.tr.river"),
-                "elevation_m": _opt_float(props.get("quote"), label=f"{pid}.tr.quote"),
-                "drainage_area_km2": _opt_float(props.get("basin_surface"), label=f"{pid}.tr.basin_surface"),
                 "latitude": lat,
                 "longitude": lon,
-                "station_code": None,
-                "gauge_zero_m": _opt_float(props.get("zero_hydrometric"), label=f"{pid}.tr.zero_hydrometric"),
-                "has_datum_shift_note": False,
-                "weir_backwater_note": _opt_str(props.get("note"), label=f"{pid}.tr.note"),
                 "source_registry": "rischi_naturali",
+                "has_datum_shift_note": False,
                 "record_start_date": None,
                 "record_end_date": None,
+                "denominazione": None,
+                "corso_acqua": None,
+                "quota_stazione": None,
+                "superficie_bacino": None,
+                "codice_stazione": None,
+                "zero_idrometrico": None,
+                "bacino_idrografico": None,
+                "comune": None,
+                "codice_istat_comune": None,
+                "sigla_prov": None,
+                "indirizzo_localita": None,
+                "tipo_staz": None,
+                "data_inizio_dati": None,
+                "data_fine_dati": None,
+                "note": _opt_str(props.get("note"), label=f"{pid}.tr.note"),
+                "name": station_name,
+                "river": _opt_str(props.get("river"), label=f"{pid}.tr.river"),
+                "quote": _opt_float(props.get("quote"), label=f"{pid}.tr.quote"),
+                "basin_surface": _opt_float(props.get("basin_surface"), label=f"{pid}.tr.basin_surface"),
+                "zero_hydrometric": _opt_float(props.get("zero_hydrometric"), label=f"{pid}.tr.zero_hydrometric"),
+                "basin": _opt_str(props.get("basin"), label=f"{pid}.tr.basin"),
+                "municipality": _opt_str(props.get("municipality"), label=f"{pid}.tr.municipality"),
+                "province": _opt_str(props.get("province"), label=f"{pid}.tr.province"),
+                "province_sign": _opt_str(props.get("province_sign"), label=f"{pid}.tr.province_sign"),
+                "region": _opt_str(props.get("region"), label=f"{pid}.tr.region"),
+                "area": _opt_str(props.get("area"), label=f"{pid}.tr.area"),
+                "locality": _opt_str(props.get("locality"), label=f"{pid}.tr.locality"),
+                "station_type": _opt_str(props.get("station_type"), label=f"{pid}.tr.station_type"),
+                "date_start_publication": _opt_str(
+                    props.get("date_start_publication"), label=f"{pid}.tr.date_start_publication"
+                ),
+                "stazione": None,
+                "flora_comune": None,
+                "periodo": None,
             }
         )
 
@@ -466,20 +545,44 @@ def _build_native_rows(
         native_rows.append(
             {
                 "station_id": pid,
-                "station_name": station_name,
-                # Do not parse water_body_name out of the composite "Orba a Casalcermelli" label.
-                "water_body_name": None,
-                "elevation_m": None,
-                "drainage_area_km2": None,
                 "latitude": geom_lat,
                 "longitude": geom_lon,
-                "station_code": None,
-                "gauge_zero_m": None,
-                "has_datum_shift_note": False,
-                "weir_backwater_note": None,
                 "source_registry": "flora",
+                "has_datum_shift_note": False,
                 "record_start_date": date(min(years), 1, 1) if years else None,
                 "record_end_date": date(max(years), 12, 31) if years else None,
+                "denominazione": None,
+                "corso_acqua": None,
+                "quota_stazione": None,
+                "superficie_bacino": None,
+                "codice_stazione": None,
+                "zero_idrometrico": None,
+                "bacino_idrografico": None,
+                "comune": None,
+                "codice_istat_comune": None,
+                "sigla_prov": None,
+                "indirizzo_localita": None,
+                "tipo_staz": None,
+                "data_inizio_dati": None,
+                "data_fine_dati": None,
+                "note": None,
+                "name": None,
+                "river": None,
+                "quote": None,
+                "basin_surface": None,
+                "zero_hydrometric": None,
+                "basin": None,
+                "municipality": None,
+                "province": None,
+                "province_sign": None,
+                "region": None,
+                "area": None,
+                "locality": None,
+                "station_type": None,
+                "date_start_publication": None,
+                "stazione": station_name,
+                "flora_comune": _opt_str(attrs.get("comune"), label=f"{pid}.flora.comune"),
+                "periodo": _opt_str(attrs.get("periodo"), label=f"{pid}.flora.periodo"),
             }
         )
 
@@ -992,24 +1095,28 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = (),
+    metadata_fields: tuple[StationMetadataField, ...] = (),
 ) -> None:
-    """Publish deterministic v3 ``it_piemonte`` catalogue tables, metadata, ``station_codes.json``, and descriptor."""
+    """Publish deterministic v4 ``it_piemonte`` catalogue tables, metadata, ``station_codes.json``, and descriptor."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
+    from rivretrieve._internal.providers.it_piemonte.origins import STATION_METADATA_FIELDS
+    from rivretrieve._internal.providers.it_piemonte.station_metadata import project_station_metadata
 
     station_codes: dict[str, dict[str, object]] = {}
     for row in native_table.data.sort("station_id").iter_rows(named=True):
         entry: dict[str, object] = {
             "has_datum_shift_note": bool(row["has_datum_shift_note"]),
         }
-        if row["station_code"] is not None:
-            entry["station_code"] = str(row["station_code"])
-        if row["gauge_zero_m"] is not None:
-            entry["gauge_zero_m"] = float(row["gauge_zero_m"])
-        if row["weir_backwater_note"] is not None:
-            entry["weir_backwater_note"] = str(row["weir_backwater_note"])
+        if row["codice_stazione"] is not None:
+            entry["station_code"] = str(row["codice_stazione"])
+        gauge_zero = row["zero_idrometrico"] if row["zero_idrometrico"] is not None else row["zero_hydrometric"]
+        if gauge_zero is not None:
+            entry["gauge_zero_m"] = float(gauge_zero)
+        if row["note"] is not None:
+            entry["weir_backwater_note"] = str(row["note"])
         station_codes[str(row["station_id"])] = entry
     station_codes_bytes = (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    station_metadata, field_catalog = project_station_metadata(native_table, catalogue.stations)
     publish_catalogue_dir(
         Path(out_dir),
         provider_info=catalogue.provider_info,
@@ -1020,7 +1127,13 @@ def write_catalogue(
         origins=(STATION_CATALOGUE_ORIGINS,),
         build_inputs=build_inputs,
         native_table=native_table,
-        metadata_fields=metadata_fields,
+        metadata_fields=metadata_fields or STATION_METADATA_FIELDS,
+        station_metadata=station_metadata,
+        metadata_field_catalog=field_catalog,
+        metadata_implementation=(
+            "src/rivretrieve/_internal/providers/it_piemonte/station_metadata.py",
+            "project_station_metadata",
+        ),
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
         extra_files={"station_codes.json": station_codes_bytes},

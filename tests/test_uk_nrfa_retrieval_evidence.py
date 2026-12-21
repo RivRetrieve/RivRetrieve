@@ -854,10 +854,9 @@ def test_recorded_public_ni_station_flags_and_historical_depth(
     ni_replay = _ExactReceiptReplay((_pair(verif_root, "gdf-201002-ni-2020-01.json"),))
     monkeypatch.setattr(discovery, "HttpClient", lambda: ni_replay)
     ni_sel = rr.pick(rr.find(provider="uk_nrfa", station="201002"), variant="gdf")
-    ni_meta = rr.metadata(ni_sel, view="source")
-    elev_row = ni_meta.filter(pl.col("attribute_role") == "elevation").row(0, named=True)
-    assert elev_row["source_datum"] == "Malin Head"
-    assert elev_row["source_value"] == "61.0"
+    ni_meta = rr.metadata(ni_sel).row(0, named=True)
+    assert ni_meta["elevation_datum"] == "Malin Head"
+    assert ni_meta["elevation_m"] == 61.0
     ni_res = rr.fetch(ni_sel, start="2020-01-03", end="2020-01-03", cache="bypass", on_issue="raise")
     assert ni_res.data["time"].to_list() == [datetime(2020, 1, 3, 0, 0, 0)]
     assert ni_res.data["value"].to_list() == [4.468]

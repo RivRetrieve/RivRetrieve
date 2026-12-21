@@ -23,7 +23,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 _ETRS89_CRS = MappedCrsConversion(
     ConversionName("nl_rws.etrs89_to_epsg4258"),
@@ -53,13 +53,17 @@ STATION_METADATA_NOTICE = (
     "Public Domain Mark 1.0 / CC0 1.0 (https://www.rijkswaterstaat.nl/copyright, "
     "https://data.overheid.nl/dataset/9442-waterinfo-rijkswateren); recommended "
     "attribution is 'Bron: Rijkswaterstaat – Waterwebservices'. Source station "
-    "names remain unchanged; this metadata projection is produced by RivRetrieve."
+    "names and descriptions remain unchanged; this metadata projection is "
+    "produced by RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (MetadataField("station_name", "Naam"),)
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField("Naam", "String", core_column="station_name"),
+    StationMetadataField("Omschrijving", "String"),
+)
 
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/nl_rws/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/nl_rws/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/nl_rws/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/nl_rws/origins.py", "STATION_METADATA_NOTICE"),

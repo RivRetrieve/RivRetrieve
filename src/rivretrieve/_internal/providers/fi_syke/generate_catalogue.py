@@ -50,6 +50,9 @@ NATIVE_SOURCE_SCHEMA = pl.Schema(
         "KuntaNimi": pl.String,
         "VesalNimi": pl.String,
         "PaaVesalNimi": pl.String,
+        "JarviNimi": pl.String,
+        "JarviNro": pl.String,
+        "Tila_Id": pl.Int64,
         "KoordErTmIta": pl.Int64,
         "KoordErTmPohj": pl.Int64,
         "KoordYkIta": pl.Int64,
@@ -110,6 +113,9 @@ def station_native_table(
                 "KuntaNimi": row["KuntaNimi"],
                 "VesalNimi": row["VesalNimi"],
                 "PaaVesalNimi": row["PaaVesalNimi"],
+                "JarviNimi": row.get("JarviNimi"),
+                "JarviNro": row.get("JarviNro"),
+                "Tila_Id": _optional_int(row.get("Tila_Id"), "Tila_Id"),
                 "KoordErTmIta": row["KoordErTmIta"],
                 "KoordErTmPohj": row["KoordErTmPohj"],
                 "KoordYkIta": row["KoordYkIta"],
@@ -133,6 +139,14 @@ def _required_int(value: object) -> int:
     if not isinstance(value, bool) and isinstance(value, int):
         return value
     raise FatalContractError(f"fi_syke Paikka row has a non-integer Suure_Id: {value!r}")
+
+
+def _optional_int(value: object, field_name: str) -> int | None:
+    if value is None:
+        return None
+    if not isinstance(value, bool) and isinstance(value, int):
+        return value
+    raise FatalContractError(f"fi_syke Paikka row has a non-integer {field_name}: {value!r}")
 
 
 def _ertm_to_etrs89_latitude(easting: object, northing: object) -> float:

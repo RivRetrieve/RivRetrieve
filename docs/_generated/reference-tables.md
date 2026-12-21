@@ -77,46 +77,41 @@ These library-wide values apply to `find` and `pick`, including result views. `q
 
 Identity and facts are separate. Nullable facts carry explicit evidence states; admission and inventory are not completeness scores. Use to_bundle for lossless exports.
 
-### Station metadata summary
+### Station metadata core
 
 | Column | Polars dtype |
 | --- | --- |
 | `provider_id` | `String` |
 | `station_id` | `String` |
 | `station_name` | `String` |
+| `water_body_name` | `String` |
 | `latitude` | `Float64` |
 | `longitude` | `Float64` |
 | `crs` | `String` |
-| `water_body_name_field` | `List(String)` |
-| `water_body_name_value` | `List(String)` |
-| `drainage_area_field` | `List(String)` |
-| `drainage_area_value` | `List(String)` |
-| `drainage_area_unit` | `List(String)` |
-| `elevation_field` | `List(String)` |
-| `elevation_value` | `List(String)` |
-| `elevation_unit` | `List(String)` |
-| `elevation_datum` | `List(String)` |
+| `drainage_area_km2` | `Float64` |
+| `elevation_m` | `Float64` |
+| `elevation_datum` | `String` |
 
-### Source metadata frame
+### Station metadata fields
 
 | Column | Polars dtype |
 | --- | --- |
 | `provider_id` | `String` |
-| `station_id` | `String` |
+| `column` | `String` |
 | `source_field` | `String` |
-| `source_scope` | `String` |
-| `source_value` | `String` |
-| `source_dtype` | `String` |
+| `core_column` | `String` |
+| `in_extra` | `Boolean` |
+| `dtype` | `String` |
 | `source_unit` | `String` |
-| `state` | `Enum(categories=['value', 'source_null', 'no_metadata'])` |
-| `attribute_role` | `Enum(categories=['station_name', 'water_body_name', 'drainage_area', 'elevation'])` |
+| `datum` | `String` |
+| `datum_column` | `String` |
+| `source_scope` | `String` |
 | `support_fact` | `String` |
-| `source_datum` | `String` |
-| `source_datum_field` | `String` |
-| `source_datum_dtype` | `String` |
 | `datum_support_fact` | `String` |
+| `description` | `String` |
+| `reference_url` | `String` |
 
-See `metadata` above and [station metadata](station-metadata.md) for name alternatives, JSON decoding and absence states.
+See `metadata` and `metadata_fields` above and [station metadata](station-metadata.md) for core harmonization, native extra columns and field provenance.
 
 ### Observation frame
 
@@ -190,7 +185,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `si_arso` | live | none | 619 | 5628 | 0 | 5514 |
 | `th_thaiwater` | live | none | 825 | 1096 | 554 | 0 |
 | `uk_nrfa` | live | none | 1604 | 9052 | 0 | 0 |
-| `usgs_nwis` | live | none | 29642 | 63502 | 0 | 114350 |
+| `usgs_nwis` | live | none | 29625 | 63469 | 0 | 114281 |
 
 ### Packaged access coordinates
 

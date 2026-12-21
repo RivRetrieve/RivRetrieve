@@ -13,6 +13,7 @@ import pytest
 @pytest.mark.governing(
     "maintenance/catalogue/it_piemonte/official",
     "maintenance/catalogue/it_piemonte/official/selection.json",
+    "maintenance/catalogue/it_piemonte/station_metadata.json",
 )
 def test_selected_inputs_publish_deterministic_catalogue(
     retained_evidence_root: Path,
