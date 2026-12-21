@@ -956,3 +956,56 @@ def test_forged_private_credential_request_lacks_internal_authority(consumer: st
             from rivretrieve._internal.recordings import ReplayTransport
 
             ReplayTransport([])._resolve(forged)
+
+
+def test_http_client_mounts_host_scoped_tls_adapter_with_strict_verification() -> None:
+    import ssl
+
+    import requests
+
+    from rivretrieve._internal.request_policy import (
+        OperatingRecommendation,
+        PublisherServicePolicy,
+        resolve_service_policy,
+    )
+
+    policy = resolve_service_policy(
+        PublisherServicePolicy(
+            service_id="sample.tls_scoped",
+            host_origins=("https://ceh.cedex.es",),
+            operations=("catalogue_capture",),
+            recommendations=OperatingRecommendation(minimum_interval_seconds=0.5, max_in_flight=1),
+            tls_ciphers="DEFAULT:AES256-GCM-SHA384",
+        ),
+        provider_ids=("es_cedex",),
+    )
+
+    client = HttpClient(service_policy=policy)
+    try:
+        session = client._session()
+        default_adapter = session.get_adapter("https://example.org/data")
+        evil_adapter = session.get_adapter("https://ceh.cedex.es.evil.example/data")
+        prep_root = session.prepare_request(requests.Request("GET", "https://ceh.cedex.es"))
+        cedex_root_adapter = session.get_adapter(prep_root.url)
+        cedex_path_adapter = session.get_adapter("https://ceh.cedex.es/anuarioaforos/demarcaciones.asp")
+
+        assert cedex_root_adapter is cedex_path_adapter
+        assert cedex_path_adapter is not default_adapter
+        assert evil_adapter is default_adapter
+
+        ssl_ctx = cedex_path_adapter.poolmanager.connection_pool_kw["ssl_context"]
+        assert isinstance(ssl_ctx, ssl.SSLContext)
+        assert ssl_ctx.verify_mode is ssl.CERT_REQUIRED
+        assert ssl_ctx.check_hostname is True
+        assert ssl_ctx.minimum_version >= ssl.TLSVersion.TLSv1_2
+        assert any(cipher["name"] == "AES256-GCM-SHA384" for cipher in ssl_ctx.get_ciphers())
+        assert "ssl_context" not in default_adapter.poolmanager.connection_pool_kw
+    finally:
+        client.close()
+
+    plain_client = HttpClient()
+    try:
+        plain_session = plain_client._session()
+        assert plain_session.get_adapter("https://ceh.cedex.es/foo") is plain_session.get_adapter("https://example.org/")
+    finally:
+        plain_client.close()

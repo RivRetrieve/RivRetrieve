@@ -411,7 +411,7 @@ These types are not re-exported from `rivretrieve`. Their headings identify thei
 
 ::: rivretrieve._internal.request_policy.EffectiveServicePolicy
     options:
-      members: [service_id, provider_ids, host_origins, operations, auth_tier, settings, quotas, server_feedback, rate_limit_feedback, user_agent, retryable_status_codes, notes, minimum_interval_seconds, max_in_flight, max_quota_wait_seconds, timeout_seconds, stream_read_timeout_seconds, backoff_seconds, max_attempts, max_retry_delay_seconds, max_pending_results, stream_chunk_bytes, batch_size, page_size, request_window_days, request_window_years]
+      members: [service_id, provider_ids, host_origins, operations, auth_tier, settings, quotas, server_feedback, rate_limit_feedback, user_agent, retryable_status_codes, tls_ciphers, notes, minimum_interval_seconds, max_in_flight, max_quota_wait_seconds, timeout_seconds, stream_read_timeout_seconds, backoff_seconds, max_attempts, max_retry_delay_seconds, max_pending_results, stream_chunk_bytes, batch_size, page_size, request_window_days, request_window_years]
 
 ### EffectivePolicy
 

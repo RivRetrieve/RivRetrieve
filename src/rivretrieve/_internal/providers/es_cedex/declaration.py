@@ -14,6 +14,7 @@ _CEDEX_PORTAL_POLICY = PublisherServicePolicy(
     host_origins=("https://ceh.cedex.es",),
     operations=("catalogue_capture",),
     recommendations=DEFAULT_SERVICE_POLICY.recommendations,
+    tls_ciphers="DEFAULT:AES256-GCM-SHA384",
     notes=(
         "MITECO and CEH-CEDEX publish no numeric request rate limit for ceh.cedex.es/anuarioaforos/; "
         "ceh.cedex.es negotiates static RSA TLSv1.2 (AES256-GCM-SHA384)."
