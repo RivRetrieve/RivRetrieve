@@ -153,6 +153,7 @@ established. A dash means the provider declares no field for that role.
 | [`pl_imgw`](providers/pl_imgw.md) | — | — | `area` (square kilometre) | `gauge_altitude` (m) | — |
 | [`si_arso`](providers/si_arso.md) | `Postaja`, `VODOMERNA POSTAJA`, `dropdown_postaja` | `VODOTOK`, `Vodotok`, `dropdown_vodotok` | `F (km2)`, `ZALEDJE - F (km2)` (km2) | — | `AKTIVNOST`, `H_do`, `H_od`, `Q_do`, `Q_od`, `T_do`, `T_od`; `STACIONAŽA (km)`, `Stacionaža (km)` (km) |
 | [`th_thaiwater`](providers/th_thaiwater.md) | — | — | — | — | — |
+| [`uk_ea`](providers/uk_ea.md) | `label` | `riverName` | `catchmentArea` (km2) | — | `RLOIid`, `colocatedStation`, `dataQualityMessage`, `dateClosed`, `dateOpened`, `nrfaStationID`, `stationGuid`, `stationReference`, `status`, `statusReason`, `wiskiID` |
 | [`uk_nrfa`](providers/uk_nrfa.md) | `name` | `river` | `catchment-area` (km²) | `station-level` (m) | — |
 | [`usgs_nwis`](providers/usgs_nwis.md) | `monitoring_location_name` | — | `drainage_area` (sq mi) | `altitude` (feet) | `altitude_accuracy` (feet); `altitude_method_code`, `altitude_method_name`, `basin_code`, `country_code`, `county_code`, `county_name`, `district_code`, `horizontal_position_method_code`, `horizontal_positional_accuracy_code`, `hydrologic_unit_code`, `id`, `original_horizontal_datum`, `site_type`, `site_type_code`, `state_code`, `state_name`, `time_zone_abbreviation`, `uses_daylight_savings`, `vertical_datum_name`; `contributing_drainage_area` (sq mi) |
 <!-- fields-by-provider:end -->
@@ -592,6 +593,28 @@ No provider-specific station metadata fields are declared in the packaged catalo
 <summary><code>th_thaiwater</code> (0 fields)</summary>
 
 No provider-specific station metadata fields are declared in the packaged catalogue. Core geometry (`latitude`, `longitude`, `crs`) comes from the station catalogue; other shared core metadata columns are null.
+
+</details>
+
+<details>
+<summary><code>uk_ea</code> (14 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `label` | `station_name` | Yes | `List(String)` | - | `hydrology_station_listing` | Published name or names of the station. | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
+| `riverName` | `water_body_name` | Yes | `List(String)` | - | `hydrology_station_listing` | Name or names of the river, or other water body, associated with the station. | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
+| `catchmentArea` | `drainage_area_km2` | No | `Float64` | `km2` | `hydrology_station_listing` | Area of the catchment related to this sampling point. | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
+| `dateOpened` | - | Yes | `Date` | - | `hydrology_station_listing` | Date on which the station opened. | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
+| `dateClosed` | - | Yes | `List(Date)` | - | `hydrology_station_listing` | Date or dates on which the station closed. | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
+| `stationGuid` | - | Yes | `List(String)` | - | `hydrology_station_listing` | Station unique identifier; may differ from station_id where the identifier was ambiguous. | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
+| `wiskiID` | - | Yes | `List(String)` | - | `hydrology_station_listing` | Identifier for the station in the WISKI hydrology dataset. | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
+| `stationReference` | - | Yes | `String` | - | `hydrology_station_listing` | Identifier for the telemetry feed used by the Environment Agency's National Flood Forecasting System. | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
+| `RLOIid` | - | Yes | `List(String)` | - | `hydrology_station_listing` | Identifier for the station, as used by River Levels On the Internet. | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
+| `nrfaStationID` | - | Yes | `String` | - | `hydrology_station_listing` | ID of the corresponding station in the National River Flow Archive (NRFA). | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
+| `colocatedStation` | - | Yes | `List(String)` | - | `hydrology_station_listing` | Identifiers of stations at the same location, in the same form as station_id. They may be outside this catalogue. | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
+| `status` | - | Yes | `List(String)` | - | `hydrology_station_listing` | Labels indicating whether the station is active, suspended or closed. As listed on 19 December 2026; may since have changed. | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
+| `statusReason` | - | Yes | `String` | - | `hydrology_station_listing` | Some explanation of the status, or change in status, of the station. As listed on 19 December 2026; may since have changed. | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
+| `dataQualityMessage` | - | Yes | `String` | - | `hydrology_station_listing` | Some explanation of the data quality statement of the station. As listed on 19 December 2026; may since have changed. | [Agency docs](https://environment.data.gov.uk/hydrology/doc/reference) |
 
 </details>
 
