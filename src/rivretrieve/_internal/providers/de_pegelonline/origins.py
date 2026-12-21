@@ -57,13 +57,6 @@ STATION_CATALOGUE_ORIGINS = {
     "crs": Field(NativeColumn("latitude"), _CRS_FROM_COORDINATE_PRESENCE),
 }
 
-# `source_scope`/`source_facts` are left at their defaults: these fields are
-# exposed straight from the historical native table's own flat columns (no
-# supplementary source, no per-field override), matching lt_lhmt's pattern.
-# `agency`, `number`, `km` and `remark` have no fitting SOURCE_METADATA_SCHEMA
-# attribute_role (station_name/water_body_name/drainage_area/elevation) and are
-# not forced into one; they remain preserved verbatim in the retained native
-# table instead. See the implementation PR description for this judgment call.
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField("longname", "String", core_column="station_name"),
     StationMetadataField("shortname", "String"),

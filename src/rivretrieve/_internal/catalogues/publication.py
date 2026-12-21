@@ -351,6 +351,12 @@ def _validate_native_metadata_projection(
                 )
                 if not actual_datum.eq_missing(expected_datum).all():
                     raise FatalContractError("Station metadata datum conflicts with its historical native projection")
+                if (
+                    datum_entry["in_extra"]
+                    and sum(1 for item in fields if item.core_column == "elevation_m") == 1
+                    and not metadata["elevation_datum"].eq_missing(projected["elevation_datum"]).all()
+                ):
+                    raise FatalContractError("Station metadata datum conflicts with its historical native projection")
 
 
 _METADATA_MODULE = "src/rivretrieve/_internal/catalogues/station_metadata.py"
