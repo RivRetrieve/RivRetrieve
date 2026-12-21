@@ -9,7 +9,7 @@
 | Published by | Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP) |
 | Quantities | Historical daily discharge and monthly mean discharge |
 | Stations in the catalogue | 784. Availability depends on period |
-| Station metadata | Station name and elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name and elevation in core; region, commune, basin hierarchy, province list, installation date, station type, status, and `source_scopes` in `extra=True`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit (bulk archive download). Inspect with `rr.policy("cl_dga")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Access | Explicit national DGA archive download, then local retrieval |
@@ -172,10 +172,17 @@ snapshot, rather than permanent availability promises.
 Packaged station metadata exposes `NOMBRE ESTACION` in core `station_name` and
 positive `ALTITUD` values in metres (`m`, vertical datum unknown) in core
 `elevation_m` (with verbatim integer `ALTITUD` also available via `extra=True`).
-Water-body names and drainage areas are not published in these files, and
-horizontal coordinate reference systems (`crs`) remain unknown. Placeholder
-`ALTITUD=0` entries (present at 84 of the 784 stations in the verified snapshot)
-are withheld as `null` rather than returned as `0 m`. See the
+Passing `extra=True` also returns ten regional, basin, administrative, and
+status fields (`COD_REGION`, `REGION`, `COMUNA`, `Cuenca`, `SubCuenca`,
+`SubSubCuenca`, `Provincia`, `Fecha Instalación`, `Tipo de Estación`,
+`estado_estacion`) plus `source_scopes`, which lists which DGA source tables
+(`mapas2_historico`, `informe_nacional`, `mapas2_visor`) contributed metadata
+for each station. `Provincia` is returned as a list of strings because three
+stations appear under two provinces in DGA's published tables. Water-body names
+and drainage areas are not published in these files, and horizontal coordinate
+reference systems (`crs`) remain unknown. Placeholder `ALTITUD=0` entries
+(present at 84 of the 784 stations in the verified snapshot) are withheld as
+`null` rather than returned as `0 m`. See the
 [station metadata guide](../station-metadata.md),
 [Fields by provider](../station-metadata.md#fields-by-provider), and
 `rr.metadata_fields("cl_dga")` for shared columns and field metadata.

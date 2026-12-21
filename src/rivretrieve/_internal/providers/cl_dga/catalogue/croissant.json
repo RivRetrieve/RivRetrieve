@@ -76,16 +76,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "f15d1014d8987834154a90776cd5bbb7bacf3afeda700125020680fa7c80b3af",
-      "contentSize": "23181 B"
+      "sha256": "0bc855c3732f7690320a7581757be3a3295d4d7486e34d49357cd63753a21405",
+      "contentSize": "23423 B"
     },
     {
       "@id": "provenance_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "386b7bb732076e92148c8f5a3367f42d8067a88a1663d842d475d6f02013edd4",
-      "contentSize": "2715 B"
+      "sha256": "14faf6237e0c73a67d5b826d34da65f06519ac1023476ce6c41d77fa2da5821a",
+      "contentSize": "2863 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -100,31 +100,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "03e52568829ac41e78b3f9a7381b0801318e58ad9976056c5c9399b0b8f0a2c9",
-      "contentSize": "2363 B"
+      "sha256": "0b42b71141e04737f81a43f0fea3bdcf8e797d88895c45b402603dfed6edc27a",
+      "contentSize": "2494 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "bdcfe4c1b7deba70bbd9ee91fe598ae12371f6ee6d7b5f8d24dc81a897c84cb4",
-      "contentSize": "1388 B"
+      "sha256": "c1e3e229b1572e6e2ee768846bbc7dac3ab83a36ca370f3fcc28d79118d47c38",
+      "contentSize": "1405 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "b15a83c6dfaec1585e9c0a44b4e90f0d5e0ca3c9c20dad54ca1030dc3fcc9dea",
-      "contentSize": "1565 B"
+      "sha256": "40eb071e1ad4283b4ee8a9124e18af45e480e6987bf175ee54b2e94e96dedbfa",
+      "contentSize": "1591 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "e2faa0dc1c635ffb136ec36d1b7a6ebd49145c0e864df813befd6f1dd170ead5",
+      "sha256": "2b8085b36d4a90f148ca2a7af0b5dabe08ffc1d2347fa746b4174264d50ac0ea",
       "contentSize": "118 B"
     },
     {
@@ -156,16 +156,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "486a606690d0288181f4d5d97c9276a4dfdfcc94eeb21e885a7c39be5c5cfe41",
-      "contentSize": "16610 B"
+      "sha256": "63bbbf61597a28542387c23566ad19320bd3901890cf8453e4d49ae97ccf350f",
+      "contentSize": "37873 B"
     },
     {
       "@id": "metadata_fields.json",
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "5842ad584b06a2fbbc487df3711c75326d57cb88f392992b7bc1dd831d0f1c42",
-      "contentSize": "692 B"
+      "sha256": "4463c830d57b152bd4a333b0e45116f89d9888ed47768e3f7a33dcd90ef658f8",
+      "contentSize": "4382 B"
     }
   ],
   "recordSet": [
@@ -978,9 +978,226 @@
             "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
             "description": "Select the exact name key in provenance_facts."
           }
+        },
+        {
+          "@id": "station_metadata/COD_REGION",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "COD_REGION"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.mapas2_historico.COD_REGION",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/REGION",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "REGION"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.mapas2_historico.REGION",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/COMUNA",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "COMUNA"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.mapas2_historico.COMUNA",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/Cuenca",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "Cuenca"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.informe_nacional.Cuenca",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/SubCuenca",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "SubCuenca"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.informe_nacional.SubCuenca",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/SubSubCuenca",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "SubSubCuenca"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.informe_nacional.SubSubCuenca",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/Provincia",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "isArray": true,
+          "arrayShape": "-1",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "Provincia"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.informe_nacional.Provincia",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/Fecha%20Instalaci%C3%B3n",
+          "@type": "cr:Field",
+          "dataType": "sc:Date",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "Fecha Instalación"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.informe_nacional.Fecha Instalación",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/Tipo%20de%20Estaci%C3%B3n",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "Tipo de Estación"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.informe_nacional.Tipo de Estación",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/estado_estacion",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "estado_estacion"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.mapas2_visor.estado_estacion",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/source_scopes",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "isArray": true,
+          "arrayShape": "-1",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "source_scopes"
+            }
+          }
         }
       ],
-      "description": "Station metadata from Chile's Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP), published via Estadística Hidrométrica (https://mapas2.mop.gob.cl/). Packaged catalogues and station metadata are excluded from RivRetrieve's MIT software licence; source material remains governed by MOP terms (https://www.mop.gob.cl/condiciones-de-uso/), which authorize non-commercial reproduction with clear citation and may require written permission for commercial reuse, while a dataset-specific open licence remains unestablished. Source station names and elevations are preserved without hydrological interpretation; ALTITUD=0 placeholders are withheld as source_null and vertical datum remains unknown. Processing and projection: RivRetrieve."
+      "description": "Station metadata from Chile's Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP), published via Estadística Hidrométrica (https://mapas2.mop.gob.cl/). Packaged catalogues and station metadata are excluded from RivRetrieve's MIT software licence; source material remains governed by MOP terms (https://www.mop.gob.cl/condiciones-de-uso/), which authorize non-commercial reproduction with clear citation and may require written permission for commercial reuse, while a dataset-specific open licence remains unestablished. Source station metadata values and elevations are preserved without hydrological interpretation; ALTITUD=0 placeholders are withheld as null and vertical datum remains unknown. Processing and projection: RivRetrieve."
     },
     {
       "@id": "provenance_facts",
