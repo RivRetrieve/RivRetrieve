@@ -170,6 +170,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         "source.station.schema_and_docs",
         "source.provider.license",
         "source.provider.terms",
+        "source.provider.datapolicy",
     ),
     required_statements=(StatementRequirement("license", require_fact=True),),
     forbidden_statement_kinds=("citation",),
@@ -194,7 +195,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         "Creative commons Erkännande 4.0 SE (CC BY 4.0 SE) open licence and SMHI fair-use/caching "
         "guidelines from villkor-for-anvandning and smhis-datapolicy; no fixed citation string"
     ),
-    terms_source_facts=("source.provider.license", "source.provider.terms"),
+    terms_source_facts=("source.provider.license", "source.provider.terms", "source.provider.datapolicy"),
     provider_transformation_name="RivRetrieve se_smhi identity and offline discovery capabilities",
 )
 

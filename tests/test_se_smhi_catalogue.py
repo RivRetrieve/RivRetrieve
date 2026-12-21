@@ -9,6 +9,7 @@ import polars as pl
 import pytest
 
 from rivretrieve._internal.acquisition_provenance import (
+    AcquisitionProvenance,
     AcquisitionRecord,
     FactBinding,
     NativeTableIdentity,
@@ -22,6 +23,7 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.se_smhi.generate_catalogue import (
     build_catalogue,
     csv_has_observations,
+    selected_supporting_inputs,
     station_native_table,
 )
 from rivretrieve._internal.providers.se_smhi.origins import (
@@ -96,7 +98,7 @@ def _station(
     }
 
 
-def _synthetic_param_payloads() -> dict[str, dict[str, object]]:
+def _synthetic_param_payloads() -> dict[str, dict[str, list[dict[str, object]]]]:
     s_abisko = _station(2357, "ABISKO")
     s_zero_coord = _station(
         10434, "BARLINGBO", lat=0.0, lon=0.0, active=False, owner="Extern", measuring_stations="ADDITIONAL"
@@ -126,31 +128,39 @@ def _synthetic_param_payloads() -> dict[str, dict[str, object]]:
     }
 
 
-def _synthetic_provenance(native_sha: str = "a" * 64) -> object:
+def _synthetic_provenance(native_sha: str = "a" * 64) -> AcquisitionProvenance:
     rec_terms = RecordingReference(
         recording_id="se-smhi-terms-villkor",
-        repository_path="maintenance/catalogue/se_smhi/official/access_web/se-smhi-terms-villkor.body",
+        repository_path="maintenance/catalogue/se_smhi/official/access_v1/se-smhi-terms-villkor.body",
         source_url="https://www.smhi.se/data/om-smhis-data/villkor-for-anvandning",
-        retrieved_at="2026-12-21T12:12:17+00:00",
+        retrieved_at=datetime(2026, 12, 21, 12, 12, 17, tzinfo=UTC),
         media_type="text/html",
         sha256="b" * 64,
     )
+    rec_datapolicy = RecordingReference(
+        recording_id="se-smhi-terms-datapolicy",
+        repository_path="maintenance/catalogue/se_smhi/official/access_v1/se-smhi-terms-datapolicy.body",
+        source_url="https://www.smhi.se/data/om-smhis-data/smhis-datapolicy",
+        retrieved_at=datetime(2026, 12, 21, 12, 12, 19, tzinfo=UTC),
+        media_type="text/html",
+        sha256="d" * 64,
+    )
     rec_params = RecordingReference(
         recording_id="se-smhi-param-1-stations",
-        repository_path="maintenance/catalogue/se_smhi/official/access_web/se-smhi-param-1-stations.body",
+        repository_path="maintenance/catalogue/se_smhi/official/access_v1/se-smhi-param-1-stations.body",
         source_url="https://opendata-download-hydroobs.smhi.se/api/version/1.0/parameter/1.json",
-        retrieved_at="2026-12-21T12:12:29+00:00",
+        retrieved_at=datetime(2026, 12, 21, 12, 12, 29, tzinfo=UTC),
         media_type="application/json",
         sha256="c" * 64,
     )
     acquisitions = (
         AcquisitionRecord(
-            acquisition_id="se-smhi-param-1-stations",
+            acquisition_id="se-smhi-parameter-listings-2026-12-21",
             method="http_request",
             instant_type="retrieval",
             description="SMHI HydroObs parameter station listings",
             requested_from=("https://opendata-download-hydroobs.smhi.se/api/version/1.0/parameter/1.json",),
-            retrieved_at_start="2026-12-21T12:12:29+00:00",
+            retrieved_at_start=datetime(2026, 12, 21, 12, 12, 29, tzinfo=UTC),
             recording_ids=("se-smhi-param-1-stations",),
         ),
         AcquisitionRecord(
@@ -159,8 +169,17 @@ def _synthetic_provenance(native_sha: str = "a" * 64) -> object:
             instant_type="retrieval",
             description="SMHI Villkor för användning",
             requested_from=("https://www.smhi.se/data/om-smhis-data/villkor-for-anvandning",),
-            retrieved_at_start="2026-12-21T12:12:17+00:00",
+            retrieved_at_start=datetime(2026, 12, 21, 12, 12, 17, tzinfo=UTC),
             recording_ids=("se-smhi-terms-villkor",),
+        ),
+        AcquisitionRecord(
+            acquisition_id="se-smhi-terms-datapolicy",
+            method="http_request",
+            instant_type="retrieval",
+            description="SMHI datapolicy",
+            requested_from=("https://www.smhi.se/data/om-smhis-data/smhis-datapolicy",),
+            retrieved_at_start=datetime(2026, 12, 21, 12, 12, 19, tzinfo=UTC),
+            recording_ids=("se-smhi-terms-datapolicy",),
         ),
     )
     bindings = (
@@ -176,13 +195,19 @@ def _synthetic_provenance(native_sha: str = "a" * 64) -> object:
                 "source.station_product.observation_witnesses",
             ),
             source_id="se_smhi",
-            acquisition_id="se-smhi-param-1-stations",
+            acquisition_id="se-smhi-parameter-listings-2026-12-21",
         ),
         FactBinding(
             fact_group="terms_villkor",
             facts=("source.provider.license", "source.provider.terms"),
             source_id="se_smhi",
             acquisition_id="se-smhi-terms-villkor",
+        ),
+        FactBinding(
+            fact_group="terms_datapolicy",
+            facts=("source.provider.datapolicy",),
+            source_id="se_smhi",
+            acquisition_id="se-smhi-terms-datapolicy",
         ),
     )
     statements = (
@@ -202,7 +227,7 @@ def _synthetic_provenance(native_sha: str = "a" * 64) -> object:
             sha256=native_sha,
             byte_size=1234,
         ),
-        (rec_params, rec_terms),
+        (rec_params, rec_terms, rec_datapolicy),
         acquisitions=acquisitions,
         source_bindings=bindings,
         statements=statements,
@@ -265,6 +290,70 @@ def test_station_native_table_rejects_cross_parameter_drift() -> None:
             witnessed_empty=set(),
             retrieved_at=_RETRIEVED_AT,
         )
+
+
+def test_station_native_table_rejects_invalid_witnesses_and_half_missing_coords() -> None:
+    payloads = _synthetic_param_payloads()
+    with pytest.raises(FatalContractError, match="both non-empty and empty"):
+        station_native_table(
+            payloads,
+            witnessed_nonempty={("2357", "1")},
+            witnessed_empty={("2357", "1")},
+            retrieved_at=_RETRIEVED_AT,
+        )
+    with pytest.raises(FatalContractError, match="absent from parameter listings"):
+        station_native_table(
+            payloads,
+            witnessed_nonempty={("999999", "1")},
+            witnessed_empty=set(),
+            retrieved_at=_RETRIEVED_AT,
+        )
+    broken = _synthetic_param_payloads()
+    broken["4"]["station"][0] = {**broken["4"]["station"][0], "longitude": None}
+    with pytest.raises(FatalContractError, match="half-missing coordinates"):
+        station_native_table(
+            broken,
+            witnessed_nonempty=set(),
+            witnessed_empty=set(),
+            retrieved_at=_RETRIEVED_AT,
+        )
+
+
+def test_selected_supporting_inputs_includes_receipts_and_observation_witnesses() -> None:
+    provenance = _synthetic_provenance()
+    selection: dict[str, object] = {
+        "captures": [
+            {
+                "body": "maintenance/catalogue/se_smhi/official/access_v1/se-smhi-terms-villkor.body",
+                "receipt": "maintenance/catalogue/se_smhi/official/access_v1/se-smhi-terms-villkor.receipt.json",
+            }
+        ],
+        "observation_witnesses": [
+            {
+                "station_id": "2357",
+                "parameter_id": "1",
+                "body": "maintenance/catalogue/se_smhi/official/access_v1/se-smhi-p1-s2357-ca-csv.body",
+            },
+            {
+                "station_id": "90038",
+                "parameter_id": "2",
+                "body": "maintenance/catalogue/se_smhi/official/catalogue_web/se-smhi-edge-p2-s90038-ca-csv.body",
+            },
+        ],
+    }
+    supporting = selected_supporting_inputs(provenance, selection)
+    assert supporting == {
+        "maintenance/catalogue/se_smhi/official/access_v1/se-smhi-p1-s2357-ca-csv.body": (
+            "source.station_product.observation_witnesses",
+        ),
+        "maintenance/catalogue/se_smhi/official/access_v1/se-smhi-terms-villkor.receipt.json": (
+            "source.provider.license",
+            "source.provider.terms",
+        ),
+        "maintenance/catalogue/se_smhi/official/catalogue_web/se-smhi-edge-p2-s90038-ca-csv.body": (
+            "source.station_product.observation_witnesses",
+        ),
+    }
 
 
 def test_build_catalogue_and_v4_metadata_contract() -> None:

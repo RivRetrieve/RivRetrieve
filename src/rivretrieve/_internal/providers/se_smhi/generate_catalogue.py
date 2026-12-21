@@ -269,6 +269,16 @@ def station_native_table(
     if not by_station:
         raise FatalContractError("se_smhi parameter listings contain zero stations")
 
+    nonempty_set = set(witnessed_nonempty)
+    empty_set = set(witnessed_empty)
+    if overlap := nonempty_set & empty_set:
+        raise FatalContractError(f"se_smhi observation witnesses cannot be both non-empty and empty: {sorted(overlap)}")
+    listed_pairs = {(sid, pid) for sid, pmap in by_station.items() for pid in pmap}
+    if unknown_witnesses := (nonempty_set | empty_set) - listed_pairs:
+        raise FatalContractError(
+            f"se_smhi observation witnesses absent from parameter listings: {sorted(unknown_witnesses)}"
+        )
+
     rows: list[dict[str, object]] = []
     for station_id in sorted(by_station):
         pmap = by_station[station_id]
@@ -287,6 +297,10 @@ def station_native_table(
         ctx = f"station[{station_id}]"
         lat_raw = _optional_float(canonical, "latitude", context=ctx)
         lon_raw = _optional_float(canonical, "longitude", context=ctx)
+        if (lat_raw is None) != (lon_raw is None):
+            raise FatalContractError(
+                f"se_smhi station {station_id} has half-missing coordinates: ({lat_raw}, {lon_raw})"
+            )
         if lat_raw == 0.0 and lon_raw == 0.0:
             lat: float | None = None
             lon: float | None = None
