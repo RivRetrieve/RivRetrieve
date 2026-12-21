@@ -1,7 +1,9 @@
 """Recorded genuine-source tests of Environment Agency Hydrology API (``uk_ea``) retrieval rules (#586).
 
-Each test replays retained responses of 20 December 2026 through the request
-planner, or reads them directly where a rule concerns the source alone.
+Each test replays retained responses of 20 December 2026 through the public API
+or the request planner, or reads them directly where a rule concerns the source
+alone. The engine pads public requests by two days on either side, so captures
+shorter than that are replayed through the planner only.
 """
 
 from __future__ import annotations
@@ -13,6 +15,8 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
+import rivretrieve as rr
+from rivretrieve._internal import discovery
 from rivretrieve._internal.engine import (
     FetchWindow,
     SourceAcquisition,
@@ -285,3 +289,63 @@ def test_a_response_at_its_limit_is_detected_and_the_limit_is_always_stated(web:
     assert list(limited.items) == list(full.items[:10])
     assert _decode(web, "readings-felsted-flow-i-900-day-default-limit", notation, *bounds).limit == 100_000
     assert _decode(web, "readings-felsted-flow-i-900-day-limit-over-hard", notation, *bounds).limit == 2_000_000
+
+
+def _published(web: Path, name: str, start: str, end: str) -> list[tuple[object, ...]]:
+    items = _document(web, name)["items"]
+    assert isinstance(items, list)
+    return sorted(
+        (datetime.fromisoformat(item["dateTime"]), item.get("value"), item["date"], item["quality"], item.get("valid"))
+        for item in items
+        if start <= item["dateTime"] <= end
+    )
+
+
+@pytest.mark.usefixtures("reuse_packaged_catalogues")
+@pytest.mark.parametrize(
+    ("station", "product", "physical", "start", "end", "measure", "readings", "rows"),
+    [
+        pytest.param(
+            FELSTED, "discharge_15min_instantaneous", ("discharge", "PT15M", "instantaneous"),
+            "2025-01-03T00:00:00", "2025-12-29T23:59:59", "felsted-flow-i-900", "felsted-flow-i-900-span-2025", 34_656,
+            id="year-of-15-minute-flow",
+        ),
+        pytest.param(
+            FELSTED, "discharge_daily_mean", ("discharge", "P1D", "mean"),
+            "2026-11-03T00:00:00", "2026-11-07T23:59:59", "felsted-flow-m", "felsted-flow-m-nov", 5,
+            id="daily-mean-flow",
+        ),
+        pytest.param(
+            FELSTED, "discharge_daily_max", ("discharge", "P1D", "max"),
+            "2026-11-02T00:00:00", "2026-11-07T23:59:59", "felsted-flow-max", "felsted-flow-max-nov", 5,
+            id="daily-maximum-flow",
+        ),
+        pytest.param(
+            COSFORD, "water_temperature_daily_mean", ("temperature", "P1D", "mean"),
+            "2016-01-03T00:00:00", "2025-12-29T23:59:59", "cosford-temp-m", "cosford-temp-m-span", 0,
+            id="published-temperature-without-readings",
+        ),
+    ],
+)  # fmt: skip
+def test_public_fetch_returns_the_retained_readings(
+    web: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, station: str, product: str,
+    physical: tuple[str, str, str], start: str, end: str, measure: str, readings: str, rows: int,
+) -> None:  # fmt: skip
+    replay = _Replay(web)
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
+    quantity, frequency, statistic = physical
+    selection = rr.find(provider="uk_ea", station=station, quantity=quantity, frequency=frequency, statistic=statistic)
+
+    result = rr.fetch(selection, start=start, end=end, on_issue="raise")
+
+    assert replay.used == [f"uk-ea-retrieval-measure-{measure}", f"uk-ea-retrieval-readings-{readings}"]
+    assert [(outcome.product_id, outcome.status) for outcome in result.outcomes] == [
+        (product, OutcomeStatus.SUCCESS if rows else OutcomeStatus.EMPTY)
+    ]
+    assert result.data.height == rows
+    if rows:
+        joined = result.to_polars(annotations=True)
+        observed = joined.select("time", "value", "date", "quality", "valid").rows()
+        assert sorted(observed) == _published(web, f"readings-{readings}", start, end)
+        assert set(joined["unit"]) == {"m3/s"} and set(joined["time_zone"]) == {"+00:00"}

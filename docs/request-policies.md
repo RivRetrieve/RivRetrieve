@@ -227,7 +227,7 @@ column.
 | [`si_arso`](providers/si_arso.md) | `si_arso.hidarhiv` | public | `observations` | 0.25 s | 2 | none | none |
 | [`si_arso`](providers/si_arso.md) | `si_arso.amp` | public | `observations` | 0.25 s | 2 | none | none |
 | [`th_thaiwater`](providers/th_thaiwater.md) | `th_thaiwater.api_v3` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | window 365 d | none |
-| [`uk_ea`](providers/uk_ea.md) | `uk_ea.hydrology` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
+| [`uk_ea`](providers/uk_ea.md) | `uk_ea.hydrology` | public | `observations`, `lookup`, `catalogue_capture` | 1 s | 1 | none | none |
 | [`uk_nrfa`](providers/uk_nrfa.md) | `uk_nrfa.ws` | public | `observations`, `lookup` | 0.25 s | 2 | none | none |
 | [`usgs_nwis`](providers/usgs_nwis.md) | `usgs_nwis.waterdata` | anonymous | `observations`, `catalogue_capture` | 0.5 s | 1 | batch 50; page 50,000 (publisher) | unpublished per IP (publisher) |
 | [`usgs_nwis`](providers/usgs_nwis.md) | `usgs_nwis.waterdata` | keyed | `observations`, `catalogue_capture` | 0.1 s | 4 | batch 50; page 50,000 (publisher) | 1,000 / h per account, header-guided (publisher) |

@@ -186,7 +186,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `pl_imgw` | bulk store | none | 1301 | 0 | 3903 | 0 |
 | `si_arso` | live | none | 619 | 5628 | 0 | 5514 |
 | `th_thaiwater` | live | none | 825 | 1096 | 554 | 0 |
-| `uk_ea` | catalogue-only | none | 2984 | 0 | 12502 | 0 |
+| `uk_ea` | live | none | 2984 | 0 | 12502 | 0 |
 | `uk_nrfa` | live | none | 1604 | 9052 | 0 | 0 |
 | `usgs_nwis` | live | none | 29642 | 63502 | 0 | 114350 |
 

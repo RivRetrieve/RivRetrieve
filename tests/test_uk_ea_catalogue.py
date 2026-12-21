@@ -18,7 +18,7 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.registration import CatalogueOnly
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import ClippingAxis
 
 LICENSE_TEXT = "OGL 3"
@@ -457,12 +457,14 @@ def test_metadata_projection_rejects_a_name_inconsistent_with_its_count() -> Non
         project_station_metadata(broken, catalogue.stations)
 
 
-def test_declaration_is_catalogue_only_with_one_request_in_flight() -> None:
+def test_declaration_is_live_without_credentials_and_recommends_one_request_in_flight() -> None:
     from rivretrieve._internal.providers.uk_ea.declaration import declaration
 
-    assert isinstance(declaration.observations, CatalogueOnly)
+    assert isinstance(declaration.observations, LiveStages)
     assert declaration.required_credentials == ()
     (policy,) = declaration.service_policies
     assert policy.service_id == "uk_ea.hydrology"
     assert policy.host_origins == ("https://environment.data.gov.uk",)
+    assert policy.operations == ("observations", "lookup", "catalogue_capture")
     assert policy.recommendations.max_in_flight == 1
+    assert policy.recommendations.minimum_interval_seconds == 1.0
