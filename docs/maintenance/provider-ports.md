@@ -182,10 +182,11 @@ and the shared catalogue publication helpers:
 - **Publication and verification:** `publish_catalogue_dir` and
   `build_catalogue_metadata(..., extra_files=...)` in
   [`publication.py`](../../src/rivretrieve/_internal/catalogues/publication.py) write
-  format version 3 (`format.json` with `provenance_sha256`), columnar discovery and
+  format version 4 (`format.json` with `provenance_sha256`), columnar discovery and
   series Parquets (`products.parquet`, `stations.parquet`, `station_products.parquet`,
-  `source_series.parquet`, `physical_facts.parquet`, `series_claims.parquet`),
-  `provider.json`, `provenance.json`, the five `provenance_*.parquet` relation tables,
+  `source_series.parquet`, `physical_facts.parquet`, `series_claims.parquet`,
+  `station_metadata.parquet`), `metadata_fields.json`, `provider.json`,
+  `provenance.json`, the five `provenance_*.parquet` relation tables,
   and `croissant.json`. Use `load_verified_catalogue_json` in
   [`verified_json.py`](../../src/rivretrieve/_internal/catalogues/verified_json.py) to
   read extra packaged JSON files verified against `croissant.json`.
@@ -198,9 +199,9 @@ and the shared catalogue publication helpers:
   `verify_terminal_http_receipt`, `read_fixture_json`, and `read_live_json`) for
   verified archive inputs and guarded output directories.
 - **Station metadata:** omit pass-through `station_metadata.py` wrappers when every
-  `MetadataField` column already exists on `native_table`, because
+  `StationMetadataField` column already exists on `native_table`, because
   `build_catalogue_metadata` builds station metadata automatically. Use
-  `merge_scoped_metadata` in
+  `merge_scoped_station_metadata` in
   [`station_metadata.py`](../../src/rivretrieve/_internal/catalogues/station_metadata.py)
   for multi-scope or multi-source metadata partitions.
 - **Origins, provenance, and catalogue series:** use

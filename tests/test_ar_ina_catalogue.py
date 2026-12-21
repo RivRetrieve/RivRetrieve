@@ -377,26 +377,18 @@ def test_build_and_write_catalogue_packages_stage_gauge_zero_and_metadata_projec
     assert loaded.stations["station_id"].to_list() == ["29", "96"]
     assert loaded.stations["crs"].to_list() == ["EPSG:4326", "EPSG:4326"]
     assert loaded.source_descriptions == descriptions
-    assert json.loads((out_dir / "format.json").read_bytes())["catalogue_format_version"] == 3
+    assert json.loads((out_dir / "format.json").read_bytes())["catalogue_format_version"] == 4
     assert (out_dir / "physical_facts.parquet").is_file()
     assert (out_dir / "source_series.parquet").is_file()
+    assert (out_dir / "metadata_fields.json").is_file()
     assert not (out_dir / "source_series.json").exists()
     assert STATION_METADATA_NOTICE in (out_dir / "croissant.json").read_text("utf-8")
 
     metadata_df = pl.read_parquet(out_dir / "station_metadata.parquet")
-    row_29_rio = metadata_df.filter(
-        (pl.col("station_id") == "29") & (pl.col("attribute_role") == "water_body_name")
-    ).row(0, named=True)
-    assert row_29_rio["state"] == "value"
-    assert json.loads(str(row_29_rio["source_value"])) == "null"
-    row_96_rio = metadata_df.filter(
-        (pl.col("station_id") == "96") & (pl.col("attribute_role") == "water_body_name")
-    ).row(0, named=True)
-    assert row_96_rio["state"] == "source_null"
-    row_96_area = metadata_df.filter(
-        (pl.col("station_id") == "96") & (pl.col("attribute_role") == "drainage_area")
-    ).row(0, named=True)
-    assert row_96_area["state"] == "no_metadata"
+    rows = {row["station_id"]: row for row in metadata_df.iter_rows(named=True)}
+    assert rows["29"]["water_body_name"] == "null"
+    assert rows["96"]["water_body_name"] is None
+    assert rows["96"]["drainage_area_km2"] is None
 
 
 def test_read_sources_and_cli_enforce_selection_and_output_boundaries(tmp_path):
@@ -722,7 +714,7 @@ def test_read_sources_and_cli_enforce_selection_and_output_boundaries(tmp_path):
 @pytest.mark.governing(
     "maintenance/catalogue/ar_ina/official",
     "maintenance/catalogue/ar_ina/official/selection.json",
-    "maintenance/catalogue/station_metadata/review.json",
+    "maintenance/catalogue/ar_ina/station_metadata.json",
 )
 def test_selected_inputs_publish_deterministic_catalogue(
     retained_evidence_root, catalogue_input_receipt, catalogue_build_inputs, tmp_path

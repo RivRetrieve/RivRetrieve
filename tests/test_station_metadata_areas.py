@@ -358,9 +358,7 @@ def test_poland_area_unit_is_aligned_and_supported_by_the_retained_workbook(monk
     catalogue = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/pl_imgw/catalogue"
     provenance = legacy_document(catalogue / "provenance.json")
     unit_fact = "source.grdc.catchment_area_unit"
-    projection = next(
-        binding for binding in provenance["fact_bindings"] if "metadata.drainage_area.area" in binding["facts"]
-    )
+    projection = next(binding for binding in provenance["fact_bindings"] if "metadata.area" in binding["facts"])
     assert {"source_id": "sr.pl.grdc", "fact": unit_fact} in projection["transformation"]["external_inputs"]
     adopted = [item for item in provenance["build_inputs"]["inputs"] if unit_fact in item["facts"]]
     assert len(adopted) == 1
@@ -525,8 +523,6 @@ def test_france_site_area_values_match_original_responses_and_native_site_links(
 
 @pytest.mark.parametrize("fault", [None, "hydrometry_padding", "wrong_scope", "changed_scalar", "null_as_zero"])
 def test_native_area_expectation_respects_france_endpoint_exposure(monkeypatch, tmp_path, fault):
-    from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA
-
     native = pl.DataFrame(
         {
             "code_station": ["H", "T"],
@@ -541,61 +537,124 @@ def test_native_area_expectation_respects_france_endpoint_exposure(monkeypatch, 
             "superficie_reelle": pl.Float64,
         },
     )
-    rows = [
+    h_topo = 1.25 if fault == "hydrometry_padding" else None
+    t_topo = 1.5 if fault == "changed_scalar" else 1.25
+    t_reelle = 0.0 if fault == "null_as_zero" else None
+    projection = pl.DataFrame(
         {
-            "station_id": "H",
+            "provider_id": ["fr_hubeau", "fr_hubeau"],
+            "station_id": ["H", "T"],
+            "station_name": [None, None],
+            "water_body_name": [None, None],
+            "drainage_area_km2": [2.5, None],
+            "elevation_m": [None, None],
+            "elevation_datum": [None, None],
+            "surface_bv": [2.5, None],
+            "superficie_topo": [h_topo, t_topo],
+            "superficie_reelle": [None, t_reelle],
+            "source_scopes": [
+                ["hydrometrie/referentiel/sites", "hydrometrie/referentiel/stations"],
+                ["temperature/station"],
+            ],
+        },
+        schema={
+            "provider_id": pl.String,
+            "station_id": pl.String,
+            "station_name": pl.String,
+            "water_body_name": pl.String,
+            "drainage_area_km2": pl.Float64,
+            "elevation_m": pl.Float64,
+            "elevation_datum": pl.String,
+            "surface_bv": pl.Float64,
+            "superficie_topo": pl.Float64,
+            "superficie_reelle": pl.Float64,
+            "source_scopes": pl.List(pl.String),
+        },
+    )
+    catalog = [
+        {
+            "provider_id": "fr_hubeau",
+            "column": "surface_bv",
             "source_field": "surface_bv",
-            "source_value": "2.5",
+            "core_column": "drainage_area_km2",
+            "in_extra": False,
+            "dtype": "Float64",
             "source_unit": "km²",
+            "datum": None,
+            "datum_column": None,
             "source_scope": "hydrometrie/referentiel/sites",
-            "state": "value",
+            "support_fact": "metadata.hydrometrie/referentiel/sites.surface_bv",
+            "datum_support_fact": None,
+            "description": None,
+            "reference_url": None,
         },
         {
-            "station_id": "T",
+            "provider_id": "fr_hubeau",
+            "column": "superficie_topo",
             "source_field": "superficie_topo",
-            "source_value": "1.25",
-            "source_scope": "temperature/station",
-            "state": "value",
+            "core_column": None,
+            "in_extra": True,
+            "dtype": "Float64",
+            "source_unit": None,
+            "datum": None,
+            "datum_column": None,
+            "source_scope": "hydrometrie/referentiel/stations" if fault == "wrong_scope" else "temperature/station",
+            "support_fact": "metadata.temperature/station.superficie_topo",
+            "datum_support_fact": None,
+            "description": None,
+            "reference_url": None,
         },
         {
-            "station_id": "T",
+            "provider_id": "fr_hubeau",
+            "column": "superficie_reelle",
             "source_field": "superficie_reelle",
-            "source_value": None,
+            "core_column": None,
+            "in_extra": True,
+            "dtype": "Float64",
+            "source_unit": None,
+            "datum": None,
+            "datum_column": None,
             "source_scope": "temperature/station",
-            "state": "source_null",
+            "support_fact": "metadata.temperature/station.superficie_reelle",
+            "datum_support_fact": None,
+            "description": None,
+            "reference_url": None,
         },
     ]
-    if fault == "hydrometry_padding":
-        rows.append(
-            {
-                **rows[1],
-                "station_id": "H",
-                "source_value": None,
-                "source_scope": "temperature/station",
-                "state": "source_null",
-            }
-        )
-    elif fault == "wrong_scope":
-        rows[1]["source_scope"] = "hydrometrie/referentiel/stations"
-    elif fault == "changed_scalar":
-        rows[1]["source_value"] = "1.5"
-    elif fault == "null_as_zero":
-        rows[2].update(source_value="0.0", state="value")
-    projection = pl.DataFrame(
-        [
-            {**row, "provider_id": "fr_hubeau", "attribute_role": "drainage_area", "source_dtype": "Float64"}
-            for row in rows
-        ],
-        schema=SOURCE_METADATA_SCHEMA,
-    )
     tables = {
         "native.parquet": native,
         "stations.parquet": pl.DataFrame({"station_id": ["H", "T"]}),
         "station_metadata.parquet": projection,
     }
     monkeypatch.setattr(pl, "read_parquet", lambda path: tables[Path(path).name].clone())
+    orig_read_bytes = Path.read_bytes
+
+    def fake_read_bytes(self):
+        if self.name == "metadata_fields.json":
+            return json.dumps(catalog).encode("utf-8")
+        return orig_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", fake_read_bytes)
     if fault is None:
-        test_projection_preserves_every_native_scalar("fr_hubeau", tmp_path)
+        assert_v4_fr_hubeau_area_exposure(native, projection, catalog)
     else:
         with pytest.raises(AssertionError):
-            test_projection_preserves_every_native_scalar("fr_hubeau", tmp_path)
+            assert_v4_fr_hubeau_area_exposure(native, projection, catalog)
+
+
+def assert_v4_fr_hubeau_area_exposure(
+    native: pl.DataFrame, projection: pl.DataFrame, catalog: list[dict[str, object]]
+) -> None:
+    by_field = {entry["source_field"]: entry for entry in catalog}
+    for field in ("superficie_topo", "superficie_reelle"):
+        assert by_field[field]["source_scope"] == "temperature/station"
+    assert by_field["surface_bv"]["source_scope"] == "hydrometrie/referentiel/sites"
+    temp_native = native.filter(pl.col("source_endpoint") == "temperature/station").sort("code_station")
+    temp_proj = projection.filter(pl.col("source_scopes").list.contains("temperature/station")).sort("station_id")
+    hydro_proj = projection.filter(~pl.col("source_scopes").list.contains("temperature/station"))
+    for field in ("superficie_topo", "superficie_reelle"):
+        assert hydro_proj[field].null_count() == hydro_proj.height
+        assert_frame_equal(
+            temp_proj.select(pl.col("station_id").alias("code_station"), field),
+            temp_native.select("code_station", field),
+        )

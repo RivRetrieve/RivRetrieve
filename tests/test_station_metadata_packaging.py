@@ -117,8 +117,8 @@ assert elev_meta["core_column"] == "elevation_m"
 assert elev_meta["dtype"] == "String"
 assert elev_meta["source_unit"] == "m"
 assert elev_meta["datum_column"] == "Vertical reference system"
-assert elev_meta["support_fact"] == "metadata.elevation.gauge_altitude"
-assert elev_meta["datum_support_fact"] == "metadata.elevation.gauge_altitude.datum"
+assert elev_meta["support_fact"] == "metadata.gauge_altitude"
+assert elev_meta["datum_support_fact"] == "metadata.gauge_altitude.datum"
 poland_summary = rr.metadata(poland, extra=True)
 assert poland_summary.height == 1301
 assert dict(poland_summary.group_by("elevation_datum").len().iter_rows()) == {

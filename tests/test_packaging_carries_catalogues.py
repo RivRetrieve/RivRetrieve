@@ -338,6 +338,7 @@ def historical_closure_evidence(provider, evidence):
     projected = historical_source_provenance(
         reconstruct_provenance(evidence),
         pl.read_parquet(provider_root.joinpath(provider, "catalogue", "station_metadata.parquet")),
+        json.loads(provider_root.joinpath(provider, "catalogue", "metadata_fields.json").read_bytes()),
     )
     if provider not in {"ba_fhmzbih", "pl_imgw"}:
         return normalize_provenance(projected, stations=catalogue.stations, station_products=catalogue.station_products)

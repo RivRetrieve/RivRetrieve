@@ -1247,7 +1247,7 @@ def _catalogue_recording_paths(provider: str, *, scopes: tuple[str, ...] = ()) -
                 if not any(evidence["recording"]["repository_path"].startswith(scope + "/") for scope in scopes)
             }
             | {path for path in declared_support if not any(path.startswith(scope + "/") for scope in scopes)}
-            | ({"maintenance/catalogue/station_metadata/review.json"} if origins is not None else set())
+            | ({f"maintenance/catalogue/{provider}/station_metadata.json"} if origins is not None else set())
             | set(scopes)
         )
     )
@@ -1291,7 +1291,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/au_bom/official",
                 "maintenance/catalogue/au_bom/official/catalogue.json",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/au_bom/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1299,7 +1299,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/fi_syke/official",
                 "maintenance/catalogue/fi_syke/official/catalogue.json",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/fi_syke/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1410,14 +1410,14 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             "de_pegelonline",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/de_pegelonline/official",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/de_pegelonline/station_metadata.json",
             ),
         ),
         pytest.param(
             "nl_rws",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/nl_rws/official",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/nl_rws/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1425,14 +1425,14 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ch_foen/official",
                 "maintenance/catalogue/station_metadata/sources/ch_foen",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/ch_foen/station_metadata.json",
             ),
         ),
         pytest.param(
             "cl_dga",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/cl_dga/official",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/cl_dga/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1470,7 +1470,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
                 "maintenance/catalogue/uk_nrfa/inputs",
                 "maintenance/catalogue/uk_nrfa/inputs/crs-clarification.eml",
                 "maintenance/catalogue/uk_nrfa/series-identity",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/uk_nrfa/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1541,7 +1541,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ar_ina/official",
                 "maintenance/catalogue/ar_ina/official/selection.json",
-                "maintenance/catalogue/station_metadata/review.json",
+                "maintenance/catalogue/ar_ina/station_metadata.json",
             ),
         ),
         pytest.param(

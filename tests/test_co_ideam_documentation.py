@@ -183,7 +183,7 @@ def test_co_ideam_page_selection_discovery_and_catalogue_claims_are_offline(
     assert "providers/co_ideam.md" in (ROOT / "docs/README.md").read_text()
     assert "providers/co_ideam.md" in (ROOT / "mkdocs.yml").read_text()
     station_metadata_doc = (ROOT / "docs/station-metadata.md").read_text()
-    assert "[`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | `Altitud` |" in station_metadata_doc
+    assert "[`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud` |" in station_metadata_doc
     assert "[IDEAM's terms](providers/co_ideam.md#terms-and-citation)" in station_metadata_doc
     assert (
         "| Colombia | Instituto de Hidrología, Meteorología y Estudios Ambientales (IDEAM) | `co_ideam` | 1,372 | Open |"

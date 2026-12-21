@@ -124,12 +124,14 @@ def test_build_catalogue_metadata_projects_native_source_facts_automatically() -
     from rivretrieve._internal.catalogues.evidence_encoding import parse_catalogue_evidence, reconstruct_provenance
     from rivretrieve._internal.catalogues.native import NativeTable
     from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
-    from rivretrieve._internal.catalogues.station_metadata import MetadataField
+    from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
     from tests.test_catalogue_build_provenance import _publication_build, _publication_components
 
     provenance, origins, files, native, _ = _publication_components()
     native = NativeTable(native.data.with_columns(pl.lit("River One").alias("river_name")))
-    fields = (MetadataField("water_body_name", "river_name", source_facts=("native.latitude",)),)
+    fields = (
+        StationMetadataField("river_name", "String", core_column="water_body_name", support_facts=("native.latitude",)),
+    )
     metadata = build_catalogue_metadata(
         provenance,
         origins,
@@ -150,17 +152,19 @@ def test_build_catalogue_metadata_projects_native_source_facts_automatically() -
     assert meta_binding.transformation.executable.repository_path == (
         "src/rivretrieve/_internal/catalogues/station_metadata.py"
     )
-    assert meta_binding.transformation.executable.symbol == "build_station_metadata"
+    assert meta_binding.transformation.executable.symbol == "build_station_metadata_v4"
     assert [ref.fact for ref in meta_binding.transformation.external_inputs] == ["native.latitude"]
 
 
 def test_build_catalogue_metadata_rejects_missing_native_column_with_source_facts() -> None:
     from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
-    from rivretrieve._internal.catalogues.station_metadata import MetadataField
+    from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
     from tests.test_catalogue_build_provenance import _publication_build, _publication_components
 
     provenance, origins, files, native, _ = _publication_components()
-    fields = (MetadataField("water_body_name", "absent_col", source_facts=("native.latitude",)),)
+    fields = (
+        StationMetadataField("absent_col", "String", core_column="water_body_name", support_facts=("native.latitude",)),
+    )
 
     with pytest.raises(FatalContractError, match="explicit station metadata projection"):
         build_catalogue_metadata(
@@ -386,48 +390,35 @@ def test_merge_scoped_metadata_combines_partitions_and_backfills_no_metadata() -
     from rivretrieve._internal.catalogue_origins import Field, NativeColumn
     from rivretrieve._internal.catalogues.native import NativeTable
     from rivretrieve._internal.catalogues.station_metadata import (
-        MetadataField,
-        build_station_metadata,
-        merge_scoped_metadata,
+        StationMetadataField,
+        merge_scoped_station_metadata,
     )
 
     stations = pl.DataFrame({"provider_id": ["p", "p"], "station_id": ["S1", "S2"]})
     ts = datetime(2026, 1, 1, tzinfo=UTC)
     part_a = NativeTable(pl.DataFrame({"sid": ["S1"], "station_name": ["Alpha"], "retrieved_at": [ts]}))
     part_b = NativeTable(pl.DataFrame({"sid": ["S1", "S2"], "river": ["River A", "River B"], "retrieved_at": [ts, ts]}))
-    frame_a = build_station_metadata(
+    origin = Field(NativeColumn("sid"))
+    fields_a = (StationMetadataField("station_name", "String", core_column="station_name", source_scope="a"),)
+    fields_b = (StationMetadataField("river", "String", core_column="water_body_name", source_scope="b"),)
+    merged, catalog = merge_scoped_station_metadata(
         "p",
-        part_a,
-        stations.filter(pl.col("station_id") == "S1"),
-        Field(NativeColumn("sid")),
-        (MetadataField("station_name", "station_name", source_scope="a"),),
-    )
-    frame_b = build_station_metadata(
-        "p",
-        part_b,
         stations,
-        Field(NativeColumn("sid")),
-        (MetadataField("water_body_name", "river", source_scope="b"),),
+        (("a", part_a, origin, fields_a), ("b", part_b, origin, fields_b)),
+        include_source_scopes=True,
     )
-    merged = merge_scoped_metadata("p", stations, (frame_a, frame_b))
-    s1_roles = dict(merged.filter(pl.col("station_id") == "S1").select("attribute_role", "state").iter_rows())
-    s2_roles = dict(merged.filter(pl.col("station_id") == "S2").select("attribute_role", "state").iter_rows())
-    assert s1_roles == {
-        "station_name": "value",
-        "water_body_name": "value",
-        "drainage_area": "no_metadata",
-        "elevation": "no_metadata",
-    }
-    assert s2_roles == {
-        "station_name": "no_metadata",
-        "water_body_name": "value",
-        "drainage_area": "no_metadata",
-        "elevation": "no_metadata",
-    }
+    rows = {row["station_id"]: row for row in merged.iter_rows(named=True)}
+    assert rows["S1"]["station_name"] == "Alpha"
+    assert rows["S1"]["water_body_name"] == "River A"
+    assert rows["S1"]["source_scopes"] == ["a", "b"]
+    assert rows["S2"]["station_name"] is None
+    assert rows["S2"]["water_body_name"] == "River B"
+    assert rows["S2"]["source_scopes"] == ["b"]
+    assert {entry["column"] for entry in catalog} == {"station_name", "river", "source_scopes"}
 
-    out_of_scope_stations = pl.DataFrame({"provider_id": ["p"], "station_id": ["S1"]})
+    mismatched_fields = (StationMetadataField("river", "String", core_column="water_body_name", source_scope="other"),)
     with pytest.raises(FatalContractError):
-        merge_scoped_metadata("p", out_of_scope_stations, (frame_b,))
+        merge_scoped_station_metadata("p", stations, (("b", part_b, origin, mismatched_fields),))
 
 
 def test_product_row_explicit_and_validation_contracts() -> None:

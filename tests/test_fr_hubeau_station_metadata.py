@@ -16,7 +16,7 @@ from rivretrieve._internal.acquisition_provenance import (
     RetainedInputUse,
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt, stamp_native_table
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.fr_hubeau.station_metadata import (
     HYDROMETRY_SCOPE,
@@ -235,28 +235,27 @@ def test_reader_requires_independent_member_selection_before_parsing(source_inpu
 
 
 FIELDS = (
-    MetadataField("station_name", "libelle_station", source_scope=HYDROMETRY_SCOPE),
-    MetadataField("water_body_name", "libelle_cours_eau", source_scope=HYDROMETRY_SCOPE),
-    MetadataField(
-        "elevation",
+    StationMetadataField("libelle_station", "String", core_column="station_name", source_scope=HYDROMETRY_SCOPE),
+    StationMetadataField("libelle_cours_eau", "String", core_column="water_body_name", source_scope=HYDROMETRY_SCOPE),
+    StationMetadataField(
         "altitude_ref_alti_station",
-        "m",
+        "Float64",
+        core_column="elevation_m",
+        source_unit="m",
         datum_field="code_systeme_alti_site",
+        datum_dtype="Int64",
         datum_support=("source.datum",),
         source_scope=HYDROMETRY_SCOPE,
     ),
-    MetadataField("station_name", "libelle_station", source_scope=TEMPERATURE_SCOPE),
-    MetadataField("water_body_name", "libelle_masse_eau", source_scope=TEMPERATURE_SCOPE),
-    MetadataField("elevation", "altitude", source_scope=TEMPERATURE_SCOPE),
-    MetadataField("water_body_name", "libelle_cours_eau", source_scope=SITE_SCOPE),
-    MetadataField(
-        "elevation",
-        "altitude_site",
-        datum_field="code_systeme_alti_site",
-        datum_support=("source.datum",),
-        source_scope=SITE_SCOPE,
+    StationMetadataField("libelle_station", "String", core_column="station_name", source_scope=TEMPERATURE_SCOPE),
+    StationMetadataField("libelle_masse_eau", "String", core_column="water_body_name", source_scope=TEMPERATURE_SCOPE),
+    StationMetadataField("altitude", "Float64", core_column=None, source_scope=TEMPERATURE_SCOPE),
+    StationMetadataField("libelle_cours_eau", "String", core_column="water_body_name", source_scope=SITE_SCOPE),
+    StationMetadataField("altitude_site", "Float64", core_column=None, source_scope=SITE_SCOPE),
+    StationMetadataField("code_systeme_alti_site", "Int64", core_column=None, source_scope=SITE_SCOPE),
+    StationMetadataField(
+        "surface_bv", "Float64", core_column="drainage_area_km2", source_unit="km²", source_scope=SITE_SCOPE
     ),
-    MetadataField("drainage_area", "surface_bv", "km²", source_scope=SITE_SCOPE),
 )
 
 
@@ -286,30 +285,25 @@ def test_projection_keeps_partition_exposure_same_named_fields_and_same_site_dat
         {"station_id": ["0001", "0002", "0003"], "latitude": [1.0, None, 2.0], "longitude": [3.0, None, 4.0]}
     )
     before = stations.clone()
-    result = project_station_metadata(native_table(), stations, sources, FIELDS)
-    water = result.filter((pl.col("station_id") == "0001") & (pl.col("attribute_role") == "water_body_name"))
-    assert set(water.select("source_scope", "source_field", "source_value").iter_rows()) == {
-        (HYDROMETRY_SCOPE, "libelle_cours_eau", '"River"'),
-        (SITE_SCOPE, "libelle_cours_eau", '""'),
-    }
-    elevation = result.filter((pl.col("station_id") == "0001") & (pl.col("attribute_role") == "elevation"))
-    assert set(
-        elevation.select(
-            "source_field", "source_value", "source_unit", "source_datum", "source_datum_dtype"
-        ).iter_rows()
-    ) == {
-        ("altitude_ref_alti_station", "12.0", "m", "777", "Int64"),
-        ("altitude_site", "0.0", None, "0", "Int64"),
-    }
-    assert result.filter((pl.col("station_id") == "0002") & (pl.col("source_scope") == SITE_SCOPE)).is_empty()
-    assert result.filter((pl.col("station_id") == "0003") & (pl.col("source_scope") != TEMPERATURE_SCOPE)).is_empty()
-    area = result.filter((pl.col("station_id") == "0001") & (pl.col("attribute_role") == "drainage_area"))
-    assert area.select("state", "source_value", "source_dtype", "source_unit").row(0) == (
-        "source_null",
-        None,
-        "Float64",
-        "km²",
-    )
+    result, catalog = project_station_metadata(native_table(), stations, sources, FIELDS)
+    rows = {row["station_id"]: row for row in result.iter_rows(named=True)}
+    assert rows["0001"][f"{HYDROMETRY_SCOPE}.libelle_cours_eau"] == "River"
+    assert rows["0001"][f"{SITE_SCOPE}.libelle_cours_eau"] == ""
+    assert rows["0001"]["water_body_name"] == "River"
+    assert rows["0001"]["elevation_m"] == 12.0
+    assert rows["0001"]["elevation_datum"] == "777"
+    assert rows["0001"]["altitude_site"] == 0.0
+    assert rows["0001"][f"{SITE_SCOPE}.code_systeme_alti_site"] == 0
+    assert rows["0001"]["drainage_area_km2"] is None
+    assert rows["0001"]["source_scopes"] == [SITE_SCOPE, HYDROMETRY_SCOPE]
+    assert rows["0002"]["source_scopes"] == [HYDROMETRY_SCOPE]
+    assert rows["0002"]["altitude_site"] is None
+    assert rows["0003"]["source_scopes"] == [TEMPERATURE_SCOPE]
+    assert rows["0003"]["altitude"] == 0.0
+    assert rows["0003"]["elevation_m"] is None
+    by_col = {entry["column"]: entry for entry in catalog}
+    assert by_col["surface_bv"]["source_unit"] == "km²"
+    assert by_col["surface_bv"]["dtype"] == "Float64"
     assert_frame_equal(stations, before)
 
 
@@ -392,8 +386,8 @@ def test_projection_reparses_immutable_bodies_not_mutated_derived_frames(source_
     sources = read_station_metadata_sources(root, **arguments)
     parsed = parse_site_response(sources.site_bodies["batch-001"], ("001", "002"))
     parsed[0, "altitude_site"] = 999.0
-    projected = project_station_metadata(native_table(), pl.DataFrame({"station_id": ["0001"]}), sources, FIELDS)
-    assert projected.filter(pl.col("source_field") == "altitude_site")["source_value"].item() == "0.0"
+    projected, _ = project_station_metadata(native_table(), pl.DataFrame({"station_id": ["0001"]}), sources, FIELDS)
+    assert projected["altitude_site"].item() == 0.0
 
 
 def test_native_null_datum_retains_association_dtype_and_no_borrow(source_inputs):
@@ -401,14 +395,15 @@ def test_native_null_datum_retains_association_dtype_and_no_borrow(source_inputs
     sources = read_station_metadata_sources(root, **arguments)
     native = native_table()
     native.data[0, "code_systeme_alti_site"] = None
-    projected = project_station_metadata(native, pl.DataFrame({"station_id": ["0001"]}), sources, FIELDS)
-    station = projected.filter(pl.col("source_field") == "altitude_ref_alti_station")
-    assert station.select("source_datum", "source_datum_field", "source_datum_dtype").row(0) == (
-        None,
-        "code_systeme_alti_site",
-        "Int64",
-    )
-    assert projected.filter(pl.col("source_field") == "altitude_site")["source_datum"].item() == "0"
+    projected, catalog = project_station_metadata(native, pl.DataFrame({"station_id": ["0001"]}), sources, FIELDS)
+    row = projected.row(0, named=True)
+    assert row["elevation_datum"] is None
+    assert row[f"{HYDROMETRY_SCOPE}.code_systeme_alti_site"] is None
+    assert row[f"{SITE_SCOPE}.code_systeme_alti_site"] == 0
+    station_entry = next(entry for entry in catalog if entry["source_field"] == "altitude_ref_alti_station")
+    assert station_entry["datum_column"] == f"{HYDROMETRY_SCOPE}.code_systeme_alti_site"
+    datum_entry = next(entry for entry in catalog if entry["column"] == f"{HYDROMETRY_SCOPE}.code_systeme_alti_site")
+    assert datum_entry["dtype"] == "Int64"
 
 
 def test_publication_requires_each_response_fact_not_a_different_events_members(source_inputs):
@@ -443,12 +438,16 @@ def test_lineage_digest_relation_is_checked_separately_from_member_integrity(sou
 
 
 def test_empty_canonical_selection_retains_source_schema(source_inputs):
-    from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA
+    from rivretrieve._internal.station_metadata import CORE_METADATA_STORAGE_COLUMNS
 
     root, arguments = source_inputs
     sources = read_station_metadata_sources(root, **arguments)
-    actual = project_station_metadata(native_table(), pl.DataFrame(schema={"station_id": pl.String}), sources, FIELDS)
-    assert_frame_equal(actual, pl.DataFrame(schema=SOURCE_METADATA_SCHEMA))
+    actual, catalog = project_station_metadata(
+        native_table(), pl.DataFrame(schema={"station_id": pl.String}), sources, FIELDS
+    )
+    assert actual.height == 0
+    assert tuple(actual.columns[: len(CORE_METADATA_STORAGE_COLUMNS)]) == CORE_METADATA_STORAGE_COLUMNS
+    assert len(catalog) > 0
 
 
 @pytest.mark.parametrize("number", [2**53 + 1, 10**400])
@@ -465,15 +464,16 @@ def test_site_temporary_native_table_uses_site_acquisition_time(source_inputs, m
     sources = read_station_metadata_sources(root, **arguments)
     native = native_table()
     native.data[0, "retrieved_at"] = datetime(2025, 1, 1, tzinfo=UTC)
-    build = module.build_station_metadata
+    merge_fn = module.merge_scoped_station_metadata
     seen = []
 
-    def inspect(provider_id, native_table, stations, station_origin, fields):
-        if fields[0].source_scope == SITE_SCOPE:
-            seen.append(native_table.data["retrieved_at"])
-        return build(provider_id, native_table, stations, station_origin, fields)
+    def inspect(provider_id, stations, scoped_sources, *, include_source_scopes=False):
+        for scope, native_tbl, _origin, _fields in scoped_sources:
+            if scope == SITE_SCOPE:
+                seen.append(native_tbl.data["retrieved_at"])
+        return merge_fn(provider_id, stations, scoped_sources, include_source_scopes=include_source_scopes)
 
-    monkeypatch.setattr(module, "build_station_metadata", inspect)
+    monkeypatch.setattr(module, "merge_scoped_station_metadata", inspect)
     project_station_metadata(native, pl.DataFrame({"station_id": ["0001"]}), sources, FIELDS)
     assert len(seen) == 1
     assert seen[0].dtype == RETRIEVED_AT_DTYPE
@@ -585,13 +585,15 @@ def test_provenance_fields_keep_endpoint_datum_support_and_own_response_receipts
         "source.station.hubeau_site_metadata.synthetic-batch-2",
         origins.SITE_ASSOCIATION_FACT,
     )
-    assert len(site_fields) == 3
+    assert len(site_fields) == 4
     assert all(item.source_facts == expected_facts for item in site_fields)
     station_elevation = next(item for item in fields if item.source_field == "altitude_ref_alti_station")
     site_elevation = next(item for item in fields if item.source_field == "altitude_site")
-    assert station_elevation.datum_field == site_elevation.datum_field == "code_systeme_alti_site"
+    site_datum = next(item for item in site_fields if item.source_field == "code_systeme_alti_site")
+    assert station_elevation.datum_field == "code_systeme_alti_site"
     assert station_elevation.datum_support == (origins.STATION_DATUM_FACT,)
-    assert site_elevation.datum_support == (origins.SITE_DATUM_FACT,)
+    assert site_elevation.datum_field is None
+    assert site_datum.support_facts == (origins.SITE_DATUM_FACT,)
     assert origins.STATION_DATUM_FACT != origins.SITE_DATUM_FACT
     assert station_elevation.source_unit == "m"
     assert site_elevation.source_unit is None

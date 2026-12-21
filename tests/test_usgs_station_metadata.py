@@ -3,17 +3,40 @@
 from datetime import UTC, datetime
 
 import polars as pl
-import polars.testing as pl_testing
 import pytest
 
 from rivretrieve._internal.catalogues.native import RetrievedAt, stamp_native_table
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
-from rivretrieve._internal.providers.usgs_nwis.station_metadata import project_modern_station_metadata
+from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
+from rivretrieve._internal.providers.usgs_nwis.station_metadata import (
+    LEGACY_SITEFILE_SCOPE,
+    LEGACY_SITEFILE_USGS_SCOPE,
+    MODERN_SCOPE,
+    project_modern_station_metadata,
+)
 
 FIELDS = (
-    MetadataField("station_name", "monitoring_location_name"),
-    MetadataField("drainage_area", "drain_area_va", source_unit="mi2"),
-    MetadataField("elevation", "alt_va", source_unit="ft"),
+    StationMetadataField(
+        "monitoring_location_name",
+        "String",
+        core_column="station_name",
+        source_scope=MODERN_SCOPE,
+    ),
+    StationMetadataField(
+        "drain_area_va",
+        "String",
+        core_column="drainage_area_km2",
+        source_unit="sq mi",
+        source_scope=LEGACY_SITEFILE_SCOPE,
+        parse_rule=QuantityParseRule(),
+    ),
+    StationMetadataField(
+        "alt_va",
+        "String",
+        core_column="elevation_m",
+        source_unit="feet",
+        source_scope=LEGACY_SITEFILE_USGS_SCOPE,
+        parse_rule=QuantityParseRule(),
+    ),
 )
 
 
@@ -40,22 +63,20 @@ def test_modern_name_is_authoritative_with_legacy_quantities():
             "alt_va": ["100"],
         }
     )
-    result = project_modern_station_metadata(modern, legacy, pl.DataFrame({"station_id": ["001"]}), FIELDS)
-    pl_testing.assert_frame_equal(
-        result.select("attribute_role", "source_field", "source_value", "source_unit", "state").with_columns(
-            pl.col("attribute_role", "state").cast(pl.String)
-        ),
-        pl.DataFrame(
-            {
-                "attribute_role": ["drainage_area", "elevation", "station_name", "water_body_name"],
-                "source_field": ["drain_area_va", "alt_va", "monitoring_location_name", None],
-                "source_value": ['"12.5"', '"100"', '"Modern name"', None],
-                "source_unit": ["mi2", "ft", None, None],
-                "state": ["value", "value", "value", "no_metadata"],
-            }
-        ),
-        check_row_order=False,
-    )
+    result, catalog = project_modern_station_metadata(modern, legacy, pl.DataFrame({"station_id": ["001"]}), FIELDS)
+    row = result.row(0, named=True)
+    assert row["station_name"] == "Modern name"
+    assert row["drain_area_va"] == "12.5"
+    assert row["alt_va"] == "100"
+    assert row["drainage_area_km2"] == pytest.approx(12.5 * 2.589988110336)
+    assert row["elevation_m"] == pytest.approx(100.0 * 0.3048)
+    assert row["water_body_name"] is None
+    assert row["source_scopes"] == [LEGACY_SITEFILE_SCOPE, LEGACY_SITEFILE_USGS_SCOPE, MODERN_SCOPE]
+    assert {entry["source_field"] for entry in catalog if entry["support_fact"] is not None} == {
+        "monitoring_location_name",
+        "drain_area_va",
+        "alt_va",
+    }
 
 
 def test_enrichment_requires_matching_agency_and_elevation_requires_usgs():
@@ -77,38 +98,24 @@ def test_enrichment_requires_matching_agency_and_elevation_requires_usgs():
             "alt_va": ["999", "200"],
         }
     )
-    result = project_modern_station_metadata(
+    result, catalog = project_modern_station_metadata(
         modern, legacy, pl.DataFrame({"station_id": ["001", "002", "003"]}), FIELDS
     )
-    pl_testing.assert_frame_equal(
-        result.select("station_id", "attribute_role", "state").with_columns(
-            pl.col("attribute_role", "state").cast(pl.String)
-        ),
-        pl.DataFrame(
-            {
-                "station_id": ["001"] * 4 + ["002"] * 4 + ["003"] * 4,
-                "attribute_role": ["drainage_area", "elevation", "station_name", "water_body_name"] * 3,
-                "state": [
-                    "no_metadata",
-                    "no_metadata",
-                    "source_null",
-                    "no_metadata",
-                    "source_null",
-                    "no_metadata",
-                    "value",
-                    "no_metadata",
-                    "no_metadata",
-                    "no_metadata",
-                    "value",
-                    "no_metadata",
-                ],
-            }
-        ),
-        check_row_order=False,
-    )
-    area = result.filter((pl.col("station_id") == "002") & (pl.col("attribute_role") == "drainage_area"))
-    assert area["source_field"].item() == "drain_area_va"
-    assert area["source_unit"].item() == "mi2"
+    rows = {row["station_id"]: row for row in result.iter_rows(named=True)}
+    assert rows["001"]["station_name"] is None
+    assert rows["001"]["drain_area_va"] is None
+    assert rows["001"]["alt_va"] is None
+    assert rows["001"]["source_scopes"] == [MODERN_SCOPE]
+    assert rows["002"]["station_name"] == "Other gauge"
+    assert rows["002"]["drain_area_va"] is None
+    assert rows["002"]["alt_va"] is None
+    assert rows["002"]["source_scopes"] == [LEGACY_SITEFILE_SCOPE, MODERN_SCOPE]
+    assert rows["003"]["station_name"] == "Modern only"
+    assert rows["003"]["drain_area_va"] is None
+    assert rows["003"]["alt_va"] is None
+    assert rows["003"]["source_scopes"] == [MODERN_SCOPE]
+    area_entry = next(entry for entry in catalog if entry["source_field"] == "drain_area_va")
+    assert area_entry["source_unit"] == "sq mi"
 
 
 def test_colliding_agency_metadata_stays_with_canonical_identity():
@@ -129,20 +136,16 @@ def test_colliding_agency_metadata_stays_with_canonical_identity():
             "alt_va": ["99", "56"],
         }
     )
-    result = project_modern_station_metadata(modern, legacy, pl.DataFrame({"station_id": ["001", "USGS-001"]}), FIELDS)
-    assert result.filter(pl.col("attribute_role") == "drainage_area").select("station_id", "source_value").sort(
-        "station_id"
-    ).rows() == [("001", '"12"'), ("USGS-001", '"34"')]
-    assert (
-        result.filter((pl.col("attribute_role") == "elevation") & (pl.col("station_id") == "001"))["state"].item()
-        == "no_metadata"
+    result, _ = project_modern_station_metadata(
+        modern, legacy, pl.DataFrame({"station_id": ["001", "USGS-001"]}), FIELDS
     )
-    assert (
-        result.filter((pl.col("attribute_role") == "elevation") & (pl.col("station_id") == "USGS-001"))[
-            "source_value"
-        ].item()
-        == '"56"'
-    )
+    rows = {row["station_id"]: row for row in result.iter_rows(named=True)}
+    assert rows["001"]["drain_area_va"] == "12"
+    assert rows["001"]["alt_va"] is None
+    assert rows["001"]["source_scopes"] == [LEGACY_SITEFILE_SCOPE, MODERN_SCOPE]
+    assert rows["USGS-001"]["drain_area_va"] == "34"
+    assert rows["USGS-001"]["alt_va"] == "56"
+    assert rows["USGS-001"]["source_scopes"] == [LEGACY_SITEFILE_SCOPE, LEGACY_SITEFILE_USGS_SCOPE, MODERN_SCOPE]
 
 
 @pytest.mark.parametrize("datum", ["NAVD88", "NGVD29"])
@@ -168,21 +171,36 @@ def test_conflicting_quantity_spelling_is_omitted_without_losing_exact_agreement
     )
     fields = (
         *FIELDS[:2],
-        MetadataField(
-            "elevation", "alt_va", source_unit="ft", datum_field="alt_datum_cd", datum_support=("source.datum",)
+        StationMetadataField(
+            "alt_va",
+            "String",
+            core_column="elevation_m",
+            source_unit="feet",
+            datum_field="alt_datum_cd",
+            datum_dtype="String",
+            datum_support=("source.datum",),
+            source_scope=LEGACY_SITEFILE_USGS_SCOPE,
+            parse_rule=QuantityParseRule(),
         ),
-        MetadataField("drainage_area", "contrib_drain_area_va", source_unit="mi2"),
+        StationMetadataField(
+            "contrib_drain_area_va",
+            "String",
+            source_unit="sq mi",
+            source_scope=LEGACY_SITEFILE_SCOPE,
+        ),
     )
-    result = project_modern_station_metadata(modern, legacy, pl.DataFrame({"station_id": ["09372200"]}), fields)
-    expected = [("contrib_drain_area_va", '"700"'), ("monitoring_location_name", '"Modern"')]
+    result, _ = project_modern_station_metadata(modern, legacy, pl.DataFrame({"station_id": ["09372200"]}), fields)
+    row = result.row(0, named=True)
+    assert row["station_name"] == "Modern"
+    assert row["drain_area_va"] is None
+    assert row["drainage_area_km2"] is None
+    assert row["contrib_drain_area_va"] == "700"
     if datum == "NAVD88":
-        expected.insert(0, ("alt_va", '"100"'))
-        assert result.filter(pl.col("source_field") == "alt_va")["source_datum"].item() == "NAVD88"
-    assert (
-        result.filter(pl.col("state") != "no_metadata")
-        .select("source_field", "source_value")
-        .sort("source_field")
-        .rows()
-        == expected
-    )
+        assert row["alt_va"] == "100"
+        assert row["elevation_datum"] == "NAVD88"
+        assert row["source_scopes"] == [LEGACY_SITEFILE_SCOPE, LEGACY_SITEFILE_USGS_SCOPE, MODERN_SCOPE]
+    else:
+        assert row["alt_va"] is None
+        assert row["elevation_datum"] is None
+        assert row["source_scopes"] == [LEGACY_SITEFILE_SCOPE, MODERN_SCOPE]
     assert legacy.data["drain_area_va"].to_list() == ["720.00", "720.0"]

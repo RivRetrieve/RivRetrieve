@@ -25,7 +25,7 @@ from rivretrieve._internal.catalogue_origins import (
     validate_catalogue_origins,
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt
-from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.ee_est.generate_catalogue import (
@@ -215,16 +215,14 @@ def test_catalogue_projects_wgs84_and_covers_all_18_products() -> None:
         )
     descriptions = describe_associations(associations)
     assert len(descriptions.descriptions) == 18
-    metadata = build_station_metadata(
+    metadata, catalog = build_station_metadata_v4(
         "ee_est", native, stations, Field(NativeColumn("kkr_kood")), STATION_METADATA_FIELDS
     )
-    roles = dict(metadata.select("attribute_role", "state").iter_rows())
-    assert roles == {
-        "station_name": "value",
-        "water_body_name": "value",
-        "drainage_area": "value",
-        "elevation": "no_metadata",
-    }
+    assert metadata["station_name"].null_count() == 0
+    assert metadata["water_body_name"].null_count() == 0
+    assert metadata["drainage_area_km2"].null_count() == 0
+    assert metadata["elevation_m"].null_count() == metadata.height
+    assert {entry["core_column"] for entry in catalog} == {"station_name", "water_body_name", "drainage_area_km2"}
     prov = _provenance()
     assert prov.provider_id == "ee_est"
 

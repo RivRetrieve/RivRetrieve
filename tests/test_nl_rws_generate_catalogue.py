@@ -506,9 +506,10 @@ def test_write_and_load_packaged_catalogue_round_trip(tmp_path: Path) -> None:
     assert len(artifact.stations) == 4
     assert len(artifact.products) == 8
     metadata_df = pl.read_parquet(out_dir / "station_metadata.parquet")
-    present_roles = metadata_df.filter(pl.col("source_value").is_not_null())["attribute_role"].unique().to_list()
-    assert present_roles == ["station_name"]
-    assert '"Lobith"' in metadata_df.filter(pl.col("attribute_role") == "station_name")["source_value"].to_list()
+    assert "Lobith" in metadata_df["station_name"].to_list()
+    assert metadata_df["water_body_name"].null_count() == metadata_df.height
+    assert metadata_df["drainage_area_km2"].null_count() == metadata_df.height
+    assert metadata_df["elevation_m"].null_count() == metadata_df.height
     series, _ = materialize_series(artifact)
     assert len({s.product_id for s in series}) == 8
 
