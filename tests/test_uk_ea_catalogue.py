@@ -107,7 +107,7 @@ def _payloads() -> tuple[dict[str, object], list[dict[str, object]]]:
             stationGuid=["loudsmill", "loudsmill-b"],
             wiskiID=["44201", "44202"],
             RLOIid=["3060", "3287"],
-            colocatedStation=[{"@id": STATIONS + "loudsmill_2045"}, {"@id": STATIONS + "loudsmill_2046"}],
+            colocatedStation=[{"@id": STATIONS + "raingauge"}, {"@id": STATIONS + "borehole"}],
             status=[_status("Closed")],
         ),
         _station(
@@ -247,6 +247,10 @@ def test_measures_are_classified_from_inventory_fields_not_notation() -> None:
         (lambda listing, inv: listing["items"][0].update(dateClosed="closed"), "unsupported dateClosed"),
         (lambda listing, inv: listing["items"][0].update(status=[{"@id": "x"}]), "unsupported status"),
         (lambda listing, inv: listing["items"][0].update(colocatedStation=["x"]), "unsupported colocatedStation"),
+        (
+            lambda listing, inv: listing["items"][0].update(colocatedStation=[{"@id": STATIONS + "unlisted"}]),
+            "links to an unlisted station",
+        ),
     ],
 )
 def test_unclassifiable_or_ambiguous_inputs_fail_the_build(mutate, message: str) -> None:
@@ -521,7 +525,7 @@ def test_agency_fields_keep_every_published_value_in_published_order() -> None:
             None,
             ["3060", "3287"],
             None,
-            [STATIONS + "loudsmill_2045", STATIONS + "loudsmill_2046"],
+            ["raingauge", "borehole"],
             ["Closed"],
             None,
             None,

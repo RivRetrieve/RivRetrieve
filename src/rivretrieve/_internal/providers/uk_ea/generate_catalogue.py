@@ -326,6 +326,18 @@ def _single[T](values: list[T] | None, field: str, notation: str) -> T | None:
     return values[0]
 
 
+def _colocated_stations(
+    station: Mapping[str, object], notation: str, notations: Mapping[object, object]
+) -> list[object] | None:
+    """Return the published ``notation`` of each station that a co-location link names."""
+    links = _published_strings(station, "colocatedStation", notation, key="@id")
+    if links is None:
+        return None
+    if any(link not in notations for link in links):
+        raise FatalContractError(f"uk_ea station {notation!r} links to an unlisted station")
+    return [notations[link] for link in links]
+
+
 def _descriptive_values(station: Mapping[str, object], notation: str) -> dict[str, object]:
     """Read the descriptive station fields without choosing, joining or dropping a value."""
     listed_keys = {
@@ -334,7 +346,6 @@ def _descriptive_values(station: Mapping[str, object], notation: str) -> dict[st
         "stationGuid": None,
         "wiskiID": None,
         "RLOIid": None,
-        "colocatedStation": "@id",
         "status": "label",
     }
     return {
@@ -361,7 +372,9 @@ def station_native_table(listing: object, inventories: Sequence[object], *, retr
     inventory = measure_inventory(inventories)
     rows: dict[str, dict[str, object]] = {}
     seen: set[str] = set()
-    for station in _items(listing, label="station listing"):
+    listed = _items(listing, label="station listing")
+    notations = {station.get("@id"): station.get("notation") for station in listed}
+    for station in listed:
         notation = station.get("notation")
         if not isinstance(notation, str) or not notation.strip():
             raise FatalContractError("uk_ea station requires a nonblank notation")
@@ -399,6 +412,7 @@ def station_native_table(listing: object, inventories: Sequence[object], *, retr
             "long": lon,
             "catchmentArea": _number(station.get("catchmentArea"), field="catchmentArea", station=notation),
             **_descriptive_values(station, notation),
+            "colocatedStation": _colocated_stations(station, notation, notations),
             **{spec.measure_column: selected.get(spec.product_id) for spec in PRODUCT_SPECS},
         }
     frame = pl.DataFrame(list(rows.values()), schema=NATIVE_SOURCE_SCHEMA).sort("notation")
