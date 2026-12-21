@@ -132,18 +132,19 @@ to -0.001 m³/s and `91850PG` has negative stage values down to -25.5 cm).
 Unvalidated raw spikes (such as a 1,228.9 m³/s spike in retired `22330PG` `Q`)
 are also preserved unchanged; apply your own quality control before analysis.
 
-For station metadata, `rr.metadata(selection)` exposes verbatim Italian station
-names (`NAME_I` under scope `v1_stations` for the 52 active gauges, and
-`NAME_IT` under scope `wfs_gauging_stations` for the 3 retired gauges) so every
-gauge has one scalar `station_name` in summary view. German, Ladin, and English
-name fields are not exposed in canonical summary metadata. Elevation is exposed
-in metres under the same two non-overlapping scopes (`ALT` for active gauges,
-`ELEVATION` for retired gauges). The source documentation describes altitude
-only as metres above sea level without naming a vertical datum. Station
-`14750PG` (*Adige – Stava*) carries `ALT = 0` in the source (and `ELEVATION = 0`
-in WFS), which RivRetrieve keeps verbatim. On 37 of the 52 active stations,
-`v1/stations` `ALT` differs from WFS `ELEVATION` by up to 14.0 m. Separate
-water-body name and gauge-level drainage area fields are not published.
+For station metadata, `rr.metadata(selection)` populates core `station_name`
+from verbatim Italian station names (`NAME_I` under scope `v1_stations` for the
+52 active gauges, and `NAME_IT` under scope `wfs_gauging_stations` for the 3
+retired gauges; both native columns remain visible in `extra=True`). German,
+Ladin, and English name fields are not exposed in packaged station metadata.
+Core `elevation_m` is populated in metres under the same two non-overlapping
+scopes (`ALT` for active gauges, `ELEVATION` for retired gauges). The source
+documentation describes altitude only as metres above sea level without naming a
+vertical datum. Station `14750PG` (*Adige – Stava*) carries `ALT = 0` in the
+source (and `ELEVATION = 0` in WFS), which RivRetrieve keeps verbatim. On 37 of
+the 52 active stations, `v1/stations` `ALT` differs from WFS `ELEVATION` by up
+to 14.0 m. Separate water-body name and gauge-level drainage area fields are not
+published (`water_body_name` and `drainage_area_km2` are `null`).
 
 ## Time, time zones and availability
 

@@ -28,7 +28,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 VERIFIED_LICENSE = "Creative Commons CC0 1.0 Universale - Public Domain Dedication (CC0 1.0)"
 
@@ -59,30 +59,34 @@ STATION_METADATA_NOTICE = (
     "differs from WFS ELEVATION on 37 of 52 active stations by up to 14.0 m; active rows expose v1/stations ALT."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "NAME_I",
+        "String",
+        core_column="station_name",
         source_scope="v1_stations",
         source_facts=("source.station.v1_stations",),
     ),
-    MetadataField(
-        "station_name",
+    StationMetadataField(
         "NAME_IT",
+        "String",
+        core_column="station_name",
         source_scope="wfs_gauging_stations",
         source_facts=("source.station.wfs_gauging_stations",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
         "ALT",
+        "Float64",
+        core_column="elevation_m",
         source_unit="m",
         source_scope="v1_stations",
         source_facts=("source.station.v1_stations",),
         support_facts=("source.product.api_documentation",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
         "ELEVATION",
+        "Float64",
+        core_column="elevation_m",
         source_unit="m",
         source_scope="wfs_gauging_stations",
         source_facts=("source.station.wfs_gauging_stations",),
@@ -180,6 +184,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/it_bolzano/official/selection.json", None),
+    ("maintenance/catalogue/it_bolzano/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/it_bolzano/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/it_bolzano/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/it_bolzano/origins.py", "STATION_METADATA_NOTICE"),

@@ -10,7 +10,7 @@
 | Read from | IDEAM Open Data historical S3 archive (`datos.ideam.gov.co`) |
 | Quantities | Discharge, stage |
 | Stations in the catalogue | 1,372 river gauges. Availability depends on station, quantity, series and period |
-| Station metadata | Station name, water-body name and elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name and water-body name in core; verbatim `Altitud` (unknown unit) in `extra=True`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("co_ideam")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by IDEAM | Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0); source attribution required |
@@ -188,14 +188,15 @@ to estimate water-surface elevation above sea level.
 Station metadata (`rr.metadata(selection)`) exposes three fields from IDEAM's
 station catalogue (`catalogo.csv`):
 
-- `Nombre` as `station_name`
-- `Corriente` as `water_body_name`
-- `Altitud` as `elevation` (published as numeric text without an explicit unit
-  or vertical datum in `catalogo.csv`, so `elevation_unit` and `elevation_datum`
-  remain `null` in the packaged metadata)
+- `Nombre` in core `station_name`
+- `Corriente` in core `water_body_name`
+- `Altitud` as a verbatim string column in `rr.metadata(selection, extra=True)`
+  (published as numeric text without an explicit unit or vertical datum in
+  `catalogo.csv`, so core `elevation_m` and `elevation_datum` remain `null`)
 
-IDEAM's station catalogue does not publish catchment drainage areas, so
-`drainage_area_*` columns are `null`. Horizontal coordinates (`Latitud` and
+IDEAM's station catalogue does not publish catchment drainage areas, so core
+`drainage_area_km2` is `null` and no drainage-area field is declared in
+`rr.metadata_fields("co_ideam")`. Horizontal coordinates (`Latitud` and
 `Longitud`) are decimal degrees in Colombia, but because neither `catalogo.csv`
 nor its Socrata schema specifies whether coordinates refer to `MAGNA-SIRGAS`
 (`EPSG:4686`), `WGS 84` (`EPSG:4326`), or unprojected legacy *Observatorio de

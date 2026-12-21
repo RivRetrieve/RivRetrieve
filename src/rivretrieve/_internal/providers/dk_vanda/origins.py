@@ -32,7 +32,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     SelectedAcquisitionProvenanceSpec,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 _UTM32_TO_WGS84 = PyprojCrsConversion(
     ConversionName("utm32n_etrs89_to_wgs84"),
@@ -64,12 +64,19 @@ STATION_METADATA_NOTICE = (
     "continuing research record's 'Terms and attribution: resolved' section)."
 )
 
-STATION_METADATA_FIELDS = (
-    MetadataField("station_name", "name", source_scope="station_registry", source_facts=("source.station.registry",)),
-    MetadataField(
-        "drainage_area",
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "name",
+        "String",
+        core_column="station_name",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+    ),
+    StationMetadataField(
         "catchmentAreaKm2",
-        "km2",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
         source_scope="station_registry",
         source_facts=("source.station.registry",),
         support_facts=("source.station.catchment_area_unit",),
@@ -139,6 +146,7 @@ NATIVE_TABLE_ACQUISITION_IDS = ("dk-vanda-catalogue-stations",)
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/dk_vanda/official/selection.json", None),
+    ("maintenance/catalogue/dk_vanda/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/dk_vanda/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/dk_vanda/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/dk_vanda/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

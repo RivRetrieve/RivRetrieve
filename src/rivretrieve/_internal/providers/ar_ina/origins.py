@@ -22,7 +22,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 CRS_EVIDENCE_URL = "https://alerta.ina.gob.ar/a5/secciones/mapa/puntual"
 
@@ -40,9 +40,9 @@ STATION_METADATA_NOTICE = (
     "remain unchanged; this metadata projection is produced by RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("station_name", "nombre"),
-    MetadataField("water_body_name", "rio"),
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField("nombre", "String", core_column="station_name"),
+    StationMetadataField("rio", "String", core_column="water_body_name"),
 )
 
 NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = (
@@ -114,7 +114,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/ar_ina/official/selection.json", None),
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/ar_ina/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/ar_ina/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/ar_ina/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/ar_ina/origins.py", "STATION_METADATA_NOTICE"),

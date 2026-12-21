@@ -127,7 +127,7 @@ def write_artifact(
     path.mkdir()
     pid = str((provider_info or provider_info_dict())["provider_id"])
     pl.DataFrame(schema=CATALOGUE_SERIES_CLAIMS_SCHEMA.polars_schema).write_parquet(path / "series_claims.parquet")
-    (path / "format.json").write_text('{"catalogue_format_version":3}')
+    (path / "format.json").write_text('{"catalogue_format_version":4}')
     facts_bytes, series_bytes = encode_source_descriptions_parquet(SourceDescriptions(provider_id=pid, descriptions=()))
     (path / "physical_facts.parquet").write_bytes(facts_bytes)
     (path / "source_series.parquet").write_bytes(series_bytes)

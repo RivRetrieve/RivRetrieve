@@ -1,0 +1,1 @@
+[{"provider_id":"ba_fhmzbih","column":"metadata_CATCHMENT_SIZE","source_field":"metadata_CATCHMENT_SIZE","core_column":"drainage_area_km2","in_extra":true,"dtype":"String","source_unit":"km²","datum":null,"datum_column":null,"source_scope":null,"support_fact":"metadata.metadata_CATCHMENT_SIZE","datum_support_fact":null,"description":null,"reference_url":null}]

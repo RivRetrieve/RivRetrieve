@@ -23,7 +23,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 _ETRS89_CRS = MappedCrsConversion(
     ConversionName("nl_rws.etrs89_to_epsg4258"),
@@ -56,10 +56,12 @@ STATION_METADATA_NOTICE = (
     "names remain unchanged; this metadata projection is produced by RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (MetadataField("station_name", "Naam"),)
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField("Naam", "String", core_column="station_name"),
+)
 
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/nl_rws/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/nl_rws/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/nl_rws/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/nl_rws/origins.py", "STATION_METADATA_NOTICE"),

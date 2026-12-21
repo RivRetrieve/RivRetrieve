@@ -285,17 +285,31 @@ def _publication_build():
     return CatalogueBuildInputs.model_validate(payload)
 
 
-def _projected_metadata():
-    return pl.DataFrame(
+def _projected_metadata_catalog():
+    return [
         {
-            "attribute_role": ["drainage_area"],
-            "source_field": ["area"],
-            "source_scope": pl.Series([None], dtype=pl.String),
-            "support_fact": ["metadata.drainage_area.area"],
-            "source_datum_field": pl.Series([None], dtype=pl.String),
-            "datum_support_fact": pl.Series([None], dtype=pl.String),
+            "provider_id": "synthetic",
+            "column": "area",
+            "source_field": "area",
+            "core_column": None,
+            "in_extra": True,
+            "dtype": "String",
+            "source_unit": None,
+            "datum": None,
+            "datum_column": None,
+            "source_scope": None,
+            "support_fact": "metadata.area",
+            "datum_support_fact": None,
+            "description": None,
+            "reference_url": None,
         }
-    )
+    ]
+
+
+def _projected_metadata_field():
+    from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
+
+    return StationMetadataField("area", "String")
 
 
 def test_publication_requires_explicit_build_and_native_inputs():
@@ -313,14 +327,19 @@ def test_metadata_support_uses_existing_native_edges_without_new_acquisitions():
 
     original = _provenance()
     build = _publication_build()
-    result = _bind_catalogue_build_inputs(_normalize(original), build, _projected_metadata())
+    result = _bind_catalogue_build_inputs(
+        _normalize(original),
+        build,
+        _projected_metadata_catalog(),
+        metadata_fields=(_projected_metadata_field(),),
+    )
     assert result.source_records == original.source_records
     assert result.native_table == original.native_table
     assert result.build_inputs == build
-    assert result.fact_universe == (*original.fact_universe, "metadata.drainage_area.area")
+    assert result.fact_universe == (*original.fact_universe, "metadata.area")
     projection = result.fact_bindings[-1].transformation
     assert projection.external_inputs == original.fact_bindings[1].transformation.external_inputs
-    assert projection.executable.symbol == "build_station_metadata"
+    assert projection.executable.symbol == "build_station_metadata_v4"
     assert projection.declaration.symbol == "STATION_METADATA_FIELDS"
     assert result.fact_bindings[1].transformation.executable.symbol == "build_catalogue"
     assert result.fact_bindings[1].transformation.executable != build.build
@@ -332,8 +351,7 @@ def test_no_metadata_adds_no_source_support_claim():
     from rivretrieve._internal.catalogues.publication import _bind_catalogue_build_inputs
 
     original = _provenance()
-    frame = _projected_metadata().with_columns(pl.lit(None, dtype=pl.String).alias("support_fact"))
-    result = _bind_catalogue_build_inputs(original, _publication_build(), frame)
+    result = _bind_catalogue_build_inputs(original, _publication_build(), ())
     assert result.fact_universe == original.fact_universe
     assert len(result.fact_bindings) == len(original.fact_bindings)
 
@@ -346,7 +364,7 @@ def test_metadata_publication_rejects_missing_or_ambiguous_lineage(mutation):
     from rivretrieve._internal.issues import FatalContractError
 
     build = _publication_build().model_dump(mode="python")
-    frame = _projected_metadata()
+    catalog = _projected_metadata_catalog()
     if mutation == "missing_origins":
         build["declarations"] = build["declarations"][1:]
     elif mutation == "missing_mapping":
@@ -356,12 +374,17 @@ def test_metadata_publication_rejects_missing_or_ambiguous_lineage(mutation):
     elif mutation == "ambiguous_origins":
         build["declarations"] += (_code("maintenance/other.py", "build_acquisition_provenance", "e" * 40),)
     elif mutation == "bad_fact":
-        frame = frame.with_columns(pl.lit("metadata.drainage_area.other").alias("support_fact"))
+        catalog[0]["support_fact"] = "metadata.other"
     else:
         build["inputs"][0]["usage"] = "reviewed_support"
     expected = "field-mapping declaration" if mutation == "missing_mapping" else None
     with pytest.raises(FatalContractError, match=expected):
-        _bind_catalogue_build_inputs(_provenance(), CatalogueBuildInputs.model_validate(build), frame)
+        _bind_catalogue_build_inputs(
+            _provenance(),
+            CatalogueBuildInputs.model_validate(build),
+            catalog,
+            metadata_fields=(_projected_metadata_field(),),
+        )
 
 
 def test_metadata_keeps_multiple_existing_acquisition_support_edges():
@@ -386,7 +409,12 @@ def test_metadata_keeps_multiple_existing_acquisition_support_edges():
     original = AcquisitionProvenance.model_validate(payload)
     build = _publication_build().model_dump(mode="python")
     build["inputs"][0]["facts"] += ("native.other_source",)
-    result = _bind_catalogue_build_inputs(original, CatalogueBuildInputs.model_validate(build), _projected_metadata())
+    result = _bind_catalogue_build_inputs(
+        original,
+        CatalogueBuildInputs.model_validate(build),
+        _projected_metadata_catalog(),
+        metadata_fields=(_projected_metadata_field(),),
+    )
     assert result.source_records == original.source_records
     assert tuple(ref.fact for ref in result.fact_bindings[-1].transformation.external_inputs) == (
         "native.latitude",
@@ -407,7 +435,7 @@ def _publication_components():
         STATION_CATALOG_SCHEMA,
         STATION_PRODUCT_CATALOG_SCHEMA,
     )
-    from rivretrieve._internal.catalogues.station_metadata import MetadataField
+    from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
     provider = {
         "provider_id": "synthetic",
@@ -459,12 +487,11 @@ def _publication_components():
     original = complete_transformed_fact_universe(
         original, facts, transformation=original.fact_bindings[1].transformation
     )
-    return original, origins, files, native, (MetadataField("drainage_area", "area"),)
+    return original, origins, files, native, (StationMetadataField("area", "String"),)
 
 
 def test_synthetic_publication_descriptor_and_historical_compatibility():
     from hashlib import sha256
-    from io import BytesIO
 
     from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
     from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
@@ -487,14 +514,14 @@ def test_synthetic_publication_descriptor_and_historical_compatibility():
     )
     assert distribution["station_metadata.parquet"]["contentSize"] == f"{len(metadata['station_metadata.parquet'])} B"
     record = next(record for record in descriptor["recordSet"] if record["@id"] == "station_metadata")
-    support = next(field for field in record["field"] if field["@id"].endswith("/support_fact"))
-    assert support["references"] == {"fileObject": {"@id": "provenance_facts.parquet"}, "extract": {"column": "name"}}
+    area_field = next(field for field in record["field"] if field["@id"] == "station_metadata/area")
+    assert area_field["subjectOf"]["identifier"] == "metadata.area"
     assert descriptor["subjectOf"]["url"] == "provenance.json"
     assert original.native_table.revision in descriptor["isBasedOn"]["contentUrl"]
     header = EvidenceHeader.model_validate_json(metadata["provenance.json"])
     evidence = parse_catalogue_evidence(header, {filename: metadata[filename] for filename in header.files})
-    frame = pl.read_parquet(BytesIO(metadata["station_metadata.parquet"]))
-    support_names = set(frame["support_fact"].drop_nulls())
+    field_catalog = json.loads(metadata["metadata_fields.json"])
+    support_names = {entry["support_fact"] for entry in field_catalog if entry["support_fact"] is not None}
     assert support_names <= set(evidence.facts["name"])
     assert reconstruct_provenance(evidence).source_records == original.source_records
 
@@ -533,17 +560,14 @@ def test_descriptor_rejects_invalid_metadata_publication(mutation):
     evidence = parse_catalogue_evidence(header, {filename: metadata[filename] for filename in header.files})
     if mutation == "missing_file":
         metadata.pop("station_metadata.parquet")
+    elif mutation == "dangling_support":
+        field_catalog = json.loads(metadata["metadata_fields.json"])
+        field_catalog[0]["support_fact"] = "metadata.absent"
+        metadata["metadata_fields.json"] = json.dumps(field_catalog).encode("utf-8")
     else:
         frame = pl.read_parquet(BytesIO(metadata["station_metadata.parquet"]))
-        if mutation == "dangling_support":
-            frame = frame.with_columns(
-                pl.when(pl.col("support_fact").is_not_null())
-                .then(pl.lit("metadata.absent"))
-                .otherwise(None)
-                .alias("support_fact")
-            )
-        elif mutation == "wrong_schema":
-            frame = frame.drop("support_fact")
+        if mutation == "wrong_schema":
+            frame = frame.drop("area")
         else:
             frame = pl.concat([frame, frame.with_columns(pl.lit("002").alias("station_id"))])
         buffer = BytesIO()
@@ -590,8 +614,13 @@ def test_selected_metadata_graph_exposes_only_its_adopted_support_and_separate_c
             facts=("native.unrelated",),
         ),
     )
-    result = _bind_catalogue_build_inputs(original, CatalogueBuildInputs.model_validate(build), _projected_metadata())
-    graph = resolve_evidence(_normalize(result), FactSelection(names=("metadata.drainage_area.area",)))
+    result = _bind_catalogue_build_inputs(
+        original,
+        CatalogueBuildInputs.model_validate(build),
+        _projected_metadata_catalog(),
+        metadata_fields=(_projected_metadata_field(),),
+    )
+    graph = resolve_evidence(_normalize(result), FactSelection(names=("metadata.area",)))
     nodes = {node["@id"]: node for node in graph["@graph"]}
     assert "retained-input/0" in nodes
     assert "retained-input/1" not in nodes
@@ -607,12 +636,12 @@ def test_selected_metadata_graph_exposes_only_its_adopted_support_and_separate_c
     lineage = next(
         node
         for node in nodes.values()
-        if node.get("identifier") == "metadata.drainage_area.area" and node["@id"].startswith("lineage/")
+        if node.get("identifier") == "metadata.area" and node["@id"].startswith("lineage/")
     )
     code = {node["name"]: node for node in lineage["subjectOf"]}
     executable = code["Executable implementation"]
     declaration = code["Authored declaration"]
-    assert executable["identifier"] == "build_station_metadata"
+    assert executable["identifier"] == "build_station_metadata_v4"
     assert declaration["identifier"] == "STATION_METADATA_FIELDS"
     assert "/" + "d" * 40 + "/" in executable["codeRepository"]
     assert "/" + "e" * 40 + "/" in declaration["codeRepository"]
@@ -659,7 +688,8 @@ def test_publication_distinguishes_authored_constants_catalogue_and_runtime_impl
     result = _bind_catalogue_build_inputs(
         original,
         CatalogueBuildInputs.model_validate(build),
-        _projected_metadata(),
+        _projected_metadata_catalog(),
+        metadata_fields=(_projected_metadata_field(),),
         transformation_implementations={"observation-value": location},
     )
     catalogue, authored, observation = (result.fact_bindings[index].transformation for index in (1, 2, 3))
@@ -681,7 +711,10 @@ def test_publication_rejects_unknown_transformation_responsibility():
     payload["fact_bindings"][1]["facts"] = ("unknown.output",)
     with pytest.raises(FatalContractError, match="responsibility"):
         _bind_catalogue_build_inputs(
-            AcquisitionProvenance.model_validate(payload), _publication_build(), _projected_metadata()
+            AcquisitionProvenance.model_validate(payload),
+            _publication_build(),
+            _projected_metadata_catalog(),
+            metadata_fields=(_projected_metadata_field(),),
         )
 
 
@@ -712,14 +745,22 @@ def test_publication_uses_explicit_builder_and_rejects_ambiguous_declarations():
     build = _publication_build().model_dump(mode="python")
     build["declarations"][2]["symbol"] = "build_modern_catalogue"
     result = _bind_catalogue_build_inputs(
-        _provenance(), CatalogueBuildInputs.model_validate(build), _projected_metadata()
+        _provenance(),
+        CatalogueBuildInputs.model_validate(build),
+        _projected_metadata_catalog(),
+        metadata_fields=(_projected_metadata_field(),),
     )
     assert result.fact_bindings[1].transformation.executable.symbol == "build_modern_catalogue"
     build["declarations"] += (
         _code("src/rivretrieve/_internal/providers/synthetic/generate_catalogue.py", "build_catalogue", "e" * 40),
     )
     with pytest.raises(FatalContractError, match="one exact catalogue builder"):
-        _bind_catalogue_build_inputs(_provenance(), CatalogueBuildInputs.model_validate(build), _projected_metadata())
+        _bind_catalogue_build_inputs(
+            _provenance(),
+            CatalogueBuildInputs.model_validate(build),
+            _projected_metadata_catalog(),
+            metadata_fields=(_projected_metadata_field(),),
+        )
 
 
 def test_reviewed_support_retains_exact_identity_and_omits_restricted_locations():
@@ -889,41 +930,50 @@ def test_publication_checks_native_archive_identity_even_without_exposed_fields(
     else:
         other = {**build["inputs"][0], "reference": {**build["inputs"][0]["reference"], "artifact_id": "another"}}
         build["inputs"] += (other,)
-    frame = _projected_metadata().clear()
     with pytest.raises(FatalContractError):
         _bind_catalogue_build_inputs(
-            AcquisitionProvenance.model_validate(payload), CatalogueBuildInputs.model_validate(build), frame
+            AcquisitionProvenance.model_validate(payload), CatalogueBuildInputs.model_validate(build), ()
         )
 
 
 def test_republication_replaces_only_metadata_leaf_projection():
     from rivretrieve._internal.catalogues.publication import _bind_catalogue_build_inputs
+    from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
     from rivretrieve._internal.issues import FatalContractError
 
     original = _provenance()
     build = _publication_build()
-    projected = _bind_catalogue_build_inputs(original, build, _projected_metadata())
-    repeated = _bind_catalogue_build_inputs(_normalize(projected), build, _projected_metadata())
-    assert repeated == projected
-    new_metadata = _projected_metadata().with_columns(
-        pl.lit("another_area").alias("source_field"),
-        pl.lit("metadata.drainage_area.another_area").alias("support_fact"),
+    projected = _bind_catalogue_build_inputs(
+        original, build, _projected_metadata_catalog(), metadata_fields=(_projected_metadata_field(),)
     )
-    replaced = _bind_catalogue_build_inputs(_normalize(projected), build, new_metadata)
+    repeated = _bind_catalogue_build_inputs(
+        _normalize(projected), build, _projected_metadata_catalog(), metadata_fields=(_projected_metadata_field(),)
+    )
+    assert repeated == projected
+    new_catalog = [
+        {
+            **_projected_metadata_catalog()[0],
+            "column": "another_area",
+            "source_field": "another_area",
+            "support_fact": "metadata.another_area",
+        }
+    ]
+    new_field = StationMetadataField("another_area", "String", core_column="drainage_area_km2", source_unit="km2")
+    replaced = _bind_catalogue_build_inputs(_normalize(projected), build, new_catalog, metadata_fields=(new_field,))
     assert replaced.source_records == original.source_records
     assert replaced.native_table == original.native_table
-    assert "metadata.drainage_area.area" not in replaced.fact_universe
-    assert "metadata.drainage_area.another_area" in replaced.fact_universe
+    assert "metadata.area" not in replaced.fact_universe
+    assert "metadata.another_area" in replaced.fact_universe
     assert replaced.fact_bindings[:-1] == projected.fact_bindings[:-1]
-    empty = _bind_catalogue_build_inputs(_normalize(projected), build, _projected_metadata().clear())
+    empty = _bind_catalogue_build_inputs(_normalize(projected), build, ())
     assert empty.fact_universe == original.fact_universe
 
     payload = projected.model_dump(mode="python")
-    payload["fact_bindings"][1]["transformation"]["external_inputs"] = (
-        {"source_id": None, "fact": "metadata.drainage_area.area"},
-    )
+    payload["fact_bindings"][1]["transformation"]["external_inputs"] = ({"source_id": None, "fact": "metadata.area"},)
     with pytest.raises(FatalContractError, match="nonmetadata dependent"):
-        _bind_catalogue_build_inputs(AcquisitionProvenance.model_validate(payload), build, new_metadata)
+        _bind_catalogue_build_inputs(
+            AcquisitionProvenance.model_validate(payload), build, new_catalog, metadata_fields=(new_field,)
+        )
 
 
 @pytest.mark.parametrize(
@@ -973,11 +1023,11 @@ def test_observation_operations_have_explicit_complete_provider_responsibility(p
         ),
     )
     with pytest.raises(FatalContractError, match="responsibility"):
-        _bind_catalogue_build_inputs(original, build, _projected_metadata().clear())
+        _bind_catalogue_build_inputs(original, build, ())
     result = _bind_catalogue_build_inputs(
         original,
         build,
-        _projected_metadata().clear(),
+        (),
         transformation_implementations=origins.TRANSFORMATION_IMPLEMENTATIONS,
     )
     transform = next(binding.transformation for binding in result.fact_bindings if binding.fact_group == group)
@@ -1003,7 +1053,11 @@ def test_explicit_transformation_responsibility_requires_known_group_and_declare
 
     with pytest.raises(FatalContractError):
         _bind_catalogue_build_inputs(
-            _provenance(), _publication_build(), _projected_metadata(), transformation_implementations=mapping
+            _provenance(),
+            _publication_build(),
+            _projected_metadata_catalog(),
+            metadata_fields=(_projected_metadata_field(),),
+            transformation_implementations=mapping,
         )
 
 
@@ -1320,8 +1374,7 @@ def test_private_reference_cannot_impersonate_public_transformation_executable()
 
 
 def _elevation_publication():
-    from rivretrieve._internal.catalogues.station_metadata import MetadataField
-    from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA
+    from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
     original = _provenance().model_dump(mode="python")
     original["fact_universe"] = (*original["fact_universe"], "source.height_unit", "source.height_datum")
@@ -1351,45 +1404,61 @@ def _elevation_publication():
             "facts": ("source.height_unit", "source.height_datum"),
         },
     )
-    field = MetadataField(
-        "elevation",
+    field = StationMetadataField(
         "height",
-        "m",
+        "Float64",
+        core_column="elevation_m",
+        source_unit="m",
         datum_field="code",
+        datum_dtype="Int64",
         datum_support=("source.height_datum",),
         support_facts=("source.height_unit",),
     )
-    metadata = pl.DataFrame(
-        [
-            {
-                "provider_id": "synthetic",
-                "station_id": "001",
-                "attribute_role": "elevation",
-                "source_field": "height",
-                "source_value": "3.0",
-                "source_dtype": "Float64",
-                "source_unit": "m",
-                "state": "value",
-                "support_fact": "metadata.elevation.height",
-                "source_datum": "3",
-                "source_datum_field": "code",
-                "source_datum_dtype": "Int64",
-                "datum_support_fact": "metadata.elevation.height.datum",
-            }
-        ],
-        schema=SOURCE_METADATA_SCHEMA,
-    )
-    return AcquisitionProvenance.model_validate(original), CatalogueBuildInputs.model_validate(build), field, metadata
+    catalog = [
+        {
+            "provider_id": "synthetic",
+            "column": "height",
+            "source_field": "height",
+            "core_column": "elevation_m",
+            "in_extra": False,
+            "dtype": "Float64",
+            "source_unit": "m",
+            "datum": None,
+            "datum_column": "elevation_datum",
+            "source_scope": None,
+            "support_fact": "metadata.height",
+            "datum_support_fact": "metadata.height.datum",
+            "description": None,
+            "reference_url": None,
+        },
+        {
+            "provider_id": "synthetic",
+            "column": "code",
+            "source_field": "code",
+            "core_column": "elevation_datum",
+            "in_extra": True,
+            "dtype": "Int64",
+            "source_unit": None,
+            "datum": None,
+            "datum_column": None,
+            "source_scope": None,
+            "support_fact": None,
+            "datum_support_fact": None,
+            "description": None,
+            "reference_url": None,
+        },
+    ]
+    return AcquisitionProvenance.model_validate(original), CatalogueBuildInputs.model_validate(build), field, catalog
 
 
 def test_publication_binds_value_semantics_and_datum_association_separately():
     from rivretrieve._internal.catalogues.publication import _bind_catalogue_build_inputs
 
-    original, build, field, metadata = _elevation_publication()
-    bound = _bind_catalogue_build_inputs(original, build, metadata, metadata_fields=(field,))
+    original, build, field, catalog = _elevation_publication()
+    bound = _bind_catalogue_build_inputs(original, build, catalog, metadata_fields=(field,))
     bindings = {binding.fact_group: binding for binding in bound.fact_bindings}
-    value = bindings["metadata.elevation.height"].transformation
-    datum = bindings["metadata.elevation.height.datum"].transformation
+    value = bindings["metadata.height"].transformation
+    datum = bindings["metadata.height.datum"].transformation
     assert [(item.source_id, item.fact) for item in value.external_inputs] == [
         ("issuer", "native.latitude"),
         ("issuer", "source.height_unit"),
@@ -1400,23 +1469,21 @@ def test_publication_binds_value_semantics_and_datum_association_separately():
     ]
     assert datum.name == "associate_elevation_datum"
     assert datum.declaration.symbol == "STATION_METADATA_FIELDS"
-    assert datum.executable.symbol == "build_station_metadata"
+    assert datum.executable.symbol == "build_station_metadata_v4"
     assert bound.source_records == original.source_records
-    repeated = _bind_catalogue_build_inputs(_normalize(bound), build, metadata, metadata_fields=(field,))
+    repeated = _bind_catalogue_build_inputs(_normalize(bound), build, catalog, metadata_fields=(field,))
     assert repeated == bound
 
 
-@pytest.mark.parametrize("fault", ["missing_declaration", "wrong_datum_field", "missing_fact", "unadopted", "runtime"])
+@pytest.mark.parametrize("fault", ["missing_declaration", "missing_fact", "unadopted", "runtime"])
 def test_publication_rejects_unsupported_datum_association(fault):
     from dataclasses import replace
 
     from rivretrieve._internal.catalogues.publication import _bind_catalogue_build_inputs
     from rivretrieve._internal.issues import FatalContractError
 
-    original, build, field, metadata = _elevation_publication()
-    if fault == "wrong_datum_field":
-        field = replace(field, datum_field="other_code")
-    elif fault == "missing_fact":
+    original, build, field, catalog = _elevation_publication()
+    if fault == "missing_fact":
         field = replace(field, datum_support=("source.absent",))
     elif fault == "unadopted":
         payload = build.model_dump(mode="python")
@@ -1436,7 +1503,7 @@ def test_publication_rejects_unsupported_datum_association(fault):
         field = replace(field, support_facts=(), datum_support=("source.observation.height_datum",))
     with pytest.raises(FatalContractError):
         _bind_catalogue_build_inputs(
-            original, build, metadata, metadata_fields=() if fault == "missing_declaration" else (field,)
+            original, build, catalog, metadata_fields=() if fault == "missing_declaration" else (field,)
         )
 
 
@@ -1446,10 +1513,10 @@ def test_publication_rejects_unbound_field_semantics():
     from rivretrieve._internal.catalogues.publication import _bind_catalogue_build_inputs
     from rivretrieve._internal.issues import FatalContractError
 
-    original, build, field, metadata = _elevation_publication()
+    original, build, field, catalog = _elevation_publication()
     with pytest.raises(FatalContractError, match="adopted direct source fact"):
         _bind_catalogue_build_inputs(
-            original, build, metadata, metadata_fields=(replace(field, support_facts=("source.absent",)),)
+            original, build, catalog, metadata_fields=(replace(field, support_facts=("source.absent",)),)
         )
 
 
@@ -1457,12 +1524,14 @@ def test_descriptor_requires_bound_datum_association_support():
     from io import BytesIO
 
     from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+    from rivretrieve._internal.catalogues.native import NativeTable
     from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
     from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-    from rivretrieve._internal.catalogues.station_metadata import MetadataField
+    from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
     from rivretrieve._internal.issues import FatalContractError
 
     original, origins, files, native, _ = _publication_components()
+    native = NativeTable(native.data.with_columns(pl.lit(12.0).alias("elev")))
     products = build_catalogue_metadata(
         original,
         origins,
@@ -1470,32 +1539,25 @@ def test_descriptor_requires_bound_datum_association_support():
         build_inputs=_publication_build(),
         native_table=native,
         metadata_fields=(
-            MetadataField("elevation", "area", datum="Synthetic datum", datum_support=("native.latitude",)),
+            StationMetadataField(
+                "elev",
+                "Float64",
+                core_column="elevation_m",
+                source_unit="m",
+                datum="Synthetic datum",
+                datum_support=("native.latitude",),
+            ),
         ),
         source_descriptions=SourceDescriptions(provider_id="synthetic", descriptions=()),
     )
     header = EvidenceHeader.model_validate_json(products["provenance.json"])
     evidence = parse_catalogue_evidence(header, {name: products[name] for name in header.files})
-    # Keep a structurally valid native-field association but remove its bound fact.
     frame = pl.read_parquet(BytesIO(products["station_metadata.parquet"]))
-    assert frame.filter(pl.col("attribute_role") == "elevation")["source_datum"].item() == "Synthetic datum"
-    descriptor = json.loads(products.pop("croissant.json"))
-    record = next(record for record in descriptor["recordSet"] if record["@id"] == "station_metadata")
-    datum = next(field for field in record["field"] if field["@id"] == "station_metadata/datum_support_fact")
-    assert datum["references"]["extract"]["column"] == "name"
-    frame = frame.with_columns(
-        pl.when(pl.col("attribute_role") == "elevation")
-        .then(pl.lit("other"))
-        .otherwise(pl.col("source_field"))
-        .alias("source_field"),
-        pl.when(pl.col("attribute_role") == "elevation")
-        .then(pl.lit("metadata.elevation.other.datum"))
-        .otherwise(pl.col("datum_support_fact"))
-        .alias("datum_support_fact"),
-    )
-    buffer = BytesIO()
-    frame.write_parquet(buffer)
-    products["station_metadata.parquet"] = buffer.getvalue()
+    assert frame["elevation_datum"].item() == "Synthetic datum"
+    products.pop("croissant.json")
+    catalog = json.loads(products["metadata_fields.json"])
+    catalog[0]["datum_support_fact"] = "metadata.other.datum"
+    products["metadata_fields.json"] = (json.dumps(catalog) + "\n").encode("utf-8")
     with pytest.raises(FatalContractError, match="support facts must resolve"):
         build_catalogue_descriptor(evidence, origins, {**files, **products})
 
@@ -1509,7 +1571,7 @@ _SCOPED_METADATA_IMPLEMENTATION = (
 def _scoped_metadata_publication():
     from rivretrieve._internal.catalogue_origins import Field, NativeColumn
     from rivretrieve._internal.catalogues.native import NativeTable
-    from rivretrieve._internal.catalogues.station_metadata import MetadataField, build_station_metadata
+    from rivretrieve._internal.catalogues.station_metadata import StationMetadataField, merge_scoped_station_metadata
 
     original, origins, files, native, _ = _publication_components()
     payload = original.model_dump(mode="python")
@@ -1544,13 +1606,18 @@ def _scoped_metadata_publication():
     native = NativeTable(native.data.with_columns(pl.lit("Station river").alias("name")))
     site = NativeTable(native.data.with_columns(pl.lit("Site river").alias("name")))
     fields = (
-        MetadataField("water_body_name", "name", source_scope="station"),
-        MetadataField("water_body_name", "name", source_scope="site", source_facts=("source.site",)),
+        StationMetadataField("name", "String", core_column="water_body_name", source_scope="station"),
+        StationMetadataField(
+            "name", "String", core_column="water_body_name", source_scope="site", source_facts=("source.site",)
+        ),
     )
     stations = pl.DataFrame({"station_id": ["001"]})
-    station_rows = build_station_metadata("synthetic", native, stations, Field(NativeColumn("station_id")), fields[:1])
-    site_rows = build_station_metadata("synthetic", site, stations, Field(NativeColumn("station_id")), fields[1:])
-    projection = pl.concat([station_rows, site_rows.filter(pl.col("state") != "no_metadata")])
+    origin = Field(NativeColumn("station_id"))
+    projection, catalog = merge_scoped_station_metadata(
+        "synthetic",
+        stations,
+        (("station", native, origin, fields[:1]), ("site", site, origin, fields[1:])),
+    )
     return (
         AcquisitionProvenance.model_validate(payload),
         CatalogueBuildInputs.model_validate(build),
@@ -1559,6 +1626,7 @@ def _scoped_metadata_publication():
         native,
         fields,
         projection,
+        catalog,
     )
 
 
@@ -1568,7 +1636,7 @@ def test_explicit_projection_keeps_scoped_sources_and_their_own_acquisitions():
     from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
     from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 
-    original, build, origins, files, native, fields, projection = _scoped_metadata_publication()
+    original, build, origins, files, native, fields, projection, catalog = _scoped_metadata_publication()
     products = build_catalogue_metadata(
         original,
         origins,
@@ -1577,6 +1645,7 @@ def test_explicit_projection_keeps_scoped_sources_and_their_own_acquisitions():
         native_table=native,
         metadata_fields=fields,
         station_metadata=projection,
+        metadata_field_catalog=catalog,
         metadata_implementation=_SCOPED_METADATA_IMPLEMENTATION,
         source_descriptions=SourceDescriptions(provider_id="synthetic", descriptions=()),
     )
@@ -1584,24 +1653,16 @@ def test_explicit_projection_keeps_scoped_sources_and_their_own_acquisitions():
     evidence = parse_catalogue_evidence(header, {name: products[name] for name in header.files})
     bound = reconstruct_provenance(evidence)
     bindings = {binding.fact_group: binding for binding in bound.fact_bindings}
-    assert [item.fact for item in bindings["metadata.water_body_name.station.name"].transformation.external_inputs] == [
+    assert [item.fact for item in bindings["metadata.station.name"].transformation.external_inputs] == [
         "native.latitude"
     ]
-    assert [item.fact for item in bindings["metadata.water_body_name.site.name"].transformation.external_inputs] == [
-        "source.site"
-    ]
+    assert [item.fact for item in bindings["metadata.site.name"].transformation.external_inputs] == ["source.site"]
     site_binding = next(binding for binding in bound.fact_bindings if "source.site" in binding.facts)
     assert site_binding.acquisition_id == "site-acquisition"
-    assert bindings["metadata.water_body_name.site.name"].transformation.executable == _code(
-        *_SCOPED_METADATA_IMPLEMENTATION
-    )
+    assert bindings["metadata.site.name"].transformation.executable == _code(*_SCOPED_METADATA_IMPLEMENTATION)
     result = pl.read_parquet(BytesIO(products["station_metadata.parquet"]))
-    assert result.filter(pl.col("attribute_role") == "water_body_name").select(
-        "source_scope", "source_value"
-    ).rows() == [
-        ("site", '"Site river"'),
-        ("station", '"Station river"'),
-    ]
+    assert result["station.name"].to_list() == ["Station river"]
+    assert result["site.name"].to_list() == ["Site river"]
 
 
 @pytest.mark.parametrize(
@@ -1626,10 +1687,11 @@ def test_explicit_projection_rejects_unmatched_scope_or_source(fault):
     from rivretrieve._internal.catalogues.source_series import SourceDescriptions
     from rivretrieve._internal.issues import FatalContractError
 
-    original, build, origins, files, native, fields, projection = _scoped_metadata_publication()
+    original, build, origins, files, native, fields, projection, catalog = _scoped_metadata_publication()
     implementation = _SCOPED_METADATA_IMPLEMENTATION
     if fault == "missing_projection":
         projection = None
+        catalog = None
         implementation = None
     elif fault == "missing_implementation":
         implementation = None
@@ -1643,16 +1705,18 @@ def test_explicit_projection_rejects_unmatched_scope_or_source(fault):
         fields = (replace(fields[0], source_unit="unsupported"), fields[1])
     elif fault == "undeclared_source":
         fields = (fields[0], replace(fields[1], source_field="supplement", source_facts=()))
-        projection = projection.with_columns(
-            pl.when(pl.col("source_scope") == "site")
-            .then(pl.lit("supplement"))
-            .otherwise(pl.col("source_field"))
-            .alias("source_field"),
-            pl.when(pl.col("source_scope") == "site")
-            .then(pl.lit("metadata.water_body_name.site.supplement"))
-            .otherwise(pl.col("support_fact"))
-            .alias("support_fact"),
-        )
+        projection = projection.rename({"site.name": "site.supplement"})
+        catalog = [
+            {
+                **entry,
+                "column": "site.supplement",
+                "source_field": "supplement",
+                "support_fact": "metadata.site.supplement",
+            }
+            if entry["source_scope"] == "site"
+            else entry
+            for entry in catalog
+        ]
     elif fault == "unadopted_source":
         build = build.model_copy(update={"inputs": build.inputs[:1]})
     elif fault == "unknown_source":
@@ -1668,6 +1732,7 @@ def test_explicit_projection_rejects_unmatched_scope_or_source(fault):
             native_table=native,
             metadata_fields=fields,
             station_metadata=projection,
+            metadata_field_catalog=catalog,
             metadata_implementation=implementation,
             source_descriptions=SourceDescriptions(provider_id="synthetic", descriptions=()),
         )
@@ -1678,17 +1743,19 @@ def test_scoped_datum_binding_uses_its_declared_source():
 
     from rivretrieve._internal.catalogues.publication import _bind_catalogue_build_inputs
 
-    original, build, field, metadata = _elevation_publication()
+    original, build, field, catalog = _elevation_publication()
     field = replace(field, source_scope="site", source_facts=("source.height_unit",))
-    metadata = metadata.with_columns(
-        pl.lit("site").alias("source_scope"),
-        pl.lit("metadata.elevation.site.height").alias("support_fact"),
-        pl.lit("metadata.elevation.site.height.datum").alias("datum_support_fact"),
-    )
-    result = _bind_catalogue_build_inputs(original, build, metadata, metadata_fields=(field,))
-    binding = next(
-        binding for binding in result.fact_bindings if binding.fact_group == "metadata.elevation.site.height.datum"
-    )
+    catalog = [
+        {
+            **entry,
+            "source_scope": "site",
+            "support_fact": "metadata.site.height" if entry["support_fact"] else None,
+            "datum_support_fact": "metadata.site.height.datum" if entry["datum_support_fact"] else None,
+        }
+        for entry in catalog
+    ]
+    result = _bind_catalogue_build_inputs(original, build, catalog, metadata_fields=(field,))
+    binding = next(binding for binding in result.fact_bindings if binding.fact_group == "metadata.site.height.datum")
     assert [item.fact for item in binding.transformation.external_inputs] == [
         "source.height_unit",
         "source.height_datum",
@@ -1699,7 +1766,7 @@ def _publish_explicit_metadata(components):
     from rivretrieve._internal.catalogues.publication import build_catalogue_metadata
     from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 
-    original, build, origins, files, native, fields, projection = components
+    original, build, origins, files, native, fields, projection, catalog = components
     return build_catalogue_metadata(
         original,
         origins,
@@ -1708,6 +1775,7 @@ def _publish_explicit_metadata(components):
         native_table=native,
         metadata_fields=fields,
         station_metadata=projection,
+        metadata_field_catalog=catalog,
         metadata_implementation=_SCOPED_METADATA_IMPLEMENTATION,
         source_descriptions=SourceDescriptions(provider_id="synthetic", descriptions=()),
     )
@@ -1727,9 +1795,9 @@ def test_explicit_projection_rejects_supplementary_value_claiming_native_support
 
 def _native_elevation_projection():
     from rivretrieve._internal.catalogues.native import NativeTable
-    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
 
-    original, build, origins, files, native, _, _ = _scoped_metadata_publication()
+    original, build, origins, files, native, _, _, _ = _scoped_metadata_publication()
     elevation_original, elevation_build, field, _ = _elevation_publication()
     payload = original.model_dump(mode="python")
     payload["fact_universe"] = (*payload["fact_universe"], "source.height_unit", "source.height_datum")
@@ -1741,39 +1809,31 @@ def _native_elevation_projection():
     original = AcquisitionProvenance.model_validate(payload)
     build = build.model_copy(update={"inputs": (*build.inputs, elevation_build.inputs[-1])})
     native = NativeTable(native.data.with_columns(pl.lit(3.0).alias("height"), pl.lit(3, dtype=pl.Int64).alias("code")))
-    projection = build_station_metadata(
+    projection, catalog = build_station_metadata_v4(
         "synthetic",
         native,
         pl.DataFrame({"station_id": ["001"]}),
         origins[0]["station_id"],
         (field,),
     )
-    return [original, build, origins, files, native, (field,), projection]
+    return [original, build, origins, files, native, (field,), projection, catalog]
 
 
 @pytest.mark.parametrize(
     "changes",
     [
-        {"source_value": "4.0"},
-        {"source_dtype": "Float32"},
-        {"source_value": "3", "source_dtype": "Int64"},
-        {"source_value": None, "state": "source_null"},
-        {"source_datum": "4"},
-        {"source_datum_dtype": "Int32"},
-        {"source_datum": None},
+        {"elevation_m": pl.lit(4.0, dtype=pl.Float64)},
+        {"elevation_m": pl.lit(None, dtype=pl.Float64)},
+        {"elevation_datum": pl.lit("4", dtype=pl.String)},
+        {"elevation_datum": pl.lit(None, dtype=pl.String)},
+        {"code": pl.lit(4, dtype=pl.Int64)},
     ],
 )
 def test_explicit_projection_rejects_native_value_state_or_datum_mismatch(changes):
     from rivretrieve._internal.issues import FatalContractError
 
     components = _native_elevation_projection()
-    components[-1] = components[-1].with_columns(
-        pl.when(pl.col("attribute_role") == "elevation")
-        .then(pl.lit(value, dtype=pl.String))
-        .otherwise(pl.col(column))
-        .alias(column)
-        for column, value in changes.items()
-    )
+    components[6] = components[6].with_columns(expr.alias(column) for column, expr in changes.items())
     with pytest.raises(FatalContractError, match="historical native projection"):
         _publish_explicit_metadata(components)
 
@@ -1789,15 +1849,9 @@ def test_explicit_projection_preserves_matching_native_elevation(source_null):
     components = _native_elevation_projection()
     if source_null:
         components[4] = NativeTable(components[4].data.with_columns(pl.lit(None, dtype=pl.Float64).alias("height")))
-        components[-1] = components[-1].with_columns(
-            pl.lit(None, dtype=pl.String).alias("source_value"),
-            pl.when(pl.col("attribute_role") == "elevation")
-            .then(pl.lit("source_null"))
-            .otherwise(pl.col("state"))
-            .alias("state"),
-        )
+        components[6] = components[6].with_columns(pl.lit(None, dtype=pl.Float64).alias("elevation_m"))
     products = _publish_explicit_metadata(components)
-    assert_frame_equal(pl.read_parquet(BytesIO(products["station_metadata.parquet"])), components[-1])
+    assert_frame_equal(pl.read_parquet(BytesIO(products["station_metadata.parquet"])), components[6])
 
 
 @pytest.mark.parametrize("wrong_station", [False, True])
@@ -1808,9 +1862,8 @@ def test_explicit_projection_matches_converted_station_and_preserves_non_exposur
 
     from rivretrieve._internal.catalogue_origins import ConversionName, Field, FieldConversion, NativeColumn
     from rivretrieve._internal.catalogues.native import NativeTable
-    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+    from rivretrieve._internal.catalogues.station_metadata import merge_scoped_station_metadata
     from rivretrieve._internal.issues import FatalContractError
-    from rivretrieve._internal.station_metadata import source_metadata_frame
 
     class PaddedIdentity(FieldConversion):
         @property
@@ -1821,7 +1874,7 @@ def test_explicit_projection_matches_converted_station_and_preserves_non_exposur
             return native_row[native_column].zfill(3)
 
     components = list(_scoped_metadata_publication())
-    _, _, origins, files, _, fields, projection = components
+    _, _, origins, files, _, fields, _, _ = components
     origin = Field(NativeColumn("station_id"), PaddedIdentity())
     components[2] = ({**origins[0], "station_id": origin},)
     stations = pl.read_parquet(BytesIO(files["stations.parquet"]))
@@ -1829,29 +1882,35 @@ def test_explicit_projection_matches_converted_station_and_preserves_non_exposur
     buffer = BytesIO()
     stations.write_parquet(buffer)
     components[3] = {**files, "stations.parquet": buffer.getvalue()}
+    ts = components[4].data["retrieved_at"][0]
     native = NativeTable(
         pl.DataFrame({"station_id": ["2", "1"], "name": ["Other river", "Station river"]}).with_columns(
-            pl.lit(components[4].data["retrieved_at"][0]).alias("retrieved_at")
+            pl.lit(ts).alias("retrieved_at")
         )
     )
-    components[4] = native
-    second = build_station_metadata("synthetic", native, stations.filter(pl.col("station_id") == "002"), origin, ())
-    # The native field and supplementary field are both unexposed at station 002.
-    components[-1] = source_metadata_frame(
-        stations.select("provider_id", "station_id"), pl.concat([projection, second])
+    site_native = NativeTable(
+        pl.DataFrame({"station_id": ["1"], "name": ["Site river"]}).with_columns(pl.lit(ts).alias("retrieved_at"))
     )
+    components[4] = native
+    projection, catalog = merge_scoped_station_metadata(
+        "synthetic",
+        stations,
+        (("station", native, origin, fields[:1]), ("site", site_native, origin, fields[1:])),
+    )
+    components[6] = projection
+    components[7] = catalog
     if wrong_station:
-        components[-1] = components[-1].with_columns(
-            pl.when(pl.col("source_scope") == "station")
-            .then(pl.lit('"Other river"'))
-            .otherwise(pl.col("source_value"))
-            .alias("source_value")
+        components[6] = components[6].with_columns(
+            pl.when(pl.col("station_id") == "001")
+            .then(pl.lit("Other river"))
+            .otherwise(pl.col("station.name"))
+            .alias("station.name")
         )
         with pytest.raises(FatalContractError, match="historical native projection"):
             _publish_explicit_metadata(components)
     else:
         products = _publish_explicit_metadata(components)
-        assert_frame_equal(pl.read_parquet(BytesIO(products["station_metadata.parquet"])), components[-1])
+        assert_frame_equal(pl.read_parquet(BytesIO(products["station_metadata.parquet"])), components[6])
 
 
 @pytest.mark.parametrize("logical", [False, True], ids=["normalized", "logical"])

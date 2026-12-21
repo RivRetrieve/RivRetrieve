@@ -214,13 +214,14 @@ and published gauge-zero elevation as declared series annotations while leaving
   physical readings below local gauge zero and are preserved verbatim. Because
   ARPAE does not publish a named vertical datum code in its JSON APIs,
   `vertical_datum` remains unset (`None`). Do not add general station
-  `elevation` (`height`) from `rr.metadata(...)` to `gauge_zero` stage readings;
+  `elevation_m` (`height`) from `rr.metadata(...)` to `gauge_zero` stage readings;
   use the `river_gauge_datum_m` series annotation where published.
 - **Horizontal CRS and metadata:** All `380` station coordinates are published
   in `EPSG:4326` (WGS84). Station metadata (`rr.metadata(...)`) exposes station
   name (`name`), water-body name (`subbasin_name`), and station elevation
-  (`height`, in `m`); `drainage_area` is not published in ARPAE's JSON APIs and
-  remains absent.
+  (`height`, in `m`) in core `elevation_m`; `drainage_area_km2` is `null`
+  because drainage area is not published in ARPAE's JSON APIs (no drainage-area
+  field is declared in `rr.metadata_fields("it_arpae")`).
 - **Rolling feeds are snapshot-bounded:** `discharge_subdaily_realtime` covers
   only the latest 10 days, while `discharge_daily_mean_realtime` and
   `water_temperature_subdaily_realtime` cover only the latest 15 days. Queries

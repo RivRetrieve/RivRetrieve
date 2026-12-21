@@ -190,11 +190,12 @@ above sea level.
 Station metadata (`rr.metadata(selection)`) maps each field from a single
 authoritative source column:
 
-- `nimi` (from `f_seirejaamad`) as `station_name` (`60/60`)
-- `veekogu_nimi` (from `f_seirejaamad`) as `water_body_name` (`60/60`)
-- `area` (from EstModel) as `drainage_area` in `km2` (`60/60`)
-- `elevation` is unpopulated (`null` / `no_metadata`) because `merepinnast` is
-  null across the river cohort
+- `nimi` (from `f_seirejaamad`) in `station_name` (`60/60`)
+- `veekogu_nimi` (from `f_seirejaamad`) in `water_body_name` (`60/60`)
+- `area` (from EstModel) in `drainage_area_km2` (`km2`, `60/60`)
+- `elevation_m` and `elevation_datum` are `null` (no elevation field is
+  declared in `rr.metadata_fields("ee_est")`) because `merepinnast` is null
+  across the river cohort
 
 Horizontal coordinates (`latitude` and `longitude`) are deterministically
 re-projected to `WGS 84` (`EPSG:4326`) from the published *L-EST97* (`EPSG:3301`)

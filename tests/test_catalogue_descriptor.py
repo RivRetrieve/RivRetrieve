@@ -6,6 +6,7 @@ import socket
 from hashlib import sha256
 from itertools import islice
 from pathlib import Path
+from urllib.parse import quote
 
 import mlcroissant as mlc
 import polars as pl
@@ -26,7 +27,6 @@ from rivretrieve._internal.catalogues.evidence_encoding import encode_catalogue_
 from rivretrieve._internal.catalogues.evidence_graph import FactSelection, resolve_evidence
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA
 from tests._catalogue_inputs import Fingerprint, _detach_evidence, _fingerprint
 from tests._provenance import BOUNDED_EVIDENCE_EXTRACTION_LIMIT, extract_evidence_relation
 
@@ -46,9 +46,7 @@ def _descriptor(provider: str) -> dict:
 
 def _inputs(provider: str):
     directory = _path(provider).absolute()
-    extra_files = ("station_metadata.parquet",) + (
-        ("metadata_fields.json",) if (directory / "metadata_fields.json").is_file() else ()
-    ) + (
+    extra_files = ("station_metadata.parquet", "metadata_fields.json") + (
         ("monitoring_locations.json",)
         if provider == "usgs_nwis"
         else ("station_codes.json",)
@@ -96,7 +94,6 @@ def _inputs(provider: str):
     }
     if provenance.header.build_inputs is not None:
         files["station_metadata.parquet"] = (directory / "station_metadata.parquet").read_bytes()
-    if (directory / "metadata_fields.json").is_file():
         files["metadata_fields.json"] = (directory / "metadata_fields.json").read_bytes()
     if provider == "usgs_nwis":
         files["monitoring_locations.json"] = (directory / "monitoring_locations.json").read_bytes()
@@ -156,24 +153,14 @@ def test_every_committed_descriptor_passes_reference_validator_without_network(p
             if record["@id"] in {"provider", "products", "stations", "station_products"}:
                 assert "subjectOf" in field or "rr:absence" in field
         if record["@id"] == "station_metadata":
-            is_v4 = (_path(provider) / "metadata_fields.json").is_file()
-            expected_columns = (
-                tuple(pl.read_parquet(_path(provider) / "station_metadata.parquet").columns)
-                if is_v4
-                else tuple(SOURCE_METADATA_SCHEMA)
-            )
+            expected_columns = pl.read_parquet(_path(provider) / "station_metadata.parquet").columns
             assert [field["@id"] for field in record["field"]] == [
-                f"station_metadata/{column}" for column in expected_columns
+                f"station_metadata/{quote(column, safe='/:._-~')}" for column in expected_columns
             ]
-            for field in record["field"]:
+            for field, column in zip(record["field"], expected_columns, strict=True):
                 assert field["source"] == {
                     "fileObject": {"@id": "station_metadata.parquet"},
-                    "extract": {"column": field["@id"].partition("/")[2]},
-                }
-            if not is_v4:
-                assert _field(descriptor, "station_metadata/support_fact")["references"] == {
-                    "fileObject": {"@id": "provenance_facts.parquet"},
-                    "extract": {"column": "name"},
+                    "extract": {"column": column},
                 }
             assert record.get("description") == _station_metadata_notice(provider)
 

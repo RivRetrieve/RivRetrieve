@@ -21,7 +21,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 # BoM's station_georefsystem names each station's own survey datum. Geographic
 # datums (WGS84, GDA94, AGD66) are copied straight into station_latitude/
@@ -78,7 +78,9 @@ STATION_METADATA_NOTICE = (
     "this metadata projection is produced by RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (MetadataField("station_name", "station_name"),)
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField("station_name", "String", core_column="station_name"),
+)
 
 NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("station_lists",)
 
@@ -143,7 +145,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/au_bom/official/catalogue.json", None),
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/au_bom/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/au_bom/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/au_bom/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/au_bom/origins.py", "STATION_METADATA_NOTICE"),

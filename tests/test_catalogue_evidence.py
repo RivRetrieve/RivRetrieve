@@ -177,19 +177,23 @@ def test_selected_metadata_publication_has_declared_source_lineage(provider: str
     from importlib import import_module
 
     from rivretrieve._internal.acquisition_provenance import CodeReference, ExternalFactReference
-    from rivretrieve._internal.catalogues.station_metadata import validate_metadata_fields
-    from rivretrieve._internal.station_metadata import metadata_support_fact, source_metadata_frame
+    from rivretrieve._internal.catalogues.station_metadata import (
+        metadata_field_support_fact,
+        validate_station_metadata_fields,
+    )
+    from rivretrieve._internal.station_metadata import validate_v4_metadata_table
 
     station_metadata_fields = import_module(
         f"rivretrieve._internal.providers.{provider}.origins"
     ).STATION_METADATA_FIELDS
 
-    # Selected-original providers have no historical metadata migration to undo.
-    # Check their current publication instead of applying the legacy projection.
     provenance = _legacy(provider)
     metadata = pl.read_parquet(ROOT / f"{provider}/catalogue/station_metadata.parquet")
-    source_metadata_frame(metadata.select("provider_id", "station_id").unique(), metadata)
-    validate_metadata_fields(metadata, station_metadata_fields)
+    field_catalog = json.loads((ROOT / f"{provider}/catalogue/metadata_fields.json").read_bytes())
+    validate_v4_metadata_table(provider, metadata, field_catalog)
+    validate_station_metadata_fields(
+        provider, metadata, field_catalog, station_metadata_fields, allow_source_scopes=True
+    )
     build = provenance.build_inputs
     assert build is not None
     prefix = f"src/rivretrieve/_internal/providers/{provider}/"
@@ -207,11 +211,10 @@ def test_selected_metadata_publication_has_declared_source_lineage(provider: str
     assert {item.reference.archive_revision for item in build.inputs} == {selected.revision}
     bindings = {binding.fact_group: binding for binding in provenance.fact_bindings}
     expected_facts = {
-        metadata_support_fact(field.attribute_role, field.source_field, field.source_scope)
-        for field in station_metadata_fields
+        metadata_field_support_fact(field.source_field, field.source_scope) for field in station_metadata_fields
     }
     assert {fact for fact in provenance.fact_universe if fact.startswith("metadata.")} == expected_facts
-    assert set(metadata["support_fact"].drop_nulls()) == expected_facts
+    assert {entry["support_fact"] for entry in field_catalog if entry["support_fact"] is not None} == expected_facts
     adopted = {fact for item in build.inputs for fact in item.facts}
     direct = {
         fact: binding
@@ -220,7 +223,7 @@ def test_selected_metadata_publication_has_declared_source_lineage(provider: str
         for fact in binding.facts
     }
     for field in station_metadata_fields:
-        fact = metadata_support_fact(field.attribute_role, field.source_field, field.source_scope)
+        fact = metadata_field_support_fact(field.source_field, field.source_scope)
         binding = bindings[fact]
         assert binding.facts == (fact,)
         transform = binding.transformation
@@ -231,7 +234,7 @@ def test_selected_metadata_publication_has_declared_source_lineage(provider: str
         expected_exec_path, expected_exec_symbol = (
             (prefix + "station_metadata.py", "project_station_metadata")
             if provider in {"at_ehyd", "pe_senamhi"}
-            else ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata")
+            else ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata_v4")
         )
         assert transform.executable == CodeReference(
             repository=build.build.repository,
@@ -740,11 +743,12 @@ def _assert_metadata_source_extensions_and_restore_original(provenance):
 )
 def test_historical_projection_preserves_sources_and_validates_metadata(provider):
     if provider == "usgs_nwis":
-        original, metadata = registered_usgs_baseline()
+        original, metadata, field_catalog = registered_usgs_baseline()
     else:
         original = _legacy(provider)
         metadata = pl.read_parquet(ROOT / provider / "catalogue/station_metadata.parquet")
-    projected = historical_source_provenance(original, metadata)
+        field_catalog = json.loads((ROOT / provider / "catalogue/metadata_fields.json").read_bytes())
+    projected = historical_source_provenance(original, metadata, field_catalog)
     assert projected.source_records == original.source_records
     assert not any(fact.startswith("metadata.") for fact in projected.fact_universe)
 
@@ -777,12 +781,12 @@ def test_historical_projection_preserves_sources_and_validates_metadata(provider
 )
 def test_historical_projection_rejects_changed_current_producer(provider):
     if provider == "usgs_nwis":
-        original, metadata = registered_usgs_baseline()
+        original, metadata, field_catalog = registered_usgs_baseline()
         payload = original.model_dump(mode="json")
     else:
         metadata = pl.read_parquet(ROOT / provider / "catalogue/station_metadata.parquet")
+        field_catalog = json.loads((ROOT / provider / "catalogue/metadata_fields.json").read_bytes())
         payload = legacy_document(ROOT / provider / "catalogue/provenance.json")
-    # Even metadata-empty forms must validate their declared current producers.
     transformations = [
         item["transformation"]
         for item in payload["fact_bindings"]
@@ -791,7 +795,7 @@ def test_historical_projection_rejects_changed_current_producer(provider):
     assert transformations
     transformations[-1]["executable"]["symbol"] = "unreviewed_projection"
     with pytest.raises(AssertionError):
-        historical_source_provenance(AcquisitionProvenance.model_validate(payload), metadata)
+        historical_source_provenance(AcquisitionProvenance.model_validate(payload), metadata, field_catalog)
 
 
 @pytest.mark.parametrize(
@@ -800,9 +804,10 @@ def test_historical_projection_rejects_changed_current_producer(provider):
 )
 def test_historical_projection_rejects_changed_metadata_lineage(mutation):
     metadata = pl.read_parquet(ROOT / "no_nve/catalogue/station_metadata.parquet")
+    field_catalog = json.loads((ROOT / "no_nve/catalogue/metadata_fields.json").read_bytes())
     payload = legacy_document(ROOT / "no_nve/catalogue/provenance.json")
     transformation = next(
-        item["transformation"] for item in payload["fact_bindings"] if item["fact_group"] == "metadata.elevation.masl"
+        item["transformation"] for item in payload["fact_bindings"] if item["fact_group"] == "metadata.masl"
     )
     if mutation == "producer":
         transformation["executable"]["symbol"] = "other_projection"
@@ -819,14 +824,15 @@ def test_historical_projection_rejects_changed_metadata_lineage(mutation):
     else:
         payload["build_inputs"]["declarations"][0]["symbol"] = "partial_review"
     with pytest.raises((AssertionError, ValueError)):
-        historical_source_provenance(AcquisitionProvenance.model_validate(payload), metadata)
+        historical_source_provenance(AcquisitionProvenance.model_validate(payload), metadata, field_catalog)
 
 
 @pytest.mark.parametrize("mutation", ["binding", "fact"])
 def test_historical_restoration_rejects_changed_metadata_source_extension(mutation):
     original = _legacy("no_nve")
     metadata = pl.read_parquet(ROOT / "no_nve/catalogue/station_metadata.parquet")
-    projected = historical_source_provenance(original, metadata)
+    field_catalog = json.loads((ROOT / "no_nve/catalogue/metadata_fields.json").read_bytes())
+    projected = historical_source_provenance(original, metadata, field_catalog)
     payload = projected.model_dump(mode="json")
     if mutation == "binding":
         payload["fact_bindings"][0]["fact_group"] = "other_definition"
@@ -841,7 +847,8 @@ def test_historical_restoration_rejects_changed_metadata_source_extension(mutati
 def test_polish_historical_restoration_rejects_changed_metadata_support(mutation):
     original = _legacy("pl_imgw")
     metadata = pl.read_parquet(ROOT / "pl_imgw/catalogue/station_metadata.parquet")
-    projected = historical_source_provenance(original, metadata)
+    field_catalog = json.loads((ROOT / "pl_imgw/catalogue/metadata_fields.json").read_bytes())
+    projected = historical_source_provenance(original, metadata, field_catalog)
     payload = projected.model_dump(mode="json")
     if mutation == "fact":
         payload["fact_universe"][48] = "source.grdc.other_area_unit"
@@ -861,10 +868,10 @@ def test_polish_historical_restoration_rejects_changed_metadata_support(mutation
 def test_polish_historical_restoration_preserves_unexpected_source_facts():
     original = _legacy("pl_imgw")
     metadata = pl.read_parquet(ROOT / "pl_imgw/catalogue/station_metadata.parquet")
-    projected = historical_source_provenance(original, metadata)
+    field_catalog = json.loads((ROOT / "pl_imgw/catalogue/metadata_fields.json").read_bytes())
+    projected = historical_source_provenance(original, metadata, field_catalog)
     expected = _assert_metadata_source_extensions_and_restore_original(projected).model_dump(mode="json")
     payload = projected.model_dump(mode="json")
-    # An unreviewed fact must survive projection so the unchanged oracle rejects it.
     fact = "source.grdc.unexpected_metadata_support"
     for document in (payload, expected):
         document["fact_universe"].append(fact)
@@ -879,7 +886,8 @@ def test_polish_historical_restoration_preserves_unexpected_source_facts():
 def test_historical_restoration_removes_only_declared_metadata_source_closure(provider):
     original = _historical_metadata_extension_input(provider)
     metadata = pl.read_parquet(ROOT / provider / "catalogue/station_metadata.parquet")
-    projected = historical_source_provenance(original, metadata)
+    field_catalog = json.loads((ROOT / provider / "catalogue/metadata_fields.json").read_bytes())
+    projected = historical_source_provenance(original, metadata, field_catalog)
     restored = _assert_metadata_source_extensions_and_restore_original(projected)
     before = projected.model_dump(mode="json")
     expected = projected.model_dump(mode="json")
@@ -912,7 +920,8 @@ def test_historical_restoration_removes_only_declared_metadata_source_closure(pr
 def test_historical_restoration_preserves_changes_outside_the_extension(provider):
     original = _historical_metadata_extension_input(provider)
     metadata = pl.read_parquet(ROOT / provider / "catalogue/station_metadata.parquet")
-    projected = historical_source_provenance(original, metadata)
+    field_catalog = json.loads((ROOT / provider / "catalogue/metadata_fields.json").read_bytes())
+    projected = historical_source_provenance(original, metadata, field_catalog)
     expected = _assert_metadata_source_extensions_and_restore_original(projected).model_dump(mode="json")
     payload = projected.model_dump(mode="json")
     payload["source_records"][0]["issuer"] = "changed historical issuer"
@@ -920,8 +929,6 @@ def test_historical_restoration_preserves_changes_outside_the_extension(provider
     expected["source_records"][0]["issuer"] = "changed historical issuer"
     assert restored.model_dump(mode="json") == expected
     if provider == "no_nve":
-        # NVE needs no retained intermediate restoration, so exercise the actual
-        # immutable old oracle here, not a digest derived from today's product.
         oracle = json.loads((Path(__file__).parent / "test_data/catalogue_provenance_ordered_v2.json").read_text())
         ordered = json.dumps(restored.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":"))
         assert sha256(ordered.encode()).hexdigest() != oracle["providers"][provider]["ordered_model_sha256"]
@@ -946,7 +953,8 @@ def test_historical_restoration_preserves_changes_outside_the_extension(provider
 def test_historical_restoration_rejects_changed_complete_source_closure(provider, mutation):
     original = _historical_metadata_extension_input(provider)
     metadata = pl.read_parquet(ROOT / provider / "catalogue/station_metadata.parquet")
-    projected = historical_source_provenance(original, metadata)
+    field_catalog = json.loads((ROOT / provider / "catalogue/metadata_fields.json").read_bytes())
+    projected = historical_source_provenance(original, metadata, field_catalog)
     payload = projected.model_dump(mode="json")
     source = payload["source_records"][2 if provider == "ch_foen" else 0]
     binding = payload["fact_bindings"][11 if provider == "ch_foen" else 0]
@@ -1516,12 +1524,19 @@ def test_all_ordered_source_assertions_match_pinned_original_revision(request: p
     restored = _legacy(provider, historical_path)
     if restored.build_inputs is not None:
         metadata = pl.read_parquet(metadata_path)
+        catalog_path = metadata_path.parent / "metadata_fields.json"
+        field_catalog = json.loads(catalog_path.read_bytes()) if catalog_path.is_file() else None
         if provider == "usgs_nwis":
+            assert field_catalog is None
             with pytest.raises(AssertionError):
                 historical_source_provenance(
-                    restored, metadata, declaration_locations=_USGS_PRE_ADOPTION_BUILD_DECLARATIONS[:-1]
+                    restored, metadata, None, declaration_locations=_USGS_PRE_ADOPTION_BUILD_DECLARATIONS[:-1]
                 )
-        restored = historical_source_provenance(restored, metadata, declaration_locations=declaration_locations)
+        else:
+            assert field_catalog is not None
+        restored = historical_source_provenance(
+            restored, metadata, field_catalog, declaration_locations=declaration_locations
+        )
     restored = _assert_metadata_source_extensions_and_restore_original(restored)
     if provider in {"ba_fhmzbih", "ch_foen", "fr_hubeau"}:
         restored = _assert_field_source_lineage_repair_and_restore_original(retained_evidence_root, restored)
@@ -1611,12 +1626,12 @@ def test_evidence_rejects_indirect_cycles_after_valid_relation_shapes() -> None:
 
 
 def test_registered_usgs_baseline_rejects_changed_historical_declaration():
-    original, metadata = registered_usgs_baseline()
-    historical_source_provenance(original, metadata)
+    original, metadata, field_catalog = registered_usgs_baseline()
+    historical_source_provenance(original, metadata, field_catalog)
     payload = original.model_dump(mode="json")
     payload["build_inputs"]["declarations"][-1]["symbol"] = "unreviewed_projection"
     with pytest.raises(AssertionError):
-        historical_source_provenance(AcquisitionProvenance.model_validate(payload), metadata)
+        historical_source_provenance(AcquisitionProvenance.model_validate(payload), metadata, field_catalog)
 
 
 @pytest.mark.parametrize("target", ["header", "file"])

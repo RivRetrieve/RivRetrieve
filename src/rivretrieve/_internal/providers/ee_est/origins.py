@@ -37,7 +37,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     SelectedAcquisitionProvenanceSpec,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 LEST97_TO_WGS84_CONVERSION = PyprojCrsConversion(
     ConversionName("lest97_epsg3301_to_wgs84"),
@@ -65,23 +65,26 @@ STATION_METADATA_NOTICE = (
     "EstModel). Published under CC BY 4.0 with mandatory attribution under Keskkonnaseire seadus § 13(4)."
 )
 
-STATION_METADATA_FIELDS = (
-    MetadataField(
-        "station_name",
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "nimi",
+        "String",
+        core_column="station_name",
         source_scope="f_seirejaamad_hj",
         source_facts=("source.station.registry",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "veekogu_nimi",
+        "String",
+        core_column="water_body_name",
         source_scope="f_seirejaamad_hj",
         source_facts=("source.station.registry",),
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "area",
-        "km2",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
         source_scope="estmodel_stations",
         source_facts=("source.station.drainage_area",),
         support_facts=("source.station.drainage_area_unit",),
@@ -145,6 +148,7 @@ CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/ee_est/official/selection.json", None),
+    ("maintenance/catalogue/ee_est/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/ee_est/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/ee_est/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/ee_est/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

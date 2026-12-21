@@ -220,6 +220,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/de_niwis/official/selection.json", None),
+    ("maintenance/catalogue/de_niwis/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/de_niwis/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/de_niwis/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/de_niwis/origins.py", "STATION_METADATA_NOTICE"),

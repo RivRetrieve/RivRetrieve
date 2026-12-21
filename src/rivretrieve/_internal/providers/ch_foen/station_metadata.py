@@ -7,27 +7,23 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from datetime import datetime
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 from urllib.parse import urlsplit  # noqa: TID251 - URL parsing only; no network access
 
 import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import RecordingReference, RetainedInputReceipt, RetainedInputUse
+from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
-from rivretrieve._internal.catalogues.native import NativeTable
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.native import RETRIEVED_AT_DTYPE, NativeTable
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField, merge_scoped_station_metadata
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.station_metadata import (
-    ATTRIBUTE_ROLES,
-    SOURCE_METADATA_SCHEMA,
-    metadata_support_fact,
-    source_metadata_frame,
-)
 
-_FIELDS = {"Station altitude", "Catchment size"}
+_FIELDS = {"Station altitude", "Catchment size", "Mean catchment altitude", "Glacial area"}
 _VOID_TAGS = {
     "area",
     "base",
@@ -280,19 +276,12 @@ def parse_live_sensor_units(body: bytes, station_id: str) -> dict[str, str]:
     return parser.units
 
 
-def project_station_metadata(
+def _build_reference_sources(
     stations: pl.DataFrame,
     directory_body: bytes,
     station_pages: Mapping[str, bytes],
-    fields: tuple[MetadataField, ...],
-) -> pl.DataFrame:
-    """Project approved source fields without parsing quantities or filling absences.
-
-    Selected station pages must belong to canonical gauges linked by the supplied
-    directory. Gauges without a selected page retain directory metadata. A field
-    absent from an adopted page remains unexposed. HTML scalars, including empty strings
-    and inline units, remain String values. Canonical geometry is not changed.
-    """
+    fields: tuple[StationMetadataField, ...],
+) -> list[tuple[str, NativeTable, Field, tuple[StationMetadataField, ...]]]:
     directory = parse_station_directory(directory_body)
     identities = stations["station_id"].to_list()
     if (
@@ -301,47 +290,53 @@ def project_station_metadata(
         or len(set(identities)) != len(identities)
     ):
         raise FatalContractError("FOEN metadata requires distinct canonical string station identities")
-    if not set(station_pages) <= set(identities).intersection(directory):
+    identity_set = set(identities)
+    if not set(station_pages) <= identity_set.intersection(directory):
         raise FatalContractError("FOEN station pages are outside the directory-linked canonical gauge scope")
     pages = {station: parse_station_page(body, station) for station, body in station_pages.items()}
-    sources = {"station_directory": directory, "station_page": pages}
-    if any(field.source_scope not in sources or field.datum_field is not None for field in fields):
+    sources_map = {"station_directory": directory, "station_page": pages}
+    if any(field.source_scope not in sources_map or field.datum_field is not None for field in fields):
         raise FatalContractError("FOEN metadata declarations require an established source scope and declared datum")
-    rows = []
-    for station in identities:
-        exposed = set()
-        for field in fields:
-            scope = field.source_scope
-            if scope is None:
-                raise FatalContractError("FOEN metadata requires an explicit source scope")
-            values = sources[scope].get(station, {})
-            if field.source_field not in values:
-                continue
-            exposed.add(field.attribute_role)
-            fact = metadata_support_fact(field.attribute_role, field.source_field, field.source_scope)
-            rows.append(
-                {
-                    "provider_id": "ch_foen",
-                    "station_id": station,
-                    "attribute_role": field.attribute_role,
-                    "source_field": field.source_field,
-                    "source_scope": field.source_scope,
-                    "source_value": json.dumps(values[field.source_field], ensure_ascii=False),
-                    "source_dtype": "String",
-                    "source_unit": field.source_unit,
-                    "state": "value",
-                    "support_fact": fact,
-                    "source_datum": field.datum,
-                    "datum_support_fact": f"{fact}.datum" if field.datum_support else None,
-                }
-            )
-        rows.extend(
-            {"provider_id": "ch_foen", "station_id": station, "attribute_role": role, "state": "no_metadata"}
-            for role in ATTRIBUTE_ROLES
-            if role not in exposed
-        )
-    result = pl.DataFrame(rows, schema=SOURCE_METADATA_SCHEMA)
-    return source_metadata_frame(stations.select(pl.lit("ch_foen").alias("provider_id"), "station_id"), result)
+    origin = Field(NativeColumn("station_id"))
+    scoped_sources: list[tuple[str, NativeTable, Field, tuple[StationMetadataField, ...]]] = []
+    for scope in ("station_directory", "station_page"):
+        scope_fields = tuple(field for field in fields if field.source_scope == scope)
+        if not scope_fields:
+            continue
+        source_rows = sources_map[scope]
+        schema: dict[str, pl.DataType] = {"station_id": pl.String(), "retrieved_at": RETRIEVED_AT_DTYPE}
+        for field in scope_fields:
+            schema[field.source_field] = field.polars_dtype
+        placeholder_ts = datetime(1970, 1, 1, tzinfo=UTC)
+        rows = [
+            {
+                "station_id": station,
+                "retrieved_at": placeholder_ts,
+                **{field.source_field: values.get(field.source_field) for field in scope_fields},
+            }
+            for station, values in source_rows.items()
+            if station in identity_set and any(field.source_field in values for field in scope_fields)
+        ]
+        scoped_sources.append((scope, NativeTable(pl.DataFrame(rows, schema=schema)), origin, scope_fields))
+    return scoped_sources
+
+
+def project_station_metadata(
+    stations: pl.DataFrame,
+    directory_body: bytes,
+    station_pages: Mapping[str, bytes],
+    fields: tuple[StationMetadataField, ...],
+) -> tuple[pl.DataFrame, list[dict[str, Any]]]:
+    """Project approved source fields without altering raw HTML text or filling absences.
+
+    Selected station pages must belong to canonical gauges linked by the supplied
+    directory. Gauges without a selected page retain directory metadata. A field
+    absent from an adopted page remains null in extra columns and core. HTML scalars,
+    including empty strings and inline units, remain String values in extra columns.
+    Canonical geometry is not changed.
+    """
+    scoped_sources = _build_reference_sources(stations, directory_body, station_pages, fields)
+    return merge_scoped_station_metadata("ch_foen", stations, scoped_sources, include_source_scopes=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -537,18 +532,24 @@ def verify_adopted_station_metadata(sources: StationMetadataSources, inputs: Seq
 
 
 def project_official_station_metadata(
-    native: NativeTable, stations: pl.DataFrame, supplementary: pl.DataFrame
-) -> pl.DataFrame:
-    """Keep API name fields alongside separately scoped approved page metadata.
+    native: NativeTable,
+    stations: pl.DataFrame,
+    directory_body: bytes,
+    station_pages: Mapping[str, bytes],
+    reference_fields: tuple[StationMetadataField, ...] | None = None,
+) -> tuple[pl.DataFrame, list[dict[str, Any]]]:
+    """Keep API name fields alongside separately scoped approved directory and page metadata.
 
-    Different source spellings remain separate facts. Empty strings and source
+    Different source spellings remain separate columns. Empty strings and source
     nulls are preserved, including at historical stations absent from the current
-    station directory. This candidate mapping requires disclosure approval before
-    its output is packaged.
+    station directory.
     """
-    from rivretrieve._internal.catalogue_origins import Field, NativeColumn
-    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata, merge_scoped_metadata
-    from rivretrieve._internal.providers.ch_foen.origins import API_STATION_METADATA_FIELDS
+    from rivretrieve._internal.providers.ch_foen.origins import (
+        API_STATION_METADATA_FIELDS,
+        STATION_REFERENCE_METADATA_FIELDS,
+    )
 
-    api = build_station_metadata("ch_foen", native, stations, Field(NativeColumn("no")), API_STATION_METADATA_FIELDS)
-    return merge_scoped_metadata("ch_foen", stations, (supplementary, api))
+    ref_fields = STATION_REFERENCE_METADATA_FIELDS if reference_fields is None else reference_fields
+    scoped_sources = _build_reference_sources(stations, directory_body, station_pages, ref_fields)
+    scoped_sources.append(("station_api", native, Field(NativeColumn("no")), API_STATION_METADATA_FIELDS))
+    return merge_scoped_station_metadata("ch_foen", stations, scoped_sources, include_source_scopes=True)
