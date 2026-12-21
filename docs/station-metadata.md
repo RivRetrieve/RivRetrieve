@@ -378,6 +378,10 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [Keskkonnaagentuur's terms](providers/ee_est.md#terms-and-citation) apply CC BY 4.0 and
   require source attribution under Section 13(4) of Estonia's Environmental Monitoring Act
   (*Keskkonnaseire seadus* § 13(4)).
+- [MITECO & CEDEX's terms](providers/es_cedex.md#terms-and-citation) authorize free
+  reuse with attribution (`Fuente: «© Ministerio para la Transición Ecológica y el Reto
+  Demográfico»`), carry informative/provisional data disclaimers, and leave an SPDX
+  licence identifier unestablished (`license` is `None`).
 - [OPW's terms](providers/ie_opw.md#terms-and-citation) apply CC BY 4.0 and require
   attribution to the Office of Public Works (`source http://waterlevel.ie/hydro-data/ - provided by the Office of Public Works.`).
 - [ARPAE-SIMC's terms](providers/it_arpae.md#terms-and-citation) apply CC BY 4.0 and require
