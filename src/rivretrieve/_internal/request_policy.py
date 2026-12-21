@@ -116,6 +116,20 @@ def _validate_origin(origin: str) -> str:
     return f"{split.scheme.lower()}://{authority}"
 
 
+_TLS_CIPHER_STRING_RE = re.compile(r"^[A-Za-z0-9:+!@._-]+$")
+
+
+def _validate_tls_ciphers(value: object, host_origins: tuple[str, ...]) -> str:
+    if not isinstance(value, str) or not value or _TLS_CIPHER_STRING_RE.fullmatch(value) is None:
+        raise ValueError(f"tls_ciphers must be a non-empty ASCII cipher list without whitespace: {value!r}")
+    lowered = value.casefold()
+    if "@seclevel=0" in lowered or "@seclevel=1" in lowered:
+        raise ValueError(f"tls_ciphers must not lower OpenSSL security level (@SECLEVEL=0/1): {value!r}")
+    if not any(origin.startswith("https://") for origin in host_origins):
+        raise ValueError("tls_ciphers requires at least one https:// host origin")
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class QuotaRule:
     """One publisher quota or rate-window restriction attached to a service declaration."""
@@ -278,6 +292,7 @@ class PublisherServicePolicy:
     max_page_size_restriction: _RestrictionSpec[int] | None = None
     max_window_days_restriction: _RestrictionSpec[int] | None = None
     rate_limit_feedback: RateLimitFeedbackSpec | None = None
+    tls_ciphers: str | None = None
     notes: str = ""
 
     def __post_init__(self) -> None:
@@ -286,6 +301,8 @@ class PublisherServicePolicy:
         if not isinstance(self.host_origins, tuple) or not self.host_origins:
             raise ValueError("service policy requires at least one host origin")
         object.__setattr__(self, "host_origins", tuple(_validate_origin(origin) for origin in self.host_origins))
+        if self.tls_ciphers is not None:
+            object.__setattr__(self, "tls_ciphers", _validate_tls_ciphers(self.tls_ciphers, self.host_origins))
         if not isinstance(self.operations, tuple) or not self.operations:
             raise ValueError("service policy requires at least one operation")
         if any(not isinstance(op, str) or not op for op in self.operations):
@@ -609,6 +626,7 @@ class EffectiveServicePolicy:
     rate_limit_feedback: RateLimitFeedbackSpec | None = None
     user_agent: str = "RivRetrieve"
     retryable_status_codes: frozenset[int] = frozenset({408, 429, 500, 502, 503, 504})
+    tls_ciphers: str | None = None
     notes: str = ""
 
     @property
@@ -1310,6 +1328,7 @@ def resolve_service_policy(
         server_feedback=feedback_text,
         rate_limit_feedback=feedback if feedback_applies else None,
         retryable_status_codes=rec.retryable_status_codes,
+        tls_ciphers=declaration.tls_ciphers,
         notes=declaration.notes,
     )
 

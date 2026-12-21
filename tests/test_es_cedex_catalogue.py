@@ -457,6 +457,7 @@ def test_packaged_catalogue_discovery_metadata_policy_and_observation_refusal() 
     assert "license" not in descriptor
     policy = rr.policy("es_cedex")
     assert [s.service_id for s in policy.services] == ["es_cedex.cedex_portal"]
+    assert policy.service("es_cedex.cedex_portal").tls_ciphers == "DEFAULT:AES256-GCM-SHA384"
 
     # Step 2 CatalogueOnly refuses live observation retrieval
     one = rr.find(provider="es_cedex", station="1510", quantity="discharge")

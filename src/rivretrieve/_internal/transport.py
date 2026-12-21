@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import requests
-from requests.adapters import HTTPAdapter
+from requests.adapters import DEFAULT_CA_BUNDLE_PATH, HTTPAdapter
 from requests.auth import AuthBase
 from urllib3 import exceptions as urllib3_exceptions
 
@@ -465,13 +465,49 @@ class _ExplicitAuthentication(AuthBase):
         return r
 
 
+class _HostTlsHttpAdapter(HTTPAdapter):
+    """HTTPAdapter applying a publisher-declared TLS cipher list strictly to mounted HTTPS origins."""
+
+    def __init__(
+        self,
+        tls_ciphers: str,
+        *,
+        pool_connections: int = 16,
+        pool_maxsize: int = 32,
+    ) -> None:
+        context = ssl.create_default_context(cafile=DEFAULT_CA_BUNDLE_PATH)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.check_hostname = True
+        context.set_ciphers(tls_ciphers)
+        self._ssl_context = context
+        super().__init__(pool_connections=pool_connections, pool_maxsize=pool_maxsize)
+
+    def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: object) -> None:
+        pool_kwargs["ssl_context"] = self._ssl_context
+        super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
+
+    def proxy_manager_for(self, proxy: str, **proxy_kwargs: object):
+        proxy_kwargs["ssl_context"] = self._ssl_context
+        return super().proxy_manager_for(proxy, **proxy_kwargs)
+
+
 class _RequestsSession(requests.Session):
-    def __init__(self) -> None:
+    def __init__(self, *, service_policy: EffectiveServicePolicy | None = None) -> None:
         super().__init__()
         self.auth = _ExplicitAuthentication()
         adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32)
         self.mount("https://", adapter)
         self.mount("http://", adapter)
+        if service_policy is not None and service_policy.tls_ciphers is not None:
+            tls_adapter = _HostTlsHttpAdapter(
+                service_policy.tls_ciphers,
+                pool_connections=16,
+                pool_maxsize=32,
+            )
+            for origin in service_policy.host_origins:
+                if origin.startswith("https://"):
+                    self.mount(f"{origin}/", tls_adapter)
 
     def rebuild_auth(self, prepared_request: requests.PreparedRequest, response: requests.Response) -> None:
         # Keep Requests' cross-origin stripping, but never acquire ambient netrc auth.
@@ -701,7 +737,7 @@ class HttpClient:
             session = getattr(self._local, "session", None)
             if session is not None:
                 return session
-            session = _RequestsSession()
+            session = _RequestsSession(service_policy=self._service_policy)
             self._sessions.append(session)
             self._local.session = session
             return session
