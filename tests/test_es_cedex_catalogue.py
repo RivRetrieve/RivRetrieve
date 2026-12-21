@@ -459,6 +459,11 @@ def test_packaged_catalogue_discovery_metadata_policy_and_observation_refusal(
     assert descriptor["name"] == "rivretrieve-es_cedex-catalogue"
     assert descriptor["citation"] == MITECO_CITATION_TEXT
     assert "license" not in descriptor
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+    from rivretrieve._internal.providers.es_cedex.declaration import declaration as es_cedex_declaration
+
+    packaged_art = load_packaged_catalogue_artifact(es_cedex_declaration.catalogue, on_issue="raise")
+    assert str(packaged_art.provider_info["bulk_observations"]).startswith("true:")
     policy = rr.policy("es_cedex")
     assert [s.service_id for s in policy.services] == ["es_cedex.cedex_portal"]
     assert policy.service("es_cedex.cedex_portal").tls_ciphers == "DEFAULT:AES256-GCM-SHA384"
