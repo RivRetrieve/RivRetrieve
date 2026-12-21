@@ -54,6 +54,7 @@ from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.cl_dga.origins import ChileUnsignedDmsConversion
 from rivretrieve._internal.providers.fr_hubeau.generate_catalogue import decode_availability
 from rivretrieve._internal.providers.fr_hubeau.origins import HydrometryCoordinateConversion
+from rivretrieve._internal.providers.it_sir.origins import SirMixedCoordinateConversion, SirMixedCrsConversion
 from rivretrieve._internal.providers.th_thaiwater.generate_catalogue import GraphAvailabilityEvidence
 
 ROOT = Path(__file__).parents[1]
@@ -160,7 +161,7 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider in {"bg_nimh", "cl_dga", "it_bolzano"}:
+    if provider in {"bg_nimh", "cl_dga", "it_bolzano", "it_sir"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -315,6 +316,7 @@ def _adapter(
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "pe_senamhi",
         "si_arso",
     ],
@@ -449,6 +451,7 @@ DECLARATIONS = {
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lt_lhmt",
         "nl_rws",
         "no_nve",
@@ -498,6 +501,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "it_arpae",
             "it_bolzano",
             "it_piemonte",
+            "it_sir",
             "nl_rws",
             "pe_senamhi",
             "si_arso",
@@ -552,6 +556,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "it_arpae",
             "it_bolzano",
             "it_piemonte",
+            "it_sir",
             "nl_rws",
             "pe_senamhi",
             "si_arso",
@@ -860,6 +865,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("latitude"),
             "longitude": field("longitude"),
             "crs": documented("https://utility.arpa.piemonte.it/meteoidro/stazione_idrologica/"),
+        },
+        (ProviderId("it_sir"), "stations"): {
+            "provider_id": authored("it_sir"),
+            "station_id": field("station_id"),
+            "latitude": field("wfs_y_epsg3003", SirMixedCoordinateConversion()),
+            "longitude": field("wfs_x_epsg3003", SirMixedCoordinateConversion()),
+            "crs": field("wfs_x_epsg3003", SirMixedCrsConversion()),
         },
         (ProviderId("pl_imgw"), "stations"): {
             "provider_id": authored("pl_imgw"),
@@ -1215,6 +1227,17 @@ def _assert_reviewed_crs(
             "EPSG:4326" if val is not None else "unknown" for val in case_native.data.sort("sifra")["gky"].to_list()
         ]
         assert stations.sort("station_id")["crs"].to_list() == expected_crs
+    elif adapter.provider_id == ProviderId("it_sir"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "wfs_x_epsg3003"
+        assert stations.height == 223
+        assert stations.filter(pl.col("crs") == "EPSG:4326").height == 220
+        assert stations.filter(pl.col("crs") == "unknown").height == 3
+        assert sorted(stations.filter(pl.col("crs") == "unknown")["station_id"].to_list()) == [
+            "TOS10004750",
+            "TOS10005700",
+            "TOS10005710",
+        ]
     else:
         assert adapter.provider_id == ProviderId("usgs_nwis")
         assert isinstance(origin, Field)
@@ -1426,6 +1449,14 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "it_sir",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/it_sir/official",
+                "maintenance/catalogue/it_sir/official/selection.json",
+                "maintenance/catalogue/it_sir/station_metadata.json",
+            ),
+        ),
+        pytest.param(
             "de_pegelonline",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/de_pegelonline/official",
@@ -1631,6 +1662,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1655,6 +1687,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1726,6 +1759,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1766,6 +1800,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1783,6 +1818,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "pe_senamhi",
         "si_arso",
     }:
