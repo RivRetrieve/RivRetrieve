@@ -295,6 +295,55 @@ def test_ana_elevation_context_keeps_its_existing_inventory_acquisition() -> Non
     )
 
 
+def test_wave4_br_ana_ca_eccc_and_th_thaiwater_metadata_declarations() -> None:
+    from rivretrieve._internal.providers.br_ana.origins import STATION_METADATA_FIELDS as BR_FIELDS
+    from rivretrieve._internal.providers.ca_eccc.origins import (
+        STATION_METADATA_FIELDS as CA_FIELDS,
+    )
+    from rivretrieve._internal.providers.ca_eccc.origins import (
+        STATION_METADATA_NOTICE as CA_NOTICE,
+    )
+    from rivretrieve._internal.providers.th_thaiwater.origins import STATION_METADATA_FIELDS as TH_FIELDS
+
+    br_by_name = {f.source_field: f for f in BR_FIELDS}
+    assert len(br_by_name) == 34
+    assert br_by_name["Estacao_Nome"].core_column == "station_name"
+    assert br_by_name["Rio_Nome"].core_column == "water_body_name"
+    assert br_by_name["Area_Drenagem"].core_column is None
+    assert br_by_name["Area_Drenagem"].source_unit is None
+    assert br_by_name["Altitude"].core_column is None
+    assert br_by_name["Altitude"].source_unit is None
+    assert br_by_name["UF_Nome_Estacao"].description is None
+    assert br_by_name["UF_Nome_Estacao"].reference_url is None
+    assert br_by_name["Operando"].description is not None
+    assert br_by_name["Operando"].reference_url is not None
+    assert "Data_Ultima_Atualizacao" not in br_by_name
+    assert "Tipo_Estacao" not in br_by_name
+
+    ca_by_name = {f.source_field: f for f in CA_FIELDS}
+    assert set(ca_by_name) == {
+        "STATION_NAME",
+        "DRAINAGE_AREA_GROSS",
+        "DRAINAGE_AREA_EFFECT",
+        "PROV_TERR_STATE_LOC",
+        "STATUS_EN",
+        "STATUS_FR",
+        "CONTRIBUTOR_EN",
+        "CONTRIBUTOR_FR",
+        "VERTICAL_DATUM",
+        "REAL_TIME",
+        "RHBN",
+    }
+    assert ca_by_name["VERTICAL_DATUM"].core_column is None
+    assert ca_by_name["REAL_TIME"].dtype == "Int64"
+    assert ca_by_name["RHBN"].dtype == "Int64"
+    assert all(f.description is not None and f.reference_url is not None for f in CA_FIELDS)
+    assert "End-use Licence" in CA_NOTICE
+    assert "Open Government Licence" in CA_NOTICE
+
+    assert TH_FIELDS == ()
+
+
 @pytest.mark.parametrize(
     "provider,station,field,dtype,role,raw,numeric,unit,datum",
     [
