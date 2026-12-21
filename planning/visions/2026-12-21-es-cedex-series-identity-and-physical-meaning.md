@@ -88,8 +88,9 @@ Auditing every row of all 10 retained `afliq.csv` files in
 - **Station caveat prevalence (`estaf.csv`, `1,508` stations):**
   - `observ1` populated on `543/1,508` stations (`36%`; provisional years,
     modified historical records, rating-curve reliability limits / omitted `Q`).
-  - `comentario` populated on `597/1,508` stations (`40%`), including **27
-    stations** explicitly declaring
+  - `comentario` populated on `597/1,508` stations (`40%`), including **31
+    stations** (`27` standalone plus `4` `INT YYYY.`-prefixed: `7029`, `7070`,
+    `7102`, `7128`) explicitly declaring
     `OBTENCION DE DATOS DIARIOS SEGUN DIA HIDROLOGICO (8 A 8)` — proving
     empirically that daily aggregation windows are not uniform provider-wide.
 
@@ -106,10 +107,13 @@ Auditing every row of all 10 retained `afliq.csv` files in
   - `variant = None` (single daily river stream per product per station).
 
 ### 2. `PhysicalFacts` and admission (`supported`)
-Use `SeriesMapping` (or shared `ProductSpec` + `physical_facts` /
-`catalogue_product_rows` / `describe_associations` helpers in `series.py`,
-matching `de_niwis` and `cl_dga` precedent) backed by the retained Step 1/2
-source fact tokens (`catalogue:es_cedex:source.product.afliq_daily_columns`,
+Construct `PhysicalFacts` directly in `series.py` (using shared `ProductSpec`,
+`physical_facts`, `catalogue_product_rows`, and `describe_associations` helpers
+following `bg_nimh/series.py`, `fi_syke/series.py`, `dk_vanda/series.py`, and
+`ie_opw/series.py` precedent — **not** `SeriesMapping`, which unconditionally
+maps omitted optional facts to `NOT_ESTABLISHED` and cannot emit
+`EvidenceState.SOURCE_SILENT`) backed by the retained Step 1/2 source fact
+tokens (`catalogue:es_cedex:source.product.afliq_daily_columns`,
 `catalogue:es_cedex:source.station_product.afliq_membership`):
 
 | Field | `caudal` | `altura` | Basis |
@@ -121,7 +125,7 @@ source fact tokens (`catalogue:es_cedex:source.product.afliq_daily_columns`,
 | `statistic` | `known("mean")` | `known("mean")` | `Descripción_Tablas_Mto.pdf` p. 2 (*media diaria*) |
 | `clipping_axis` | `ClippingAxis.CALENDAR_DATE` | `ClippingAxis.CALENDAR_DATE` | Date-only `DD/MM/YYYY` daily rows |
 | `temporal_support` | `SOURCE_SILENT` | `SOURCE_SILENT` | Not published in CEDEX PDFs |
-| `day_definition` | `SOURCE_SILENT` | `SOURCE_SILENT` | Mixed across archive (27 `8 A 8` stations in `comentario`) |
+| `day_definition` | `SOURCE_SILENT` | `SOURCE_SILENT` | Mixed across archive (31 `8 A 8` stations in `comentario`) |
 | `timestamp_anchor` | `SOURCE_SILENT` | `SOURCE_SILENT` | Date-only `fecha`, no clock hour published |
 | `time_zone` | `SOURCE_SILENT` | `SOURCE_SILENT` | No UTC vs `Europe/Madrid` (CET/CEST) documented |
 | `label_time` | `None` | `None` | Date-only `fecha` |
@@ -148,8 +152,8 @@ Implement a pure, shared row validator/classifier (e.g. `classify_afliq_row` in
 - **Create `src/rivretrieve/_internal/providers/es_cedex/annotations.py`**
   declaring `ES_CEDEX_SERIES_SCHEMA` (`schema_id = "es_cedex.series"`,
   `provider_id = "es_cedex"`, `scope = AnnotationScope.SERIES`) plus a builder
-  helper (`build_series_annotations`) for Steps 4–5 (`BulkStore` /
-  `store_cache.py` emits `series_annotations` natively for
+  helper (`build_series_annotations`) for Steps 4–5 (`BulkStore` carries
+  `series_annotations` via `store/compiler.py` and `store/reader.py` for
   `rr.series(result, annotations=...)`):
   1. `anuario_edition` (`String`, nullable): verbatim *Anuario de Aforos*
      edition identifier (e.g. `"2021-2022"`) of the compiled CEDEX CSV archive.
@@ -158,8 +162,9 @@ Implement a pure, shared row validator/classifier (e.g. `classify_afliq_row` in
      historical series, rating-curve reliability limits / omitted `Q`);
      preserved without ranking or reinterpretation.
   3. `comentario` (`String`, nullable): verbatim CEDEX `estaf.csv` station
-     comment (`597/1,508` stations; operational interruptions and the 27
-     stations declaring `OBTENCION DE DATOS DIARIOS SEGUN DIA HIDROLOGICO (8 A 8)`).
+     comment (`597/1,508` stations; operational interruptions and the 31
+     stations [`27` standalone + `4` `INT YYYY.`-prefixed] declaring
+     `OBTENCION DE DATOS DIARIOS SEGUN DIA HIDROLOGICO (8 A 8)`).
 - Every `AnnotationField` must carry a verified description (no placeholders)
   and an official `https://ceh.cedex.es/...` `reference_url`
   (`https://ceh.cedex.es/anuarioaforos/AnuarioMemoria_2021_2022.pdf` or
@@ -184,8 +189,8 @@ publishes only year counts `naa`/`naam`/`naai`). Do not rebuild
      dates, `0` non-numeric/non-standard tokens, `0` duplicate `(indroea, fecha)`
      keys, `0` non-monotonic dates, `0` negative `caudal`, exact `17,481,590`
      row count, empty-cell breakdown, and `observ1`/`comentario` counts
-     including the 27 `8 A 8` stations) and `Descripción_Tablas_Mto.pdf`
-     presence.
+     including the 31 `8 A 8` stations [`27` standalone + `4` `INT YYYY.`-prefixed])
+     and `Descripción_Tablas_Mto.pdf` presence.
    - Extend `tests/source/test_es_cedex_catalogue.py` to certify Step 3
      `PhysicalFacts`, `Admission(status="supported")`, `classify_afliq_row`,
      and `ES_CEDEX_SERIES_SCHEMA` against the retained evidence, and update
@@ -231,8 +236,13 @@ publishes only year counts `naa`/`naam`/`naai`). Do not rebuild
     `m`, `P1D`, `mean`, `period_type="unknown"`, `period_anchor="unknown"`).
   - `rr.series(rr.find(provider="es_cedex"))`: `2,832` rows, all with
     `admission == "supported"`, `frequency == "P1D"`, `statistic == "mean"`,
-    `time_zone == "source_silent"`, `day_definition == "source_silent"`, and
-    `vertical_datum == "source_silent"` for `altura`.
+    `time_zone_state == "source_silent"`,
+    `day_definition_state == "source_silent"`,
+    `temporal_support_state == "source_silent"`,
+    `timestamp_anchor_state == "source_silent"` (with the corresponding value
+    columns `null`), and `vertical_reference_state == "source_silent"` /
+    `vertical_datum_state == "source_silent"` (with `vertical_reference` /
+    `vertical_datum` `null`) for `altura`.
   - `rr.find(provider="es_cedex", quantity="discharge", frequency="P1D", statistic="mean")`
     and `quantity="stage"` return the expected admitted series; `CatalogueOnly`
     still refuses `rr.fetch(...)`.
@@ -245,7 +255,8 @@ publishes only year counts `naa`/`naam`/`naai`). Do not rebuild
     `tests/test_es_cedex_catalogue.py`, `tests/test_frequency.py`,
     `tests/test_discovery.py`, `tests/test_catalogue_descriptor.py`,
     `tests/test_catalogue_evidence.py`, `tests/test_station_metadata_packaging.py`,
-    `tests/test_documentation.py`, and `ruff check` pass.
+    `tests/test_documentation.py`,
+    `tests/test_provider_architecture_contracts.py`, and `ruff check` pass.
   - Controlled `verify.py --catalogue-inputs` against the final reviewed SHAs
     (covering `tests/test_catalogue_origin_certification.py`,
     `tests/test_station_metadata_areas.py`, `tests/test_catalogue_descriptor.py`
