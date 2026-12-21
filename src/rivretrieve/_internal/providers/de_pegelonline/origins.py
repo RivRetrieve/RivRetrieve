@@ -34,7 +34,7 @@ from rivretrieve._internal.catalogue_origins import (
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.selected_provenance import complete_carrier_fact_groups
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 STATIONS_URL = (
     "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json"
@@ -57,38 +57,80 @@ STATION_CATALOGUE_ORIGINS = {
     "crs": Field(NativeColumn("latitude"), _CRS_FROM_COORDINATE_PRESENCE),
 }
 
-# `source_scope`/`source_facts` are left at their defaults: these fields are
-# exposed straight from the historical native table's own flat columns (no
-# supplementary source, no per-field override), matching lt_lhmt's pattern.
-# `agency`, `number`, `km` and `remark` have no fitting SOURCE_METADATA_SCHEMA
-# attribute_role (station_name/water_body_name/drainage_area/elevation) and are
-# not forced into one; they remain preserved verbatim in the retained native
-# table instead. See the implementation PR description for this judgment call.
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("station_name", "longname"),
-    MetadataField("station_name", "shortname"),
-    MetadataField("water_body_name", "water_longname"),
-    MetadataField("water_body_name", "water_shortname"),
-    MetadataField(
-        "elevation",
+_PEGELONLINE_REST_DOC_URL = "https://www.pegelonline.wsv.de/webservice/dokuRestapi"
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "longname",
+        "String",
+        core_column="station_name",
+        description="Full PEGELONLINE station name (up to 255 characters).",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
+    StationMetadataField(
+        "shortname",
+        "String",
+        description="Short PEGELONLINE station name (up to 40 characters).",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
+    StationMetadataField(
+        "water_longname",
+        "String",
+        core_column="water_body_name",
+        description="Full name of the water body, flattened from water.longname.",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
+    StationMetadataField(
+        "water_shortname",
+        "String",
+        description="Short name of the water body, flattened from water.shortname.",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
+    StationMetadataField(
+        "number",
+        "String",
+        description="PEGELONLINE station number (German: Pegelnummer).",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
+    StationMetadataField(
+        "km",
+        "Float64",
+        source_unit="km",
+        description="River kilometre along the waterway (German: Flusskilometer).",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
+    StationMetadataField(
+        "agency",
+        "String",
+        description="Operating waterway office or data-providing agency (German: Wasserstraßen- und Schifffahrtsamt or partner agency).",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
+    StationMetadataField(
         "w_gauge_zero_value",
+        "Float64",
+        core_column="elevation_m",
         source_unit="m",
-        support_facts=("source.station.gauge_zero",),
         datum_field="w_gauge_zero_unit",
+        datum_dtype="String",
         datum_support=("source.station.gauge_zero",),
+        support_facts=("source.station.gauge_zero",),
+        description="Gauge-zero altitude (Pegelnullpunkt) of the W stage timeseries in metres above the published vertical datum, not ground elevation.",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
     ),
 )
 
 STATION_METADATA_NOTICE = (
     "Station metadata from WSV/GDWS's PEGELONLINE service "
     "(https://www.pegelonline.wsv.de/webservices/rest-api/v2). This RivRetrieve "
-    "projection selected the fields below from the published station catalogue; "
-    "source names and absence remain unchanged. The `elevation` field exposes "
-    "`w_gauge_zero_value` in metres (`m`) as the `W` timeseries gauge-zero altitude "
-    "(Pegelnullpunkt) above the station's published geodetic vertical datum "
-    "(`w_gauge_zero_unit`, such as `m. ü. NHN`, `m. ü. NN`, `m ü. A.`, or "
-    "`mü.M.`), not ground elevation. PEGELONLINE's terms page states the licence "
-    "`DL-DE->Zero-2.0` over information, products and services from the site "
+    "projection selected curated station-and-waterway discovery fields from the "
+    "published station catalogue, retaining top-level keys verbatim and flattening "
+    "nested water and W gaugeZero JSON objects with underscores (water_longname, "
+    "water_shortname, w_gauge_zero_value, w_gauge_zero_unit). Core elevation_m "
+    "exposes w_gauge_zero_value in metres (m) as the W timeseries gauge-zero "
+    "altitude (Pegelnullpunkt) above the station's published geodetic vertical "
+    "datum (w_gauge_zero_unit, such as m. ü. NHN, m. ü. NN, m ü. A., or mü.M.), "
+    "not ground elevation. PEGELONLINE's terms page states the licence "
+    "DL-DE->Zero-2.0 over information, products and services from the site "
     "with no origin-based exception."
 )
 
@@ -265,7 +307,7 @@ def build_acquisition_provenance(
 
 
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/de_pegelonline/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/de_pegelonline/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/de_pegelonline/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/de_pegelonline/origins.py", "STATION_METADATA_NOTICE"),

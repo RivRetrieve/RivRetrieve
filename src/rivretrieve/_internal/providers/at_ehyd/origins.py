@@ -22,7 +22,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
 CRS_EVIDENCE_URL = "https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson"
 
@@ -37,48 +37,108 @@ STATION_CATALOGUE_ORIGINS = {
 STATION_METADATA_NOTICE = (
     "Datenquelle: ehyd.gv.at. Station metadata is published under CC BY 4.0 by the "
     "Federal Ministry of Agriculture and Forestry, Climate and Environmental Protection, "
-    "Regions and Water Management (BMLUK). Source names and catchment areas remain unchanged; "
+    "Regions and Water Management (BMLUK). Source field values remain unchanged; "
     "this metadata projection is produced by RivRetrieve."
 )
 
-OWF_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+_OWF_COLLECTIONS_URL = "https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson"
+_OWF_GENERAL_DOC_URL = "https://ehyd.gv.at/assets/documents/eHYD_Allgemein.pdf"
+_PEGEL_AKTUELL_DOC_URL = "https://ehyd.gv.at/assets/documents/Aktuelle_Daten.pdf"
+
+OWF_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "name",
+        "String",
+        core_column="station_name",
         source_scope="messstellen_owf",
         source_facts=("source.station.owf_registry",),
+        description="Official station name in the eHYD surface-water (OWF) registry.",
+        reference_url=_OWF_COLLECTIONS_URL,
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "gewaesser",
+        "String",
+        core_column="water_body_name",
         source_scope="messstellen_owf",
         source_facts=("source.station.owf_registry",),
+        description="Water body name in the eHYD surface-water (OWF) registry.",
+        reference_url=_OWF_COLLECTIONS_URL,
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
+        "messstellenart",
+        "String",
+        source_scope="messstellen_owf",
+        source_facts=("source.station.owf_registry",),
+        description="eHYD station type classification in the surface-water registry.",
+        reference_url=_OWF_COLLECTIONS_URL,
+    ),
+    StationMetadataField(
+        "dienststelle",
+        "String",
+        source_scope="messstellen_owf",
+        source_facts=("source.station.owf_registry",),
+        description="Responsible Austrian hydrographic service office operating the station.",
+        reference_url=_OWF_COLLECTIONS_URL,
+    ),
+    StationMetadataField(
+        "errichtet",
+        "Int64",
+        source_scope="messstellen_owf",
+        source_facts=("source.station.owf_registry",),
+        description="Year the surface-water station was established.",
+        reference_url=_OWF_COLLECTIONS_URL,
+    ),
+    StationMetadataField(
+        "aufgelassen",
+        "Int64",
+        source_scope="messstellen_owf",
+        source_facts=("source.station.owf_registry",),
+        description="Year the surface-water station was decommissioned, when applicable.",
+        reference_url=_OWF_COLLECTIONS_URL,
+    ),
+    StationMetadataField(
         "orogr.Einzugsgebiet [km²]",
-        "km²",
+        "String",
+        core_column="drainage_area_km2",
+        source_unit="km²",
+        parse_rule=QuantityParseRule(decimal_separator=","),
         source_scope="owf_stammdaten",
         source_facts=("source.station.owf_stammdaten",),
+        description="Orographic catchment area in square kilometres from the eHYD station Stammdaten file.",
+        reference_url=_OWF_GENERAL_DOC_URL,
     ),
 )
 
-PEGEL_AKTUELL_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+PEGEL_AKTUELL_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "messstelle",
+        "String",
+        core_column="station_name",
         source_scope="pegel_aktuell",
         source_facts=("source.station.pegel_aktuell_registry",),
+        description="Station name in the eHYD Pegel Aktuell live telemetry feed.",
+        reference_url=_PEGEL_AKTUELL_DOC_URL,
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "gewasser",
+        "String",
+        core_column="water_body_name",
         source_scope="pegel_aktuell",
         source_facts=("source.station.pegel_aktuell_registry",),
+        description="Water body name in the eHYD Pegel Aktuell live telemetry feed.",
+        reference_url=_PEGEL_AKTUELL_DOC_URL,
+    ),
+    StationMetadataField(
+        "hd",
+        "String",
+        source_scope="pegel_aktuell",
+        source_facts=("source.station.pegel_aktuell_registry",),
+        description="Provincial hydrographic service (Hydrographischer Dienst) reporting the live telemetry station.",
+        reference_url=_PEGEL_AKTUELL_DOC_URL,
     ),
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     *OWF_METADATA_FIELDS,
     *PEGEL_AKTUELL_METADATA_FIELDS,
 )
@@ -161,6 +221,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/at_ehyd/official/selection.json", None),
+    ("maintenance/catalogue/at_ehyd/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/at_ehyd/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/at_ehyd/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/at_ehyd/origins.py", "STATION_METADATA_NOTICE"),

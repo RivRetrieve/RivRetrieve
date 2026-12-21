@@ -1617,17 +1617,15 @@ def test_synthetic_metadata_build_keeps_canonical_geometry_products_and_native_c
     assert built.provider_info == original.provider_info
     assert built.acquisition_provenance.native_table == original.acquisition_provenance.native_table
     assert built.metadata_sources is sources
-    expected = pl.DataFrame(
-        {
-            "source_scope": ["hydrometrie/referentiel/sites", "hydrometrie/referentiel/stations"],
-            "source_field": ["altitude_site", "altitude_ref_alti_station"],
-            "source_value": ["2.0", "1.0"],
-            "source_unit": [None, "m"],
-            "source_datum": ["57", "0"],
-        }
-    )
-    elevation = built.station_metadata.filter(pl.col("attribute_role") == "elevation").sort("source_scope")
-    pl_testing.assert_frame_equal(elevation.select(expected.columns), expected)
+    row = built.station_metadata.row(0, named=True)
+    assert row["altitude_site"] == 2.0
+    assert row["elevation_m"] == 1.0
+    assert row["elevation_datum"] == "0"
+    assert row["hydrometrie/referentiel/sites.code_systeme_alti_site"] == 57
+    assert row["hydrometrie/referentiel/stations.code_systeme_alti_site"] == 0
+    by_field = {entry["source_field"]: entry for entry in built.metadata_field_catalog if entry["source_field"]}
+    assert by_field["altitude_site"]["source_unit"] is None
+    assert by_field["altitude_ref_alti_station"]["source_unit"] == "m"
 
 
 def test_retained_rebuild_declares_complete_metadata_scope():

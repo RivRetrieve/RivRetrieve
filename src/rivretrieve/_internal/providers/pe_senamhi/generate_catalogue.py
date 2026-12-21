@@ -1,6 +1,6 @@
 """Offline transformations of SENAMHI station registries and product witnesses."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -18,7 +18,7 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.pe_senamhi.series import MONTHLY_LEVEL_FIELDS, series_mappings
 
@@ -343,6 +343,7 @@ class GeneratedSenamhiCatalogue:
     acquisition_provenance: AcquisitionProvenance
     source_descriptions: SourceDescriptions
     station_metadata: pl.DataFrame | None = None
+    metadata_field_catalog: Sequence[Mapping[str, object]] | None = None
 
 
 def build_catalogue(
@@ -353,6 +354,7 @@ def build_catalogue(
     checked_on: date,
     provenance: AcquisitionProvenance,
     station_metadata: pl.DataFrame | None = None,
+    metadata_field_catalog: Sequence[Mapping[str, object]] | None = None,
 ) -> GeneratedSenamhiCatalogue:
     """Assemble an official catalogue from selected source-backed associations.
 
@@ -381,7 +383,11 @@ def build_catalogue(
         "license": terms.get("license"),
         "citation": terms.get("citation"),
     }
-    metadata = project_station_metadata(native_table, stations) if station_metadata is None else station_metadata
+    if station_metadata is None:
+        metadata, field_catalog = project_station_metadata(native_table, stations)
+    else:
+        metadata = station_metadata
+        field_catalog = metadata_field_catalog
     return GeneratedSenamhiCatalogue(
         provider_info,
         products,
@@ -390,6 +396,7 @@ def build_catalogue(
         provenance,
         describe_associations(associations),
         metadata,
+        field_catalog,
     )
 
 
@@ -399,7 +406,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = (),
+    metadata_fields: tuple[StationMetadataField, ...] = (),
 ) -> None:
     """Publish candidate tables through the shared evidence-aware publication path.
 
@@ -425,6 +432,7 @@ def write_catalogue(
         native_table=native_table,
         metadata_fields=metadata_fields,
         station_metadata=catalogue.station_metadata,
+        metadata_field_catalog=catalogue.metadata_field_catalog,
         metadata_implementation=(
             "src/rivretrieve/_internal/providers/pe_senamhi/station_metadata.py",
             "project_station_metadata",

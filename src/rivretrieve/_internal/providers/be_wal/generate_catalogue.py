@@ -23,7 +23,7 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.be_wal.series import (
     PRODUCT_SPECS,
@@ -59,6 +59,7 @@ STATION_SOURCE_SCHEMA = pl.Schema(
         "station_no": pl.String,
         "station_id": pl.String,
         "station_name": pl.String,
+        "station_longname": pl.String,
         "river_name": pl.String,
         "CATCHMENT_SIZE": pl.Float64,
         "CATCHMENT_SIZE_raw": pl.String,
@@ -69,8 +70,24 @@ STATION_SOURCE_SCHEMA = pl.Schema(
         "station_georefsystem": pl.String,
         "TYPE_STATION": pl.String,
         "ADMINISTRATEUR": pl.String,
+        "RESEAUX": pl.String,
+        "site_no": pl.String,
+        "site_name": pl.String,
+        "object_type": pl.String,
+        "station_status": pl.String,
         "PAYS": pl.String,
+        "REGION": pl.String,
+        "PROVINCE": pl.String,
+        "COMMUNE_LOCALITE": pl.String,
+        "ISIN_COMMUNE": pl.String,
+        "DISTHYDRO": pl.String,
+        "BV_DCE": pl.String,
+        "BASSIN_GESTION_WEB": pl.String,
+        "CATEGORIE_COURS_DEAU": pl.String,
+        "river_code": pl.String,
         "STA_PUBINT": pl.String,
+        "STATEL": pl.String,
+        "STABILITE_JAUGE": pl.String,
         "station_timezone": pl.String,
         "station_utcoffset": pl.String,
         "station_gauge_datum": pl.String,
@@ -134,6 +151,11 @@ def parse_catchment_size(raw_value: str, *, station_no: str) -> float | None:
     if numeric == 0.0:
         return None
     return numeric
+
+
+def _opt_kiwis_str(row: Mapping[str, str], key: str) -> str | None:
+    value = row.get(key, "")
+    return value if value.strip() else None
 
 
 def _parse_bounded_float(raw_value: str, label: str, *, low: float, high: float) -> float:
@@ -314,6 +336,7 @@ def station_native_and_associations(
                 "station_no": sno,
                 "station_id": raw.get("station_id", "").strip(),
                 "station_name": raw.get("station_name", ""),
+                "station_longname": _opt_kiwis_str(raw, "station_longname"),
                 "river_name": raw.get("river_name", ""),
                 "CATCHMENT_SIZE": catch_val,
                 "CATCHMENT_SIZE_raw": catch_raw,
@@ -324,8 +347,24 @@ def station_native_and_associations(
                 "station_georefsystem": georef,
                 "TYPE_STATION": type_station,
                 "ADMINISTRATEUR": raw.get("ADMINISTRATEUR", ""),
-                "PAYS": raw.get("PAYS", ""),
-                "STA_PUBINT": raw.get("STA_PUBINT", ""),
+                "RESEAUX": _opt_kiwis_str(raw, "RESEAUX"),
+                "site_no": _opt_kiwis_str(raw, "site_no"),
+                "site_name": _opt_kiwis_str(raw, "site_name"),
+                "object_type": _opt_kiwis_str(raw, "object_type"),
+                "station_status": _opt_kiwis_str(raw, "station_status"),
+                "PAYS": _opt_kiwis_str(raw, "PAYS"),
+                "REGION": _opt_kiwis_str(raw, "REGION"),
+                "PROVINCE": _opt_kiwis_str(raw, "PROVINCE"),
+                "COMMUNE_LOCALITE": _opt_kiwis_str(raw, "COMMUNE_LOCALITE"),
+                "ISIN_COMMUNE": _opt_kiwis_str(raw, "ISIN_COMMUNE"),
+                "DISTHYDRO": _opt_kiwis_str(raw, "DISTHYDRO"),
+                "BV_DCE": _opt_kiwis_str(raw, "BV_DCE"),
+                "BASSIN_GESTION_WEB": _opt_kiwis_str(raw, "BASSIN_GESTION_WEB"),
+                "CATEGORIE_COURS_DEAU": _opt_kiwis_str(raw, "CATEGORIE_COURS_DEAU"),
+                "river_code": _opt_kiwis_str(raw, "river_code"),
+                "STA_PUBINT": _opt_kiwis_str(raw, "STA_PUBINT"),
+                "STATEL": _opt_kiwis_str(raw, "STATEL"),
+                "STABILITE_JAUGE": _opt_kiwis_str(raw, "STABILITE_JAUGE"),
                 "station_timezone": raw.get("station_timezone", ""),
                 "station_utcoffset": utcoff,
                 "station_gauge_datum": raw.get("station_gauge_datum", ""),
@@ -639,7 +678,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = (),
+    metadata_fields: tuple[StationMetadataField, ...] = (),
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir

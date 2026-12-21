@@ -23,7 +23,7 @@ from rivretrieve._internal.catalogue_origins import (
     NativeColumn,
 )
 from rivretrieve._internal.catalogues.selected_provenance import complete_carrier_fact_groups
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 CRS_SUPPORT = "https://github.com/RivRetrieve/verification-evidence/blob/fd15877bab32fe6bdd20e60dce3cccaf6e0014a2/inventory/collections.json"
 
@@ -35,23 +35,100 @@ STATION_CATALOGUE_ORIGINS = {
     "crs": Documented(DocumentedValue("EPSG:4326"), Evidence(CRS_SUPPORT)),
 }
 
-STATION_METADATA_FIELDS = (
-    MetadataField("station_name", "name"),
-    MetadataField("water_body_name", "river"),
-    MetadataField("drainage_area", "catchment-area", "km²", support_facts=("source.station.metadata_definitions",)),
-    MetadataField(
-        "elevation",
+_NRFA_API_URL = "https://nrfaapps.ceh.ac.uk/nrfa/nrfa-api.html"
+_NRFA_LOCATIONAL_URL = "https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/locational-information"
+_NRFA_AUTHORITIES_URL = "https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/measuring-authorities"
+_NRFA_HYDROMETRIC_AREAS_URL = "https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/hydrometric-areas"
+_NRFA_BENCHMARK_URL = "https://nrfa.ceh.ac.uk/data/uk-benchmark-network"
+_NRFA_NHMP_URL = "https://nrfa.ceh.ac.uk/nhmp"
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "name",
+        "String",
+        core_column="station_name",
+        description="Gauging station name in the UK National River Flow Archive.",
+        reference_url=_NRFA_API_URL,
+    ),
+    StationMetadataField(
+        "river",
+        "String",
+        core_column="water_body_name",
+        description="Name of the river monitored by the gauging station.",
+        reference_url=_NRFA_API_URL,
+    ),
+    StationMetadataField(
+        "catchment-area",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km²",
+        support_facts=("source.station.metadata_definitions",),
+        description="Catchment area draining to the gauging station in square kilometres.",
+        reference_url=_NRFA_API_URL,
+    ),
+    StationMetadataField(
         "station-level",
-        "m",
+        "Float64",
+        core_column="elevation_m",
+        source_unit="m",
         datum_field="station_altitude_datum",
-        support_facts=("source.station.metadata_definitions", "source.station.altitude_location"),
+        datum_dtype="String",
         datum_support=(
             "source.station.metadata_definitions",
             "source.station.regional_numbering",
             "source.station.uk_numbering",
             "source.station.uk_inventory",
         ),
+        support_facts=("source.station.metadata_definitions", "source.station.altitude_location"),
+        description=(
+            "Station altitude in metres, generally taken from the banks of the gauging station "
+            "above Ordnance Datum (Great Britain) or Malin Head (Northern Ireland)."
+        ),
+        reference_url=_NRFA_LOCATIONAL_URL,
     ),
+    StationMetadataField(
+        "location",
+        "String",
+        description="Name of the station location on the river.",
+        reference_url=_NRFA_API_URL,
+    ),
+    StationMetadataField(
+        "measuring-authority-id",
+        "String",
+        description="Identifier of the measuring authority responsible for providing river flow data to the NRFA.",
+        reference_url=_NRFA_AUTHORITIES_URL,
+    ),
+    StationMetadataField(
+        "measuring-authority-station-id",
+        "String",
+        description="Station identifier assigned by the measuring authority.",
+        reference_url=_NRFA_AUTHORITIES_URL,
+    ),
+    StationMetadataField(
+        "hydrometric-area",
+        "Int64",
+        description="UK hydrometric area number containing the station.",
+        reference_url=_NRFA_HYDROMETRIC_AREAS_URL,
+    ),
+    StationMetadataField("opened", "String"),
+    StationMetadataField("closed", "String"),
+    StationMetadataField("station-type", "String"),
+    StationMetadataField("factors-affecting-runoff", "String"),
+    StationMetadataField(
+        "benchmark",
+        "Boolean",
+        description="Whether the station belongs to the UK Benchmark Network of near-natural catchments.",
+        reference_url=_NRFA_BENCHMARK_URL,
+    ),
+    StationMetadataField(
+        "nhmp",
+        "Boolean",
+        description="Whether the station is included in the National Hydrological Monitoring Programme (NHMP).",
+        reference_url=_NRFA_NHMP_URL,
+    ),
+    StationMetadataField("feh-pooling", "Boolean"),
+    StationMetadataField("feh-qmed", "Boolean"),
+    StationMetadataField("live-data", "Boolean"),
 )
 
 STATION_METADATA_NOTICE = (
@@ -66,43 +143,43 @@ _RECORDINGS = (
     (
         "api-help.html",
         "https://nrfaapps.ceh.ac.uk/nrfa/nrfa-api.html",
-        "2026-11-06T15:47:50.531377+00:00",
+        "2026-12-21T18:49:59.795923+00:00",
         "b5f8bfa21ceeb69dda1d0d773f911eac3ce5a19d03bc323cdf54acadbfd2028e",
     ),
     (
         "station-number.html",
         "https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/station-number",
-        "2026-11-06T15:47:51.410672+00:00",
-        "648b1e736363ed4493e7eff0c5355e456264f2865e35fc008eb9457fec15cd6c",
+        "2026-12-21T18:50:00.885113+00:00",
+        "a587f07f0edc19104b110b682e86f44446962db423bd33e6ba7b6a2a2a589576",
     ),
     (
         "locational-information.html",
         "https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/locational-information",
-        "2026-11-06T15:47:50.895783+00:00",
-        "060f97568e437e60b079c0db16bd982150201420c8da317e29c467b8a39dffac",
+        "2026-12-21T18:50:00.334818+00:00",
+        "f687a60b70aa8f1829e9d0508d35e93bd522e340c5b830c8ec47c7b46079908e",
     ),
     (
         "api-terms.html",
         "https://eidc.ceh.ac.uk/licences/nrfa-data-terms-and-conditions-for-api-access-to-time-series-data-and-metadata/",
-        "2026-11-06T15:47:50.705142+00:00",
+        "2026-12-21T18:49:59.987693+00:00",
         "d1dd007ad2a9ec22daa4ad8bbc052c52d37ff281da5be6038e396c7989875532",
     ),
     (
         "hydrometric-areas.html",
         "https://nrfa.ceh.ac.uk/data/about-data/gauging-station-information/hydrometric-areas",
-        "2026-11-06T15:47:51.693893+00:00",
-        "1fe239104e06559cdc9ac68d930760cc0386762f7861165e650111490505e139",
+        "2026-12-21T18:50:01.201054+00:00",
+        "b0643d9988a865f2df704a2a432ef35392e138bdb3dfe93a43abf4457f58f5b1",
     ),
     (
         "station-info.json",
-        "https://nrfaapps.ceh.ac.uk/nrfa/ws/station-info?station=*&format=json-object&fields=id,name,river,lat-long,catchment-area,station-level,opened,closed,data-summary",
-        "2026-11-06T15:47:52.144768+00:00",
-        "21ed88685a7cffe917d553cd752d62a1b9484b31456ca4b9eebe7c25e0998137",
+        "https://nrfaapps.ceh.ac.uk/nrfa/ws/station-info?station=*&format=json-object&fields=id,name,river,location,lat-long,catchment-area,station-level,measuring-authority-id,measuring-authority-station-id,hydrometric-area,opened,closed,station-type,factors-affecting-runoff,benchmark,nhmp,feh-pooling,feh-qmed,live-data,data-summary",
+        "2026-12-21T18:50:01.692697+00:00",
+        "61ec340f7815dae010bc235aaea598563f1e027a73b81e0d01775def756f2051",
     ),
     (
         "station-ids.json",
         "https://nrfaapps.ceh.ac.uk/nrfa/ws/station-ids?format=json-object",
-        "2026-11-06T15:47:52.036748+00:00",
+        "2026-12-21T18:50:01.533070+00:00",
         "3f8da8a47390468e422e2bdd1c07ccf2e29c86dd4ddec97f93f00d7a98c04639",
     ),
 )
@@ -159,9 +236,9 @@ _SERIES_IDENTITY_RECORDINGS = (
     ),
 )
 NATIVE_TABLE_REPOSITORY_PATH = "src/rivretrieve/_internal/providers/uk_nrfa/catalogue/native.parquet"
-NATIVE_TABLE_REVISION = "10ba4ec8b4a31685b394c9e1e8eb66529616dd06"
-NATIVE_TABLE_SHA256 = "a7b1ad5f9bfd61d83ba34670522e1e9bea387a485e8e8a4817034946232fa017"
-NATIVE_TABLE_BYTE_SIZE = 200390
+NATIVE_TABLE_REVISION = "a6a49e3447329e9a78772e2194985a8a1e7297ab"
+NATIVE_TABLE_SHA256 = "ccd87bcd2ae7ad1e61b4454d6925468bdb401be155e2ae7b8353e9a778f6420b"
+NATIVE_TABLE_BYTE_SIZE = 223795
 
 
 def build_acquisition_provenance() -> AcquisitionProvenance:
@@ -300,11 +377,12 @@ CATALOGUE_SUPPORTING_INPUTS = {
     "source.station.documented_crs": (_INPUT_ROOT + "crs-clarification.eml",),
 }
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/uk_nrfa/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/uk_nrfa/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/uk_nrfa/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/uk_nrfa/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
     ("src/rivretrieve/_internal/providers/uk_nrfa/origins.py", "STATION_METADATA_FIELDS"),
+    ("src/rivretrieve/_internal/providers/uk_nrfa/origins.py", "STATION_METADATA_NOTICE"),
     ("src/rivretrieve/_internal/providers/uk_nrfa/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/uk_nrfa/generate_catalogue.py", "prepare_native_table"),
     ("src/rivretrieve/_internal/providers/uk_nrfa/series.py", "product_facts"),

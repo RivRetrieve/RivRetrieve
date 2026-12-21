@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import UTC, datetime
 
 import polars as pl
@@ -151,7 +152,7 @@ def _published(tmp_path_factory: pytest.TempPathFactory):
             CodeReference(
                 repository="https://github.com/RivRetrieve/verification-evidence",
                 revision="e" * 40,
-                repository_path="declarations/station_metadata/review.json",
+                repository_path="declarations/de_pegelonline/station_metadata.json",
                 symbol=None,
             )
             if symbol is None
@@ -213,16 +214,16 @@ def test_published_catalogue_loads_through_the_shared_artifact_loader(_published
         "TRM",
         "TRM_WT",
     }
-    elevation = (
+    row = (
         pl.read_parquet(_published / "station_metadata.parquet")
-        .filter(
-            (pl.col("station_id") == "616dd98e-816d-4e17-b8cd-57b163dbc8a2") & (pl.col("attribute_role") == "elevation")
-        )
+        .filter(pl.col("station_id") == "616dd98e-816d-4e17-b8cd-57b163dbc8a2")
         .row(0, named=True)
     )
-    assert elevation["source_unit"] == "m"
-    assert elevation["source_datum_field"] == "w_gauge_zero_unit"
-    assert elevation["source_datum"] == "m. ü. NHN"
+    assert row["elevation_datum"] == "m. ü. NHN"
+    catalog = json.loads((_published / "metadata_fields.json").read_text("utf-8"))
+    elev_entry = next(entry for entry in catalog if entry["source_field"] == "w_gauge_zero_value")
+    assert elev_entry["source_unit"] == "m"
+    assert elev_entry["datum_column"] == "w_gauge_zero_unit"
 
 
 def test_published_catalogue_materializes_a_known_station_product(_published):

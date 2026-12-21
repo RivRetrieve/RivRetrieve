@@ -55,7 +55,6 @@ def selected_graph():
         records,
         role_acquisitions={
             "modern_monitoring_locations": ("original-0", "original-1"),
-            "legacy_sitefile_attributes": ("original-0", "original-1"),
             "legacy_series_claims": ("original-0", "original-1"),
             "modern_series": ("original-0",),
             "retained_historical_metadata": ("original-1",),
@@ -79,7 +78,7 @@ def test_two_original_events_support_stable_roles_and_direct_metadata_leaves():
         "original-1",
     ]
     fields = origins.selected_station_metadata_fields(graph)
-    name = next(field for field in fields if field.attribute_role == "station_name")
+    name = next(field for field in fields if field.core_column == "station_name")
     assert name.source_facts == tuple(ref.fact for ref in modern.transformation.external_inputs)
     assert bindings["source.station.baseline_identity"].acquisition_id == "baseline-git"
     assert "source.station.nwis_identity_location_datum" not in graph.fact_universe
@@ -114,10 +113,66 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
                 "station_id": ["001"],
                 "monitoring_location_number": ["001"],
                 "agency_code": ["USGS"],
-                "monitoring_location_name": ["Modern name"],
                 "monitoring_location_id": ["USGS-001"],
+                "id": ["USGS-001"],
+                "monitoring_location_name": ["Modern name"],
+                "site_type_code": ["ST"],
+                "site_type": ["Stream"],
+                "hydrologic_unit_code": ["02070008"],
+                "basin_code": [None],
+                "drainage_area": [2.0],
+                "contributing_drainage_area": [1.5],
+                "altitude": [3.0],
+                "vertical_datum": ["NAVD88"],
+                "vertical_datum_name": ["North American Vertical Datum of 1988"],
+                "altitude_accuracy": [0.1],
+                "altitude_method_code": ["L"],
+                "altitude_method_name": ["Level"],
+                "horizontal_positional_accuracy_code": ["S"],
+                "horizontal_position_method_code": ["M"],
+                "original_horizontal_datum": ["NAD83"],
+                "country_code": ["US"],
+                "state_code": ["24"],
+                "state_name": ["Maryland"],
+                "county_code": ["031"],
+                "county_name": ["Montgomery County"],
+                "district_code": ["24"],
+                "time_zone_abbreviation": ["EST"],
+                "uses_daylight_savings": ["Y"],
                 "retrieved_at": [datetime(2026, 1, 1, tzinfo=UTC)],
-            }
+            },
+            schema={
+                "station_id": pl.String,
+                "monitoring_location_number": pl.String,
+                "agency_code": pl.String,
+                "monitoring_location_id": pl.String,
+                "id": pl.String,
+                "monitoring_location_name": pl.String,
+                "site_type_code": pl.String,
+                "site_type": pl.String,
+                "hydrologic_unit_code": pl.String,
+                "basin_code": pl.String,
+                "drainage_area": pl.Float64,
+                "contributing_drainage_area": pl.Float64,
+                "altitude": pl.Float64,
+                "vertical_datum": pl.String,
+                "vertical_datum_name": pl.String,
+                "altitude_accuracy": pl.Float64,
+                "altitude_method_code": pl.String,
+                "altitude_method_name": pl.String,
+                "horizontal_positional_accuracy_code": pl.String,
+                "horizontal_position_method_code": pl.String,
+                "original_horizontal_datum": pl.String,
+                "country_code": pl.String,
+                "state_code": pl.String,
+                "state_name": pl.String,
+                "county_code": pl.String,
+                "county_name": pl.String,
+                "district_code": pl.String,
+                "time_zone_abbreviation": pl.String,
+                "uses_daylight_savings": pl.String,
+                "retrieved_at": pl.Datetime("us", "UTC"),
+            },
         )
     )
     legacy = NativeTable(
@@ -158,6 +213,7 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
                         pl.lit("002").alias("station_id"),
                         pl.lit("002").alias("monitoring_location_number"),
                         pl.lit("USGS-002").alias("monitoring_location_id"),
+                        pl.lit("USGS-002").alias("id"),
                     ),
                 ]
             )
@@ -252,20 +308,12 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
     ]
     assert loaded.provider_info["provider_id"] == "usgs_nwis"
     metadata = pl.read_parquet(tmp_path / "station_metadata.parquet")
-    assert metadata.filter((pl.col("station_id") == "001") & (pl.col("attribute_role") == "drainage_area")).select(
-        "source_field", "source_value"
-    ).rows() == [("contrib_drain_area_va", '""')]
-    from rivretrieve._internal.catalogues.evidence_graph import FactSelection, resolve_evidence
-
-    fact = "usgs_sitefile_conflict.001.drain_area_va"
-    resolved = resolve_evidence(loaded.acquisition_provenance, FactSelection(names=(fact,)))
-    assert any(node.get("identifier") == fact for node in resolved["@graph"])
-    assert any(node.get("description") == "omit_conflicting_legacy_sitefile_field" for node in resolved["@graph"])
-    assert {node["identifier"] for node in resolved["@graph"] if str(node.get("@id", "")).startswith("fact/")} == {
-        fact,
-        "source.legacy_sitefile_attributes.input_0",
-        "source.legacy_sitefile_attributes.input_1",
-    }
+    row_001 = metadata.filter(pl.col("station_id") == "001").row(0, named=True)
+    assert row_001["drainage_area"] == pytest.approx(2.0)
+    assert row_001["contributing_drainage_area"] == pytest.approx(1.5)
+    assert row_001["drainage_area_km2"] == pytest.approx(2.0 * 2.589988110336)
+    assert row_001["elevation_m"] == pytest.approx(3.0 * 0.3048)
+    assert row_001["elevation_datum"] == "NAVD88"
     import rivretrieve as rr
     import rivretrieve._internal.discovery as discovery
     from rivretrieve._internal.selection import _Selection
@@ -290,10 +338,10 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
     )
     selection = _Selection(scope=SeriesScope(provider_ids=("usgs_nwis",)), known_series=(series,))
     fields = rr.metadata_fields(selection)
-    assert fields.filter(pl.col("source_field") == "contrib_drain_area_va").height == 1
+    assert fields.filter(pl.col("source_field") == "contributing_drainage_area").height == 1
     summary = rr.metadata(selection, extra=True)
     assert summary.select("latitude", "longitude").rows() == [(40.0, -75.0)]
-    assert summary.row(0, named=True).get("drain_area_va") is None
+    assert summary.row(0, named=True)["drainage_area"] == pytest.approx(2.0)
     assert summary["elevation_m"].to_list() == [pytest.approx(3.0 * 0.3048)]
     descriptor = rr.describe("usgs_nwis")
     from rivretrieve._internal.catalogues.terms import verified_catalogue_terms

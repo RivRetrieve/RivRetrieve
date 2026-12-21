@@ -1075,12 +1075,14 @@ def test_trailing_decimal_point_quantities_and_usgs_coverage() -> None:
     assert grouped.parse_float("1,02.") is None
 
     usgs = rr.metadata(rr.find(provider="usgs_nwis"), extra=True)
-    drain_dot = usgs.filter(pl.col("drain_area_va").str.strip_chars().str.ends_with("."))
-    assert drain_dot.height >= 90
-    assert drain_dot["drainage_area_km2"].null_count() == 0
-    alt_dot = usgs.filter(pl.col("alt_va").str.strip_chars().str.ends_with("."))
-    assert alt_dot.height >= 667
-    assert alt_dot["elevation_m"].null_count() == 0
+    assert usgs.schema["drainage_area"] == pl.Float64
+    assert usgs.schema["altitude"] == pl.Float64
+    drain_non_null = usgs.filter(pl.col("drainage_area").is_not_null())
+    assert drain_non_null.height >= 24_000
+    assert drain_non_null["drainage_area_km2"].null_count() == 0
+    alt_non_null = usgs.filter(pl.col("altitude").is_not_null())
+    assert alt_non_null.height >= 23_500
+    assert alt_non_null["elevation_m"].null_count() == 0
 
 
 def test_validate_station_metadata_fields_datum_and_link_invariants() -> None:
@@ -1199,7 +1201,7 @@ def test_exact_stations_and_constant_datum_subject_of(tmp_path) -> None:
         build_catalogue_descriptor(artifact.acquisition_provenance, origins, files)
 
 
-def test_v3_symlink_corrupt_schema_and_v4_unprojected_dtype_mismatch(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_v4_symlink_corrupt_catalog_and_unprojected_dtype_mismatch(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     import shutil
     from importlib.resources import files
     from pathlib import Path
@@ -1207,28 +1209,26 @@ def test_v3_symlink_corrupt_schema_and_v4_unprojected_dtype_mismatch(tmp_path, m
     import rivretrieve as rr
     import rivretrieve._internal.discovery as discovery
 
-    v3_src = Path(str(files("rivretrieve._internal.providers").joinpath("uk_nrfa", "catalogue")))
-    v3_sym = tmp_path / "uk_nrfa_sym"
-    shutil.copytree(v3_src, v3_sym)
-    real_meta = tmp_path / "real_v3.parquet"
-    real_meta.write_bytes((v3_sym / "station_metadata.parquet").read_bytes())
-    (v3_sym / "station_metadata.parquet").unlink()
-    (v3_sym / "station_metadata.parquet").symlink_to(real_meta)
+    v4_src = Path(str(files("rivretrieve._internal.providers").joinpath("uk_nrfa", "catalogue")))
+    v4_sym = tmp_path / "uk_nrfa_sym"
+    shutil.copytree(v4_src, v4_sym)
+    real_meta = tmp_path / "real_v4.parquet"
+    real_meta.write_bytes((v4_sym / "station_metadata.parquet").read_bytes())
+    (v4_sym / "station_metadata.parquet").unlink()
+    (v4_sym / "station_metadata.parquet").symlink_to(real_meta)
 
     orig_dir_fn = discovery._catalogue_dir_for_provider
     monkeypatch.setattr(
-        discovery, "_catalogue_dir_for_provider", lambda p: v3_sym if p == "uk_nrfa" else orig_dir_fn(p)
+        discovery, "_catalogue_dir_for_provider", lambda p: v4_sym if p == "uk_nrfa" else orig_dir_fn(p)
     )
-    with pytest.raises(FatalContractError, match="symlink"):
-        rr.metadata_fields("uk_nrfa")
     with pytest.raises(FatalContractError, match="symlink"):
         rr.metadata(rr.find(provider="uk_nrfa", station="39001"))
 
-    v3_bad = tmp_path / "uk_nrfa_bad"
-    shutil.copytree(v3_src, v3_bad)
-    pl.DataFrame({"wrong": [1]}).write_parquet(v3_bad / "station_metadata.parquet")
+    v4_bad_cat = tmp_path / "uk_nrfa_bad_cat"
+    shutil.copytree(v4_src, v4_bad_cat)
+    (v4_bad_cat / "metadata_fields.json").write_text('{"wrong": 1}', encoding="utf-8")
     monkeypatch.setattr(
-        discovery, "_catalogue_dir_for_provider", lambda p: v3_bad if p == "uk_nrfa" else orig_dir_fn(p)
+        discovery, "_catalogue_dir_for_provider", lambda p: v4_bad_cat if p == "uk_nrfa" else orig_dir_fn(p)
     )
     with pytest.raises(FatalContractError):
         rr.metadata_fields("uk_nrfa")

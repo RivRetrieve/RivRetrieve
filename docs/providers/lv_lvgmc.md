@@ -10,7 +10,7 @@
 | Read from | `data.gov.lv` CKAN DataStore SQL API (`hidro_arhiva_dati` in dataset `hidrometeorologiskie-noverojumi`) |
 | Quantities | Stage, water temperature (no discharge in this dataset) |
 | Stations in the catalogue | 74 inland surface-water stations (`HD*`, covering rivers, lakes, and reservoirs). Availability depends on station and quantity |
-| Station metadata | Station name (`NAME`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name (`NAME`) and verbatim operating start date (`BEGIN_DATE` via `extra=True`). Inspect with `rr.metadata_fields("lv_lvgmc")`; see [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit; silent 32,000-row response cap on DataStore SQL queries. Inspect with `rr.policy("lv_lvgmc")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by LVĢMC | [Creative Commons Zero v1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) (`CC0-1.0`) |
@@ -114,14 +114,20 @@ by this provider.
   average water temperature in degrees Celsius, measured in the bottom layer
   (*piedibens slānī* / "depth" in LVĢMC's parameter table).
 
-`rr.metadata(selection)` exposes only the station name (`NAME`). The source
-`ELEVATION` column in `hidro_stacijas.csv` (last modified 2025-03-31) is
-intentionally withheld from canonical station metadata. Cross-checking against
-LVĢMC's own station tables in its archive and PRIS portals on 2026-12-18 showed
-that all seven below-sea-level inland stations (`HD073410`, `HD073424`,
-`HD073552`, `HD073808`, `HD073809`, `HD073810`, `HD073813`) are missing their
-minus sign in `hidro_stacijas.csv`, two other stations (`HD073400`, `HD073721`)
-differ in value, and the CSV specifies no vertical datum.
+`rr.metadata(selection)` returns the station name (`NAME`), and
+`rr.metadata(selection, extra=True)` adds `BEGIN_DATE` verbatim as published
+(`YYYY.MM.DD HH:MM:SS` with no stated time zone; all 74 stations carry
+`00:00:00`). `BEGIN_DATE` records the station operating start date rather than
+coverage in the rolling 365-day observation archive. `END_DATE` is withheld
+because all 74 retained stations carry LVĢMC's documented active-station
+sentinel (`3999.12.31 23:59:00`) in the 2025-03-31 / 2026-12-18 snapshot.
+`hidro_stacijas.csv` publishes no water-body name or drainage-area column, and
+its `ELEVATION` column is withheld because all seven below-sea-level inland
+stations (`HD073410`, `HD073424`, `HD073552`, `HD073808`, `HD073809`,
+`HD073810`, `HD073813`) are missing their minus sign relative to LVĢMC's
+archive and PRIS station tables, two other stations (`HD073400`, `HD073721`)
+differ in value, and no named vertical datum is stated. Inspect field
+definitions offline with `rr.metadata_fields("lv_lvgmc")`.
 
 `data.gov.lv` silently caps CKAN DataStore SQL responses at 32,000 rows. A
 single station over a full 365-day window contains at most 8,784 hourly rows per

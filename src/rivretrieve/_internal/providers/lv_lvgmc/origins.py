@@ -4,14 +4,17 @@ Retained originals live in the private ``RivRetrieve/verification-evidence``
 archive under ``maintenance/catalogue/lv_lvgmc/official/`` alongside the
 derived 74-station native table (``native.parquet``).
 
-Only ``NAME`` is exposed in canonical ``station_metadata``. ``ELEVATION`` from
-``hidro_stacijas.csv`` (last modified 2025-03-31) is intentionally withheld
-from ``STATION_METADATA_FIELDS`` and kept verbatim only in ``native.parquet``:
-cross-checking against LVĢMC's own ``na_hidro_stacijas`` and ``pris_stations``
-on 2026-12-18 showed all seven below-sea-level inland stations lost their minus
-sign in ``hidro_stacijas.csv`` (``HD073410``, ``HD073424``, ``HD073552``,
-``HD073808``, ``HD073809``, ``HD073810``, ``HD073813``), two further stations
-differed (``HD073400``, ``HD073721``), and the CSV omits a vertical datum.
+``NAME`` (``station_name``) and verbatim ``BEGIN_DATE`` are exposed in v4
+station metadata. ``END_DATE`` is withheld as a constant documented
+active-station sentinel (``3999.12.31 23:59:00``) across all 74 retained
+stations in the 2025-03-31 / 2026-12-18 snapshot. ``ELEVATION`` from
+``hidro_stacijas.csv`` is intentionally withheld and kept verbatim only in
+``native.parquet``: cross-checking against LVĢMC's own ``na_hidro_stacijas``
+and ``pris_stations`` on 2026-12-18 showed all seven below-sea-level inland
+stations lost their minus sign in ``hidro_stacijas.csv`` (``HD073410``,
+``HD073424``, ``HD073552``, ``HD073808``, ``HD073809``, ``HD073810``,
+``HD073813``), two further stations differed (``HD073400``, ``HD073721``),
+and no named vertical datum is stated.
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ from rivretrieve._internal.catalogue_origins import (
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.selected_provenance import complete_carrier_fact_groups
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.providers.lv_lvgmc.config import (
     DATASET_URL,
     PACKAGE_SHOW_URL,
@@ -63,18 +66,41 @@ STATION_CATALOGUE_ORIGINS = {
     "crs": Documented(DocumentedValue("EPSG:4326"), _CRS_EVIDENCE),
 }
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (MetadataField("station_name", "NAME"),)
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "NAME",
+        "String",
+        core_column="station_name",
+        description="Hydrological station name.",
+        reference_url=STATIONS_RESOURCE_URL,
+    ),
+    StationMetadataField(
+        "BEGIN_DATE",
+        "String",
+        description=(
+            "Hydrological station operating start date as published verbatim "
+            "(YYYY.MM.DD HH:MM:SS, no stated time zone; all retained stations "
+            "carry 00:00:00 and this does not indicate coverage in the rolling "
+            "365-day observation archive)."
+        ),
+        reference_url=STATIONS_RESOURCE_URL,
+    ),
+)
 
 STATION_METADATA_NOTICE = (
-    'Station names from VSIA "Latvijas Vides, ģeoloģijas un meteoroloģijas centrs" '
-    f"(LVĢMC) published under CC0-1.0 on Latvia's Open Data Portal ({DATASET_URL}). "
-    "The 74 retained HD* stations are LVĢMC surface-water stations covering rivers, "
-    "lakes, and reservoirs (no water-body type column is published in hidro_stacijas.csv); "
-    "the 10 coastal sea stations (SEHL/SEDUT) are excluded. The source ELEVATION column "
-    "is intentionally withheld from canonical station metadata because seven below-sea-level "
-    "stations lack minus signs in hidro_stacijas.csv relative to LVĢMC's own archive and PRIS "
-    "station tables, two further stations differ in value, and no vertical datum is stated "
-    "for ELEVATION. It remains preserved verbatim in the retained native table."
+    'Station metadata from VSIA "Latvijas Vides, ģeoloģijas un meteoroloģijas centrs" '
+    f"(LVĢMC) published under CC0-1.0 on Latvia's Open Data Portal ({DATASET_URL}), "
+    "from hidro_stacijas.csv (last modified 2025-03-31, retrieved 2026-12-18). "
+    "The 74 retained HD* stations are LVĢMC inland surface-water stations covering rivers, "
+    "lakes, and reservoirs; the 10 coastal sea stations (SEHL/SEDUT) are excluded, and "
+    "hidro_stacijas.csv publishes no water-body name, water-body type, or drainage-area column. "
+    "BEGIN_DATE is preserved verbatim as YYYY.MM.DD HH:MM:SS with no stated time zone "
+    "(all 74 stations carry 00:00:00) and records the station operating start date rather than "
+    "coverage in the rolling 365-day observation archive. END_DATE is withheld because all 74 "
+    "retained stations carry LVĢMC's documented active-station sentinel 3999.12.31 23:59:00 "
+    "in this snapshot. ELEVATION is withheld because seven below-sea-level inland stations lack "
+    "minus signs in hidro_stacijas.csv relative to LVĢMC's archive and PRIS station tables, "
+    "two further stations differ in value, and no named vertical datum is stated."
 )
 
 _CATALOGUE_SOURCE_FACTS = {
@@ -258,7 +284,7 @@ def build_acquisition_provenance(
 
 
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/lv_lvgmc/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/lv_lvgmc/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/lv_lvgmc/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/lv_lvgmc/origins.py", "STATION_METADATA_NOTICE"),

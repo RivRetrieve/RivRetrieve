@@ -19,37 +19,38 @@ from rivretrieve._internal.acquisition_provenance import (
     complete_transformed_fact_universe,
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
-# Name mappings require genuine-input validation and owner disclosure approval
-# before generated metadata can be packaged. Native presence is insufficient.
 STATION_METADATA_NOTICE = (
-    "Station metadata from the U.S. Geological Survey (USGS), National Water Information System. "
-    "USGS-authored or produced data and information are in the U.S. public domain "
+    "Station metadata from the U.S. Geological Survey (USGS), Water Data for the Nation "
+    "monitoring-locations API. USGS-authored or produced data and information are in the U.S. public domain "
     "(https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits); this statement "
-    "does not extend to third-party content. RivRetrieve selected the declared source fields and encoded "
-    "their values and absence states; source names remain unchanged. Processing and publication of this "
-    "projection: RivRetrieve. Fields with conflicting legacy values are omitted; "
-    "provenance_facts.parquet records their reasons as usgs_sitefile_conflict.<station_id>.<source_field>."
+    "does not extend to third-party content. RivRetrieve selected the declared source fields from USGS "
+    "agency_code records and encoded their values and absence states; source names remain unchanged. "
+    "Processing and publication of this projection: RivRetrieve."
 )
 
-LEGACY_STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("drainage_area", "drain_area_va", "sq mi"),
-    MetadataField(
-        "drainage_area",
+LEGACY_STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField("drain_area_va", "String", core_column="drainage_area_km2", source_unit="sq mi"),
+    StationMetadataField(
         "contrib_drain_area_va",
-        "sq mi",
+        "String",
+        core_column=None,
+        source_unit="sq mi",
         support_facts=("source.usgs.sitefile_drainage_area_definitions",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
         "alt_va",
-        "feet",
+        "String",
+        core_column="elevation_m",
+        source_unit="feet",
+        parse_rule=QuantityParseRule(strip_whitespace=True),
         datum_field="alt_datum_cd",
+        datum_dtype="String",
         support_facts=("source.usgs.sitefile_altitude_definition",),
         datum_support=("source.usgs.sitefile_altitude_datum_definition",),
     ),
-    MetadataField("station_name", "station_nm"),
+    StationMetadataField("station_nm", "String", core_column="station_name"),
 )
 
 _DATUM_TO_CRS = {
@@ -94,28 +95,227 @@ MODERN_STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] =
         name: catalogue_origins.Field(catalogue_origins.NativeColumn(name)) for name in ("latitude", "longitude", "crs")
     },
 }
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name", "monitoring_location_name", source_facts=("source.station.modern_monitoring_locations",)
+_OGC_SCHEMA_URL = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json"
+_OGC_SCHEMA_FACT = "source.usgs.ogc_monitoring_locations_schema"
+_OGC_MIGRATION_FACT = "source.usgs.ogc_migration_guide"
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "monitoring_location_name",
+        "String",
+        core_column="station_name",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Official name of the monitoring location in the USGS database.",
+        reference_url=_OGC_SCHEMA_URL,
     ),
-    MetadataField(
-        "drainage_area", "drain_area_va", "sq mi", source_facts=("source.station.legacy_sitefile_attributes",)
-    ),
-    MetadataField(
+    StationMetadataField(
         "drainage_area",
-        "contrib_drain_area_va",
-        "sq mi",
-        source_facts=("source.station.legacy_sitefile_attributes",),
-        support_facts=("source.usgs.sitefile_drainage_area_definitions",),
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="sq mi",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(
+            _OGC_SCHEMA_FACT,
+            _OGC_MIGRATION_FACT,
+            "source.usgs.sitefile_drainage_area_definitions",
+        ),
+        description="Total topographic drainage area above the monitoring location, in square miles.",
+        reference_url=_OGC_SCHEMA_URL,
     ),
-    MetadataField(
-        "elevation",
-        "alt_va",
-        "feet",
-        datum_field="alt_datum_cd",
-        source_facts=("source.station.legacy_sitefile_attributes",),
-        support_facts=("source.usgs.sitefile_altitude_definition",),
-        datum_support=("source.usgs.sitefile_altitude_datum_definition",),
+    StationMetadataField(
+        "altitude",
+        "Float64",
+        core_column="elevation_m",
+        source_unit="feet",
+        datum_field="vertical_datum",
+        datum_dtype="String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(
+            _OGC_SCHEMA_FACT,
+            _OGC_MIGRATION_FACT,
+            "source.usgs.sitefile_altitude_definition",
+        ),
+        datum_support=(
+            _OGC_SCHEMA_FACT,
+            _OGC_MIGRATION_FACT,
+            "source.usgs.sitefile_altitude_datum_definition",
+        ),
+        description="Altitude of the monitoring location in feet referenced to vertical_datum.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "id",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Unique monitoring location identifier combining agency code and location number (for example USGS-01646500).",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "site_type_code",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Code describing the hydrologic setting of the monitoring location.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "site_type",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Description of the hydrologic setting of the monitoring location.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "hydrologic_unit_code",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Hydrologic unit code (HUC) for the monitoring location.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "basin_code",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Two-digit USGS State Office drainage basin code subdividing the 8-digit HUC.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "contributing_drainage_area",
+        "Float64",
+        source_unit="sq mi",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(
+            _OGC_SCHEMA_FACT,
+            "source.usgs.sitefile_drainage_area_definitions",
+        ),
+        description="Contributing drainage area in square miles when different from total drainage area.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "vertical_datum_name",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Full name of the vertical datum used for altitude at the monitoring location.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "altitude_accuracy",
+        "Float64",
+        source_unit="feet",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Accuracy of the monitoring location altitude, in feet.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "altitude_method_code",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Code representing the method used to measure altitude.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "altitude_method_name",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Name of the method used to measure altitude.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "horizontal_positional_accuracy_code",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Code indicating the horizontal accuracy of the latitude and longitude values.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "horizontal_position_method_code",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Code indicating the method used to determine latitude and longitude values.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "original_horizontal_datum",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Original horizontal datum used to determine coordinates prior to conversion to EPSG:4326.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "country_code",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Code for the country in which the monitoring location is situated.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "state_code",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Two-digit ANSI (formerly FIPS) code for the state or equivalent subdivision.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "state_name",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Name of the state or equivalent subdivision in which the monitoring location is situated.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "county_code",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="ANSI code for the county or county equivalent in which the monitoring location is situated.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "county_name",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Name of the county or county equivalent in which the monitoring location is situated.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "district_code",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="FIPS state code identifying the USGS Water Science Center managing the monitoring location.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "time_zone_abbreviation",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Short abbreviation describing the time zone used by the monitoring location.",
+        reference_url=_OGC_SCHEMA_URL,
+    ),
+    StationMetadataField(
+        "uses_daylight_savings",
+        "String",
+        source_facts=("source.station.modern_monitoring_locations",),
+        support_facts=(_OGC_SCHEMA_FACT,),
+        description="Flag indicating whether the monitoring location observes daylight saving time.",
+        reference_url=_OGC_SCHEMA_URL,
     ),
 )
 
@@ -177,6 +377,40 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
         retrieved_at_start=sitefile_definition.retrieved_at,
         recording_ids=(sitefile_definition.recording_id,),
     )
+    ogc_schema = RecordingReference(
+        recording_id="usgs_nwis-ogc-monitoring-locations-schema-body",
+        repository_path="maintenance/catalogue/station_metadata/sources/usgs_nwis/ogc-monitoring-locations-schema/body",
+        source_url="https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json",
+        retrieved_at=datetime.fromisoformat("2026-12-21T10:23:07.441473+00:00"),
+        media_type="application/schema+json; charset=utf-8",
+        sha256="173ef4bb9aa5aa00e73b7bad53840ef1c5e172039a311007c9d313c16bb5a0a6",
+    )
+    ogc_schema_capture = AcquisitionRecord(
+        acquisition_id="usgs_nwis-ogc-monitoring-locations-schema",
+        method="http_request",
+        instant_type="retrieval",
+        description="USGS Water Data OGC API monitoring-locations JSON schema property definitions and units",
+        requested_from=(ogc_schema.source_url,),
+        retrieved_at_start=ogc_schema.retrieved_at,
+        recording_ids=(ogc_schema.recording_id,),
+    )
+    ogc_migration = RecordingReference(
+        recording_id="usgs_nwis-ogc-migration-guide-body",
+        repository_path="maintenance/catalogue/station_metadata/sources/usgs_nwis/ogc-migration-guide/body",
+        source_url="https://api.waterdata.usgs.gov/docs/ogcapi/migration/",
+        retrieved_at=datetime.fromisoformat("2026-12-21T10:23:09.128741+00:00"),
+        media_type="text/html",
+        sha256="c3b2c5006cfbbf491f475cebcaeff1f12d5908ef86eaf17ef1d955793cb27bd4",
+    )
+    ogc_migration_capture = AcquisitionRecord(
+        acquisition_id="usgs_nwis-ogc-migration-guide",
+        method="http_request",
+        instant_type="retrieval",
+        description="USGS Water Data OGC API migration guide mapping legacy sitefile columns to monitoring-locations properties",
+        requested_from=(ogc_migration.source_url,),
+        retrieved_at_start=ogc_migration.retrieved_at,
+        recording_ids=(ogc_migration.recording_id,),
+    )
     instantaneous_definition_capture = AcquisitionRecord(
         acquisition_id="instantaneous_values_definition_capture_2026_09_19",
         method="http_request",
@@ -233,12 +467,24 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
             citation_terms,
             instantaneous_definition_capture,
             sitefile_definition_capture,
+            ogc_schema_capture,
+            ogc_migration_capture,
         ),
         evidence=(
             EvidenceReference(
                 evidence_id=sitefile_definition.recording_id,
                 description="USGS site-file metadata definitions",
                 recording=sitefile_definition,
+            ),
+            EvidenceReference(
+                evidence_id=ogc_schema.recording_id,
+                description="USGS Water Data OGC API monitoring-locations JSON schema",
+                recording=ogc_schema,
+            ),
+            EvidenceReference(
+                evidence_id=ogc_migration.recording_id,
+                description="USGS Water Data OGC API migration guide",
+                recording=ogc_migration,
             ),
             EvidenceReference(
                 evidence_id="usgs_instantaneous_value_definition",
@@ -281,6 +527,18 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
             ),
             source_id="usgs_nwis",
             acquisition_id=sitefile_definition_capture.acquisition_id,
+        ),
+        FactBinding(
+            fact_group="ogc_monitoring_locations_schema",
+            facts=(_OGC_SCHEMA_FACT,),
+            source_id="usgs_nwis",
+            acquisition_id=ogc_schema_capture.acquisition_id,
+        ),
+        FactBinding(
+            fact_group="ogc_migration_guide",
+            facts=(_OGC_MIGRATION_FACT,),
+            source_id="usgs_nwis",
+            acquisition_id=ogc_migration_capture.acquisition_id,
         ),
         FactBinding(
             fact_group="instantaneous_value_definition",
@@ -442,10 +700,8 @@ def selected_native_provenance(
     )
 
 
-# Roles describe source meaning; indexed inputs retain separate acquisition bindings.
 SELECTED_SOURCE_ROLES = (
     "modern_monitoring_locations",
-    "legacy_sitefile_attributes",
     "legacy_series_claims",
     "modern_series",
     "retained_historical_metadata",
@@ -475,22 +731,12 @@ def selected_role_inputs(provenance: AcquisitionProvenance, role: str) -> tuple[
     return tuple(reference.fact for reference in inputs)
 
 
-def selected_station_metadata_fields(provenance: AcquisitionProvenance) -> tuple[MetadataField, ...]:
-    """Resolve modern names and legacy quantities to their adopted source inputs."""
+def selected_station_metadata_fields(provenance: AcquisitionProvenance) -> tuple[StationMetadataField, ...]:
+    """Resolve modern OGC monitoring-locations metadata fields to their adopted source inputs."""
     from dataclasses import replace
 
-    return tuple(
-        replace(
-            field,
-            source_facts=selected_role_inputs(
-                provenance,
-                "modern_monitoring_locations"
-                if field.attribute_role == "station_name"
-                else "legacy_sitefile_attributes",
-            ),
-        )
-        for field in STATION_METADATA_FIELDS
-    )
+    modern_inputs = selected_role_inputs(provenance, "modern_monitoring_locations")
+    return tuple(replace(field, source_facts=modern_inputs) for field in STATION_METADATA_FIELDS)
 
 
 def build_modern_acquisition_provenance(
@@ -527,6 +773,8 @@ def build_modern_acquisition_provenance(
         "source.usgs.sitefile_altitude_definition",
         "source.usgs.sitefile_altitude_datum_definition",
         "source.usgs.sitefile_drainage_area_definitions",
+        _OGC_SCHEMA_FACT,
+        _OGC_MIGRATION_FACT,
         "source.usgs.instantaneous_value_definition",
         "source.usgs.license_statement",
         "source.usgs.citation_statement",
@@ -786,7 +1034,7 @@ NATIVE_TABLE_ACQUISITION_IDS = (
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/usgs_nwis/station_metadata.json", None),
     ("maintenance/catalogue/usgs_nwis/selected-acquisitions.json", None),
     ("maintenance/catalogue/usgs_nwis/retention.json", None),
     ("src/rivretrieve/_internal/providers/usgs_nwis/catalogue_series.py", "retain_source_descriptions"),
@@ -805,7 +1053,6 @@ CATALOGUE_BUILD_DECLARATIONS = (
 )
 
 
-# Retained source documents and acquisition receipts used by these source facts.
 CATALOGUE_SUPPORTING_INPUTS = {
     "source.usgs.sitefile_altitude_definition": (
         "maintenance/catalogue/station_metadata/sources/usgs_nwis/nwis-sitefile-manual/body",
@@ -818,6 +1065,14 @@ CATALOGUE_SUPPORTING_INPUTS = {
     "source.usgs.sitefile_drainage_area_definitions": (
         "maintenance/catalogue/station_metadata/sources/usgs_nwis/nwis-sitefile-manual/body",
         "maintenance/catalogue/station_metadata/sources/usgs_nwis/nwis-sitefile-manual/receipt.json",
+    ),
+    _OGC_SCHEMA_FACT: (
+        "maintenance/catalogue/station_metadata/sources/usgs_nwis/ogc-monitoring-locations-schema/body",
+        "maintenance/catalogue/station_metadata/sources/usgs_nwis/ogc-monitoring-locations-schema/receipt.json",
+    ),
+    _OGC_MIGRATION_FACT: (
+        "maintenance/catalogue/station_metadata/sources/usgs_nwis/ogc-migration-guide/body",
+        "maintenance/catalogue/station_metadata/sources/usgs_nwis/ogc-migration-guide/receipt.json",
     ),
 }
 
@@ -835,12 +1090,11 @@ def selected_native_acquisition_ids(provenance: AcquisitionProvenance) -> tuple[
 
 
 def station_metadata_supporting_inputs(provenance: AcquisitionProvenance) -> dict[str, tuple[str, ...]]:
-    """Select adopted legacy and baseline support for the declared source roles."""
+    """Select adopted legacy claims and baseline support for the declared source roles."""
     supporting: dict[str, tuple[str, ...]] = dict(CATALOGUE_SUPPORTING_INPUTS)
     if "selected.modern_monitoring_locations" in provenance.fact_universe:
-        for role in ("legacy_sitefile_attributes", "legacy_series_claims"):
-            for fact in selected_role_inputs(provenance, role):
-                supporting[fact] = ("maintenance/catalogue/usgs_nwis/legacy-native.parquet",)
+        for fact in selected_role_inputs(provenance, "legacy_series_claims"):
+            supporting[fact] = ("maintenance/catalogue/usgs_nwis/legacy-native.parquet",)
         supporting["source.station.baseline_identity"] = (
             "maintenance/catalogue/usgs_nwis/baseline-monitoring-locations.json",
             "maintenance/catalogue/usgs_nwis/baseline/recovery.receipt.json",
@@ -852,28 +1106,3 @@ def station_metadata_supporting_inputs(provenance: AcquisitionProvenance) -> dic
                 if fact.startswith("source.station.selected_input_"):
                     supporting[fact] = ("tests/test_data/usgs_nwis_historical/native.parquet",)
     return supporting
-
-
-def bind_legacy_metadata_conflicts(
-    provenance: AcquisitionProvenance, conflicts: tuple[tuple[str, str], ...]
-) -> AcquisitionProvenance:
-    """Retain omitted field identities and their original source lineage."""
-    inputs = tuple(
-        ExternalFactReference(source_id="usgs_nwis", fact=fact)
-        for fact in selected_role_inputs(provenance, "legacy_sitefile_attributes")
-    )
-    facts = tuple(f"usgs_sitefile_conflict.{station}.{field}" for station, field in conflicts)
-    bindings = tuple(
-        FactBinding(
-            fact_group=fact,
-            facts=(fact,),
-            source_id=None,
-            acquisition_id=None,
-            transformation=Transformation(name="omit_conflicting_legacy_sitefile_field", external_inputs=inputs),
-        )
-        for fact in facts
-    )
-    payload = provenance.model_dump(mode="python")
-    payload["fact_universe"] = (*provenance.fact_universe, *facts)
-    payload["fact_bindings"] = (*provenance.fact_bindings, *bindings)
-    return AcquisitionProvenance.model_validate(payload)
