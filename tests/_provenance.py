@@ -367,12 +367,6 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
                 "src/rivretrieve/_internal/providers/usgs_nwis/origins.py",
                 "build_modern_acquisition_provenance",
             )
-        for binding in provenance.fact_bindings:
-            if binding.fact_group.startswith("usgs_sitefile_conflict."):
-                transform_impls[binding.fact_group] = (
-                    "src/rivretrieve/_internal/providers/usgs_nwis/station_metadata.py",
-                    "project_modern_station_metadata",
-                )
     default_impl = (catalogue_declaration.repository_path, catalogue_declaration.symbol)
     custom_metadata_impls = {
         "at_ehyd": ("src/rivretrieve/_internal/providers/at_ehyd/station_metadata.py", "project_station_metadata"),

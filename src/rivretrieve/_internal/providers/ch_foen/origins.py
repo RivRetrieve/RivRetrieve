@@ -29,8 +29,10 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
-# Name mappings require genuine-input validation and owner disclosure approval
-# before generated metadata can be packaged. Native presence is insufficient.
+_HYDRODATEN_STATIONS_URL = "https://www.hydrodaten.admin.ch/en/seen-und-fluesse/stations"
+_HYDRODATEN_QUESTIONS_URL = "https://www.hydrodaten.admin.ch/en/questions"
+_FOEN_API_PRODUCT_URL = "https://data.bafu.admin.ch/dataproduct-water-observations"
+
 STATION_REFERENCE_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField(
         "data-name",
@@ -38,6 +40,8 @@ STATION_REFERENCE_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="station_name",
         source_scope="station_directory",
         source_facts=("source.station.foen_directory_identity_and_names",),
+        description="Station name published in the FOEN hydrodaten.admin.ch station directory.",
+        reference_url=_HYDRODATEN_STATIONS_URL,
     ),
     StationMetadataField(
         "data-hydro-body",
@@ -45,6 +49,8 @@ STATION_REFERENCE_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="water_body_name",
         source_scope="station_directory",
         source_facts=("source.station.foen_directory_identity_and_names",),
+        description="Water body name published in the FOEN hydrodaten.admin.ch station directory.",
+        reference_url=_HYDRODATEN_STATIONS_URL,
     ),
     StationMetadataField(
         "Catchment size",
@@ -54,6 +60,8 @@ STATION_REFERENCE_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         parse_rule=QuantityParseRule(inline_suffix="km2"),
         source_scope="station_page",
         source_facts=("source.station.foen_reference_altitude_and_catchment",),
+        description="Surface catchment area shown on the FOEN station information page (in km2).",
+        reference_url=_HYDRODATEN_STATIONS_URL,
     ),
     StationMetadataField(
         "Station altitude",
@@ -66,19 +74,105 @@ STATION_REFERENCE_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_facts=("source.station.foen_reference_altitude_and_catchment",),
         support_facts=("source.station.foen_altitude_unit_datum_definition",),
         datum_support=("source.station.foen_altitude_unit_datum_definition",),
+        description="Station altitude in metres above sea level (Swiss LN02) shown on the FOEN station page.",
+        reference_url=_HYDRODATEN_QUESTIONS_URL,
+    ),
+    StationMetadataField(
+        "Mean catchment altitude",
+        "String",
+        source_unit="m",
+        source_scope="station_page",
+        source_facts=("source.station.foen_reference_altitude_and_catchment",),
+        description="Mean elevation of the station catchment in metres above sea level shown on the FOEN station page.",
+        reference_url=_HYDRODATEN_STATIONS_URL,
+    ),
+    StationMetadataField(
+        "Glacial area",
+        "String",
+        source_unit="%",
+        source_scope="station_page",
+        source_facts=("source.station.foen_reference_altitude_and_catchment",),
+        description="Glacierized share of the station catchment in percent shown on the FOEN station page.",
+        reference_url=_HYDRODATEN_STATIONS_URL,
     ),
 )
 
 API_STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
-    StationMetadataField("name", "String", core_column="station_name", source_scope="station_api"),
-    StationMetadataField("riverName", "String", core_column="water_body_name", source_scope="station_api"),
+    StationMetadataField(
+        "name",
+        "String",
+        core_column="station_name",
+        source_scope="station_api",
+        description="Station name returned by the FOEN Water Observations GraphQL API.",
+        reference_url=_FOEN_API_PRODUCT_URL,
+    ),
+    StationMetadataField(
+        "riverName",
+        "String",
+        core_column="water_body_name",
+        source_scope="station_api",
+        description="Water body name returned by the FOEN Water Observations GraphQL API.",
+        reference_url=_FOEN_API_PRODUCT_URL,
+    ),
+    StationMetadataField(
+        "catchmentName",
+        "String",
+        source_scope="station_api",
+        description="Catchment name returned by the FOEN Water Observations GraphQL API.",
+        reference_url=_FOEN_API_PRODUCT_URL,
+    ),
+    StationMetadataField(
+        "status",
+        "String",
+        source_scope="station_api",
+        description="Operational status of the station (Aufgebaut for active, Aufgehoben for decommissioned).",
+        reference_url=_FOEN_API_PRODUCT_URL,
+    ),
+    StationMetadataField(
+        "adminName",
+        "String",
+        source_scope="station_api",
+        description="Name of the administrative unit for the station.",
+        reference_url=_FOEN_API_PRODUCT_URL,
+    ),
+    StationMetadataField(
+        "adminLevel",
+        "String",
+        source_scope="station_api",
+        description="Administrative level classification for adminName.",
+        reference_url=_FOEN_API_PRODUCT_URL,
+    ),
+    StationMetadataField(
+        "coverageFrom",
+        "String",
+        source_scope="station_api",
+        description="Earliest timestamp with available data reported by the FOEN API (ISO-8601 UTC).",
+        reference_url=_FOEN_API_PRODUCT_URL,
+    ),
+    StationMetadataField(
+        "coverageTo",
+        "String",
+        source_scope="station_api",
+        description="Latest timestamp with available data reported by the FOEN API (ISO-8601 UTC).",
+        reference_url=_FOEN_API_PRODUCT_URL,
+    ),
+    StationMetadataField(
+        "elevation",
+        "Float64",
+        core_column="elevation_m",
+        source_unit="m",
+        source_scope="station_api",
+        support_facts=("source.station.foen_api_elevation_unit",),
+        description="Station elevation in metres above sea level returned by the FOEN Water Observations API (vertical datum unspecified).",
+        reference_url=_FOEN_API_PRODUCT_URL,
+    ),
 )
 STATION_METADATA_FIELDS = (*STATION_REFERENCE_METADATA_FIELDS, *API_STATION_METADATA_FIELDS)
 
 
 STATION_METADATA_NOTICE = (
     "Station metadata is from the Federal Office for the Environment (FOEN). "
-    "Names and station-information text remain unchanged. "
+    "Source field values remain unchanged. "
     "This metadata projection is produced by RivRetrieve."
 )
 

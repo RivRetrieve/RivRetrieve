@@ -614,3 +614,26 @@ def test_provenance_rejects_public_batch_filter_disclosure(metadata_provenance):
     exposed = recordings[0].model_copy(update={"source_url": SITE_ENDPOINT + "?code_site=synthetic"})
     with pytest.raises(ValueError, match="omit private batch filters"):
         origins.with_station_metadata_sources(original, (exposed, recordings[1]))
+
+
+def test_curated_station_metadata_fields_cover_all_three_scopes_with_documented_descriptions():
+    from rivretrieve._internal.providers.fr_hubeau import origins
+
+    fields = origins.STATION_METADATA_FIELDS
+    by_scope = {
+        scope: {item.source_field: item for item in fields if item.source_scope == scope}
+        for scope in (HYDROMETRY_SCOPE, TEMPERATURE_SCOPE, SITE_SCOPE)
+    }
+    assert len(by_scope[HYDROMETRY_SCOPE]) == 21
+    assert len(by_scope[TEMPERATURE_SCOPE]) == 25
+    assert len(by_scope[SITE_SCOPE]) == 4
+    assert by_scope[HYDROMETRY_SCOPE]["code_sandre_reseau_station"].dtype == "List(String)"
+    assert by_scope[HYDROMETRY_SCOPE]["en_service"].dtype == "Boolean"
+    assert by_scope[TEMPERATURE_SCOPE]["code_eu_bassin"].description is None
+    assert by_scope[TEMPERATURE_SCOPE]["code_eu_bassin"].reference_url == (
+        "https://hubeau.eaufrance.fr/page/api-temperature-continu"
+    )
+    for item in fields:
+        assert item.reference_url is not None
+        if (item.source_scope, item.source_field) != (TEMPERATURE_SCOPE, "code_eu_bassin"):
+            assert item.description is not None

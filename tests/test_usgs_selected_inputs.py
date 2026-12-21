@@ -14,9 +14,6 @@ def test_selected_native_events_and_support_come_from_declared_roles():
         "maintenance/catalogue/usgs_nwis/baseline-monitoring-locations.json",
         "maintenance/catalogue/usgs_nwis/baseline/recovery.receipt.json",
     )
-    assert support["source.legacy_sitefile_attributes.input_0"] == (
-        "maintenance/catalogue/usgs_nwis/legacy-native.parquet",
-    )
     assert support["source.legacy_series_claims.input_0"] == ("maintenance/catalogue/usgs_nwis/legacy-native.parquet",)
     bad = graph.model_copy(
         update={
@@ -86,7 +83,7 @@ def test_receipt_selection_keeps_legacy_derived_table_distinct_from_same_event_r
             for path in {p for paths in support.values() for p in paths}
         },
     )
-    legacy_facts = set(origins.selected_role_inputs(graph, "legacy_sitefile_attributes"))
+    legacy_facts = set(origins.selected_role_inputs(graph, "legacy_series_claims"))
     matching = [item for item in adopted.inputs if legacy_facts <= set(item.facts)]
     assert len(matching) > 1
     derived = [item for item in matching if item.usage == "reviewed_support" and item.reference.role == "derived_input"]

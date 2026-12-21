@@ -9,7 +9,7 @@ import polars as pl
 
 from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.native import NativeTable
-from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
+from rivretrieve._internal.catalogues.station_metadata import merge_scoped_station_metadata
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.pe_senamhi.origins import STATION_METADATA_FIELDS
 
@@ -43,7 +43,18 @@ def enrich_station_metadata(native: NativeTable, details: Sequence[Mapping[str, 
 
 
 def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> tuple[pl.DataFrame, list[dict[str, Any]]]:
-    """Publish supported names and elevations with unknown datum and nulls intact."""
-    return build_station_metadata_v4(
-        "pe_senamhi", native, stations, Field(NativeColumn("stationId")), STATION_METADATA_FIELDS
+    """Publish scoped station-registry and PHISIS-detail attributes with nulls intact."""
+    origin = Field(NativeColumn("stationId"))
+    registry_fields = tuple(field for field in STATION_METADATA_FIELDS if field.source_scope == "station_registry")
+    phisis_fields = tuple(field for field in STATION_METADATA_FIELDS if field.source_scope == "phisis_detail")
+    has_phisis = pl.any_horizontal([pl.col(name).is_not_null() for name in DETAIL_FIELDS])
+    phisis_native = NativeTable(native.data.filter(has_phisis))
+    return merge_scoped_station_metadata(
+        "pe_senamhi",
+        stations,
+        (
+            ("station_registry", native, origin, registry_fields),
+            ("phisis_detail", phisis_native, origin, phisis_fields),
+        ),
+        include_source_scopes=True,
     )

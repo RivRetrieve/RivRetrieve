@@ -23,7 +23,7 @@ from rivretrieve._internal.catalogues.native import RETRIEVED_AT_DTYPE, NativeTa
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField, merge_scoped_station_metadata
 from rivretrieve._internal.issues import FatalContractError
 
-_FIELDS = {"Station altitude", "Catchment size"}
+_FIELDS = {"Station altitude", "Catchment size", "Mean catchment altitude", "Glacial area"}
 _VOID_TAGS = {
     "area",
     "base",
