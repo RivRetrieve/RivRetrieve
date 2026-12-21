@@ -78,7 +78,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "79a5d6014e89b3cbce20e3afec4d0c5205019bae5fcaaeec3e6fce42995e30f5",
+      "sha256": "5406d2af3254a3b9b341352d3b1dd270c608bd27c9996f604c5fe668365e43c5",
       "contentSize": "3283951 B"
     },
     {
@@ -86,8 +86,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "e511509af558d9cbac4516f80925941c5fbf3c99d8333de2345ada5609e2e60e",
-      "contentSize": "2945 B"
+      "sha256": "579c992a8e6aaced7e16f6a7d9011667e2d7a7537abd0b2e29adf79670b96b2d",
+      "contentSize": "3108 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -102,31 +102,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "ebe03137b50b95b302fb1655ee2687ef551d7743973714053bbab52b9571be97",
-      "contentSize": "2479 B"
+      "sha256": "6f6b594f4b6edca3b16d3c24108b05838aca9fd222c108f91716daba788b29ff",
+      "contentSize": "2594 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "c256ce10991739a22d360493b90401a4eb33961e1452a114a472400bc049e6f7",
-      "contentSize": "1404 B"
+      "sha256": "1d9771edf3e21faacf443b8d7a07dca85bb1db62502134088ffb2e9a53395230",
+      "contentSize": "1466 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "1a60cf75d9a21e231acc145cece4a4324307b26f297eab7e92ae031d00bed074",
-      "contentSize": "1632 B"
+      "sha256": "e0cc8f8a8f7ef4cb2d114ab1994d707e6c17d6610e159096d52469182e4c8fc8",
+      "contentSize": "1653 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "2d896cb4641b50c3a80ed7f91783d3718784d8157a83e9db5bf99c4b1635e0df",
+      "sha256": "ea39a28f8c903a657b10420bb7a14f9d891e1a6c7103695cbdf4108ef925e188",
       "contentSize": "118 B"
     },
     {
@@ -158,16 +158,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "a2da4ad060c9ff5b5c1413393f9f2eb927b28caf5e3ceca1b80d471b9a7b08d8",
-      "contentSize": "22323 B"
+      "sha256": "6e3457dff191ae9745fa21362269b6dba205518cf101b9062c47fcafa5f81f7c",
+      "contentSize": "30889 B"
     },
     {
       "@id": "metadata_fields.json",
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "daa68d3840406db873108b5d782bc53b27189551d80a94f97d022f6e33fe7f41",
-      "contentSize": "3204 B"
+      "sha256": "afd5860145a6c7dd6c9d9c169acef03ea9a5ecd2e86a44bedd9381df5183fdfe",
+      "contentSize": "8096 B"
     }
   ],
   "recordSet": [
@@ -1066,6 +1066,166 @@
           }
         },
         {
+          "@id": "station_metadata/STACIONA%C5%BDA%20%28km%29",
+          "@type": "cr:Field",
+          "dataType": "sc:Float",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "STACIONAŽA (km)"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.spisek_vodomernih_postaj.STACIONAŽA (km)",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/AKTIVNOST",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "AKTIVNOST"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.spisek_vodomernih_postaj.AKTIVNOST",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/H_od",
+          "@type": "cr:Field",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "H_od"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.spisek_vodomernih_postaj.H_od",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/H_do",
+          "@type": "cr:Field",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "H_do"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.spisek_vodomernih_postaj.H_do",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/Q_od",
+          "@type": "cr:Field",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "Q_od"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.spisek_vodomernih_postaj.Q_od",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/Q_do",
+          "@type": "cr:Field",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "Q_do"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.spisek_vodomernih_postaj.Q_do",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/T_od",
+          "@type": "cr:Field",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "T_od"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.spisek_vodomernih_postaj.T_od",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/T_do",
+          "@type": "cr:Field",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "T_do"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.spisek_vodomernih_postaj.T_do",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
           "@id": "station_metadata/Postaja",
           "@type": "cr:Field",
           "dataType": "sc:Text",
@@ -1120,6 +1280,26 @@
           "subjectOf": {
             "@type": "sc:CreativeWork",
             "identifier": "metadata.q_obdobne_stat.F (km2)",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/Staciona%C5%BEa%20%28km%29",
+          "@type": "cr:Field",
+          "dataType": "sc:Float",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "Stacionaža (km)"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.q_obdobne_stat.Stacionaža (km)",
             "url": "provenance_facts.parquet",
             "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
             "description": "Select the exact name key in provenance_facts."
@@ -1181,7 +1361,7 @@
           }
         }
       ],
-      "description": "Station metadata from Agencija Republike Slovenije za okolje (ARSO), published through the ARSO hydrological archive (https://vode.arso.gov.si/hidarhiv/) and listed on Open Data Slovenia (https://podatki.gov.si/) under Creative Commons Attribution 4.0 International (CC BY 4.0) with required attribution to Agencija Republike Slovenije za okolje (ARSO). RivRetrieve selected the declared station-name, water-body-name, and drainage-area scalars (preserving documented ARSO indeterminable-catchment codes 88888.88 and 99999.99 verbatim as native values); source strings and absence states remain unchanged."
+      "description": "Station metadata from Agencija Republike Slovenije za okolje (ARSO), published through the ARSO hydrological archive (https://vode.arso.gov.si/hidarhiv/) and listed on Open Data Slovenia (https://podatki.gov.si/) under Creative Commons Attribution 4.0 International (CC BY 4.0) with required attribution to Agencija Republike Slovenije za okolje (ARSO). RivRetrieve selected the declared station metadata fields (preserving documented ARSO indeterminable-catchment codes 88888.88 and 99999.99 verbatim as native values); source strings and absence states remain unchanged."
     },
     {
       "@id": "provenance_facts",
@@ -1719,8 +1899,8 @@
     "@type": "sc:MediaObject",
     "identifier": "si-arso-native-parquet",
     "name": "Adopted retained input",
-    "sha256": "a147f40074acc2bb78ef483e70038ef5a06679c002acf12e227af74811dd1127",
-    "contentSize": "30929 B",
+    "sha256": "755ab9bc255224e32a0a2852d17c1124761a4c8903061ad05c844ce02d9ab3b7",
+    "contentSize": "41317 B",
     "additionalProperty": [
       {
         "@type": "sc:PropertyValue",
@@ -1730,12 +1910,12 @@
       {
         "@type": "sc:PropertyValue",
         "name": "collection_id",
-        "value": "si_arso-catalogue-native-2026-11-23-v1"
+        "value": "si_arso-catalogue-native-2026-12-21-v1"
       },
       {
         "@type": "sc:PropertyValue",
         "name": "manifest_sha256",
-        "value": "e6657466b0bc66bddaba5242d735302fb3622606005ec09b38f5adb0997b4947"
+        "value": "b3fdab58e4355d9cbc43634e0904a0e86c142fb036f6a9a6547ea58052b2c5c7"
       },
       {
         "@type": "sc:PropertyValue",

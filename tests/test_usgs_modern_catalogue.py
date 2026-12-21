@@ -21,9 +21,8 @@ def test_modern_concrete_snapshot_retains_siblings_unknowns_and_selected_station
         provider_id="usgs_nwis",
     )
     locations = json.loads((CATALOGUE / "monitoring_locations.json").read_text())
-    assert len(locations) == 29642
-    # Independently reconciled current source metadata plus 26 unchanged historical series.
-    assert len(descriptions.descriptions) == 64439
+    assert len(locations) == 29625
+    assert len(descriptions.descriptions) == 64406
     assert len({id(fact) for item in descriptions.descriptions for fact in item.facts}) == 8
     assert {item.station_id for item in descriptions.descriptions} <= locations.keys()
     siblings = [

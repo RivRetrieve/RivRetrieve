@@ -77,16 +77,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "f9e0ee58b36fd742e176d45248184ca3287fb96e6ae419c1369a7c56eb2eb0cf",
-      "contentSize": "432354 B"
+      "sha256": "0d7e19b95e6cc1e3a9b3235c8fe975d30b44f6d6f29d6dee389d8fa009a60966",
+      "contentSize": "433666 B"
     },
     {
       "@id": "provenance_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "bf79c972d57ab5a9809075d2315135836389d0dc53af66eefe51ea625f2108a0",
-      "contentSize": "2763 B"
+      "sha256": "a09183cba5991f034db83ec8592f7ec5a48a835ba2d52c9130630d62ac2e3347",
+      "contentSize": "2901 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -101,31 +101,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "d572de37228a70ee73af8e525f49bb13a6eb902a9650af98e79d9a2c8c8bc123",
-      "contentSize": "2430 B"
+      "sha256": "974158ca52d910e9c3b1741019fb84a5352aa507c516f0c124f7b80548b15bcb",
+      "contentSize": "2601 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "8209d80dbec5e10cbfb615af1c2bc002dd34ee6be00615316a7bc6cfbdda6d15",
-      "contentSize": "1390 B"
+      "sha256": "11a794dbd2de7265a4b221b69d04ccef438f2841be672f87a683487a0681e060",
+      "contentSize": "1428 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "865bf6c55748152cee9e770f4320050704f7dbe7b550fbe90af97a9292d718c7",
-      "contentSize": "1615 B"
+      "sha256": "ae840a81dec69d1a8ccad6abf0db1a7e34d9b86a659c9ac63c2e7de47d75ed71",
+      "contentSize": "1645 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "a9f56f59dbee96a24a248e429107d50fd16b1b291b8bed93508fac5dc2aed774",
+      "sha256": "f2cdb701999b351c7e57c06b1edd6b613435f2d6adb0c2dbc38b7ed5ac866799",
       "contentSize": "118 B"
     },
     {
@@ -157,16 +157,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "90e917ead1b52f13cd62311909484a9e2a7f61426a956e152afb588c84e0cf36",
-      "contentSize": "44549 B"
+      "sha256": "602dca86d550880309aa5caf79e7a3cc12c68905e6f6d12dbadf857af1cca30c",
+      "contentSize": "58876 B"
     },
     {
       "@id": "metadata_fields.json",
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "9d88f95fdf95559d329a09160e3e56384039042f2b506afc403a79404c54246f",
-      "contentSize": "2450 B"
+      "sha256": "97270615e865f7398ceb2903df7bcba2f271089e5279eba6ef52030044c4bf51",
+      "contentSize": "7368 B"
     }
   ],
   "recordSet": [
@@ -967,13 +967,22 @@
               "column": "elevation_m"
             }
           },
-          "subjectOf": {
-            "@type": "sc:CreativeWork",
-            "identifier": "metadata.station_page.Station altitude",
-            "url": "provenance_facts.parquet",
-            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
-            "description": "Select the exact name key in provenance_facts."
-          }
+          "subjectOf": [
+            {
+              "@type": "sc:CreativeWork",
+              "identifier": "metadata.station_page.Station altitude",
+              "url": "provenance_facts.parquet",
+              "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+              "description": "Select the exact name key in provenance_facts."
+            },
+            {
+              "@type": "sc:CreativeWork",
+              "identifier": "metadata.station_api.elevation",
+              "url": "provenance_facts.parquet",
+              "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+              "description": "Select the exact name key in provenance_facts."
+            }
+          ]
         },
         {
           "@id": "station_metadata/elevation_datum",
@@ -1076,6 +1085,46 @@
           }
         },
         {
+          "@id": "station_metadata/Mean%20catchment%20altitude",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "Mean catchment altitude"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.station_page.Mean catchment altitude",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/Glacial%20area",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "Glacial area"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.station_page.Glacial area",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
           "@id": "station_metadata/name",
           "@type": "cr:Field",
           "dataType": "sc:Text",
@@ -1110,6 +1159,146 @@
           "subjectOf": {
             "@type": "sc:CreativeWork",
             "identifier": "metadata.station_api.riverName",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/catchmentName",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "catchmentName"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.station_api.catchmentName",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/status",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "status"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.station_api.status",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/adminName",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "adminName"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.station_api.adminName",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/adminLevel",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "adminLevel"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.station_api.adminLevel",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/coverageFrom",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "coverageFrom"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.station_api.coverageFrom",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/coverageTo",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "coverageTo"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.station_api.coverageTo",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/elevation",
+          "@type": "cr:Field",
+          "dataType": "sc:Float",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "elevation"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.station_api.elevation",
             "url": "provenance_facts.parquet",
             "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
             "description": "Select the exact name key in provenance_facts."

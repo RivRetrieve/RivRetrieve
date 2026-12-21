@@ -90,7 +90,8 @@ def test_offline_public_api_mixed_scope(monkeypatch: pytest.MonkeyPatch) -> None
     by_provider = rr.metadata_by_provider(selected)
     assert set(by_provider) == {"ca_eccc", "usgs_nwis"}
     assert "DRAINAGE_AREA_EFFECT" in by_provider["ca_eccc"].columns
-    assert {"contrib_drain_area_va", "source_scopes"} <= set(by_provider["usgs_nwis"].columns)
+    assert {"contributing_drainage_area", "vertical_datum_name"} <= set(by_provider["usgs_nwis"].columns)
+    assert "source_scopes" not in by_provider["usgs_nwis"].columns
 
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
@@ -295,12 +296,22 @@ def test_ana_elevation_context_keeps_its_existing_inventory_acquisition() -> Non
 
 
 @pytest.mark.parametrize(
-    "provider,station,field,role,raw,numeric,unit,datum",
+    "provider,station,field,dtype,role,raw,numeric,unit,datum",
     [
-        ("usgs_nwis", "07374000", "alt_va", "elevation", " 0.00", "0.00", "feet", "NAVD88"),
-        ("ba_fhmzbih", "4024", "metadata_CATCHMENT_SIZE", "drainage_area", "1600.00 km²", "1600.00", "km²", None),
-        ("ch_foen", "2004", "Catchment size", "drainage_area", "713 km2", "713", "km2", None),
-        ("ch_foen", "2004", "Station altitude", "elevation", "432 m a.s.l.", "432", "m", "LN02"),
+        ("usgs_nwis", "07374000", "altitude", "Float64", "elevation", 0.0, "0.00", "feet", "NAVD88"),
+        (
+            "ba_fhmzbih",
+            "4024",
+            "metadata_CATCHMENT_SIZE",
+            "String",
+            "drainage_area",
+            "1600.00 km²",
+            "1600.00",
+            "km²",
+            None,
+        ),
+        ("ch_foen", "2004", "Catchment size", "String", "drainage_area", "713 km2", "713", "km2", None),
+        ("ch_foen", "2004", "Station altitude", "String", "elevation", "432 m a.s.l.", "432", "m", "LN02"),
     ],
 )
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
@@ -308,8 +319,9 @@ def test_public_quantity_presentation_examples_are_offline(
     provider: str,
     station: str,
     field: str,
+    dtype: str,
     role: str,
-    raw: str,
+    raw: str | float,
     numeric: str,
     unit: str,
     datum: str | None,
@@ -323,7 +335,7 @@ def test_public_quantity_presentation_examples_are_offline(
     monkeypatch.setattr(discovery, "dotenv_values", forbidden)
     selected = rr.find(provider=provider, station=station)
     field_row = rr.metadata_fields(selected).filter(pl.col("source_field") == field).row(0, named=True)
-    assert field_row["dtype"] == "String"
+    assert field_row["dtype"] == dtype
     assert field_row["source_unit"] == unit
     assert field_row["in_extra"] is True
     meta = rr.metadata(selected, extra=True).row(0, named=True)

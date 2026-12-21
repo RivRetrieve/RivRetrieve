@@ -78,7 +78,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "3fe06a6362c6367620f927ec50b9d141335cc772af7823cdea0b7a26262a2124",
+      "sha256": "80939c7eb0106b30e3b87a55c662c102ef45071345a07708244af087736ec67e",
       "contentSize": "1036165 B"
     },
     {
@@ -86,8 +86,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "cdb149379879002c2d2972bdc086eab1bcfb849912a8bc4863df70a81ee94bfb",
-      "contentSize": "2823 B"
+      "sha256": "e16579315a7267f2a81e55e04f6391e30112676fd91f6fc462ff4c3037c20b95",
+      "contentSize": "2878 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -102,31 +102,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "f3d1acc2211ec796537ae4396dc33cc189e25cd086c9623fa4218c4b360b6a8a",
-      "contentSize": "2444 B"
+      "sha256": "86d3335d27d37f61a6cddb6a94f7edaee330dee4125f0eeb235a4e990bf85cd4",
+      "contentSize": "2504 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "4a69ee177547c68cf298dacc2383b242bad4cd2446bd391dd805196fa98e16bb",
-      "contentSize": "1389 B"
+      "sha256": "2ad829d3f04e46157ca19c47e0a94645fb38bc71da5d586edfc307397942b3a4",
+      "contentSize": "1406 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "4f7955e646341248795fd4272c37022b611351c803e1d7208391df57b0e3402f",
-      "contentSize": "1639 B"
+      "sha256": "8b7fe81ef9992e65f02b55290eb8f5bec366ee12cef20d450aa7c8a620e09fb0",
+      "contentSize": "1676 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "3d75a486e53bec448e49a360f910e441e2c667575e223f0a1c9b3c17ed122bed",
+      "sha256": "9a3959085bc61cf8f824ab354c25af1a348987f60b2ef722b2c4fabea76ee790",
       "contentSize": "118 B"
     },
     {
@@ -158,16 +158,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "24ae4b05b3bf63b60a7bdbf60ac9a5b23ffa4a0c9e28b2376105d1b705475d0b",
-      "contentSize": "36402 B"
+      "sha256": "5795b81a85a3d7a1a81baeda83bd85b2abebb41369b639f49c4b9daf2301a6bd",
+      "contentSize": "40491 B"
     },
     {
       "@id": "metadata_fields.json",
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "6ba0fdaa366c12ffd055fa741a3dcef66743851dc560c145eb44ea58650ac1d1",
-      "contentSize": "2077 B"
+      "sha256": "a369ffbed1ce385a582bca26c5efccb5dcde7937b9c1370ac419f2471c5e3e7d",
+      "contentSize": "5108 B"
     }
   ],
   "recordSet": [
@@ -1023,6 +1023,86 @@
           }
         },
         {
+          "@id": "station_metadata/messstellenart",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "messstellenart"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.messstellen_owf.messstellenart",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/dienststelle",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "dienststelle"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.messstellen_owf.dienststelle",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/errichtet",
+          "@type": "cr:Field",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "errichtet"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.messstellen_owf.errichtet",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/aufgelassen",
+          "@type": "cr:Field",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "aufgelassen"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.messstellen_owf.aufgelassen",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
           "@id": "station_metadata/orogr.Einzugsgebiet%20%5Bkm%C2%B2%5D",
           "@type": "cr:Field",
           "dataType": "sc:Text",
@@ -1083,6 +1163,26 @@
           }
         },
         {
+          "@id": "station_metadata/hd",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "hd"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.pegel_aktuell.hd",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
           "@id": "station_metadata/source_scopes",
           "@type": "cr:Field",
           "dataType": "sc:Text",
@@ -1098,7 +1198,7 @@
           }
         }
       ],
-      "description": "Datenquelle: ehyd.gv.at. Station metadata is published under CC BY 4.0 by the Federal Ministry of Agriculture and Forestry, Climate and Environmental Protection, Regions and Water Management (BMLUK). Source names and catchment areas remain unchanged; this metadata projection is produced by RivRetrieve."
+      "description": "Datenquelle: ehyd.gv.at. Station metadata is published under CC BY 4.0 by the Federal Ministry of Agriculture and Forestry, Climate and Environmental Protection, Regions and Water Management (BMLUK). Source field values remain unchanged; this metadata projection is produced by RivRetrieve."
     },
     {
       "@id": "provenance_facts",

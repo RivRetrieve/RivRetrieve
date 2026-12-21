@@ -206,6 +206,12 @@ and the shared catalogue publication helpers:
   wide `station_metadata.parquet` and `metadata_fields.json` automatically).
   Use `merge_scoped_station_metadata` for multi-scope or multi-source metadata
   partitions. Follow these v4 authoring rules:
+  - **Curated subset policy:** `extra=True` exposes a curated subset of each
+    agency's published station metadata rather than a blind dump of every raw
+    field. Expose fields that carry verified hydrological, geographic,
+    administrative, or operational station value, and record withheld raw fields
+    with reasons in `declarations/<provider>/station_metadata.json` in
+    `verification-evidence`.
   - **Shared core vs. verbatim extra columns:** `core_column` accepts only the
     four targets `station_name`, `water_body_name`, `drainage_area_km2` (total
     or gross catchment area with a convertible `source_unit` only), and

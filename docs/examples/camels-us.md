@@ -144,8 +144,8 @@ with pl.Config(fmt_str_lengths=60, tbl_width_chars=160):
             "latitude",
             "longitude",
             "drainage_area_km2",
-            "drain_area_va",
-            "contrib_drain_area_va",
+            "drainage_area",
+            "contributing_drainage_area",
         )
     )
 ```
@@ -154,23 +154,23 @@ Output:
 
 ```text
 shape: (3, 7)
-┌────────────┬─────────────────────────────────────────────┬───────────┬────────────┬───────────────────┬───────────────┬───────────────────────┐
-│ station_id ┆ station_name                                ┆ latitude  ┆ longitude  ┆ drainage_area_km2 ┆ drain_area_va ┆ contrib_drain_area_va │
-│ ---        ┆ ---                                         ┆ ---       ┆ ---        ┆ ---               ┆ ---           ┆ ---                   │
-│ str        ┆ str                                         ┆ f64       ┆ f64        ┆ f64               ┆ str           ┆ str                   │
-╞════════════╪═════════════════════════════════════════════╪═══════════╪════════════╪═══════════════════╪═══════════════╪═══════════════════════╡
-│ 01013500   ┆ Fish River near Fort Kent, Maine            ┆ 47.2375   ┆ -68.582778 ┆ 2253.289656       ┆ 870           ┆ 870                   │
-│ 01022500   ┆ Narraguagus River at Cherryfield, Maine     ┆ 44.608056 ┆ -67.935278 ┆ 587.927301        ┆ 227           ┆ 227                   │
-│ 01030500   ┆ Mattawamkeag River near Mattawamkeag, Maine ┆ 45.501111 ┆ -68.305833 ┆ 3675.193129       ┆ 1419          ┆ 1419                  │
-└────────────┴─────────────────────────────────────────────┴───────────┴────────────┴───────────────────┴───────────────┴───────────────────────┘
+┌────────────┬─────────────────────────────────────────────┬───────────┬────────────┬───────────────────┬───────────────┬────────────────────────────┐
+│ station_id ┆ station_name                                ┆ latitude  ┆ longitude  ┆ drainage_area_km2 ┆ drainage_area ┆ contributing_drainage_area │
+│ ---        ┆ ---                                         ┆ ---       ┆ ---        ┆ ---               ┆ ---           ┆ ---                        │
+│ str        ┆ str                                         ┆ f64       ┆ f64        ┆ f64               ┆ f64           ┆ f64                        │
+╞════════════╪═════════════════════════════════════════════╪═══════════╪════════════╪═══════════════════╪═══════════════╪════════════════════════════╡
+│ 01013500   ┆ Fish River near Fort Kent, Maine            ┆ 47.2375   ┆ -68.582778 ┆ 2253.289656       ┆ 870.0         ┆ 870.0                      │
+│ 01022500   ┆ Narraguagus River at Cherryfield, Maine     ┆ 44.608056 ┆ -67.935278 ┆ 587.927301        ┆ 227.0         ┆ 227.0                      │
+│ 01030500   ┆ Mattawamkeag River near Mattawamkeag, Maine ┆ 45.501111 ┆ -68.305833 ┆ 3675.193129       ┆ 1419.0        ┆ 1419.0                     │
+└────────────┴─────────────────────────────────────────────┴───────────┴────────────┴───────────────────┴───────────────┴────────────────────────────┘
 ```
 
 Latitude and longitude are in decimal degrees. Core `drainage_area_km2` converts
-USGS's total drainage area (`drain_area_va`, published as text in square miles)
-to square kilometres, while `extra=True` preserves both `drain_area_va` and the
-contributing drainage area (`contrib_drain_area_va`) verbatim in their original
+USGS's total drainage area (`drainage_area`, published in square miles)
+to square kilometres, while `extra=True` preserves both `drainage_area` and the
+contributing drainage area (`contributing_drainage_area`) verbatim in their original
 units. Elevation is also in the metadata (`elevation_m`, `elevation_datum`, and
-verbatim `alt_va`), and USGS describes it as gage or land-surface altitude, so
+verbatim `altitude`), and USGS describes it as gage or land-surface altitude, so
 read [station metadata](../station-metadata.md#interpret-elevations) before
 using it.
 

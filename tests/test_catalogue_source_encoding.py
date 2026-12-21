@@ -246,7 +246,7 @@ def test_provenance_and_scoped_catalogue_series_avoid_source_description_constru
     facts_df, facts_map = mem_store.read_physical_facts()
     series_df = mem_store.scan_source_series().collect()
     assert len(facts_map) == facts_df.height
-    assert series_df.height == 64439
+    assert series_df.height == 64406
     assert constructed == 0
 
     # 4. Eagerly decoded descriptions match lazy materialization, PhysicalFacts identity, and scoped output
