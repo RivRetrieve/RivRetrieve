@@ -107,21 +107,21 @@ internal verification machinery out of public user documentation.
      14 German *Länder* (`DEBB`, `DEBE`, `DEBW`, `DEBY`, `DEHE`, `DEMV`,
      `DENI`, `DENW`, `DERP`, `DESH`, `DESL`, `DESN`, `DEST`, `DETH`).
    - Packaged catalogue scope: `395` curated surface-water gauges out of `700`
-     total NIWIS stations; `305` groundwater and spring stations and `34`
-     derived low-water/drought indicators are excluded.
+     total NIWIS stations; `305` groundwater and spring stations and derived
+     low-water/drought indicators are excluded.
    - Station ID format: `DESM_<landcode><local_code>`, including dotted
      Mecklenburg-Vorpommern IDs such as `DESM_DEMV04803.5`.
-   - **Overlap with `de_pegelonline` and German state providers:** explain
-     clearly that `de_niwis` serves multi-decade (`1991` to present) daily
-     means across a curated nationwide subset (including 7 states without
-     dedicated RivRetrieve providers), whereas `de_pegelonline` serves high-
-     resolution sub-daily telemetry over a rolling ~31-day window on federal
-     waterways, and regional state portals/providers may carry denser local
-     station networks or higher-frequency records. Series remain separate
-     across providers.
+   - **Overlap with `de_pegelonline` and regional portals:** explain clearly
+     that `de_niwis` serves multi-decade (`1991` to present) daily means
+     across a curated nationwide 395-gauge subset spanning WSV Federal plus
+     14 *Länder*, whereas `de_pegelonline` (the other German provider in
+     RivRetrieve) serves high-resolution sub-daily telemetry over a rolling
+     ~31-day window on federal waterways, and external state agency portals
+     may publish denser local station networks or higher-frequency records.
+     Series remain separate across providers.
 4. **`## What you can retrieve`:**
    - Exact six-column table covering:
-     - `discharge` | `abfluss` | `P1D` | `mean` | `m³/s` | `m3/s` (`390/395` stations available; `5` `DEXX` stations are stage-only)
+     - `discharge` | `abfluss` | `P1D` | `mean` | `m³/s` | `m3/s` (`390/395` stations confirmed available; the `5` remaining `DEXX` gauges carry `availability="unknown"`, so `rr.find(provider="de_niwis", quantity="discharge")` returns all `395` stations and those `5` return `OutcomeStatus.UNRESOLVED` on empty responses)
      - `stage` | `wasserstand` | `P1D` | `mean` | `cm` | `m` (`395/395` stations available; divided by 100; `vertical_reference="gauge_zero"` with `16` verbatim German `hoehensystem` datums preserved on `rr.series(...)`)
    - Missing-value sentinel (`-777.0`) vs genuine negative stage: NIWIS encodes
      missing daily values as `-777.0` accompanied by a non-null `flag`
@@ -198,7 +198,7 @@ internal verification machinery out of public user documentation.
 1. Run the documented Python snippets live against NIWIS and confirm outputs
    match the printed blocks verbatim.
 2. Run offline checks on `port/de-niwis`:
-   - `pytest -q --logic-only tests/test_documentation.py tests/test_reference_contracts.py tests/test_coverage_map.py`
+   - `uv run pytest -q --logic-only tests/test_documentation.py tests/test_reference_contracts.py tests/test_coverage_map.py`
    - `uv run ruff check`, `uv run python scripts/generate_reference.py --check`,
      `uv run python docs/scripts/metadata_fields.py --check`
    - `mkdocs build --strict` if site build prerequisites (`assets/station-explorer`)
