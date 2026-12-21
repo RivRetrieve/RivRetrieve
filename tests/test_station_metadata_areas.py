@@ -27,6 +27,7 @@ SOURCE_FIELDS = {
     "au_bom": ("station_no", {}),
     "ba_fhmzbih": ("metadata_station_no", {"metadata_CATCHMENT_SIZE": "km²"}),
     "be_wal": ("station_no", {"CATCHMENT_SIZE": "km2"}),
+    "bg_nimh": ("station_id", {}),
     "br_ana": ("codigoestacao", {"Area_Drenagem": None}),
     "ca_eccc": ("STATION_NUMBER", {"DRAINAGE_AREA_GROSS": "km2", "DRAINAGE_AREA_EFFECT": "km2"}),
     "ch_foen": ("name", {}),
@@ -41,7 +42,8 @@ SOURCE_FIELDS = {
     "fr_hydroportail": ("bookmarkCode", {}),
     "ie_opw": ("station_no", {"CATCHMENT_SIZE": "km²"}),
     "it_arpae": ("station_id", {}),
-    "it_piemonte": ("station_id", {"drainage_area_km2": "km2"}),
+    "it_bolzano": ("station_id", {}),
+    "it_piemonte": ("station_id", {"superficie_bacino": "km2", "basin_surface": "km2"}),
     "lt_lhmt": ("code", {}),
     "nl_rws": ("Code", {}),
     "no_nve": (
@@ -148,8 +150,12 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "ar_ina"
                 else "maintenance/catalogue/at_ehyd/official"
                 if provider == "at_ehyd"
+                else "maintenance/catalogue/au_bom/official"
+                if provider == "au_bom"
                 else "maintenance/catalogue/be_wal/official"
                 if provider == "be_wal"
+                else "maintenance/catalogue/bg_nimh/official"
+                if provider == "bg_nimh"
                 else "maintenance/catalogue/usgs_nwis"
                 if provider == "usgs_nwis"
                 else "maintenance/catalogue/cl_dga/official/native.parquet"
@@ -168,6 +174,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "ie_opw"
                 else "maintenance/catalogue/it_arpae/official"
                 if provider == "it_arpae"
+                else "maintenance/catalogue/it_bolzano/official"
+                if provider == "it_bolzano"
                 else "maintenance/catalogue/it_piemonte/official"
                 if provider == "it_piemonte"
                 else "maintenance/catalogue/nl_rws/official"
@@ -186,8 +194,12 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
     native_path = (
         retained_evidence_root / "maintenance/catalogue/at_ehyd/official/native.parquet"
         if provider == "at_ehyd"
+        else retained_evidence_root / "maintenance/catalogue/au_bom/official/native.parquet"
+        if provider == "au_bom"
         else retained_evidence_root / "maintenance/catalogue/be_wal/official/native.parquet"
         if provider == "be_wal"
+        else retained_evidence_root / "maintenance/catalogue/bg_nimh/official/native.parquet"
+        if provider == "bg_nimh"
         else retained_evidence_root / "maintenance/catalogue/usgs_nwis/modern-native.parquet"
         if provider == "usgs_nwis"
         else retained_evidence_root / "maintenance/catalogue/ar_ina/official/native.parquet"
@@ -208,6 +220,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "ie_opw"
         else retained_evidence_root / "maintenance/catalogue/it_arpae/official/native.parquet"
         if provider == "it_arpae"
+        else retained_evidence_root / "maintenance/catalogue/it_bolzano/official/native.parquet"
+        if provider == "it_bolzano"
         else retained_evidence_root / "maintenance/catalogue/it_piemonte/official/native.parquet"
         if provider == "it_piemonte"
         else retained_evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet"

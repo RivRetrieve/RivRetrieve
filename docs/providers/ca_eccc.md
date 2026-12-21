@@ -9,7 +9,7 @@
 | Published by | Water Survey of Canada, Environment and Climate Change Canada |
 | Quantities | Daily mean discharge and stage |
 | Stations in the catalogue | 8,057. Availability depends on quantity and period |
-| Station metadata | Station name and drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name and gross drainage area in core; effective drainage area, province or territory, status, contributor, vertical datum, real-time, and RHBN fields in `extra=True`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit (bulk archive download and catalogue capture). Inspect with `rr.policy("ca_eccc")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Access | Explicit national HYDAT download, then local retrieval |

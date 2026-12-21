@@ -10,7 +10,7 @@
 | Read from | PEGELONLINE REST API v2 (`pegelonline.wsv.de`) |
 | Quantities | Discharge, stage, water temperature |
 | Stations in the catalogue | 764. Availability depends on station and quantity |
-| Station metadata | Station name, water-body name, and gauge-zero elevation (`m`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, gauge-zero elevation (`m`), and station identifiers, river kilometre, and operating agency (`extra=True`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("de_pegelonline")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by PEGELONLINE | [Datenlizenz Deutschland – Zero – Version 2.0](https://www.govdata.de/dl-de/zero-2-0) (`DL-DE->Zero-2.0`) |
@@ -84,9 +84,9 @@ handful of German institutions outside WSV, and gauges operated by agencies in
 neighbouring countries along cross-border basins (Rhine and Danube border gauges,
 plus 6 Czech Povodí Labe gauges such as Týniště). Licensing does not vary by
 origin: PEGELONLINE's terms state one licence, `DL-DE->Zero-2.0`, over everything
-the site redistributes, with no exception for mirrored data. RivRetrieve does
-not currently expose the station operator field, so mirrored gauges appear
-identical to WSV gauges in selection results. The
+the site redistributes, with no exception for mirrored data. Inspect the
+operating authority in `rr.metadata(selection, extra=True)` via the `agency`
+column (alongside `number`, `km`, `shortname`, and `water_shortname`). The
 [provider research record](https://github.com/RivRetrieve/RivRetrieve/issues/874)
 has the full station-level breakdown.
 
@@ -151,8 +151,8 @@ datum (`w_gauge_zero_unit`, such as `m. ü. NHN`, `m. ü. NN`, `m ü. A.`, or
 altitude (*Pegelnullpunkt*), not ground elevation. Stations using sea-level
 stage (`m+NN`) or lacking a `W` timeseries publish no gauge zero, so
 `elevation_m` and `elevation_datum` are `null`. Inspect all declared fields
-(including `shortname` and `water_shortname` in `extra=True`) with
-`rr.metadata_fields("de_pegelonline")`.
+(including `shortname`, `water_shortname`, `number`, `km`, and `agency` in
+`extra=True`) with `rr.metadata_fields("de_pegelonline")`.
 
 RivRetrieve keeps missing and zero readings distinct for `de_pegelonline`:
 missing timestamps in regular `W`, `Q`, and `WT` feeds are absent rows rather

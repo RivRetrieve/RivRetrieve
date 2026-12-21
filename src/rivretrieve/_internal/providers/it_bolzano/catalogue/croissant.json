@@ -77,16 +77,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "9e5cfd2ee191a1373fc9fd7c0e77dfdd165def80d1b2508940a8151c8725c3c0",
-      "contentSize": "73948 B"
+      "sha256": "08e411e251f02f8d9a73405cc87248ec5ec222956a84ebca54451b7ea6568875",
+      "contentSize": "74194 B"
     },
     {
       "@id": "provenance_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "648e6b595875d75f6777af977004fc4936299554578a5d25079adc0cad6fe250",
-      "contentSize": "2684 B"
+      "sha256": "e2db471d7d4627fe3c797da14b4e7338414350b172d85d207c3853dd2f6b5f14",
+      "contentSize": "2724 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -101,31 +101,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "24c7e96a2cf075e82a54c6501b34e1f9675dba14844ee63521d59ce1f3f95d6e",
-      "contentSize": "2477 B"
+      "sha256": "6f8a9aafefe9f1baeec78344dd44da982b1885335f998d2b3d6db048ec63db42",
+      "contentSize": "2511 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "53fe095bdcfde42a4278f88813a65f60c332587508ed0614f0fa40af3a0503d5",
-      "contentSize": "1369 B"
+      "sha256": "1a6677785ae0b87ab8ca70de1c1e3c4da22015e97774f79506e84c6bcd6ae962",
+      "contentSize": "1405 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "be7b299c54a4b3e0b4882af17fb7f35b9c345aec4737cd2173fed8dd09bf0764",
-      "contentSize": "1599 B"
+      "sha256": "81524f279ff5d9de71089319b481f72e80682ad4ca250b28f3bded6ff17bb2f0",
+      "contentSize": "1639 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "e43992e51e73b58029c9da23c5be5d9767a9c950a0200f682078b9f6a671cb9e",
+      "sha256": "a58f02fee363813a59c35bad7260cba3f4bcbdc174e2ee8f971bc82100494510",
       "contentSize": "118 B"
     },
     {
@@ -157,16 +157,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "ca4cd6f3b773f9cbaf133f874757e00a9e486618dbc3c36ee7c104dc9d8bacdb",
-      "contentSize": "6488 B"
+      "sha256": "5fe6289360156492fd3773f8532d4a5f77d546319fb411a636a648e7a3f390b8",
+      "contentSize": "12140 B"
     },
     {
       "@id": "metadata_fields.json",
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "2ff169f5355fc0def5714130592aa324dc2878d342c156331e17c2c42e5b49ce",
-      "contentSize": "1339 B"
+      "sha256": "70371e06cbbcb4887e73121be6275e1ce5fc2cebb1b9a8bcaa9e511112283262",
+      "contentSize": "5025 B"
     }
   ],
   "recordSet": [
@@ -995,7 +995,7 @@
           }
         },
         {
-          "@id": "station_metadata/NAME_IT",
+          "@id": "station_metadata/NAME_D",
           "@type": "cr:Field",
           "dataType": "sc:Text",
           "source": {
@@ -1003,12 +1003,52 @@
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "NAME_IT"
+              "column": "NAME_D"
             }
           },
           "subjectOf": {
             "@type": "sc:CreativeWork",
-            "identifier": "metadata.wfs_gauging_stations.NAME_IT",
+            "identifier": "metadata.v1_stations.NAME_D",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/NAME_L",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "NAME_L"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.v1_stations.NAME_L",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/NAME_E",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "NAME_E"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.v1_stations.NAME_E",
             "url": "provenance_facts.parquet",
             "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
             "description": "Select the exact name key in provenance_facts."
@@ -1035,6 +1075,86 @@
           }
         },
         {
+          "@id": "station_metadata/NAME_IT",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "NAME_IT"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.wfs_gauging_stations.NAME_IT",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/NAME_DE",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "NAME_DE"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.wfs_gauging_stations.NAME_DE",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/NAME_LD",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "NAME_LD"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.wfs_gauging_stations.NAME_LD",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/NAME_EN",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "NAME_EN"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.wfs_gauging_stations.NAME_EN",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
           "@id": "station_metadata/ELEVATION",
           "@type": "cr:Field",
           "dataType": "sc:Float",
@@ -1053,9 +1173,24 @@
             "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
             "description": "Select the exact name key in provenance_facts."
           }
+        },
+        {
+          "@id": "station_metadata/source_scopes",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "isArray": true,
+          "arrayShape": "-1",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "source_scopes"
+            }
+          }
         }
       ],
-      "description": "Station metadata from Provincia Autonoma di Bolzano – Alto Adige / Autonome Provinz Bozen – Südtirol (Agenzia per la Protezione civile — Ufficio Idrologia e dighe), published under CC0 1.0 (Creative Commons CC0 1.0 Universale - Public Domain Dedication). Combines 52 active river-gauging ('*PG') stations from the Open Meteo Data v1/stations endpoint (source_scope='v1_stations', mapping verbatim Italian NAME_I and ALT in metres) with 3 retired '*PG' stations (22330PG, 36750PG, 91850PG) retained as distinct station IDs from the official WFS p_bz-Hydrology:GaugingStations layer (source_scope='wfs_gauging_stations', mapping verbatim NAME_IT and ELEVATION in metres). Non-overlapping scopes preserve a single scalar station_name and elevation per gauge in summary view; German, Ladin, and English name fields remain verbatim in the retained native table. No vertical datum is stated in the source API or WFS metadata (API docs state only 'metri sul livello del mare' / 'Meter über dem Meeresspiegel'). Station 14750PG (Adige – Stava) carries the verbatim source value ALT=0 (and WFS ELEVATION=0), which is preserved unchanged without synthesis. Active v1/stations ALT differs from WFS ELEVATION on 37 of 52 active stations by up to 14.0 m; active rows expose v1/stations ALT."
+      "description": "Station metadata from Provincia Autonoma di Bolzano – Alto Adige / Autonome Provinz Bozen – Südtirol (Agenzia per la Protezione civile — Ufficio Idrologia e dighe), published under CC0 1.0 (Creative Commons CC0 1.0 Universale - Public Domain Dedication). Combines 52 active river-gauging ('*PG') stations from the Open Meteo Data v1/stations endpoint (source_scope='v1_stations', exposing verbatim NAME_I, NAME_D, NAME_L, NAME_E, and ALT in metres) with 3 retired '*PG' stations (22330PG, 36750PG, 91850PG) retained as distinct station IDs from the official WFS p_bz-Hydrology:GaugingStations layer (source_scope='wfs_gauging_stations', exposing verbatim NAME_IT, NAME_DE, NAME_LD, NAME_EN, and ELEVATION in metres) together with source_scopes. Non-overlapping scopes preserve a single scalar station_name and elevation_m per gauge in core view while exposing German, Ladin, and English names in extra=True. No vertical datum is stated in the source API or WFS metadata (API docs state only 'metri sul livello del mare' / 'Meter über dem Meeresspiegel'). Station 14750PG (Adige – Stava) carries the verbatim source value ALT=0 (and WFS ELEVATION=0), and retired station 22330PG carries the literal WFS string NAME_EN='NULL'; both are preserved unchanged without synthesis. Active v1/stations ALT differs from WFS ELEVATION on 37 of 52 active stations by up to 14.0 m; active rows expose v1/stations ALT."
     },
     {
       "@id": "provenance_facts",

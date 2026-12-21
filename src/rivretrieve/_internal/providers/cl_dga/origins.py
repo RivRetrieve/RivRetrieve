@@ -114,8 +114,8 @@ STATION_METADATA_NOTICE = (
     "metadata are excluded from RivRetrieve's MIT software licence; source material remains governed by MOP "
     "terms (https://www.mop.gob.cl/condiciones-de-uso/), which authorize non-commercial reproduction with clear "
     "citation and may require written permission for commercial reuse, while a dataset-specific open licence "
-    "remains unestablished. Source station names and elevations are preserved without hydrological interpretation; "
-    "ALTITUD=0 placeholders are withheld as source_null and vertical datum remains unknown. "
+    "remains unestablished. Source station metadata values and elevations are preserved without hydrological "
+    "interpretation; ALTITUD=0 placeholders are withheld as null and vertical datum remains unknown. "
     "Processing and projection: RivRetrieve."
 )
 
@@ -135,6 +135,66 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_scope="mapas2_historico",
         source_facts=("source.station.zip_metadata",),
         support_facts=("source.station.altitud_unit",),
+    ),
+    StationMetadataField(
+        "COD_REGION",
+        "String",
+        source_scope="mapas2_historico",
+        source_facts=("source.station.zip_metadata",),
+    ),
+    StationMetadataField(
+        "REGION",
+        "String",
+        source_scope="mapas2_historico",
+        source_facts=("source.station.zip_metadata",),
+    ),
+    StationMetadataField(
+        "COMUNA",
+        "String",
+        source_scope="mapas2_historico",
+        source_facts=("source.station.zip_metadata",),
+    ),
+    StationMetadataField(
+        "Cuenca",
+        "String",
+        source_scope="informe_nacional",
+        source_facts=("source.station.supporting_reconciliation",),
+    ),
+    StationMetadataField(
+        "SubCuenca",
+        "String",
+        source_scope="informe_nacional",
+        source_facts=("source.station.supporting_reconciliation",),
+    ),
+    StationMetadataField(
+        "SubSubCuenca",
+        "String",
+        source_scope="informe_nacional",
+        source_facts=("source.station.supporting_reconciliation",),
+    ),
+    StationMetadataField(
+        "Provincia",
+        "List(String)",
+        source_scope="informe_nacional",
+        source_facts=("source.station.supporting_reconciliation",),
+    ),
+    StationMetadataField(
+        "Fecha Instalación",
+        "Date",
+        source_scope="informe_nacional",
+        source_facts=("source.station.supporting_reconciliation",),
+    ),
+    StationMetadataField(
+        "Tipo de Estación",
+        "String",
+        source_scope="informe_nacional",
+        source_facts=("source.station.supporting_reconciliation",),
+    ),
+    StationMetadataField(
+        "estado_estacion",
+        "String",
+        source_scope="mapas2_visor",
+        source_facts=("source.station.mapas2_json",),
     ),
 )
 
@@ -168,7 +228,12 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     operator="Visor de Mapas y Estadística Hidrométrica (mapas2.mop.gob.cl)",
     evidence_description="Selected official DGA/MOP catalogue source",
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
-    extra_required_facts=("source.station.altitud_unit", "source.provider.terms", "source.provider.attribution"),
+    extra_required_facts=(
+        "source.station.altitud_unit",
+        "source.station.mapas2_json",
+        "source.provider.terms",
+        "source.provider.attribution",
+    ),
     required_statements=(StatementRequirement("terms", require_fact=True),),
     forbidden_statement_kinds=("license",),
     withheld_facts=(
@@ -233,6 +298,7 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/cl_dga/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/cl_dga/origins.py", "STATION_METADATA_NOTICE"),
     ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "build_catalogue"),
+    ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "project_station_metadata"),
     ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "read_catalogue_sources"),
     ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "describe_products"),
 )

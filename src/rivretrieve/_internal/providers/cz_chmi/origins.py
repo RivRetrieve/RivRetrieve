@@ -29,10 +29,43 @@ STATION_METADATA_NOTICE = (
     "and publication of this projection: RivRetrieve."
 )
 
+_CHMI_CODE_DOC_URL = "https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf"
+
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
-    StationMetadataField("PLO_STA", "Float64", core_column="drainage_area_km2", source_unit="km²"),
-    StationMetadataField("STATION_NAME", "String", core_column="station_name"),
-    StationMetadataField("STREAM_NAME", "String", core_column="water_body_name"),
+    StationMetadataField(
+        "PLO_STA",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km²",
+        description="Catchment area to the station in square kilometres (Czech: Plocha povodí ke stanici).",
+        reference_url=_CHMI_CODE_DOC_URL,
+    ),
+    StationMetadataField(
+        "STATION_NAME",
+        "String",
+        core_column="station_name",
+        description="Station name (Czech: Název objektu).",
+        reference_url=_CHMI_CODE_DOC_URL,
+    ),
+    StationMetadataField(
+        "STREAM_NAME",
+        "String",
+        core_column="water_body_name",
+        description="Watercourse name (Czech: Název toku).",
+        reference_url=_CHMI_CODE_DOC_URL,
+    ),
+    StationMetadataField(
+        "DBC",
+        "String",
+        description="CHMI database object number (Czech: Databázové číslo objektu v databázi ČHMÚ).",
+        reference_url=_CHMI_CODE_DOC_URL,
+    ),
+    StationMetadataField(
+        "HLGP4",
+        "String",
+        description="Fourth-order hydrological catchment code (Czech: Hydrologické povodí IV. řádu).",
+        reference_url=_CHMI_CODE_DOC_URL,
+    ),
 )
 
 STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] = {
