@@ -47,10 +47,10 @@ def test_national_normalization_releases_row_buffers_before_closure(monkeypatch)
         provenance, stations=artifact.stations, station_products=artifact.station_products
     )
     metadata_facts = {
-        "metadata.drainage_area.Area_Drenagem",
-        "metadata.station_name.Estacao_Nome",
-        "metadata.water_body_name.Rio_Nome",
-        "metadata.elevation.Altitude",
+        "metadata.Area_Drenagem",
+        "metadata.Estacao_Nome",
+        "metadata.Rio_Nome",
+        "metadata.Altitude",
     }
     actual_metadata_facts = {name for name in expected.facts["name"] if name.startswith("metadata.")}
     assert actual_metadata_facts == metadata_facts

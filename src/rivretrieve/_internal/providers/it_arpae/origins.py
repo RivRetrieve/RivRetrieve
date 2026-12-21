@@ -24,7 +24,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 PROVIDER_ID = "it_arpae"
 PROVIDER_NAME = "Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC)"
@@ -57,23 +57,26 @@ STATION_METADATA_NOTICE = (
     "is not published in ARPAE JSON APIs and remains absent."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "name",
+        "String",
+        core_column="station_name",
         source_scope="arpae_station_registry",
         source_facts=("source.station.eve_stations", "source.station.rt_data_stations"),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "subbasin_name",
+        "String",
+        core_column="water_body_name",
         source_scope="arpae_station_registry",
         source_facts=("source.station.rt_data_stations",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
         "height",
-        "m",
+        "Float64",
+        core_column="elevation_m",
+        source_unit="m",
         source_scope="arpae_station_registry",
         source_facts=("source.station.eve_stations", "source.station.rt_data_stations"),
     ),
@@ -147,6 +150,7 @@ CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 
 CATALOGUE_BUILD_DECLARATIONS: tuple[tuple[str, str | None], ...] = (
     ("maintenance/catalogue/it_arpae/official/selection.json", None),
+    ("maintenance/catalogue/it_arpae/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

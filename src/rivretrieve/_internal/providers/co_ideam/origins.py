@@ -25,7 +25,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     SelectedAcquisitionProvenanceSpec,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 STATION_CATALOGUE_ORIGINS = {
     "provider_id": Authored(AuthoredValue("co_ideam")),
@@ -44,22 +44,24 @@ STATION_METADATA_NOTICE = (
     "and elevations remain unchanged. Processing and publication of this projection: RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "Nombre",
+        "String",
+        core_column="station_name",
         source_scope="catalogo_estaciones",
         source_facts=("source.station.catalogo_registry",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "Corriente",
+        "String",
+        core_column="water_body_name",
         source_scope="catalogo_estaciones",
         source_facts=("source.station.catalogo_registry",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
         "Altitud",
+        "String",
         source_scope="catalogo_estaciones",
         source_facts=("source.station.catalogo_registry",),
         support_facts=("source.station.altitud_field_context",),
@@ -156,6 +158,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/co_ideam/official/selection.json", None),
+    ("maintenance/catalogue/co_ideam/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/co_ideam/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/co_ideam/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/co_ideam/origins.py", "STATION_METADATA_NOTICE"),

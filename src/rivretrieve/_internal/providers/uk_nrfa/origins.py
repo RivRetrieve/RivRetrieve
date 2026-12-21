@@ -23,7 +23,7 @@ from rivretrieve._internal.catalogue_origins import (
     NativeColumn,
 )
 from rivretrieve._internal.catalogues.selected_provenance import complete_carrier_fact_groups
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 CRS_SUPPORT = "https://github.com/RivRetrieve/verification-evidence/blob/fd15877bab32fe6bdd20e60dce3cccaf6e0014a2/inventory/collections.json"
 
@@ -35,22 +35,30 @@ STATION_CATALOGUE_ORIGINS = {
     "crs": Documented(DocumentedValue("EPSG:4326"), Evidence(CRS_SUPPORT)),
 }
 
-STATION_METADATA_FIELDS = (
-    MetadataField("station_name", "name"),
-    MetadataField("water_body_name", "river"),
-    MetadataField("drainage_area", "catchment-area", "km²", support_facts=("source.station.metadata_definitions",)),
-    MetadataField(
-        "elevation",
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField("name", "String", core_column="station_name"),
+    StationMetadataField("river", "String", core_column="water_body_name"),
+    StationMetadataField(
+        "catchment-area",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km²",
+        support_facts=("source.station.metadata_definitions",),
+    ),
+    StationMetadataField(
         "station-level",
-        "m",
+        "Float64",
+        core_column="elevation_m",
+        source_unit="m",
         datum_field="station_altitude_datum",
-        support_facts=("source.station.metadata_definitions", "source.station.altitude_location"),
+        datum_dtype="String",
         datum_support=(
             "source.station.metadata_definitions",
             "source.station.regional_numbering",
             "source.station.uk_numbering",
             "source.station.uk_inventory",
         ),
+        support_facts=("source.station.metadata_definitions", "source.station.altitude_location"),
     ),
 )
 
@@ -300,7 +308,7 @@ CATALOGUE_SUPPORTING_INPUTS = {
     "source.station.documented_crs": (_INPUT_ROOT + "crs-clarification.eml",),
 }
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/uk_nrfa/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/uk_nrfa/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/uk_nrfa/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/uk_nrfa/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

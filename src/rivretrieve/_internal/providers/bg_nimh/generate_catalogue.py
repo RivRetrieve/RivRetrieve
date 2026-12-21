@@ -42,7 +42,7 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.bg_nimh.origins import (
@@ -379,7 +379,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = STATION_METADATA_FIELDS,
+    metadata_fields: tuple[StationMetadataField, ...] = STATION_METADATA_FIELDS,
 ) -> None:
     """Write all approved packaged catalogue artifacts for ``bg_nimh``."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir

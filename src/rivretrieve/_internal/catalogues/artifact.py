@@ -46,7 +46,7 @@ from rivretrieve._internal.primitives import OnIssue
 from rivretrieve._internal.publication_identity import publication_identity_fields
 from rivretrieve._internal.source_series import PhysicalFacts
 
-CATALOGUE_FORMAT_VERSION = 3
+CATALOGUE_FORMAT_VERSION = 4
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
 REQUIRED_ARTIFACT_FILES = (
@@ -77,6 +77,8 @@ ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(
         "fr_hydroportail",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
+        "it_piemonte",
         "lt_lhmt",
         "nl_rws",
         "no_nve",

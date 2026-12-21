@@ -222,9 +222,9 @@ def test_poland_withheld_crs_origin_rejects_an_asserted_crs(retained_evidence_ro
 def test_poland_area_unit_uses_workbook_without_replacing_native_authority() -> None:
     from rivretrieve._internal.providers.pl_imgw.origins import STATION_METADATA_FIELDS
 
-    (field,) = (field for field in STATION_METADATA_FIELDS if field.attribute_role == "drainage_area")
-    assert (field.attribute_role, field.source_field, field.source_unit, field.source_scope) == (
-        "drainage_area",
+    (field,) = (field for field in STATION_METADATA_FIELDS if field.core_column == "drainage_area_km2")
+    assert (field.core_column, field.source_field, field.source_unit, field.source_scope) == (
+        "drainage_area_km2",
         "area",
         "square kilometre",
         None,

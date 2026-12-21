@@ -24,31 +24,27 @@ def test_station_metadata_markdown():
 
     scope = execute("docs/station-metadata.md")
     stations = scope["metadata"]
-    source = rr.metadata(scope["selection"], view="source")
     keys = ["provider_id", "station_id"]
     assert stations.unique(subset=keys).height == stations.height
-    assert_frame_equal(stations.select(keys).sort(keys), source.select(keys).unique().sort(keys))
+    assert_frame_equal(stations.select(keys).sort(keys), rr.metadata(scope["selection"]).select(keys).sort(keys))
     assert_frame_equal(
-        scope["areas"],
+        scope["areas"].select("column", "core_column", "in_extra", "source_unit"),
         pl.DataFrame(
             {
-                "station_id": ["05AA003", "05AA003"],
-                "drainage_area_field": ["DRAINAGE_AREA_EFFECT", "DRAINAGE_AREA_GROSS"],
-                "drainage_area_value": ["1129.0", "1130.0"],
-                "drainage_area_unit": ["km2", "km2"],
+                "column": ["DRAINAGE_AREA_GROSS", "DRAINAGE_AREA_EFFECT"],
+                "core_column": ["drainage_area_km2", None],
+                "in_extra": [False, True],
+                "source_unit": ["km2", "km2"],
             }
         ),
     )
-    assert scope["row"]["water_body_name_field"] is None
-    assert scope["row"]["water_body_name_value"] is None
+    assert scope["row"]["water_body_name"] is None
     missing = scope["missing_areas"]
-    assert missing["drainage_area_value"] == [None, None, None, None]
-    null_source = rr.metadata(rr.pick(scope["norway"], station="16.28.0"), view="source").filter(
-        pl.col("attribute_role") == "drainage_area"
-    )
-    assert null_source["source_field"].to_list() == missing["drainage_area_field"]
-    assert null_source["state"].to_list() == ["source_null"] * 4
-    assert null_source["source_value"].null_count() == 4
+    assert missing["drainage_area_km2"] is None
+    assert missing["drainageBasinAreaNorway"] is None
+    assert missing["transferAreaIn"] is None
+    assert missing["transferAreaOut"] is None
+    assert rr.metadata_fields("no_nve").filter(pl.col("source_unit") == "km2").height == 4
 
 
 def test_catalogue_evidence_markdown():

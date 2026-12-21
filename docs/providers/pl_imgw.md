@@ -189,10 +189,12 @@ as published.
 ## Station metadata
 
 Station metadata supplied through the Global Runoff Data Centre (GRDC) describe
-gauge-zero height in metres. `rr.metadata` returns these heights as elevation
-metadata, with each station's published vertical reference: `EVRF2007`,
-`Kronsztadt` or the source placeholder `ND`. Height strings and `ND` placeholders
-remain as supplied.
+gauge-zero height in metres. `rr.metadata(selection)` populates core
+`elevation_m` (`Float64`) with parsed numeric heights (`null` where GRDC writes
+the placeholder `ND`) and core `elevation_datum` with each station's published
+vertical reference (`EVRF2007`, `Kronsztadt`, or the source placeholder `ND`).
+Raw height strings and `ND` placeholders remain verbatim in
+`rr.metadata(selection, extra=True)` under `gauge_altitude`.
 
 Gauge-zero height is not ground height. These metadata do not establish which
 vertical reference applies to historical water-level observations, so they do not
