@@ -38,10 +38,10 @@ responses, not adopted authority.
   regional hydrometeorological monitoring network as the regional successor to
   the national SIMN Pisa office transferred in 2002 under DPCM 24 July 2002.
 - **Provider identity and working access kind:** `provider_id` is `it_sir`.
-  Adopt anonymous `LiveStages` (`required_credentials=()`,
-  `optional_credentials=()`) over HTTPS `GET` against `www.sir.toscana.it` and
-  `geo.sir.toscana.it`. Confirm access behavior against retained genuine
-  originals.
+  Adopt an anonymous `ProviderDeclaration` with `LiveStages`
+  (`required_credentials=()`, `optional_credentials=()`) over HTTPS `GET`
+  against `www.sir.toscana.it` and `geo.sir.toscana.it`. Confirm access
+  behavior against retained genuine originals.
 - **Request pacing and `robots.txt` (probed `2026-12-21`; retain and verify in
   Step 1):**
   - Neither `https://www.sir.toscana.it/robots.txt` (returns an `HTTP 200`
@@ -81,8 +81,15 @@ responses, not adopted authority.
     by station metadata lines and the `N`/`R`/`I`/`@`/`V`/`P` quality-flag
     legend. Live checks on `2026-12-21` showed pre-validated (`P`) `idro_l`
     rows extending through `30/09/2026` (~2–3 months behind live date).
-  - **Product legends and reference pages:**
-    `https://www.sir.toscana.it/archivio/dati.php?LEGEND=1&IDST={type}&IDS={station}`,
+  - **Product legends, station archive descriptors, and reference pages:**
+    `GET https://www.sir.toscana.it/archivio/stazione_full.php?IDS={station}`
+    (station archive entry link),
+    `GET https://www.sir.toscana.it/archivio/stazione.php?IDST={type}&IDS={station}`
+    (read-only station product descriptor; for `IDST=idro_l_15` this renders
+    the `archivio/actions.php?` email + CAPTCHA request form without submitting
+    it),
+    `GET https://www.sir.toscana.it/archivio/dati.php?LEGEND=1&IDST={type}&IDS={station}`
+    (product title, related products, and legend),
     `https://www.sir.toscana.it/licenze`,
     `https://www.sir.toscana.it/competenze-attivita`,
     `https://www.sir.toscana.it/criteri-validazione`,
@@ -137,8 +144,10 @@ responses, not adopted authority.
   `40` `Tradizionali` [`39 REG-TOS` + `1 SIM-PI`] = `263` stations before
   coastal filtering as of `2026-12-21`), enriched with WFS `geo:cf_idrometri`
   and `geo:cf_bacini_sottesi_2022`. This corrects legacy PR #102 and `#361`'s
-  WFS-only focus (`204` active features), which omitted `30` non-WFS automatic
-  SIR stations and all `40` traditional SIMN stations.
+  WFS-only focus (`204` active features: `193` `REG-TOS` automatic SIR
+  stations, `7` partner-managed stations, and `4` Orbetello Lagoon stations),
+  which omitted `30` non-WFS automatic SIR stations and all `40` traditional
+  SIMN stations.
 
 ### Explicit v1 exclusions
 - **15-minute stage (`idro_l_15`):** gated behind an email + CAPTCHA request
@@ -206,10 +215,11 @@ repository, following its branch and archive-intake conventions:
 2. **Acquire, archive, and verify genuine Step 1 originals:** Capture politely
    (anonymous, `User-Agent: RivRetrieve`, serial, `>= 1.2 s` minimum interval),
    publish, and register manifest-bound originals with receipts in
-   `RivRetrieve/verification-evidence`, validated with
-   `uv run --isolated --frozen python -B -m archive validate --catalogue inventory/collections.json`
-   and an independent `uv run --isolated --frozen python -B -m archive fetch`
-   byte-parity check, covering:
+   `RivRetrieve/verification-evidence`, validated per the
+   `verification-evidence` README (e.g., `uv run --isolated --frozen python -B
+   -m archive validate --catalogue inventory/collections.json` and an
+   independent `uv run --isolated --frozen python -B -m archive fetch`
+   byte-parity check to a fresh directory outside source checkouts), covering:
    - `robots.txt` probes (`www.sir.toscana.it/robots.txt` and
      `geo.sir.toscana.it/robots.txt`);
    - verbatim terms and reference pages: `/licenze`, `/competenze-attivita`,
@@ -219,25 +229,37 @@ repository, following its branch and archive-intake conventions:
      including Latin-1 bytes), WFS `GetCapabilities`, `geo:cf_idrometri`,
      `geo:cf_bacini_sottesi_2022`, a `geo:cf_termometri` sample (witnessing
      air-temperature exclusion), and `monitoraggio/stazioni.php?type=idro`;
-   - representative product legends (`dati.php?LEGEND=1`) and genuine archive
-     CSVs across all three in-scope products and both automatic and traditional
-     networks: `idro_l` and `idro_p` on an automatic station (e.g.,
-     `TOS01004005` Carrara), `idro_p` and `idro_l` on a traditional station
-     (e.g., `TOS10004860` Burgianico), and `idro_h12` on a historical
-     *Sez. B, Tab. 1* station (e.g., `TOS02004011` Canevara);
-   - exclusion and boundary/error witnesses: `stazione_full.php` and
-     `dati.php?LEGEND=1` on a station listing `termometro acqua` (e.g.,
-     `TOS02004011` or `TOS13000001`) confirming absence of water-temperature
-     archive products, a partner-managed station witness (`TOS30250000`
-     `REG-EMR` and/or `TOS04000013` `CB-BIS`), an empty-product 21-line CSV
-     (`TOS10004860` on `idro_h12`), and an invalid-station `HTTP 500` witness
-     (`TOS99999999` on `idro_p`).
+   - representative product legends (`archivio/dati.php?LEGEND=1&IDST=...&IDS=...`)
+     and genuine archive CSVs across all three in-scope products and both
+     automatic and traditional networks: `idro_l` and `idro_p` on an automatic
+     station (e.g., `TOS01004005` Carrara), `idro_p` and `idro_l` on a
+     traditional station (e.g., `TOS10004860` Burgianico), and `idro_h12` on a
+     historical *Sez. B, Tab. 1* station (e.g., `TOS02004011` Canevara);
+   - exclusion and boundary/error witnesses:
+     - read-only `archivio/stazione.php?IDST=idro_l_15&IDS=TOS01004005`
+       (substantiating the email + CAPTCHA request form for 15-minute stage;
+       never submit or automate `archivio/actions.php`);
+     - `archivio/stazione_full.php?IDS={station}` and
+       `archivio/dati.php?LEGEND=1&IDST=idro_l&IDS={station}` on a station
+       listing `termometro acqua` (e.g., `TOS02004011` or `TOS13000001`),
+       substantiating the absence of river water-temperature archive products;
+     - partner-managed station witnesses:
+       `archivio/download.php?IDST=idro_l&IDS=TOS04000013` (`CB-BIS`, 21-line
+       header-only empty CSV) and
+       `archivio/download.php?IDST=idro_l&IDS=TOS30250000` (`REG-EMR` Marradi,
+       substantiating cross-agency duplication with `it_arpae`), alongside
+       `/consistenza-rete` showing the `REG-TOS` archive-link guard;
+     - an empty-product 21-line CSV on an in-scope station
+       (`archivio/download.php?IDST=idro_h12&IDS=TOS10004860`) and an
+       invalid-station `HTTP 500` witness
+       (`archivio/download.php?IDST=idro_p&IDS=TOS99999999`).
    - If live station counts drift slightly on capture day under the same open
      `CC BY-SA 4.0` terms, record the actual retained counts and note the delta
      against `2026-12-21`; pause and escalate to the maintainer only on a
      material contradiction (such as restrictive terms or blocked CSV access).
-3. **Create the single continuing private research record:** Author
-   `research/it-sir-source-access.md` in `RivRetrieve/verification-evidence`,
+3. **Create the single continuing private research record:** Confirm no prior
+   `it_sir` research record exists in `RivRetrieve/verification-evidence` (or
+   extend it if one does), then author `research/it-sir-source-access.md`
    strictly scoped to Step 1 (verified publisher/access facts, `robots.txt`,
    settled v1 scope and exclusions, verbatim Italian licence/attribution
    excerpts verified byte-exact against retained `.body` files, dated live
@@ -263,4 +285,5 @@ Step 1 is complete when the manifest-bound Step 1 originals and continuing
 private research record in `RivRetrieve/verification-evidence` substantiate
 every source, access, terms, and scope claim above, `#870` is current, `#361`
 carries the Program-level scope update, and the safe public handoff summary is
-posted on `#1514`. Stop at the Step 1 handoff; do not begin Steps 2–7.
+posted and `#1514` is closed. Stop at the Step 1 handoff; do not begin
+Steps 2–7.
