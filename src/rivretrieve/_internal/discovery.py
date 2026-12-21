@@ -939,7 +939,7 @@ def _catalogue_dir_for_provider(provider: str) -> object:
 
 
 def _catalogue_format_version(catalogue: object, provider: str) -> int:
-    from rivretrieve._internal.catalogues._metadata_v3_shim import SUPPORTED_FORMAT_VERSIONS
+    from rivretrieve._internal.catalogues.artifact import CATALOGUE_FORMAT_VERSION
 
     fmt_target = cast("Path", catalogue).joinpath("format.json")
     if isinstance(fmt_target, Path) and fmt_target.is_symlink():
@@ -950,7 +950,7 @@ def _catalogue_format_version(catalogue: object, provider: str) -> int:
     except (OSError, ValueError) as exc:
         raise FatalContractError(f"Unsupported catalogue format for {provider!r}; rebuild catalogue") from exc
     version = doc.get("catalogue_format_version") if isinstance(doc, dict) else None
-    if type(version) is not int or version not in SUPPORTED_FORMAT_VERSIONS:
+    if type(version) is not int or version != CATALOGUE_FORMAT_VERSION:
         raise FatalContractError(f"Unsupported catalogue format version {version!r} for {provider!r}")
     return version
 
@@ -1055,11 +1055,6 @@ def _read_provider_metadata_frame(
     include_extra: bool,
     requested: tuple[str, ...] | None,
 ) -> pl.DataFrame:
-    from rivretrieve._internal.catalogues._metadata_v3_shim import (
-        LEGACY_FORMAT_VERSION,
-        read_v3_metadata_fields,
-        read_v3_metadata_frame,
-    )
     from rivretrieve._internal.station_metadata import (
         CORE_METADATA_STORAGE_COLUMNS,
         CORE_METADATA_STORAGE_SCHEMA,
@@ -1070,13 +1065,9 @@ def _read_provider_metadata_frame(
     )
 
     catalogue = _catalogue_dir_for_provider(provider)
-    version = _catalogue_format_version(catalogue, provider)
+    _catalogue_format_version(catalogue, provider)
     station_ids = selected["station_id"].unique().sort().to_list()
     locations = _scan_catalogue_table(catalogue, "stations.parquet", station_ids)
-    if version == LEGACY_FORMAT_VERSION:
-        fields_df = read_v3_metadata_fields(provider, catalogue)
-        extra_cols = _resolve_provider_extra_columns(provider, fields_df, include_extra, requested)
-        return read_v3_metadata_frame(provider, catalogue, selected, locations, extra_columns=extra_cols)
 
     catalog = _read_v4_metadata_catalog(provider, catalogue)
     fields_df = metadata_fields_frame_from_catalog(catalog)
@@ -1223,10 +1214,6 @@ def metadata_fields(target: _Selection | str | None = None) -> pl.DataFrame:
         ``datum_column``, ``source_scope``, ``support_fact``,
         ``datum_support_fact``, ``description``, and ``reference_url``.
     """
-    from rivretrieve._internal.catalogues._metadata_v3_shim import (
-        LEGACY_FORMAT_VERSION,
-        read_v3_metadata_fields,
-    )
     from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
     from rivretrieve._internal.station_metadata import (
         empty_metadata_fields_frame,
@@ -1249,11 +1236,8 @@ def metadata_fields(target: _Selection | str | None = None) -> pl.DataFrame:
     frames: list[pl.DataFrame] = []
     for provider in provider_ids:
         catalogue = _catalogue_dir_for_provider(provider)
-        version = _catalogue_format_version(catalogue, provider)
-        if version == LEGACY_FORMAT_VERSION:
-            frame = read_v3_metadata_fields(provider, catalogue)
-        else:
-            frame = metadata_fields_frame_from_catalog(_read_v4_metadata_catalog(provider, catalogue))
+        _catalogue_format_version(catalogue, provider)
+        frame = metadata_fields_frame_from_catalog(_read_v4_metadata_catalog(provider, catalogue))
         if frame.height:
             frames.append(frame)
     return pl.concat(frames) if frames else empty_metadata_fields_frame()

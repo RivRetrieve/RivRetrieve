@@ -77,10 +77,10 @@ def test_cl_dga_origins_and_provenance_preserve_withheld_crs_and_unlicensed_term
     }
     assert expected_origins == STATION_CATALOGUE_ORIGINS
     assert [
-        (f.attribute_role, f.source_field, f.source_unit, f.datum_field, f.datum) for f in STATION_METADATA_FIELDS
+        (f.core_column, f.source_field, f.source_unit, f.datum_field, f.datum) for f in STATION_METADATA_FIELDS
     ] == [
         ("station_name", "NOMBRE ESTACION", None, None, None),
-        ("elevation", "ALTITUD", "m", None, None),
+        ("elevation_m", "ALTITUD", "m", None, None),
     ]
     assert "mapas2.mop.gob.cl" in STATION_METADATA_NOTICE
     assert "condiciones-de-uso" in STATION_METADATA_NOTICE
@@ -321,7 +321,7 @@ def test_cl_dga_station_metadata_projection_withholds_altitud_zero() -> None:
 
     from rivretrieve._internal.catalogue_origins import Field, NativeColumn
     from rivretrieve._internal.catalogues.native import RetrievedAt, stamp_native_table
-    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
     from rivretrieve._internal.providers.cl_dga.origins import STATION_METADATA_FIELDS
 
     native = stamp_native_table(
@@ -342,20 +342,21 @@ def test_cl_dga_station_metadata_projection_withholds_altitud_zero() -> None:
         RetrievedAt(datetime(2026, 11, 18, 12, 0, tzinfo=UTC)),
     )
     stations = pl.DataFrame({"provider_id": ["cl_dga", "cl_dga"], "station_id": ["01001002", "01001005"]})
-    projected = build_station_metadata(
+    projected, catalog = build_station_metadata_v4(
         "cl_dga", native, stations, Field(NativeColumn("CODIGO ESTACION")), STATION_METADATA_FIELDS
     )
-    rows = {(row["station_id"], row["attribute_role"]): row for row in projected.iter_rows(named=True)}
-    assert rows[("01001002", "elevation")]["state"] == "source_null"
-    assert rows[("01001002", "elevation")]["source_value"] is None
-    assert rows[("01001002", "elevation")]["source_unit"] == "m"
-    assert rows[("01001002", "elevation")]["source_datum"] is None
-    assert rows[("01001005", "elevation")]["state"] == "value"
-    assert rows[("01001005", "elevation")]["source_value"] == "4400"
-    assert rows[("01001002", "station_name")]["state"] == "value"
-    assert rows[("01001002", "station_name")]["source_value"] == '"RIO CAQUENA EN VERTEDERO"'
-    assert rows[("01001002", "water_body_name")]["state"] == "no_metadata"
-    assert rows[("01001002", "drainage_area")]["state"] == "no_metadata"
+    rows = {row["station_id"]: row for row in projected.iter_rows(named=True)}
+    assert rows["01001002"]["elevation_m"] is None
+    assert rows["01001002"]["ALTITUD"] is None
+    assert rows["01001002"]["elevation_datum"] is None
+    assert rows["01001005"]["elevation_m"] == 4400.0
+    assert rows["01001005"]["ALTITUD"] == 4400
+    assert rows["01001002"]["station_name"] == "RIO CAQUENA EN VERTEDERO"
+    assert rows["01001002"]["water_body_name"] is None
+    alt_entry = next(entry for entry in catalog if entry["source_field"] == "ALTITUD")
+    assert alt_entry["source_unit"] == "m"
+    assert alt_entry["dtype"] == "Int64"
+    assert rows["01001002"]["drainage_area_km2"] is None
 
 
 def _make_zip_bytes(filename: str, fieldnames: list[str], rows: list[dict[str, str]]) -> bytes:
@@ -1197,8 +1198,8 @@ def test_cl_dga_end_to_end_read_write_and_load_artifact(tmp_path) -> None:
     ]
 
     sel_path = ev_root / "maintenance/catalogue/cl_dga/official/selection.json"
-    review_path = ev_root / "maintenance/catalogue/station_metadata/review.json"
-    review_path.parent.mkdir(parents=True)
+    review_path = ev_root / "maintenance/catalogue/cl_dga/station_metadata.json"
+    review_path.parent.mkdir(parents=True, exist_ok=True)
     review_path.write_text("{}")
 
     native_out_dir = tmp_path / "native_out"
@@ -1221,11 +1222,11 @@ def test_cl_dga_end_to_end_read_write_and_load_artifact(tmp_path) -> None:
             byte_size=sel_path.stat().st_size,
         ),
         AuthoredDeclarationInput(
-            consumer_path="maintenance/catalogue/station_metadata/review.json",
+            consumer_path="maintenance/catalogue/cl_dga/station_metadata.json",
             declaration=CodeReference(
                 repository="https://github.com/RivRetrieve/verification-evidence",
                 revision="e" * 40,
-                repository_path="declarations/station_metadata/review.json",
+                repository_path="declarations/cl_dga/station_metadata.json",
             ),
             sha256=hashlib.sha256(review_path.read_bytes()).hexdigest(),
             byte_size=review_path.stat().st_size,

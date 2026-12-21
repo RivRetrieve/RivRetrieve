@@ -1143,11 +1143,11 @@ def write_catalogue(
     if not isinstance(station_origin, Field):
         raise FatalContractError("USGS metadata requires a native station identity field")
     metadata_fields = selected_station_metadata_fields(provenance)
-    station_metadata = project_modern_station_metadata(native_table, legacy_table, catalogue.stations, metadata_fields)
+    station_metadata, metadata_field_catalog = project_modern_station_metadata(
+        native_table, legacy_table, catalogue.stations, metadata_fields
+    )
     conflicts = legacy_metadata_conflicts(native_table, legacy_table, metadata_fields)
     provenance = bind_legacy_metadata_conflicts(provenance, conflicts)
-    exposed_fields = set(station_metadata["source_field"].drop_nulls())
-    metadata_fields = tuple(field for field in metadata_fields if field.source_field in exposed_fields)
 
     def _verify_source_descriptions(metadata: Mapping[str, bytes]) -> None:
         if (
@@ -1181,6 +1181,7 @@ def write_catalogue(
         native_table=native_table,
         metadata_fields=metadata_fields,
         station_metadata=station_metadata,
+        metadata_field_catalog=metadata_field_catalog,
         metadata_implementation=(
             "src/rivretrieve/_internal/providers/usgs_nwis/station_metadata.py",
             "project_modern_station_metadata",

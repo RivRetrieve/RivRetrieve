@@ -28,7 +28,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 STATION_CATALOGUE_ORIGINS = {
     "provider_id": Authored(AuthoredValue("bg_nimh")),
@@ -51,16 +51,18 @@ STATION_METADATA_NOTICE = (
     "the 2025 Hydrometric Register."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "station_name",
-        "station_name",
+        "String",
+        core_column="station_name",
         source_scope="registar_xmc_nimh_2025",
         source_facts=("source.station.registar_2025_pdf",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "river_name",
+        "String",
+        core_column="water_body_name",
         source_scope="registar_xmc_nimh_2025",
         source_facts=("source.station.registar_2025_pdf",),
     ),
@@ -139,6 +141,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/bg_nimh/official/selection.json", None),
+    ("maintenance/catalogue/bg_nimh/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/bg_nimh/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/bg_nimh/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/bg_nimh/origins.py", "STATION_METADATA_NOTICE"),

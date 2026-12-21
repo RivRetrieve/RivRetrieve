@@ -54,39 +54,39 @@ A dash means the provider exposes no field for that role. These are the names yo
 of the source view.
 
 <!-- fields-by-provider:start -->
-| Provider | Station name | Water body | Drainage area | Elevation |
-|---|---|---|---|---|
-| [`ar_ina`](providers/ar_ina.md) | `nombre` | `rio` | — | — |
-| [`at_ehyd`](providers/at_ehyd.md) | `messstelle`, `name` | `gewaesser`, `gewasser` | `orogr.Einzugsgebiet [km²]` (km²) | — |
-| [`au_bom`](providers/au_bom.md) | `station_name` | — | — | — |
-| [`ba_fhmzbih`](providers/ba_fhmzbih.md) | — | — | `metadata_CATCHMENT_SIZE` (km²) | — |
-| [`be_wal`](providers/be_wal.md) | `station_name` | `river_name` | `CATCHMENT_SIZE` (km2) | — |
-| [`bg_nimh`](providers/bg_nimh.md) | `station_name` | `river_name` | — | — |
-| [`br_ana`](providers/br_ana.md) | `Estacao_Nome` | `Rio_Nome` | `Area_Drenagem` | `Altitude` |
-| [`ca_eccc`](providers/ca_eccc.md) | `STATION_NAME` | — | `DRAINAGE_AREA_EFFECT`, `DRAINAGE_AREA_GROSS` (km2) | — |
-| [`ch_foen`](providers/ch_foen.md) | `data-name`, `name` | `data-hydro-body`, `riverName` | `Catchment size` (km2) | `Station altitude` (m) |
-| [`cl_dga`](providers/cl_dga.md) | `NOMBRE ESTACION` | — | — | `ALTITUD` (m) |
-| [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | `Altitud` |
-| [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — |
-| [`de_pegelonline`](providers/de_pegelonline.md) | `longname`, `shortname` | `water_longname`, `water_shortname` | — | `w_gauge_zero_value` (m) |
-| [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — |
-| [`ee_est`](providers/ee_est.md) | `nimi` | `veekogu_nimi` | `area` (km2) | — |
-| [`fi_syke`](providers/fi_syke.md) | `Nimi` | `PaaVesalNimi`, `VesalNimi` | — | — |
-| [`fr_hubeau`](providers/fr_hubeau.md) | `libelle_station` | `libelle_cours_eau`, `libelle_masse_eau` | `superficie_reelle`, `superficie_topo`; `surface_bv` (km²) | `altitude`, `altitude_site`; `altitude_ref_alti_station` (m) |
-| [`fr_hydroportail`](providers/fr_hydroportail.md) | — | — | — | — |
-| [`ie_opw`](providers/ie_opw.md) | `station_name` | `WTO_OBJECT` | `CATCHMENT_SIZE` (km²) | — |
-| [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) |
-| [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) |
-| [`it_piemonte`](providers/it_piemonte.md) | `station_name` | `water_body_name` | `drainage_area_km2` (km2) | `elevation_m` (m) |
-| [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — |
-| [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — |
-| [`no_nve`](providers/no_nve.md) | `stationName` | `lakeName`, `reservoirName`, `riverName` | `drainageBasinArea`, `drainageBasinAreaNorway`, `transferAreaIn`, `transferAreaOut` (km2) | `masl` (m) |
-| [`pe_senamhi`](providers/pe_senamhi.md) | `name` | `waterBody` | — | `altitude` (m) |
-| [`pl_imgw`](providers/pl_imgw.md) | — | — | `area` (square kilometre) | `gauge_altitude` (m) |
-| [`si_arso`](providers/si_arso.md) | `Postaja`, `VODOMERNA POSTAJA`, `dropdown_postaja` | `VODOTOK`, `Vodotok`, `dropdown_vodotok` | `F (km2)`, `ZALEDJE - F (km2)` (km2) | — |
-| [`th_thaiwater`](providers/th_thaiwater.md) | — | — | — | — |
-| [`uk_nrfa`](providers/uk_nrfa.md) | `name` | `river` | `catchment-area` (km²) | `station-level` (m) |
-| [`usgs_nwis`](providers/usgs_nwis.md) | `monitoring_location_name` | — | `contrib_drain_area_va`, `drain_area_va` (sq mi) | `alt_va` (feet) |
+| Provider | Station name | Water body | Drainage area | Elevation | Extra fields |
+|---|---|---|---|---|---|
+| [`ar_ina`](providers/ar_ina.md) | `nombre` | `rio` | — | — | — |
+| [`at_ehyd`](providers/at_ehyd.md) | `messstelle`, `name` | `gewaesser`, `gewasser` | `orogr.Einzugsgebiet [km²]` (km²) | — | — |
+| [`au_bom`](providers/au_bom.md) | `station_name` | — | — | — | — |
+| [`ba_fhmzbih`](providers/ba_fhmzbih.md) | — | — | `metadata_CATCHMENT_SIZE` (km²) | — | — |
+| [`be_wal`](providers/be_wal.md) | `station_name` | `river_name` | `CATCHMENT_SIZE` (km2) | — | — |
+| [`bg_nimh`](providers/bg_nimh.md) | `station_name` | `river_name` | — | — | — |
+| [`br_ana`](providers/br_ana.md) | `Estacao_Nome` | `Rio_Nome` | — | — | `Altitude`, `Area_Drenagem` |
+| [`ca_eccc`](providers/ca_eccc.md) | `STATION_NAME` | — | `DRAINAGE_AREA_GROSS` (km2) | — | `DRAINAGE_AREA_EFFECT` (km2) |
+| [`ch_foen`](providers/ch_foen.md) | `data-name`, `name` | `data-hydro-body`, `riverName` | `Catchment size` (km2) | `Station altitude` (m) | — |
+| [`cl_dga`](providers/cl_dga.md) | `NOMBRE ESTACION` | — | — | `ALTITUD` (m) | — |
+| [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud` |
+| [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | — |
+| [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `shortname`, `water_shortname` |
+| [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | — |
+| [`ee_est`](providers/ee_est.md) | `nimi` | `veekogu_nimi` | `area` (km2) | — | — |
+| [`fi_syke`](providers/fi_syke.md) | `Nimi` | `PaaVesalNimi`, `VesalNimi` | — | — | — |
+| [`fr_hubeau`](providers/fr_hubeau.md) | `libelle_station` | `libelle_cours_eau`, `libelle_masse_eau` | `surface_bv` (km²) | `altitude_ref_alti_station` (m) | `altitude`, `altitude_site`, `code_systeme_alti_site`, `superficie_reelle`, `superficie_topo` |
+| [`fr_hydroportail`](providers/fr_hydroportail.md) | — | — | — | — | — |
+| [`ie_opw`](providers/ie_opw.md) | `station_name` | `WTO_OBJECT` | `CATCHMENT_SIZE` (km²) | — | — |
+| [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) | — |
+| [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) | — |
+| [`it_piemonte`](providers/it_piemonte.md) | `station_name` | `water_body_name` | `drainage_area_km2` (km2) | `elevation_m` (m) | — |
+| [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — | — |
+| [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — | — |
+| [`no_nve`](providers/no_nve.md) | `stationName` | `lakeName`, `reservoirName`, `riverName` | `drainageBasinArea` (km2) | `masl` (m) | `drainageBasinAreaNorway`, `transferAreaIn`, `transferAreaOut` (km2) |
+| [`pe_senamhi`](providers/pe_senamhi.md) | `name` | `waterBody` | — | `altitude` (m) | — |
+| [`pl_imgw`](providers/pl_imgw.md) | — | — | `area` (square kilometre) | `gauge_altitude` (m) | — |
+| [`si_arso`](providers/si_arso.md) | `Postaja`, `VODOMERNA POSTAJA`, `dropdown_postaja` | `VODOTOK`, `Vodotok`, `dropdown_vodotok` | `F (km2)`, `ZALEDJE - F (km2)` (km2) | — | — |
+| [`th_thaiwater`](providers/th_thaiwater.md) | — | — | — | — | — |
+| [`uk_nrfa`](providers/uk_nrfa.md) | `name` | `river` | `catchment-area` (km²) | `station-level` (m) | — |
+| [`usgs_nwis`](providers/usgs_nwis.md) | `monitoring_location_name` | — | `drain_area_va` (sq mi) | `alt_va` (feet) | `contrib_drain_area_va` (sq mi) |
 <!-- fields-by-provider:end -->
 
 The table lists names only. What a field means is defined by the agency: Norway's `transferAreaIn`
@@ -166,8 +166,8 @@ areas = fields.filter(pl.col("column").is_in(["DRAINAGE_AREA_EFFECT", "DRAINAGE_
 
 for entry in areas.select("column", "core_column", "in_extra", "source_unit").iter_rows():
     print(entry)
-# ('DRAINAGE_AREA_EFFECT', None, True, 'km2')
 # ('DRAINAGE_AREA_GROSS', 'drainage_area_km2', False, 'km2')
+# ('DRAINAGE_AREA_EFFECT', None, True, 'km2')
 ```
 
 Quantity values use JSON scalar text so that a number and a source string that

@@ -27,7 +27,7 @@ from rivretrieve._internal.catalogue_origins import (
     Withheld,
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.br_ana.capture import (
     AdoptedTelemetryEvidence,
@@ -46,11 +46,11 @@ STATION_METADATA_NOTICE = (
     "and publication of this projection: RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("drainage_area", "Area_Drenagem"),
-    MetadataField("elevation", "Altitude", support_facts=("source.ana.station_elevation_field_context",)),
-    MetadataField("station_name", "Estacao_Nome"),
-    MetadataField("water_body_name", "Rio_Nome"),
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField("Area_Drenagem", "String"),
+    StationMetadataField("Altitude", "String", support_facts=("source.ana.station_elevation_field_context",)),
+    StationMetadataField("Estacao_Nome", "String", core_column="station_name"),
+    StationMetadataField("Rio_Nome", "String", core_column="water_body_name"),
 )
 
 STATION_CATALOGUE_ORIGINS = {
@@ -645,7 +645,7 @@ NATIVE_TABLE_ACQUISITION_IDS = (
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/br_ana/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/br_ana/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/br_ana/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/br_ana/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

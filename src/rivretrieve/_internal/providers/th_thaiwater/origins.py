@@ -21,12 +21,12 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.native import NativeTable
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = ()
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = ()
 
 if TYPE_CHECKING:
     from rivretrieve._internal.providers.th_thaiwater.generate_catalogue import GraphAvailabilityEvidence
@@ -312,7 +312,7 @@ NATIVE_TABLE_ACQUISITION_IDS = ("waterlevel_load_2026_08_02",)
 # Non-source paths identify explicit authored inputs in the restricted handoff.
 # Their code references resolve to the reviewed private declaration owner.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/th_thaiwater/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/th_thaiwater/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/th_thaiwater/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/th_thaiwater/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

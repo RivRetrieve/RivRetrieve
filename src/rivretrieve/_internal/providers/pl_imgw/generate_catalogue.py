@@ -482,7 +482,7 @@ def write_catalogue(
         raise FatalContractError("Polish publication requires build_inputs, native_table and workbook elevations")
     from rivretrieve._internal.providers.pl_imgw.station_metadata import build_station_metadata
 
-    station_metadata = build_station_metadata(native_table, catalogue.stations, elevations)
+    station_metadata, metadata_field_catalog = build_station_metadata(native_table, catalogue.stations, elevations)
     publish_catalogue_dir(
         Path(out_dir),
         provider_info=catalogue.provider_info,
@@ -497,6 +497,7 @@ def write_catalogue(
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
         station_metadata=station_metadata,
+        metadata_field_catalog=metadata_field_catalog,
         metadata_implementation=(
             "src/rivretrieve/_internal/providers/pl_imgw/station_metadata.py",
             "build_station_metadata",

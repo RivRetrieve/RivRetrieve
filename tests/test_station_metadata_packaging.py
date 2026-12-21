@@ -11,8 +11,9 @@ from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from tests._distribution import InstalledDistribution
 
 _PROJECTIONS = tuple(
-    f"rivretrieve/_internal/providers/{provider}/catalogue/station_metadata.parquet"
+    f"rivretrieve/_internal/providers/{provider}/catalogue/{filename}"
     for provider in BUILTIN_PROVIDER_IDS
+    for filename in ("station_metadata.parquet", "metadata_fields.json")
 )
 _OBSOLETE_PROJECTION = "rivretrieve/_internal/catalogues/drainage_areas.parquet"
 
@@ -117,8 +118,8 @@ assert elev_meta["core_column"] == "elevation_m"
 assert elev_meta["dtype"] == "String"
 assert elev_meta["source_unit"] == "m"
 assert elev_meta["datum_column"] == "Vertical reference system"
-assert elev_meta["support_fact"] == "metadata.elevation.gauge_altitude"
-assert elev_meta["datum_support_fact"] == "metadata.elevation.gauge_altitude.datum"
+assert elev_meta["support_fact"] == "metadata.gauge_altitude"
+assert elev_meta["datum_support_fact"] == "metadata.gauge_altitude.datum"
 poland_summary = rr.metadata(poland, extra=True)
 assert poland_summary.height == 1301
 assert dict(poland_summary.group_by("elevation_datum").len().iter_rows()) == {
