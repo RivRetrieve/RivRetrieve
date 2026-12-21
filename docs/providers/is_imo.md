@@ -10,7 +10,7 @@
 | Read from | KISTERS WISKI Web X static portal (`vedurstofa.wiskiweb.kisters.cloud`) |
 | Quantities | Discharge, stage, water temperature |
 | Stations in the catalogue | 67 public river stations (61 `V*` gauges and 6 `vhm*` site-level discharge entries). Availability depends on station, series, and period |
-| Station metadata | Station name and water-body name (`drainage_area` and `elevation` withheld). See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name and water-body name in core columns, plus site identifiers, owner, station type, operational status (19 December 2026 snapshot), creation date, and unknown-unit elevation with `extra=True`. Drainage area is withheld. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("is_imo")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by publisher | [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/) (`CC BY 4.0`, Icelandic [Act No. 45/2018](https://www.althingi.is/lagas/nuna/2018045.html)) |
@@ -148,17 +148,24 @@ staff-gauge zero values with above-sea-level heights across stations, and some r
 reference mid-record (for example, `V89` *Múlakvísl, Mýrdalssandur*). Inspect stage magnitudes
 at each gauge before comparing levels across stations or periods.
 
-Station metadata (`rr.metadata(selection)`) exposes two native fields:
+Inspect the declared metadata columns offline with `rr.metadata_fields("is_imo")`, and
+retrieve provider-specific fields with `rr.metadata(selection, extra=True)`. Keep these
+source limits in mind:
 
-- `station_name` from `station_name` (`67/67` stations)
-- `water_body_name` from `river` (`52/67` stations; placeholder `"---"` values at `V486`,
-  `V574`, and `V633` are normalized to `null` alongside `12` source nulls)
-
-Core `drainage_area_km2`, `elevation_m`, and `elevation_datum` are `null`, and
-`rr.metadata_fields("is_imo")` declares no drainage-area or elevation fields: IMO's
-upstream `catchment_size` column contains repeated copy-paste values across unrelated
-catchments and `0.0` placeholders, and `station_elevation` omits both unit and vertical
-datum while containing `0.0` placeholders on inland gauges.
+- **Water-body placeholders:** `water_body_name` (from `river`) preserves IMO's `"---"`
+  placeholder verbatim on `V486`, `V574`, and `V633` alongside `12` source nulls (including
+  the six `vhm*` site-level entries).
+- **Operational status snapshot:** `active` (`"Í Rekstri"` on `65` stations, `"0 mælir"` on
+  benchmark gauges `V68` and `V321`) reflects the `2026-12-19` listing snapshot and may
+  change over time; RivRetrieve treats it as informational only.
+- **Unknown-unit elevation:** `station_elevation` is exposed verbatim in `extra=True`
+  because IMO labels it *Elevation* (*Hæð yfir sjó*) without stating a unit or vertical
+  datum, and `8` gauges (including inland stations such as `V159` and `V486`) carry `0.0`.
+  Core `elevation_m` and `elevation_datum` remain `null`.
+- **Withheld fields:** Core `drainage_area_km2` is `null` because IMO's upstream
+  `catchment_size` column contains repeated copy-paste values across unrelated catchments
+  and `0.0` placeholders. Staff manager names and free-text station remarks are also
+  withheld.
 
 Coordinates (`latitude` and `longitude`) come directly from IMO's WGS 84 columns
 (`crs="EPSG:4326"`).

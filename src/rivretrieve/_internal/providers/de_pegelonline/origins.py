@@ -57,11 +57,54 @@ STATION_CATALOGUE_ORIGINS = {
     "crs": Field(NativeColumn("latitude"), _CRS_FROM_COORDINATE_PRESENCE),
 }
 
+_PEGELONLINE_REST_DOC_URL = "https://www.pegelonline.wsv.de/webservice/dokuRestapi"
+
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
-    StationMetadataField("longname", "String", core_column="station_name"),
-    StationMetadataField("shortname", "String"),
-    StationMetadataField("water_longname", "String", core_column="water_body_name"),
-    StationMetadataField("water_shortname", "String"),
+    StationMetadataField(
+        "longname",
+        "String",
+        core_column="station_name",
+        description="Full PEGELONLINE station name (up to 255 characters).",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
+    StationMetadataField(
+        "shortname",
+        "String",
+        description="Short PEGELONLINE station name (up to 40 characters).",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
+    StationMetadataField(
+        "water_longname",
+        "String",
+        core_column="water_body_name",
+        description="Full name of the water body, flattened from water.longname.",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
+    StationMetadataField(
+        "water_shortname",
+        "String",
+        description="Short name of the water body, flattened from water.shortname.",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
+    StationMetadataField(
+        "number",
+        "String",
+        description="PEGELONLINE station number (German: Pegelnummer).",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
+    StationMetadataField(
+        "km",
+        "Float64",
+        source_unit="km",
+        description="River kilometre along the waterway (German: Flusskilometer).",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
+    StationMetadataField(
+        "agency",
+        "String",
+        description="Operating waterway office or data-providing agency (German: Wasserstraßen- und Schifffahrtsamt or partner agency).",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
+    ),
     StationMetadataField(
         "w_gauge_zero_value",
         "Float64",
@@ -71,19 +114,23 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         datum_dtype="String",
         datum_support=("source.station.gauge_zero",),
         support_facts=("source.station.gauge_zero",),
+        description="Gauge-zero altitude (Pegelnullpunkt) of the W stage timeseries in metres above the published vertical datum, not ground elevation.",
+        reference_url=_PEGELONLINE_REST_DOC_URL,
     ),
 )
 
 STATION_METADATA_NOTICE = (
     "Station metadata from WSV/GDWS's PEGELONLINE service "
     "(https://www.pegelonline.wsv.de/webservices/rest-api/v2). This RivRetrieve "
-    "projection selected the fields below from the published station catalogue; "
-    "source names and absence remain unchanged. The `elevation` field exposes "
-    "`w_gauge_zero_value` in metres (`m`) as the `W` timeseries gauge-zero altitude "
-    "(Pegelnullpunkt) above the station's published geodetic vertical datum "
-    "(`w_gauge_zero_unit`, such as `m. ü. NHN`, `m. ü. NN`, `m ü. A.`, or "
-    "`mü.M.`), not ground elevation. PEGELONLINE's terms page states the licence "
-    "`DL-DE->Zero-2.0` over information, products and services from the site "
+    "projection selected curated station-and-waterway discovery fields from the "
+    "published station catalogue, retaining top-level keys verbatim and flattening "
+    "nested water and W gaugeZero JSON objects with underscores (water_longname, "
+    "water_shortname, w_gauge_zero_value, w_gauge_zero_unit). Core elevation_m "
+    "exposes w_gauge_zero_value in metres (m) as the W timeseries gauge-zero "
+    "altitude (Pegelnullpunkt) above the station's published geodetic vertical "
+    "datum (w_gauge_zero_unit, such as m. ü. NHN, m. ü. NN, m ü. A., or mü.M.), "
+    "not ground elevation. PEGELONLINE's terms page states the licence "
+    "DL-DE->Zero-2.0 over information, products and services from the site "
     "with no origin-based exception."
 )
 

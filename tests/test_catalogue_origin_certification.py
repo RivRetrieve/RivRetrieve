@@ -167,10 +167,19 @@ def _adapter(
             input_receipt=input_receipt,
         )
         native_path = retained_evidence_root / f"maintenance/catalogue/{provider}/official/native.parquet"
+        extra = (
+            {
+                "station_metadata": sources.station_metadata,
+                "metadata_field_catalog": sources.metadata_field_catalog,
+            }
+            if provider == "cl_dga"
+            else {}
+        )
         build = partial(
             build,
             checked_on=sources.checked_on,
             provenance=sources.provenance,
+            **extra,
         )
     if provider in {"au_bom", "fi_syke"}:
         sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)

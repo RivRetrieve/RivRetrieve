@@ -233,7 +233,7 @@ def test_selected_metadata_publication_has_declared_source_lineage(provider: str
         assert transform.declaration == declaration
         expected_exec_path, expected_exec_symbol = (
             (prefix + "station_metadata.py", "project_station_metadata")
-            if provider in {"at_ehyd", "pe_senamhi"}
+            if provider in {"at_ehyd", "it_bolzano", "it_piemonte", "pe_senamhi"}
             else ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata_v4")
         )
         assert transform.executable == CodeReference(
@@ -698,10 +698,21 @@ def _assert_metadata_source_extensions_and_restore_original(provenance):
             "acquisition_id": "station_schema_capture_2026_09_04",
             "fact_group": "station_metadata_definitions",
             "facts": [
+                "source.station_catalogue.drainageBasinArea_definition",
+                "source.station_catalogue.drainageBasinAreaNorway_definition",
                 "source.station_catalogue.masl_definition",
                 "source.station_catalogue.reservoirName_definition",
                 "source.station_catalogue.transferAreaIn_definition",
                 "source.station_catalogue.transferAreaOut_definition",
+                "source.station_catalogue.lakeArea_definition",
+                "source.station_catalogue.regulationArea_definition",
+                "source.station_catalogue.remainingArea_definition",
+                "source.station_catalogue.areaReservoirs_definition",
+                "source.station_catalogue.volumeReservoirs_definition",
+                "source.station_catalogue.reservoirAreaIn_definition",
+                "source.station_catalogue.reservoirAreaOut_definition",
+                "source.station_catalogue.reservoirVolumeIn_definition",
+                "source.station_catalogue.reservoirVolumeOut_definition",
             ],
             "source_id": "no_nve.nve_hydapi",
         }
@@ -892,7 +903,7 @@ def test_historical_restoration_removes_only_declared_metadata_source_closure(pr
     fact_start, fact_count, binding_start, binding_count = {
         "ca_eccc": (5, 3, 0, 3),
         "ch_foen": (47, 5, 11, 4),
-        "no_nve": (6, 4, 0, 1),
+        "no_nve": (6, 15, 0, 1),
         "pl_imgw": (48, 3, 3, 2),
         "usgs_nwis": (0, 3, 0, 1),
     }[provider]

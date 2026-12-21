@@ -57,10 +57,25 @@ STATION_METADATA_NOTICE = (
     "metadata projection is produced by RivRetrieve."
 )
 
+_TILA_URL = "https://rajapinnat.ymparisto.fi/api/Hydrologiarajapinta/1.1/odata/Tila"
+
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField("Nimi", "String", core_column="station_name"),
-    StationMetadataField("VesalNimi", "String", core_column="water_body_name"),
-    StationMetadataField("PaaVesalNimi", "String", core_column="water_body_name"),
+    StationMetadataField("Nro", "String"),
+    StationMetadataField("KuntaNimi", "String"),
+    StationMetadataField("VesalNimi", "String"),
+    StationMetadataField("PaaVesalNimi", "String"),
+    StationMetadataField("JarviNimi", "String"),
+    StationMetadataField("JarviNro", "String"),
+    StationMetadataField(
+        "Tila_Id",
+        "Int64",
+        description=(
+            "Operational status identifier from Syke's Tila lookup table "
+            "(1=Jatkuva, 2=Lopetettu, 3=Satunnainen, 4=Ei poiminnassa, 5=Määräaikainen)."
+        ),
+        reference_url=_TILA_URL,
+    ),
 )
 
 NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("paikka_site_list",)

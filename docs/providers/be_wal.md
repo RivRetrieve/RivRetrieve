@@ -10,7 +10,7 @@
 | Read from | Official SPW KiWIS REST service (`hydrometrie.wallonie.be/services/KiWIS/KiWIS`) |
 | Quantities | Discharge, stage, water temperature |
 | Stations in the catalogue | 338 flowing-water gauges. Availability depends on station, series, and period |
-| Station metadata | Station name, water-body name, and catchment drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, catchment drainage area, and non-PII KiWIS station and basin discovery attributes (`extra=True`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit; SPW terms (Art. 5) prohibit server-overloading calls. Inspect with `rr.policy("be_wal")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms | End-user read and download permitted free of charge; third-party redistribution and commercial diffusion require prior SPW authorization; source attribution required (`Sources des données : Service public de Wallonie` or `SPW`) |
@@ -240,7 +240,8 @@ Stage series separate into two vertical-reference sets across the catalogue:
   datum unit blank (`"---"`), so vertical datum remains unknown across this
   group.
 
-Station metadata (`rr.metadata(selection)`) exposes three native KiWIS fields:
+Station metadata (`rr.metadata(selection)`) exposes core fields from KiWIS
+`getStationList`:
 
 - `station_name` from `station_name` (`338/338`)
 - `water_body_name` from `river_name` (`338/338`)
@@ -250,6 +251,16 @@ Station metadata (`rr.metadata(selection)`) exposes three native KiWIS fields:
 - `elevation_m` and `elevation_datum` are `null` (no elevation field is
   declared in `rr.metadata_fields("be_wal")`) because KiWIS leaves
   `station_elevation` unpopulated on `336/338` flowing-water gauges
+
+Passing `extra=True` appends 22 additional non-PII KiWIS station-and-basin
+discovery columns, including station classification and governance
+(`station_longname`, `TYPE_STATION`, `ADMINISTRATEUR`, `RESEAUX`, `site_no`,
+`site_name`, `object_type`, `station_status`, `STA_PUBINT`, `STATEL`,
+`STABILITE_JAUGE`, `station_timezone`), administrative location (`PAYS`,
+`REGION`, `PROVINCE`, `COMMUNE_LOCALITE`, `ISIN_COMMUNE`), and hydrographic
+context (`DISTHYDRO`, `BV_DCE`, `BASSIN_GESTION_WEB`, `CATEGORIE_COURS_DEAU`,
+`river_code`). Personal and address fields (`COD_HYDROGRAPHE`, `ADRESSE`),
+sparse `station_elevation`, and gauge-datum fields remain withheld.
 
 Coordinates (`latitude` and `longitude`) come verbatim from KiWIS WGS 84 columns
 (`crs="EPSG:4326"`).

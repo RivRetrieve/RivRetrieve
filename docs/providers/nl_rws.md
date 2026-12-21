@@ -10,7 +10,7 @@
 | Read from | Rijkswaterstaat Waterwebservices DDAPI 2.0 (`ddapi20-waterwebservices.rijkswaterstaat.nl`) |
 | Quantities | Discharge, stage and surface water temperature |
 | Stations in the catalogue | 689. Availability depends on quantity and product |
-| Station metadata | Station name (`Naam`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name (`Naam`), plus location description (`Omschrijving`) in `extra=True`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("nl_rws")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by Rijkswaterstaat | Public Domain Mark 1.0 / CC0 1.0 |
@@ -75,7 +75,8 @@ RivRetrieve admits only measured surface-water observations
 
 The packaged catalogue contains 689 stations reported by Rijkswaterstaat in
 `ETRS89` and packaged as `EPSG:4258`, with station names from Rijkswaterstaat's
-`Naam` field. It applies a provider-specific pre-release filter to retain
+`Naam` field and full location descriptions from `Omschrijving` available via
+`rr.metadata(..., extra=True)`. It applies a provider-specific pre-release filter to retain
 European Netherlands river, tidal lower-river, and flowing inland canal gauges.
 Offshore and North Sea coastal gauges, Wadden Sea and Ems-Dollard stations,
 Zeeland sea arms and Delta Works impounded basins (including Haringvliet and

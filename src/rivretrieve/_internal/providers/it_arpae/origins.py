@@ -50,11 +50,14 @@ STATION_CATALOGUE_ORIGINS = {
 
 STATION_METADATA_NOTICE = (
     "Station metadata from Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (https://www.arpae.it/), "
-    "published via apps.arpae.it/REST/meteo_opendata_stazioni and enriched with basin/subbasin names "
-    "from simc.arpae.it/meteozen/rt_data/stations under Creative Commons Attribuzione 4.0 Internazionale "
-    "(CC BY 4.0, https://creativecommons.org/licenses/by/4.0/deed.it). RivRetrieve preserves published "
-    "station names, subbasin water-body names, and station elevations (m a.s.l.) verbatim; drainage area "
-    "is not published in ARPAE JSON APIs and remains absent."
+    "published via apps.arpae.it/REST/meteo_opendata_stazioni and enriched with basin, subbasin, "
+    "macroarea, and administrative geography from simc.arpae.it/meteozen/rt_data/stations under "
+    "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0, "
+    "https://creativecommons.org/licenses/by/4.0/deed.it). RivRetrieve preserves published station "
+    "names, subbasin water-body names, station elevations (m a.s.l.), basin and administrative "
+    "names (underscore-flattened from nested rt_data objects), owner, maintainer (populated from "
+    "rt_data manager.name on the 4 fidupo Po gauges), and verbatim river_gauge_datum (m a.s.l. "
+    "where published on Eve); drainage area is not published in ARPAE JSON APIs and remains absent."
 )
 
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
@@ -79,6 +82,55 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_unit="m",
         source_scope="arpae_station_registry",
         source_facts=("source.station.eve_stations", "source.station.rt_data_stations"),
+    ),
+    StationMetadataField(
+        "basin_name",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.rt_data_stations",),
+    ),
+    StationMetadataField(
+        "macroarea_name",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.rt_data_stations",),
+    ),
+    StationMetadataField(
+        "region_name",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.rt_data_stations",),
+    ),
+    StationMetadataField(
+        "province_name",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.rt_data_stations",),
+    ),
+    StationMetadataField(
+        "municipality_name",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.rt_data_stations",),
+    ),
+    StationMetadataField(
+        "owner",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.eve_stations", "source.station.rt_data_stations"),
+    ),
+    StationMetadataField(
+        "maintainer",
+        "String",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.eve_stations", "source.station.rt_data_stations"),
+    ),
+    StationMetadataField(
+        "river_gauge_datum",
+        "Float64",
+        source_unit="m",
+        source_scope="arpae_station_registry",
+        source_facts=("source.station.eve_stations",),
     ),
 )
 

@@ -86,8 +86,6 @@ PROVIDER_NAME = "Icelandic Meteorological Office (Veðurstofa Íslands)"
 _ICELAND_LAT_BOUNDS = (63.0, 67.0)
 _ICELAND_LON_BOUNDS = (-25.0, -13.0)
 
-_RIVER_PLACEHOLDERS: frozenset[str] = frozenset({"---"})
-
 _AUXILIARY_CAPTURE_KINDS: frozenset[str] = frozenset(
     {
         "config_json",
@@ -112,6 +110,7 @@ NATIVE_SOURCE_SCHEMA = pl.Schema(
     {
         "station_no": pl.String,
         "site_no": pl.String,
+        "site_name": pl.String,
         "station_name": pl.String,
         "river": pl.String,
         "station_latitude": pl.Float64,
@@ -119,6 +118,8 @@ NATIVE_SOURCE_SCHEMA = pl.Schema(
         "owner": pl.String,
         "station_type": pl.String,
         "active": pl.String,
+        "station_created": pl.Date,
+        "station_elevation": pl.Float64,
         **{
             col: dtype
             for spec in PRODUCT_SPECS
@@ -149,15 +150,20 @@ class GeneratedIsImoCatalogue:
     source_descriptions: SourceDescriptions
 
 
-def _normalize_river(value: object) -> str | None:
+def _raw_optional_str(value: object, *, label: str) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str):
-        raise FatalContractError(f"is_imo river must be string or null, got {type(value).__name__}")
-    stripped = value.strip()
-    if not stripped or stripped in _RIVER_PLACEHOLDERS:
+        raise FatalContractError(f"is_imo {label} must be string or null, got {type(value).__name__}")
+    return value
+
+
+def _to_optional_float(value: object, *, label: str) -> float | None:
+    if value is None:
         return None
-    return stripped
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    raise FatalContractError(f"is_imo {label} must be float/int/null, got {type(value).__name__}")
 
 
 def _to_date(value: object, *, label: str) -> date | None:
@@ -181,6 +187,7 @@ def station_native_table(
     required_cols = {
         "station_no",
         "site_no",
+        "site_name",
         "station_name",
         "station_latitude",
         "station_longitude",
@@ -188,6 +195,8 @@ def station_native_table(
         "owner",
         "station_type",
         "active",
+        "station_created",
+        "station_elevation",
         "external_web_visible",
         "stationparameter_name",
         "ts_shortname",
@@ -244,14 +253,17 @@ def station_native_table(
 
             base_attrs: dict[str, object] = {
                 "station_no": station_no,
-                "site_no": str(row["site_no"]) if row["site_no"] is not None else None,
+                "site_no": _raw_optional_str(row["site_no"], label="site_no"),
+                "site_name": _raw_optional_str(row["site_name"], label="site_name"),
                 "station_name": station_name,
-                "river": _normalize_river(row["river"]),
+                "river": _raw_optional_str(row["river"], label="river"),
                 "station_latitude": lat,
                 "station_longitude": lon,
-                "owner": str(row["owner"]) if row["owner"] is not None else None,
-                "station_type": str(row["station_type"]) if row["station_type"] is not None else None,
-                "active": str(row["active"]) if row["active"] is not None else None,
+                "owner": _raw_optional_str(row["owner"], label="owner"),
+                "station_type": _raw_optional_str(row["station_type"], label="station_type"),
+                "active": _raw_optional_str(row["active"], label="active"),
+                "station_created": _to_date(row["station_created"], label="station_created"),
+                "station_elevation": _to_optional_float(row["station_elevation"], label="station_elevation"),
             }
 
             existing = stations.get(station_no)
@@ -378,7 +390,7 @@ def build_catalogue(
     checked_on: date,
     provenance: AcquisitionProvenance,
 ) -> GeneratedIsImoCatalogue:
-    """Build validated format-v3 ``is_imo`` catalogue tables from ``native_table``."""
+    """Build validated format-v4 ``is_imo`` catalogue tables from ``native_table``."""
     stations = _build_stations(native_table)
     enforce_catalogue_origins(
         PROVIDER_ID,
