@@ -27,7 +27,7 @@ from rivretrieve._internal.catalogue_origins import (
     NativeColumn,
     Withheld,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 
 GAUGE_ZERO_HEADER = "Height of gauge zero (m above sea level)"
@@ -37,18 +37,21 @@ WORKBOOK_BYTE_SIZE = 116301
 
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "drainage_area",
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "area",
-        "square kilometre",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="square kilometre",
         support_facts=("source.grdc.catchment_area_unit",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
         "gauge_altitude",
-        "m",
+        "String",
+        core_column="elevation_m",
+        source_unit="m",
         datum_field=VERTICAL_REFERENCE_HEADER,
+        datum_dtype="String",
         source_facts=("native.gauge_altitude",),
         support_facts=("source.grdc.gauge_zero_height_unit",),
         datum_support=("source.grdc.vertical_reference",),
@@ -521,7 +524,7 @@ NATIVE_TABLE_ACQUISITION_IDS = ("recovered_upstream_import_f67f6d8",)
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/pl_imgw/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/pl_imgw/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/pl_imgw/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/pl_imgw/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

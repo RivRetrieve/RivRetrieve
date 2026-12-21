@@ -22,7 +22,7 @@ from rivretrieve._internal.catalogue_origins import (
     validate_catalogue_origins,
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt
-from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.be_wal.generate_catalogue import (
@@ -275,14 +275,16 @@ def test_catalogue_projects_62_products_wgs84_origins_and_metadata() -> None:
     descs = describe_associations(assocs)
     assert len(descs.descriptions) == 2
     assert {d.identity.namespace for d in descs.descriptions} == {KIWIS_NAMESPACE}
-    meta = build_station_metadata(
+    meta, catalog = build_station_metadata_v4(
         "be_wal", native, stations, Field(NativeColumn("station_no")), STATION_METADATA_FIELDS
     )
-    areas = meta.filter(pl.col("attribute_role") == "drainage_area").sort("station_id")
-    assert areas["state"].to_list() == ["value", "source_null"]
-    assert areas["source_dtype"].to_list() == ["Float64", "Float64"]
-    assert areas["source_unit"].to_list() == ["km2", "km2"]
-    assert meta.filter(pl.col("attribute_role") == "elevation")["state"].unique().to_list() == ["no_metadata"]
+    meta = meta.sort("station_id")
+    assert meta["drainage_area_km2"].to_list() == [108.2, None]
+    assert meta["elevation_m"].to_list() == [None, None]
+    area_entry = next(entry for entry in catalog if entry["source_field"] == "CATCHMENT_SIZE")
+    assert area_entry["dtype"] == "Float64"
+    assert area_entry["source_unit"] == "km2"
+    assert area_entry["core_column"] == "drainage_area_km2"
 
     cat = build_catalogue(
         native,
@@ -301,6 +303,7 @@ def test_catalogue_projects_62_products_wgs84_origins_and_metadata() -> None:
 @pytest.mark.governing(
     "maintenance/catalogue/be_wal/official",
     "maintenance/catalogue/be_wal/official/selection.json",
+    "maintenance/catalogue/be_wal/station_metadata.json",
 )
 def test_selected_inputs_publish_deterministic_catalogue(
     retained_evidence_root, catalogue_input_receipt, catalogue_build_inputs, tmp_path

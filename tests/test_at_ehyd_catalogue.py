@@ -368,19 +368,41 @@ def test_endpoint_scoped_metadata_distinguishes_telemetry_only_absence_from_owf_
         retrieved_at=RetrievedAt(datetime(2026, 10, 31, tzinfo=UTC)),
     )
     stations = pl.DataFrame({"provider_id": ["at_ehyd", "at_ehyd"], "station_id": ["200675", "209486"]})
-    metadata = project_station_metadata(native, stations)
-
-    area_telemetry = metadata.filter((pl.col("station_id") == "200675") & (pl.col("attribute_role") == "drainage_area"))
-    assert area_telemetry["state"].to_list() == ["no_metadata"]
-
-    area_owf = metadata.filter((pl.col("station_id") == "209486") & (pl.col("attribute_role") == "drainage_area"))
-    assert area_owf.select("source_value", "source_dtype", "source_unit", "state").row(0) == (
-        '"55,3"',
-        "String",
-        "km²",
-        "value",
-    )
-    assert metadata.filter(pl.col("attribute_role") == "elevation")["state"].unique().to_list() == ["no_metadata"]
+    metadata, catalog = project_station_metadata(native, stations)
+    rows = {row["station_id"]: row for row in metadata.iter_rows(named=True)}
+    assert rows["200675"]["drainage_area_km2"] is None
+    assert rows["200675"]["orogr.Einzugsgebiet [km²]"] is None
+    assert rows["209486"]["drainage_area_km2"] == pytest.approx(55.3)
+    assert rows["209486"]["orogr.Einzugsgebiet [km²]"] == "55,3"
+    assert rows["209486"]["messstellenart"] == "Oberflächengewässer-Messstelle Durchfluss"
+    assert rows["209486"]["dienststelle"] == "HD-Niederösterreich"
+    assert rows["209486"]["errichtet"] == 1980
+    assert rows["209486"]["aufgelassen"] is None
+    assert rows["209486"]["hd"] == "Niederösterreich"
+    assert rows["200675"]["messstellenart"] is None
+    assert rows["200675"]["hd"] == "Niederösterreich"
+    assert rows["200675"]["elevation_m"] is None
+    assert rows["209486"]["elevation_m"] is None
+    area_entry = next(entry for entry in catalog if entry["source_field"] == "orogr.Einzugsgebiet [km²]")
+    assert area_entry["dtype"] == "String"
+    assert area_entry["source_unit"] == "km²"
+    assert area_entry["core_column"] == "drainage_area_km2"
+    assert area_entry["description"] is not None
+    assert area_entry["reference_url"] is not None
+    by_key = {(entry["source_scope"], entry["source_field"]): entry for entry in catalog if entry["source_scope"]}
+    assert set(by_key) == {
+        ("messstellen_owf", "name"),
+        ("messstellen_owf", "gewaesser"),
+        ("messstellen_owf", "messstellenart"),
+        ("messstellen_owf", "dienststelle"),
+        ("messstellen_owf", "errichtet"),
+        ("messstellen_owf", "aufgelassen"),
+        ("owf_stammdaten", "orogr.Einzugsgebiet [km²]"),
+        ("pegel_aktuell", "messstelle"),
+        ("pegel_aktuell", "gewasser"),
+        ("pegel_aktuell", "hd"),
+    }
+    assert all(entry["description"] and entry["reference_url"] for entry in by_key.values())
 
 
 def test_source_descriptions_admit_cm_with_gauge_zero_and_group_stations():
@@ -554,7 +576,8 @@ def test_provenance_and_offline_catalogue_publication_round_trip(tmp_path: Path)
         checked_on=date(2026, 10, 31),
         provenance=provenance,
     )
-    catalogue = replace(catalogue, station_metadata=project_station_metadata(rows, catalogue.stations))
+    station_metadata, metadata_field_catalog = project_station_metadata(rows, catalogue.stations)
+    catalogue = replace(catalogue, station_metadata=station_metadata, metadata_field_catalog=metadata_field_catalog)
     assert catalogue.provider_info["license"] == "CC BY 4.0"
     assert catalogue.provider_info["citation"] == "Datenquelle: ehyd.gv.at"
 
@@ -606,6 +629,7 @@ def test_provenance_and_offline_catalogue_publication_round_trip(tmp_path: Path)
 @pytest.mark.governing(
     "maintenance/catalogue/at_ehyd/official",
     "maintenance/catalogue/at_ehyd/official/selection.json",
+    "maintenance/catalogue/at_ehyd/station_metadata.json",
 )
 def test_selected_inputs_publish_deterministic_catalogue(
     retained_evidence_root, catalogue_input_receipt, catalogue_build_inputs, tmp_path

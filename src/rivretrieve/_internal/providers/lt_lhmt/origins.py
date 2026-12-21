@@ -17,7 +17,7 @@ from rivretrieve._internal.acquisition_provenance import (
     complete_transformed_fact_universe,
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
@@ -29,9 +29,23 @@ STATION_METADATA_NOTICE = (
     "unchanged. Processing and publication of this projection: RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("station_name", "name"),
-    MetadataField("water_body_name", "waterBody"),
+_METEO_LT_API_URL = "https://api.meteo.lt/"
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "name",
+        "String",
+        core_column="station_name",
+        description="Hydrological station name in the Meteo.lt API.",
+        reference_url=_METEO_LT_API_URL,
+    ),
+    StationMetadataField(
+        "waterBody",
+        "String",
+        core_column="water_body_name",
+        description="Water-body name associated with the hydrological station in the Meteo.lt API.",
+        reference_url=_METEO_LT_API_URL,
+    ),
 )
 
 STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] = {
@@ -249,7 +263,7 @@ NATIVE_TABLE_ACQUISITION_IDS = ("catalogue_capture_2026_08_01",)
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/lt_lhmt/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/lt_lhmt/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/lt_lhmt/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/lt_lhmt/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, time
 from importlib.resources import as_file, files
@@ -68,8 +68,6 @@ from rivretrieve._internal.transport import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from rivretrieve._internal.catalogues.artifact import CatalogueEvidence
     from rivretrieve._internal.engine import FetchWindow
     from rivretrieve._internal.primitives import OnIssue
@@ -931,140 +929,341 @@ def _validate_issue_policy(on_issue: OnIssue) -> None:
         raise ValueError("on_issue must be raise, warn or ignore")
 
 
-def metadata(selection: _Selection, *, view: str = "summary") -> pl.DataFrame:
+def _catalogue_dir_for_provider(provider: str) -> object:
+    registered_ids = set(_registry.list_provider_ids())
+    resource_cat = files("rivretrieve._internal.providers").joinpath(provider, "catalogue")
+    if isinstance(resource_cat, Path) and resource_cat.is_dir():
+        return resource_cat
+    store_dir = _registry.get(provider)._catalogue_store.catalogue_path if provider in registered_ids else None
+    return store_dir if store_dir is not None else resource_cat
+
+
+def _catalogue_format_version(catalogue: object, provider: str) -> int:
+    from rivretrieve._internal.catalogues.artifact import CATALOGUE_FORMAT_VERSION
+
+    fmt_target = cast("Path", catalogue).joinpath("format.json")
+    if isinstance(fmt_target, Path) and fmt_target.is_symlink():
+        raise FatalContractError(f"Catalogue files cannot be symlinks: {fmt_target}")
+    try:
+        raw = fmt_target.read_bytes()
+        doc = json.loads(raw)
+    except (OSError, ValueError) as exc:
+        raise FatalContractError(f"Unsupported catalogue format for {provider!r}; rebuild catalogue") from exc
+    version = doc.get("catalogue_format_version") if isinstance(doc, dict) else None
+    if type(version) is not int or version != CATALOGUE_FORMAT_VERSION:
+        raise FatalContractError(f"Unsupported catalogue format version {version!r} for {provider!r}")
+    return version
+
+
+def _read_v4_metadata_catalog(provider: str, catalogue: object) -> list[dict[str, object]]:
+    from rivretrieve._internal.station_metadata import (
+        METADATA_FIELD_CATALOG_FILENAME,
+        metadata_fields_frame_from_catalog,
+    )
+
+    target = cast("Path", catalogue).joinpath(METADATA_FIELD_CATALOG_FILENAME)
+    if isinstance(target, Path) and target.is_symlink():
+        raise FatalContractError(f"Catalogue files cannot be symlinks: {target}")
+    try:
+        payload = target.read_bytes()
+        catalog = json.loads(payload.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise FatalContractError(f"Invalid metadata field catalog for {provider!r}") from exc
+    if not isinstance(catalog, list):
+        raise FatalContractError(f"Metadata field catalog for {provider!r} must be a JSON array")
+    fields_df = metadata_fields_frame_from_catalog(catalog)
+    if fields_df.height and set(fields_df["provider_id"].to_list()) != {provider}:
+        raise FatalContractError(f"Metadata field catalog provider_id mismatch for {provider!r}")
+    return catalog
+
+
+def _normalize_metadata_extra(extra: bool | str | Sequence[str]) -> tuple[bool, tuple[str, ...] | None]:
+    if isinstance(extra, bool):
+        return extra, None
+    if isinstance(extra, str):
+        return True, (extra,)
+    if isinstance(extra, Sequence) and not isinstance(extra, (bytes, bytearray)):
+        names: list[str] = []
+        seen: set[str] = set()
+        for item in extra:
+            if not isinstance(item, str):
+                raise TypeError("extra sequence must contain only column-name strings")
+            if item not in seen:
+                seen.add(item)
+                names.append(item)
+        return bool(names), tuple(names)
+    raise TypeError("extra must be a bool, str, or sequence of str column names")
+
+
+def _resolve_provider_extra_columns(
+    provider: str,
+    fields_df: pl.DataFrame,
+    include_extra: bool,
+    requested: tuple[str, ...] | None,
+) -> tuple[str, ...]:
+    if not include_extra:
+        return ()
+    exposed = fields_df.filter(pl.col("in_extra"))["column"].to_list() if fields_df.height else []
+    if requested is None:
+        return tuple(exposed)
+    exposed_set = set(exposed)
+    lossless_by_name: dict[str, str] = {}
+    if fields_df.height:
+        for row in fields_df.filter(~pl.col("in_extra")).iter_rows(named=True):
+            if row["core_column"] is not None:
+                lossless_by_name[str(row["column"])] = str(row["core_column"])
+                lossless_by_name[str(row["source_field"])] = str(row["core_column"])
+    resolved: list[str] = []
+    for name in requested:
+        if name in exposed_set:
+            resolved.append(name)
+        elif name in lossless_by_name:
+            raise ValueError(
+                f"Field {name!r} for provider {provider!r} is already represented losslessly in core column {lossless_by_name[name]!r}"
+            )
+        else:
+            raise ValueError(f"Unknown extra metadata column {name!r} for provider {provider!r}")
+    return tuple(resolved)
+
+
+def _scan_catalogue_table(
+    catalogue: object, filename: str, station_ids: list[str], columns: Sequence[str] | None = None
+) -> pl.DataFrame:
+    target = cast("Path", catalogue).joinpath(filename)
+    if isinstance(target, Path):
+        if target.is_symlink():
+            raise FatalContractError(f"Catalogue files cannot be symlinks: {target}")
+        try:
+            lf = pl.scan_parquet(target, low_memory=True)
+            if columns is not None:
+                lf = lf.select(columns)
+            return lf.filter(pl.col("station_id").is_in(station_ids)).collect(engine="streaming")
+        except (OSError, pl.exceptions.PolarsError) as exc:
+            raise FatalContractError(f"Unable to read {filename} from {catalogue}") from exc
+    try:
+        with target.open("rb") as stream:
+            df = pl.read_parquet(stream, low_memory=True, columns=list(columns) if columns is not None else None)
+            return df.filter(pl.col("station_id").is_in(station_ids))
+    except (OSError, pl.exceptions.PolarsError) as exc:
+        raise FatalContractError(f"Unable to read {filename} from {catalogue}") from exc
+
+
+def _read_provider_metadata_frame(
+    provider: str,
+    selected: pl.DataFrame,
+    *,
+    include_extra: bool,
+    requested: tuple[str, ...] | None,
+) -> pl.DataFrame:
+    from rivretrieve._internal.station_metadata import (
+        CORE_METADATA_STORAGE_COLUMNS,
+        CORE_METADATA_STORAGE_SCHEMA,
+        assemble_core_metadata_frame,
+        metadata_fields_frame_from_catalog,
+        parse_polars_dtype,
+        validate_v4_metadata_table,
+    )
+
+    catalogue = _catalogue_dir_for_provider(provider)
+    _catalogue_format_version(catalogue, provider)
+    station_ids = selected["station_id"].unique().sort().to_list()
+    locations = _scan_catalogue_table(catalogue, "stations.parquet", station_ids)
+
+    catalog = _read_v4_metadata_catalog(provider, catalogue)
+    fields_df = metadata_fields_frame_from_catalog(catalog)
+    extra_cols = _resolve_provider_extra_columns(provider, fields_df, include_extra, requested)
+    meta_path = cast("Path", catalogue).joinpath("station_metadata.parquet")
+    if isinstance(meta_path, Path) and meta_path.is_symlink():
+        raise FatalContractError(f"Catalogue files cannot be symlinks: {meta_path}")
+    projected_cols = [*CORE_METADATA_STORAGE_COLUMNS, *extra_cols]
+    expected_all_schema = {
+        **CORE_METADATA_STORAGE_SCHEMA,
+        **{str(entry["column"]): parse_polars_dtype(entry["dtype"])[1] for entry in catalog if entry["in_extra"]},
+    }
+    try:
+        if isinstance(meta_path, Path):
+            actual_schema = pl.scan_parquet(meta_path, low_memory=True).collect_schema()
+        else:
+            with meta_path.open("rb") as stream:
+                actual_schema = pl.read_parquet_schema(stream)
+    except (OSError, pl.exceptions.PolarsError) as exc:
+        raise FatalContractError(f"Unable to read station_metadata.parquet for {provider!r}") from exc
+    if actual_schema.names() != list(expected_all_schema) or dict(actual_schema) != expected_all_schema:
+        raise FatalContractError(
+            f"Packaged v4 station metadata schema mismatch for {provider!r}: expected {expected_all_schema}, got {dict(actual_schema)}"
+        )
+    storage = _scan_catalogue_table(catalogue, "station_metadata.parquet", station_ids, columns=projected_cols)
+    if not extra_cols and fields_df.height == 0:
+        validate_v4_metadata_table(provider, storage, [], expected_stations=selected)
+    else:
+        by_col = {str(entry["column"]): entry for entry in catalog if entry["in_extra"]}
+        non_extra = [entry for entry in catalog if not entry["in_extra"]]
+        filtered_catalog = [*non_extra, *(by_col[col] for col in extra_cols)]
+        validate_v4_metadata_table(provider, storage, filtered_catalog, expected_stations=selected)
+    return assemble_core_metadata_frame(selected, storage, locations, extra_columns=extra_cols)
+
+
+def metadata(selection: _Selection, *, extra: bool | str | Sequence[str] = False) -> pl.DataFrame:
     """Read selected gauges' packaged station metadata offline.
 
     Parameters
     ----------
     selection : selection
-        Selection from find, pick or from_bundle. Multiple providers and series
-        are accepted without repeating gauges or their attributes.
-    view : {"summary", "source"}, default "summary"
-        Summary returns one row per gauge with canonical geometry, a scalar
-        station name, and aligned lists of water-body, area and elevation fields.
-        Source returns separate source attributes with exact values and support.
+        Selection from ``find``, ``pick``, or ``from_bundle``.
+    extra : bool, str, or sequence of str, default False
+        When False (or an empty sequence), returns the fixed ten-column shared
+        core schema across one or more providers. When True or naming specific
+        columns, attaches verbatim typed provider-specific columns and requires
+        a single-provider selection.
 
     Returns
     -------
     polars.DataFrame
-        Both views retain provider_id and station_id as strings. Summary
-        station_name is the verbatim name when exactly one distinct nonblank
-        supported name exists. It is null when none or several exist; the source
-        view distinguishes these cases. Equal names from separate fields count
-        as one name. Latitude, longitude
-        and crs preserve the canonical catalogue's values and unknowns,
-        independently of locations retained in the selection.
-
-        Summary list columns are water_body_name_field, water_body_name_value;
-        drainage_area_field, drainage_area_value, drainage_area_unit; and
-        elevation_field, elevation_value, elevation_unit, elevation_datum.
-        All have List(String) dtype. Within each role, positions align and sort
-        by exact native field name, with source_scope breaking ties without
-        preference. Identical field names from different source scopes remain
-        separate entries. Water-body names are
-        decoded strings. Area and elevation values remain JSON scalar text:
-        json.loads distinguishes numbers from numeric-looking source strings.
-        In the supported Bosnian and Swiss quantity fields, complete
-        numeric strings with explicit units keep their numeric text separately
-        from the unit. For example, '"1600.00 km²"' becomes '"1600.00"' with
-        unit 'km²'. Numeric spelling is preserved and still needs parsing for
-        arithmetic.
-        In USGS alt_va, leading spaces, tabs and nonbreaking spaces are removed
-        only from complete numeric strings: '" 0.00"' becomes '"0.00"', still a
-        JSON string with unchanged numeric spelling, unit and datum.
-        Qualified or unrecognised text stays unchanged. The source view always
-        retains the exact original scalar.
-        Units and datum labels or codes are plain strings. Unknowns remain null.
-        No exposed fields gives null list cells; exposed null fields give named
-        entries with null values. Blanks, whitespace, equal values in different
-        fields, placeholders and zero values are retained.
-
-        Source columns are provider_id, station_id, source_field, source_scope, source_value,
-        source_dtype, source_unit, state, attribute_role, support_fact,
-        source_datum, source_datum_field, source_datum_dtype and datum_support_fact.
-        All are String except state and attribute_role, which are Enums.
-        Decode non-null source_value with json.loads to recover the exact scalar.
-        State is value, source_null (an exposed field with null), or no_metadata
-        (no exposed field for this role). The latter has null source and support
-        columns. Roles are station_name, water_body_name, drainage_area and
-        elevation. Source scope identifies the source collection or entity when
-        native field names overlap; it is null for an unscoped native projection.
-        Datum fields carry the published label or code and its
-        association support. Native datum fields retain their name and dtype,
-        including when null; documented datum declarations have no native field
-        or dtype. No inferred unit, preferred field or conversion is applied.
-        Empty selections retain the chosen view's schema.
+        One row per selected gauge sorted by ``provider_id`` and ``station_id``.
+        Core columns are ``provider_id``, ``station_id``, ``station_name``,
+        ``water_body_name``, ``latitude``, ``longitude``, ``crs``,
+        ``drainage_area_km2``, ``elevation_m``, and ``elevation_datum``.
 
     Raises
     ------
     TypeError
-        If selection is not a RivRetrieve selection.
+        If ``selection`` is not a selection or ``extra`` has an unsupported type.
+    MultiProviderSelectionError
+        If ``extra`` requests provider-specific columns for multiple providers.
     ValueError
-        If view is not summary or source.
+        If an explicitly requested extra column is unknown or losslessly mapped
+        into a shared core column.
     FatalContractError
-        If packaged metadata violates its schema, value states or gauge scope.
-    OSError
-        If packaged metadata cannot be read.
-
-    Notes
-    -----
-    No observations, credentials, cache or network access are needed. Gauge
-    scope is independent of observation admission and map eligibility. Metadata
-    does not establish observation availability. Neither absence state means
-    zero or that an agency publishes no metadata elsewhere. See
-    docs/station-metadata.md for interpretation and examples.
+        If packaged metadata violates its schema, catalog, or station scope.
     """
+    from rivretrieve._internal.station_metadata import empty_core_metadata_frame
+
+    stations = _selection_station_keys(selection)
+    include_extra, requested = _normalize_metadata_extra(extra)
+    if stations.is_empty():
+        return empty_core_metadata_frame()
+    provider_ids = tuple(stations["provider_id"].unique().sort().to_list())
+    if include_extra and len(provider_ids) > 1:
+        raise MultiProviderSelectionError(
+            provider_ids,
+            operation="metadata(..., extra=...)",
+            companion="metadata_by_provider()",
+        )
+    frames = [
+        _read_provider_metadata_frame(
+            provider,
+            stations.filter(pl.col("provider_id") == provider),
+            include_extra=include_extra,
+            requested=requested,
+        )
+        for provider in provider_ids
+    ]
+    return pl.concat(frames) if len(frames) > 1 else frames[0]
+
+
+def metadata_by_provider(
+    selection: _Selection,
+    *,
+    extra: bool | str | Sequence[str] = True,
+) -> dict[str, pl.DataFrame]:
+    """Read selected gauges' station metadata grouped by provider offline.
+
+    Parameters
+    ----------
+    selection : selection
+        Selection from ``find``, ``pick``, or ``from_bundle``.
+    extra : bool, str, or sequence of str, default True
+        Extra provider-specific column selection applied to each provider.
+
+    Returns
+    -------
+    dict[str, polars.DataFrame]
+        Mapping from sorted ``provider_id`` to its metadata DataFrame, or ``{}``
+        for an empty selection.
+
+    Raises
+    ------
+    TypeError
+        If ``selection`` is not a selection or ``extra`` has an unsupported type.
+    ValueError
+        If an explicitly requested extra column is unknown or losslessly mapped
+        into a shared core column for a selected provider.
+    FatalContractError
+        If packaged metadata violates its schema, catalog, or station scope.
+    """
+    stations = _selection_station_keys(selection)
+    include_extra, requested = _normalize_metadata_extra(extra)
+    if stations.is_empty():
+        return {}
+    result: dict[str, pl.DataFrame] = {}
+    for provider in stations["provider_id"].unique().sort().to_list():
+        selected = stations.filter(pl.col("provider_id") == provider)
+        result[provider] = _read_provider_metadata_frame(
+            provider,
+            selected,
+            include_extra=include_extra,
+            requested=requested,
+        )
+    return result
+
+
+def metadata_fields(target: _Selection | str | None = None) -> pl.DataFrame:
+    """Inspect declared station metadata fields and core mappings offline.
+
+    Descriptions in the returned table are plain-English convenience summaries
+    of official agency documentation, not official agency definitions; consult
+    ``reference_url`` as the authoritative source.
+
+    Parameters
+    ----------
+    target : selection, str, or None, default None
+        A selection, a single built-in provider identifier, or None to inspect
+        all built-in providers.
+
+    Returns
+    -------
+    polars.DataFrame
+        Field-guide table with ``provider_id``, ``column``, ``source_field``,
+        ``core_column``, ``in_extra``, ``dtype``, ``source_unit``, ``datum``,
+        ``datum_column``, ``source_scope``, ``support_fact``,
+        ``datum_support_fact``, ``description``, and ``reference_url``.
+
+    Raises
+    ------
+    TypeError
+        If ``target`` is not None, a provider identifier string, or a selection.
+    UnknownProviderError
+        If ``target`` is an unregistered provider identifier string.
+    FatalContractError
+        If a provider's packaged metadata field catalog violates its schema.
+    """
+    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
     from rivretrieve._internal.station_metadata import (
-        SOURCE_METADATA_SCHEMA,
-        STATION_METADATA_SCHEMA,
-        source_metadata_frame,
-        station_metadata_frame,
+        empty_metadata_fields_frame,
+        metadata_fields_frame_from_catalog,
     )
 
-    if view not in ("summary", "source"):
-        raise ValueError("view must be summary or source")
-    stations = _selection_station_keys(selection)
-    if stations.is_empty():
-        return pl.DataFrame(schema=SOURCE_METADATA_SCHEMA if view == "source" else STATION_METADATA_SCHEMA)
+    if target is None:
+        provider_ids = tuple(sorted(BUILTIN_PROVIDER_IDS))
+    elif isinstance(target, str):
+        registered_ids = set(_registry.list_provider_ids())
+        if target not in BUILTIN_PROVIDER_IDS and target not in registered_ids:
+            raise UnknownProviderError(target)
+        provider_ids = (target,)
+    else:
+        stations = _selection_station_keys(target)
+        if stations.is_empty():
+            return empty_metadata_fields_frame()
+        provider_ids = tuple(stations["provider_id"].unique().sort().to_list())
 
-    def _scan_station_rows(catalogue: object, filename: str, station_ids: list[str]) -> pl.DataFrame:
-        if isinstance(catalogue, Path):
-            return (
-                pl.scan_parquet(catalogue / filename, low_memory=True)
-                .filter(pl.col("station_id").is_in(station_ids))
-                .collect(engine="streaming")
-            )
-        target = cast("Path", catalogue).joinpath(filename)
-        if isinstance(target, Path):
-            return (
-                pl.scan_parquet(target, low_memory=True)
-                .filter(pl.col("station_id").is_in(station_ids))
-                .collect(engine="streaming")
-            )
-        with target.open("rb") as stream:
-            return pl.read_parquet(stream, low_memory=True).filter(pl.col("station_id").is_in(station_ids))
-
-    registered_ids = set(_registry.list_provider_ids())
-    frames = []
-    locations = []
-    for provider in stations["provider_id"].unique().sort():
-        resource_cat = files("rivretrieve._internal.providers").joinpath(provider, "catalogue")
-        if isinstance(resource_cat, Path) and resource_cat.is_dir():
-            catalogue = resource_cat
-        else:
-            store_dir = _registry.get(provider)._catalogue_store.catalogue_path if provider in registered_ids else None
-            catalogue = store_dir if store_dir is not None else resource_cat
-        selected = stations.filter(pl.col("provider_id") == provider)
-        station_ids = selected["station_id"].unique().to_list()
-        packaged = _scan_station_rows(catalogue, "station_metadata.parquet", station_ids)
-        frames.append(source_metadata_frame(selected, packaged))
-        if view == "summary":
-            canonical = _scan_station_rows(catalogue, "stations.parquet", station_ids)
-            locations.append(canonical.join(selected, on=["provider_id", "station_id"], how="semi"))
-    source = pl.concat(frames)
-    if view == "source":
-        return source
-    return station_metadata_frame(stations, source, pl.concat(locations))
+    frames: list[pl.DataFrame] = []
+    for provider in provider_ids:
+        catalogue = _catalogue_dir_for_provider(provider)
+        _catalogue_format_version(catalogue, provider)
+        frame = metadata_fields_frame_from_catalog(_read_v4_metadata_catalog(provider, catalogue))
+        if frame.height:
+            frames.append(frame)
+    return pl.concat(frames) if frames else empty_metadata_fields_frame()
 
 
 def map(selection: _Selection) -> object:
@@ -1119,17 +1318,23 @@ class EmptySelectionError(FatalContractError):
 
 
 class MultiProviderSelectionError(FatalContractError):
-    """Raised by ``fetch`` when a selection routes to several providers.
+    """Raised when a single-provider operation receives a multi-provider selection.
 
-    ``provider_ids`` names them. Use ``fetch_by_provider`` or narrow the
-    selection with ``pick(selection, provider=...)``. No source request is made.
+    ``provider_ids`` names them. Narrow the selection with
+    ``pick(selection, provider=...)`` or use the multi-provider companion.
     """
 
-    def __init__(self, provider_ids: tuple[str, ...]) -> None:
+    def __init__(
+        self,
+        provider_ids: tuple[str, ...],
+        *,
+        operation: str = "fetch()",
+        companion: str = "fetch_by_provider()",
+    ) -> None:
         self.provider_ids = provider_ids
         super().__init__(
-            f"fetch() requires one provider; selection contains providers {provider_ids!r}. "
-            "Use fetch_by_provider() for multi-provider selections."
+            f"{operation} requires one provider; selection contains providers {provider_ids!r}. "
+            f"Use {companion} for multi-provider selections."
         )
 
 

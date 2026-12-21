@@ -39,7 +39,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 _ITM_TO_WGS84 = PyprojCrsConversion(
     ConversionName("itm_epsg2039_to_wgs84"),
@@ -74,33 +74,86 @@ STATION_METADATA_NOTICE = (
     "The station registry package (hydro_station) declares Creative Commons Attribution (cc-by), while "
     "the observation packages (level_discharge, hidrograph, maxdischarge_yearlyvolume) declare other-open "
     "under the Data.Gov.il Open Data License (updated 30/08/2025), which permits commercial and non-commercial "
-    "reuse, distribution, and derivatives with mandatory source attribution (ציון מקור המידע). RivRetrieve "
-    "selected the Hebrew station name (שם עברית), main drainage basin (תחום התנקזות של נחל ראשי), and "
-    "catchment area in km² (שטח היקוות (קמ''ר)) verbatim, preserving undocumented placeholder values 99999 "
-    "at karst-spring headwater gauges 30110 (Banyas) and 30131 (Dan) and 0 at gauge 23103 (Haro'a), with "
-    "15 stations carrying shared-catchment flag שטח משותף = 'כן' in the retained native table. Source strings "
-    "and absence states remain unchanged."
+    "reuse, distribution, and derivatives with mandatory source attribution (ציון מקור המידע). Core "
+    "station_name uses the Hebrew station name (שם עברית) and core drainage_area_km2 uses catchment area "
+    "in km² (שטח היקוות (קמ''ר)), preserving undocumented values 99999 at karst-spring headwater gauges "
+    "30110 (Banyas) and 30131 (Dan) and 0 at gauge 23103 (Haro'a) verbatim. Core water_body_name and "
+    "elevation_m remain null because hydro_station publishes no individual watercourse or station elevation "
+    "field; main-stream drainage basin (תחום התנקזות של נחל ראשי) is exposed as an extra column alongside "
+    "English station name (שם אנגלית), establishment date (תאריך הקמה), artificial-disturbance indicator "
+    "(שטח משותף, flagging 15 stations with at least 20% artificial catchment disturbance), station group "
+    "identifier (מספר קבוצה), and current operational status (סטטוס תחנה נוכחי). Operational status reflects "
+    "the 18 December 2026 snapshot (resource last modified 1 December 2026), is informational only, and may "
+    "since have changed. Source strings and absence states remain unchanged."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+_HYDRO_STATION_PACKAGE_URL = "https://data.gov.il/api/3/action/package_show?id=hydro_station"
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "שם עברית",
+        "String",
+        core_column="station_name",
         source_scope="hydro_station",
         source_facts=("source.station.hydro_station_registry",),
     ),
-    MetadataField(
-        "water_body_name",
-        "תחום התנקזות של נחל ראשי",
-        source_scope="hydro_station",
-        source_facts=("source.station.hydro_station_registry",),
-    ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
         "שטח היקוות (קמ''ר)",
-        "km2",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
         source_scope="hydro_station",
         source_facts=("source.station.hydro_station_registry",),
+        support_facts=("source.station.hydro_station_registry",),
+    ),
+    StationMetadataField(
+        "תחום התנקזות של נחל ראשי",
+        "String",
+        source_scope="hydro_station",
+        source_facts=("source.station.hydro_station_registry",),
+    ),
+    StationMetadataField(
+        "שם אנגלית",
+        "String",
+        source_scope="hydro_station",
+        source_facts=("source.station.hydro_station_registry",),
+    ),
+    StationMetadataField(
+        "תאריך הקמה",
+        "String",
+        source_scope="hydro_station",
+        source_facts=("source.station.hydro_station_registry",),
+    ),
+    StationMetadataField(
+        "שטח משותף",
+        "String",
+        source_scope="hydro_station",
+        source_facts=("source.station.hydro_station_registry",),
+        support_facts=("source.product.ckan_packages",),
+        description=(
+            "Indicator ('כן' = yes, 'לא' = no) flagging a drainage-basin area with at least 20% "
+            "artificial disturbance (such as a reservoir or diversion), per hydro_station resource notes."
+        ),
+        reference_url=_HYDRO_STATION_PACKAGE_URL,
+    ),
+    StationMetadataField(
+        "מספר קבוצה",
+        "String",
+        source_scope="hydro_station",
+        source_facts=("source.station.hydro_station_registry",),
+    ),
+    StationMetadataField(
+        "סטטוס תחנה נוכחי",
+        "String",
+        source_scope="hydro_station",
+        source_facts=("source.station.hydro_station_registry",),
+        support_facts=("source.product.ckan_packages",),
+        description=(
+            "Current operational status of the station ('פעילה' = active, 'לא פעילה' = inactive). "
+            "Informational only; reflects the 18 December 2026 snapshot (resource modified 1 December 2026) "
+            "and may since have changed."
+        ),
+        reference_url=_HYDRO_STATION_PACKAGE_URL,
     ),
 )
 
@@ -169,6 +222,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/il_iwa/official/selection.json", None),
+    ("maintenance/catalogue/il_iwa/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/il_iwa/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/il_iwa/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/il_iwa/origins.py", "STATION_METADATA_NOTICE"),

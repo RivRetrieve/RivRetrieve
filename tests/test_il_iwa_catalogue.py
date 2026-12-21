@@ -15,7 +15,7 @@ from rivretrieve._internal.acquisition_provenance import (
     SourceStatement,
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt
-from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.source_series import EvidenceState
 
@@ -348,7 +348,7 @@ def test_build_catalogue_reprojects_itm_handles_missing_coords_and_membership() 
     assert generated.provider_info["citation"] == "בשימוש במידע, עליך לציין את מקור המידע."
 
 
-def test_station_metadata_maps_hebrew_name_main_basin_and_preserves_99999_and_0() -> None:
+def test_station_metadata_maps_v4_core_extra_fields_and_preserves_99999_and_0() -> None:
     from rivretrieve._internal.providers.il_iwa.generate_catalogue import build_catalogue
     from rivretrieve._internal.providers.il_iwa.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
 
@@ -359,7 +359,7 @@ def test_station_metadata_maps_hebrew_name_main_basin_and_preserves_99999_and_0(
         checked_on=date(2026, 12, 18),
         provenance=_sample_provenance(),
     )
-    projected = build_station_metadata(
+    projected, catalog = build_station_metadata_v4(
         "il_iwa",
         native,
         generated.stations,
@@ -367,25 +367,50 @@ def test_station_metadata_maps_hebrew_name_main_basin_and_preserves_99999_and_0(
         STATION_METADATA_FIELDS,
     )
 
-    names = projected.filter((projected["attribute_role"] == "station_name") & (projected["state"] == "value"))
-    assert names.height == 4
-    assert set(names["source_field"].to_list()) == {"שם עברית"}
+    assert projected.height == 4
+    rows = {row["station_id"]: row for row in projected.iter_rows(named=True)}
+    assert rows["2105"]["station_name"] == "כזיב - גשר הזיו"
+    assert rows["2105"]["water_body_name"] is None
+    assert rows["2105"]["drainage_area_km2"] == 130.0
+    assert rows["30110"]["drainage_area_km2"] == 99999.0
+    assert rows["23103"]["drainage_area_km2"] == 0.0
+    assert rows["17141"]["drainage_area_km2"] is None
+    assert projected["water_body_name"].null_count() == 4
+    assert projected["elevation_m"].null_count() == 4
+    assert projected["elevation_datum"].null_count() == 4
 
-    basins = projected.filter((projected["attribute_role"] == "water_body_name") & (projected["state"] == "value"))
-    assert basins.height == 4
-    assert set(basins["source_field"].to_list()) == {"תחום התנקזות של נחל ראשי"}
+    assert rows["2105"]["תחום התנקזות של נחל ראשי"] == "כזיב"
+    assert rows["2105"]["שם אנגלית"] == "KEZIV - HAZIV BRIDGE"
+    assert rows["2105"]["תאריך הקמה"] == "01/10/1966"
+    assert rows["2105"]["שטח משותף"] == "לא"
+    assert rows["2105"]["מספר קבוצה"] == "2106"
+    assert rows["2105"]["סטטוס תחנה נוכחי"] == "פעילה"
+    assert rows["17141"]["שטח משותף"] is None
+    assert rows["17141"]["מספר קבוצה"] is None
 
-    areas = {
-        row["station_id"]: (row["state"], row["source_value"], row["source_unit"])
-        for row in projected.filter(projected["attribute_role"] == "drainage_area").iter_rows(named=True)
+    by_field = {entry["source_field"]: entry for entry in catalog}
+    assert set(by_field) == {
+        "שם עברית",
+        "שטח היקוות (קמ''ר)",
+        "תחום התנקזות של נחל ראשי",
+        "שם אנגלית",
+        "תאריך הקמה",
+        "שטח משותף",
+        "מספר קבוצה",
+        "סטטוס תחנה נוכחי",
     }
-    assert areas["2105"] == ("value", "130.0", "km2")
-    assert areas["30110"] == ("value", "99999.0", "km2")
-    assert areas["23103"] == ("value", "0.0", "km2")
-    assert areas["17141"][0] == "source_null"
-
-    elevations = projected.filter(projected["attribute_role"] == "elevation")
-    assert set(elevations["state"].to_list()) == {"no_metadata"}
+    assert by_field["שם עברית"]["core_column"] == "station_name"
+    assert by_field["שם עברית"]["in_extra"] is False
+    assert by_field["שטח היקוות (קמ''ר)"]["core_column"] == "drainage_area_km2"
+    assert by_field["שטח היקוות (קמ''ר)"]["source_unit"] == "km2"
+    assert by_field["שטח היקוות (קמ''ר)"]["in_extra"] is False
+    assert by_field["תחום התנקזות של נחל ראשי"]["core_column"] is None
+    assert by_field["תחום התנקזות של נחל ראשי"]["in_extra"] is True
+    assert by_field["שטח משותף"]["reference_url"] == "https://data.gov.il/api/3/action/package_show?id=hydro_station"
+    assert "20%" in str(by_field["שטח משותף"]["description"])
+    assert "18 December 2026" in str(by_field["סטטוס תחנה נוכחי"]["description"])
+    assert by_field["מספר קבוצה"]["description"] is None
+    assert by_field["תאריך הקמה"]["description"] is None
 
 
 def test_parse_hydro_station_rejects_duplicate_station_ids() -> None:

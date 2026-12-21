@@ -110,12 +110,13 @@ def test_be_wal_page_selection_discovery_and_catalogue_claims_are_offline(
     metadata = namespace["metadata"].row(0, named=True)
     assert metadata["station_name"] == "CHAUDFONTAINE Pisc"
     assert metadata["crs"] == "EPSG:4326"
-    assert metadata["water_body_name_field"] == ["river_name"]
-    assert metadata["water_body_name_value"] == ["Vesdre"]
-    assert metadata["drainage_area_field"] == ["CATCHMENT_SIZE"]
-    assert metadata["drainage_area_value"] == ["683.26"]
-    assert metadata["drainage_area_unit"] == ["km2"]
-    assert metadata["elevation_field"] is None
+    assert metadata["water_body_name"] == "Vesdre"
+    assert metadata["drainage_area_km2"] == pytest.approx(683.26)
+    assert metadata["elevation_m"] is None
+    fields = rr.metadata_fields("be_wal")
+    assert fields.filter(fields["core_column"] == "water_body_name")["source_field"].to_list() == ["river_name"]
+    assert fields.filter(fields["core_column"] == "drainage_area_km2")["source_field"].to_list() == ["CATCHMENT_SIZE"]
+    assert fields.filter(fields["core_column"] == "drainage_area_km2")["source_unit"].to_list() == ["km2"]
 
     all_be = rr.find(provider="be_wal")
     assert len(all_be.locations) == 338
@@ -184,18 +185,16 @@ def test_be_wal_page_selection_discovery_and_catalogue_claims_are_offline(
     }
     assert set(stage_series["vertical_datum"].to_list()) == {None}
 
-    source_meta = rr.metadata(all_be, view="source").filter(
-        rr.metadata(all_be, view="source")["state"] != "no_metadata"
-    )
+    be_fields = rr.metadata_fields("be_wal")
     role_fields = {
-        role: sorted(source_meta.filter(source_meta["attribute_role"] == role)["source_field"].unique().to_list())
-        for role in ("station_name", "water_body_name", "drainage_area", "elevation")
+        core: sorted(be_fields.filter(be_fields["core_column"] == core)["source_field"].to_list())
+        for core in ("station_name", "water_body_name", "drainage_area_km2", "elevation_m")
     }
     assert role_fields == {
         "station_name": ["station_name"],
         "water_body_name": ["river_name"],
-        "drainage_area": ["CATCHMENT_SIZE"],
-        "elevation": [],
+        "drainage_area_km2": ["CATCHMENT_SIZE"],
+        "elevation_m": [],
     }
 
     descriptor = rr.describe("be_wal")

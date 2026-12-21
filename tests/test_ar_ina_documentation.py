@@ -111,9 +111,9 @@ def test_ar_ina_page_selection_discovery_and_catalogue_claims_are_offline(
 
     meta_8 = rr.metadata(namespace["selection"]).row(0, named=True)  # type: ignore[arg-type]
     assert meta_8["station_name"] == "Andresito"
-    assert meta_8["water_body_name_value"] == ["IGUAZU"]
-    assert meta_8["drainage_area_field"] is None
-    assert meta_8["elevation_field"] is None
+    assert meta_8["water_body_name"] == "IGUAZU"
+    assert meta_8["drainage_area_km2"] is None
+    assert meta_8["elevation_m"] is None
 
     # Verify packaged catalogue station counts, standard 6-column table, time zones, and stage references.
     all_ar = rr.find(provider="ar_ina")
@@ -208,15 +208,14 @@ def test_ar_ina_page_selection_discovery_and_catalogue_claims_are_offline(
     all_meta = rr.metadata(all_ar)
     assert all_meta.height == 829
     assert all_meta["station_name"].null_count() == 0
-    assert all_meta.filter(pl.col("water_body_name_value").list.get(0).is_not_null()).height == 353
-    assert all_meta.filter(pl.col("water_body_name_value").list.get(0).is_null()).height == 476
-    assert all_meta["drainage_area_field"].null_count() == 829
-    assert all_meta["elevation_field"].null_count() == 829
+    assert all_meta.filter(pl.col("water_body_name").is_not_null()).height == 353
+    assert all_meta.filter(pl.col("water_body_name").is_null()).height == 476
+    assert all_meta["drainage_area_km2"].null_count() == 829
+    assert all_meta["elevation_m"].null_count() == 829
 
-    source_meta = rr.metadata(all_ar, view="source")
-    for role in ("drainage_area", "elevation"):
-        role_rows = source_meta.filter(pl.col("attribute_role") == role)
-        assert set(role_rows["state"].to_list()) == {"no_metadata"}
+    ar_fields = rr.metadata_fields("ar_ina")
+    assert "drainage_area_km2" not in ar_fields["core_column"].drop_nulls().to_list()
+    assert "elevation_m" not in ar_fields["core_column"].drop_nulls().to_list()
 
     descriptor = rr.describe("ar_ina")
     assert descriptor["license"] == "Creative Commons Atribución 4.0 Internacional"

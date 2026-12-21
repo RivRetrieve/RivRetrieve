@@ -13,11 +13,12 @@ graph. Individual fact lineage can be resolved offline when needed.
 
 The descriptor declares exact identities for `provider.json`, `products.parquet`,
 `stations.parquet`, `station_products.parquet`, `provenance.json`, and the five
-evidence Parquets below. Catalogue publication also includes `format.json` (version 3,
+evidence Parquets below. Catalogue publication also includes `format.json` (version 4,
 recording `provenance_sha256` alongside the format version), `source_series.parquet`,
 `physical_facts.parquet`, and `series_claims.parquet`. A catalogue with explicit
-`build_inputs` includes `station_metadata.parquet`; USGS also includes
-`monitoring_locations.json`. Each distribution records its relative `contentUrl`,
+`build_inputs` includes `station_metadata.parquet` and `metadata_fields.json`;
+providers with packaged lookup tables also include `monitoring_locations.json` or
+`station_codes.json`. Each distribution records its relative `contentUrl`,
 SHA-256, byte count (`contentSize`) and media type.
 
 Native tables are archive inputs, not packaged files. A descriptor's `isBasedOn`
@@ -93,22 +94,33 @@ scopes.
 
 ### Station metadata support
 
-`station_metadata.parquet` contains the supported source attributes used by
-`metadata(selection, view="source")`. Its columns, in physical order, are
-`provider_id`, `station_id`, `source_field`, `source_scope`, `source_value`,
-`source_dtype`, `source_unit`, `state`, `attribute_role`, `support_fact`,
-`source_datum`, `source_datum_field`, `source_datum_dtype`, and `datum_support_fact`.
-Values retain their source scalar encoding, dtype, established unit, and value or
-absence state. `source_scope` distinguishes contexts that publish the same field
-name, such as station and site records. Datum labels or codes remain associated
-with their specific elevation field. Unknown units and datums remain null.
+`station_metadata.parquet` is a wide table at `(provider_id, station_id)` grain
+holding the seven shared core storage columns (`provider_id`, `station_id`,
+`station_name`, `water_body_name`, `drainage_area_km2`, `elevation_m`,
+`elevation_datum`) followed by the provider's verbatim typed extra columns
+(`in_extra=True`), including `source_scopes` (`List(String)`) on partial
+multi-source providers. Canonical geometry (`latitude`, `longitude`, `crs`) is
+joined at read time from `stations.parquet`.
 
-For an exposed field, `support_fact` names an exact
-`metadata.<attribute_role>.<source_field>` fact, or
-`metadata.<attribute_role>.<source_scope>.<source_field>` for a scoped field.
-`datum_support_fact`, when present, names the corresponding fact with a `.datum`
-suffix. Croissant links both support columns to the `name` column of
-`provenance_facts.parquet`.
+The companion `metadata_fields.json` catalog records schema-level metadata for
+every declared field and is read offline by `rr.metadata_fields(...)`. Each
+entry stores `provider_id`, `column`, `source_field`, `core_column`, `in_extra`,
+`dtype`, `source_unit`, `datum`, `datum_column`, `source_scope`, `support_fact`,
+`datum_support_fact`, `description`, and `reference_url`. `metadata_fields.json`
+is listed in `croissant.json`'s `distribution`.
+
+For each declared field, `support_fact` names an exact `metadata.<source_field>`
+fact, or `metadata.<source_scope>.<source_field>` for a scoped field; native
+datum-field rows (`core_column="elevation_datum"`) reference their owning
+elevation field's `.datum` fact (`metadata.<elevation_source_field>.datum` or
+`metadata.<source_scope>.<elevation_source_field>.datum`).
+`datum_support_fact`, when present on an `elevation_m` row, names that same
+`.datum` fact. The synthesized `source_scopes` column carries `support_fact=null`. In
+`croissant.json`, each supported `cr:Field` in the `station_metadata` RecordSet
+carries a `subjectOf` CreativeWork fact locator (or list of locators when
+multiple source fields map into one shared core column) pointing to
+`provenance_facts.parquet`, and `elevation_datum` carries the
+`datum_support_fact` locators from its associated `elevation_m` fields.
 
 A metadata fact records the actual projection implementation and field declaration.
 Its dependencies identify the adopted source values and any supporting definitions.
@@ -118,10 +130,12 @@ native lineage. A station-to-site projection also records the native association
 used to link those records. Datum support establishes the association between a
 datum and that particular elevation field; it does not create an elevation value.
 
-A `no_metadata` row has no source attributes or support links. Every metadata row
-remains within the canonical station identities. The [station metadata guide](station-metadata.md)
-explains the aligned lists returned by the summary and the distinction between
-source-null fields and unexposed roles.
+Every row in `station_metadata.parquet` matches the canonical station identities
+in `stations.parquet` exactly. Providers declaring zero metadata fields package
+an empty JSON array `[]` in `metadata_fields.json` and null shared core metadata
+columns. The [station metadata guide](station-metadata.md) explains core
+harmonization, verbatim extra columns, and how `source_scopes` distinguishes
+sub-source absence from published null values.
 
 ### Fixed physical relations
 

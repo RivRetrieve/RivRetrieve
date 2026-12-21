@@ -18,7 +18,7 @@ from rivretrieve._internal.acquisition_provenance import (
     complete_transformed_fact_universe,
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
@@ -29,10 +29,43 @@ STATION_METADATA_NOTICE = (
     "and publication of this projection: RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("drainage_area", "PLO_STA", "km²"),
-    MetadataField("station_name", "STATION_NAME"),
-    MetadataField("water_body_name", "STREAM_NAME"),
+_CHMI_CODE_DOC_URL = "https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf"
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "PLO_STA",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km²",
+        description="Catchment area to the station in square kilometres (Czech: Plocha povodí ke stanici).",
+        reference_url=_CHMI_CODE_DOC_URL,
+    ),
+    StationMetadataField(
+        "STATION_NAME",
+        "String",
+        core_column="station_name",
+        description="Station name (Czech: Název objektu).",
+        reference_url=_CHMI_CODE_DOC_URL,
+    ),
+    StationMetadataField(
+        "STREAM_NAME",
+        "String",
+        core_column="water_body_name",
+        description="Watercourse name (Czech: Název toku).",
+        reference_url=_CHMI_CODE_DOC_URL,
+    ),
+    StationMetadataField(
+        "DBC",
+        "String",
+        description="CHMI database object number (Czech: Databázové číslo objektu v databázi ČHMÚ).",
+        reference_url=_CHMI_CODE_DOC_URL,
+    ),
+    StationMetadataField(
+        "HLGP4",
+        "String",
+        description="Fourth-order hydrological catchment code (Czech: Hydrologické povodí IV. řádu).",
+        reference_url=_CHMI_CODE_DOC_URL,
+    ),
 )
 
 STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] = {
@@ -269,7 +302,7 @@ NATIVE_TABLE_ACQUISITION_IDS = ("catalogue_capture_2026_08_02",)
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/cz_chmi/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/cz_chmi/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/cz_chmi/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/cz_chmi/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
