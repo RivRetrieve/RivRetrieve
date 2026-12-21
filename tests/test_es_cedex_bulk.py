@@ -363,3 +363,287 @@ def test_es_cedex_end_to_end_public_api_annotations_blanks_and_refresh(
 
     rr.clear_cache("es_cedex")
     assert rr.cache_status("es_cedex").presence is StorePresence.ABSENT
+
+
+def test_download_es_cedex_history_refuses_per_artifact_and_symlink_targets(tmp_path: Path) -> None:
+    from rivretrieve._internal.providers.es_cedex.bulk import download_es_cedex_history
+
+    payloads = _sample_portal_payloads()
+    base = tmp_path / "publisher-artifact.download"
+
+    def transfer_pages_only(url: str, target: Path) -> None:
+        if url.endswith(".csv"):
+            raise AssertionError(f"CSV transfer must not run when target exists: {url}")
+        target.write_bytes(payloads[url])
+
+    existing_csv = tmp_path / "publisher-artifact.download-ebro-afliq.csv"
+    existing_csv.write_bytes(b"existing-ebro")
+    with pytest.raises(FileExistsError):
+        download_es_cedex_history(
+            base,
+            today=date(2026, 12, 21),
+            transfer=transfer_pages_only,
+        )
+    existing_csv.unlink()
+
+    symlink_csv = tmp_path / "publisher-artifact.download-cantabrico-estaf.csv"
+    symlink_csv.symlink_to(tmp_path / "dangling")
+    with pytest.raises(FileExistsError):
+        download_es_cedex_history(
+            base,
+            today=date(2026, 12, 21),
+            transfer=transfer_pages_only,
+        )
+    symlink_csv.unlink()
+
+
+def test_download_es_cedex_history_concurrent_preserves_order_and_cleans_partials_on_failure(
+    tmp_path: Path,
+) -> None:
+    import threading
+
+    from rivretrieve._internal.providers.es_cedex.bulk import download_es_cedex_history
+
+    payloads = _sample_portal_payloads()
+    destination = tmp_path / "publisher-artifact.download"
+
+    with pytest.raises(ValueError, match="max_in_flight"):
+        download_es_cedex_history(
+            destination,
+            today=date(2026, 12, 21),
+            transfer=lambda _u, _p: None,
+            max_in_flight=0,
+        )
+
+    csv_barrier = threading.Barrier(2, timeout=5.0)
+    barrier_hit = threading.Event()
+    csv_calls = 0
+    lock = threading.Lock()
+
+    def concurrent_transfer(url: str, target: Path) -> None:
+        nonlocal csv_calls
+        if url.endswith(".csv"):
+            with lock:
+                idx = csv_calls
+                csv_calls += 1
+            if idx < 2:
+                csv_barrier.wait()
+                barrier_hit.set()
+        target.write_bytes(payloads[url])
+
+    downloaded = download_es_cedex_history(
+        destination,
+        today=date(2026, 12, 21),
+        transfer=concurrent_transfer,
+        max_in_flight=2,
+    )
+    assert barrier_hit.is_set()
+    assert len(downloaded) == 20
+    expected_names = [
+        f"publisher-artifact.download-{slug}-{table}.csv"
+        for slug, _, _, _ in sorted(_BASIN_META)
+        for table in ("afliq", "estaf")
+    ]
+    assert [item.path.name for item in downloaded] == expected_names
+
+    fail_dir = tmp_path / "concurrent_fail"
+    fail_dir.mkdir()
+    fail_barrier = threading.Barrier(2, timeout=5.0)
+    fail_csv_calls = 0
+
+    def fail_concurrent(url: str, target: Path) -> None:
+        nonlocal fail_csv_calls
+        if url.endswith(".csv"):
+            with lock:
+                idx = fail_csv_calls
+                fail_csv_calls += 1
+            if idx < 2:
+                fail_barrier.wait()
+            if idx == 1:
+                target.write_bytes(b"partial-concurrent")
+                raise RuntimeError("concurrent csv failure")
+        target.write_bytes(payloads[url])
+
+    with pytest.raises(RuntimeError, match="concurrent csv failure"):
+        download_es_cedex_history(
+            fail_dir / "artifact.download",
+            today=date(2026, 12, 21),
+            transfer=fail_concurrent,
+            max_in_flight=2,
+        )
+    assert list(fail_dir.iterdir()) == []
+
+
+def test_es_cedex_source_dispositions_and_compile_space_preflight(tmp_path: Path) -> None:
+    from rivretrieve._internal.providers.es_cedex.bulk import (
+        ES_CEDEX_SOURCE_COLUMNS,
+        ES_CEDEX_SOURCE_DISPOSITIONS,
+        EsCedexCompileRequest,
+        compile_es_cedex,
+        download_es_cedex_history,
+    )
+    from rivretrieve._internal.store import Disposition, StoreRoot
+    from rivretrieve._internal.store.resources import InsufficientPreparationSpaceError
+
+    assert len(ES_CEDEX_SOURCE_COLUMNS) == 4
+    assert len(ES_CEDEX_SOURCE_DISPOSITIONS) == 4
+    by_col = {d.source_column: d for d in ES_CEDEX_SOURCE_DISPOSITIONS}
+    assert by_col["afliq.indroea"].disposition is Disposition.RECONSTRUCTIBLE
+    for retained in ("afliq.fecha", "afliq.altura", "afliq.caudal"):
+        assert by_col[retained].disposition is Disposition.RETAINED
+
+    payloads = _sample_portal_payloads()
+    dl_dir = tmp_path / "dl"
+    dl_dir.mkdir()
+    downloaded = download_es_cedex_history(
+        dl_dir / "publisher-artifact.download",
+        today=date(2026, 12, 21),
+        transfer=lambda url, target: target.write_bytes(payloads[url]),
+    )
+    with pytest.raises(InsufficientPreparationSpaceError):
+        compile_es_cedex(
+            EsCedexCompileRequest(
+                publisher_artifacts=downloaded,
+                destination=StoreRoot(tmp_path / "store"),
+                built_at=datetime(2026, 12, 21, 14, 0, tzinfo=UTC),
+                compiler_version="0.1.0",
+                free_space_probe=lambda _path: 10,
+            )
+        )
+
+
+def test_compile_es_cedex_hashes_each_artifact_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import rivretrieve._internal.store.certification as certification
+    from rivretrieve._internal.providers.es_cedex.bulk import (
+        EsCedexCompileRequest,
+        compile_es_cedex,
+        download_es_cedex_history,
+    )
+    from rivretrieve._internal.store import StoreRoot
+
+    payloads = _sample_portal_payloads()
+    dl_dir = tmp_path / "dl"
+    dl_dir.mkdir()
+    downloaded = download_es_cedex_history(
+        dl_dir / "publisher-artifact.download",
+        today=date(2026, 12, 21),
+        transfer=lambda url, target: target.write_bytes(payloads[url]),
+    )
+    hash_calls: list[Path] = []
+    real_sha256 = certification.file_sha256
+
+    def spy_sha256(path: Path):
+        hash_calls.append(path)
+        return real_sha256(path)
+
+    monkeypatch.setattr(certification, "file_sha256", spy_sha256)
+    compile_es_cedex(
+        EsCedexCompileRequest(
+            publisher_artifacts=downloaded,
+            destination=StoreRoot(tmp_path / "store"),
+            built_at=datetime(2026, 12, 21, 14, 0, tzinfo=UTC),
+            compiler_version="0.1.0",
+        )
+    )
+    assert len(hash_calls) == 20
+
+
+def test_compile_es_cedex_multi_batch_unsorted_replay_and_abandoned_sqlite_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import gc
+    import sqlite3
+    import tempfile
+
+    from rivretrieve._internal.providers.es_cedex import bulk as bulk_mod
+    from rivretrieve._internal.store import StoreRoot
+    from rivretrieve._internal.store.integrity import audit_store
+
+    monkeypatch.setattr(bulk_mod, "ES_CEDEX_ROWS_PER_BATCH", 2)
+    payloads = _sample_portal_payloads(
+        extra_estaf_by_basin={"ebro": [_estaf_row("9001"), _estaf_row("9003")]},
+        afliq_rows_by_basin={
+            "ebro": [
+                "9003;01/01/2024;1.0;10.0\r\n",
+                "9001;02/01/2024;2.0;20.0\r\n",
+                "9002;03/01/2024;3.0;30.0\r\n",
+                "9001;01/01/2024;4.0;40.0\r\n",
+                "9003;04/01/2024;5.0;50.0\r\n",
+            ]
+        },
+    )
+    dl_dir = tmp_path / "dl"
+    dl_dir.mkdir()
+    downloaded = bulk_mod.download_es_cedex_history(
+        dl_dir / "publisher-artifact.download",
+        today=date(2026, 12, 21),
+        transfer=lambda url, target: target.write_bytes(payloads[url]),
+    )
+    store_root = StoreRoot(tmp_path / "store")
+    validated = bulk_mod.compile_es_cedex(
+        bulk_mod.EsCedexCompileRequest(
+            publisher_artifacts=downloaded,
+            destination=store_root,
+            built_at=datetime(2026, 12, 21, 14, 0, tzinfo=UTC),
+            compiler_version="0.1.0",
+        )
+    )
+    # 5 ebro rows + 9 other-basin rows = 14 records * 2 products = 28 emitted rows
+    assert audit_store(store_root, validated.manifest.provider_id).rows_checked == 28
+    part = pl.read_parquet(Path(store_root) / "product=caudal" / "year=2024" / "part-0.parquet")
+    assert part["station_id"].to_list() == ["9001", "9001", "9002", "9003", "9003"]
+    assert not list(tmp_path.glob(".es-cedex-spill-*"))
+
+    # Abandoned iterator closes SQLite connection before spill directory cleanup
+    events: list[str] = []
+    real_connect = sqlite3.connect
+    real_cleanup = tempfile.TemporaryDirectory.cleanup
+
+    class TrackedConnection:
+        def __init__(self, conn: sqlite3.Connection) -> None:
+            self._conn = conn
+
+        def __getattr__(self, name: str):
+            return getattr(self._conn, name)
+
+        def close(self) -> None:
+            events.append("sqlite_close")
+            self._conn.close()
+
+    def tracked_connect(*args, **kwargs):
+        return TrackedConnection(real_connect(*args, **kwargs))
+
+    def tracked_cleanup(self: tempfile.TemporaryDirectory[str]) -> None:
+        if Path(self.name).name.startswith(".es-cedex-spill-"):
+            events.append("spill_cleanup")
+        real_cleanup(self)
+
+    monkeypatch.setattr(sqlite3, "connect", tracked_connect)
+    monkeypatch.setattr(tempfile.TemporaryDirectory, "cleanup", tracked_cleanup)
+
+    dl_dir2 = tmp_path / "dl_abandoned"
+    dl_dir2.mkdir()
+    downloaded2 = bulk_mod.download_es_cedex_history(
+        dl_dir2 / "publisher-artifact.download",
+        today=date(2026, 12, 21),
+        transfer=lambda url, target: target.write_bytes(payloads[url]),
+    )
+    ordered_paths = tuple(item.path for item in downloaded2)
+    workspace = tmp_path / "abandoned_work"
+    workspace.mkdir()
+    stream = bulk_mod.decode_es_cedex_batches(
+        ordered_paths,
+        edition="2021-2022",
+        workspace=workspace,
+    )
+    iterator = iter(stream.batches)
+    # Advance to the first batch inside unsorted year 2020 (multi-basin station IDs) so SQLite sort is actively open
+    for batch in iterator:
+        if batch.rows["time"][0].year == 2020:
+            break
+    assert events == []
+    del batch, iterator, stream
+    gc.collect()
+
+    assert events == ["sqlite_close", "spill_cleanup"]
+    assert not list(workspace.glob(".es-cedex-spill-*"))
