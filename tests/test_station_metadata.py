@@ -114,63 +114,95 @@ def test_packaged_catalogues_are_strictly_v4_and_reject_v3(tmp_path: Path) -> No
         load_packaged_catalogue_artifact(copied, on_issue="raise")
 
 
-def test_usgs_elevation_scope_keeps_non_usgs_gauges_without_exposing_their_altitudes() -> None:
+def test_usgs_modern_metadata_projects_only_usgs_ogc_monitoring_locations() -> None:
     from rivretrieve._internal.providers.usgs_nwis.origins import STATION_METADATA_FIELDS
-    from rivretrieve._internal.providers.usgs_nwis.station_metadata import (
-        LEGACY_SITEFILE_SCOPE,
-        LEGACY_SITEFILE_USGS_SCOPE,
-        MODERN_SCOPE,
-        project_modern_station_metadata,
-    )
+    from rivretrieve._internal.providers.usgs_nwis.station_metadata import project_modern_station_metadata
 
     retrieved = RetrievedAt(datetime(2026, 1, 1, tzinfo=UTC))
     modern_native = stamp_native_table(
         pl.DataFrame(
             {
-                "station_id": ["001", "002", "003", "outside"],
-                "agency_code": ["USGS", "OTHER", "ANOTHER", "USGS"],
-                "monitoring_location_number": ["001", "002", "003", "outside"],
-                "monitoring_location_name": ["One", "Two", "Three", "Outside"],
-            }
+                "station_id": ["001", "outside"],
+                "agency_code": ["USGS", "USGS"],
+                "monitoring_location_number": ["001", "outside"],
+                "monitoring_location_id": ["USGS-001", "USGS-outside"],
+                "id": ["USGS-001", "USGS-outside"],
+                "monitoring_location_name": ["One", "Outside"],
+                "site_type_code": ["ST", "ST"],
+                "site_type": ["Stream", "Stream"],
+                "hydrologic_unit_code": ["02070008", "02070008"],
+                "basin_code": [None, None],
+                "drainage_area": [1.0, 9.0],
+                "contributing_drainage_area": [0.5, 8.0],
+                "altitude": [2.3, 10.0],
+                "vertical_datum": ["NAVD88", "NGVD29"],
+                "vertical_datum_name": ["North American Vertical Datum of 1988", "NGVD29"],
+                "altitude_accuracy": [0.1, 0.2],
+                "altitude_method_code": ["L", "L"],
+                "altitude_method_name": ["Level", "Level"],
+                "horizontal_positional_accuracy_code": ["S", "S"],
+                "horizontal_position_method_code": ["M", "M"],
+                "original_horizontal_datum": ["NAD83", "NAD83"],
+                "country_code": ["US", "US"],
+                "state_code": ["24", "24"],
+                "state_name": ["Maryland", "Maryland"],
+                "county_code": ["031", "031"],
+                "county_name": ["Montgomery County", "Montgomery County"],
+                "district_code": ["24", "24"],
+                "time_zone_abbreviation": ["EST", "EST"],
+                "uses_daylight_savings": ["Y", "Y"],
+            },
+            schema={
+                "station_id": pl.String,
+                "agency_code": pl.String,
+                "monitoring_location_number": pl.String,
+                "monitoring_location_id": pl.String,
+                "id": pl.String,
+                "monitoring_location_name": pl.String,
+                "site_type_code": pl.String,
+                "site_type": pl.String,
+                "hydrologic_unit_code": pl.String,
+                "basin_code": pl.String,
+                "drainage_area": pl.Float64,
+                "contributing_drainage_area": pl.Float64,
+                "altitude": pl.Float64,
+                "vertical_datum": pl.String,
+                "vertical_datum_name": pl.String,
+                "altitude_accuracy": pl.Float64,
+                "altitude_method_code": pl.String,
+                "altitude_method_name": pl.String,
+                "horizontal_positional_accuracy_code": pl.String,
+                "horizontal_position_method_code": pl.String,
+                "original_horizontal_datum": pl.String,
+                "country_code": pl.String,
+                "state_code": pl.String,
+                "state_name": pl.String,
+                "county_code": pl.String,
+                "county_name": pl.String,
+                "district_code": pl.String,
+                "time_zone_abbreviation": pl.String,
+                "uses_daylight_savings": pl.String,
+            },
         ),
         retrieved,
     )
-    legacy_native = stamp_native_table(
-        pl.DataFrame(
-            {
-                "site_no": ["001", "002", "003", "outside"],
-                "agency_cd": ["USGS", "OTHER", "ANOTHER", "USGS"],
-                "station_nm": ["One", "Two", "Three", "Outside"],
-                "drain_area_va": ["1.0", "2.0", "3.0", "9.0"],
-                "contrib_drain_area_va": ["0", "1.0", "2.0", "8.0"],
-                "alt_va": [" 002.30", "forbidden altitude A", "forbidden altitude B", "outside altitude"],
-                "alt_datum_cd": ["Published code", "forbidden datum A", "forbidden datum B", "outside datum"],
-            }
-        ),
-        retrieved,
-    )
-    stations = pl.DataFrame({"station_id": ["001", "002", "003"]})
-    before = legacy_native.data.clone()
-    result, catalog = project_modern_station_metadata(modern_native, legacy_native, stations, STATION_METADATA_FIELDS)
+    stations = pl.DataFrame({"station_id": ["001"]})
+    before = modern_native.data.clone()
+    result, catalog = project_modern_station_metadata(modern_native, stations, STATION_METADATA_FIELDS)
     assert_frame_equal(result.select("station_id").sort("station_id"), stations)
-    rows = {row["station_id"]: row for row in result.iter_rows(named=True)}
-    assert rows["001"]["alt_va"] == " 002.30"
-    assert rows["001"]["elevation_m"] == pytest.approx(2.3 * 0.3048)
-    assert rows["001"]["elevation_datum"] == "Published code"
-    assert rows["001"]["source_scopes"] == [LEGACY_SITEFILE_SCOPE, LEGACY_SITEFILE_USGS_SCOPE, MODERN_SCOPE]
-    for station in ("002", "003"):
-        assert rows[station]["alt_va"] is None
-        assert rows[station]["elevation_m"] is None
-        assert rows[station]["elevation_datum"] is None
-        assert rows[station]["source_scopes"] == [LEGACY_SITEFILE_SCOPE, MODERN_SCOPE]
-    assert result.sort("station_id")["drain_area_va"].to_list() == ["1.0", "2.0", "3.0"]
-    assert result.sort("station_id")["contrib_drain_area_va"].to_list() == ["0", "1.0", "2.0"]
-    assert result.sort("station_id")["station_name"].to_list() == ["One", "Two", "Three"]
-    alt_entry = next(entry for entry in catalog if entry["source_field"] == "alt_va")
+    row = result.row(0, named=True)
+    assert row["altitude"] == pytest.approx(2.3)
+    assert row["elevation_m"] == pytest.approx(2.3 * 0.3048)
+    assert row["elevation_datum"] == "NAVD88"
+    assert row["drainage_area"] == pytest.approx(1.0)
+    assert row["contributing_drainage_area"] == pytest.approx(0.5)
+    assert row["station_name"] == "One"
+    assert "source_scopes" not in result.columns
+    alt_entry = next(entry for entry in catalog if entry["source_field"] == "altitude")
     assert alt_entry["source_unit"] == "feet"
-    assert alt_entry["support_fact"] == "metadata.legacy_sitefile_usgs.alt_va"
-    assert alt_entry["datum_support_fact"] == "metadata.legacy_sitefile_usgs.alt_va.datum"
-    assert_frame_equal(legacy_native.data, before)
+    assert alt_entry["support_fact"] == "metadata.altitude"
+    assert alt_entry["datum_support_fact"] == "metadata.altitude.datum"
+    assert_frame_equal(modern_native.data, before)
 
 
 @pytest.mark.parametrize("provider", ["no_nve", "ca_eccc", "usgs_nwis", "pl_imgw"])

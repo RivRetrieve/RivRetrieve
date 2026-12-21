@@ -894,19 +894,67 @@ _US_STATE_FIPS = frozenset(
         "56",
     ]
 )
+_MODERN_STRING_METADATA_FIELDS: tuple[str, ...] = (
+    "monitoring_location_name",
+    "site_type_code",
+    "site_type",
+    "hydrologic_unit_code",
+    "basin_code",
+    "vertical_datum",
+    "vertical_datum_name",
+    "altitude_method_code",
+    "altitude_method_name",
+    "horizontal_positional_accuracy_code",
+    "horizontal_position_method_code",
+    "original_horizontal_datum",
+    "country_code",
+    "state_code",
+    "state_name",
+    "county_code",
+    "county_name",
+    "district_code",
+    "time_zone_abbreviation",
+    "uses_daylight_savings",
+)
+_MODERN_FLOAT_METADATA_FIELDS: tuple[str, ...] = (
+    "drainage_area",
+    "contributing_drainage_area",
+    "altitude",
+    "altitude_accuracy",
+)
 MODERN_STATION_SCHEMA = pl.Schema(
     {
         "agency_code": pl.String,
         "monitoring_location_number": pl.String,
         "station_id": pl.String,
         "monitoring_location_id": pl.String,
-        "monitoring_location_name": pl.String,
+        "id": pl.String,
+        **dict.fromkeys(_MODERN_STRING_METADATA_FIELDS, pl.String),
+        **dict.fromkeys(_MODERN_FLOAT_METADATA_FIELDS, pl.Float64),
         "latitude": pl.Float64,
         "longitude": pl.Float64,
         "crs": pl.String,
         "retrieved_at": pl.Datetime(time_unit="us", time_zone="UTC"),
     }
 )
+
+
+def _optional_modern_string(value: object, column: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise FatalContractError(f"Modern monitoring-location {column} must be a string or null")
+    return value
+
+
+def _optional_modern_float(value: object, column: str) -> float | None:
+    import math
+
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise FatalContractError(f"Modern monitoring-location {column} must be a finite number or null")
+    return float(value)
 
 
 def build_modern_stations(
@@ -917,13 +965,13 @@ def build_modern_stations(
     retrieved_at: RetrievedAt,
     retained_locations: tuple[str, ...] = (),
 ) -> tuple[NativeTable, StationCatalog]:
-    """Select modern locations with supported series in the declared geography.
+    """Select USGS-operated modern locations with supported series in the declared geography.
 
-    Explicitly retained locations may lie outside the 50 states and DC. Every
-    requested identity must resolve to a publisher feature, even when its
-    geometry is null. Missing responses are errors, not unlocated stations.
+    Only ``agency_code == "USGS"`` locations are admitted. Explicitly retained
+    locations may lie outside the 50 states and DC. Every requested identity
+    must resolve to a publisher feature, even when its geometry is null.
     ``baseline_locations`` preserves public IDs for previously registered source
-    identities. New colliding station numbers use agency-qualified IDs.
+    identities so colliding USGS gauges retain agency-qualified IDs.
     """
     import math
 
@@ -942,6 +990,8 @@ def build_modern_stations(
         if location != f"{agency}-{number}" or properties.get("id", location) != location or location in seen:
             raise FatalContractError("Modern monitoring-location identity is inconsistent or duplicated")
         seen.add(location)
+        if agency != "USGS":
+            continue
         if location not in retained_locations:
             country = properties.get("country_code")
             if not isinstance(country, str) or not country:
@@ -953,9 +1003,12 @@ def build_modern_stations(
                 continue
             if not isinstance(state, str) or state not in _US_STATE_FIPS:
                 raise FatalContractError("Modern monitoring-location has unresolved source state_code")
-        name = properties.get("monitoring_location_name")
-        if name is not None and not isinstance(name, str):
-            raise FatalContractError("Modern monitoring-location name must be a string or null")
+        metadata_values: dict[str, object] = {
+            column: _optional_modern_string(properties.get(column), column) for column in _MODERN_STRING_METADATA_FIELDS
+        }
+        metadata_values.update(
+            {column: _optional_modern_float(properties.get(column), column) for column in _MODERN_FLOAT_METADATA_FIELDS}
+        )
         latitude = longitude = None
         if "geometry" not in feature:
             raise FatalContractError("Modern monitoring-location has no geometry field")
@@ -981,7 +1034,8 @@ def build_modern_stations(
                 "agency_code": agency,
                 "monitoring_location_number": number,
                 "monitoring_location_id": location,
-                "monitoring_location_name": name,
+                "id": location,
+                **metadata_values,
                 "latitude": latitude,
                 "longitude": longitude,
                 "crs": "unknown" if geometry is None else "EPSG:4326",
@@ -1101,14 +1155,10 @@ def write_catalogue(
     from rivretrieve._internal.providers.usgs_nwis.origins import (
         SELECTED_SOURCE_ROLES,
         STATION_METADATA_NOTICE,
-        bind_legacy_metadata_conflicts,
         selected_role_inputs,
         selected_station_metadata_fields,
     )
-    from rivretrieve._internal.providers.usgs_nwis.station_metadata import (
-        legacy_metadata_conflicts,
-        project_modern_station_metadata,
-    )
+    from rivretrieve._internal.providers.usgs_nwis.station_metadata import project_modern_station_metadata
 
     if catalogue.source_descriptions is None:
         raise FatalContractError(
@@ -1123,7 +1173,7 @@ def write_catalogue(
     if catalogue.retained_series_ids:
         selected_role_inputs(acquisition_provenance, "retained_historical_metadata")
     if legacy_table is None:
-        raise FatalContractError("Modern publication requires explicit legacy enrichment and claims input")
+        raise FatalContractError("Modern publication requires explicit legacy claims input")
 
     prov_terms = verified_provider_terms(
         acquisition_provenance.source_records,
@@ -1144,10 +1194,8 @@ def write_catalogue(
         raise FatalContractError("USGS metadata requires a native station identity field")
     metadata_fields = selected_station_metadata_fields(provenance)
     station_metadata, metadata_field_catalog = project_modern_station_metadata(
-        native_table, legacy_table, catalogue.stations, metadata_fields
+        native_table, catalogue.stations, metadata_fields
     )
-    conflicts = legacy_metadata_conflicts(native_table, legacy_table, metadata_fields)
-    provenance = bind_legacy_metadata_conflicts(provenance, conflicts)
 
     def _verify_source_descriptions(metadata: Mapping[str, bytes]) -> None:
         if (
@@ -1188,20 +1236,11 @@ def write_catalogue(
         ),
         station_metadata_notice=STATION_METADATA_NOTICE,
         transformation_implementations={
-            **{
-                f"selected_{role}": (
-                    "src/rivretrieve/_internal/providers/usgs_nwis/origins.py",
-                    "build_modern_acquisition_provenance",
-                )
-                for role in SELECTED_SOURCE_ROLES
-            },
-            **{
-                f"usgs_sitefile_conflict.{station}.{field}": (
-                    "src/rivretrieve/_internal/providers/usgs_nwis/station_metadata.py",
-                    "project_modern_station_metadata",
-                )
-                for station, field in conflicts
-            },
+            f"selected_{role}": (
+                "src/rivretrieve/_internal/providers/usgs_nwis/origins.py",
+                "build_modern_acquisition_provenance",
+            )
+            for role in SELECTED_SOURCE_ROLES
         },
         extra_files={
             "monitoring_locations.json": (json.dumps(locations, sort_keys=True, separators=(",", ":")) + "\n").encode()
@@ -1302,7 +1341,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise FatalContractError("Rebuilt modern stations differ from the adopted native projection")
         from rivretrieve._internal.providers.usgs_nwis.origins import selected_role_inputs
 
-        legacy_facts = set(selected_role_inputs(provenance, "legacy_sitefile_attributes"))
+        legacy_facts = set(selected_role_inputs(provenance, "legacy_series_claims"))
         legacy_inputs = [
             item
             for item in build_inputs.inputs

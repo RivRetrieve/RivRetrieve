@@ -374,12 +374,35 @@ def test_endpoint_scoped_metadata_distinguishes_telemetry_only_absence_from_owf_
     assert rows["200675"]["orogr.Einzugsgebiet [km²]"] is None
     assert rows["209486"]["drainage_area_km2"] == pytest.approx(55.3)
     assert rows["209486"]["orogr.Einzugsgebiet [km²]"] == "55,3"
+    assert rows["209486"]["messstellenart"] == "Oberflächengewässer-Messstelle Durchfluss"
+    assert rows["209486"]["dienststelle"] == "HD-Niederösterreich"
+    assert rows["209486"]["errichtet"] == 1980
+    assert rows["209486"]["aufgelassen"] is None
+    assert rows["209486"]["hd"] == "Niederösterreich"
+    assert rows["200675"]["messstellenart"] is None
+    assert rows["200675"]["hd"] == "Niederösterreich"
     assert rows["200675"]["elevation_m"] is None
     assert rows["209486"]["elevation_m"] is None
     area_entry = next(entry for entry in catalog if entry["source_field"] == "orogr.Einzugsgebiet [km²]")
     assert area_entry["dtype"] == "String"
     assert area_entry["source_unit"] == "km²"
     assert area_entry["core_column"] == "drainage_area_km2"
+    assert area_entry["description"] is not None
+    assert area_entry["reference_url"] is not None
+    by_key = {(entry["source_scope"], entry["source_field"]): entry for entry in catalog if entry["source_scope"]}
+    assert set(by_key) == {
+        ("messstellen_owf", "name"),
+        ("messstellen_owf", "gewaesser"),
+        ("messstellen_owf", "messstellenart"),
+        ("messstellen_owf", "dienststelle"),
+        ("messstellen_owf", "errichtet"),
+        ("messstellen_owf", "aufgelassen"),
+        ("owf_stammdaten", "orogr.Einzugsgebiet [km²]"),
+        ("pegel_aktuell", "messstelle"),
+        ("pegel_aktuell", "gewasser"),
+        ("pegel_aktuell", "hd"),
+    }
+    assert all(entry["description"] and entry["reference_url"] for entry in by_key.values())
 
 
 def test_source_descriptions_admit_cm_with_gauge_zero_and_group_stations():

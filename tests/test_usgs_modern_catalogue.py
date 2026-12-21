@@ -539,14 +539,15 @@ def test_modern_station_scope_refuses_unresolved_geography(country, state):
         )
 
 
-@pytest.mark.parametrize(
-    "baseline,expected", [({"001": "CA574-001"}, ["001", "USGS-001"]), ({}, ["CA574-001", "USGS-001"])]
-)
-def test_modern_collision_preserves_explicit_baseline(baseline, expected):
+@pytest.mark.parametrize("baseline,expected", [({"001": "CA574-001"}, ["USGS-001"]), ({}, ["001"])])
+def test_modern_collision_drops_non_usgs_and_preserves_baseline_collision_id(baseline, expected):
     from datetime import UTC, datetime
 
     from rivretrieve._internal.catalogues.native import RetrievedAt
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import build_modern_stations
+    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import (
+        build_modern_catalogue,
+        build_modern_stations,
+    )
 
     features = [
         {
@@ -558,6 +559,10 @@ def test_modern_collision_preserves_explicit_baseline(baseline, expected):
                 "monitoring_location_number": "001",
                 "country_code": "US",
                 "state_code": "06",
+                "monitoring_location_name": f"{agency} Gauge",
+                "drainage_area": 10.0,
+                "altitude": 100.0,
+                "vertical_datum": "NAVD88",
             },
         }
         for agency in ("USGS", "CA574")
@@ -569,8 +574,11 @@ def test_modern_collision_preserves_explicit_baseline(baseline, expected):
         baseline_locations=baseline,
     )
     assert stations["station_id"].to_list() == expected
-    assert native.data["monitoring_location_number"].to_list() == ["001", "001"]
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import build_modern_catalogue
+    assert native.data["agency_code"].to_list() == ["USGS"]
+    assert native.data["id"].to_list() == ["USGS-001"]
+    assert native.data["drainage_area"].to_list() == [10.0]
+    assert native.data["altitude"].to_list() == [100.0]
+    assert native.data["vertical_datum"].to_list() == ["NAVD88"]
 
     series = [
         {
@@ -602,13 +610,9 @@ def test_modern_collision_preserves_explicit_baseline(baseline, expected):
         series, features, baseline_locations=baseline, retrieved_at=RetrievedAt(datetime(2026, 11, 1, tzinfo=UTC))
     )
     assert {(item.station_id, item.product_id) for item in catalogue.source_descriptions.descriptions} == {
-        (expected[0], "discharge_daily_mean"),
-        ("USGS-001", "stage_instantaneous"),
+        (expected[0], "stage_instantaneous"),
     }
-
-    assert dict(native.data.select("station_id", "monitoring_location_id").iter_rows()) == dict(
-        zip(expected, ["CA574-001", "USGS-001"], strict=True)
-    )
+    assert dict(native.data.select("station_id", "monitoring_location_id").iter_rows()) == {expected[0]: "USGS-001"}
 
 
 def test_baseline_station_without_supported_series_remains_registered():
