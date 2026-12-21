@@ -149,6 +149,7 @@ established. A dash means the provider declares no field for that role.
 | [`fr_hubeau`](providers/fr_hubeau.md) | `libelle_station` | `libelle_cours_eau`, `libelle_masse_eau` | `surface_bv` (km²) | `altitude_ref_alti_station` (m) | `altitude`, `altitude_site`, `code_bassin`, `code_commune`, `code_commune_station`, `code_cours_eau`, `code_departement`, `code_eu_bassin`, `code_eu_masse_eau`, `code_finalite_station`, `code_masse_eau`, `code_regime_station`, `code_region`, `code_sandre_reseau_station`, `code_site`, `code_sous_bassin`, `code_systeme_alti_site`, `code_troncon_hydro`, `date_fermeture_station`, `date_mise_en_service`, `date_mise_hors_service`, `date_ouverture_station`, `en_service`, `influence_locale_station`, `libelle_bassin`, `libelle_commune`, `libelle_departement`, `libelle_region`, `libelle_site`, `libelle_sous_bassin`, `nature_station`, `qualification_donnees_station`, `superficie_reelle`, `superficie_topo`, `type_entite_hydro`, `type_station` |
 | [`fr_hydroportail`](providers/fr_hydroportail.md) | `label` | — | — | — | `entityStatus`, `site_bookmarkCode`, `site_label` |
 | [`ie_opw`](providers/ie_opw.md) | `station_name` | `WTO_OBJECT` | `CATCHMENT_SIZE` (km²) | — | `FFWS`, `RBD`, `Stn_Class`, `catchment_name`, `station_gauge_datum`, `station_gauge_datum_unit`, `station_status` |
+| [`il_iwa`](providers/il_iwa.md) | `שם עברית` | — | `שטח היקוות (קמ''ר)` (km2) | — | `מספר קבוצה`, `סטטוס תחנה נוכחי`, `שטח משותף`, `שם אנגלית`, `תאריך הקמה`, `תחום התנקזות של נחל ראשי` |
 | [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) | `basin_name`, `macroarea_name`, `maintainer`, `municipality_name`, `owner`, `province_name`, `region_name`; `river_gauge_datum` (m) |
 | [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) | `NAME_D`, `NAME_DE`, `NAME_E`, `NAME_EN`, `NAME_L`, `NAME_LD` |
 | [`it_piemonte`](providers/it_piemonte.md) | `denominazione`, `name`, `stazione` | `corso_acqua`, `river` | `basin_surface`, `superficie_bacino` (km2) | `quota_stazione`, `quote` (m) | `area`, `bacino_idrografico`, `basin`, `codice_istat_comune`, `codice_stazione`, `comune`, `data_fine_dati`, `data_inizio_dati`, `date_start_publication`, `indirizzo_localita`, `locality`, `municipality`, `note`, `periodo`, `province`, `province_sign`, `region`, `sigla_prov`, `station_type`, `tipo_staz`; `zero_hydrometric`, `zero_idrometrico` (m) |
@@ -599,6 +600,22 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `FFWS` | - | Yes | `String` | - | `hydro_stations` | Not documented | - |
 | `station_gauge_datum` | - | Yes | `Float64` | - | `hydro_stations` | Staff-gauge zero level referenced to Ordnance Datum (not ground elevation; datum name recorded in station_gauge_datum_unit). | [Agency docs](https://waterlevel.ie/hydro-data/html/wldatacollection.html) |
 | `station_gauge_datum_unit` | - | Yes | `String` | - | `hydro_stations` | Ordnance Datum reference label for station_gauge_datum (such as Malin Head OSGM15 or Poolbeg). | [Agency docs](https://waterlevel.ie/hydro-data/html/wldatacollection.html) |
+
+</details>
+
+<details>
+<summary><code>il_iwa</code> (8 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `שם עברית` | `station_name` | No | `String` | - | `hydro_station` | Not documented | - |
+| `שטח היקוות (קמ''ר)` | `drainage_area_km2` | No | `Float64` | `km2` | `hydro_station` | Not documented | - |
+| `תחום התנקזות של נחל ראשי` | - | Yes | `String` | - | `hydro_station` | Not documented | - |
+| `שם אנגלית` | - | Yes | `String` | - | `hydro_station` | Not documented | - |
+| `תאריך הקמה` | - | Yes | `String` | - | `hydro_station` | Not documented | - |
+| `שטח משותף` | - | Yes | `String` | - | `hydro_station` | Indicator ('כן' = yes, 'לא' = no) flagging a drainage-basin area with at least 20% artificial disturbance (such as a reservoir or diversion), per hydro_station resource notes. | [Agency docs](https://data.gov.il/api/3/action/package_show?id=hydro_station) |
+| `מספר קבוצה` | - | Yes | `String` | - | `hydro_station` | Not documented | - |
+| `סטטוס תחנה נוכחי` | - | Yes | `String` | - | `hydro_station` | Current operational status of the station ('פעילה' = active, 'לא פעילה' = inactive). Informational only; reflects the 18 December 2026 snapshot (resource modified 1 December 2026) and may since have changed. | [Agency docs](https://data.gov.il/api/3/action/package_show?id=hydro_station) |
 
 </details>
 
