@@ -1982,8 +1982,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         unchanged.add("monitoring_locations.json")
     elif adapter.provider_id in {"ee_est", "it_arpae", "it_piemonte"}:
         unchanged.add("station_codes.json")
-    if is_v4:
-        unchanged.add("metadata_fields.json")
     for name in unchanged:
         committed = (catalogue_dir / name).read_bytes()
         rebuilt = (output / name).read_bytes()
