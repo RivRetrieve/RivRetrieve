@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import math
 import re
 import tempfile
@@ -190,6 +191,7 @@ def _classify_artifact_spec(
             break
     if matched_slug is None:
         raise ValueError(f"es_cedex artifact filename {name!r} does not match <basin>-{table}.csv")
+    normalize_cedex_csv_url(artifact.url, expected_basin_slug=matched_slug)
     return matched_slug, table, edition
 
 
@@ -293,7 +295,7 @@ def _parse_estaf_files(
         if b"\x00" in raw_bytes:
             raise ValueError(f"NUL byte is not permitted in es_cedex {slug}/estaf.csv")
         text = raw_bytes.decode("iso-8859-1")
-        reader = csv.DictReader(text.splitlines(), delimiter=";")
+        reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=";")
         if not reader.fieldnames:
             raise ValueError(f"Empty es_cedex {slug}/estaf.csv")
         required = {"indroea", "observ1", "comentario"}

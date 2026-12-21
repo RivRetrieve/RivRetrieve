@@ -33,6 +33,18 @@ EXPECTED_BASIN_INDEX_PAGES: Final[dict[str, str]] = {
     "SEGURA_csv.asp": "segura",
     "TAJO_csv.asp": "tajo",
 }
+EXPECTED_BASIN_URL_FOLDERS: Final[dict[str, str]] = {
+    "galicia-costa": "GALICIA COSTA",
+    "cantabrico": "CANTABRICO",
+    "duero": "DUERO",
+    "ebro": "EBRO",
+    "guadalquivir": "GUADALQUIVIR",
+    "guadiana": "GUADIANA",
+    "jucar": "JUCAR",
+    "mino-sil": "MIÑO-SIL",
+    "segura": "SEGURA",
+    "tajo": "TAJO",
+}
 _EXPECTED_PAGE_BY_LOWER: Final[dict[str, tuple[str, str]]] = {
     page.casefold(): (page, slug) for page, slug in EXPECTED_BASIN_INDEX_PAGES.items()
 }
@@ -162,7 +174,11 @@ def parse_demarcaciones_html(content: bytes) -> tuple[BasinIndexLink, ...]:
     return tuple(found[slug] for slug in sorted(found))
 
 
-def normalize_cedex_csv_url(raw_href: str) -> tuple[str, str, Literal["afliq", "estaf"]]:
+def normalize_cedex_csv_url(
+    raw_href: str,
+    *,
+    expected_basin_slug: str | None = None,
+) -> tuple[str, str, Literal["afliq", "estaf"]]:
     """Normalize and validate one CEDEX ``estaf.csv`` or ``afliq.csv`` URL.
 
     Rewrites ``ceh-flumen64.cedex.es`` to ``ceh.cedex.es``, converts Windows
@@ -217,6 +233,16 @@ def normalize_cedex_csv_url(raw_href: str) -> tuple[str, str, Literal["afliq", "
     ):
         raise ValueError(f"es_cedex CSV URL has invalid basin segment {basin_seg!r}: {raw_href!r}")
 
+    if expected_basin_slug is not None:
+        expected_folder = EXPECTED_BASIN_URL_FOLDERS.get(expected_basin_slug)
+        if expected_folder is None:
+            raise ValueError(f"Unsupported es_cedex basin_slug: {expected_basin_slug!r}")
+        if decoded_basin.casefold() != expected_folder.casefold():
+            raise ValueError(
+                f"es_cedex CSV URL basin folder {decoded_basin!r} does not match expected basin "
+                f"{expected_basin_slug!r} ({expected_folder!r}): {raw_href!r}"
+            )
+
     encoded_basin = _percent_encode_segment(decoded_basin)
     normalized_url = f"{CANONICAL_ORIGIN}{ANUARIO_BASE_PATH}/{edition_seg}/{encoded_basin}/{decoded_filename}"
     return normalized_url, edition, table
@@ -233,7 +259,7 @@ def parse_basin_index_html(content: bytes, basin_slug: str) -> tuple[CedexArtifa
         basename = cleaned.split("?", 1)[0].split("#", 1)[0].rsplit("/", 1)[-1]
         if basename.casefold() not in _TARGET_TABLES:
             continue
-        url, edition, table = normalize_cedex_csv_url(raw_href)
+        url, edition, table = normalize_cedex_csv_url(raw_href, expected_basin_slug=basin_slug)
         if table in found:
             raise ValueError(f"es_cedex basin {basin_slug!r} contains duplicate {table}.csv link")
         found[table] = CedexArtifactPlan(
@@ -298,6 +324,7 @@ __all__ = [
     "CANONICAL_ORIGIN",
     "DEMARCACIONES_URL",
     "EXPECTED_BASIN_INDEX_PAGES",
+    "EXPECTED_BASIN_URL_FOLDERS",
     "LEGACY_REDIRECT_ORIGIN",
     "BasinIndexLink",
     "CedexArtifactPlan",
