@@ -244,11 +244,12 @@ Station metadata (`rr.metadata(selection)`) exposes three native KiWIS fields:
 
 - `station_name` from `station_name` (`338/338`)
 - `water_body_name` from `river_name` (`338/338`)
-- `drainage_area` from `CATCHMENT_SIZE` in `km2` (`257/338` positive numeric
-  values; the remaining `81/338` gauges, including `7102` Liège, preserve
-  `source_null` where SPW omits `CATCHMENT_SIZE` or writes `"0,00 km²"`)
-- `elevation` is omitted (`no_metadata` across all `338` gauges) because KiWIS
-  leaves `station_elevation` unpopulated on `336/338` flowing-water gauges
+- `drainage_area_km2` from `CATCHMENT_SIZE` in `km2` (`257/338` positive numeric
+  values; the remaining `81/338` gauges, including `7102` Liège, are `null`
+  where SPW omits `CATCHMENT_SIZE` or writes `"0,00 km²"`)
+- `elevation_m` and `elevation_datum` are `null` (no elevation field is
+  declared in `rr.metadata_fields("be_wal")`) because KiWIS leaves
+  `station_elevation` unpopulated on `336/338` flowing-water gauges
 
 Coordinates (`latitude` and `longitude`) come verbatim from KiWIS WGS 84 columns
 (`crs="EPSG:4326"`).

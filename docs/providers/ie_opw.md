@@ -110,11 +110,13 @@ filtered from `571` entries in OPW's static `stations.json` snapshot (2026-11-23
   live chart API (`waterlevel.ie/data/`) are outside RivRetrieve's scope.
 
 Station metadata across the `385` river gauges exposes `station_name` (`385` gauges),
-`WTO_OBJECT` as `water_body_name` (`383` present, `2` blank as `source_null` at
-`09045` and `14124`), and `CATCHMENT_SIZE` in inline `km²` as `drainage_area`
-(`380` present, including verbatim `"0.00 km²"` preserved at `25340`, `27011`, and
-`30017`; `5` blank as `source_null`). `elevation` is omitted (`no_metadata`)
-because `station_elevation` is blank across river stations and `station_gauge_datum`
+`WTO_OBJECT` in core `water_body_name` (`383` present, `2` blank as `null` at
+`09045` and `14124`), and `CATCHMENT_SIZE` in inline `km²` parsed into core
+`drainage_area_km2` (`380` present, including `0.0` at `25340`, `27011`, and
+`30017`, with verbatim strings such as `"0.00 km²"` preserved in `extra=True`;
+`5` blank as `null`). Core `elevation_m` and `elevation_datum` are `null` (no
+elevation field is declared in `rr.metadata_fields("ie_opw")`) because
+`station_elevation` is blank across river stations and `station_gauge_datum`
 records local staff-gauge zero height above Ordnance Datum rather than station
 elevation.
 

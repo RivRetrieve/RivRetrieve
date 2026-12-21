@@ -220,12 +220,12 @@ different gauges as elevations above sea level.
 Station metadata from `rr.metadata(selection)` exposes two native fields from
 Alerta5:
 
-- `nombre` as `station_name` (populated for all `829` river gauges), and
-- `rio` in `water_body_name_value` (populated for `353` gauges and `null` at the
+- `nombre` in `station_name` (populated for all `829` river gauges), and
+- `rio` in `water_body_name` (populated for `353` gauges and `null` at the
   remaining `476` gauges where Alerta5 leaves `rio` empty).
 
-Both `drainage_area_*` and `elevation_*` columns are `null` (`state="no_metadata"`
-in `rr.metadata(selection, view="source")`):
+Core `drainage_area_km2`, `elevation_m`, and `elevation_datum` are `null`, and
+`rr.metadata_fields("ar_ina")` declares no drainage-area or elevation fields:
 
 - Alerta5's station inventory does not publish catchment areas, and its optional
   basin-polygon endpoint covers fewer than 3% of river gauges while mixing total

@@ -48,6 +48,23 @@ def test_camels_example_selects_documented_gauges_without_network(monkeypatch, c
     assert_frame_equal(rr.as_frame(scope["camels"]).select(expected.columns), expected)
 
 
+@pytest.mark.usefixtures("reuse_packaged_catalogues")
+def test_camels_example_metadata_block_runs_offline(capsys):
+    text = (ROOT / "docs/examples/camels-us.md").read_text(encoding="utf-8")
+    match = re.search(
+        r"```python\n(meta = rr\.metadata\(.*?)```\n\nOutput:\n\n```text\n(.*?)```",
+        text,
+        re.DOTALL,
+    )
+    assert match is not None
+    metadata_block, expected_output = match.groups()
+    gauges = rr.find(provider="usgs_nwis", quantity="discharge", frequency="P1D", statistic="mean")
+    camels = rr.pick(gauges, station=["01013500", "01022500", "01030500"])
+    scope = {"pl": pl, "rr": rr, "camels": camels}
+    exec(compile(metadata_block, "camels-us.md:metadata", "exec"), scope)
+    assert capsys.readouterr().out == expected_output
+
+
 PAGES = [
     "README.md",
     "docs/README.md",
@@ -65,6 +82,7 @@ PAGES = [
     "docs/development-conventions.md",
     "docs/contributing.md",
     "docs/maintenance/testing.md",
+    "docs/maintenance/provider-ports.md",
     "docs/maintenance/station-explorer-preview.md",
     "CONTEXT.md",
 ]
@@ -304,26 +322,46 @@ def test_metadata_fields_check_detects_clean_drifted_and_missing_markers(tmp_pat
     namespace = runpy.run_path(str(ROOT / "docs/scripts/metadata_fields.py"))
     start = namespace["START"]
     end = namespace["END"]
+    guides_start = namespace["GUIDES_START"]
+    guides_end = namespace["GUIDES_END"]
     sync_page = namespace["sync_page"]
-    generated = namespace["table"]()
+    generated_table = namespace["table"]()
+    generated_guides = namespace["field_guides"]()
 
     sync_page(ROOT / "docs/station-metadata.md", check=True)
 
+    valid_page = (
+        f"Header\n\n{start}\n{generated_table}\n{end}\n\n{guides_start}\n{generated_guides}\n{guides_end}\n\nFooter\n"
+    )
     page_copy = tmp_path / "station-metadata.md"
-    page_copy.write_text(f"Header\n\n{start}\n{generated}\n{end}\n\nFooter\n", encoding="utf-8")
+    page_copy.write_text(valid_page, encoding="utf-8")
     sync_page(page_copy, check=True)
 
-    page_copy.write_text(f"Header\n\n{start}\n| drifted |\n{end}\n\nFooter\n", encoding="utf-8")
+    page_copy.write_text(
+        f"Header\n\n{start}\n| drifted |\n{end}\n\n{guides_start}\n{generated_guides}\n{guides_end}\n\nFooter\n",
+        encoding="utf-8",
+    )
     with pytest.raises(SystemExit) as drifted:
         sync_page(page_copy, check=True)
     assert drifted.value.code != 0
     assert "--write" in str(drifted.value)
 
+    page_copy.write_text(
+        f"Header\n\n{start}\n{generated_table}\n{end}\n\n{guides_start}\n<details>drifted</details>\n{guides_end}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit) as drifted_guides:
+        sync_page(page_copy, check=True)
+    assert drifted_guides.value.code != 0
+    assert "--write" in str(drifted_guides.value)
+
     for malformed in (
-        f"Header\n{generated}\n{end}\n",
-        f"Header\n{start}\n{generated}\n",
-        f"Header\n{end}\n{generated}\n{start}\n",
-        f"{start}\n{start}\n{generated}\n{end}\n",
+        f"Header\n{generated_table}\n{end}\n{guides_start}\n{generated_guides}\n{guides_end}\n",
+        f"Header\n{start}\n{generated_table}\n{guides_start}\n{generated_guides}\n{guides_end}\n",
+        f"Header\n{end}\n{generated_table}\n{start}\n{guides_start}\n{generated_guides}\n{guides_end}\n",
+        f"{start}\n{start}\n{generated_table}\n{end}\n{guides_start}\n{generated_guides}\n{guides_end}\n",
+        f"Header\n{start}\n{generated_table}\n{end}\n",
+        f"Header\n{start}\n{generated_table}\n{end}\n{guides_end}\n{generated_guides}\n{guides_start}\n",
     ):
         page_copy.write_text(malformed, encoding="utf-8")
         with pytest.raises(SystemExit) as bad_markers:
@@ -334,6 +372,72 @@ def test_metadata_fields_check_detects_clean_drifted_and_missing_markers(tmp_pat
     with pytest.raises(SystemExit) as missing:
         sync_page(tmp_path / "does-not-exist.md", check=True)
     assert missing.value.code != 0
+
+
+@pytest.mark.usefixtures("reuse_packaged_catalogues")
+def test_metadata_field_guides_render_all_providers_and_populated_docs():
+    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
+    from rivretrieve._internal.station_metadata import METADATA_FIELDS_SCHEMA
+
+    namespace = runpy.run_path(str(ROOT / "docs/scripts/metadata_fields.py"))
+    rendered = namespace["field_guides"]()
+
+    for provider_id in BUILTIN_PROVIDER_IDS:
+        assert f"<summary><code>{provider_id}</code>" in rendered
+
+    assert "<summary><code>fr_hydroportail</code> (0 fields)</summary>" in rendered
+    assert "<summary><code>th_thaiwater</code> (0 fields)</summary>" in rendered
+
+    synthetic = pl.DataFrame(
+        [
+            {
+                "provider_id": "demo_documented",
+                "column": "alt_va",
+                "source_field": "alt_va",
+                "core_column": "elevation_m",
+                "in_extra": True,
+                "dtype": "String",
+                "source_unit": "feet",
+                "datum": None,
+                "datum_column": "alt_datum_cd",
+                "source_scope": "legacy_sitefile",
+                "support_fact": "metadata.legacy_sitefile.alt_va",
+                "datum_support_fact": "metadata.legacy_sitefile.alt_va.datum",
+                "description": "Gage | land-surface altitude.",
+                "reference_url": "https://example.org/docs/alt_(va)|1",
+            },
+            {
+                "provider_id": "demo_minimal",
+                "column": "station_name",
+                "source_field": "station_name",
+                "core_column": "station_name",
+                "in_extra": False,
+                "dtype": "String",
+                "source_unit": None,
+                "datum": None,
+                "datum_column": None,
+                "source_scope": None,
+                "support_fact": "metadata.station_name",
+                "datum_support_fact": None,
+                "description": None,
+                "reference_url": None,
+            },
+        ],
+        schema=METADATA_FIELDS_SCHEMA,
+    )
+    sample = namespace["render_field_guides"](
+        synthetic,
+        ["demo_documented", "demo_empty", "demo_minimal"],
+    )
+    assert r"Gage \| land-surface altitude." in sample
+    assert "[Agency docs](https://example.org/docs/alt_%28va%29%7C1)" in sample
+    assert "from `alt_datum_cd`" in sample
+    assert "<summary><code>demo_empty</code> (0 fields)</summary>" in sample
+    minimal_section = sample.split("<summary><code>demo_minimal</code> (1 field)</summary>", 1)[1]
+    assert "| Source unit |" not in minimal_section
+    assert "| Datum |" not in minimal_section
+    assert "| Source scope |" not in minimal_section
+    assert "Not documented" in minimal_section
 
 
 def test_metadata_fields_cli_check_and_mutual_exclusion():

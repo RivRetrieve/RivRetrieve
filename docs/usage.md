@@ -93,13 +93,18 @@ source_attributes = rr.metadata(chosen_gauges, extra=True)
 field_guide = rr.metadata_fields(chosen_gauges)
 ```
 
-The station table contains names and coordinates with their CRS, plus lists of
-water-body, drainage-area and elevation fields. When the provider gives a gauge no
-name, or several different names, the summary name is null. The source view
-preserves names and separate drainage-area fields with exact values, units where
-established, and explicit absence states. Both views work offline. The
-[column table](station-metadata.md#columns-at-a-glance) lists what to expect, and
-[station metadata](station-metadata.md) explains how to interpret it.
+`rr.metadata(selection)` returns one row per gauge in a fixed ten-column shared
+core table (names, coordinates and CRS, gross drainage area in `km²`, elevation
+in `m`, and verbatim vertical datum). When a provider gives no name or conflicting
+names across fields, the core scalar is null. Pass `extra=True` (or explicit
+column names) on a single-provider selection to attach verbatim typed
+provider-specific columns, use `rr.metadata_by_provider(selection)` for
+multi-provider extra columns, and call `rr.metadata_fields(target)` to inspect
+all declared fields, core mappings, units, datums, and agency documentation links.
+All three functions work offline. The
+[column table](station-metadata.md#columns-at-a-glance) lists the shared core
+columns, and [station metadata](station-metadata.md) explains how to interpret
+them.
 
 ### Save a selection
 

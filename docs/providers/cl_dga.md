@@ -169,15 +169,16 @@ dates vary across the network, and neither archive contains records before
 1960. Treat this station count and date span as observations from the verified
 snapshot, rather than permanent availability promises.
 
-Packaged station metadata exposes `NOMBRE ESTACION` as station name and positive
-`ALTITUD` values in metres (`m`, vertical datum unknown) as elevation. Water-body
-names and drainage areas are not published in these files, and horizontal
-coordinate reference systems (`crs`) remain unknown. Placeholder `ALTITUD=0`
-entries (present at 84 of the 784 stations in the verified snapshot) are
-withheld as `source_null` rather than returned as `0 m`. See the
-[station metadata guide](../station-metadata.md) and
-[Fields by provider](../station-metadata.md#fields-by-provider) for shared
-columns, source-view inspection, and metadata structure.
+Packaged station metadata exposes `NOMBRE ESTACION` in core `station_name` and
+positive `ALTITUD` values in metres (`m`, vertical datum unknown) in core
+`elevation_m` (with verbatim integer `ALTITUD` also available via `extra=True`).
+Water-body names and drainage areas are not published in these files, and
+horizontal coordinate reference systems (`crs`) remain unknown. Placeholder
+`ALTITUD=0` entries (present at 84 of the 784 stations in the verified snapshot)
+are withheld as `null` rather than returned as `0 m`. See the
+[station metadata guide](../station-metadata.md),
+[Fields by provider](../station-metadata.md#fields-by-provider), and
+`rr.metadata_fields("cl_dga")` for shared columns and field metadata.
 
 ## Time and data status
 

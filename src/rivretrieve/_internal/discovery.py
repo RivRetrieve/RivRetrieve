@@ -1180,6 +1180,16 @@ def metadata_by_provider(
     dict[str, polars.DataFrame]
         Mapping from sorted ``provider_id`` to its metadata DataFrame, or ``{}``
         for an empty selection.
+
+    Raises
+    ------
+    TypeError
+        If ``selection`` is not a selection or ``extra`` has an unsupported type.
+    ValueError
+        If an explicitly requested extra column is unknown or losslessly mapped
+        into a shared core column for a selected provider.
+    FatalContractError
+        If packaged metadata violates its schema, catalog, or station scope.
     """
     stations = _selection_station_keys(selection)
     include_extra, requested = _normalize_metadata_extra(extra)
@@ -1200,6 +1210,10 @@ def metadata_by_provider(
 def metadata_fields(target: _Selection | str | None = None) -> pl.DataFrame:
     """Inspect declared station metadata fields and core mappings offline.
 
+    Descriptions in the returned table are plain-English convenience summaries
+    of official agency documentation, not official agency definitions; consult
+    ``reference_url`` as the authoritative source.
+
     Parameters
     ----------
     target : selection, str, or None, default None
@@ -1213,6 +1227,15 @@ def metadata_fields(target: _Selection | str | None = None) -> pl.DataFrame:
         ``core_column``, ``in_extra``, ``dtype``, ``source_unit``, ``datum``,
         ``datum_column``, ``source_scope``, ``support_fact``,
         ``datum_support_fact``, ``description``, and ``reference_url``.
+
+    Raises
+    ------
+    TypeError
+        If ``target`` is not None, a provider identifier string, or a selection.
+    UnknownProviderError
+        If ``target`` is an unregistered provider identifier string.
+    FatalContractError
+        If a provider's packaged metadata field catalog violates its schema.
     """
     from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
     from rivretrieve._internal.station_metadata import (

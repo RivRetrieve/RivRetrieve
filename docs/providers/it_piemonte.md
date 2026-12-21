@@ -298,13 +298,14 @@ station-level notes through four declared annotation schemas without altering
   is updated once per year in July, and ten active real-time stations end earlier
   than `2025-12-31` in the historical archive (including `PIE-001139-901`, ending
   `2008-12-31`, and three Liguria stations ending `2024-12-31`).
-- **Drainage area and metadata gaps:** `rr.metadata(...)` includes `drainage_area`
-  for `137` of `144` stations (`6` MeteoIdro stations omit it, including the `4`
-  lakes, `PIE-001032-901`, and `PIE-001309-900`, plus the FLORA-only station
-  `PIE-006037-700`). For `PIE-004233-901` (Andonno Gesso), whose 2025 era omits
-  `superficie_bacino`, RivRetrieve retains `213.0 km2` from the prior published era.
-  For `PIE-006037-700`, `water_body_name` and `elevation` remain absent because the
-  FLORA table publishes only the combined label `"Orba a Casalcermelli"`.
+- **Drainage area and metadata gaps:** `rr.metadata(...)` populates core
+  `drainage_area_km2` for `137` of `144` stations (`6` MeteoIdro stations omit
+  it, including the `4` lakes, `PIE-001032-901`, and `PIE-001309-900`, plus the
+  FLORA-only station `PIE-006037-700`). For `PIE-004233-901` (Andonno Gesso),
+  whose 2025 era omits `superficie_bacino`, RivRetrieve retains `213.0 km2` from
+  the prior published era. For `PIE-006037-700`, `water_body_name` and
+  `elevation_m` remain `null` because the FLORA table publishes only the
+  combined label `"Orba a Casalcermelli"`.
 
 ## Terms and citation
 
