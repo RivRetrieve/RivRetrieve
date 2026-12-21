@@ -234,7 +234,7 @@ def test_selected_metadata_publication_has_declared_source_lineage(provider: str
         assert transform.declaration == declaration
         expected_exec_path, expected_exec_symbol = (
             (prefix + "station_metadata.py", "project_station_metadata")
-            if provider in {"at_ehyd", "it_bolzano", "it_piemonte", "pe_senamhi"}
+            if provider in {"ar_snih", "at_ehyd", "it_bolzano", "it_piemonte", "pe_senamhi"}
             else ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata_v4")
         )
         assert transform.executable == CodeReference(
