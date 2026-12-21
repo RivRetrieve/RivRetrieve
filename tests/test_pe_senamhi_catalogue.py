@@ -597,6 +597,7 @@ def test_station_origins_preserve_source_null_coordinates():
 @pytest.mark.governing(
     "maintenance/catalogue/pe_senamhi/official",
     "maintenance/catalogue/pe_senamhi/official/selection.json",
+    "maintenance/catalogue/pe_senamhi/station_metadata.json",
 )
 def test_selected_inputs_publish_deterministic_catalogue(
     retained_evidence_root, catalogue_input_receipt, catalogue_build_inputs, tmp_path

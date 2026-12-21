@@ -313,6 +313,7 @@ def test_station_codes_loader_verifies_digest_and_rejects_tampering(tmp_path: Pa
 @pytest.mark.governing(
     "maintenance/catalogue/ee_est/official",
     "maintenance/catalogue/ee_est/official/selection.json",
+    "maintenance/catalogue/ee_est/station_metadata.json",
 )
 def test_selected_inputs_publish_deterministic_catalogue(
     retained_evidence_root, catalogue_input_receipt, catalogue_build_inputs, tmp_path

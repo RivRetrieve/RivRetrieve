@@ -574,6 +574,7 @@ def test_provenance_offline_publication_and_cli_checkout_guard(tmp_path: Path):
 @pytest.mark.governing(
     "maintenance/catalogue/co_ideam/official",
     "maintenance/catalogue/co_ideam/official/selection.json",
+    "maintenance/catalogue/co_ideam/station_metadata.json",
 )
 def test_selected_inputs_publish_deterministic_catalogue(
     retained_evidence_root, catalogue_input_receipt, catalogue_build_inputs, tmp_path

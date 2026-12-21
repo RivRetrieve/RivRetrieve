@@ -1522,12 +1522,16 @@ def test_all_ordered_source_assertions_match_pinned_original_revision(request: p
     restored = _legacy(provider, historical_path)
     if restored.build_inputs is not None:
         metadata = pl.read_parquet(metadata_path)
-        field_catalog = json.loads((metadata_path.parent / "metadata_fields.json").read_bytes())
+        catalog_path = metadata_path.parent / "metadata_fields.json"
+        field_catalog = json.loads(catalog_path.read_bytes()) if catalog_path.is_file() else None
         if provider == "usgs_nwis":
+            assert field_catalog is None
             with pytest.raises(AssertionError):
                 historical_source_provenance(
-                    restored, metadata, field_catalog, declaration_locations=_USGS_PRE_ADOPTION_BUILD_DECLARATIONS[:-1]
+                    restored, metadata, None, declaration_locations=_USGS_PRE_ADOPTION_BUILD_DECLARATIONS[:-1]
                 )
+        else:
+            assert field_catalog is not None
         restored = historical_source_provenance(
             restored, metadata, field_catalog, declaration_locations=declaration_locations
         )

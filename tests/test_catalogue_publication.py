@@ -130,7 +130,7 @@ def test_build_catalogue_metadata_projects_native_source_facts_automatically() -
     provenance, origins, files, native, _ = _publication_components()
     native = NativeTable(native.data.with_columns(pl.lit("River One").alias("river_name")))
     fields = (
-        StationMetadataField("river_name", "String", core_column="water_body_name", support_facts=("native.latitude",)),
+        StationMetadataField("river_name", "String", core_column="water_body_name", source_facts=("native.latitude",)),
     )
     metadata = build_catalogue_metadata(
         provenance,
@@ -163,7 +163,7 @@ def test_build_catalogue_metadata_rejects_missing_native_column_with_source_fact
 
     provenance, origins, files, native, _ = _publication_components()
     fields = (
-        StationMetadataField("absent_col", "String", core_column="water_body_name", support_facts=("native.latitude",)),
+        StationMetadataField("absent_col", "String", core_column="water_body_name", source_facts=("native.latitude",)),
     )
 
     with pytest.raises(FatalContractError, match="explicit station metadata projection"):

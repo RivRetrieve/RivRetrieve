@@ -303,6 +303,7 @@ def test_catalogue_projects_62_products_wgs84_origins_and_metadata() -> None:
 @pytest.mark.governing(
     "maintenance/catalogue/be_wal/official",
     "maintenance/catalogue/be_wal/official/selection.json",
+    "maintenance/catalogue/be_wal/station_metadata.json",
 )
 def test_selected_inputs_publish_deterministic_catalogue(
     retained_evidence_root, catalogue_input_receipt, catalogue_build_inputs, tmp_path

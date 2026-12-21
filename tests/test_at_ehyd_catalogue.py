@@ -606,6 +606,7 @@ def test_provenance_and_offline_catalogue_publication_round_trip(tmp_path: Path)
 @pytest.mark.governing(
     "maintenance/catalogue/at_ehyd/official",
     "maintenance/catalogue/at_ehyd/official/selection.json",
+    "maintenance/catalogue/at_ehyd/station_metadata.json",
 )
 def test_selected_inputs_publish_deterministic_catalogue(
     retained_evidence_root, catalogue_input_receipt, catalogue_build_inputs, tmp_path

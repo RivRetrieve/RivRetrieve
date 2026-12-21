@@ -1341,6 +1341,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/pe_senamhi/official",
                 "maintenance/catalogue/pe_senamhi/official/selection.json",
+                "maintenance/catalogue/pe_senamhi/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1348,6 +1349,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/at_ehyd/official",
                 "maintenance/catalogue/at_ehyd/official/selection.json",
+                "maintenance/catalogue/at_ehyd/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1355,6 +1357,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/be_wal/official",
                 "maintenance/catalogue/be_wal/official/selection.json",
+                "maintenance/catalogue/be_wal/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1362,6 +1365,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/bg_nimh/official",
                 "maintenance/catalogue/bg_nimh/official/selection.json",
+                "maintenance/catalogue/bg_nimh/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1369,6 +1373,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/it_bolzano/official",
                 "maintenance/catalogue/it_bolzano/official/selection.json",
+                "maintenance/catalogue/it_bolzano/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1376,6 +1381,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/dk_vanda/official",
                 "maintenance/catalogue/dk_vanda/official/selection.json",
+                "maintenance/catalogue/dk_vanda/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1383,6 +1389,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ee_est/official",
                 "maintenance/catalogue/ee_est/official/selection.json",
+                "maintenance/catalogue/ee_est/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1390,6 +1397,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ie_opw/official",
                 "maintenance/catalogue/ie_opw/official/selection.json",
+                "maintenance/catalogue/ie_opw/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1397,6 +1405,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/it_arpae/official",
                 "maintenance/catalogue/it_arpae/official/selection.json",
+                "maintenance/catalogue/it_arpae/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1404,6 +1413,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/it_piemonte/official",
                 "maintenance/catalogue/it_piemonte/official/selection.json",
+                "maintenance/catalogue/it_piemonte/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1440,6 +1450,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/co_ideam/official",
                 "maintenance/catalogue/co_ideam/official/selection.json",
+                "maintenance/catalogue/co_ideam/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1549,6 +1560,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             marks=pytest.mark.governing(
                 "maintenance/catalogue/si_arso/official",
                 "maintenance/catalogue/si_arso/official/selection.json",
+                "maintenance/catalogue/si_arso/station_metadata.json",
             ),
         ),
     ],
@@ -1893,6 +1905,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     elif adapter.provider_id in {"ee_est", "it_arpae", "it_piemonte"}:
         expected_names.add("station_codes.json")
     expected_names.add("station_metadata.parquet")
+    expected_names.add("metadata_fields.json")
     assert rebuilt_names == expected_names
     from polars.testing import assert_frame_equal
 
@@ -1914,6 +1927,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "physical_facts.parquet",
         "source_series.parquet",
         "series_claims.parquet",
+        "metadata_fields.json",
     }
     if adapter.provider_id == "usgs_nwis":
         unchanged.add("monitoring_locations.json")

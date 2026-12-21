@@ -11,8 +11,9 @@ from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from tests._distribution import InstalledDistribution
 
 _PROJECTIONS = tuple(
-    f"rivretrieve/_internal/providers/{provider}/catalogue/station_metadata.parquet"
+    f"rivretrieve/_internal/providers/{provider}/catalogue/{filename}"
     for provider in BUILTIN_PROVIDER_IDS
+    for filename in ("station_metadata.parquet", "metadata_fields.json")
 )
 _OBSOLETE_PROJECTION = "rivretrieve/_internal/catalogues/drainage_areas.parquet"
 

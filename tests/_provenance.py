@@ -241,6 +241,10 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         "maintenance/catalogue/th_thaiwater/inventory/governing_station_product_evidence.csv": "declarations/th_thaiwater/governing_station_product_evidence.csv",
         "maintenance/catalogue/fi_syke/official/catalogue.json": "maintenance/catalogue/fi_syke/official/catalogue.json",
     }
+    if field_catalog is None:
+        private_declarations["maintenance/catalogue/station_metadata/review.json"] = (
+            "declarations/station_metadata/review.json"
+        )
     if declaration_locations is None:
         declaration_locations = origins.CATALOGUE_BUILD_DECLARATIONS
     expected_declarations = tuple(
@@ -307,7 +311,6 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             assert acquisition.method != "runtime_http_request" and acquisition.instant_type != "runtime"
         return tuple(ExternalFactReference(source_id=direct_sources[fact], fact=fact) for fact in facts)
 
-    validate_v4_metadata_table(provider, metadata, field_catalog)
     assert set(metadata["provider_id"]) == {provider}
     fields = origins.STATION_METADATA_FIELDS
     if provider == "fr_hubeau":
@@ -321,20 +324,37 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         fields = origins.station_metadata_fields(recording_ids)
     elif provider == "usgs_nwis":
         fields = origins.selected_station_metadata_fields(provenance)
-    validate_station_metadata_fields(provider, metadata, field_catalog, fields, allow_source_scopes=True)
-    fields_by_fact = {metadata_field_support_fact(field.source_field, field.source_scope): field for field in fields}
-    value_facts = tuple(
-        dict.fromkeys(
-            entry["support_fact"]
-            for entry in field_catalog
-            if entry.get("support_fact") is not None and entry.get("core_column") != "elevation_datum"
+    if field_catalog is None:
+        role_by_core = {
+            "station_name": "station_name",
+            "water_body_name": "water_body_name",
+            "drainage_area_km2": "drainage_area",
+            "elevation_m": "elevation",
+        }
+        fields_by_fact = {
+            f"metadata.{role_by_core.get(field.core_column or '', 'drainage_area')}.{field.source_field}": field
+            for field in fields
+        }
+        value_facts = tuple(metadata["support_fact"].drop_nulls().unique(maintain_order=True))
+        datum_facts = tuple(metadata["datum_support_fact"].drop_nulls().unique(maintain_order=True))
+    else:
+        validate_v4_metadata_table(provider, metadata, field_catalog)
+        validate_station_metadata_fields(provider, metadata, field_catalog, fields, allow_source_scopes=True)
+        fields_by_fact = {
+            metadata_field_support_fact(field.source_field, field.source_scope): field for field in fields
+        }
+        value_facts = tuple(
+            dict.fromkeys(
+                entry["support_fact"]
+                for entry in field_catalog
+                if entry.get("support_fact") is not None and entry.get("core_column") != "elevation_datum"
+            )
         )
-    )
-    datum_facts = tuple(
-        dict.fromkeys(
-            entry["datum_support_fact"] for entry in field_catalog if entry.get("datum_support_fact") is not None
+        datum_facts = tuple(
+            dict.fromkeys(
+                entry["datum_support_fact"] for entry in field_catalog if entry.get("datum_support_fact") is not None
+            )
         )
-    )
     assert set(value_facts) == set(fields_by_fact)
     assert set(datum_facts) == {f"{fact}.datum" for fact, field in fields_by_fact.items() if field.datum_support}
     metadata_facts = (*value_facts, *datum_facts)
@@ -369,7 +389,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         "si_arso": ("src/rivretrieve/_internal/providers/si_arso/station_metadata.py", "project_station_metadata"),
         "usgs_nwis": (
             "src/rivretrieve/_internal/providers/usgs_nwis/station_metadata.py",
-            "project_modern_station_metadata",
+            "project_station_metadata" if field_catalog is None else "project_modern_station_metadata",
         ),
     }
     code_ref_cache: dict[tuple[str, str | None], CodeReference] = {}

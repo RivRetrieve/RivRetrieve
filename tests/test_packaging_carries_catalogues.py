@@ -32,6 +32,7 @@ _CANONICAL_CATALOGUE_FILES = {
     "provider.json",
     "station_products.parquet",
     "station_metadata.parquet",
+    "metadata_fields.json",
     "stations.parquet",
 }
 
