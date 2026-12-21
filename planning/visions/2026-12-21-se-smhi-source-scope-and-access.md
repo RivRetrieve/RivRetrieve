@@ -83,7 +83,9 @@ retained genuine responses, not adopted authority.
     - `https://www.smhi.se/data/om-smhis-data/villkor-for-anvandning`
       (updated `2026-06-15`, plain HTML),
     - `https://www.smhi.se/data/om-smhis-data/smhis-datapolicy` (plain HTML),
-    - Linked INSPIRE/ISO 19139 XML records under `https://opendata-catalog.smhi.se/md/`:
+    - Linked INSPIRE/ISO 19139 XML records at
+      `https://opendata-catalog.smhi.se/md/<uuid>` (no `.xml` suffix; linked via
+      `rel="iso19139"` in `latest-day` / `latest-hour` `data.json` responses):
       service record `ae7f2051-7693-4cc6-8528-de1b6a592cef`, daily discharge
       `ba15aad9-1b42-4224-bec7-428e592bed14`, 15-min discharge
       `545f7280-7d15-11ed-a51b-432755aaeed3`, and excluded lake stage
@@ -221,15 +223,18 @@ conventions during Step 1:
    - full `parameter/{1,2,10,4}.json` station listings substantiating live
      in-scope station counts and network splits (`CORE`/`ADDITIONAL`, `owner`),
      plus `parameter/3.json` as the excluded lake-stage witness;
-   - representative station and `period/corrected-archive.json` descriptors
-     across `{1, 2, 10, 4}` (showing `corrected-archive` advertises `data.csv`
-     only);
+   - representative station and period descriptors across `{1, 2, 10, 4}`:
+     `period/corrected-archive.json` across all four parameters (showing
+     `corrected-archive` advertises `data.csv` only), plus
+     `period/latest-day.json` (for `1` and `2`) and `period/latest-hour.json`
+     (for `2`) substantiating rolling-feed format advertisement;
    - small genuine observation samples across all four in-scope parameters:
-     `corrected-archive/data.csv` (and `latest-day` / `latest-hour` samples for
-     `1` and `2`), selecting a short-record station for parameter `2`'s
-     `corrected-archive/data.csv` sample (or `latest-day`/`latest-hour` plus a
-     bounded/short-history archive witness) so Step 1 avoids downloading
-     unnecessarily huge multi-decade 15-min files;
+     `corrected-archive/data.csv` for `{1, 2, 10, 4}`, plus `latest-day`
+     (`data.json` and `data.csv`) for `1` and `latest-day` / `latest-hour`
+     (`data.json` and `data.csv`) for `2`, selecting a short-record station for
+     parameter `2`'s `corrected-archive/data.csv` sample (or `latest-day` /
+     `latest-hour` plus a bounded/short-history archive witness) so Step 1
+     avoids downloading unnecessarily huge multi-decade 15-min files;
    - boundary and error witnesses: `corrected-archive/data.json` returning
      `HTTP 406`, `parameter/2/station-set/all.json`, invalid parameter
      (`HTTP 404`), and invalid station (`station/{id}.json` and
@@ -251,8 +256,10 @@ conventions during Step 1:
    `RivRetrieve/verification-evidence` and substantiate every claim above:
    - append a concise Program-level note on
      [#359](https://github.com/RivRetrieve/RivRetrieve/issues/359) recording the
-     lake-only exclusion of parameter `3` (`Vattenstånd`) and the upstream
-     `corrected-archive` CSV-only format change (`data.json` → `HTTP 406`);
+     settled v1 scope (`{1, 2, 10, 4}`, `CORE`+`ADDITIONAL`, updated station
+     counts), the lake-only exclusion of parameter `3` (`Vattenstånd`), and the
+     upstream `corrected-archive` CSV-only format change (`data.json` →
+     `HTTP 406`);
    - post a concise, safe public handoff summary on
      [#1484](https://github.com/RivRetrieve/RivRetrieve/issues/1484) (keeping
      private originals out of public issues and this repository), mark `#1484`
