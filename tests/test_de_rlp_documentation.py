@@ -75,7 +75,10 @@ def test_de_rlp_guide_is_linked_plain_and_matches_packaged_catalogue() -> None:
 
     assert "- [Germany (Rhineland-Palatinate): LfU RLP Wasserportal](providers/de_rlp.md)" in docs_index
     assert "- Germany (Rhineland-Palatinate, LfU RLP): providers/de_rlp.md" in mkdocs_cfg
-    assert "| [`de_rlp`](providers/de_rlp.md) | `messstelle` | `gewaesser` | — | `pnp_value_m` (m) |" in metadata_doc
+    assert (
+        "| [`de_rlp`](providers/de_rlp.md) | `messstelle` | `gewaesser` | — | `pnp_value_m` (m) | `pnp` |"
+        in metadata_doc
+    )
     assert "[LfU RLP's terms](providers/de_rlp.md#terms-and-citation)" in metadata_doc
 
     selected = rr.find(provider="de_rlp")
@@ -97,31 +100,27 @@ def test_de_rlp_guide_is_linked_plain_and_matches_packaged_catalogue() -> None:
         with pytest.raises(UnknownStationError):
             rr.find(provider="de_rlp", station=excluded)
 
-    meta_source = rr.metadata(selected, view="source")
-    counts = dict(
-        meta_source.group_by("attribute_role", "state")
-        .len()
-        .select(pl.concat_str(["attribute_role", "state"], separator=":"), "len")
-        .iter_rows()
-    )
-    assert counts["station_name:value"] == 138
-    assert counts["water_body_name:value"] == 138
-    assert counts["drainage_area:no_metadata"] == 138
-    assert counts["elevation:value"] == 136
-    assert counts["elevation:source_null"] == 2
+    meta_extra = rr.metadata(selected, extra=True)
+    assert meta_extra["station_name"].null_count() == 0
+    assert meta_extra["water_body_name"].null_count() == 0
+    assert meta_extra["drainage_area_km2"].null_count() == 138
+    assert meta_extra["elevation_m"].null_count() == 2
+    assert meta_extra["elevation_datum"].null_count() == 6
+    assert meta_extra["pnp"].null_count() == 2
 
-    altenahr = rr.metadata(rr.find(provider="de_rlp", station="2718040300")).row(0, named=True)
+    altenahr = rr.metadata(rr.find(provider="de_rlp", station="2718040300"), extra=True).row(0, named=True)
     assert altenahr["station_name"] == "Altenahr"
-    assert altenahr["water_body_name_value"] == ["Ahr"]
-    assert altenahr["elevation_value"] == ["160.522"]
-    assert altenahr["elevation_unit"] == ["m"]
-    assert altenahr["elevation_datum"] == ["DHHN2016"]
+    assert altenahr["water_body_name"] == "Ahr"
+    assert altenahr["elevation_m"] == 160.522
+    assert altenahr["elevation_datum"] == "DHHN2016"
+    assert altenahr["pnp"] == "160,522(DHHN2016)"
 
-    burgen = rr.metadata(rr.find(provider="de_rlp", station="2698070000")).row(0, named=True)
+    burgen = rr.metadata(rr.find(provider="de_rlp", station="2698070000"), extra=True).row(0, named=True)
     assert burgen["station_name"] == "Burgen 2"
-    assert burgen["water_body_name_value"] == ["Baybach"]
-    assert burgen["elevation_value"] == ["88977.0"]
-    assert burgen["elevation_datum"] == ["DHHN2016"]
+    assert burgen["water_body_name"] == "Baybach"
+    assert burgen["elevation_m"] == 88977.0
+    assert burgen["elevation_datum"] == "DHHN2016"
+    assert burgen["pnp"] == "88977(DHHN2016)"
 
     descriptor = rr.describe("de_rlp")
     assert descriptor["license"] == "CC BY 4.0"

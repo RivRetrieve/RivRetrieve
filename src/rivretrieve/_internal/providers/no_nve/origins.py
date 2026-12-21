@@ -26,7 +26,7 @@ from rivretrieve._internal.catalogue_origins import (
     NotPublished,
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
@@ -38,25 +38,248 @@ STATION_METADATA_NOTICE = (
     "publication of this projection: RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("drainage_area", "drainageBasinArea", "km2"),
-    MetadataField("drainage_area", "drainageBasinAreaNorway", "km2"),
-    MetadataField("station_name", "stationName"),
-    MetadataField("water_body_name", "riverName"),
-    MetadataField("water_body_name", "lakeName"),
-    MetadataField(
-        "water_body_name", "reservoirName", None, support_facts=("source.station_catalogue.reservoirName_definition",)
+_NVE_SWAGGER_URL = "https://hydapi.nve.no/swagger/v1/swagger.json"
+
+_NVE_METADATA_DEFINITION_FACTS = (
+    "source.station_catalogue.drainageBasinArea_definition",
+    "source.station_catalogue.drainageBasinAreaNorway_definition",
+    "source.station_catalogue.masl_definition",
+    "source.station_catalogue.reservoirName_definition",
+    "source.station_catalogue.transferAreaIn_definition",
+    "source.station_catalogue.transferAreaOut_definition",
+    "source.station_catalogue.lakeArea_definition",
+    "source.station_catalogue.regulationArea_definition",
+    "source.station_catalogue.remainingArea_definition",
+    "source.station_catalogue.areaReservoirs_definition",
+    "source.station_catalogue.volumeReservoirs_definition",
+    "source.station_catalogue.reservoirAreaIn_definition",
+    "source.station_catalogue.reservoirAreaOut_definition",
+    "source.station_catalogue.reservoirVolumeIn_definition",
+    "source.station_catalogue.reservoirVolumeOut_definition",
+)
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "drainageBasinArea",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
+        support_facts=("source.station_catalogue.drainageBasinArea_definition",),
+        description="Total drainage basin area in square kilometres.",
+        reference_url=_NVE_SWAGGER_URL,
     ),
-    MetadataField(
-        "drainage_area", "transferAreaIn", "km2", support_facts=("source.station_catalogue.transferAreaIn_definition",)
+    StationMetadataField(
+        "drainageBasinAreaNorway",
+        "Float64",
+        source_unit="km2",
+        support_facts=("source.station_catalogue.drainageBasinAreaNorway_definition",),
+        description="Drainage basin area inside Norway in square kilometres.",
+        reference_url=_NVE_SWAGGER_URL,
     ),
-    MetadataField(
-        "drainage_area",
+    StationMetadataField(
+        "stationName",
+        "String",
+        core_column="station_name",
+        description="Name of the gauging station.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "riverName",
+        "String",
+        core_column="water_body_name",
+        description="Name of the river where the station is located.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "lakeName",
+        "String",
+        core_column="water_body_name",
+        description="Name of the lake, if the station is located in a lake.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "reservoirName",
+        "String",
+        core_column="water_body_name",
+        support_facts=("source.station_catalogue.reservoirName_definition",),
+        description="Name of the reservoir, if the station is located in a reservoir.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "transferAreaIn",
+        "Float64",
+        source_unit="km2",
+        support_facts=("source.station_catalogue.transferAreaIn_definition",),
+        description="Catchment area transferred into the drainage basin from other basins, in square kilometres.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
         "transferAreaOut",
-        "km2",
+        "Float64",
+        source_unit="km2",
         support_facts=("source.station_catalogue.transferAreaOut_definition",),
+        description="Catchment area regulated or transferred out to other drainage basins, in square kilometres.",
+        reference_url=_NVE_SWAGGER_URL,
     ),
-    MetadataField("elevation", "masl", "m", support_facts=("source.station_catalogue.masl_definition",)),
+    StationMetadataField(
+        "masl",
+        "Int64",
+        core_column="elevation_m",
+        source_unit="m",
+        support_facts=("source.station_catalogue.masl_definition",),
+        description="Station elevation in metres above sea level (vertical datum unspecified).",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "stationStatusName",
+        "String",
+        description="Operational status of the station in Norwegian (for example Aktiv or Nedlagt).",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "stationTypeName",
+        "String",
+        description="Station classification in Norwegian (for example Konsesjonspålagt stasjon or Forvaltningsstasjon).",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "owner",
+        "String",
+        description="Owner of the gauging station.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "councilNumber",
+        "String",
+        description="Norwegian municipality code (kommunenummer) where the station is located.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "councilName",
+        "String",
+        description="Norwegian municipality name (kommune) where the station is located.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "countyName",
+        "String",
+        description="Norwegian county name (fylke) where the station is located.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "regineNo",
+        "String",
+        description="Unique drainage-basin identifier from Norway's REGINE register.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "hierarchy",
+        "String",
+        description="Name of the river hierarchy where the station is located.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "lakeNo",
+        "Int64",
+        description="Lake number, if the station is located in a lake.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "lakeArea",
+        "Float64",
+        source_unit="km2",
+        support_facts=("source.station_catalogue.lakeArea_definition",),
+        description="Lake surface area in square kilometres, if the station is located in a lake.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "reservoirNo",
+        "String",
+        description="Unique reservoir number, if the station is located in a reservoir.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "regulationArea",
+        "Float64",
+        source_unit="km2",
+        support_facts=("source.station_catalogue.regulationArea_definition",),
+        description="Drainage area affected by regulation, in square kilometres.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "remainingArea",
+        "Float64",
+        source_unit="km2",
+        support_facts=("source.station_catalogue.remainingArea_definition",),
+        description="Remaining drainage area not affected by regulation (Uregulert restfelt), in square kilometres.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "catchmentRegTypeName",
+        "String",
+        description="Catchment regulation type in Norwegian (for example Uregulert or Regulert m/magasinregulering).",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "firstYearRegulation",
+        "Int64",
+        description="Year of first regulation in the drainage basin (0 when unregulated or unrecorded).",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "numberReservoirs",
+        "Int64",
+        description="Number of regulation reservoirs in the drainage basin.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "areaReservoirs",
+        "Float64",
+        source_unit="km2",
+        support_facts=("source.station_catalogue.areaReservoirs_definition",),
+        description="Total surface area of all regulation reservoirs in the drainage basin, in square kilometres.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "volumeReservoirs",
+        "Float64",
+        source_unit="million m3",
+        support_facts=("source.station_catalogue.volumeReservoirs_definition",),
+        description="Total storage volume of all regulation reservoirs in the drainage basin, in million cubic metres.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "reservoirAreaIn",
+        "Float64",
+        source_unit="km2",
+        support_facts=("source.station_catalogue.reservoirAreaIn_definition",),
+        description="Surface area of reservoirs regulated or transferred into the drainage basin, in square kilometres.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "reservoirAreaOut",
+        "Float64",
+        source_unit="km2",
+        support_facts=("source.station_catalogue.reservoirAreaOut_definition",),
+        description="Surface area of reservoirs regulated or transferred out of the drainage basin, in square kilometres.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "reservoirVolumeIn",
+        "Float64",
+        source_unit="million m3",
+        support_facts=("source.station_catalogue.reservoirVolumeIn_definition",),
+        description="Total volume of reservoirs regulated or transferred into the drainage basin, in million cubic metres.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "reservoirVolumeOut",
+        "Float64",
+        source_unit="million m3",
+        support_facts=("source.station_catalogue.reservoirVolumeOut_definition",),
+        description="Total volume of reservoirs regulated or transferred out of the drainage basin, in million cubic metres.",
+        reference_url=_NVE_SWAGGER_URL,
+    ),
 )
 
 STATION_CATALOGUE_ORIGINS = {
@@ -223,20 +446,12 @@ def build_acquisition_provenance() -> AcquisitionProvenance:
         _ACTIVE_0_FACT,
         _PRODUCT_FACT,
         _CRS_FACT,
-        "source.station_catalogue.masl_definition",
-        "source.station_catalogue.reservoirName_definition",
-        "source.station_catalogue.transferAreaIn_definition",
-        "source.station_catalogue.transferAreaOut_definition",
+        *_NVE_METADATA_DEFINITION_FACTS,
     )
     bindings = (
         FactBinding(
             fact_group="station_metadata_definitions",
-            facts=(
-                "source.station_catalogue.masl_definition",
-                "source.station_catalogue.reservoirName_definition",
-                "source.station_catalogue.transferAreaIn_definition",
-                "source.station_catalogue.transferAreaOut_definition",
-            ),
+            facts=_NVE_METADATA_DEFINITION_FACTS,
             source_id=source_id,
             acquisition_id="station_schema_capture_2026_09_04",
         ),
@@ -351,7 +566,7 @@ NATIVE_TABLE_ACQUISITION_IDS = ("stations_active_1_capture_2026_09_04", "station
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/no_nve/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/no_nve/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/no_nve/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/no_nve/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
@@ -365,9 +580,4 @@ CATALOGUE_BUILD_DECLARATIONS = (
 
 
 # Retained source documents and acquisition receipts used by these source facts.
-CATALOGUE_SUPPORTING_INPUTS = {
-    "source.station_catalogue.masl_definition": ("tests/test_data/no_nve_swagger.json",),
-    "source.station_catalogue.reservoirName_definition": ("tests/test_data/no_nve_swagger.json",),
-    "source.station_catalogue.transferAreaIn_definition": ("tests/test_data/no_nve_swagger.json",),
-    "source.station_catalogue.transferAreaOut_definition": ("tests/test_data/no_nve_swagger.json",),
-}
+CATALOGUE_SUPPORTING_INPUTS = dict.fromkeys(_NVE_METADATA_DEFINITION_FACTS, ("tests/test_data/no_nve_swagger.json",))

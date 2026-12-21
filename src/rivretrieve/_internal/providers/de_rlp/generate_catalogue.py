@@ -42,7 +42,7 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.de_rlp.origins import (
@@ -310,7 +310,7 @@ def build_catalogue(
     checked_on: date,
     provenance: AcquisitionProvenance,
 ) -> GeneratedDeRlpCatalogue:
-    """Build validated format-v3 ``de_rlp`` catalogue tables from ``native_table``."""
+    """Build validated format-v4 ``de_rlp`` catalogue tables from ``native_table``."""
     stations = _build_stations(native_table)
     enforce_catalogue_origins(
         PROVIDER_ID,
@@ -355,9 +355,9 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: Sequence[MetadataField] = STATION_METADATA_FIELDS,
+    metadata_fields: Sequence[StationMetadataField] = STATION_METADATA_FIELDS,
 ) -> None:
-    """Publish verified format-v3 ``de_rlp`` catalogue artifacts to ``destination``."""
+    """Publish verified format-v4 ``de_rlp`` catalogue artifacts to ``destination``."""
     publish_catalogue_dir(
         Path(destination),
         provider_info=catalogue.provider_info,

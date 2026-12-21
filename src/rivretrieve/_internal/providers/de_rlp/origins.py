@@ -33,7 +33,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 _UTM32_TO_WGS84 = PyprojCrsConversion(
     ConversionName("utm32_epsg25832_to_wgs84"),
@@ -70,36 +70,56 @@ STATION_METADATA_NOTICE = (
     "Creative Commons Attribution 4.0 International (CC BY 4.0) with required attribution to "
     "Landesamt für Umwelt RLP (older/draft portal pages still carry an unfilled [LIZENZ] placeholder "
     "on /service/testseite-rest and an older Datenzentrale WWV notice on /wasserportal-rlp/nutzungsbedingungen). "
-    "RivRetrieve selected station name (messstelle), water-body name (gewaesser), and gauge-zero altitude "
-    "(Pegelnullpunkt, parsed from pnp into pnp_value_m in metres and pnp_datum). Explicit vertical datums "
-    "(DHHN2016, DHHN92) are preserved verbatim while four unstated (-) datum markers are mapped to null datum. "
-    "Station 2698070000 (Burgen 2, Baybach) publishes pnp='88977(DHHN2016)' (apparent upstream missing decimal "
-    "comma for 88,977 m); 88977.0 is preserved verbatim without silent modification. Source names and absence "
-    "states remain unchanged."
+    "Core columns expose station name (messstelle), water-body name (gewaesser), and gauge-zero altitude "
+    "(Pegelnullpunkt, parsed from pnp into core elevation_m in metres and core elevation_datum via pnp_value_m "
+    "and pnp_datum); extra=True exposes the verbatim source pnp string. Explicit vertical datums (DHHN2016, "
+    "DHHN92) are preserved verbatim while four unstated (-) datum markers map to null elevation_datum while "
+    "remaining verbatim in pnp. Station 2698070000 (Burgen 2, Baybach) publishes pnp='88977(DHHN2016)' "
+    "(apparent upstream missing decimal comma for 88,977 m); 88977.0 is preserved verbatim in elevation_m and "
+    "'88977(DHHN2016)' verbatim in pnp without silent modification."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
         "messstelle",
+        "String",
+        core_column="station_name",
         source_scope="rest_v01_messstellen",
         source_facts=("source.station.messstellen_registry",),
     ),
-    MetadataField(
-        "water_body_name",
+    StationMetadataField(
         "gewaesser",
+        "String",
+        core_column="water_body_name",
         source_scope="rest_v01_messstellen",
         source_facts=("source.station.messstellen_registry",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
         "pnp_value_m",
+        "Float64",
+        core_column="elevation_m",
         source_unit="m",
         datum_field="pnp_datum",
+        datum_dtype="String",
         source_scope="rest_v01_messstellen",
         source_facts=("source.station.messstellen_registry",),
         support_facts=("source.station.pegelnullpunkt",),
         datum_support=("source.station.pegelnullpunkt",),
+        description=(
+            "Gauge-zero altitude (Pegelnullpunkt) in metres above the published vertical datum, "
+            "parsed from pnp (gauge zero, not ground elevation)."
+        ),
+    ),
+    StationMetadataField(
+        "pnp",
+        "String",
+        source_scope="rest_v01_messstellen",
+        source_facts=("source.station.messstellen_registry",),
+        support_facts=("source.station.pegelnullpunkt",),
+        description=(
+            "Verbatim LfU RLP gauge-zero (Pegelnullpunkt) string combining the altitude value in "
+            "metres and its parenthetical vertical datum."
+        ),
     ),
 )
 
@@ -170,6 +190,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/de_rlp/official/selection.json", None),
+    ("maintenance/catalogue/de_rlp/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/de_rlp/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/de_rlp/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/de_rlp/origins.py", "STATION_METADATA_NOTICE"),

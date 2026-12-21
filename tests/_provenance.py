@@ -154,51 +154,38 @@ def remove_external_inputs(directory: Path, groups: tuple[str, ...]) -> None:
     )
 
 
-# Exact registered-baseline declarations at public revision 7dd47d9ec899eec2b2b91a111e7372222073c031.
-_USGS_REGISTERED_BASELINE_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
-    ("maintenance/catalogue/usgs_nwis/selected-acquisitions.json", None),
-    ("maintenance/catalogue/usgs_nwis/retained-series.json", None),
-    ("src/rivretrieve/_internal/providers/usgs_nwis/catalogue_series.py", "retain_source_descriptions"),
-    ("src/rivretrieve/_internal/providers/usgs_nwis/origins.py", "build_modern_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/usgs_nwis/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
-    ("src/rivretrieve/_internal/providers/usgs_nwis/origins.py", "selected_native_provenance"),
-    ("src/rivretrieve/_internal/providers/usgs_nwis/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
-    ("src/rivretrieve/_internal/providers/usgs_nwis/origins.py", "station_metadata_supporting_inputs"),
-    ("src/rivretrieve/_internal/providers/usgs_nwis/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/usgs_nwis/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/usgs_nwis/generate_catalogue.py", "build_modern_catalogue"),
-    ("src/rivretrieve/_internal/providers/usgs_nwis/station_metadata.py", "project_station_metadata"),
-    ("src/rivretrieve/_internal/assembly.py", "assemble"),
-    ("src/rivretrieve/_internal/providers/usgs_nwis/config.py", "config"),
-    ("src/rivretrieve/_internal/providers/usgs_nwis/catalogue_series.py", "modern_source_descriptions"),
-)
-
-
-_CACHED_USGS_BASELINE: tuple[AcquisitionProvenance, pl.DataFrame] | None = None
+_CACHED_USGS_BASELINE: tuple[AcquisitionProvenance, pl.DataFrame, list[dict[str, Any]]] | None = None
 
 
 def registered_usgs_baseline():
-    """Read the public ef92fc04 graph and one gauge's exact metadata rows.
-
-    The fixture retains the 7dd47d9e build's complete lineage and declarations.
-    Its five metadata rows cover every adopted field and datum association;
-    full catalogue/source verification remains in the retained-evidence suite.
-    Original public Git revision and artifact digests accompany the projection.
-    """
+    """Read the public v4 USGS baseline graph, one gauge's wide metadata row, and field catalog."""
     global _CACHED_USGS_BASELINE
     if _CACHED_USGS_BASELINE is None:
-        from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA
+        from rivretrieve._internal.source_annotations import parse_polars_dtype
+        from rivretrieve._internal.station_metadata import CORE_METADATA_STORAGE_SCHEMA, SOURCE_SCOPES_COLUMN
 
         document = json.loads((Path(__file__).parent / "fixtures/usgs_registered_baseline.json").read_text())
         provenance = AcquisitionProvenance.model_validate(document["provenance"])
-        assert provenance.build_inputs.build.revision == "7dd47d9ec899eec2b2b91a111e7372222073c031"
-        _CACHED_USGS_BASELINE = (provenance, pl.DataFrame(document["metadata"], schema=SOURCE_METADATA_SCHEMA))
-    provenance, metadata = _CACHED_USGS_BASELINE
-    return provenance, metadata.clone()
+        field_catalog = document["metadata_fields"]
+        schema: dict[str, pl.DataType] = dict(CORE_METADATA_STORAGE_SCHEMA)
+        for entry in field_catalog:
+            if not entry["in_extra"]:
+                continue
+            col = entry["column"]
+            if col not in schema:
+                schema[col] = (
+                    pl.List(pl.String) if col == SOURCE_SCOPES_COLUMN else parse_polars_dtype(entry["dtype"])[1]
+                )
+        _CACHED_USGS_BASELINE = (
+            provenance,
+            pl.DataFrame(document["metadata"], schema=schema),
+            field_catalog,
+        )
+    provenance, metadata, field_catalog = _CACHED_USGS_BASELINE
+    return provenance, metadata.clone(), [dict(entry) for entry in field_catalog]
 
 
-def historical_source_provenance(provenance, metadata, *, declaration_locations=None):
+def historical_source_provenance(provenance, metadata, field_catalog, *, declaration_locations=None):
     """Validate publication-only additions before projecting an immutable old oracle.
 
     Source acquisitions, native identity, original facts and their ordering remain
@@ -214,8 +201,11 @@ def historical_source_provenance(provenance, metadata, *, declaration_locations=
         FactBinding,
         Transformation,
     )
-    from rivretrieve._internal.catalogues.station_metadata import validate_metadata_fields
-    from rivretrieve._internal.station_metadata import metadata_support_fact, source_metadata_frame
+    from rivretrieve._internal.catalogues.station_metadata import (
+        metadata_field_support_fact,
+        validate_station_metadata_fields,
+    )
+    from rivretrieve._internal.station_metadata import validate_v4_metadata_table
 
     if not isinstance(provenance, AcquisitionProvenance):
         provenance = AcquisitionProvenance.model_validate(provenance)
@@ -225,26 +215,39 @@ def historical_source_provenance(provenance, metadata, *, declaration_locations=
     provider = provenance.provider_id
     origins = import_module(f"rivretrieve._internal.providers.{provider}.origins")
     private_declarations = {
+        f"maintenance/catalogue/{provider}/station_metadata.json": f"declarations/{provider}/station_metadata.json",
         "maintenance/catalogue/au_bom/official/catalogue.json": "maintenance/catalogue/au_bom/official/catalogue.json",
-        "declarations/usgs_nwis/retention.json": "declarations/usgs_nwis/retention.json",
+        "maintenance/catalogue/usgs_nwis/retention.json": "declarations/usgs_nwis/retention.json",
         "maintenance/catalogue/ar_ina/official/selection.json": "declarations/ar_ina/catalogue.json",
+        "maintenance/catalogue/at_ehyd/official/selection.json": "declarations/at_ehyd/catalogue.json",
+        "maintenance/catalogue/be_wal/official/selection.json": "declarations/be_wal/catalogue.json",
+        "maintenance/catalogue/bg_nimh/official/selection.json": "declarations/bg_nimh/catalogue.json",
+        "maintenance/catalogue/ch_foen/official/selection.json": "declarations/ch_foen/official_catalogue.json",
+        "maintenance/catalogue/cl_dga/official/selection.json": "declarations/cl_dga/catalogue.json",
+        "maintenance/catalogue/co_ideam/official/selection.json": "declarations/co_ideam/catalogue.json",
+        "maintenance/catalogue/dk_vanda/official/selection.json": "declarations/dk_vanda/catalogue.json",
+        "maintenance/catalogue/ee_est/official/selection.json": "declarations/ee_est/catalogue.json",
+        "maintenance/catalogue/ie_opw/official/selection.json": "declarations/ie_opw/catalogue.json",
+        "maintenance/catalogue/it_arpae/official/selection.json": "declarations/it_arpae/catalogue.json",
+        "maintenance/catalogue/it_bolzano/official/selection.json": "declarations/it_bolzano/catalogue.json",
+        "maintenance/catalogue/it_piemonte/official/selection.json": "declarations/it_piemonte/catalogue.json",
+        "maintenance/catalogue/pe_senamhi/official/selection.json": "declarations/pe_senamhi/catalogue.json",
+        "maintenance/catalogue/si_arso/official/selection.json": "declarations/si_arso/catalogue.json",
         "maintenance/catalogue/usgs_nwis/selected-acquisitions.json": "declarations/usgs_nwis/selected-acquisitions.json",
         "maintenance/catalogue/usgs_nwis/retained-series.json": "declarations/usgs_nwis/retained-series.json",
         "maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json": "declarations/ba_fhmzbih/baseline_workbook_access.json",
         "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz": "declarations/fr_hubeau/governing_evidence.json.xz",
         "maintenance/catalogue/fr_hubeau/inventory/native_capture.json": "declarations/fr_hubeau/native_capture.json",
-        "maintenance/catalogue/station_metadata/review.json": "declarations/station_metadata/review.json",
-        "maintenance/catalogue/cl_dga/official/selection.json": "declarations/cl_dga/catalogue.json",
         "maintenance/catalogue/de_rlp/official/selection.json": "declarations/de_rlp/catalogue.json",
         "maintenance/catalogue/th_thaiwater/inventory/governing_station_product_evidence.csv": "declarations/th_thaiwater/governing_station_product_evidence.csv",
         "maintenance/catalogue/fi_syke/official/catalogue.json": "maintenance/catalogue/fi_syke/official/catalogue.json",
     }
-    if declaration_locations is None:
-        declaration_locations = (
-            _USGS_REGISTERED_BASELINE_DECLARATIONS
-            if provider == "usgs_nwis" and build.build.revision == "7dd47d9ec899eec2b2b91a111e7372222073c031"
-            else origins.CATALOGUE_BUILD_DECLARATIONS
+    if field_catalog is None:
+        private_declarations["maintenance/catalogue/station_metadata/review.json"] = (
+            "declarations/station_metadata/review.json"
         )
+    if declaration_locations is None:
+        declaration_locations = origins.CATALOGUE_BUILD_DECLARATIONS
     expected_declarations = tuple(
         (
             "https://github.com/RivRetrieve/verification-evidence"
@@ -309,13 +312,8 @@ def historical_source_provenance(provenance, metadata, *, declaration_locations=
             assert acquisition.method != "runtime_http_request" and acquisition.instant_type != "runtime"
         return tuple(ExternalFactReference(source_id=direct_sources[fact], fact=fact) for fact in facts)
 
-    source_metadata_frame(metadata.select("provider_id", "station_id").unique(), metadata)
     assert set(metadata["provider_id"]) == {provider}
-    fields = (
-        origins.LEGACY_STATION_METADATA_FIELDS
-        if provider == "usgs_nwis" and declaration_locations != origins.CATALOGUE_BUILD_DECLARATIONS
-        else origins.STATION_METADATA_FIELDS
-    )
+    fields = origins.STATION_METADATA_FIELDS
     if provider == "fr_hubeau":
         recording_ids = tuple(
             entry.recording.recording_id
@@ -325,19 +323,83 @@ def historical_source_provenance(provenance, metadata, *, declaration_locations=
             if entry.recording.repository_path.startswith(origins.SITE_METADATA_ROOT + "/")
         )
         fields = origins.station_metadata_fields(recording_ids)
-    validate_metadata_fields(metadata, fields)
-    fields_by_fact = {
-        metadata_support_fact(field.attribute_role, field.source_field, field.source_scope): field for field in fields
-    }
-    value_facts = tuple(metadata["support_fact"].drop_nulls().unique(maintain_order=True))
-    datum_facts = tuple(metadata["datum_support_fact"].drop_nulls().unique(maintain_order=True))
+    elif provider == "usgs_nwis":
+        fields = origins.selected_station_metadata_fields(provenance)
+    if field_catalog is None:
+        role_by_core = {
+            "station_name": "station_name",
+            "water_body_name": "water_body_name",
+            "drainage_area_km2": "drainage_area",
+            "elevation_m": "elevation",
+        }
+        fields_by_fact = {
+            f"metadata.{role_by_core.get(field.core_column or '', 'drainage_area')}.{field.source_field}": field
+            for field in fields
+        }
+        value_facts = tuple(metadata["support_fact"].drop_nulls().unique(maintain_order=True))
+        datum_facts = tuple(metadata["datum_support_fact"].drop_nulls().unique(maintain_order=True))
+    else:
+        validate_v4_metadata_table(provider, metadata, field_catalog)
+        validate_station_metadata_fields(provider, metadata, field_catalog, fields, allow_source_scopes=True)
+        fields_by_fact = {
+            metadata_field_support_fact(field.source_field, field.source_scope): field for field in fields
+        }
+        value_facts = tuple(
+            dict.fromkeys(
+                entry["support_fact"]
+                for entry in field_catalog
+                if entry.get("support_fact") is not None and entry.get("core_column") != "elevation_datum"
+            )
+        )
+        datum_facts = tuple(
+            dict.fromkeys(
+                entry["datum_support_fact"] for entry in field_catalog if entry.get("datum_support_fact") is not None
+            )
+        )
     assert set(value_facts) == set(fields_by_fact)
     assert set(datum_facts) == {f"{fact}.datum" for fact, field in fields_by_fact.items() if field.datum_support}
     metadata_facts = (*value_facts, *datum_facts)
     metadata_fact_set = set(metadata_facts)
     datum_fact_set = set(datum_facts)
-    transform_impls = getattr(origins, "TRANSFORMATION_IMPLEMENTATIONS", {})
+    transform_impls = dict(getattr(origins, "TRANSFORMATION_IMPLEMENTATIONS", {}))
+    if provider == "usgs_nwis":
+        for role in origins.SELECTED_SOURCE_ROLES:
+            transform_impls[f"selected_{role}"] = (
+                "src/rivretrieve/_internal/providers/usgs_nwis/origins.py",
+                "build_modern_acquisition_provenance",
+            )
     default_impl = (catalogue_declaration.repository_path, catalogue_declaration.symbol)
+    custom_metadata_impls = {
+        "at_ehyd": ("src/rivretrieve/_internal/providers/at_ehyd/station_metadata.py", "project_station_metadata"),
+        "ch_foen": (
+            "src/rivretrieve/_internal/providers/ch_foen/station_metadata.py",
+            "project_official_station_metadata",
+        ),
+        "cl_dga": ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "project_station_metadata"),
+        "fr_hubeau": ("src/rivretrieve/_internal/providers/fr_hubeau/station_metadata.py", "project_station_metadata"),
+        "fr_hydroportail": (
+            "src/rivretrieve/_internal/providers/fr_hydroportail/station_metadata.py",
+            "project_station_metadata",
+        ),
+        "it_bolzano": (
+            "src/rivretrieve/_internal/providers/it_bolzano/station_metadata.py",
+            "project_station_metadata",
+        ),
+        "it_piemonte": (
+            "src/rivretrieve/_internal/providers/it_piemonte/station_metadata.py",
+            "project_station_metadata",
+        ),
+        "pe_senamhi": (
+            "src/rivretrieve/_internal/providers/pe_senamhi/station_metadata.py",
+            "project_station_metadata",
+        ),
+        "pl_imgw": ("src/rivretrieve/_internal/providers/pl_imgw/station_metadata.py", "build_station_metadata"),
+        "si_arso": ("src/rivretrieve/_internal/providers/si_arso/station_metadata.py", "project_station_metadata"),
+        "usgs_nwis": (
+            "src/rivretrieve/_internal/providers/usgs_nwis/station_metadata.py",
+            "project_station_metadata" if field_catalog is None else "project_modern_station_metadata",
+        ),
+    }
     code_ref_cache: dict[tuple[str, str | None], CodeReference] = {}
     expected_metadata = []
     for binding in provenance.fact_bindings:
@@ -351,21 +413,9 @@ def historical_source_provenance(provenance, metadata, *, declaration_locations=
             assert transform.name == ("associate_elevation_datum" if is_datum else "project_station_metadata")
             assert transform.kind == "derived_value" and transform.marker_value is None
             assert transform.external_inputs == inputs_for(field, datum=is_datum)
-            expected_location = (
-                (f"src/rivretrieve/_internal/providers/{provider}/station_metadata.py", "project_station_metadata")
-                if provider in {"ch_foen", "fr_hubeau", "usgs_nwis"}
-                else ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata")
+            expected_location = custom_metadata_impls.get(
+                provider, ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata_v4")
             )
-            if provider == "usgs_nwis" and declaration_locations == origins.CATALOGUE_BUILD_DECLARATIONS:
-                expected_location = (
-                    "src/rivretrieve/_internal/providers/usgs_nwis/station_metadata.py",
-                    "project_modern_station_metadata",
-                )
-            if provider == "pl_imgw":
-                expected_location = (
-                    "src/rivretrieve/_internal/providers/pl_imgw/station_metadata.py",
-                    "build_station_metadata",
-                )
             expected_declaration = declarations[
                 (f"src/rivretrieve/_internal/providers/{provider}/origins.py", "STATION_METADATA_FIELDS")
             ]

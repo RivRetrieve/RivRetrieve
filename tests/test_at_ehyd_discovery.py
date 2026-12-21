@@ -36,15 +36,18 @@ def test_discovery_and_metadata_remain_offline(policy, monkeypatch):
     assert set(series["quantity"]) == {"discharge", "stage", "temperature"}
     assert all(inventory.completeness.value == "incomplete" for inventory in selection.inventories)
 
-    meta_source = rr.metadata(selection, view="source")
-    telemetry_areas = meta_source.filter(
-        (pl.col("station_id") == "200675") & (pl.col("attribute_role") == "drainage_area")
-    )
-    assert telemetry_areas["state"].to_list() == ["no_metadata"]
+    meta_extra = rr.metadata(selection, extra=True)
+    telemetry_row = meta_extra.filter(pl.col("station_id") == "200675").row(0, named=True)
+    assert telemetry_row["drainage_area_km2"] is None
+    assert "owf_stammdaten" not in telemetry_row["source_scopes"]
 
-    owf_areas = meta_source.filter((pl.col("station_id") == "209486") & (pl.col("attribute_role") == "drainage_area"))
-    assert owf_areas["state"].to_list() == ["value"]
-    assert owf_areas["source_unit"].to_list() == ["km²"]
+    owf_row = meta_extra.filter(pl.col("station_id") == "209486").row(0, named=True)
+    assert owf_row["drainage_area_km2"] == pytest.approx(55.3)
+    assert owf_row["orogr.Einzugsgebiet [km²]"] == "55,3"
+    area_field = (
+        rr.metadata_fields("at_ehyd").filter(pl.col("column") == "orogr.Einzugsgebiet [km²]").row(0, named=True)
+    )
+    assert area_field["source_unit"] == "km²"
 
     daily_mean_q = rr.find(
         provider="at_ehyd",
