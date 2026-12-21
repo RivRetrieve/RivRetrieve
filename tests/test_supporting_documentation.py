@@ -31,9 +31,9 @@ def test_station_metadata_markdown():
         scope["areas"].select("column", "core_column", "in_extra", "source_unit"),
         pl.DataFrame(
             {
-                "column": ["DRAINAGE_AREA_EFFECT", "DRAINAGE_AREA_GROSS"],
-                "core_column": [None, "drainage_area_km2"],
-                "in_extra": [True, False],
+                "column": ["DRAINAGE_AREA_GROSS", "DRAINAGE_AREA_EFFECT"],
+                "core_column": ["drainage_area_km2", None],
+                "in_extra": [False, True],
                 "source_unit": ["km2", "km2"],
             }
         ),
@@ -44,7 +44,7 @@ def test_station_metadata_markdown():
     assert missing["drainageBasinAreaNorway"] is None
     assert missing["transferAreaIn"] is None
     assert missing["transferAreaOut"] is None
-    assert rr.metadata_fields("no_nve").filter(pl.col("source_unit") == "km2").height == 4
+    assert rr.metadata_fields("no_nve").filter(pl.col("source_unit") == "km2").height == 10
 
 
 def test_catalogue_evidence_markdown():

@@ -10,7 +10,7 @@
 | Read from | EstModel REST API (`estmodel.envir.ee`) and Keskkonnaandmed PostgREST service (`keskkonnaandmed.envir.ee`) |
 | Quantities | Discharge, stage, water temperature |
 | Stations in the catalogue | 60 inland river gauges. Availability depends on station, quantity, series, and period |
-| Station metadata | Station name, water-body name, and catchment drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, catchment drainage area, plus registry, status, and river-mouth distance extra fields. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit; 20,000-row response cap on `f_hydroseire`. Inspect with `rr.policy("ee_est")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by Keskkonnaagentuur | `CC-BY 4.0` (Creative Commons Attribution 4.0 International); statutory citation required under Section 13(4) of the Environmental Monitoring Act (*Keskkonnaseire seadus*) |
@@ -190,11 +190,19 @@ above sea level.
 Station metadata (`rr.metadata(selection)`) maps each field from a single
 authoritative source column:
 
-- `nimi` (from `f_seirejaamad`) as `station_name` (`60/60`)
-- `veekogu_nimi` (from `f_seirejaamad`) as `water_body_name` (`60/60`)
-- `area` (from EstModel) as `drainage_area` in `km2` (`60/60`)
-- `elevation` is unpopulated (`null` / `no_metadata`) because `merepinnast` is
-  null across the river cohort
+- `nimi` (from `f_seirejaamad`) in `station_name` (`60/60`)
+- `veekogu_nimi` (from `f_seirejaamad`) in `water_body_name` (`60/60`)
+- `area` (from EstModel) in `drainage_area_km2` (`km2`, `60/60`)
+- `elevation_m` and `elevation_datum` are `null` (no elevation field is
+  declared in `rr.metadata_fields("ee_est")`) because `merepinnast` is null
+  across the river cohort
+
+Pass `extra=True` to `rr.metadata(...)` to include curated `f_seirejaamad`
+registry columns such as water-body codes and types, EHAK administrative text,
+distance from the river mouth (`suudmest`, in km), operating dates (`alg_kpv`,
+`lopp_kpv`), and station status (`seisund`). See
+[Fields by provider](../station-metadata.md#fields-by-provider) for the full
+column list.
 
 Horizontal coordinates (`latitude` and `longitude`) are deterministically
 re-projected to `WGS 84` (`EPSG:4326`) from the published *L-EST97* (`EPSG:3301`)

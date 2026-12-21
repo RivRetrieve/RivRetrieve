@@ -7,33 +7,6 @@ from typing import Any
 
 import polars as pl
 
-from rivretrieve._internal.catalogues._metadata_v3_shim import (
-    ATTRIBUTE_ROLES as ATTRIBUTE_ROLES,
-)
-from rivretrieve._internal.catalogues._metadata_v3_shim import (
-    SOURCE_DATUM_DTYPES as SOURCE_DATUM_DTYPES,
-)
-from rivretrieve._internal.catalogues._metadata_v3_shim import (
-    SOURCE_METADATA_SCHEMA as SOURCE_METADATA_SCHEMA,
-)
-from rivretrieve._internal.catalogues._metadata_v3_shim import (
-    SOURCE_SCALAR_DTYPES as SOURCE_SCALAR_DTYPES,
-)
-from rivretrieve._internal.catalogues._metadata_v3_shim import (
-    STATION_METADATA_SCHEMA as STATION_METADATA_SCHEMA,
-)
-from rivretrieve._internal.catalogues._metadata_v3_shim import (
-    metadata_support_fact as metadata_support_fact,
-)
-from rivretrieve._internal.catalogues._metadata_v3_shim import (
-    source_metadata_frame as source_metadata_frame,
-)
-from rivretrieve._internal.catalogues._metadata_v3_shim import (
-    split_inline_quantity as split_inline_quantity,
-)
-from rivretrieve._internal.catalogues._metadata_v3_shim import (
-    station_metadata_frame as station_metadata_frame,
-)
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.source_annotations import parse_polars_dtype
 

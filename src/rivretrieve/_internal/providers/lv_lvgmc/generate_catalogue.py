@@ -1,6 +1,6 @@
 """Offline station catalogue builder for Latvia LVĢMC (``lv_lvgmc``).
 
-Derives ``native.parquet`` and the v3 packaged catalogue artifacts from the
+Derives ``native.parquet`` and the v4 packaged catalogue artifacts from the
 retained ``data.gov.lv`` originals in ``RivRetrieve/verification-evidence``
 (``maintenance/catalogue/lv_lvgmc/official/``). Keeps the 74 inland ``HD*``
 surface-water stations and excludes the 10 coastal sea stations (which only
@@ -416,7 +416,7 @@ def write_catalogue(
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
 ) -> None:
-    """Write the packaged v3 catalogue tables, provenance, and Croissant descriptor."""
+    """Write the packaged v4 catalogue tables, metadata, provenance, and Croissant descriptor."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.providers.lv_lvgmc.origins import (
         STATION_CATALOGUE_ORIGINS,

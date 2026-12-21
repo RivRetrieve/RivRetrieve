@@ -10,7 +10,7 @@
 | Read from | CHMI open data, historical hydrology files (`opendata.chmi.cz`) |
 | Quantities | Daily mean discharge, stage and water temperature; hourly mean discharge and stage |
 | Stations in the catalogue | 831. Availability depends on quantity and period |
-| Station metadata | Station name, water-body name and drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, drainage area, and basin and database identifiers (`DBC`, `HLGP4` in `extra=True`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("cz_chmi")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by CHMI | Creative Commons Attribution 4.0 (CC BY 4.0) |

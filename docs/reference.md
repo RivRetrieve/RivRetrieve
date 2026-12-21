@@ -44,10 +44,18 @@ Functions import from `rivretrieve`. The reference renders their source docstrin
 
 ### metadata
 
-The columns of both views are listed in the
-[station metadata guide](station-metadata.md#columns-at-a-glance).
+Shared core columns and verbatim provider-specific extra columns are documented
+in the [station metadata guide](station-metadata.md#columns-at-a-glance).
 
 ::: rivretrieve.metadata
+
+### metadata_by_provider
+
+::: rivretrieve.metadata_by_provider
+
+### metadata_fields
+
+::: rivretrieve.metadata_fields
 
 ### fetch
 

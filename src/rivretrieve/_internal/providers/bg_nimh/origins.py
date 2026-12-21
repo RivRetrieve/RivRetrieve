@@ -28,7 +28,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 STATION_CATALOGUE_ORIGINS = {
     "provider_id": Authored(AuthoredValue("bg_nimh")),
@@ -47,22 +47,48 @@ STATION_METADATA_NOTICE = (
     "and NIMH Open Data static metadata (https://info.meteo.bg/openData/static/rekiDataConstB.txt), "
     "reused under NIMH Open Data Terms (Directive (EU) 2019/1024, Directive 2003/4/EC, and INSPIRE "
     "Directive 2007/2/EC). RivRetrieve selected the 68 operational ('оперативна') stations, normalized "
-    "Latin/Cyrillic homoglyphs in register text, and projected station_name and water_body_name from "
-    "the 2025 Hydrometric Register."
+    "Latin/Cyrillic homoglyphs in Cyrillic register text cells, and preserved verbatim Bulgarian column "
+    "headers (пункт, река, стар № ХМС, водно тяло, честота (воден стоеж), and БАСЕЙН)."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
-        "station_name",
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "пункт",
+        "String",
+        core_column="station_name",
         source_scope="registar_xmc_nimh_2025",
         source_facts=("source.station.registar_2025_pdf",),
     ),
-    MetadataField(
-        "water_body_name",
-        "river_name",
+    StationMetadataField(
+        "река",
+        "String",
+        core_column="water_body_name",
         source_scope="registar_xmc_nimh_2025",
         source_facts=("source.station.registar_2025_pdf",),
+    ),
+    StationMetadataField(
+        "стар № ХМС",
+        "String",
+        source_scope="registar_xmc_nimh_2025",
+        source_facts=("source.station.registar_2025_pdf",),
+    ),
+    StationMetadataField(
+        "водно тяло",
+        "String",
+        source_scope="registar_xmc_nimh_2025",
+        source_facts=("source.station.registar_2025_pdf",),
+    ),
+    StationMetadataField(
+        "честота (воден стоеж)",
+        "String",
+        source_scope="registar_xmc_nimh_2025",
+        source_facts=("source.station.registar_2025_pdf",),
+    ),
+    StationMetadataField(
+        "БАСЕЙН",
+        "String",
+        source_scope="reki_data_const_b",
+        source_facts=("source.station.reki_data_const_b",),
     ),
 )
 
@@ -139,6 +165,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/bg_nimh/official/selection.json", None),
+    ("maintenance/catalogue/bg_nimh/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/bg_nimh/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/bg_nimh/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/bg_nimh/origins.py", "STATION_METADATA_NOTICE"),

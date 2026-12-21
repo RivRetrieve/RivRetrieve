@@ -200,8 +200,8 @@ adjusted to the latest datum or left relative to the datum active at the time of
 measurement.
 
 Because no single scalar elevation applies across a station's full history,
-the `elevation_*` columns are `null` in `rr.metadata(selection)`
-(`state="no_metadata"` in `rr.metadata(selection, view="source")`) and
+core `elevation_m` and `elevation_datum` are `null` in `rr.metadata(selection)`
+(no elevation field is declared in `rr.metadata_fields("at_ehyd")`) and
 `vertical_datum` remains unknown on stage series. Do not add a single
 *Pegelnullpunkt* height to a long stage record without checking the station's
 dated datum table on eHYD. Where an eHYD stage response declares `m ü.A` or
@@ -214,11 +214,13 @@ Station metadata exposes station names (`name` from the historical registry and
 `messstelle` from *Pegel Aktuell*), water-body names (`gewaesser` and
 `gewasser`), and orographic catchment area (`orogr.Einzugsgebiet [km²]` with
 unit `km²` for gauges in the historical registry). When `name` and `messstelle`
-spell a gauge's name differently (`51` overlapping gauges), summary
+spell a gauge's name differently (`51` overlapping gauges), core
 `station_name` is `null` and both spellings remain visible in
-`rr.metadata(selection, view="source")`. Catchment areas retain eHYD's German
-decimal comma as JSON text, such as `'"55,3"'` at station `209486`; see
-[Station metadata](../station-metadata.md) for decoding details.
+`rr.metadata(selection, extra=True)`. Catchment areas are parsed to `Float64`
+in core `drainage_area_km2` (for example `55.3` at station `209486`), while
+eHYD's German decimal-comma text (`"55,3"`) remains verbatim in the `extra=True`
+column `orogr.Einzugsgebiet [km²]`; see [Station metadata](../station-metadata.md)
+and `rr.metadata_fields("at_ehyd")` for column details.
 
 ## Archive vintage and recent coverage
 

@@ -159,18 +159,20 @@ receipt origins exclude request headers.
 
 ## Catalogue storage, provenance and station metadata
 
-Packaged catalogues use format version 3 (`format.json` recording `catalogue_format_version: 3`
+Packaged catalogues use format version 4 (`format.json` recording `catalogue_format_version: 4`
 and `provenance_sha256`). Each provider directory stores columnar discovery and
 series tables (`products.parquet`, `stations.parquet`, `station_products.parquet`,
 `source_series.parquet`, `physical_facts.parquet`, `series_claims.parquet`, and
-optional `station_metadata.parquet`), provider terms in `provider.json`, the
-Croissant descriptor `croissant.json`, and Profile 3 provenance (`provenance.json`
-and five normalized `provenance_*.parquet` relation tables).
+wide `station_metadata.parquet` with its `metadata_fields.json` catalog),
+provider terms in `provider.json`, the Croissant descriptor `croissant.json`,
+and Profile 3 provenance (`provenance.json` and five normalized
+`provenance_*.parquet` relation tables).
 
 Provider declarations use lazy loaders (`LiveStages(stages_loader=...)` and
 `BulkStore(config_loader=...)`) so discovery verbs (`providers`, `policy`,
-`products`, `find`, `metadata`) read only lightweight JSON headers and Parquet
-tables without importing observation stages or bulk storage code. `find` reads
+`products`, `find`, `metadata`, `metadata_by_provider`, `metadata_fields`) read
+only lightweight JSON headers and Parquet tables without importing observation
+stages or bulk storage code. `find` reads
 `physical_facts.parquet` to resolve matching `facts_id` keys and prune
 providers, then pushes predicates down through Polars `scan_parquet` scans across
 `stations.parquet`, `source_series.parquet`, and `station_products.parquet`,
@@ -197,16 +199,23 @@ Catalogue builds check canonical columns against declared origins and acquisitio
 evidence. Canonical station columns describe identity and geometry, not harmonised
 names, river labels, or quality judgements. Native tables are verified archive
 inputs supplied to catalogue builds. They are not a public wheel API.
-`metadata` reads a packaged projection of approved station names, water-body names,
-drainage areas and elevations at provider-station grain. Its summary preserves
-canonical geometry and the one distinct nonblank station name, or null when no
-such name or several distinct names exist. Water-body names, areas and elevations
-use aligned field/value lists, with units and datums attached to the corresponding
-quantities. Scoped summary rules separate explicit inline units and remove leading
-padding from complete numeric strings in USGS `alt_va`, preserving numeric spelling.
-Its source view preserves source vocabulary, scalar types, source scopes, blank and
-null values, unexposed roles, and support links for values and datum associations.
-See [station metadata](station-metadata.md) for interpretation.
+`metadata` reads the packaged wide `station_metadata.parquet` table and its
+`metadata_fields.json` catalog at provider-station grain. By default it returns
+a fixed ten-column shared core table combining canonical geometry with
+single-valued `station_name` and `water_body_name`, total or gross
+`drainage_area_km2` converted to `km²`, `elevation_m` converted to `m`, and
+verbatim `elevation_datum`. When a concept is absent, has an unknown unit, is
+multi-valued, or conflicts across fields at a gauge, the core value stays null.
+Passing `extra=True` or explicit column names on a single-provider selection
+attaches verbatim typed provider-specific columns (scalars and single-level
+`List(<scalar>)`), omitting lossless 1:1 copies of core-mapped fields,
+qualifying intra-provider scope collisions as `<source_scope>.<source_field>`,
+and attaching `source_scopes` on partial multi-source providers.
+`metadata_by_provider` groups per-provider frames for multi-provider selections
+(defaulting to `extra=True`), and `metadata_fields` exposes the 14-column field
+guide with native names, core mappings, Polars dtypes, units, datums, scopes,
+support-fact links, convenience summaries, and official agency documentation
+links. See [station metadata](station-metadata.md) for interpretation.
 
 ## Evidence and verification
 

@@ -30,6 +30,7 @@ from rivretrieve._internal.providers.lv_lvgmc.config import (
     DATASTORE_SQL_ROW_CAP,
     DATASTORE_SQL_URL,
     SERVICE_ID,
+    STATIONS_RESOURCE_URL,
     LvLvgmcArchiveRoute,
     config,
     window_declarations,
@@ -342,7 +343,11 @@ def test_parse_reuses_known_series() -> None:
 
 
 def test_catalogue_builder_validation_and_metadata_withholding() -> None:
-    assert [(f.attribute_role, f.source_field) for f in STATION_METADATA_FIELDS] == [("station_name", "NAME")]
+    assert [(f.source_field, f.dtype, f.core_column, f.reference_url) for f in STATION_METADATA_FIELDS] == [
+        ("NAME", "String", "station_name", STATIONS_RESOURCE_URL),
+        ("BEGIN_DATE", "String", None, STATIONS_RESOURCE_URL),
+    ]
+    assert all(f.description is not None and f.description.strip() for f in STATION_METADATA_FIELDS)
 
     good_params = (
         "\ufeffABBREVIATION,EN_DESCRIPTION,LV_DESCRIPTION,SCALE,LOWER_LIMIT,UPPER_LIMIT,MEASUREMENT_UNIT\n"
