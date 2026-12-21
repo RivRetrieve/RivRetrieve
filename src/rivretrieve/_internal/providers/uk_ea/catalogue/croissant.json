@@ -78,7 +78,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "acceda460c398b78ad252b9289908d66dd8cd481fa443ac7c3845094c7f497cc",
+      "sha256": "d1a0d018cb76d3f933ec3188dcbd8588d59d046169e991a4020d8935671eb8aa",
       "contentSize": "23481 B"
     },
     {
@@ -126,7 +126,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "7a9274926bc6aa551d72c2320546d05aa2644ca151f3167c8b41432195a2b510",
+      "sha256": "05adadee5c5f9a3248016daac0eb55fc867ef0735a4390a0499245e37271147b",
       "contentSize": "118 B"
     },
     {
@@ -166,8 +166,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "f79a73f51409ad44e8f61d7ba35e430b8c71ac6942d89fca09fbf0b083c8e53f",
-      "contentSize": "6848 B"
+      "sha256": "14228459d8ee9b81e96e66f8b916cab676d5b31007305f913333792d66076b59",
+      "contentSize": "6938 B"
     }
   ],
   "recordSet": [
