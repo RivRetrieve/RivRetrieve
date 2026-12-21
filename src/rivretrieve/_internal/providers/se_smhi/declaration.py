@@ -10,16 +10,25 @@ from __future__ import annotations
 from pathlib import Path
 
 from rivretrieve._internal.providers.registration import CatalogueOnly, ProviderDeclaration
+from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
-_CATALOGUE_DIR = Path(__file__).with_name("catalogue")
+_HYDROOBS_POLICY = PublisherServicePolicy(
+    service_id="se_smhi.hydroobs",
+    host_origins=("https://opendata-download-hydroobs.smhi.se",),
+    operations=("catalogue_capture",),
+    recommendations=OperatingRecommendation(
+        minimum_interval_seconds=0.25,
+        max_in_flight=2,
+        reason=(
+            "Conservative RivRetrieve operating recommendation for SMHI HydroObs REST API "
+            "(SMHI villkor-for-anvandning advises avoiding unnecessary load and repeated downloads)."
+        ),
+    ),
+)
 
-
-def provider_declaration() -> ProviderDeclaration:
-    """Return the Step 2 ``CatalogueOnly`` provider declaration for ``se_smhi``."""
-    return ProviderDeclaration(
-        provider_id="se_smhi",
-        catalogue=_CATALOGUE_DIR,
-        runtime=CatalogueOnly(),
-        required_credentials=(),
-        optional_credentials=(),
-    )
+declaration = ProviderDeclaration(
+    catalogue=Path(__file__).with_name("catalogue"),
+    observations=CatalogueOnly(),
+    required_credentials=(),
+    service_policies=(_HYDROOBS_POLICY,),
+)

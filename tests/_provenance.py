@@ -232,6 +232,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         "maintenance/catalogue/it_bolzano/official/selection.json": "declarations/it_bolzano/catalogue.json",
         "maintenance/catalogue/it_piemonte/official/selection.json": "declarations/it_piemonte/catalogue.json",
         "maintenance/catalogue/pe_senamhi/official/selection.json": "declarations/pe_senamhi/catalogue.json",
+        "maintenance/catalogue/se_smhi/official/selection.json": "declarations/se_smhi/catalogue.json",
         "maintenance/catalogue/si_arso/official/selection.json": "declarations/si_arso/catalogue.json",
         "maintenance/catalogue/usgs_nwis/selected-acquisitions.json": "declarations/usgs_nwis/selected-acquisitions.json",
         "maintenance/catalogue/usgs_nwis/retained-series.json": "declarations/usgs_nwis/retained-series.json",

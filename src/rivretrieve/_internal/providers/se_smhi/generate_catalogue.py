@@ -34,7 +34,6 @@ from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
-    STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
     AvailabilityDtype,
     ProductCatalog,
@@ -103,7 +102,9 @@ PRODUCT_SPECS: tuple[ProductSpec, ...] = (
     ProductSpec("discharge_daily", "discharge", "m3/s", "1", "listed_p1", "witnessed_p1", "witnessed_empty_p1"),
     ProductSpec("discharge_15min", "discharge", "m3/s", "2", "listed_p2", "witnessed_p2", "witnessed_empty_p2"),
     ProductSpec("discharge_monthly", "discharge", "m3/s", "10", "listed_p10", "witnessed_p10", "witnessed_empty_p10"),
-    ProductSpec("water_temperature", "water_temperature", "degC", "4", "listed_p4", "witnessed_p4", "witnessed_empty_p4"),
+    ProductSpec(
+        "water_temperature", "water_temperature", "degC", "4", "listed_p4", "witnessed_p4", "witnessed_empty_p4"
+    ),
 )
 
 NATIVE_SOURCE_SCHEMA = pl.Schema(
@@ -241,11 +242,15 @@ def station_native_table(
 
     by_station: dict[str, dict[str, Mapping[str, object]]] = {}
     for pid in IN_SCOPE_PARAM_IDS:
-        payload = param_payloads[pid]
-        if not isinstance(payload, Mapping) or not isinstance(payload.get("station"), list):
+        raw_payload = param_payloads[pid]
+        if not isinstance(raw_payload, Mapping):
+            raise FatalContractError(f"se_smhi parameter/{pid}.json must contain a JSON object")
+        payload = cast("Mapping[str, object]", raw_payload)
+        raw_stations = payload.get("station")
+        if not isinstance(raw_stations, list):
             raise FatalContractError(f"se_smhi parameter/{pid}.json must contain a 'station' array")
         seen_in_param: set[str] = set()
-        for entry in cast("list[object]", payload["station"]):
+        for entry in cast("list[object]", raw_stations):
             if not isinstance(entry, Mapping):
                 raise FatalContractError(f"se_smhi parameter/{pid}.json station entry must be an object")
             row = cast("Mapping[str, object]", entry)
@@ -543,7 +548,9 @@ def _read_selection_and_originals(
             raise FatalContractError(f"Unsupported se_smhi capture kind {kind!r}")
 
     if retrieved_at is None or set(param_payloads) != set(IN_SCOPE_PARAM_IDS):
-        raise FatalContractError("se_smhi selection requires all four in-scope parameter station captures (1, 2, 10, 4)")
+        raise FatalContractError(
+            "se_smhi selection requires all four in-scope parameter station captures (1, 2, 10, 4)"
+        )
 
     witnesses = cast("list[dict[str, object]]", selection.get("observation_witnesses", []))
     witnessed_nonempty: set[tuple[str, str]] = set()
@@ -654,9 +661,12 @@ def selected_supporting_inputs(
     )
     witnesses = selection.get("observation_witnesses")
     if isinstance(witnesses, list):
-        for witness in witnesses:
-            if isinstance(witness, dict) and isinstance(witness.get("body"), str):
-                supporting[witness["body"]] = ("source.station_product.observation_witnesses",)
+        for raw_witness in witnesses:
+            if isinstance(raw_witness, dict):
+                witness = cast("dict[str, object]", raw_witness)
+                body_path = witness.get("body")
+                if isinstance(body_path, str):
+                    supporting[body_path] = ("source.station_product.observation_witnesses",)
     return dict(sorted(supporting.items()))
 
 

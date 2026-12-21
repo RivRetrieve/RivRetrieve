@@ -181,6 +181,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `no_nve` | live | `NVE_API_KEY` | 4902 | 14847 | 0 | 29271 |
 | `pe_senamhi` | live | none | 771 | 1170 | 10395 | 0 |
 | `pl_imgw` | bulk store | none | 1301 | 0 | 3903 | 0 |
+| `se_smhi` | catalogue-only | none | 878 | 7 | 2005 | 0 |
 | `si_arso` | live | none | 619 | 5628 | 0 | 5514 |
 | `th_thaiwater` | live | none | 825 | 1096 | 554 | 0 |
 | `uk_nrfa` | live | none | 1604 | 9052 | 0 | 0 |
@@ -490,6 +491,10 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `pl_imgw` | `discharge_daily` | `m3/s` |
 | `pl_imgw` | `stage_daily` | `m` |
 | `pl_imgw` | `water_temperature_daily` | `degC` |
+| `se_smhi` | `discharge_15min` | `m3/s` |
+| `se_smhi` | `discharge_daily` | `m3/s` |
+| `se_smhi` | `discharge_monthly` | `m3/s` |
+| `se_smhi` | `water_temperature` | `degC` |
 | `si_arso` | `archive_discharge_daily` | `m3/s` |
 | `si_arso` | `archive_discharge_monthly_max` | `m3/s` |
 | `si_arso` | `archive_discharge_monthly_min` | `m3/s` |

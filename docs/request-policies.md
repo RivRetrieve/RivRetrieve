@@ -228,6 +228,7 @@ column.
 | [`no_nve`](providers/no_nve.md) | `no_nve.hydapi` | keyed | `observations`, `lookup`, `catalogue_capture` | 0.25 s | 2 | batch 25 | none |
 | [`pe_senamhi`](providers/pe_senamhi.md) | `pe_senamhi.api` | public | `observations` | 1 s (publisher) | 1 (publisher) | none | none |
 | [`pl_imgw`](providers/pl_imgw.md) | `pl_imgw.danepubliczne` | public | `bulk_index`, `bulk_download` | 0.1 s | 4 | none | none |
+| [`se_smhi`](providers/se_smhi.md) | `se_smhi.hydroobs` | public | `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`si_arso`](providers/si_arso.md) | `si_arso.hidarhiv` | public | `observations` | 0.25 s | 2 | none | none |
 | [`si_arso`](providers/si_arso.md) | `si_arso.amp` | public | `observations` | 0.25 s | 2 | none | none |
 | [`th_thaiwater`](providers/th_thaiwater.md) | `th_thaiwater.api_v3` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | window 365 d | none |

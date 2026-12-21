@@ -43,7 +43,7 @@ _SAMPLE_NONEMPTY_CSV = (
     "\n"
     "Datum (svensk sommartid);Vattenföring (Dygn);Kvalitet;;\n"
     "1984-08-17;107;G;;;Tidsperiod (fr.o.m.) = 1983-12-31\n"
-).encode("utf-8")
+).encode()
 
 _SAMPLE_EMPTY_CSV = (
     "\ufeffStationsnamn;StationsId;Stationsnät;Stationens latitud;Stationens longitud\n"
@@ -55,7 +55,7 @@ _SAMPLE_EMPTY_CSV = (
     "Datum Tid (UTC);Vattenföring (15 min);Kvalitet;;\n"
     ";;;;;Tidsperiod (fr.o.m.) = 2010-10-31 11:30:00 (UTC)\n"
     ";;;;;Tidsperiod (t.o.m.) = 2015-04-15 06:45:00 (UTC)\n"
-).encode("utf-8")
+).encode()
 
 
 def _station(
@@ -98,11 +98,26 @@ def _station(
 
 def _synthetic_param_payloads() -> dict[str, dict[str, object]]:
     s_abisko = _station(2357, "ABISKO")
-    s_zero_coord = _station(10434, "BARLINGBO", lat=0.0, lon=0.0, active=False, owner="Extern", measuring_stations="ADDITIONAL")
-    s_zero_area = _station(90050, "Hestadbäcken HE 30 VM", lat=58.4654, lon=15.9936, catchment_size=0.0, catchment_name="", region=-9999)
+    s_zero_coord = _station(
+        10434, "BARLINGBO", lat=0.0, lon=0.0, active=False, owner="Extern", measuring_stations="ADDITIONAL"
+    )
+    s_zero_area = _station(
+        90050, "Hestadbäcken HE 30 VM", lat=58.4654, lon=15.9936, catchment_size=0.0, catchment_name="", region=-9999
+    )
     s_neg_area = _station(2755, "AVERSTADÅN", lat=59.1, lon=13.5, catchment_size=-9999.0, region=-9999)
-    s_p2_empty = _station(90038, "Hörnefors VM", lat=63.6356, lon=19.9133, catchment_name="", catchment_size=388.967, active=False)
-    s_temp = _station(80057, "ALBY KRV TEMP", lat=62.4917, lon=15.4780, catchment_size=-9999.0, owner="-", measuring_stations="ADDITIONAL", active=False)
+    s_p2_empty = _station(
+        90038, "Hörnefors VM", lat=63.6356, lon=19.9133, catchment_name="", catchment_size=388.967, active=False
+    )
+    s_temp = _station(
+        80057,
+        "ALBY KRV TEMP",
+        lat=62.4917,
+        lon=15.4780,
+        catchment_size=-9999.0,
+        owner="-",
+        measuring_stations="ADDITIONAL",
+        active=False,
+    )
     return {
         "1": {"station": [s_abisko, s_zero_coord, s_zero_area, s_neg_area]},
         "2": {"station": [s_abisko, s_p2_empty]},
@@ -329,3 +344,85 @@ def test_build_catalogue_and_v4_metadata_contract() -> None:
         "active",
     ]
     assert "region" not in meta_table.columns
+
+
+def test_packaged_se_smhi_catalogue_supports_offline_discovery() -> None:
+    import json
+
+    import rivretrieve as rr
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+
+    selection = rr.find(provider="se_smhi")
+    frame = rr.as_frame(selection)
+    assert frame.height == 2_012
+    assert frame["station_id"].n_unique() == 878
+    assert set(frame["product_id"].unique().to_list()) == {
+        "discharge_daily",
+        "discharge_15min",
+        "discharge_monthly",
+        "water_temperature",
+    }
+
+    core_meta = rr.metadata(selection)
+    assert core_meta.height == 878
+    assert core_meta["crs"].unique().to_list() == ["EPSG:4326"]
+    assert set(core_meta.filter(pl.col("latitude").is_null())["station_id"].to_list()) == {
+        "10434",
+        "10334",
+        "3",
+        "20008",
+        "10325",
+        "8",
+    }
+    assert core_meta["longitude"].null_count() == 6
+    assert core_meta["station_name"].null_count() == 0
+    assert core_meta["water_body_name"].null_count() == 878
+    assert core_meta["elevation_m"].null_count() == 878
+    assert core_meta["drainage_area_km2"].null_count() == 204
+    assert core_meta.filter(pl.col("station_id") == "90050")["drainage_area_km2"].item() is None
+    assert core_meta.filter(pl.col("station_id") == "2755")["drainage_area_km2"].item() is None
+    assert core_meta.filter(pl.col("station_id") == "1954")["drainage_area_km2"].item() == 46882.71
+
+    extra_meta = rr.metadata(selection, extra=True)
+    assert extra_meta.height == 878
+    assert extra_meta["catchmentName"].null_count() == 33
+    assert extra_meta.filter(pl.col("owner") == "-").height == 176
+    assert "region" not in extra_meta.columns
+    assert "additionalInformation" not in extra_meta.columns
+
+    fields = rr.metadata_fields("se_smhi")
+    assert fields["column"].to_list() == [
+        "name",
+        "catchmentSize",
+        "catchmentName",
+        "catchmentNumber",
+        "owner",
+        "measuringStations",
+        "active",
+    ]
+    assert fields.filter(pl.col("column") == "catchmentSize")["source_unit"].item() == "km2"
+    assert fields.filter(pl.col("in_extra"))["column"].to_list() == [
+        "catchmentName",
+        "catchmentNumber",
+        "owner",
+        "measuringStations",
+        "active",
+    ]
+
+    catalogue_dir = Path(__file__).resolve().parents[1] / "src/rivretrieve/_internal/providers/se_smhi/catalogue"
+    artifact = load_packaged_catalogue_artifact(catalogue_dir, on_issue="raise")
+    fmt = json.loads((catalogue_dir / "format.json").read_text(encoding="utf-8"))
+    assert fmt["catalogue_format_version"] == 4
+    assert artifact.provider_info["license"] == VERIFIED_LICENSE
+    assert artifact.provider_info["citation"] is None
+    assert artifact.provider_info["bulk_observations"] == "none"
+    assert artifact.station_products.height == 2_012
+    assert artifact.station_products["published_record_start_date"].null_count() == 2_012
+    assert artifact.station_products["published_record_end_date"].null_count() == 2_012
+    assert artifact.station_products.filter(pl.col("availability") == "available").height == 7
+    assert (
+        artifact.station_products.filter(
+            (pl.col("station_id") == "90038") & (pl.col("product_id") == "discharge_15min")
+        )["availability"].item()
+        == "unknown"
+    )
