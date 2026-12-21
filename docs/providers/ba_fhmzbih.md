@@ -10,7 +10,7 @@
 | Read from | AVP Sava's hydrological monitoring site (`vodostaji.voda.ba`) |
 | Quantities | Discharge, stage and water temperature |
 | Stations in the catalogue | 60. Availability depends on quantity and period |
-| Station metadata | Drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, drainage area, and basin identifiers (`extra=True`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("ba_fhmzbih")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | History available | Rolling yearly workbooks; records can be shorter and have gaps |

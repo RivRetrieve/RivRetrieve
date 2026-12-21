@@ -26,8 +26,14 @@ def _station_doc(rows: list[list[str]]) -> list[list[str]]:
         "station_latitude",
         "station_longitude",
         "station_georefsystem",
+        "site_no",
+        "DATA_OWNER",
+        "DATA_OWNER_NAME",
+        "WDTF_REGULATION",
+        "REGULATION_NAME",
     ]
-    return [header, *rows]
+    padded = [row + [""] * (len(header) - len(row)) for row in rows]
+    return [header, *padded]
 
 
 def test_station_native_table_dedupes_within_and_across_lists() -> None:
@@ -154,3 +160,75 @@ def test_georefsystem_conversion_treats_a_missing_value_as_unknown_not_an_error(
     native_column = NativeColumn("station_georefsystem")
     assert conversion.apply("crs", native_column, {"station_georefsystem": None}) == "unknown"
     assert conversion.apply("crs", native_column, {"station_georefsystem": ""}) == "unknown"
+
+
+def test_station_native_table_preserves_curated_owner_and_regulation_metadata() -> None:
+    from rivretrieve._internal.catalogue_origins import Field
+    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
+    from rivretrieve._internal.providers.au_bom.origins import STATION_METADATA_FIELDS
+
+    discharge = _station_doc(
+        [
+            [
+                "410730",
+                "Cotter R.",
+                "Cotter River at Gingera",
+                "-35.588",
+                "148.822",
+                "WGS84 (3D)",
+                "S410730",
+                "w00068",
+                "Icon Water",
+                "unreg",
+                "Unregulated",
+            ],
+            [
+                "410731",
+                "Gudgenby R.",
+                "Gudgenby River at Tennent",
+                "-35.571",
+                "149.069",
+                "GDA94 2D",
+                "S410731",
+                "",
+                "",
+                "",
+                "",
+            ],
+        ]
+    )
+    empty = _station_doc([])
+    docs = {
+        "station_list_discharge": discharge,
+        "station_list_stage": empty,
+        "station_list_temperature": empty,
+    }
+    native, ambiguous = station_native_table(docs, retrieved_at=RetrievedAt(datetime(2026, 11, 2, tzinfo=UTC)))
+    assert ambiguous == ()
+    stations = pl.DataFrame({"provider_id": ["au_bom", "au_bom"], "station_id": ["410730", "410731"]})
+    projected, catalog = build_station_metadata_v4(
+        "au_bom", native, stations, Field(NativeColumn("station_no")), STATION_METADATA_FIELDS
+    )
+    assert {entry["source_field"] for entry in catalog} == {
+        "station_name",
+        "station_longname",
+        "station_georefsystem",
+        "site_no",
+        "DATA_OWNER",
+        "DATA_OWNER_NAME",
+        "WDTF_REGULATION",
+        "REGULATION_NAME",
+    }
+    rows = {row["station_id"]: row for row in projected.iter_rows(named=True)}
+    assert rows["410730"]["station_name"] == "Cotter R."
+    assert rows["410730"]["station_longname"] == "Cotter River at Gingera"
+    assert rows["410730"]["station_georefsystem"] == "WGS84 (3D)"
+    assert rows["410730"]["site_no"] == "S410730"
+    assert rows["410730"]["DATA_OWNER"] == "w00068"
+    assert rows["410730"]["DATA_OWNER_NAME"] == "Icon Water"
+    assert rows["410730"]["WDTF_REGULATION"] == "unreg"
+    assert rows["410730"]["REGULATION_NAME"] == "Unregulated"
+    assert rows["410731"]["DATA_OWNER"] is None
+    assert rows["410731"]["DATA_OWNER_NAME"] is None
+    assert rows["410731"]["WDTF_REGULATION"] is None
+    assert rows["410731"]["REGULATION_NAME"] is None

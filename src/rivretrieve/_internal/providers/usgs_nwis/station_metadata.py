@@ -1,99 +1,28 @@
-"""Project station metadata within its approved issuing-agency scope."""
+"""Project USGS Water Data OGC monitoring-locations station metadata."""
 
 from __future__ import annotations
+
+from typing import Any
 
 import polars as pl
 
 from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.native import NativeTable
-from rivretrieve._internal.catalogues.station_metadata import (
-    MetadataField,
-    build_station_metadata,
-    merge_scoped_metadata,
-)
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField, build_station_metadata_v4
+from rivretrieve._internal.issues import FatalContractError
 
 
 def project_modern_station_metadata(
     modern_native: NativeTable,
-    legacy_native: NativeTable,
     stations: pl.DataFrame,
-    fields: tuple[MetadataField, ...],
-) -> pl.DataFrame:
-    """Project modern names with legacy quantities for matching agency and number.
-
-    Canonical station IDs retain baseline identities and distinguish agency collisions. Legacy drainage areas
-    require an exact agency-and-number match; elevations additionally require
-    USGS issuance. Unmatched quantities receive no_metadata. Modern null names
-    remain null even when a legacy name exists. Conflicting legacy fields are
-    omitted; exact agreements remain exposed. Elevation requires agreement on
-    both altitude and datum. Source strings are compared without normalization.
-    """
-    modern_names = build_station_metadata(
-        "usgs_nwis",
-        modern_native,
-        stations,
-        Field(NativeColumn("station_id")),
-        tuple(field for field in fields if field.attribute_role == "station_name"),
-    )
-    matched = legacy_native.data.join(
-        modern_native.data.select("agency_code", "monitoring_location_number", "station_id"),
-        left_on=["agency_cd", "site_no"],
-        right_on=["agency_code", "monitoring_location_number"],
-        how="inner",
-        validate="m:1",
-    )
-    quantities = []
-    for field in fields:
-        if field.attribute_role not in ("drainage_area", "elevation"):
-            continue
-        selected = matched
-        if field.attribute_role == "elevation":
-            selected = selected.filter(pl.col("agency_cd") == "USGS")
-        alternatives = _field_alternatives(selected, field)
-        agreed = alternatives.join(
-            alternatives.group_by("station_id").len().filter(pl.col("len") == 1).select("station_id"),
-            on="station_id",
-            how="semi",
-        )
-        quantities.append(
-            build_station_metadata(
-                "usgs_nwis",
-                NativeTable(
-                    agreed.join(selected.group_by("station_id").agg(pl.col("retrieved_at").min()), on="station_id")
-                ),
-                stations.join(agreed.select("station_id"), on="station_id", how="semi"),
-                Field(NativeColumn("station_id")),
-                (field,),
-            ).filter(pl.col("state") != "no_metadata")
-        )
-    return merge_scoped_metadata("usgs_nwis", stations, (modern_names, *quantities))
-
-
-def _field_alternatives(matched: pl.DataFrame, field: MetadataField) -> pl.DataFrame:
-    columns = list(
-        dict.fromkeys(["station_id", field.source_field, *([field.datum_field] if field.datum_field else [])])
-    )
-    return matched.select(columns).unique()
-
-
-def legacy_metadata_conflicts(
-    modern_native: NativeTable,
-    legacy_native: NativeTable,
-    fields: tuple[MetadataField, ...],
-) -> tuple[tuple[str, str], ...]:
-    """Identify omitted quantity fields, including disagreeing elevation datums."""
-    matched = legacy_native.data.join(
-        modern_native.data.select("agency_code", "monitoring_location_number", "station_id"),
-        left_on=["agency_cd", "site_no"],
-        right_on=["agency_code", "monitoring_location_number"],
-        how="inner",
-        validate="m:1",
-    )
-    conflicts = []
-    for field in fields:
-        if field.attribute_role not in ("drainage_area", "elevation"):
-            continue
-        selected = matched.filter(pl.col("agency_cd") == "USGS") if field.attribute_role == "elevation" else matched
-        counts = _field_alternatives(selected, field).group_by("station_id").len()
-        conflicts.extend((station, field.source_field) for station in counts.filter(pl.col("len") > 1)["station_id"])
-    return tuple(sorted(conflicts))
+    fields: tuple[StationMetadataField, ...],
+) -> tuple[pl.DataFrame, list[dict[str, Any]]]:
+    """Project curated USGS OGC monitoring-locations metadata for USGS-operated gauges."""
+    if any(field.source_scope is not None for field in fields):
+        raise FatalContractError("USGS modern station metadata uses single-scope monitoring-locations fields")
+    if "agency_code" not in modern_native.data.columns:
+        raise FatalContractError("USGS modern station native table requires agency_code")
+    matched = modern_native.data.join(stations.select("station_id"), on="station_id", how="semi")
+    if matched.filter(pl.col("agency_code").is_null() | (pl.col("agency_code") != "USGS")).height:
+        raise FatalContractError("USGS modern station metadata permits only USGS agency_code records")
+    return build_station_metadata_v4("usgs_nwis", modern_native, stations, Field(NativeColumn("station_id")), fields)

@@ -338,8 +338,12 @@ def test_build_native_catalogue_and_metadata_partition() -> None:
                     ("Messstellen-Nr.", "10091008"),
                     ("Betreiber", "Wasserstraßen- und Schifffahrtsamt Donau MDK"),
                     ("Gewässer", "Donau"),
+                    ("Gemeinde", "Passau"),
+                    ("Landkreis", "Passau (Stadt)"),
                     ("Einzugsgebiet", "76.653,00 km2"),
                     ("Pegelnullpunktshöhe", "286,44 m NHN (DHHN2016)"),
+                    ("Flusskilometer", "2.226,70 km"),
+                    ("Beobachtet seit", "1826"),
                 ]
             ),
         ),
@@ -350,8 +354,12 @@ def test_build_native_catalogue_and_metadata_partition() -> None:
                     ("Messstellen-Nr.", "16005703"),
                     ("Betreiber", "Wasserwirtschaftsamt München"),
                     ("Gewässer", "Isar mit Stadtbächen"),
+                    ("Gemeinde", "München"),
+                    ("Landkreis", "München (Stadt)"),
                     ("Einzugsgebiet", "2.865,00 km2"),
                     ("Pegelnullpunktshöhe", "--"),
+                    ("Flusskilometer", "146,50 km"),
+                    ("Beobachtet seit", "1951"),
                 ]
             ),
         ),
@@ -362,6 +370,8 @@ def test_build_native_catalogue_and_metadata_partition() -> None:
                     ("Messstellen-Nr.", "24088001"),
                     ("Betreiber", "HLNUG"),
                     ("Gewässer", "Main"),
+                    ("Gemeinde", "Frankfurt am Main"),
+                    ("Landkreis", "--"),
                     ("Geländehöhe", "95,00 m ü. NN"),
                 ]
             ),
@@ -373,8 +383,12 @@ def test_build_native_catalogue_and_metadata_partition() -> None:
                     ("Messstellen-Nr.", "24569000"),
                     ("Betreiber", "Wasserwirtschaftsamt Aschaffenburg"),
                     ("Gewässer", "Metzenbach"),
+                    ("Gemeinde", "Bischbrunn"),
+                    ("Landkreis", "Main-Spessart"),
                     ("Einzugsgebiet", "--"),
                     ("Pegelnullpunktshöhe", "380,07 m NHN (DHHN2016)"),
+                    ("Flusskilometer", "--"),
+                    ("Beobachtet seit", "1977"),
                 ]
             ),
         ),
@@ -405,7 +419,7 @@ def test_build_native_catalogue_and_metadata_partition() -> None:
         pl.col("longitude"),
         pl.lit("unknown").alias("crs"),
     )
-    station_metadata = project_station_metadata(native, stations_preview)
+    station_metadata, field_catalog = project_station_metadata(native, stations_preview)
     cat = build_catalogue(
         native,
         STATION_CATALOGUE_ORIGINS,
@@ -414,6 +428,7 @@ def test_build_native_catalogue_and_metadata_partition() -> None:
     )
     assert cat.station_metadata is not None
     assert cat.station_metadata.equals(station_metadata)
+    assert cat.metadata_field_catalog == field_catalog
 
     assert cat.stations["crs"].unique().to_list() == ["unknown"]
     assert cat.products.height == len(PRODUCT_SPECS) == 12
@@ -456,16 +471,40 @@ def test_build_native_catalogue_and_metadata_partition() -> None:
     assert sp_24569000["stage_daily_mean"][0] == "unknown"
     assert "v=" in sp_24569000["stage_daily_mean"][1]
 
-    # Check hydrometric vs WT-only station_metadata partition (Geländehöhe withheld)
-    meta_by_key = {(r["station_id"], r["attribute_role"]): r for r in station_metadata.to_dicts()}
-    assert meta_by_key[("10091008", "drainage_area")]["state"] == "value"
-    assert float(meta_by_key[("10091008", "drainage_area")]["source_value"]) == pytest.approx(76653.0)
-    assert meta_by_key[("10091008", "elevation")]["state"] == "value"
-    assert meta_by_key[("10091008", "elevation")]["source_datum"] == "m NHN (DHHN2016)"
-    assert meta_by_key[("16005703", "elevation")]["state"] == "source_null"
-    assert meta_by_key[("24569000", "drainage_area")]["state"] == "source_null"
-    assert meta_by_key[("24088001", "drainage_area")]["state"] == "no_metadata"
-    assert meta_by_key[("24088001", "elevation")]["state"] == "no_metadata"
+    meta_by_id = {r["station_id"]: r for r in station_metadata.to_dicts()}
+    assert meta_by_id["10091008"]["station_name"] == "Passau"
+    assert meta_by_id["10091008"]["water_body_name"] == "Donau"
+    assert meta_by_id["10091008"]["drainage_area_km2"] == pytest.approx(76653.0)
+    assert meta_by_id["10091008"]["Einzugsgebiet"] == "76.653,00 km2"
+    assert meta_by_id["10091008"]["elevation_m"] == pytest.approx(286.44)
+    assert meta_by_id["10091008"]["elevation_datum"] == "m NHN (DHHN2016)"
+    assert meta_by_id["10091008"]["Pegelnullpunktshöhe"] == "286,44 m NHN (DHHN2016)"
+    assert meta_by_id["10091008"]["Flusskilometer"] == "2.226,70 km"
+    assert meta_by_id["10091008"]["Geländehöhe"] is None
+    assert meta_by_id["10091008"]["source_scopes"] == [
+        "gkd_map_pointer",
+        "gkd_stammdaten",
+        "gkd_stammdaten_hydrometric",
+    ]
+    assert meta_by_id["16005703"]["elevation_m"] is None
+    assert meta_by_id["16005703"]["elevation_datum"] is None
+    assert meta_by_id["16005703"]["Pegelnullpunktshöhe"] == "--"
+    assert meta_by_id["24569000"]["drainage_area_km2"] is None
+    assert meta_by_id["24569000"]["Einzugsgebiet"] == "--"
+    assert meta_by_id["24088001"]["drainage_area_km2"] is None
+    assert meta_by_id["24088001"]["Einzugsgebiet"] is None
+    assert meta_by_id["24088001"]["elevation_m"] is None
+    assert meta_by_id["24088001"]["elevation_datum"] is None
+    assert meta_by_id["24088001"]["Geländehöhe"] == "95,00 m ü. NN"
+    assert meta_by_id["24088001"]["source_scopes"] == [
+        "gkd_map_pointer",
+        "gkd_stammdaten",
+        "gkd_stammdaten_wassertemperatur",
+    ]
+    assert "n" not in station_metadata.columns
+    assert "g" not in station_metadata.columns
+    assert "gauge_zero_m" not in station_metadata.columns
+    assert "gauge_zero_unit" not in station_metadata.columns
 
     assert cat.provider_info["license"] == VERIFIED_LICENSE
     assert cat.provider_info["citation"] == VERIFIED_CITATION
@@ -533,22 +572,45 @@ def test_packaged_catalogue_offline_discovery_and_metadata() -> None:
 
     meta = rr.metadata(selection)
     assert meta.height == 593
-    assert meta["crs"].unique().to_list() == ["unknown"]
     assert meta["station_name"].null_count() == 0
 
     alpine = meta.filter(pl.col("station_id") == "11416006").to_dicts()[0]
     assert alpine["station_name"] == "Spielmannsau"
-    assert alpine["water_body_name_value"] == ["Traufbach"]
-    assert alpine["drainage_area_value"] == ["8.3"]
-    assert alpine["drainage_area_unit"] == ["km2"]
-    assert alpine["elevation_value"] == ["1026.62"]
-    assert alpine["elevation_unit"] == ["m"]
-    assert alpine["elevation_datum"] == ["m NHN (DHHN2016)"]
+    assert alpine["water_body_name"] == "Traufbach"
+    assert alpine["drainage_area_km2"] == pytest.approx(8.3)
+    assert alpine["elevation_m"] == pytest.approx(1026.62)
+    assert alpine["elevation_datum"] == "m NHN (DHHN2016)"
 
     wt_only = meta.filter(pl.col("station_id") == "10060455").to_dicts()[0]
     assert wt_only["station_name"] == "Regensburg Pfaffenstein"
-    assert wt_only["drainage_area_field"] is None
-    assert wt_only["elevation_field"] is None
+    assert wt_only["water_body_name"] == "Donau"
+    assert wt_only["drainage_area_km2"] is None
+    assert wt_only["elevation_m"] is None
+    assert wt_only["elevation_datum"] is None
+
+    extra = rr.metadata(selection, extra=True)
+    assert extra.height == 593
+    alpine_extra = extra.filter(pl.col("station_id") == "11416006").to_dicts()[0]
+    assert alpine_extra["Einzugsgebiet"] == "8,30 km2"
+    assert alpine_extra["Pegelnullpunktshöhe"] == "1.026,62 m NHN (DHHN2016)"
+    assert alpine_extra["Betreiber"] == "Wasserwirtschaftsamt Kempten"
+    assert alpine_extra["Geländehöhe"] is None
+    assert alpine_extra["source_scopes"] == [
+        "gkd_map_pointer",
+        "gkd_stammdaten",
+        "gkd_stammdaten_hydrometric",
+    ]
+    wt_only_extra = extra.filter(pl.col("station_id") == "10060455").to_dicts()[0]
+    assert wt_only_extra["Einzugsgebiet"] is None
+    assert wt_only_extra["Pegelnullpunktshöhe"] is None
+    assert wt_only_extra["Geländehöhe"] is not None
+    assert wt_only_extra["source_scopes"] == [
+        "gkd_map_pointer",
+        "gkd_stammdaten",
+        "gkd_stammdaten_wassertemperatur",
+    ]
+    fields = rr.metadata_fields("de_bayern")
+    assert fields.height == 13
 
     descriptor = rr.describe("de_bayern")
     assert descriptor["license"] == VERIFIED_LICENSE
@@ -556,7 +618,7 @@ def test_packaged_catalogue_offline_discovery_and_metadata() -> None:
     assert descriptor["version"] == "2026-12-04"
     provenance = rr.provenance("de_bayern")
     assert provenance.header.provider_id == "de_bayern"
-    assert provenance.facts.height == 49
+    assert provenance.facts.height == 56
 
 
 def test_packaged_de_bayern_station_codes_verified_against_croissant() -> None:

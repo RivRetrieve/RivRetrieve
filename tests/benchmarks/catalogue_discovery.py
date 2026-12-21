@@ -38,6 +38,12 @@ WORKLOADS: tuple[tuple[str, str, str], ...] = (
         "print(json.dumps({}))",
     ),
     (
+        "find+metadata(usgs_nwis, 07374000, extra=True)",
+        "sel = rr.find(provider='usgs_nwis', station='07374000')\nrr.metadata(sel, extra=True)",
+        "print(json.dumps({}))",
+    ),
+    ("metadata_fields()", "rr.metadata_fields()", "print(json.dumps({}))"),
+    (
         "find(usgs_nwis, discharge, P1D)",
         "rr.find(provider='usgs_nwis', quantity='discharge', frequency='P1D')",
         "print(json.dumps({}))",

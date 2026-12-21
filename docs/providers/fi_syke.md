@@ -10,7 +10,7 @@
 | Read from | Syke's Hydrologiarajapinta OData hydrology interface (`rajapinnat.ymparisto.fi`) |
 | Quantities | Daily discharge and stage; surface water temperature |
 | Stations in the catalogue | 2,543. Availability depends on quantity |
-| Station metadata | Station name and water-body name. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, plus basin, lake, municipality, and operational status extra fields. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit; 500-row OData server page size. Inspect with `rr.policy("fi_syke")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by Syke | Creative Commons Attribution 4.0 (CC BY 4.0) |
@@ -71,6 +71,14 @@ measured by Syke directly; others are measured by regional ELY-centres
 bodies that report into Syke's systems. The API does not publish an operator
 field per station, so RivRetrieve cannot state who measures a particular
 station; it publishes what Syke publishes.
+
+In `rr.metadata(selection)`, `Nimi` maps to core `station_name`, while Syke's
+drainage-basin hierarchy names (`VesalNimi`, `PaaVesalNimi`), lake names and
+numbers (`JarviNimi`, `JarviNro`), municipality name (`KuntaNimi`), station
+number (`Nro`), and operational status code (`Tila_Id`) are exposed as
+provider-specific columns via `extra=True`. Core `water_body_name` remains
+`null` because `VesalNimi` and `PaaVesalNimi` identify hydrological catchments
+rather than individual rivers or lakes.
 
 Station identifiers are Syke's own per-installation site identifier
 (`Paikka_Id`), confirmed against Syke's public map service and against the

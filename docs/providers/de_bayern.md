@@ -10,7 +10,7 @@
 | Read from | GKD Bayern public HTML observation tables (`www.gkd.bayern.de/de/fluesse/...`) |
 | Quantities | Discharge, stage, water temperature |
 | Stations in the catalogue | 593 flowing river and stream gauges (4,940 selectable series). Availability depends on station, quantity, and period |
-| Station metadata | Station name, water-body name, catchment drainage area (`km2`), and gauge-zero elevation (`m`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, catchment drainage area (`km2`), gauge-zero elevation (`m`), and operator, municipality, district, river kilometre, observation start year, ground elevation on water-temperature-only gauges, and verbatim source fields (`extra=True`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit (F5 BIG-IP firewall rejects aggressive request bursts; serial pacing). Inspect with `rr.policy("de_bayern")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by LfU / GKD Bayern | [Namensnennung 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/deed.de); mandatory attribution (`Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de`) |
@@ -242,15 +242,24 @@ unmodified:
   requested year.
 - **Coordinates and station metadata:** Station coordinates come from GKD
   Bayern's map feeds without a declared coordinate reference system, so `crs` is
-  `unknown`. `rr.metadata(selection)` reports four roles:
+  `unknown`. `rr.metadata(selection)` returns the harmonised core columns:
   - `station_name` (`593 / 593` gauges) and `water_body_name` (`593 / 593`);
-  - `drainage_area` (*Einzugsgebiet* in `km2`: `562` populated, `6` source
-    nulls `--`, and `25` absent on water-temperature-only gauges);
-  - `elevation` (*Pegelnullpunktshöhe* in `m` with verbatim vertical datum:
-    `556` populated, `12` source nulls `--`, and `25` absent on
-    water-temperature-only gauges). This elevation is the stage gauge-zero
-    altitude, not general ground elevation; ground elevation (*Geländehöhe*) on
-    water-temperature-only gauges is withheld.
+  - `drainage_area_km2` (parsed from *Einzugsgebiet* in `km2`: `562` populated,
+    `6` source nulls `--`, and `25` absent on water-temperature-only gauges;
+    three canal and small-stream stations report `0,00 km2` verbatim and appear
+    as `0.0`);
+  - `elevation_m` and `elevation_datum` (parsed from *Pegelnullpunktshöhe* in
+    `m` with verbatim vertical datum: `556` populated, `12` source nulls `--`,
+    and `25` absent on water-temperature-only gauges).
+  Pass `extra=True` to `rr.metadata(selection, extra=True)` or inspect
+  `rr.metadata_fields("de_bayern")` to access verbatim German *Stammdaten*
+  columns (`Betreiber`, `Gemeinde`, `Landkreis`, `Einzugsgebiet`,
+  `Pegelnullpunktshöhe`, `Flusskilometer`, `Geländehöhe` on
+  water-temperature-only gauges, and `Beobachtet seit`) alongside
+  `source_scopes`, which distinguishes hydrometric (`gkd_stammdaten_hydrometric`)
+  from water-temperature-only (`gkd_stammdaten_wassertemperatur`) stations.
+  `elevation_m` carries stage gauge-zero altitude while `Geländehöhe` on
+  water-temperature-only stations stays separate as an extra column.
 - **Empty windows vs failed or firewall-rejected responses:** Valid historical
   queries outside a gauge's record span return an empty observation table with
   zero rows and no error issues. HTTP error statuses (such as HTTP 404 or 503)

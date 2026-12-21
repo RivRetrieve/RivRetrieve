@@ -117,12 +117,13 @@ def test_ee_est_page_selection_discovery_and_catalogue_claims_are_offline(
     metadata = namespace["metadata"].row(0, named=True)  # type: ignore[attr-defined]
     assert metadata["station_name"] == "Ahja HJ"
     assert metadata["crs"] == "EPSG:4326"
-    assert metadata["water_body_name_field"] == ["veekogu_nimi"]
-    assert metadata["water_body_name_value"] == ["Ahja jõgi"]
-    assert metadata["drainage_area_field"] == ["area"]
-    assert metadata["drainage_area_value"] == ["896.51"]
-    assert metadata["drainage_area_unit"] == ["km2"]
-    assert metadata["elevation_field"] is None
+    assert metadata["water_body_name"] == "Ahja jõgi"
+    assert metadata["drainage_area_km2"] == pytest.approx(896.51)
+    assert metadata["elevation_m"] is None
+    fields = rr.metadata_fields("ee_est")
+    assert fields.filter(fields["core_column"] == "water_body_name")["source_field"].to_list() == ["veekogu_nimi"]
+    assert fields.filter(fields["core_column"] == "drainage_area_km2")["source_field"].to_list() == ["area"]
+    assert fields.filter(fields["core_column"] == "drainage_area_km2")["source_unit"].to_list() == ["km2"]
 
     all_ee = rr.find(provider="ee_est")
     assert len(all_ee.locations) == 60
@@ -176,18 +177,16 @@ def test_ee_est_page_selection_discovery_and_catalogue_claims_are_offline(
     assert set(stage_series["vertical_reference"].to_list()) == {"gauge_zero"}
     assert set(stage_series["vertical_datum"].to_list()) == {None}
 
-    source_meta = rr.metadata(all_ee, view="source").filter(
-        rr.metadata(all_ee, view="source")["state"] != "no_metadata"
-    )
+    ee_fields = rr.metadata_fields("ee_est")
     role_fields = {
-        role: sorted(source_meta.filter(source_meta["attribute_role"] == role)["source_field"].unique().to_list())
-        for role in ("station_name", "water_body_name", "drainage_area", "elevation")
+        core: sorted(ee_fields.filter(ee_fields["core_column"] == core)["source_field"].to_list())
+        for core in ("station_name", "water_body_name", "drainage_area_km2", "elevation_m")
     }
     assert role_fields == {
         "station_name": ["nimi"],
         "water_body_name": ["veekogu_nimi"],
-        "drainage_area": ["area"],
-        "elevation": [],
+        "drainage_area_km2": ["area"],
+        "elevation_m": [],
     }
 
     descriptor = rr.describe("ee_est")

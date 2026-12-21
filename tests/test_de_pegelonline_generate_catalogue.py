@@ -480,42 +480,35 @@ def test_describe_station_products_is_provider_scoped():
 
 def test_station_metadata_projects_names_and_the_w_vertical_datum_regime():
     from rivretrieve._internal.catalogue_origins import Field
-    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata
+    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
     from rivretrieve._internal.providers.de_pegelonline.origins import STATION_METADATA_FIELDS
 
     table = _native_table()
     stations = generate_catalogue.build_stations(table)
     station_origin = STATION_CATALOGUE_ORIGINS["station_id"]
     assert isinstance(station_origin, Field)
-    metadata = build_station_metadata("de_pegelonline", table, stations, station_origin, STATION_METADATA_FIELDS)
-
-    celle = metadata.filter(
-        (pl.col("station_id") == "b475386c-30cc-453a-b3b7-1d17ace13595") & (pl.col("attribute_role") == "elevation")
-    ).row(0, named=True)
-    assert celle["source_field"] == "w_gauge_zero_value"
-    assert celle["source_value"] == "31.82"
-    assert celle["source_unit"] == "m"
-    assert celle["source_datum"] == "m. ü. NN"
-    assert celle["source_datum_field"] == "w_gauge_zero_unit"
-    assert celle["datum_support_fact"] is not None
-
-    m_nn = metadata.filter(
-        (pl.col("station_id") == "2813f196-3404-4ac2-92be-e288fe1607af") & (pl.col("attribute_role") == "elevation")
-    ).row(0, named=True)
-    assert m_nn["state"] == "source_null"
-    assert m_nn["source_unit"] == "m"
-    assert m_nn["source_datum"] is None
-
-    names = metadata.filter(
-        (pl.col("station_id") == "b475386c-30cc-453a-b3b7-1d17ace13595") & (pl.col("attribute_role") == "station_name")
+    metadata, catalog = build_station_metadata_v4(
+        "de_pegelonline", table, stations, station_origin, STATION_METADATA_FIELDS
     )
-    assert set(names["source_field"]) == {"longname", "shortname"}
 
-    water = metadata.filter(
-        (pl.col("station_id") == "dda39817-d01d-467f-a6a3-7487011a45d1")
-        & (pl.col("attribute_role") == "water_body_name")
-    )
-    assert set(water["source_value"]) == {'"LEINE"'}
+    celle = metadata.filter(pl.col("station_id") == "b475386c-30cc-453a-b3b7-1d17ace13595").row(0, named=True)
+    assert celle["elevation_m"] == 31.82
+    assert celle["elevation_datum"] == "m. ü. NN"
+    assert celle["station_name"] is not None
+    assert "shortname" in metadata.columns
+
+    elev_entry = next(entry for entry in catalog if entry["source_field"] == "w_gauge_zero_value")
+    assert elev_entry["source_unit"] == "m"
+    assert elev_entry["datum_column"] == "w_gauge_zero_unit"
+    assert elev_entry["datum_support_fact"] is not None
+
+    m_nn = metadata.filter(pl.col("station_id") == "2813f196-3404-4ac2-92be-e288fe1607af").row(0, named=True)
+    assert m_nn["elevation_m"] is None
+    assert m_nn["elevation_datum"] is None
+
+    water = metadata.filter(pl.col("station_id") == "dda39817-d01d-467f-a6a3-7487011a45d1").row(0, named=True)
+    assert water["water_body_name"] == "LEINE"
+    assert water["water_shortname"] == "LEINE"
 
 
 # --- acquisition provenance ---------------------------------------------------
@@ -617,14 +610,14 @@ def test_read_catalogue_sources_and_main_cli_compose_offline(tmp_path: Path):
         "maintenance/catalogue/de_pegelonline/official/terms.html", terms_bytes, "publisher_original", "terms"
     )
 
-    review_path = evidence_root / "maintenance/catalogue/station_metadata/review.json"
-    review_path.parent.mkdir(parents=True)
-    review_bytes = b'{"providers":{}}'
+    review_path = evidence_root / "maintenance/catalogue/de_pegelonline/station_metadata.json"
+    review_path.parent.mkdir(parents=True, exist_ok=True)
+    review_bytes = b'{"provider_id":"de_pegelonline"}'
     review_path.write_bytes(review_bytes)
     review_decl = CodeReference(
         repository="https://github.com/RivRetrieve/verification-evidence",
         revision=rev,
-        repository_path="declarations/station_metadata/review.json",
+        repository_path="declarations/de_pegelonline/station_metadata.json",
         symbol=None,
     )
 
@@ -636,7 +629,7 @@ def test_read_catalogue_sources_and_main_cli_compose_offline(tmp_path: Path):
         inputs=(native_ref, stations_ref, terms_ref),
         declaration_inputs=(
             AuthoredDeclarationInput(
-                consumer_path="maintenance/catalogue/station_metadata/review.json",
+                consumer_path="maintenance/catalogue/de_pegelonline/station_metadata.json",
                 declaration=review_decl,
                 sha256=hashlib.sha256(review_bytes).hexdigest(),
                 byte_size=len(review_bytes),

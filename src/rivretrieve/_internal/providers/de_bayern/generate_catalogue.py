@@ -44,7 +44,7 @@ from rivretrieve._internal.catalogues.schemas import (
     validate_catalogue,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.de_bayern.origins import (
@@ -104,6 +104,16 @@ NATIVE_SOURCE_SCHEMA = pl.Schema(
         "easting_utm32n": pl.String,
         "northing_utm32n": pl.String,
         "is_virtual_gauge": pl.Boolean,
+        "n": pl.String,
+        "g": pl.String,
+        "Betreiber": pl.String,
+        "Gemeinde": pl.String,
+        "Landkreis": pl.String,
+        "Einzugsgebiet": pl.String,
+        "Pegelnullpunktshöhe": pl.String,
+        "Flusskilometer": pl.String,
+        "Geländehöhe": pl.String,
+        "Beobachtet seit": pl.String,
     }
 )
 
@@ -117,6 +127,7 @@ class GeneratedDeBayernCatalogue:
     acquisition_provenance: AcquisitionProvenance
     source_descriptions: SourceDescriptions
     station_metadata: pl.DataFrame | None = None
+    metadata_field_catalog: list[dict[str, Any]] | None = None
 
 
 class _StammdatenParser(HTMLParser):
@@ -264,6 +275,13 @@ def _clean_optional(raw: str | None) -> str | None:
     return None if stripped in ("", "--") else stripped
 
 
+def _verbatim_or_none(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    stripped = raw.strip()
+    return None if stripped == "" else stripped
+
+
 def _extract_easting(raw: str | None) -> str | None:
     cleaned = _clean_optional(raw)
     if cleaned is None:
@@ -339,11 +357,17 @@ def build_native_table(
             pnp_raw: str | None = None
             gz_m: float | None = None
             gz_unit: str | None = None
+            fkm_verbatim: str | None = None
+            gelaende_verbatim = _verbatim_or_none(kv.get("Geländehöhe"))
+            beobachtet_verbatim = _verbatim_or_none(kv.get("Beobachtet seit"))
         else:
-            area_raw = kv.get("Einzugsgebiet")
+            area_raw = _verbatim_or_none(kv.get("Einzugsgebiet"))
             area_km2 = parse_einzugsgebiet(area_raw)
-            pnp_raw = kv.get("Pegelnullpunktshöhe")
+            pnp_raw = _verbatim_or_none(kv.get("Pegelnullpunktshöhe"))
             gz_m, gz_unit = parse_pegelnullpunkt(pnp_raw)
+            fkm_verbatim = _verbatim_or_none(kv.get("Flusskilometer"))
+            gelaende_verbatim = None
+            beobachtet_verbatim = None
 
         q_ptr = q_map.get(sid)
         w_ptr = w_map.get(sid)
@@ -409,6 +433,16 @@ def build_native_table(
                 "easting_utm32n": _extract_easting(kv.get("Ostwert")),
                 "northing_utm32n": _clean_optional(kv.get("Nordwert")),
                 "is_virtual_gauge": is_virtual,
+                "n": station_name,
+                "g": water_body,
+                "Betreiber": _verbatim_or_none(kv.get("Betreiber")),
+                "Gemeinde": _verbatim_or_none(kv.get("Gemeinde")),
+                "Landkreis": _verbatim_or_none(kv.get("Landkreis")),
+                "Einzugsgebiet": area_raw,
+                "Pegelnullpunktshöhe": pnp_raw,
+                "Flusskilometer": fkm_verbatim,
+                "Geländehöhe": gelaende_verbatim,
+                "Beobachtet seit": beobachtet_verbatim,
             }
         )
 
@@ -573,8 +607,9 @@ def build_catalogue(
     checked_on: date,
     provenance: AcquisitionProvenance,
     station_metadata: pl.DataFrame | None = None,
+    metadata_field_catalog: list[dict[str, Any]] | None = None,
 ) -> GeneratedDeBayernCatalogue:
-    """Build and validate canonical Step 3 ``de_bayern`` catalogue tables."""
+    """Build and validate canonical v4 ``de_bayern`` catalogue tables."""
     from rivretrieve._internal.providers.de_bayern.station_metadata import project_station_metadata
 
     if native_table.data.is_empty():
@@ -600,7 +635,10 @@ def build_catalogue(
         source_descriptions=source_descriptions,
         on_issue="raise",
     )
-    metadata = project_station_metadata(native_table, stations) if station_metadata is None else station_metadata
+    if station_metadata is None or metadata_field_catalog is None:
+        metadata, field_catalog = project_station_metadata(native_table, stations)
+    else:
+        metadata, field_catalog = station_metadata, metadata_field_catalog
     return GeneratedDeBayernCatalogue(
         provider_info=provider_info,
         products=products,
@@ -609,6 +647,7 @@ def build_catalogue(
         acquisition_provenance=provenance,
         source_descriptions=source_descriptions,
         station_metadata=metadata,
+        metadata_field_catalog=field_catalog,
     )
 
 
@@ -635,11 +674,17 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = STATION_METADATA_FIELDS,
+    metadata_fields: tuple[StationMetadataField, ...] = STATION_METADATA_FIELDS,
 ) -> None:
-    """Write all approved packaged format-v3 catalogue artifacts and ``station_codes.json`` for ``de_bayern``."""
+    """Write all approved packaged format-v4 catalogue artifacts and ``station_codes.json`` for ``de_bayern``."""
+    from rivretrieve._internal.providers.de_bayern.station_metadata import project_station_metadata
+
     station_codes = build_station_codes(native_table)
     station_codes_bytes = (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    if catalogue.station_metadata is None or catalogue.metadata_field_catalog is None:
+        station_metadata, field_catalog = project_station_metadata(native_table, catalogue.stations)
+    else:
+        station_metadata, field_catalog = catalogue.station_metadata, catalogue.metadata_field_catalog
     publish_catalogue_dir(
         Path(out_dir),
         provider_info=catalogue.provider_info,
@@ -651,13 +696,12 @@ def write_catalogue(
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=metadata_fields,
-        station_metadata=catalogue.station_metadata,
+        station_metadata=station_metadata,
+        metadata_field_catalog=field_catalog,
         metadata_implementation=(
             "src/rivretrieve/_internal/providers/de_bayern/station_metadata.py",
             "project_station_metadata",
-        )
-        if catalogue.station_metadata is not None
-        else None,
+        ),
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
         extra_files={"station_codes.json": station_codes_bytes},
@@ -757,6 +801,7 @@ class CatalogueSources:
     native_table: NativeTable
     provenance: AcquisitionProvenance
     station_metadata: pl.DataFrame
+    metadata_field_catalog: list[dict[str, Any]]
     checked_on: date
 
 
@@ -821,7 +866,8 @@ def read_catalogue_sources(
         raise FatalContractError("de_bayern native table missing retrieved_at timestamp")
     checked_on = max_retrieved.date()
     stations = build_stations(native)
-    return CatalogueSources(native, provenance, project_station_metadata(native, stations), checked_on)
+    metadata, field_catalog = project_station_metadata(native, stations)
+    return CatalogueSources(native, provenance, metadata, field_catalog, checked_on)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -858,6 +904,7 @@ def main(argv: list[str] | None = None) -> int:
         checked_on=sources.checked_on,
         provenance=sources.provenance,
         station_metadata=sources.station_metadata,
+        metadata_field_catalog=sources.metadata_field_catalog,
     )
     write_catalogue(
         catalogue,

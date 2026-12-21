@@ -34,6 +34,8 @@ Provider pages explain their agencies and source-specific conditions:
 - [Germany: PEGELONLINE](providers/de_pegelonline.md)
 - [Ireland: OPW](providers/ie_opw.md)
 - [Italy (Emilia-Romagna): ARPAE-SIMC](providers/it_arpae.md)
+- [Italy (South Tyrol): Provincia Autonoma di Bolzano](providers/it_bolzano.md)
+- [Italy (Piedmont): ARPA Piemonte MeteoIdro](providers/it_piemonte.md)
 - [Lithuania: LHMT](providers/lt_lhmt.md)
 - [Netherlands: Rijkswaterstaat](providers/nl_rws.md)
 - [Norway: NVE](providers/no_nve.md)
