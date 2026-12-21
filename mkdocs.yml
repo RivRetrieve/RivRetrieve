@@ -121,6 +121,7 @@ nav:
       - France (Hub'Eau): providers/fr_hubeau.md
       - France (HydroPortail): providers/fr_hydroportail.md
       - Germany (PEGELONLINE): providers/de_pegelonline.md
+      - Iceland (IMO): providers/is_imo.md
       - Ireland (OPW): providers/ie_opw.md
       - Italy (Emilia-Romagna, ARPAE): providers/it_arpae.md
       - Lithuania (LHMT): providers/lt_lhmt.md
