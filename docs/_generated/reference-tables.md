@@ -169,6 +169,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `de_pegelonline` | live | none | 764 | 1098 | 2722 | 0 |
 | `dk_vanda` | live | none | 1565 | 1733 | 2962 | 0 |
 | `ee_est` | live | none | 60 | 1032 | 0 | 48 |
+| `es_cedex` | catalogue-only | none | 1508 | 2832 | 0 | 184 |
 | `fi_syke` | live | none | 2543 | 2543 | 5086 | 0 |
 | `fr_hubeau` | live | none | 7347 | 15283 | 5014 | 0 |
 | `fr_hydroportail` | live | none | 6409 | 59 | 12759 | 0 |
@@ -398,6 +399,8 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `ee_est` | `water_temperature_hourly_max` | `degC` |
 | `ee_est` | `water_temperature_hourly_mean` | `degC` |
 | `ee_est` | `water_temperature_hourly_min` | `degC` |
+| `es_cedex` | `altura` | `m` |
+| `es_cedex` | `caudal` | `m3/s` |
 | `fi_syke` | `discharge_reported` | `m3/s` |
 | `fi_syke` | `stage_reported` | `m` |
 | `fi_syke` | `water_temperature_reported` | `degC` |
