@@ -22,7 +22,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.se_smhi.annotations import SE_SMHI_QUALITY_SCHEMA
 from rivretrieve._internal.providers.se_smhi.config import (
     API_BASE_URL,
     ROLLING_HORIZON_DAYS,
@@ -37,7 +36,6 @@ from rivretrieve._internal.providers.se_smhi.parse import (
     _calendar_start,
     _next_after,
     _row_time_zone,
-    build_quality_annotations,
     parse,
 )
 from rivretrieve._internal.providers.se_smhi.series import SERIES_SPECS_BY_PRODUCT, source_series
@@ -64,8 +62,8 @@ from rivretrieve._internal.source_series import (
 from rivretrieve._internal.transport import HttpMethod, TransportFailure, TransportRequest
 
 _SWEDISH_SUMMER_TZ = timezone(timedelta(hours=2))
-# Shared httpx Transport negotiates gzip transfer encoding transparently; keep
-# TransportRequest.headers limited to safe ordinary metadata.
+# Shared requests.Session transport negotiates gzip transfer encoding transparently;
+# keep TransportRequest.headers limited to safe ordinary metadata.
 _CSV_HEADERS: dict[str, str] = {
     "Accept": "text/plain,*/*",
 }
@@ -341,19 +339,13 @@ def _finalize_acquisition(
                 coverage="observations",
                 observation_keys=obs_keys,
             )
-            qual_table = kept_ann.observation_tables.get(SE_SMHI_QUALITY_SCHEMA.schema_id)
-            rebuilt_ann = (
-                build_quality_annotations(kept_rows, qual_table.rows["quality"])
-                if qual_table is not None
-                else AnnotationBundle.empty()
-            )
             rewritten_interps[rip.context.acquisition_id] = ParsedSeries(
                 kept_rows,
                 rparsed.series,
                 (),
                 (obs_outcome,),
                 rparsed.issues,
-                rebuilt_ann,
+                kept_ann,
             )
 
         # Reconcile archive UNRESOLVED intervals so they remain strictly disjoint from surviving rolling spans.

@@ -1002,3 +1002,237 @@ def test_driver_finalize_failure_modes_rolling_404_500_archive_404_and_header_on
     assert res_hdr_roll.canonical_rows["value"].to_list() == pytest.approx([4.5, 4.6])
     unresolved_hdr = [o for o in res_hdr_roll.outcomes if o.status is OutcomeStatus.UNRESOLVED]
     assert len(unresolved_hdr) == 2
+
+
+def test_driver_batch_isolation_malformed_rolling_cache_refresh_and_3day_tz_boundary(tmp_path) -> None:
+    from rivretrieve._internal.coverage import RequestedInterval
+    from rivretrieve._internal.driver import drive
+    from rivretrieve._internal.engine import ObservationRequest, RequestedWindow
+    from rivretrieve._internal.primitives import ProviderId
+    from rivretrieve._internal.providers.se_smhi.annotations import SE_SMHI_QUALITY_SCHEMA
+    from rivretrieve._internal.providers.se_smhi.config import SeSmhiRouteCoordinates, config
+    from rivretrieve._internal.providers.se_smhi.fetch import SeSmhiRequestPlanner
+    from rivretrieve._internal.request_planning import ConsumerNeed
+    from rivretrieve._internal.source_series import SeriesWindow
+    from rivretrieve._internal.store import StoreRoot
+    from tests.test_internal_driver import _provenance
+
+    now = datetime(2026, 12, 21, 18, 0, tzinfo=UTC)
+    cfg = config()
+
+    # 1. Exact 3-day rolling horizon boundary across +02:00 (discharge_daily) vs +00:00 (discharge_15min):
+    # now_utc = 2026-12-21 18:00Z -> cutoff = 2026-12-18 18:00Z.
+    # Naive 2026-12-18 19:00 is 17:00Z in +02:00 (< cutoff -> archive only), but 19:00Z in +00:00 (>= cutoff -> +rolling).
+    planner = SeSmhiRequestPlanner(now_fn=lambda: now)
+    b_start = datetime(2026, 12, 18, 0, 0)
+    b_end = datetime(2026, 12, 18, 19, 0)
+    boundary_fw = _make_fetch_window(
+        WindowEndpoint.from_datetime(b_start),
+        WindowEndpoint.from_datetime(b_end),
+    )
+    need_p1 = ConsumerNeed(
+        station="2357",
+        product=ProductId("discharge_daily"),
+        scope=SeriesScope(provider_ids=("se_smhi",), station_ids=("2357",), product_ids=("discharge_daily",)),
+        known_series=(),
+        interval=RequestedInterval(b_start, b_end),
+        window=SeriesWindow(start=b_start, end=b_end),
+        fetch_window=boundary_fw,
+        rendered=(),
+    )
+    need_p2 = ConsumerNeed(
+        station="2773",
+        product=ProductId("discharge_15min"),
+        scope=SeriesScope(provider_ids=("se_smhi",), station_ids=("2773",), product_ids=("discharge_15min",)),
+        known_series=(),
+        interval=RequestedInterval(b_start, b_end),
+        window=SeriesWindow(start=b_start, end=b_end),
+        fetch_window=boundary_fw,
+        rendered=(),
+    )
+    plan_p1 = planner.plan_observations((need_p1,), {}, cfg)
+    plan_p2 = planner.plan_observations((need_p2,), {}, cfg)
+    p1_periods = [
+        r.source_coordinates.value.period
+        for r in plan_p1.requests
+        if isinstance(r.source_coordinates.value, SeSmhiRouteCoordinates)
+    ]
+    p2_periods = [
+        r.source_coordinates.value.period
+        for r in plan_p2.requests
+        if isinstance(r.source_coordinates.value, SeSmhiRouteCoordinates)
+    ]
+    assert p1_periods == ["corrected-archive"]
+    assert p2_periods == ["corrected-archive", "latest-day", "latest-hour"]
+
+    # 2. Multi-station batch isolation: invalid station 404 does not corrupt sibling station observations.
+    base_good = "https://opendata-download-hydroobs.smhi.se/api/version/1.0/parameter/1/station/2357/period"
+    base_bad = "https://opendata-download-hydroobs.smhi.se/api/version/1.0/parameter/1/station/99999999/period"
+    ca_good = _smhi_csv(
+        station_name="ABISKO",
+        station_id="2357",
+        param_name="Vattenföring (Dygn)",
+        unit="m³/s",
+        col0="Datum (svensk sommartid)",
+        rows=[("2024-01-01", "10.0", "G"), ("2024-01-02", "11.0", "G")],
+    )
+    req_multi = ObservationRequest(
+        provider_id=ProviderId("se_smhi"),
+        stations=("2357", "99999999"),
+        products=(ProductId("discharge_daily"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2024, 1, 1)),
+            WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
+        ),
+        known_series=(source_series("2357", "discharge_daily"),),
+    )
+    res_multi = drive(
+        req_multi,
+        _stages(now),
+        provenance=_provenance(req_multi),
+        transport=_ScriptedSmhiTransport(
+            {
+                f"{base_good}/corrected-archive/data.csv": (200, ca_good),
+                f"{base_bad}/corrected-archive/data.csv": (404, b"<html>404</html>"),
+            }
+        ),
+        cache="bypass",
+        store=StoreRoot(tmp_path / "multi_iso"),
+    )
+    assert res_multi.canonical_rows["station_id"].to_list() == ["2357", "2357"]
+    assert res_multi.canonical_rows["value"].to_list() == pytest.approx([10.0, 11.0])
+    assert any(o.station_id == "99999999" and o.status is OutcomeStatus.FAILED for o in res_multi.outcomes)
+
+    # 3. Rolling 404 under cache="reuse": persists COMPLETE archive inventory and serializes suppressed 404 origin cleanly.
+    store_404 = StoreRoot(tmp_path / "reuse_404")
+    base_inact = "https://opendata-download-hydroobs.smhi.se/api/version/1.0/parameter/1/station/10434/period"
+    ca_inact = _smhi_csv(
+        station_name="BARLINGBO",
+        station_id="10434",
+        param_name="Vattenföring (Dygn)",
+        unit="m³/s",
+        col0="Datum (svensk sommartid)",
+        rows=[("2012-09-08", "1.2", "G"), ("2012-09-09", "1.3", "G")],
+    )
+    known_10434 = source_series("10434", "discharge_daily")
+    scope_10434 = SeriesScope(provider_ids=("se_smhi",), station_ids=("10434",), product_ids=("discharge_daily",))
+    req_inact_recent = ObservationRequest(
+        provider_id=ProviderId("se_smhi"),
+        stations=("10434",),
+        products=(ProductId("discharge_daily"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2012, 9, 8)),
+            WindowEndpoint.from_datetime(datetime(2026, 12, 21)),
+        ),
+        known_series=(known_10434,),
+        scope=scope_10434,
+    )
+    res_reuse_404 = drive(
+        req_inact_recent,
+        _stages(now),
+        provenance=_provenance(req_inact_recent),
+        transport=_ScriptedSmhiTransport(
+            {
+                f"{base_inact}/corrected-archive/data.csv": (200, ca_inact),
+                f"{base_inact}/latest-day/data.csv": (404, b"<html>404</html>"),
+            }
+        ),
+        cache="reuse",
+        store=store_404,
+    )
+    assert res_reuse_404.canonical_rows["value"].to_list() == pytest.approx([1.2, 1.3])
+    assert any(inv.completeness is InventoryCompleteness.COMPLETE for inv in res_reuse_404.inventories)
+    req_inact_hist = ObservationRequest(
+        provider_id=ProviderId("se_smhi"),
+        stations=("10434",),
+        products=(ProductId("discharge_daily"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2012, 9, 8)),
+            WindowEndpoint.from_datetime(datetime(2012, 9, 9)),
+        ),
+        known_series=(known_10434,),
+        scope=scope_10434,
+    )
+    offline_hist = drive(
+        req_inact_hist,
+        _stages(now),
+        provenance=_provenance(req_inact_hist),
+        transport=_ScriptedSmhiTransport({}),
+        cache="reuse",
+        store=store_404,
+    )
+    assert offline_hist.canonical_rows["value"].to_list() == pytest.approx([1.2, 1.3])
+
+    # 4. Malformed rolling CSV when corrected-archive succeeds: archive survives COMPLETE, failure narrowed to post-archive tail.
+    res_mal_roll = drive(
+        req_inact_recent,
+        _stages(now),
+        provenance=_provenance(req_inact_recent),
+        transport=_ScriptedSmhiTransport(
+            {
+                f"{base_inact}/corrected-archive/data.csv": (200, ca_inact),
+                f"{base_inact}/latest-day/data.csv": (200, b"corrupt-not-smhi-csv"),
+            }
+        ),
+        cache="bypass",
+        store=StoreRoot(tmp_path / "mal_roll"),
+    )
+    assert res_mal_roll.canonical_rows["value"].to_list() == pytest.approx([1.2, 1.3])
+    failed_mal = [o for o in res_mal_roll.outcomes if o.status is OutcomeStatus.FAILED]
+    assert len(failed_mal) == 1
+    assert failed_mal[0].window.start == datetime(2012, 9, 10, 0, 0)
+
+    # 5. Explicit cache="refresh" on an already-covered window revises both value and se_smhi.quality ("O" -> "G").
+    store_ref = StoreRoot(tmp_path / "explicit_refresh")
+    ca_o = _smhi_csv(
+        station_name="ABISKO",
+        station_id="2357",
+        param_name="Vattenföring (Dygn)",
+        unit="m³/s",
+        col0="Datum (svensk sommartid)",
+        rows=[("2024-01-01", "10.0", "O"), ("2024-01-02", "11.0", "O")],
+    )
+    ca_g = _smhi_csv(
+        station_name="ABISKO",
+        station_id="2357",
+        param_name="Vattenföring (Dygn)",
+        unit="m³/s",
+        col0="Datum (svensk sommartid)",
+        rows=[("2024-01-01", "10.0", "G"), ("2024-01-02", "11.5", "G")],
+    )
+    req_ref = ObservationRequest(
+        provider_id=ProviderId("se_smhi"),
+        stations=("2357",),
+        products=(ProductId("discharge_daily"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2024, 1, 1)),
+            WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
+        ),
+        known_series=(source_series("2357", "discharge_daily"),),
+        scope=SeriesScope(provider_ids=("se_smhi",), station_ids=("2357",), product_ids=("discharge_daily",)),
+    )
+    r_init = drive(
+        req_ref,
+        _stages(now),
+        provenance=_provenance(req_ref),
+        transport=_ScriptedSmhiTransport({f"{base_good}/corrected-archive/data.csv": (200, ca_o)}),
+        cache="reuse",
+        store=store_ref,
+    )
+    assert r_init.annotations.observation_tables[SE_SMHI_QUALITY_SCHEMA.schema_id].rows["quality"].to_list() == [
+        "O",
+        "O",
+    ]
+    r_ref = drive(
+        req_ref,
+        _stages(now),
+        provenance=_provenance(req_ref),
+        transport=_ScriptedSmhiTransport({f"{base_good}/corrected-archive/data.csv": (200, ca_g)}),
+        cache="refresh",
+        store=store_ref,
+    )
+    assert r_ref.canonical_rows["value"].to_list() == pytest.approx([10.0, 11.5])
+    assert r_ref.annotations.observation_tables[SE_SMHI_QUALITY_SCHEMA.schema_id].rows["quality"].to_list() == [
+        "G",
+        "G",
+    ]

@@ -124,7 +124,7 @@ def _extract_preamble_and_data_bytes(
         raise UnsupportedSourceStructureError(
             f"SMHI CSV for station {station} param {spec.parameter_id} is empty (0 B)"
         )
-    # Strip UTF-8 BOM if present, then inspect preamble lines in UTF-8 without copying the whole 58 MB body.
+    # Strip UTF-8 BOM if present and validate UTF-8 strictly before scanning preamble offsets.
     body = raw_bytes[3:] if raw_bytes.startswith(b"\xef\xbb\xbf") else raw_bytes
     # Validate UTF-8 strictly across the full payload (fast C-level UTF-8 check).
     try:
