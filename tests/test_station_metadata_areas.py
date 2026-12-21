@@ -55,6 +55,7 @@ SOURCE_FIELDS = {
     "si_arso": ("sifra", {"ZALEDJE - F (km2)": "km2", "F (km2)": "km2"}),
     "th_thaiwater": ("station.id", {}),
     "usgs_nwis": ("station_id", {"drainage_area": "sq mi", "contributing_drainage_area": "sq mi"}),
+    "uk_ea": ("notation", {"catchmentArea": "km2"}),
     "uk_nrfa": ("station_id", {"catchment-area": "km²"}),
 }
 
