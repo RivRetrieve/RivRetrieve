@@ -35,6 +35,7 @@ def _filter_frame(rows: list[dict[str, object]]) -> pl.DataFrame:
         {
             "station_no": pl.String,
             "site_no": pl.String,
+            "site_name": pl.String,
             "station_name": pl.String,
             "station_latitude": pl.Float64,
             "station_longitude": pl.Float64,
@@ -42,6 +43,8 @@ def _filter_frame(rows: list[dict[str, object]]) -> pl.DataFrame:
             "owner": pl.String,
             "station_type": pl.String,
             "active": pl.String,
+            "station_created": pl.Datetime("ms", None),
+            "station_elevation": pl.Float32,
             "external_web_visible": pl.Boolean,
             "stationparameter_name": pl.String,
             "ts_shortname": pl.String,
@@ -61,10 +64,10 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
 
     discharge = _filter_frame(
         [
-            # Public V* station with discharge data
             {
                 "station_no": "V198",
                 "site_no": "vhm198",
+                "site_name": "vhm 198 Hvalá; Óp",
                 "station_name": "Hvalá; Óp",
                 "station_latitude": 66.071,
                 "station_longitude": -21.741,
@@ -72,6 +75,8 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "owner": "Veðurstofa Íslands",
                 "station_type": "Mixed",
                 "active": "Í Rekstri",
+                "station_created": datetime(1976, 8, 26, 0, 0),
+                "station_elevation": 25.0,
                 "external_web_visible": True,
                 "stationparameter_name": "Q.U",
                 "ts_shortname": "Cmd_U_FULL_STATION",
@@ -80,10 +85,10 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "ts_first_timestamp": t0,
                 "ts_last_timestamp": t1,
             },
-            # Public V* station with empty shape=[0] discharge (null timestamps)
             {
                 "station_no": "V669",
                 "site_no": "VHM669",
+                "site_name": "vhm 669 Krossá, Skarðsströnd",
                 "station_name": "Krossá Skarðsströnd, Barnaklettar",
                 "station_latitude": 65.249,
                 "station_longitude": -22.271,
@@ -91,6 +96,8 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "owner": "Veðurstofa Íslands",
                 "station_type": "Mixed",
                 "active": "Í Rekstri",
+                "station_created": datetime(2025, 11, 20, 0, 0),
+                "station_elevation": None,
                 "external_web_visible": True,
                 "stationparameter_name": "Q.U",
                 "ts_shortname": "Cmd_U_FULL_STATION",
@@ -99,10 +106,10 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "ts_first_timestamp": None,
                 "ts_last_timestamp": None,
             },
-            # Site-level vhm* discharge kept distinct from V504
             {
                 "station_no": "vhm60",
                 "site_no": "vhm60",
+                "site_name": "vhm 60 Eystri-Rangá, Tungufoss",
                 "station_name": "vhm 60 Eystri-Rangá, Tungufoss",
                 "station_latitude": 63.79722,
                 "station_longitude": -20.11272,
@@ -110,6 +117,8 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "owner": None,
                 "station_type": None,
                 "active": "Í Rekstri",
+                "station_created": None,
+                "station_elevation": None,
                 "external_web_visible": True,
                 "stationparameter_name": "Q.U",
                 "ts_shortname": "Cmd_U_FULL_SITE",
@@ -118,10 +127,10 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "ts_first_timestamp": t_site,
                 "ts_last_timestamp": t1,
             },
-            # Hidden internal station: must never enter native table or catalogue
             {
                 "station_no": "V9999",
                 "site_no": "vhm9999",
+                "site_name": "vhm 9999 Internal Hidden",
                 "station_name": "Internal Hidden Gauge",
                 "station_latitude": 64.5,
                 "station_longitude": -19.0,
@@ -129,6 +138,8 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "owner": "Veðurstofa Íslands",
                 "station_type": "Mixed",
                 "active": "Í Rekstri",
+                "station_created": datetime(2000, 1, 1, 0, 0),
+                "station_elevation": 100.0,
                 "external_web_visible": False,
                 "stationparameter_name": "Q.U",
                 "ts_shortname": "Cmd_U_FULL_STATION",
@@ -141,10 +152,10 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     )
     level = _filter_frame(
         [
-            # Benchmark gauge with '---' river placeholder -> normalized to null
             {
                 "station_no": "V486",
                 "site_no": "vhm486",
+                "site_name": "vhm 486 Víðidalsá, Víðidal; Kolugil",
                 "station_name": "Víðidalsá í Víðidal, Kolugil",
                 "station_latitude": 65.331,
                 "station_longitude": -20.573,
@@ -152,6 +163,8 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "owner": "Veðurstofa Íslands",
                 "station_type": "Mixed",
                 "active": "0 mælir",
+                "station_created": datetime(2003, 10, 12, 0, 0),
+                "station_elevation": 0.0,
                 "external_web_visible": True,
                 "stationparameter_name": "W.U",
                 "ts_shortname": "Cmd_U_FULL_STATION",
@@ -160,10 +173,10 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "ts_first_timestamp": t0,
                 "ts_last_timestamp": t1,
             },
-            # Multi-sensor station V669: two distinct raw sensor stage products
             {
                 "station_no": "V669",
                 "site_no": "VHM669",
+                "site_name": "vhm 669 Krossá, Skarðsströnd",
                 "station_name": "Krossá Skarðsströnd, Barnaklettar",
                 "station_latitude": 65.249,
                 "station_longitude": -22.271,
@@ -171,6 +184,8 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "owner": "Veðurstofa Íslands",
                 "station_type": "Mixed",
                 "active": "Í Rekstri",
+                "station_created": datetime(2025, 11, 20, 0, 0),
+                "station_elevation": None,
                 "external_web_visible": True,
                 "stationparameter_name": "W",
                 "ts_shortname": "Cmd_L_SK",
@@ -182,6 +197,7 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
             {
                 "station_no": "V669",
                 "site_no": "VHM669",
+                "site_name": "vhm 669 Krossá, Skarðsströnd",
                 "station_name": "Krossá Skarðsströnd, Barnaklettar",
                 "station_latitude": 65.249,
                 "station_longitude": -22.271,
@@ -189,6 +205,8 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "owner": "Veðurstofa Íslands",
                 "station_type": "Mixed",
                 "active": "Í Rekstri",
+                "station_created": datetime(2025, 11, 20, 0, 0),
+                "station_elevation": None,
                 "external_web_visible": True,
                 "stationparameter_name": "W",
                 "ts_shortname": "Cmd_L_SK2",
@@ -197,10 +215,10 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "ts_first_timestamp": t0,
                 "ts_last_timestamp": t1,
             },
-            # Non-river exclusions V459 (lake) and V416 (glacial lagoon)
             {
                 "station_no": "V459",
                 "site_no": "vhm84",
+                "site_name": "vhm 84 Kleifarvatn",
                 "station_name": "Kleifarvatn; Syðri-Stapi",
                 "station_latitude": 63.92,
                 "station_longitude": -22.0,
@@ -208,6 +226,8 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "owner": "Veðurstofa Íslands",
                 "station_type": "Surface water",
                 "active": "Í Rekstri",
+                "station_created": datetime(1995, 1, 1, 0, 0),
+                "station_elevation": 0.0,
                 "external_web_visible": True,
                 "stationparameter_name": "W.U",
                 "ts_shortname": "Cmd_U_FULL_STATION",
@@ -219,6 +239,7 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
             {
                 "station_no": "V416",
                 "site_no": "vhm264",
+                "site_name": "vhm 264 Jökulsárlón II",
                 "station_name": "Jökulsárlón II",
                 "station_latitude": 64.048,
                 "station_longitude": -16.18,
@@ -226,6 +247,8 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "owner": "Veðurstofa Íslands",
                 "station_type": "Surface water",
                 "active": "Í Rekstri",
+                "station_created": datetime(1999, 1, 1, 0, 0),
+                "station_elevation": 1.0,
                 "external_web_visible": True,
                 "stationparameter_name": "W.U",
                 "ts_shortname": "Cmd_U_FULL_STATION",
@@ -241,6 +264,7 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
             {
                 "station_no": "V669",
                 "site_no": "VHM669",
+                "site_name": "vhm 669 Krossá, Skarðsströnd",
                 "station_name": "Krossá Skarðsströnd, Barnaklettar",
                 "station_latitude": 65.249,
                 "station_longitude": -22.271,
@@ -248,6 +272,8 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "owner": "Veðurstofa Íslands",
                 "station_type": "Mixed",
                 "active": "Í Rekstri",
+                "station_created": datetime(2025, 11, 20, 0, 0),
+                "station_elevation": None,
                 "external_web_visible": True,
                 "stationparameter_name": "TWater",
                 "ts_shortname": "Cmd_L",
@@ -256,10 +282,10 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "ts_first_timestamp": t0,
                 "ts_last_timestamp": t1,
             },
-            # V416 also present in temperature: must still be excluded
             {
                 "station_no": "V416",
                 "site_no": "vhm264",
+                "site_name": "vhm 264 Jökulsárlón II",
                 "station_name": "Jökulsárlón II",
                 "station_latitude": 64.048,
                 "station_longitude": -16.18,
@@ -267,6 +293,8 @@ def _sample_filter_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
                 "owner": "Veðurstofa Íslands",
                 "station_type": "Surface water",
                 "active": "Í Rekstri",
+                "station_created": datetime(1999, 1, 1, 0, 0),
+                "station_elevation": 1.0,
                 "external_web_visible": True,
                 "stationparameter_name": "TWater",
                 "ts_shortname": "Cmd_L",
@@ -442,22 +470,25 @@ def _synthetic_provenance():
     )
 
 
-def test_station_native_table_filters_hidden_and_non_river_and_normalizes_river() -> None:
+def test_station_native_table_filters_hidden_and_non_river_and_preserves_verbatim_fields() -> None:
     from rivretrieve._internal.providers.is_imo.generate_catalogue import station_native_table
 
     q, w, t = _sample_filter_frames()
     native = station_native_table(q, w, t, retrieved_at=RetrievedAt(datetime(2026, 12, 19, 11, 24, 17, tzinfo=UTC)))
 
     assert native.data["station_no"].to_list() == ["V198", "V486", "V669", "vhm60"]
-    # Hidden station V9999 and non-river stations V459/V416 are excluded
     assert "V9999" not in native.data["station_no"].to_list()
     assert "V459" not in native.data["station_no"].to_list()
     assert "V416" not in native.data["station_no"].to_list()
-    # '---' placeholder on V486 normalized to null
     v486 = native.data.filter(pl.col("station_no") == "V486").row(0, named=True)
-    assert v486["river"] is None
+    assert v486["river"] == "---"
     assert v486["active"] == "0 mælir"
-    # V669 has unavailable Q_U_FULL_STATION, available W_L_SK + W_L_SK2 + TWATER_L
+    assert v486["site_name"] == "vhm 486 Víðidalsá, Víðidal; Kolugil"
+    assert v486["station_created"] == date(2003, 10, 12)
+    assert v486["station_elevation"] == 0.0
+    v198 = native.data.filter(pl.col("station_no") == "V198").row(0, named=True)
+    assert v198["station_elevation"] == 25.0
+    assert v198["station_created"] == date(1976, 8, 26)
     v669 = native.data.filter(pl.col("station_no") == "V669").row(0, named=True)
     assert v669["status_Q_U_FULL_STATION"] == "unavailable"
     assert v669["start_Q_U_FULL_STATION"] is None
@@ -523,7 +554,6 @@ def test_build_catalogue_and_metadata_projection() -> None:
     assert cat.provider_info["citation"] == CITATION_TEXT
     assert cat.provider_info["bulk_observations"] == "none"
 
-    # Metadata projects station_name and water_body_name only; drainage_area & elevation withheld
     meta, field_catalog = build_station_metadata_v4(
         "is_imo",
         native,
@@ -540,15 +570,45 @@ def test_build_catalogue_and_metadata_projection() -> None:
         "drainage_area_km2",
         "elevation_m",
         "elevation_datum",
+        "site_no",
+        "site_name",
+        "owner",
+        "station_type",
+        "active",
+        "station_created",
+        "station_elevation",
     ]
-    assert [entry["core_column"] for entry in field_catalog] == ["station_name", "water_body_name"]
-    assert [entry["source_field"] for entry in field_catalog] == ["station_name", "river"]
+    assert [entry["core_column"] for entry in field_catalog] == [
+        "station_name",
+        "water_body_name",
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ]
+    assert [entry["source_field"] for entry in field_catalog] == [
+        "station_name",
+        "river",
+        "site_no",
+        "site_name",
+        "owner",
+        "station_type",
+        "active",
+        "station_created",
+        "station_elevation",
+    ]
     assert meta["station_name"].null_count() == 0
-    assert meta["water_body_name"].drop_nulls().len() == 1
-    assert meta["water_body_name"].null_count() == 3
+    assert meta["water_body_name"].drop_nulls().len() == 2
+    assert meta["water_body_name"].null_count() == 2
+    assert meta.filter(pl.col("station_id") == "V486").row(0, named=True)["water_body_name"] == "---"
     assert meta["drainage_area_km2"].null_count() == 4
     assert meta["elevation_m"].null_count() == 4
     assert meta["elevation_datum"].null_count() == 4
+    assert meta["station_elevation"].drop_nulls().to_list() == [25.0, 0.0]
+    assert meta["station_created"].drop_nulls().len() == 3
 
 
 def test_declaration_registers_lazy_live_stages_with_policy() -> None:
@@ -610,13 +670,11 @@ def test_packaged_catalogue_discovery_and_metadata_contracts() -> None:
     assert {"V321", "V68"} <= station_ids  # Active '0 mælir' benchmark gauges retained
     assert artifact.stations["crs"].unique().to_list() == ["EPSG:4326"]
 
-    # Station metadata v4 core columns & field catalog: 67 station_name, 52 water_body_name (+ 15 nulls incl. '---'),
-    # drainage_area_km2, elevation_m, and elevation_datum withheld (all null)
     summary = rr.metadata(selection)
     assert summary.height == 67
     assert summary["station_name"].null_count() == 0
-    assert summary["water_body_name"].drop_nulls().len() == 52
-    assert summary["water_body_name"].null_count() == 15
+    assert summary["water_body_name"].drop_nulls().len() == 55
+    assert summary["water_body_name"].null_count() == 12
     assert summary["drainage_area_km2"].null_count() == 67
     assert summary["elevation_m"].null_count() == 67
     assert summary["elevation_datum"].null_count() == 67
@@ -624,11 +682,52 @@ def test_packaged_catalogue_discovery_and_metadata_contracts() -> None:
     for placeholder_station in ("V486", "V574", "V633"):
         row = summary.filter(pl.col("station_id") == placeholder_station)
         assert row.height == 1
-        assert row.row(0, named=True)["water_body_name"] is None
+        assert row.row(0, named=True)["water_body_name"] == "---"
+
+    extra_meta = rr.metadata(selection, extra=True)
+    assert extra_meta.height == 67
+    for extra_col in (
+        "site_no",
+        "site_name",
+        "owner",
+        "station_type",
+        "active",
+        "station_created",
+        "station_elevation",
+    ):
+        assert extra_col in extra_meta.columns
+    assert extra_meta["site_no"].null_count() == 0
+    assert extra_meta["site_name"].null_count() == 0
+    assert extra_meta["owner"].drop_nulls().len() == 59
+    assert extra_meta["station_type"].drop_nulls().len() == 61
+    assert extra_meta["active"].null_count() == 0
+    assert extra_meta["station_created"].drop_nulls().len() == 58
+    assert extra_meta["station_elevation"].drop_nulls().len() == 57
+    assert extra_meta.filter(pl.col("station_elevation") == 0.0).height == 8
 
     fields_df = rr.metadata_fields("is_imo")
-    assert fields_df["core_column"].to_list() == ["station_name", "water_body_name"]
-    assert fields_df["source_field"].to_list() == ["station_name", "river"]
+    assert fields_df["core_column"].to_list() == [
+        "station_name",
+        "water_body_name",
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ]
+    assert fields_df["source_field"].to_list() == [
+        "station_name",
+        "river",
+        "site_no",
+        "site_name",
+        "owner",
+        "station_type",
+        "active",
+        "station_created",
+        "station_elevation",
+    ]
 
     # Policy and provenance public APIs work cleanly offline
     policy = rr.policy("is_imo")

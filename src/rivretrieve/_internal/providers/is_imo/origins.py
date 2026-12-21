@@ -55,12 +55,16 @@ STATION_METADATA_NOTICE = (
     "Only public rows (external_web_visible == true) are retained; non-river water bodies V459 (Lake Kleifarvatn) "
     "and V416 (Jökulsárlón II glacial lagoon) are excluded, while IMO's 6 site-level discharge entries (vhm*) "
     "remain distinct station_no identities alongside V* gauges. "
-    "RivRetrieve selected station_name and water_body_name (river, with IMO's '---' placeholder on V486, V574, "
-    "and V633 normalized to null during native.parquet materialization). "
-    "Drainage area (catchment_size) is withheld in v1 because IMO's structured column contains confirmed upstream "
-    "copy-paste/forward-fill errors across >=12 stations contradicting IMO's own station_remark descriptions plus "
-    "0.0 sentinels. Elevation (station_elevation) is withheld in v1 because no unit or vertical datum is published "
-    "and 0.0 is used as a missing sentinel on inland gauges. Source names and remaining absence states stay unchanged."
+    "RivRetrieve exposes station_name and water_body_name (river, preserving IMO's '---' placeholder verbatim on "
+    "V486, V574, and V633 alongside 12 source nulls) in core columns, plus curated verbatim extra columns "
+    "site_no, site_name, owner, station_type, active, station_created, and station_elevation. "
+    "The active status label reflects the 19 December 2026 listing snapshot and may since have changed; it is "
+    "informational only. Station elevation (station_elevation) is published without a stated unit or vertical "
+    "datum and includes 0.0 values on 8 gauges (including inland sites); it stays an extra column while core "
+    "elevation_m and elevation_datum remain null. Drainage area (catchment_size) is withheld because IMO's "
+    "structured column contains confirmed upstream copy-paste errors across at least 12 stations contradicting "
+    "IMO's own station_remark text plus 0.0 placeholders. Staff manager names (manager) and free-text remarks "
+    "(station_remark) are withheld. Source values and absence states stay unchanged."
 )
 
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
@@ -70,6 +74,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="station_name",
         source_scope="wiskiweb_surface_water_filters",
         source_facts=("source.station.filter_catalogues",),
+        description="Station name published by IMO.",
+        reference_url=CRS_EVIDENCE_URL,
     ),
     StationMetadataField(
         "river",
@@ -77,6 +83,79 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="water_body_name",
         source_scope="wiskiweb_surface_water_filters",
         source_facts=("source.station.filter_catalogues",),
+        description=(
+            "Watercourse name published by IMO; preserves IMO's '---' placeholder verbatim on V486, V574, and V633."
+        ),
+        reference_url=CRS_EVIDENCE_URL,
+    ),
+    StationMetadataField(
+        "site_no",
+        "String",
+        core_column=None,
+        source_scope="wiskiweb_surface_water_filters",
+        source_facts=("source.station.filter_catalogues",),
+        description=None,
+        reference_url=None,
+    ),
+    StationMetadataField(
+        "site_name",
+        "String",
+        core_column=None,
+        source_scope="wiskiweb_surface_water_filters",
+        source_facts=("source.station.filter_catalogues",),
+        description=None,
+        reference_url=None,
+    ),
+    StationMetadataField(
+        "owner",
+        "String",
+        core_column=None,
+        source_scope="wiskiweb_surface_water_filters",
+        source_facts=("source.station.filter_catalogues",),
+        description=None,
+        reference_url=None,
+    ),
+    StationMetadataField(
+        "station_type",
+        "String",
+        core_column=None,
+        source_scope="wiskiweb_surface_water_filters",
+        source_facts=("source.station.filter_catalogues",),
+        description="Station type label published by IMO.",
+        reference_url=CRS_EVIDENCE_URL,
+    ),
+    StationMetadataField(
+        "active",
+        "String",
+        core_column=None,
+        source_scope="wiskiweb_surface_water_filters",
+        source_facts=("source.station.filter_catalogues",),
+        description=(
+            "Operational status label published by IMO ('Í Rekstri' for active stations, '0 mælir' for benchmark "
+            "gauges). As listed on 19 December 2026; may since have changed."
+        ),
+        reference_url=CRS_EVIDENCE_URL,
+    ),
+    StationMetadataField(
+        "station_created",
+        "Date",
+        core_column=None,
+        source_scope="wiskiweb_surface_water_filters",
+        source_facts=("source.station.filter_catalogues",),
+        description="Station creation or start date published by IMO.",
+        reference_url=CRS_EVIDENCE_URL,
+    ),
+    StationMetadataField(
+        "station_elevation",
+        "Float64",
+        core_column=None,
+        source_scope="wiskiweb_surface_water_filters",
+        source_facts=("source.station.filter_catalogues",),
+        description=(
+            "Station elevation above sea level as published by IMO without a stated unit or vertical datum; "
+            "preserves 0.0 values verbatim (including inland gauges)."
+        ),
+        reference_url=CRS_EVIDENCE_URL,
     ),
 )
 
