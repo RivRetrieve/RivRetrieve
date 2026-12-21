@@ -1,4 +1,4 @@
-"""Unit tests for the offline Sweden SMHI (``se_smhi``) Step 2 station catalogue builder."""
+"""Unit tests for the offline Sweden SMHI (``se_smhi``) station catalogue and Step 3 series projections."""
 
 from __future__ import annotations
 
@@ -190,6 +190,9 @@ def _synthetic_provenance(native_sha: str = "a" * 64) -> AcquisitionProvenance:
                 "source.station.crs_epsg4326",
                 "source.station.catchment_size_unit_and_sentinels",
                 "source.station.schema_and_docs",
+                "source.series.iso_metadata",
+                "source.series.hydroobs_docs",
+                "source.series.multistation_witnesses",
                 "source.product.parameter_listings",
                 "source.station_product.parameter_listings",
                 "source.station_product.observation_witnesses",
@@ -377,13 +380,25 @@ def test_build_catalogue_and_v4_metadata_contract() -> None:
     assert cat.stations.filter(pl.col("station_id") == "10434")["latitude"].item() is None
 
     assert cat.products.height == 4
-    assert set(cat.products["product_id"].to_list()) == {
+    products_by_id = {row["product_id"]: row for row in cat.products.to_dicts()}
+    assert set(products_by_id) == {
         "discharge_daily",
         "discharge_15min",
         "discharge_monthly",
         "water_temperature",
     }
-    assert set(cat.products["frequency"].to_list()) == {"unknown"}
+    assert products_by_id["discharge_daily"]["frequency"] == "P1D"
+    assert products_by_id["discharge_daily"]["period_type"] == "calendar_day"
+    assert products_by_id["discharge_daily"]["period_anchor"] == "start"
+    assert products_by_id["discharge_15min"]["frequency"] == "PT15M"
+    assert products_by_id["discharge_15min"]["period_type"] == "unknown"
+    assert products_by_id["discharge_15min"]["period_anchor"] == "start"
+    assert products_by_id["discharge_monthly"]["frequency"] == "P1M"
+    assert products_by_id["discharge_monthly"]["period_type"] == "calendar_month"
+    assert products_by_id["discharge_monthly"]["period_anchor"] == "unknown"
+    assert products_by_id["water_temperature"]["frequency"] == "P1D"
+    assert products_by_id["water_temperature"]["period_type"] == "unknown"
+    assert products_by_id["water_temperature"]["period_anchor"] == "unknown"
     assert set(cat.products["statistic"].to_list()) == {"unknown"}
 
     # Listed pairs: 4 in p1 + 2 in p2 + 1 in p10 + 1 in p4 = 8
@@ -515,3 +530,69 @@ def test_packaged_se_smhi_catalogue_supports_offline_discovery() -> None:
         )["availability"].item()
         == "unknown"
     )
+
+    # Step 3 physical-meaning projections and offline discovery filters
+    products_by_id = {row["product_id"]: row for row in artifact.products.to_dicts()}
+    assert products_by_id["discharge_daily"]["frequency"] == "P1D"
+    assert products_by_id["discharge_daily"]["period_type"] == "calendar_day"
+    assert products_by_id["discharge_daily"]["period_anchor"] == "start"
+    assert products_by_id["discharge_15min"]["frequency"] == "PT15M"
+    assert products_by_id["discharge_15min"]["period_type"] == "unknown"
+    assert products_by_id["discharge_15min"]["period_anchor"] == "start"
+    assert products_by_id["discharge_monthly"]["frequency"] == "P1M"
+    assert products_by_id["discharge_monthly"]["period_type"] == "calendar_month"
+    assert products_by_id["discharge_monthly"]["period_anchor"] == "unknown"
+    assert products_by_id["water_temperature"]["frequency"] == "P1D"
+    assert products_by_id["water_temperature"]["period_type"] == "unknown"
+    assert products_by_id["water_temperature"]["period_anchor"] == "unknown"
+    assert set(artifact.products["statistic"].to_list()) == {"unknown"}
+
+    assert rr.as_frame(rr.find(provider="se_smhi", quantity="discharge", frequency="P1D")).height == 697
+    assert rr.as_frame(rr.find(provider="se_smhi", quantity="discharge", frequency="PT15M")).height == 458
+    assert rr.as_frame(rr.find(provider="se_smhi", quantity="discharge", frequency="P1M")).height == 681
+    assert rr.as_frame(rr.find(provider="se_smhi", quantity="temperature", frequency="P1D")).height == 176
+
+    series_frame = rr.series(selection)
+    assert series_frame.height == 2_012
+    assert set(series_frame["admission"].unique().to_list()) == {"supported"}
+    assert set(series_frame["identity_namespace"].unique().to_list()) == {"se_smhi.hydroobs.v1"}
+    assert set(series_frame["statistic_state"].unique().to_list()) == {"source_silent"}
+    assert series_frame["variant"].null_count() == 2_012
+
+    daily_row = series_frame.filter(
+        (pl.col("station_id") == "2357") & (pl.col("product_id") == "discharge_daily")
+    ).to_dicts()[0]
+    assert daily_row["published_id"] == "1"
+    assert daily_row["description"] == "Vattenföring (Dygn)"
+    assert daily_row["time_zone"] == "+02:00"
+    assert daily_row["day_definition"] == "+02:00"
+    assert daily_row["timestamp_anchor"] == "start"
+    assert daily_row["temporal_support"] == "calendar_day"
+
+    q15_row = series_frame.filter(
+        (pl.col("station_id") == "2773") & (pl.col("product_id") == "discharge_15min")
+    ).to_dicts()[0]
+    assert q15_row["published_id"] == "2"
+    assert q15_row["time_zone"] == "+00:00"
+    assert q15_row["timestamp_anchor"] == "start"
+    assert q15_row["temporal_support_state"] == "source_silent"
+
+    mon_row = series_frame.filter(
+        (pl.col("station_id") == "2357") & (pl.col("product_id") == "discharge_monthly")
+    ).to_dicts()[0]
+    assert mon_row["published_id"] == "10"
+    assert mon_row["temporal_support"] == "calendar_month"
+    assert mon_row["timestamp_anchor_state"] == "source_silent"
+    assert mon_row["time_zone_state"] == "not_established"
+
+    temp_row = series_frame.filter(
+        (pl.col("station_id") == "80057") & (pl.col("product_id") == "water_temperature")
+    ).to_dicts()[0]
+    assert temp_row["published_id"] == "4"
+    assert temp_row["quantity"] == "temperature"
+    assert temp_row["source_unit"] == "°C"
+    assert temp_row["unit"] == "degC"
+    assert temp_row["time_zone"] == "+02:00"
+    assert temp_row["day_definition_state"] == "source_silent"
+    assert temp_row["timestamp_anchor_state"] == "source_silent"
+    assert temp_row["temporal_support_state"] == "source_silent"
