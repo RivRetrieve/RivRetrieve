@@ -1,9 +1,11 @@
 """Recorded genuine-source tests of Environment Agency Hydrology API (``uk_ea``) retrieval rules (#586).
 
-Each test replays retained responses of 20 December 2026 through the public API
-or the request planner, or reads them directly where a rule concerns the source
-alone. The engine pads public requests by two days on either side, so captures
-shorter than that are replayed through the planner only.
+Each test replays retained responses through the public API or the request
+planner, or reads them directly where a rule concerns the source alone. The
+engine pads public requests by two days on either side, so captures of 20
+December 2026 shorter than that are replayed through the planner only. The
+captures of 21 December 2026 (#588) are the padded requests themselves and cover
+all 11 products through the public API.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.uk_ea.config import MEASURE_NAMESPACE, config, window_declarations
 from rivretrieve._internal.providers.uk_ea.fetch import UkEaRequestPlanner
 from rivretrieve._internal.providers.uk_ea.parse import decode_readings
-from rivretrieve._internal.providers.uk_ea.series import physical_facts
+from rivretrieve._internal.providers.uk_ea.series import PRODUCT_FACTS, physical_facts
 from rivretrieve._internal.source_series import (
     OutcomeStatus,
     RetrievalOutcome,
@@ -40,6 +42,7 @@ from rivretrieve._internal.window_planning import plan_windows
 from tests._planner_helpers import execute_planner_fetch
 
 _SCOPE = "maintenance/observations/uk_ea/retrieval"
+_VERIFICATION_SCOPE = "maintenance/observations/uk_ea/verification"
 _IDENTITY = "http://environment.data.gov.uk/hydrology/id/measures/"
 FELSTED = "bf679fd0-8d8f-4815-a569-ec798d81f324"
 COSFORD = "d52d0eab-1e64-4d76-a1f2-e81c7948d2c0"
@@ -349,3 +352,124 @@ def test_public_fetch_returns_the_retained_readings(
         observed = joined.select("time", "value", "date", "quality", "valid").rows()
         assert sorted(observed) == _published(web, f"readings-{readings}", start, end)
         assert set(joined["unit"]) == {"m3/s"} and set(joined["time_zone"]) == {"+00:00"}
+
+
+_READING_FIELDS = ("date", "quality", "completeness", "qcode", "valid", "invalid", "missing")
+
+# Tees, Ribble, Exe and Sussex Ouse, across the clock change of 29 March 2026.
+RIVER_STATIONS = {
+    "low-moor": "d031ef9f-4e50-4c68-aa43-9b5589c32874",
+    "henthorn": "3d095df8-dd9d-4b1b-8cb3-39982654c9b4",
+    "thorverton": "3c4d4f78-2d0e-474a-b884-65a9daca18fb",
+    "goldbridge": "887950f8-6b72-48c3-8f25-b32c6a0e688b",
+}
+TEMPERATURE_STATIONS = {
+    "a473e348": "a473e348-c00a-46c6-a93b-921f9747f96f",
+    "bfc68b5e": "bfc68b5e-abb1-4d68-97cb-f066350d2e01",
+    "f8ae6b4c": "f8ae6b4c-56c4-45a1-b83f-4697843b937f",
+}
+_RIVER_WINDOW = ("2026-03-26T00:00:00", "2026-04-01T23:59:59")
+_TEMPERATURE_WINDOW = ("2025-11-03T00:00:00", "2025-11-07T23:59:59")
+# product: capture name, published unit, and the stations whose retained window holds readings.
+_CAPTURED_PRODUCTS = {
+    "discharge_15min_instantaneous": ("flow-i-900", "m3/s", set(RIVER_STATIONS)),
+    "discharge_daily_mean": ("flow-m", "m3/s", set(RIVER_STATIONS)),
+    "discharge_daily_min": ("flow-min", "m3/s", {"thorverton"}),
+    "discharge_daily_max": ("flow-max", "m3/s", set(RIVER_STATIONS)),
+    "stage_15min_instantaneous": ("level-i-900", "m", set(RIVER_STATIONS)),
+    "stage_daily_min": ("level-min", "m", set(RIVER_STATIONS)),
+    "stage_daily_max": ("level-max", "m", set(RIVER_STATIONS)),
+    "water_temperature_15min_instantaneous": ("temp-i-900", "degC", set(TEMPERATURE_STATIONS)),
+    "water_temperature_daily_mean": ("temp-m", "degC", set(TEMPERATURE_STATIONS)),
+    "water_temperature_daily_min": ("temp-min", "degC", set(TEMPERATURE_STATIONS)),
+    "water_temperature_daily_max": ("temp-max", "degC", set(TEMPERATURE_STATIONS)),
+}
+
+
+@pytest.fixture
+def replayed_fetch(retained_evidence_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Fetch one captured series through the public API; return the result and the published items in its window."""
+    web = retained_evidence_root / _VERIFICATION_SCOPE / "replay"
+    replay = _Replay(web)
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
+
+    def fetch(name: str, station: str, product: str, start: str, end: str):
+        replay.used.clear()
+        facts = PRODUCT_FACTS[product]
+        selection = rr.find(
+            provider="uk_ea",
+            station=station,
+            quantity=facts.quantity,
+            frequency=facts.frequency,
+            statistic=facts.statistic,
+        )
+        result = rr.fetch(selection, start=start, end=end, on_issue="raise")
+        assert replay.used == [f"uk-ea-verification-{name}-measure", f"uk-ea-verification-{name}-readings-1"]
+        items = json.loads((web / f"uk-ea-verification-{name}-readings-1.body").read_bytes())["items"]
+        return result, [item for item in items if start <= item["dateTime"] <= end]
+
+    return fetch
+
+
+def _assert_published(result: rr.ObservationResult, items: list[dict[str, object]], station: str, unit: str) -> None:
+    """Every row is one published reading: station, measure, stamp, value and all seven annotations together."""
+    frame = result.to_polars(annotations=True)
+    assert (
+        set(frame["station_id"]) == {station} and set(frame["unit"]) == {unit} and set(frame["time_zone"]) == {"+00:00"}
+    )
+    [measure] = {item["measure"]["@id"] for item in items}  # type: ignore[index]
+    assert rr.series(result)["published_id"].to_list() == [measure]
+    observed = frame.sort("time").select("time", "value", *_READING_FIELDS).rows()
+    assert observed == [
+        (datetime.fromisoformat(str(item["dateTime"])), item.get("value"), *(item.get(f) for f in _READING_FIELDS))
+        for item in sorted(items, key=lambda item: str(item["dateTime"]))
+    ]
+
+
+@pytest.mark.recorded(_VERIFICATION_SCOPE)
+@pytest.mark.usefixtures("reuse_packaged_catalogues")
+@pytest.mark.parametrize("product", sorted(PRODUCT_FACTS))
+def test_public_fetch_returns_each_products_published_readings(replayed_fetch, product: str) -> None:
+    capture, unit, with_readings = _CAPTURED_PRODUCTS[product]
+    temperature = product.startswith("water_temperature")
+    window = _TEMPERATURE_WINDOW if temperature else _RIVER_WINDOW
+    for label, station in (TEMPERATURE_STATIONS if temperature else RIVER_STATIONS).items():
+        result, items = replayed_fetch(f"{label}-{capture}", station, product, *window)
+        [outcome] = result.outcomes
+        if label in with_readings:
+            assert outcome.status is OutcomeStatus.SUCCESS
+            _assert_published(result, items, station, unit)
+        else:
+            assert outcome.status is OutcomeStatus.EMPTY
+            assert items == [] and result.data.is_empty()
+
+
+@pytest.mark.recorded(_VERIFICATION_SCOPE)
+@pytest.mark.usefixtures("reuse_packaged_catalogues")
+def test_public_fetch_returns_missing_readings_as_null_rows_with_annotations(replayed_fetch) -> None:
+    result, items = replayed_fetch(
+        "a1041edf-2536-temp-i-900", COMPOSITE, "water_temperature_15min_instantaneous",
+        "2026-03-28T00:00:00", "2026-03-30T23:59:59",
+    )  # fmt: skip
+    _assert_published(result, items, COMPOSITE, "degC")
+    frame = result.to_polars(annotations=True)
+    assert (frame.height, frame["value"].null_count()) == (288, 245)
+    assert (frame["value"].is_null() == (frame["quality"] == "Missing")).all()
+
+
+@pytest.mark.recorded(_VERIFICATION_SCOPE)
+@pytest.mark.usefixtures("reuse_packaged_catalogues")
+def test_public_fetch_reaches_the_first_reading_of_a_long_record(replayed_fetch, retained_evidence_root: Path) -> None:
+    result, items = replayed_fetch(
+        "felsted-flow-m-start-1970", FELSTED, "discharge_daily_mean", "1970-05-01T00:00:00", "1970-05-31T23:59:59"
+    )
+    _assert_published(result, items, FELSTED, "m3/s")
+    earliest = (
+        retained_evidence_root
+        / _VERIFICATION_SCOPE
+        / "replay/uk-ea-verification-felsted-flow-m-earliest-readings-1.body"
+    )
+    [first] = json.loads(earliest.read_bytes())["items"]
+    assert result.data.sort("time").select("time", "value").row(0) == (datetime(1970, 5, 1, 9), first["value"])
+    assert first["dateTime"] == "1970-05-01T09:00:00" and result.data.height == 31
