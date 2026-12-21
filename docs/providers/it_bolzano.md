@@ -10,7 +10,7 @@
 | Read from | Open Meteo Data v1 REST API (`geoservices.buergernetz.bz.it/services/meteo/v1/timeseries`) |
 | Quantities | Discharge, stage, water temperature |
 | Stations in the catalogue | 55 (52 active, 3 retired). Availability depends on station and quantity |
-| Station metadata | Station name (Italian verbatim) and elevation (`m`, unstated vertical datum). See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name (Italian verbatim), elevation (`m`, unstated vertical datum), multilingual station names (`NAME_D`/`NAME_DE`, `NAME_L`/`NAME_LD`, `NAME_E`/`NAME_EN`), and `source_scopes` (`extra=True`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("it_bolzano")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by the publisher | [Creative Commons CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) (`CC0 1.0`) |
@@ -135,8 +135,11 @@ are also preserved unchanged; apply your own quality control before analysis.
 For station metadata, `rr.metadata(selection)` populates core `station_name`
 from verbatim Italian station names (`NAME_I` under scope `v1_stations` for the
 52 active gauges, and `NAME_IT` under scope `wfs_gauging_stations` for the 3
-retired gauges; both native columns remain visible in `extra=True`). German,
-Ladin, and English name fields are not exposed in packaged station metadata.
+retired gauges; both native columns remain visible in `extra=True`). Passing
+`extra=True` also exposes verbatim German (`NAME_D` / `NAME_DE`), Ladin
+(`NAME_L` / `NAME_LD`), and English (`NAME_E` / `NAME_EN`) station names
+together with `source_scopes` (retired station `22330PG` preserves the
+published literal string `"NULL"` in WFS `NAME_EN`).
 Core `elevation_m` is populated in metres under the same two non-overlapping
 scopes (`ALT` for active gauges, `ELEVATION` for retired gauges). The source
 documentation describes altitude only as metres above sea level without naming a

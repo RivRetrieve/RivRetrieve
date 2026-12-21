@@ -133,25 +133,25 @@ established. A dash means the provider declares no field for that role.
 | [`ar_ina`](providers/ar_ina.md) | `nombre` | `rio` | — | — | — |
 | [`at_ehyd`](providers/at_ehyd.md) | `messstelle`, `name` | `gewaesser`, `gewasser` | `orogr.Einzugsgebiet [km²]` (km²) | — | `aufgelassen`, `dienststelle`, `errichtet`, `hd`, `messstellenart` |
 | [`au_bom`](providers/au_bom.md) | `station_name` | — | — | — | — |
-| [`ba_fhmzbih`](providers/ba_fhmzbih.md) | — | — | `metadata_CATCHMENT_SIZE` (km²) | — | — |
-| [`be_wal`](providers/be_wal.md) | `station_name` | `river_name` | `CATCHMENT_SIZE` (km2) | — | — |
-| [`bg_nimh`](providers/bg_nimh.md) | `station_name` | `river_name` | — | — | — |
+| [`ba_fhmzbih`](providers/ba_fhmzbih.md) | `metadata_station_name` | `metadata_river_name` | `metadata_CATCHMENT_SIZE` (km²) | — | `metadata_catchment_name`, `metadata_site_no` |
+| [`be_wal`](providers/be_wal.md) | `station_name` | `river_name` | `CATCHMENT_SIZE` (km2) | — | `ADMINISTRATEUR`, `BASSIN_GESTION_WEB`, `BV_DCE`, `CATEGORIE_COURS_DEAU`, `COMMUNE_LOCALITE`, `DISTHYDRO`, `ISIN_COMMUNE`, `PAYS`, `PROVINCE`, `REGION`, `RESEAUX`, `STABILITE_JAUGE`, `STATEL`, `STA_PUBINT`, `TYPE_STATION`, `object_type`, `river_code`, `site_name`, `site_no`, `station_longname`, `station_status`, `station_timezone` |
+| [`bg_nimh`](providers/bg_nimh.md) | `пункт` | `река` | — | — | `БАСЕЙН`, `водно тяло`, `стар № ХМС`, `честота (воден стоеж)` |
 | [`br_ana`](providers/br_ana.md) | `Estacao_Nome` | `Rio_Nome` | — | — | `Altitude`, `Area_Drenagem` |
 | [`ca_eccc`](providers/ca_eccc.md) | `STATION_NAME` | — | `DRAINAGE_AREA_GROSS` (km2) | — | `DRAINAGE_AREA_EFFECT` (km2) |
 | [`ch_foen`](providers/ch_foen.md) | `data-name`, `name` | `data-hydro-body`, `riverName` | `Catchment size` (km2) | `Station altitude`, `elevation` (m) | `Glacial area` (%); `Mean catchment altitude` (m); `adminLevel`, `adminName`, `catchmentName`, `coverageFrom`, `coverageTo`, `status` |
 | [`cl_dga`](providers/cl_dga.md) | `NOMBRE ESTACION` | — | — | `ALTITUD` (m) | — |
 | [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud` |
-| [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | — |
-| [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `shortname`, `water_shortname` |
+| [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | `DBC`, `HLGP4` |
+| [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | `oldStationNumber`, `operatorCvr`, `operatorName`, `operatorStationId`, `stationOwnerCvr`, `stationOwnerName`, `stationUid` |
 | [`ee_est`](providers/ee_est.md) | `nimi` | `veekogu_nimi` | `area` (km2) | — | `alg_kpv`, `ehak_tekst`, `kood`, `lopp_kpv`, `seisund`, `veekogu_kkr_kood`, `veekogu_tyyp_selg`, `veekogum_nimi`; `suudmest` (km) |
 | [`fi_syke`](providers/fi_syke.md) | `Nimi` | — | — | — | `JarviNimi`, `JarviNro`, `KuntaNimi`, `Nro`, `PaaVesalNimi`, `Tila_Id`, `VesalNimi` |
 | [`fr_hubeau`](providers/fr_hubeau.md) | `libelle_station` | `libelle_cours_eau`, `libelle_masse_eau` | `surface_bv` (km²) | `altitude_ref_alti_station` (m) | `altitude`, `altitude_site`, `code_bassin`, `code_commune`, `code_commune_station`, `code_cours_eau`, `code_departement`, `code_eu_bassin`, `code_eu_masse_eau`, `code_finalite_station`, `code_masse_eau`, `code_regime_station`, `code_region`, `code_sandre_reseau_station`, `code_site`, `code_sous_bassin`, `code_systeme_alti_site`, `code_troncon_hydro`, `date_fermeture_station`, `date_mise_en_service`, `date_mise_hors_service`, `date_ouverture_station`, `en_service`, `influence_locale_station`, `libelle_bassin`, `libelle_commune`, `libelle_departement`, `libelle_region`, `libelle_site`, `libelle_sous_bassin`, `nature_station`, `qualification_donnees_station`, `superficie_reelle`, `superficie_topo`, `type_entite_hydro`, `type_station` |
-| [`fr_hydroportail`](providers/fr_hydroportail.md) | — | — | — | — | — |
+| [`fr_hydroportail`](providers/fr_hydroportail.md) | `label` | — | — | — | `entityStatus`, `site_bookmarkCode`, `site_label` |
 | [`ie_opw`](providers/ie_opw.md) | `station_name` | `WTO_OBJECT` | `CATCHMENT_SIZE` (km²) | — | `FFWS`, `RBD`, `Stn_Class`, `catchment_name`, `station_gauge_datum`, `station_gauge_datum_unit`, `station_status` |
-| [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) | — |
-| [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) | — |
-| [`it_piemonte`](providers/it_piemonte.md) | `station_name` | `water_body_name` | `drainage_area_km2` (km2) | `elevation_m` (m) | — |
+| [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) | `basin_name`, `macroarea_name`, `maintainer`, `municipality_name`, `owner`, `province_name`, `region_name`; `river_gauge_datum` (m) |
+| [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) | `NAME_D`, `NAME_DE`, `NAME_E`, `NAME_EN`, `NAME_L`, `NAME_LD` |
+| [`it_piemonte`](providers/it_piemonte.md) | `denominazione`, `name`, `stazione` | `corso_acqua`, `river` | `basin_surface`, `superficie_bacino` (km2) | `quota_stazione`, `quote` (m) | `area`, `bacino_idrografico`, `basin`, `codice_istat_comune`, `codice_stazione`, `comune`, `data_fine_dati`, `data_inizio_dati`, `date_start_publication`, `indirizzo_localita`, `locality`, `municipality`, `note`, `periodo`, `province`, `province_sign`, `region`, `sigla_prov`, `station_type`, `tipo_staz`; `zero_hydrometric`, `zero_idrometrico` (m) |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — | — |
 | [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — | `Omschrijving` |
 | [`no_nve`](providers/no_nve.md) | `stationName` | `lakeName`, `reservoirName`, `riverName` | `drainageBasinArea` (km2) | `masl` (m) | `areaReservoirs`, `drainageBasinAreaNorway`, `lakeArea`, `regulationArea`, `remainingArea`, `reservoirAreaIn`, `reservoirAreaOut`, `transferAreaIn`, `transferAreaOut` (km2); `catchmentRegTypeName`, `councilName`, `councilNumber`, `countyName`, `firstYearRegulation`, `hierarchy`, `lakeNo`, `numberReservoirs`, `owner`, `regineNo`, `reservoirNo`, `stationStatusName`, `stationTypeName`; `reservoirVolumeIn`, `reservoirVolumeOut`, `volumeReservoirs` (million m3) |
@@ -222,32 +222,62 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
-<summary><code>ba_fhmzbih</code> (1 field)</summary>
+<summary><code>ba_fhmzbih</code> (5 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- |
+| `metadata_station_name` | `station_name` | No | `String` | - | Not documented | - |
+| `metadata_river_name` | `water_body_name` | No | `String` | - | Not documented | - |
 | `metadata_CATCHMENT_SIZE` | `drainage_area_km2` | Yes | `String` | `km²` | Not documented | - |
+| `metadata_catchment_name` | - | Yes | `String` | - | Not documented | - |
+| `metadata_site_no` | - | Yes | `String` | - | Not documented | - |
 
 </details>
 
 <details>
-<summary><code>be_wal</code> (3 fields)</summary>
+<summary><code>be_wal</code> (25 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `station_name` | `station_name` | No | `String` | - | `kiwis_station_list` | Not documented | - |
 | `river_name` | `water_body_name` | No | `String` | - | `kiwis_station_list` | Not documented | - |
 | `CATCHMENT_SIZE` | `drainage_area_km2` | No | `Float64` | `km2` | `kiwis_station_list` | Not documented | - |
+| `station_longname` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `TYPE_STATION` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `ADMINISTRATEUR` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `RESEAUX` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `site_no` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `site_name` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `object_type` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `station_status` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `PAYS` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `REGION` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `PROVINCE` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `COMMUNE_LOCALITE` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `ISIN_COMMUNE` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `DISTHYDRO` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `BV_DCE` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `BASSIN_GESTION_WEB` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `CATEGORIE_COURS_DEAU` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `river_code` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `STA_PUBINT` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `STATEL` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `STABILITE_JAUGE` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
+| `station_timezone` | - | Yes | `String` | - | `kiwis_station_list` | Not documented | - |
 
 </details>
 
 <details>
-<summary><code>bg_nimh</code> (2 fields)</summary>
+<summary><code>bg_nimh</code> (6 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- |
-| `station_name` | `station_name` | No | `String` | `registar_xmc_nimh_2025` | Not documented | - |
-| `river_name` | `water_body_name` | No | `String` | `registar_xmc_nimh_2025` | Not documented | - |
+| `пункт` | `station_name` | No | `String` | `registar_xmc_nimh_2025` | Not documented | - |
+| `река` | `water_body_name` | No | `String` | `registar_xmc_nimh_2025` | Not documented | - |
+| `стар № ХМС` | - | Yes | `String` | `registar_xmc_nimh_2025` | Not documented | - |
+| `водно тяло` | - | Yes | `String` | `registar_xmc_nimh_2025` | Not documented | - |
+| `честота (воден стоеж)` | - | Yes | `String` | `registar_xmc_nimh_2025` | Not documented | - |
+| `БАСЕЙН` | - | Yes | `String` | `reki_data_const_b` | Not documented | - |
 
 </details>
 
@@ -320,26 +350,31 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
-<summary><code>cz_chmi</code> (3 fields)</summary>
+<summary><code>cz_chmi</code> (5 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- |
-| `PLO_STA` | `drainage_area_km2` | No | `Float64` | `km²` | Not documented | - |
-| `STATION_NAME` | `station_name` | No | `String` | - | Not documented | - |
-| `STREAM_NAME` | `water_body_name` | No | `String` | - | Not documented | - |
+| `PLO_STA` | `drainage_area_km2` | No | `Float64` | `km²` | Catchment area to the station in square kilometres (Czech: Plocha povodí ke stanici). | [Agency docs](https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf) |
+| `STATION_NAME` | `station_name` | No | `String` | - | Station name (Czech: Název objektu). | [Agency docs](https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf) |
+| `STREAM_NAME` | `water_body_name` | No | `String` | - | Watercourse name (Czech: Název toku). | [Agency docs](https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf) |
+| `DBC` | - | Yes | `String` | - | CHMI database object number (Czech: Databázové číslo objektu v databázi ČHMÚ). | [Agency docs](https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf) |
+| `HLGP4` | - | Yes | `String` | - | Fourth-order hydrological catchment code (Czech: Hydrologické povodí IV. řádu). | [Agency docs](https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf) |
 
 </details>
 
 <details>
-<summary><code>de_pegelonline</code> (6 fields)</summary>
+<summary><code>de_pegelonline</code> (9 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Datum | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `longname` | `station_name` | No | `String` | - | - | Not documented | - |
-| `shortname` | - | Yes | `String` | - | - | Not documented | - |
-| `water_longname` | `water_body_name` | No | `String` | - | - | Not documented | - |
-| `water_shortname` | - | Yes | `String` | - | - | Not documented | - |
-| `w_gauge_zero_value` | `elevation_m` | No | `Float64` | `m` | from `w_gauge_zero_unit` | Not documented | - |
+| `longname` | `station_name` | No | `String` | - | - | Full PEGELONLINE station name (up to 255 characters). | [Agency docs](https://www.pegelonline.wsv.de/webservice/dokuRestapi) |
+| `shortname` | - | Yes | `String` | - | - | Short PEGELONLINE station name (up to 40 characters). | [Agency docs](https://www.pegelonline.wsv.de/webservice/dokuRestapi) |
+| `water_longname` | `water_body_name` | No | `String` | - | - | Full name of the water body, flattened from water.longname. | [Agency docs](https://www.pegelonline.wsv.de/webservice/dokuRestapi) |
+| `water_shortname` | - | Yes | `String` | - | - | Short name of the water body, flattened from water.shortname. | [Agency docs](https://www.pegelonline.wsv.de/webservice/dokuRestapi) |
+| `number` | - | Yes | `String` | - | - | PEGELONLINE station number (German: Pegelnummer). | [Agency docs](https://www.pegelonline.wsv.de/webservice/dokuRestapi) |
+| `km` | - | Yes | `Float64` | `km` | - | River kilometre along the waterway (German: Flusskilometer). | [Agency docs](https://www.pegelonline.wsv.de/webservice/dokuRestapi) |
+| `agency` | - | Yes | `String` | - | - | Operating waterway office or data-providing agency (German: Wasserstraßen- und Schifffahrtsamt or partner agency). | [Agency docs](https://www.pegelonline.wsv.de/webservice/dokuRestapi) |
+| `w_gauge_zero_value` | `elevation_m` | No | `Float64` | `m` | from `w_gauge_zero_unit` | Gauge-zero altitude (Pegelnullpunkt) of the W stage timeseries in metres above the published vertical datum, not ground elevation. | [Agency docs](https://www.pegelonline.wsv.de/webservice/dokuRestapi) |
 | `w_gauge_zero_unit` | `elevation_datum` | No | `String` | - | - | Not documented | - |
 
 </details>
@@ -458,9 +493,14 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
-<summary><code>fr_hydroportail</code> (0 fields)</summary>
+<summary><code>fr_hydroportail</code> (4 fields)</summary>
 
-No provider-specific station metadata fields are declared in the packaged catalogue. Core geometry (`latitude`, `longitude`, `crs`) comes from the station catalogue; other shared core metadata columns are null.
+| Column | Core mapping | In extra | Dtype | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- |
+| `label` | `station_name` | No | `String` | Not documented | - |
+| `entityStatus` | - | Yes | `String` | Not documented | - |
+| `site_bookmarkCode` | - | Yes | `String` | Not documented | - |
+| `site_label` | - | Yes | `String` | Not documented | - |
 
 </details>
 
@@ -483,37 +523,81 @@ No provider-specific station metadata fields are declared in the packaged catalo
 </details>
 
 <details>
-<summary><code>it_arpae</code> (3 fields)</summary>
+<summary><code>it_arpae</code> (11 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `name` | `station_name` | No | `String` | - | `arpae_station_registry` | Not documented | - |
 | `subbasin_name` | `water_body_name` | No | `String` | - | `arpae_station_registry` | Not documented | - |
 | `height` | `elevation_m` | No | `Float64` | `m` | `arpae_station_registry` | Not documented | - |
+| `basin_name` | - | Yes | `String` | - | `arpae_station_registry` | Not documented | - |
+| `macroarea_name` | - | Yes | `String` | - | `arpae_station_registry` | Not documented | - |
+| `region_name` | - | Yes | `String` | - | `arpae_station_registry` | Not documented | - |
+| `province_name` | - | Yes | `String` | - | `arpae_station_registry` | Not documented | - |
+| `municipality_name` | - | Yes | `String` | - | `arpae_station_registry` | Not documented | - |
+| `owner` | - | Yes | `String` | - | `arpae_station_registry` | Not documented | - |
+| `maintainer` | - | Yes | `String` | - | `arpae_station_registry` | Not documented | - |
+| `river_gauge_datum` | - | Yes | `Float64` | `m` | `arpae_station_registry` | Not documented | - |
 
 </details>
 
 <details>
-<summary><code>it_bolzano</code> (4 fields)</summary>
+<summary><code>it_bolzano</code> (11 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `NAME_I` | `station_name` | Yes | `String` | - | `v1_stations` | Not documented | - |
+| `NAME_I` | `station_name` | Yes | `String` | - | `v1_stations` | Italian station name in Open Meteo Data v1/stations (falls back to NAME_D when unavailable). | [Agency docs](https://data.civis.bz.it/de/dataset/1512fa49-3e97-40d7-9bdb-2fc76c9efe3c/resource/54aaa7f3-5bd2-4fe5-a242-75dd15c21c49/download/dokumentationopendatameteoitmm.pdf) |
+| `NAME_D` | - | Yes | `String` | - | `v1_stations` | German station name in Open Meteo Data v1/stations. | [Agency docs](https://data.civis.bz.it/de/dataset/1512fa49-3e97-40d7-9bdb-2fc76c9efe3c/resource/54aaa7f3-5bd2-4fe5-a242-75dd15c21c49/download/dokumentationopendatameteoitmm.pdf) |
+| `NAME_L` | - | Yes | `String` | - | `v1_stations` | Ladin station name in Open Meteo Data v1/stations (falls back to NAME_D when unavailable). | [Agency docs](https://data.civis.bz.it/de/dataset/1512fa49-3e97-40d7-9bdb-2fc76c9efe3c/resource/54aaa7f3-5bd2-4fe5-a242-75dd15c21c49/download/dokumentationopendatameteoitmm.pdf) |
+| `NAME_E` | - | Yes | `String` | - | `v1_stations` | English station name in Open Meteo Data v1/stations (falls back to NAME_D when unavailable). | [Agency docs](https://data.civis.bz.it/de/dataset/1512fa49-3e97-40d7-9bdb-2fc76c9efe3c/resource/54aaa7f3-5bd2-4fe5-a242-75dd15c21c49/download/dokumentationopendatameteoitmm.pdf) |
+| `ALT` | `elevation_m` | Yes | `Float64` | `m` | `v1_stations` | Station elevation in metres above sea level in Open Meteo Data v1/stations (no named vertical datum). | [Agency docs](https://data.civis.bz.it/de/dataset/1512fa49-3e97-40d7-9bdb-2fc76c9efe3c/resource/54aaa7f3-5bd2-4fe5-a242-75dd15c21c49/download/dokumentationopendatameteoitmm.pdf) |
 | `NAME_IT` | `station_name` | Yes | `String` | - | `wfs_gauging_stations` | Not documented | - |
-| `ALT` | `elevation_m` | Yes | `Float64` | `m` | `v1_stations` | Not documented | - |
-| `ELEVATION` | `elevation_m` | Yes | `Float64` | `m` | `wfs_gauging_stations` | Not documented | - |
+| `NAME_DE` | - | Yes | `String` | - | `wfs_gauging_stations` | Not documented | - |
+| `NAME_LD` | - | Yes | `String` | - | `wfs_gauging_stations` | Not documented | - |
+| `NAME_EN` | - | Yes | `String` | - | `wfs_gauging_stations` | Not documented | - |
+| `ELEVATION` | `elevation_m` | Yes | `Float64` | `m` | `wfs_gauging_stations` | Retired station elevation in metres above sea level from the WFS GaugingStations layer (no named vertical datum). | [Agency docs](https://daten.buergernetz.bz.it/de/dataset/stazioni-idrometriche) |
+| `source_scopes` | - | Yes | `List(String)` | - | - | Source scopes containing this station record. | - |
 
 </details>
 
 <details>
-<summary><code>it_piemonte</code> (4 fields)</summary>
+<summary><code>it_piemonte</code> (33 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `station_name` | `station_name` | No | `String` | - | `arpa_piemonte_hydro_registry` | Not documented | - |
-| `water_body_name` | `water_body_name` | No | `String` | - | `arpa_piemonte_hydro_registry` | Not documented | - |
-| `elevation_m` | `elevation_m` | No | `Float64` | `m` | `arpa_piemonte_hydro_registry` | Not documented | - |
-| `drainage_area_km2` | `drainage_area_km2` | No | `Float64` | `km2` | `arpa_piemonte_hydro_registry` | Not documented | - |
+| `denominazione` | `station_name` | Yes | `String` | - | `meteoidro` | Not documented | - |
+| `corso_acqua` | `water_body_name` | Yes | `String` | - | `meteoidro` | Not documented | - |
+| `quota_stazione` | `elevation_m` | Yes | `Float64` | `m` | `meteoidro` | Not documented | - |
+| `superficie_bacino` | `drainage_area_km2` | Yes | `Float64` | `km2` | `meteoidro` | Catchment area in square kilometres from the Arpa Piemonte MeteoIdro hydrological registry. | [Agency docs](https://www.arpa.piemonte.it/rischi_naturali/document/Guida_alla_lettura_dati_idrologici_-_Banca_Dati_Storica.pdf) |
+| `codice_stazione` | - | Yes | `String` | - | `meteoidro` | Not documented | - |
+| `zero_idrometrico` | - | Yes | `Float64` | `m` | `meteoidro` | Fixed local staff-gauge zero reference height in metres (Italian: zero idrometrico). | [Agency docs](https://www.arpa.piemonte.it/rischi_naturali/document/Guida_alla_lettura_dati_idrologici_-_Banca_Dati_Storica.pdf) |
+| `bacino_idrografico` | - | Yes | `String` | - | `meteoidro` | Not documented | - |
+| `meteoidro.comune` | - | Yes | `String` | - | `meteoidro` | Not documented | - |
+| `codice_istat_comune` | - | Yes | `String` | - | `meteoidro` | Not documented | - |
+| `sigla_prov` | - | Yes | `String` | - | `meteoidro` | Not documented | - |
+| `indirizzo_localita` | - | Yes | `String` | - | `meteoidro` | Not documented | - |
+| `tipo_staz` | - | Yes | `String` | - | `meteoidro` | Not documented | - |
+| `data_inizio_dati` | - | Yes | `Date` | - | `meteoidro` | Not documented | - |
+| `data_fine_dati` | - | Yes | `Date` | - | `meteoidro` | Not documented | - |
+| `note` | - | Yes | `String` | - | `meteoidro` | Not documented | - |
+| `name` | `station_name` | Yes | `String` | - | `rischi_naturali` | Not documented | - |
+| `river` | `water_body_name` | Yes | `String` | - | `rischi_naturali` | Not documented | - |
+| `quote` | `elevation_m` | Yes | `Float64` | `m` | `rischi_naturali` | Not documented | - |
+| `basin_surface` | `drainage_area_km2` | Yes | `Float64` | `km2` | `rischi_naturali` | Not documented | - |
+| `zero_hydrometric` | - | Yes | `Float64` | `m` | `rischi_naturali` | Not documented | - |
+| `basin` | - | Yes | `String` | - | `rischi_naturali` | Not documented | - |
+| `municipality` | - | Yes | `String` | - | `rischi_naturali` | Not documented | - |
+| `province` | - | Yes | `String` | - | `rischi_naturali` | Not documented | - |
+| `province_sign` | - | Yes | `String` | - | `rischi_naturali` | Not documented | - |
+| `region` | - | Yes | `String` | - | `rischi_naturali` | Not documented | - |
+| `area` | - | Yes | `String` | - | `rischi_naturali` | Not documented | - |
+| `locality` | - | Yes | `String` | - | `rischi_naturali` | Not documented | - |
+| `station_type` | - | Yes | `String` | - | `rischi_naturali` | Not documented | - |
+| `date_start_publication` | - | Yes | `String` | - | `rischi_naturali` | Not documented | - |
+| `stazione` | `station_name` | Yes | `String` | - | `flora` | Not documented | - |
+| `flora.comune` | - | Yes | `String` | - | `flora` | Not documented | - |
+| `periodo` | - | Yes | `String` | - | `flora` | Not documented | - |
+| `source_scopes` | - | Yes | `List(String)` | - | - | Source scopes containing this station record. | - |
 
 </details>
 
@@ -961,15 +1045,28 @@ the [provider pages](README.md#providers). `rr.describe(provider)` reads the
 packaged catalogue descriptor offline; metadata notices appear in its
 `station_metadata` record set.
 
+- [AVP Sava's terms](providers/ba_fhmzbih.md#terms-and-citation) describe
+  displayed and downloaded data as informational only and leave a reuse licence
+  unestablished. Packaged station metadata is restricted to non-PII factual
+  station-and-basin discovery attributes and excluded from RivRetrieve's MIT
+  licence.
 - [DGA/MOP's terms](providers/cl_dga.md#terms-and-citation) authorize non-commercial
   reproduction with clear source attribution, require written permission for
   promotional materials or other media, and leave dataset-specific open
   licensing unestablished.
+- [HydroPortail's terms](providers/fr_hydroportail.md#terms-and-citation) leave
+  a reuse licence and standard citation unestablished. Packaged station metadata
+  is restricted to non-PII factual station-and-site discovery attributes from
+  the station inventory and excluded from RivRetrieve's MIT licence.
 - [IDEAM's terms](providers/co_ideam.md#terms-and-citation) require source attribution
   to IDEAM and apply CC BY-SA 4.0. Adaptations must follow the licence's share-alike conditions.
 - [Keskkonnaagentuur's terms](providers/ee_est.md#terms-and-citation) apply CC BY 4.0 and
   require source attribution under Section 13(4) of Estonia's Environmental Monitoring Act
   (*Keskkonnaseire seadus* § 13(4)).
+- [NIMH's Open Data Terms](providers/bg_nimh.md#terms-and-citation) permit reuse
+  under Directive (EU) 2019/1024, Directive 2003/4/EC, and INSPIRE Directive
+  2007/2/EC with mandatory attribution to НИМХ / NIMH and a transformation
+  notice, without stating a named open-licence identifier.
 - [OPW's terms](providers/ie_opw.md#terms-and-citation) apply CC BY 4.0 and require
   attribution to the Office of Public Works (`source http://waterlevel.ie/hydro-data/ - provided by the Office of Public Works.`).
 - [ARPAE-SIMC's terms](providers/it_arpae.md#terms-and-citation) apply CC BY 4.0 and require
