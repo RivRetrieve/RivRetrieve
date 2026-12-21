@@ -135,7 +135,10 @@ and **zero mass-downloading** of SIR archive CSVs:
       Giglio);
     - `4` Orbetello Lagoon internal gauges: `TOS13000007` (*Fibia interna*),
       `TOS13000008` (*Nassa interna*), `TOS13000009` (*Ansedonia interna*),
-      `TOS13000010` (*Diga*, Orbetello);
+      `TOS13000010` (*Diga*, Orbetello) (note that the `4` external Orbetello
+      Lagoon gauges from Step 1's WFS `geo:cf_idrometri` — `TOS03003111`,
+      `TOS03003116`, `TOS03003117`, `TOS03003118` — are already absent from the
+      `263`-station `ajax_stations.php` universe);
     - `3` lakes: `TOS02004081` (*Torre del Lago*, `Lago Massaciuccoli`),
       `TOS02004085` (*Padule Massaciuccoli*, `Lago Massaciuccoli`),
       `TOS03004508` (*Sbarchino*, `Lago di Chiusi`);
@@ -146,24 +149,35 @@ and **zero mass-downloading** of SIR archive CSVs:
     `TOS15004865`).
 - **`station_id`:** Verbatim `TOS*` station code (`id`), verified unique with
   zero blanks.
-- **Coordinates and CRS (`EPSG:4326`):**
-  - Publish **`crs = "EPSG:4326"`** across `stations.parquet`:
+- **Coordinates and CRS (`EPSG:4326` on `220` valid-coordinate stations;
+  `"unknown"` on `3` null-coordinate stations):**
+  - **Mixed-source coordinate conversion (`origins.py`):** Because
+    `PyprojCrsConversion` in `src/rivretrieve/_internal/catalogue_origins.py`
+    operates solely on one `(x_column, y_column)` pair and returns `None` when
+    either is absent, declare a provider-specific `FieldConversion` subclass in
+    `origins.py` (reusing `pyproj` / `PyprojCrsConversion` for WFS rows) over
+    the retained raw WFS (`EPSG:3003`) and AJAX (`EPSG:4326`) coordinate
+    columns in `native.parquet`:
     - **`176` stations present in WFS `geo:cf_idrometri`:** Reproject native
-      `EPSG:3003` (Monte Mario / Italy zone 1) coordinates to `EPSG:4326` via
-      shared `PyprojCrsConversion` (`src/rivretrieve/_internal/catalogue_origins.py`).
+      `EPSG:3003` (Monte Mario / Italy zone 1) coordinates to `EPSG:4326`.
       Verified on `2026-12-21`: all `176` kept WFS stations agree with
       `ajax_stations.php` 3-decimal WGS84 within `137.2 m` max (median
       `~35 m`).
-    - **`47` non-WFS stations:** Retain native `EPSG:4326` coordinates from
-      `ajax_stations.php` (confirmed `"WGS84 [°]"` in retained CSV headers).
-  - **Missing-coordinate placeholder `(43.0, 11.0)`:** Keep the **`3`
-    traditional `hysto=1` stations** carrying exact `(43.0, 11.0)` placeholder
-    coordinates across distinct basins (`TOS10004750` *Praticello*,
-    `TOS10005700` *Casamallecchi*, `TOS10005710` *Ornate*) in
-    `stations.parquet` with **`latitude = null, longitude = null`** (never
-    dropping them and never publishing stacked fake `(43.0, 11.0)` points; keep
-    raw coordinates in `native.parquet` for lineage), backed by the
-    `TOS10005700` `idro_p` CSV witness serving `2,192` real observations.
+    - **`47` non-WFS stations:** Fall back to native `EPSG:4326` coordinates
+      from `ajax_stations.php` (confirmed `"WGS84 [°]"` in retained CSV
+      headers), masking exact **`(43.0, 11.0)`** placeholder pairs on the
+      **`3` traditional `hysto=1` stations** across distinct basins
+      (`TOS10004750` *Praticello*, `TOS10005700` *Casamallecchi*,
+      `TOS10005710` *Ornate*) to **`latitude = null, longitude = null`** (never
+      dropping them and never publishing stacked fake `(43.0, 11.0)` points;
+      raw coordinate columns remain verbatim in `native.parquet` for lineage),
+      backed by the `TOS10005700` `idro_p` CSV witness serving `2,192` real
+      observations.
+  - **`STATION_CATALOGUE_ORIGINS["crs"]`:** Emit **`crs = "EPSG:4326"`** for
+    the `220` stations with valid resolved coordinates and **`crs = "unknown"`**
+    for the `3` null-coordinate placeholder stations (matching
+    `ConstantCrsConversion(..., on_missing="unknown")` semantics via a paired
+    provider CRS `FieldConversion` over the same coordinate inputs).
 
 ## Format v4 station metadata (`StationMetadataField`)
 
@@ -174,7 +188,19 @@ Publish directly in **Format v4** (`CATALOGUE_FORMAT_VERSION = 4`), declaring
 direct (non-transformation), non-runtime source binding in
 `build_inputs.inputs`.
 
-### Shared core mappings (all four core columns)
+### Source precedence and shared core mappings (all four core columns)
+
+- **Source precedence across overlapping fields (`ajax_stations.php` vs. WFS
+  `geo:cf_idrometri`):** Checked across all `176` kept WFS stations on
+  `2026-12-21`: `name`/`nome` (`0` diffs), `provincia` (`0` diffs), `comune`
+  (`0` substantive diffs; only `2` trailing spaces in WFS), and `quota` (`0`
+  diffs `> 0.5 m`, `0` missing AJAX values filled by WFS). Therefore,
+  **`ajax_stations.php` is the single primary source across all `223` stations**
+  for `name`, `comune`, `provincia`, `fiume`, and `quota` (cross-checked
+  against WFS during `native.parquet` derivation), while WFS `geo:cf_idrometri`
+  contributes `EPSG:3003` coordinates, `zero_idrometrico`, `gc`, and `zona`
+  (`176` stations), and WFS `geo:cf_bacini_sottesi_2022` contributes `sup_kmq`
+  (`157` stations).
 
 - **`name` → `core_column="station_name"`** (`String`, `223/223` non-null;
   verbatim from `ajax_stations.php`, trimming only outer markup).
@@ -183,14 +209,16 @@ direct (non-transformation), non-runtime source binding in
   without a river label — `TOS13000001`–`TOS13000004`, `TOS10005400`,
   `TOS10005930` — remain `null`).
 - **`quota` → `core_column="elevation_m"`** (`Float64`, `source_unit="m"`,
-  `elevation_datum=None` because SIR states only `Quota staz. slm [m]` without
-  naming a specific vertical datum such as IGM42/Genova vs. EVRF):
+  `datum=None`, `datum_field=None` so emitted core `elevation_datum` remains
+  `null`, because SIR states only `Quota staz. slm [m]` without naming a
+  specific vertical datum such as IGM42/Genova vs. EVRF):
   - **Missing-elevation sentinel masking:** Mask **`quota == 0.0`** (`61`
     stations among the `223` kept river stations, including high inland gauges
     at `40–236 m` such as Greve, Ponte di Cesa, and Bilancino) to `null` in
     `quota` (preserving `quota_raw` verbatim in `native.parquet`), yielding
-    `124/223` non-null elevations and preserving genuine negative coastal-plain
-    elevations such as `-0.23 m` at `TOS02004369` (*Bocca di Serchio*).
+    `124` non-null elevations (`124` non-null + `61` masked `0.0` + `38` absent
+    = `223`) and preserving genuine negative coastal-plain elevations such as
+    `-0.23 m` at `TOS02004369` (*Bocca di Serchio*).
 - **`sup_kmq` → `core_column="drainage_area_km2"`** (`Float64`,
   `source_unit="km2"`, from WFS `geo:cf_bacini_sottesi_2022`):
   - **Strict verbatim ID join:** Join `id_stazion == station_id` strictly
@@ -204,11 +232,14 @@ direct (non-transformation), non-runtime source binding in
 ### Curated provider-specific extras (`core_column=None`)
 
 - **`zero_idrometrico`** (`Float64`, `172/223` non-null, `0` zeros remaining
-  after marine/lagoon exclusions; stage gauge zero in `m` s.l.m. from WFS
-  `geo:cf_idrometri`).
-- **`comune`** (`String`, `223/223` non-null; municipality name).
+  after marine/lagoon exclusions; stage gauge zero from WFS `geo:cf_idrometri`;
+  set `source_unit="m"` backed by retained official source binding — e.g.,
+  Step 1's `it-sir-excl-idro-l-15-form-TOS01004005` verbatim label
+  `Zero idr. slm [m]` — or `None` if an alternative unit source is not bound).
+- **`comune`** (`String`, `223/223` non-null; municipality name from
+  `ajax_stations.php`).
 - **`provincia`** (`String`, `223/223` non-null; 2-letter Italian province
-  code).
+  code from `ajax_stations.php`).
 - **`gc`** (`String`, `176/223` non-null; WFS `geo:cf_idrometri` 5-value code:
   `GCTN`, `GCTS`, `GCVC`, `GCVI`, `GCVS`).
 - **`zona`** (`String`, `176/223` non-null; WFS `geo:cf_idrometri` 26-value
@@ -220,6 +251,10 @@ direct (non-transformation), non-runtime source binding in
   rather than guessing from the field name.
 
 ### Explicitly withheld (`withheld_fields` in `declarations/it_sir/station_metadata.json`)
+
+Account for every non-exposed raw source column and retained lineage column in
+`native.parquet` per `docs/station-metadata-review.md` in
+`RivRetrieve/verification-evidence`, including:
 
 - **`count_pluvio_bac`:** Internal rain-gauge count per sub-catchment polygon
   in `geo:cf_bacini_sottesi_2022` (not river-station metadata).
@@ -234,6 +269,11 @@ direct (non-transformation), non-runtime source binding in
 - **`hysto`, `manager`, `model`:** Internal selection/filtering fields already
   enforced by the Step 1/Step 2 river-archive station universe (`hysto=1`,
   `REG-TOS`/`SIM-PI`).
+- **Duplicate WFS keys/fields and raw lineage columns:** WFS `nome`,
+  `id_stazione`, `id_stazion`, overlapping WFS copies of `comune`/`provincia`/`quota`
+  (superseded by `ajax_stations.php` primary columns), `quota_raw` (unmasked
+  elevation lineage), and raw WFS/AJAX coordinate columns (projected into
+  canonical `stations.parquet` coordinates).
 
 ## Products, availability, and Step 3 boundary
 
@@ -263,6 +303,10 @@ direct (non-transformation), non-runtime source binding in
   - **`unknown`:** All other SIR-listed `(station_id, product_id)` pairs,
     recording that listing in SIR's archive legend does not by itself verify
     non-empty observations.
+  - **Record bounds:** Leave `published_record_start_date` and
+    `published_record_end_date` as `null` (neither `stazione_full.php` nor
+    `dati.php?LEGEND=1` publishes full archive start/end dates; `getDataDetail`
+    only passes a single default display year).
 
 ## `provider.json`, terms, and verbatim provenance parity
 
