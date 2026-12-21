@@ -77,10 +77,16 @@ where the source establishes an unambiguous meaning and convertible unit:
 
 Pass `extra=True` to `rr.metadata(selection, extra=True)` on a single-provider
 selection to append a curated subset of each agency's published station metadata
-in verbatim native spelling and Polars types. RivRetrieve withholds redundant
-projected coordinates, internal system timestamps, raw URIs, unverified units or
-datums, and fields outside each provider's publication scope. You can also select
-specific extra columns by name with `extra="col"` or `extra=["col1", "col2"]`.
+in verbatim native spelling and Polars types. Curated extra columns focus on
+station-and-basin discovery facts: identifiers, status, operating authorities,
+administrative units, hydrological basin hierarchy, gauge-datum context, and
+basin-area or regulation descriptors. RivRetrieve withholds redundant projected
+coordinates, internal system timestamps, raw URIs, unverified units or datums,
+bulk catchment-characterisation tables (such as hypsometry percentiles,
+land-cover classes, geology, or climate normals), statistical flow summaries
+(such as flood-frequency quantiles or long-term runoff averages), and fields
+outside each provider's publication scope. You can also select specific extra
+columns by name with `extra="col"` or `extra=["col1", "col2"]`.
 
 - **Lossless core copies are omitted from `extra=True`:** If a single source
   field maps 1:1 into a core column without type change, unit conversion, text
@@ -737,7 +743,8 @@ RivRetrieve keeps three kinds of absence distinct:
 
 At Canadian station `05AA003`, `ca_eccc` exposes no water-body field, so core
 `water_body_name` is `None`. At Norwegian station `16.28.0`, `no_nve` exposes
-four area columns, and the source reports null for all of them:
+drainage-basin, transfer, and regulation area columns, and the source reports
+null for the four shown below:
 
 ```python
 print(row["water_body_name"])

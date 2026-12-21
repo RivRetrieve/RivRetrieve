@@ -44,13 +44,17 @@ STATION_CATALOGUE_ORIGINS = {
 STATION_METADATA_NOTICE = (
     "Station metadata from Ireland's Office of Public Works (OPW) Hydro-Data "
     "registry (https://waterlevel.ie/hydro-data/data/internet/stations/stations.json): "
-    "station name (`station_name`), waterbody (`WTO_OBJECT`), and catchment size "
-    "(`CATCHMENT_SIZE` in inline km2 units). Elevation is withheld (`station_elevation` "
-    "is blank across river stations and `station_gauge_datum` is staff-gauge datum height "
-    "above Ordnance Datum). Contains Irish Public Sector Information licensed under a "
-    "Creative Commons Attribution 4.0 International (CC BY 4.0) licence "
-    "(source http://waterlevel.ie/hydro-data/ - provided by the Office of Public Works.)."
+    "station name (`station_name`), waterbody (`WTO_OBJECT`), catchment size "
+    "(`CATCHMENT_SIZE` in inline km² units), and curated classification, basin, "
+    "and staff-gauge datum fields. Core elevation is absent (`station_elevation` "
+    "is blank across river stations and `station_gauge_datum` is staff-gauge zero height "
+    "above Ordnance Datum kept as an extra column). Contains Irish Public Sector "
+    "Information licensed under a Creative Commons Attribution 4.0 International "
+    "(CC BY 4.0) licence (source http://waterlevel.ie/hydro-data/ - provided by "
+    "the Office of Public Works.)."
 )
+
+_WL_COLLECTION_URL = "https://waterlevel.ie/hydro-data/html/wldatacollection.html"
 
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField(
@@ -76,6 +80,55 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_scope="hydro_stations",
         source_facts=("source.station.registry",),
         support_facts=("source.station.catchment_size_unit",),
+    ),
+    StationMetadataField(
+        "Stn_Class",
+        "String",
+        source_scope="hydro_stations",
+        source_facts=("source.station.registry",),
+    ),
+    StationMetadataField(
+        "station_status",
+        "String",
+        source_scope="hydro_stations",
+        source_facts=("source.station.registry",),
+    ),
+    StationMetadataField(
+        "RBD",
+        "String",
+        source_scope="hydro_stations",
+        source_facts=("source.station.registry",),
+    ),
+    StationMetadataField(
+        "catchment_name",
+        "String",
+        source_scope="hydro_stations",
+        source_facts=("source.station.registry",),
+    ),
+    StationMetadataField(
+        "FFWS",
+        "String",
+        source_scope="hydro_stations",
+        source_facts=("source.station.registry",),
+    ),
+    StationMetadataField(
+        "station_gauge_datum",
+        "Float64",
+        source_scope="hydro_stations",
+        source_facts=("source.station.registry",),
+        description=(
+            "Staff-gauge zero level referenced to Ordnance Datum "
+            "(not ground elevation; datum name recorded in station_gauge_datum_unit)."
+        ),
+        reference_url=_WL_COLLECTION_URL,
+    ),
+    StationMetadataField(
+        "station_gauge_datum_unit",
+        "String",
+        source_scope="hydro_stations",
+        source_facts=("source.station.registry",),
+        description="Ordnance Datum reference label for station_gauge_datum (such as Malin Head OSGM15 or Poolbeg).",
+        reference_url=_WL_COLLECTION_URL,
     ),
 )
 
