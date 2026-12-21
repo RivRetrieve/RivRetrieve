@@ -197,3 +197,22 @@ def test_parse_basin_index_html_and_discover_cedex_artifacts() -> None:
 
     with pytest.raises(ValueError, match="max_in_flight"):
         discover_cedex_artifacts(pages.__getitem__, max_in_flight=0)
+
+    # Basin index page whose links point to another basin's folder must fail closed
+    with pytest.raises(ValueError, match="basin"):
+        parse_basin_index_html(_sample_basin_html("duero"), "ebro")
+
+    from rivretrieve._internal.providers.es_cedex.discovery import normalize_cedex_csv_url
+
+    assert (
+        normalize_cedex_csv_url(
+            "https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/MI%C3%91O-SIL/afliq.csv",
+            expected_basin_slug="mino-sil",
+        )[0]
+        == "https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/MI%C3%91O-SIL/afliq.csv"
+    )
+    with pytest.raises(ValueError, match="basin"):
+        normalize_cedex_csv_url(
+            "https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/DUERO/afliq.csv",
+            expected_basin_slug="ebro",
+        )

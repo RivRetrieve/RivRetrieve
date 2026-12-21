@@ -647,3 +647,36 @@ def test_compile_es_cedex_multi_batch_unsorted_replay_and_abandoned_sqlite_clean
 
     assert events == ["sqlite_close", "spill_cleanup"]
     assert not list(workspace.glob(".es-cedex-spill-*"))
+
+
+def test_parse_estaf_preserves_embedded_newlines_and_c1_bytes_and_rejects_mismatched_basin_url(
+    tmp_path: Path,
+) -> None:
+    from rivretrieve._internal.providers.es_cedex import bulk as bulk_mod
+    from rivretrieve._internal.providers.registration import DownloadedBulkArtifact
+
+    estaf_by_basin: dict[str, Path] = {}
+    for slug, _page, _folder, sid in _BASIN_META:
+        path = tmp_path / f"{slug}-estaf.csv"
+        if slug == "ebro":
+            row = (
+                '9002;CASTEJON;"LINE1\nLINE2";1;100;150;100;250;900;10;10;10;'
+                "100;1000;0;0;0;0;0;0;0;0;NOTE\x85CONTINUED;;;;;;500000;4500000;\r\n"
+            )
+        else:
+            row = _estaf_row(sid)
+        path.write_bytes((_ESTAF_HEADER + row).encode("iso-8859-1"))
+        estaf_by_basin[slug] = path
+
+    ids_by_basin, notes_by_station = bulk_mod._parse_estaf_files(estaf_by_basin)
+    assert ids_by_basin["ebro"] == {"9002"}
+    assert notes_by_station["9002"] == ("NOTE\x85CONTINUED", "LINE1\nLINE2")
+
+    # Swapped (filename, URL) basin pair must fail closed
+    mismatched = DownloadedBulkArtifact(
+        path=tmp_path / "ebro-afliq.csv",
+        url="https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/DUERO/afliq.csv",
+        source_vintage=None,
+    )
+    with pytest.raises(ValueError, match="basin"):
+        bulk_mod._classify_artifact_spec(mismatched)

@@ -195,7 +195,8 @@ ETRS89 UTM Zone 30 coordinates (`xetrs89`, `yetrs89`, `EPSG:25830`) to
 and `latwgs84` columns. Packaged station metadata exposes `lugar` as station
 name, `corriente` as water-body name, `suprest` as station drainage area in
 square kilometres (`km²`), and `alti` as station elevation in metres (`m`,
-vertical datum unknown; genuine `0.0 m` coastal gauges are preserved). Passing
+vertical datum unknown; source `0.0 m` values, such as station `1299`, are
+preserved verbatim without interpreting them as missing or coastal). Passing
 `extra=True` to `rr.metadata` additionally exposes `gr_cuenca`, `munombre`,
 `prov_nombre`, `serv`, `cod_saih`, `suprcnc` (`km²`), `altimax` (`m`),
 `comentario`, and `observ1`. See [Station metadata](../station-metadata.md)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -153,11 +154,12 @@ def _parse_required_float(raw: str | None, field_name: str, station_id: str) -> 
     if cleaned is None:
         raise FatalContractError(f"es_cedex station {station_id!r} missing required numeric field {field_name!r}")
     try:
-        return float(cleaned)
+        value = float(cleaned)
     except ValueError as error:
-        raise FatalContractError(
-            f"es_cedex station {station_id!r} has non-numeric {field_name!r}: {raw!r}"
-        ) from error
+        raise FatalContractError(f"es_cedex station {station_id!r} has non-numeric {field_name!r}: {raw!r}") from error
+    if not math.isfinite(value):
+        raise FatalContractError(f"es_cedex station {station_id!r} has non-finite {field_name!r}: {raw!r}")
+    return value
 
 
 def _parse_optional_float(raw: str | None, field_name: str, station_id: str) -> float | None:
@@ -165,23 +167,24 @@ def _parse_optional_float(raw: str | None, field_name: str, station_id: str) -> 
     if cleaned is None:
         return None
     try:
-        return float(cleaned)
+        value = float(cleaned)
     except ValueError as error:
-        raise FatalContractError(
-            f"es_cedex station {station_id!r} has non-numeric {field_name!r}: {raw!r}"
-        ) from error
+        raise FatalContractError(f"es_cedex station {station_id!r} has non-numeric {field_name!r}: {raw!r}") from error
+    if not math.isfinite(value):
+        raise FatalContractError(f"es_cedex station {station_id!r} has non-finite {field_name!r}: {raw!r}")
+    return value
 
 
 def _parse_required_int(raw: str | None, field_name: str, station_id: str) -> int:
     cleaned = _clean_text(raw)
-    if cleaned is None or not cleaned.isdigit():
+    if cleaned is None or not (cleaned.isascii() and cleaned.isdigit()):
         raise FatalContractError(f"es_cedex station {station_id!r} has invalid integer {field_name!r}: {raw!r}")
     return int(cleaned)
 
 
 def _read_semicolon_csv_rows(raw: bytes, label: str) -> list[dict[str, str]]:
     text = raw.decode("iso-8859-1")
-    reader = csv.DictReader(io.StringIO(text), delimiter=";")
+    reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=";")
     if not reader.fieldnames:
         raise FatalContractError(f"es_cedex CSV {label!r} is missing a header row")
     return list(reader)
@@ -287,11 +290,11 @@ def station_native_table(
                 )
             cdr_by_cuenca[key] = name
 
-        gr_names = {
-            cleaned for rec in gr_rows if (cleaned := _clean_text(rec.get("gr_cuenca"))) is not None
-        }
+        gr_names = {cleaned for rec in gr_rows if (cleaned := _clean_text(rec.get("gr_cuenca"))) is not None}
         if len(gr_names) != 1:
-            raise FatalContractError(f"es_cedex expected 1 gr_cuenca name for {basin_slug!r}, found {sorted(gr_names)!r}")
+            raise FatalContractError(
+                f"es_cedex expected 1 gr_cuenca name for {basin_slug!r}, found {sorted(gr_names)!r}"
+            )
         gr_cuenca_name = next(iter(gr_names))
 
         muni_by_id: dict[str, tuple[str, str]] = {}
@@ -321,7 +324,7 @@ def station_native_table(
 
         for rec in estaf_rows:
             sid = _clean_text(rec.get("indroea"))
-            if sid is None or not sid.isdigit():
+            if sid is None or not (sid.isascii() and sid.isdigit()):
                 raise FatalContractError(f"es_cedex invalid indroea {rec.get('indroea')!r} in {basin_slug!r}")
             if sid in seen_ids:
                 raise FatalContractError(f"es_cedex duplicate station_id {sid!r}")
@@ -436,9 +439,11 @@ def _build_station_products(native_table: NativeTable, *, checked_on: date) -> S
                     "last_catalogue_check": checked_on,
                 }
             )
-    return pl.DataFrame(rows, schema=STATION_PRODUCT_CATALOG_SCHEMA.polars_schema).with_columns(
-        pl.col("availability").cast(AvailabilityDtype)
-    ).sort("station_id", "product_id")
+    return (
+        pl.DataFrame(rows, schema=STATION_PRODUCT_CATALOG_SCHEMA.polars_schema)
+        .with_columns(pl.col("availability").cast(AvailabilityDtype))
+        .sort("station_id", "product_id")
+    )
 
 
 def build_catalogue(
@@ -552,7 +557,9 @@ def _read_selection_and_originals(
 
     availability, orphans = parse_afliq_availability(afliq_paths, estaf_ids_by_basin)
     if orphans:
-        raise FatalContractError(f"es_cedex afliq.csv contains orphan station IDs absent from estaf.csv: {orphans[:5]!r}")
+        raise FatalContractError(
+            f"es_cedex afliq.csv contains orphan station IDs absent from estaf.csv: {orphans[:5]!r}"
+        )
 
     retrieved_at = RetrievedAt(datetime.fromisoformat(cast("str", selection["retrieved_at"])))
     reconstructed = station_native_table(basin_csvs, availability, retrieved_at=retrieved_at)

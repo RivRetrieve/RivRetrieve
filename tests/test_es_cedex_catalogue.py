@@ -66,9 +66,7 @@ def _sample_basin_csvs() -> dict[str, dict[str, bytes]]:
 def _sample_afliq_csvs() -> dict[str, bytes]:
     return {
         "galicia-costa": (
-            "indroea;fecha;altura;caudal\r\n"
-            "1510;01/10/2020;0.45;2.150\r\n"
-            "5913;01/10/1930;0.30;\r\n"
+            "indroea;fecha;altura;caudal\r\n1510;01/10/2020;0.45;2.150\r\n5913;01/10/1930;0.30;\r\n"
         ).encode("iso-8859-1")
     }
 
@@ -122,7 +120,9 @@ def _sample_provenance():
             acquisition_id="es-cedex-docs-2026-12-20",
             method="http_request",
             instant_type="retrieval",
-            requested_from=("https://www.miteco.gob.es/es/cartografia-y-sig/ide/descargas/agua/anuario-de-aforos.html",),
+            requested_from=(
+                "https://www.miteco.gob.es/es/cartografia-y-sig/ide/descargas/agua/anuario-de-aforos.html",
+            ),
             retrieved_at_start=retrieved,
             description="Official CEDEX/MITECO docs and terms recordings",
             recording_ids=(
@@ -270,7 +270,9 @@ def test_build_catalogue_projects_etrs89_utm30_and_v4_metadata() -> None:
 
     assert catalogue.source_descriptions is not None
     assert [d.product_id for d in catalogue.source_descriptions.descriptions] == ["altura", "caudal"]
-    assert all(d.identity.namespace == "es_cedex.anuarioaforos.afliq" for d in catalogue.source_descriptions.descriptions)
+    assert all(
+        d.identity.namespace == "es_cedex.anuarioaforos.afliq" for d in catalogue.source_descriptions.descriptions
+    )
 
     pairs = {(r["station_id"], r["product_id"]): r for r in catalogue.station_products.to_dicts()}
     assert pairs[("1510", "caudal")]["availability"] == "available"
@@ -313,7 +315,9 @@ def test_build_catalogue_projects_etrs89_utm30_and_v4_metadata() -> None:
 
 def test_station_native_table_fails_closed_on_missing_lookup_key() -> None:
     broken = _sample_basin_csvs()
-    broken["galicia-costa"]["cdr"] = b"num_cuenca;corriente;tipo_corr_id;cdr1;cdr2;desde;hasta;comentario;longitud;suprcnc;ambito_id\r\n"
+    broken["galicia-costa"]["cdr"] = (
+        b"num_cuenca;corriente;tipo_corr_id;cdr1;cdr2;desde;hasta;comentario;longitud;suprcnc;ambito_id\r\n"
+    )
     with pytest.raises(FatalContractError, match="num_cuenca"):
         station_native_table(
             broken,
@@ -373,9 +377,13 @@ def test_packaged_catalogue_discovery_metadata_policy_and_observation_refusal(
     h_found = rr.find(provider="es_cedex", quantity="stage", frequency="P1D", statistic="mean")
     assert len(q_found.locations) == 1_428
     assert len(h_found.locations) == 1_404
-    row_1510_q = series_df.filter((pl.col("station_id") == "1510") & (pl.col("product_id") == "caudal")).row(0, named=True)
+    row_1510_q = series_df.filter((pl.col("station_id") == "1510") & (pl.col("product_id") == "caudal")).row(
+        0, named=True
+    )
     assert row_1510_q["series_id"] == source_series("1510", "caudal").series_id
-    row_1510_h = series_df.filter((pl.col("station_id") == "1510") & (pl.col("product_id") == "altura")).row(0, named=True)
+    row_1510_h = series_df.filter((pl.col("station_id") == "1510") & (pl.col("product_id") == "altura")).row(
+        0, named=True
+    )
     assert row_1510_h["series_id"] == source_series("1510", "altura").series_id
 
     # Spot-check EPSG:25830 -> EPSG:4326 projection against known upstream longwgs84 bugs
@@ -445,7 +453,17 @@ def test_packaged_catalogue_discovery_metadata_policy_and_observation_refusal(
     assert packaged_meta["elevation_m"].null_count() == 7
 
     full_meta = rr.metadata(sel, extra=True)
-    for col in ("gr_cuenca", "munombre", "prov_nombre", "serv", "cod_saih", "suprcnc", "altimax", "comentario", "observ1"):
+    for col in (
+        "gr_cuenca",
+        "munombre",
+        "prov_nombre",
+        "serv",
+        "cod_saih",
+        "suprcnc",
+        "altimax",
+        "comentario",
+        "observ1",
+    ):
         assert col in full_meta.columns
         assert col not in core_meta.columns
 
@@ -473,3 +491,21 @@ def test_packaged_catalogue_discovery_metadata_policy_and_observation_refusal(
     with pytest.raises(IssuePolicyError) as err:
         rr.fetch(one, start="2020-01-01", end="2020-01-05", on_issue="raise")
     assert any('rivretrieve.download("es_cedex")' in issue.message for issue in err.value.issues)
+
+
+def test_generate_catalogue_numeric_parsers_reject_non_finite_and_non_ascii_digits() -> None:
+    from rivretrieve._internal.issues import FatalContractError
+    from rivretrieve._internal.providers.es_cedex.generate_catalogue import (
+        _parse_optional_float,
+        _parse_required_float,
+        _parse_required_int,
+    )
+
+    for bad_float in ("NaN", "inf", "-inf"):
+        with pytest.raises(FatalContractError):
+            _parse_required_float(bad_float, "suprest", "1080")
+        with pytest.raises(FatalContractError):
+            _parse_optional_float(bad_float, "alti", "1080")
+
+    with pytest.raises(FatalContractError):
+        _parse_required_int("٢", "serv", "1080")
