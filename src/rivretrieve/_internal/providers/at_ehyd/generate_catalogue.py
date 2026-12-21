@@ -4,7 +4,7 @@ import io
 import json
 import math
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -22,7 +22,7 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.at_ehyd.series import (
     IN_SCOPE_OWF_FTYPES,
@@ -594,6 +594,7 @@ class GeneratedEhydCatalogue:
     acquisition_provenance: AcquisitionProvenance
     source_descriptions: SourceDescriptions
     station_metadata: pl.DataFrame | None = None
+    metadata_field_catalog: Sequence[Mapping[str, object]] | None = None
 
 
 def build_catalogue(
@@ -604,6 +605,7 @@ def build_catalogue(
     checked_on: date,
     provenance: AcquisitionProvenance,
     station_metadata: pl.DataFrame | None = None,
+    metadata_field_catalog: Sequence[Mapping[str, object]] | None = None,
 ) -> GeneratedEhydCatalogue:
     """Assemble the official Austria eHYD offline station and product catalogue."""
     from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
@@ -628,7 +630,11 @@ def build_catalogue(
         "license": statements.get("license"),
         "citation": statements.get("citation"),
     }
-    metadata = project_station_metadata(native_table, stations) if station_metadata is None else station_metadata
+    if station_metadata is None:
+        metadata, field_catalog = project_station_metadata(native_table, stations)
+    else:
+        metadata = station_metadata
+        field_catalog = metadata_field_catalog
     return GeneratedEhydCatalogue(
         provider_info,
         products,
@@ -637,6 +643,7 @@ def build_catalogue(
         provenance,
         describe_associations(associations),
         metadata,
+        field_catalog,
     )
 
 
@@ -646,7 +653,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = (),
+    metadata_fields: tuple[StationMetadataField, ...] = (),
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
@@ -667,6 +674,7 @@ def write_catalogue(
         native_table=native_table,
         metadata_fields=metadata_fields,
         station_metadata=catalogue.station_metadata,
+        metadata_field_catalog=catalogue.metadata_field_catalog,
         metadata_implementation=(
             "src/rivretrieve/_internal/providers/at_ehyd/station_metadata.py",
             "project_station_metadata",

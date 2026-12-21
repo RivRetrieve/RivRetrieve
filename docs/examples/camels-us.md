@@ -127,38 +127,52 @@ The figure above was made with this code (plus some styling, see
 
 ## Gauge metadata
 
-`rr.metadata` returns one row per gauge: name, coordinates, drainage area and more.
-It reads the packaged catalogue, so it works offline and needs no request. These
-are the columns you will use most. The wider table cells just keep the full names
-on one line.
+`rr.metadata` returns one row per gauge in a fixed ten-column shared core table
+(name, water body, coordinates, gross drainage area in `km²`, elevation in `m`,
+and vertical datum). Pass `extra=True` on a single-provider selection to include
+USGS's verbatim native columns alongside the core fields. It reads the packaged
+catalogue offline without making a network request.
 
 ```python
-meta = rr.metadata(camels)
+meta = rr.metadata(camels, extra=True)
 
-with pl.Config(fmt_str_lengths=60, tbl_width_chars=140):
-    print(meta.select("station_id", "station_name", "latitude", "longitude", "drainage_area_value", "drainage_area_unit"))
+with pl.Config(fmt_str_lengths=60, tbl_width_chars=160):
+    print(
+        meta.select(
+            "station_id",
+            "station_name",
+            "latitude",
+            "longitude",
+            "drainage_area_km2",
+            "drainage_area",
+            "contributing_drainage_area",
+        )
+    )
 ```
 
 Output:
 
 ```text
-shape: (3, 6)
-┌────────────┬─────────────────────────────────────────────┬───────────┬────────────┬──────────────────────┬────────────────────┐
-│ station_id ┆ station_name                                ┆ latitude  ┆ longitude  ┆ drainage_area_value  ┆ drainage_area_unit │
-│ ---        ┆ ---                                         ┆ ---       ┆ ---        ┆ ---                  ┆ ---                │
-│ str        ┆ str                                         ┆ f64       ┆ f64        ┆ list[str]            ┆ list[str]          │
-╞════════════╪═════════════════════════════════════════════╪═══════════╪════════════╪══════════════════════╪════════════════════╡
-│ 01013500   ┆ Fish River near Fort Kent, Maine            ┆ 47.2375   ┆ -68.582778 ┆ [""870"", ""870""]   ┆ ["sq mi", "sq mi"] │
-│ 01022500   ┆ Narraguagus River at Cherryfield, Maine     ┆ 44.608056 ┆ -67.935278 ┆ [""227"", ""227""]   ┆ ["sq mi", "sq mi"] │
-│ 01030500   ┆ Mattawamkeag River near Mattawamkeag, Maine ┆ 45.501111 ┆ -68.305833 ┆ [""1419"", ""1419""] ┆ ["sq mi", "sq mi"] │
-└────────────┴─────────────────────────────────────────────┴───────────┴────────────┴──────────────────────┴────────────────────┘
+shape: (3, 7)
+┌────────────┬─────────────────────────────────────────────┬───────────┬────────────┬───────────────────┬───────────────┬────────────────────────────┐
+│ station_id ┆ station_name                                ┆ latitude  ┆ longitude  ┆ drainage_area_km2 ┆ drainage_area ┆ contributing_drainage_area │
+│ ---        ┆ ---                                         ┆ ---       ┆ ---        ┆ ---               ┆ ---           ┆ ---                        │
+│ str        ┆ str                                         ┆ f64       ┆ f64        ┆ f64               ┆ f64           ┆ f64                        │
+╞════════════╪═════════════════════════════════════════════╪═══════════╪════════════╪═══════════════════╪═══════════════╪════════════════════════════╡
+│ 01013500   ┆ Fish River near Fort Kent, Maine            ┆ 47.2375   ┆ -68.582778 ┆ 2253.289656       ┆ 870.0         ┆ 870.0                      │
+│ 01022500   ┆ Narraguagus River at Cherryfield, Maine     ┆ 44.608056 ┆ -67.935278 ┆ 587.927301        ┆ 227.0         ┆ 227.0                      │
+│ 01030500   ┆ Mattawamkeag River near Mattawamkeag, Maine ┆ 45.501111 ┆ -68.305833 ┆ 3675.193129       ┆ 1419.0        ┆ 1419.0                     │
+└────────────┴─────────────────────────────────────────────┴───────────┴────────────┴───────────────────┴───────────────┴────────────────────────────┘
 ```
 
-Latitude and longitude are in decimal degrees. The drainage area is in square miles,
-as USGS publishes it, and is stored as text, which is why it shows in quotes. USGS
-lists two area fields for these gauges and they agree. Elevation is also in the
-metadata, but USGS describes it as gage or land-surface altitude, so read
-[station metadata](../station-metadata.md#interpret-elevations) before using it.
+Latitude and longitude are in decimal degrees. Core `drainage_area_km2` converts
+USGS's total drainage area (`drainage_area`, published in square miles)
+to square kilometres, while `extra=True` preserves both `drainage_area` and the
+contributing drainage area (`contributing_drainage_area`) verbatim in their original
+units. Elevation is also in the metadata (`elevation_m`, `elevation_datum`, and
+verbatim `altitude`), and USGS describes it as gage or land-surface altitude, so
+read [station metadata](../station-metadata.md#interpret-elevations) before
+using it.
 
 ## Use it in your own study
 

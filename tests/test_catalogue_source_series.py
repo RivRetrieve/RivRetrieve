@@ -103,6 +103,8 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "ee_est",
         "ie_opw",
         "it_arpae",
+        "it_bolzano",
+        "it_piemonte",
         "nl_rws",
     ],
 )

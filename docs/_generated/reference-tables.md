@@ -77,46 +77,41 @@ These library-wide values apply to `find` and `pick`, including result views. `q
 
 Identity and facts are separate. Nullable facts carry explicit evidence states; admission and inventory are not completeness scores. Use to_bundle for lossless exports.
 
-### Station metadata summary
+### Station metadata core
 
 | Column | Polars dtype |
 | --- | --- |
 | `provider_id` | `String` |
 | `station_id` | `String` |
 | `station_name` | `String` |
+| `water_body_name` | `String` |
 | `latitude` | `Float64` |
 | `longitude` | `Float64` |
 | `crs` | `String` |
-| `water_body_name_field` | `List(String)` |
-| `water_body_name_value` | `List(String)` |
-| `drainage_area_field` | `List(String)` |
-| `drainage_area_value` | `List(String)` |
-| `drainage_area_unit` | `List(String)` |
-| `elevation_field` | `List(String)` |
-| `elevation_value` | `List(String)` |
-| `elevation_unit` | `List(String)` |
-| `elevation_datum` | `List(String)` |
+| `drainage_area_km2` | `Float64` |
+| `elevation_m` | `Float64` |
+| `elevation_datum` | `String` |
 
-### Source metadata frame
+### Station metadata fields
 
 | Column | Polars dtype |
 | --- | --- |
 | `provider_id` | `String` |
-| `station_id` | `String` |
+| `column` | `String` |
 | `source_field` | `String` |
-| `source_scope` | `String` |
-| `source_value` | `String` |
-| `source_dtype` | `String` |
+| `core_column` | `String` |
+| `in_extra` | `Boolean` |
+| `dtype` | `String` |
 | `source_unit` | `String` |
-| `state` | `Enum(categories=['value', 'source_null', 'no_metadata'])` |
-| `attribute_role` | `Enum(categories=['station_name', 'water_body_name', 'drainage_area', 'elevation'])` |
+| `datum` | `String` |
+| `datum_column` | `String` |
+| `source_scope` | `String` |
 | `support_fact` | `String` |
-| `source_datum` | `String` |
-| `source_datum_field` | `String` |
-| `source_datum_dtype` | `String` |
 | `datum_support_fact` | `String` |
+| `description` | `String` |
+| `reference_url` | `String` |
 
-See `metadata` above and [station metadata](station-metadata.md) for name alternatives, JSON decoding and absence states.
+See `metadata` and `metadata_fields` above and [station metadata](station-metadata.md) for core harmonization, native extra columns and field provenance.
 
 ### Observation frame
 
@@ -180,6 +175,8 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `fr_hydroportail` | live | none | 6409 | 59 | 12759 | 0 |
 | `ie_opw` | live | none | 385 | 3788 | 0 | 832 |
 | `it_arpae` | live | none | 380 | 525 | 0 | 0 |
+| `it_bolzano` | live | none | 55 | 150 | 0 | 0 |
+| `it_piemonte` | live | none | 144 | 1334 | 0 | 0 |
 | `lt_lhmt` | live | none | 97 | 0 | 194 | 0 |
 | `nl_rws` | live | none | 689 | 911 | 4601 | 0 |
 | `no_nve` | live | `NVE_API_KEY` | 4902 | 14847 | 0 | 29271 |
@@ -188,7 +185,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `si_arso` | live | none | 619 | 5628 | 0 | 5514 |
 | `th_thaiwater` | live | none | 825 | 1096 | 554 | 0 |
 | `uk_nrfa` | live | none | 1604 | 9052 | 0 | 0 |
-| `usgs_nwis` | live | none | 29642 | 63502 | 0 | 114350 |
+| `usgs_nwis` | live | none | 29625 | 63469 | 0 | 114281 |
 
 ### Packaged access coordinates
 
@@ -441,6 +438,34 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `it_arpae` | `stage_daily_noon` | `m` |
 | `it_arpae` | `stage_subdaily_telemetry` | `m` |
 | `it_arpae` | `water_temperature_subdaily_realtime` | `degC` |
+| `it_bolzano` | `Q` | `m3/s` |
+| `it_bolzano` | `W` | `m` |
+| `it_bolzano` | `WT` | `degC` |
+| `it_piemonte` | `discharge_annual_max` | `m3/s` |
+| `it_piemonte` | `discharge_annual_mean` | `m3/s` |
+| `it_piemonte` | `discharge_annual_min` | `m3/s` |
+| `it_piemonte` | `discharge_annual_peak` | `m3/s` |
+| `it_piemonte` | `discharge_canal_daily_mean` | `m3/s` |
+| `it_piemonte` | `discharge_daily_mean` | `m3/s` |
+| `it_piemonte` | `discharge_monthly_max` | `m3/s` |
+| `it_piemonte` | `discharge_monthly_mean` | `m3/s` |
+| `it_piemonte` | `discharge_monthly_min` | `m3/s` |
+| `it_piemonte` | `discharge_natural_annual_max` | `m3/s` |
+| `it_piemonte` | `discharge_natural_annual_mean` | `m3/s` |
+| `it_piemonte` | `discharge_natural_annual_min` | `m3/s` |
+| `it_piemonte` | `discharge_natural_daily_mean` | `m3/s` |
+| `it_piemonte` | `discharge_natural_monthly_max` | `m3/s` |
+| `it_piemonte` | `discharge_natural_monthly_mean` | `m3/s` |
+| `it_piemonte` | `discharge_natural_monthly_min` | `m3/s` |
+| `it_piemonte` | `discharge_river_annual_max` | `m3/s` |
+| `it_piemonte` | `discharge_river_annual_mean` | `m3/s` |
+| `it_piemonte` | `discharge_river_annual_min` | `m3/s` |
+| `it_piemonte` | `discharge_river_monthly_max` | `m3/s` |
+| `it_piemonte` | `discharge_river_monthly_mean` | `m3/s` |
+| `it_piemonte` | `discharge_river_monthly_min` | `m3/s` |
+| `it_piemonte` | `stage_canal_daily` | `m` |
+| `it_piemonte` | `stage_daily` | `m` |
+| `it_piemonte` | `stage_hourly_realtime` | `m` |
 | `lt_lhmt` | `discharge_daily_mean` | `m3/s` |
 | `lt_lhmt` | `stage_daily_mean` | `m` |
 | `nl_rws` | `discharge_m3s_gem24h` | `m3/s` |

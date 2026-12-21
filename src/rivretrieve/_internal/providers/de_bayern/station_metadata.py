@@ -1,30 +1,25 @@
-"""Hydrometric vs. water-temperature-only station metadata projection for ``de_bayern``."""
+"""Scoped v4 station metadata projection for Germany (Bavaria) LfU GKD Bayern (``de_bayern``)."""
 
 from __future__ import annotations
+
+from typing import Any
 
 import polars as pl
 
 from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.native import NativeTable
-from rivretrieve._internal.catalogues.station_metadata import build_station_metadata, merge_scoped_metadata
+from rivretrieve._internal.catalogues.station_metadata import merge_scoped_station_metadata
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.de_bayern.origins import (
     HYDROMETRIC_METADATA_FIELDS,
+    MAP_POINTER_METADATA_FIELDS,
+    SHARED_STAMMDATEN_METADATA_FIELDS,
     WT_ONLY_METADATA_FIELDS,
 )
-from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA
 
 
-def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> pl.DataFrame:
-    """Project GKD Bayern station metadata while keeping WT-only gauges distinct from hydrometric ones.
-
-    Hydrometric gauges (``stammdaten_source`` in ``{"w", "q"}``) expose
-    ``station_name``, ``water_body_name``, ``drainage_area``, and ``elevation``
-    (``Pegelnullpunktshöhe`` with verbatim datum label; ``--`` becomes ``source_null``).
-    Water-temperature-only gauges (``stammdaten_source == "wt"``) expose ``station_name`` and
-    ``water_body_name`` only, emitting ``no_metadata`` for ``drainage_area`` and ``elevation``
-    so ground elevation (``Geländehöhe``) is never mixed with gauge-zero height.
-    """
+def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> tuple[pl.DataFrame, list[dict[str, Any]]]:
+    """Project GKD Bayern v4 station metadata across map-pointer, hydrometric, and WT-only scopes."""
     if stations.schema.get("station_id") != pl.String or (
         "provider_id" in stations.columns
         and stations.filter(pl.col("provider_id").is_null() | (pl.col("provider_id") != "de_bayern")).height
@@ -45,20 +40,19 @@ def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> pl.
     if invalid_sources:
         raise FatalContractError(f"Unexpected GKD Bayern stammdaten_source values: {sorted(invalid_sources)!r}")
 
-    hydro_ids = scoped.filter(pl.col("stammdaten_source") != "wt").select("station_id")
-    wt_only_ids = scoped.filter(pl.col("stammdaten_source") == "wt").select("station_id")
-    hydro_stations = stations.join(hydro_ids, on="station_id", how="semi")
-    wt_only_stations = stations.join(wt_only_ids, on="station_id", how="semi")
-
+    all_native = NativeTable(scoped)
+    hydro_native = NativeTable(scoped.filter(pl.col("stammdaten_source") != "wt"))
+    wt_only_native = NativeTable(scoped.filter(pl.col("stammdaten_source") == "wt"))
     origin = Field(NativeColumn("station_id"))
-    hydro_meta = (
-        build_station_metadata("de_bayern", native, hydro_stations, origin, HYDROMETRIC_METADATA_FIELDS)
-        if hydro_stations.height
-        else pl.DataFrame(schema=SOURCE_METADATA_SCHEMA)
+
+    return merge_scoped_station_metadata(
+        "de_bayern",
+        stations,
+        (
+            ("gkd_map_pointer", all_native, origin, MAP_POINTER_METADATA_FIELDS),
+            ("gkd_stammdaten", all_native, origin, SHARED_STAMMDATEN_METADATA_FIELDS),
+            ("gkd_stammdaten_hydrometric", hydro_native, origin, HYDROMETRIC_METADATA_FIELDS),
+            ("gkd_stammdaten_wassertemperatur", wt_only_native, origin, WT_ONLY_METADATA_FIELDS),
+        ),
+        include_source_scopes=True,
     )
-    wt_only_meta = (
-        build_station_metadata("de_bayern", native, wt_only_stations, origin, WT_ONLY_METADATA_FIELDS)
-        if wt_only_stations.height
-        else pl.DataFrame(schema=SOURCE_METADATA_SCHEMA)
-    )
-    return merge_scoped_metadata("de_bayern", stations, (hydro_meta, wt_only_meta))

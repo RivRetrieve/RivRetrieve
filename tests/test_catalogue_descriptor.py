@@ -6,6 +6,7 @@ import socket
 from hashlib import sha256
 from itertools import islice
 from pathlib import Path
+from urllib.parse import quote
 
 import mlcroissant as mlc
 import polars as pl
@@ -26,7 +27,6 @@ from rivretrieve._internal.catalogues.evidence_encoding import encode_catalogue_
 from rivretrieve._internal.catalogues.evidence_graph import FactSelection, resolve_evidence
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA
 from tests._catalogue_inputs import Fingerprint, _detach_evidence, _fingerprint
 from tests._provenance import BOUNDED_EVIDENCE_EXTRACTION_LIMIT, extract_evidence_relation
 
@@ -46,11 +46,11 @@ def _descriptor(provider: str) -> dict:
 
 def _inputs(provider: str):
     directory = _path(provider).absolute()
-    extra_files = ("station_metadata.parquet",) + (
+    extra_files = ("station_metadata.parquet", "metadata_fields.json") + (
         ("monitoring_locations.json",)
         if provider == "usgs_nwis"
         else ("station_codes.json",)
-        if provider in {"de_bayern", "ee_est", "it_arpae"}
+        if provider in {"de_bayern", "ee_est", "it_arpae", "it_piemonte"}
         else ()
     )
     fp = _fingerprint(directory, extra_files=extra_files)
@@ -94,9 +94,10 @@ def _inputs(provider: str):
     }
     if provenance.header.build_inputs is not None:
         files["station_metadata.parquet"] = (directory / "station_metadata.parquet").read_bytes()
+        files["metadata_fields.json"] = (directory / "metadata_fields.json").read_bytes()
     if provider == "usgs_nwis":
         files["monitoring_locations.json"] = (directory / "monitoring_locations.json").read_bytes()
-    if provider in {"de_bayern", "ee_est", "it_arpae"}:
+    if provider in {"de_bayern", "ee_est", "it_arpae", "it_piemonte"}:
         files["station_codes.json"] = (directory / "station_codes.json").read_bytes()
     if fp is not None and _fingerprint(directory, extra_files=extra_files) == fp:
         _INPUTS_CACHE[directory] = (fp, provenance, origins, files)
@@ -152,18 +153,15 @@ def test_every_committed_descriptor_passes_reference_validator_without_network(p
             if record["@id"] in {"provider", "products", "stations", "station_products"}:
                 assert "subjectOf" in field or "rr:absence" in field
         if record["@id"] == "station_metadata":
+            expected_columns = pl.read_parquet(_path(provider) / "station_metadata.parquet").columns
             assert [field["@id"] for field in record["field"]] == [
-                f"station_metadata/{column}" for column in SOURCE_METADATA_SCHEMA
+                f"station_metadata/{quote(column, safe='/:._-~')}" for column in expected_columns
             ]
-            for field in record["field"]:
+            for field, column in zip(record["field"], expected_columns, strict=True):
                 assert field["source"] == {
                     "fileObject": {"@id": "station_metadata.parquet"},
-                    "extract": {"column": field["@id"].partition("/")[2]},
+                    "extract": {"column": column},
                 }
-            assert _field(descriptor, "station_metadata/support_fact")["references"] == {
-                "fileObject": {"@id": "provenance_facts.parquet"},
-                "extract": {"column": "name"},
-            }
             assert record.get("description") == _station_metadata_notice(provider)
 
 
@@ -456,6 +454,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                     "au_bom": "maintenance/catalogue/au_bom/official",
                     "be_wal": "maintenance/catalogue/be_wal/official/native.parquet",
                     "bg_nimh": "maintenance/catalogue/bg_nimh/official/native.parquet",
+                    "it_bolzano": "maintenance/catalogue/it_bolzano/official/native.parquet",
                     "usgs_nwis": "maintenance/catalogue/usgs_nwis",
                     "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
                     "cl_dga": "maintenance/catalogue/cl_dga/official/native.parquet",
@@ -467,6 +466,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                     "fi_syke": "maintenance/catalogue/fi_syke/official",
                     "ie_opw": "maintenance/catalogue/ie_opw/official/native.parquet",
                     "it_arpae": "maintenance/catalogue/it_arpae/official/native.parquet",
+                    "it_piemonte": "maintenance/catalogue/it_piemonte/official/native.parquet",
                     "nl_rws": "maintenance/catalogue/nl_rws/official/native.parquet",
                     "pe_senamhi": "maintenance/catalogue/pe_senamhi/official",
                     "si_arso": "maintenance/catalogue/si_arso/official/native.parquet",

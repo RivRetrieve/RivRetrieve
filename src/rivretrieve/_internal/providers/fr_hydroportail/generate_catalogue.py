@@ -276,12 +276,17 @@ def write_catalogue(
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
     from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
     from rivretrieve._internal.providers.fr_hydroportail.config import VARIANTS, series_mapping
-    from rivretrieve._internal.providers.fr_hydroportail.origins import STATION_METADATA_FIELDS
+    from rivretrieve._internal.providers.fr_hydroportail.origins import (
+        STATION_METADATA_FIELDS,
+        STATION_METADATA_NOTICE,
+    )
+    from rivretrieve._internal.providers.fr_hydroportail.station_metadata import project_station_metadata
 
     if build_inputs is None or native_table is None:
         raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
 
     artifact = catalogue.public_artifact
+    station_metadata, field_catalog = project_station_metadata(native_table, artifact.stations)
     publish_catalogue_dir(
         out,
         provider_info=artifact.provider_info,
@@ -307,6 +312,13 @@ def write_catalogue(
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=STATION_METADATA_FIELDS,
+        station_metadata=station_metadata,
+        metadata_field_catalog=field_catalog,
+        metadata_implementation=(
+            "src/rivretrieve/_internal/providers/fr_hydroportail/station_metadata.py",
+            "project_station_metadata",
+        ),
+        station_metadata_notice=STATION_METADATA_NOTICE,
         provider_json_bytes=(json.dumps(artifact.provider_info, ensure_ascii=False) + "\n").encode("utf-8"),
     )
 

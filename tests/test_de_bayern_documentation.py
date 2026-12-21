@@ -94,15 +94,15 @@ def test_de_bayern_page_selection_discovery_and_catalogue_claims_are_offline(
 
     metadata = namespace["station_info"].row(0, named=True)  # type: ignore[attr-defined]
     assert metadata["station_name"] == "Achsheim"
-    assert metadata["crs"] == "unknown"
-    assert metadata["water_body_name_value"] == ["Schmutter"]
-    assert metadata["drainage_area_field"] == ["drainage_area_km2"]
-    assert metadata["drainage_area_value"] == ["359.1"]
-    assert metadata["drainage_area_unit"] == ["km2"]
-    assert metadata["elevation_field"] == ["gauge_zero_m"]
-    assert metadata["elevation_value"] == ["437.85"]
-    assert metadata["elevation_unit"] == ["m"]
-    assert metadata["elevation_datum"] == ["m NHN (DHHN2016)"]
+    assert metadata["water_body_name"] == "Schmutter"
+    assert metadata["drainage_area_km2"] == pytest.approx(359.1)
+    assert metadata["elevation_m"] == pytest.approx(437.85)
+    assert metadata["elevation_datum"] == "m NHN (DHHN2016)"
+
+    metadata_extra = rr.metadata(namespace["station"], extra=True).row(0, named=True)  # type: ignore[arg-type]
+    assert metadata_extra["Einzugsgebiet"] == "359,10 km2"
+    assert metadata_extra["Pegelnullpunktshöhe"] == "437,85 m NHN (DHHN2016)"
+    assert metadata_extra["Betreiber"] == "Wasserwirtschaftsamt Donauwörth"
 
     policy = namespace["request_policy"]
     assert [item.service_id for item in policy.services] == ["de_bayern.gkd"]  # type: ignore[attr-defined]

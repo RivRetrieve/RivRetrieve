@@ -10,7 +10,7 @@
 | Read from | NIMH Open Data daily river-runoff CSVs (`info.meteo.bg/openData`) |
 | Quantities | Discharge, stage |
 | Stations in the catalogue | 68 operational inland gauges (66 river gauges and 2 diversion canals) |
-| Station metadata | Station name and water-body name. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, and verbatim register and basin attributes (`стар № ХМС`, `водно тяло`, `честота (воден стоеж)`, `БАСЕЙН` in `extra=True`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("bg_nimh")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms stated by NIMH | NIMH Open Data Terms (`consent.js`, Directive (EU) 2019/1024, Directive 2003/4/EC, INSPIRE 2007/2/EC); mandatory НИМХ / NIMH attribution and transformation notice required |
