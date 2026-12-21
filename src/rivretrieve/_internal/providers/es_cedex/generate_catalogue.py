@@ -459,7 +459,11 @@ def build_catalogue(
         "live_stations": False,
         "live_products": False,
         "live_station_products": False,
-        "bulk_observations": "none",
+        "bulk_observations": (
+            "true: explicit download compiles the publisher's 10-basin estaf.csv and afliq.csv archives "
+            "into a local native observation store; retrieval reads that store without network access or "
+            "implicit download; no authentication required"
+        ),
         "catalogue_version": checked_on.isoformat(),
         "license": terms.get("license"),
         "citation": terms.get("citation"),

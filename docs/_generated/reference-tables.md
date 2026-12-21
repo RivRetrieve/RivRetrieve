@@ -169,7 +169,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `de_pegelonline` | live | none | 764 | 1098 | 2722 | 0 |
 | `dk_vanda` | live | none | 1565 | 1733 | 2962 | 0 |
 | `ee_est` | live | none | 60 | 1032 | 0 | 48 |
-| `es_cedex` | catalogue-only | none | 1508 | 2832 | 0 | 184 |
+| `es_cedex` | bulk store | none | 1508 | 2832 | 0 | 184 |
 | `fi_syke` | live | none | 2543 | 2543 | 5086 | 0 |
 | `fr_hubeau` | live | none | 7347 | 15283 | 5014 | 0 |
 | `fr_hydroportail` | live | none | 6409 | 59 | 12759 | 0 |
