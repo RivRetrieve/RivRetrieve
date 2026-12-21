@@ -119,8 +119,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     _listed(
         "colocatedStation",
         "List(String)",
-        "Identifiers of stations at the same location, in the same form as station_id. They may be outside "
-        "this catalogue.",
+        "Identifiers of stations at the same location, in the same form as station_id. The agency publishes "
+        "web links; RivRetrieve gives the identifier of each linked station, which may be outside this catalogue.",
     ),
     _listed(
         "status",
