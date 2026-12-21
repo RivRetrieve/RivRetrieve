@@ -402,6 +402,9 @@ packaged catalogue descriptor offline; metadata notices appear in its
   (*Keskkonnaseire seadus* § 13(4)).
 - [OPW's terms](providers/ie_opw.md#terms-and-citation) apply CC BY 4.0 and require
   attribution to the Office of Public Works (`source http://waterlevel.ie/hydro-data/ - provided by the Office of Public Works.`).
+- [IMO's terms](providers/is_imo.md#terms-and-citation) apply CC BY 4.0 (Icelandic Act No.
+  45/2018) and require citing the Icelandic Meteorological Office, the dataset name, and
+  the licence terms.
 - [ARPAE-SIMC's terms](providers/it_arpae.md#terms-and-citation) apply CC BY 4.0 and require
   attribution to `Arpae Emilia-Romagna` (`https://www.arpae.it/`), a link to the licence,
   and indication if modifications were made.
