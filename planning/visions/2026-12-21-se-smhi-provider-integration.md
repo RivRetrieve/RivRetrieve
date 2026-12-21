@@ -71,11 +71,11 @@ All four products carry `statistic = source_silent`, `variant = None`,
      on `_HYDROOBS_POLICY` (`scripts/generate_reference.py` enforces uniform
      `timeout_seconds == 60.0` across all built-in services, and SMHI's 59-year
      `2.09M`-row `p2/364` CSV transfers in `0.74 s` gzipped; callers can still
-     raise `timeout_seconds` via `RequestPolicy`). Remove the unused
-     `LIVE_TIMEOUT_SECONDS = 120.0` constant from
-     `src/rivretrieve/_internal/providers/se_smhi/config.py` (and any test
-     assertion targeting it in `tests/test_se_smhi_retrieval.py`) so no stale
-     constant disagrees with the declared policy.
+     raise `timeout_seconds` via `RequestPolicy`). Remove the three unused Step 4
+     placeholder constants (`LIVE_MINIMUM_INTERVAL_SECONDS`, `LIVE_MAX_IN_FLIGHT`,
+     `LIVE_TIMEOUT_SECONDS`) from `src/rivretrieve/_internal/providers/se_smhi/config.py`
+     (and their test assertions in `tests/test_se_smhi_retrieval.py`) since
+     `declaration.py` must not eagerly import `config.py`.
 3. **Repository-wide `LiveStages` contracts & generated reference updates:**
    - **`docs/scripts/coverage_map.py`:** Add `"se_smhi": "SWE"` to
      `PROVIDER_COUNTRY` and remove `"SWE": "Sweden"` from `PLANNED_COUNTRY`
@@ -124,8 +124,12 @@ All four products carry `statistic = source_silent`, `variant = None`,
      exercising public `rr.fetch` replay over retained SMHI captures (including
      `p1/2357`, `p2/2773`, `p2/364` 3-period replay + offline `cache="reuse"`,
      `p10/2357`, `p4/80057`, inactive rolling `404` `p1/10434` / `p2/8`,
-     header-only `p2/90038`, invalid-station `404`) plus
-     `run_manifest_boundary_probes` across all four products.
+     header-only `p2/90038`, and `UnknownStationError` on `rr.find` for
+     `"99999999"`) plus `run_manifest_boundary_probes` across all four products.
+     Pin the planner clock (`_now_fn`) to `2026-12-21` whenever replaying
+     recent-window rolling captures so replay stays deterministic after
+     `2026-12-24` (and query historical windows or pin `_now_fn` for
+     `run_manifest_boundary_probes`).
    - **Cross-provider suites:**
      - Wire `se_smhi` (`p1/2357`, `quantity="discharge"`, `frequency="P1D"`,
        historical window `2024-01-01..2024-01-10` using
@@ -159,7 +163,9 @@ All four products carry `statistic = source_silent`, `variant = None`,
    - `tests/test_provider_architecture_contracts.py`,
      `tests/test_provider_service_policies.py`, `tests/test_coverage_map.py`,
      `tests/test_reference_contracts.py`, `tests/test_boundary_probe_harness.py`,
-     `tests/test_provider_declaration.py`, `tests/test_public_policy_wiring.py`.
+     `tests/test_provider_declaration.py`, `tests/test_public_policy_wiring.py`,
+     `tests/test_documentation.py`, `tests/test_catalogue_lazy_pushdown.py`, and
+     `tests/test_discovery.py`.
 4. Controlled `verify.py` against `RivRetrieve/verification-evidence` `main`
    (`2463e53`) passes on the final reviewed commit for:
    - `tests/test_se_smhi_recorded_public.py`
