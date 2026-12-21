@@ -458,10 +458,7 @@ def test_provenance_requires_direct_sources_and_retains_derived_native_identity(
     assert station_metadata["waterBodyType"].to_list() == [None]
     by_field = {entry["source_field"]: entry for entry in metadata_field_catalog if entry["source_scope"]}
     assert len(by_field) == 23
-    assert by_field["typeId"]["description"] is not None
-    assert by_field["typeId"]["reference_url"] == "https://servicios.senamhi.gob.pe/api/management/catalog"
-    assert by_field["waterBody"]["description"] is None
-    assert by_field["waterBody"]["reference_url"] is None
+    assert all(entry["description"] is None and entry["reference_url"] is None for entry in by_field.values())
     enriched = enrich_station_metadata(
         base_rows,
         [

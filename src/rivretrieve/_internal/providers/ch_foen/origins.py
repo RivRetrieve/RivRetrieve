@@ -172,7 +172,7 @@ STATION_METADATA_FIELDS = (*STATION_REFERENCE_METADATA_FIELDS, *API_STATION_META
 
 STATION_METADATA_NOTICE = (
     "Station metadata is from the Federal Office for the Environment (FOEN). "
-    "Names and station-information text remain unchanged. "
+    "Source field values remain unchanged. "
     "This metadata projection is produced by RivRetrieve."
 )
 

@@ -54,7 +54,7 @@ SOURCE_FIELDS = {
     "pl_imgw": ("gauge_id", {"area": "square kilometre"}),
     "si_arso": ("sifra", {"ZALEDJE - F (km2)": "km2", "F (km2)": "km2"}),
     "th_thaiwater": ("station.id", {}),
-    "usgs_nwis": ("site_no", {"drain_area_va": "sq mi", "contrib_drain_area_va": "sq mi"}),
+    "usgs_nwis": ("station_id", {"drainage_area": "sq mi", "contributing_drainage_area": "sq mi"}),
     "uk_nrfa": ("station_id", {"catchment-area": "km²"}),
 }
 
@@ -159,7 +159,7 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "at_ehyd"
         else retained_evidence_root / "maintenance/catalogue/be_wal/official/native.parquet"
         if provider == "be_wal"
-        else retained_evidence_root / "maintenance/catalogue/usgs_nwis/legacy-native.parquet"
+        else retained_evidence_root / "maintenance/catalogue/usgs_nwis/modern-native.parquet"
         if provider == "usgs_nwis"
         else retained_evidence_root / "maintenance/catalogue/ar_ina/official/native.parquet"
         if provider == "ar_ina"
@@ -256,34 +256,6 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
             assert_frame_equal(
                 rows.select(pl.col("station_id").alias(identity), pl.col(col).alias(field)),
                 subset.select(identity, field),
-            )
-        return
-    elif provider == "usgs_nwis":
-        modern = pl.read_parquet(retained_evidence_root / "maintenance/catalogue/usgs_nwis/modern-native.parquet")
-        legacy_by_identity = {}
-        for row in native.select("agency_cd", "site_no", *fields).iter_rows(named=True):
-            legacy_by_identity.setdefault((row["agency_cd"], row["site_no"]), []).append(row)
-        expected_rows = []
-        for agency, number, station in modern.select(
-            "agency_code", "monitoring_location_number", "station_id"
-        ).iter_rows():
-            candidates = legacy_by_identity.get((agency, number), [])
-            row_values: dict[str, object] = {"station_id": station}
-            for field in fields:
-                values = {row[field] for row in candidates}
-                row_values[field] = values.pop() if len(values) == 1 else None
-            expected_rows.append(row_values)
-        expected_frame = pl.DataFrame(
-            expected_rows, schema={"station_id": pl.String, **dict.fromkeys(fields, pl.String)}
-        ).sort("station_id")
-        for field, unit in fields.items():
-            entry = by_source[field]
-            assert entry["dtype"] == str(native.schema[field])
-            assert entry["source_unit"] == unit
-            col = _projected_column(entry)
-            assert_frame_equal(
-                projection.select("station_id", pl.col(col).alias(field)),
-                expected_frame.select("station_id", field),
             )
         return
     native = native.join(stations, left_on=identity, right_on="station_id", how="semi").sort(identity)

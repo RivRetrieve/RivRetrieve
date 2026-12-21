@@ -42,8 +42,6 @@ STATION_METADATA_NOTICE = (
     "El uso que se le da a esta información es de mi (nuestra) entera responsabilidad."
 )
 
-_SENAMHI_CATALOG_DOC_URL = "https://servicios.senamhi.gob.pe/api/management/catalog"
-
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField(
         "name",
@@ -51,8 +49,6 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="station_name",
         source_scope="station_registry",
         source_facts=("source.station.registry",),
-        description="Station name in the SENAMHI station registry.",
-        reference_url=_SENAMHI_CATALOG_DOC_URL,
     ),
     StationMetadataField(
         "altitude",
@@ -62,8 +58,6 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_scope="station_registry",
         source_facts=("source.station.registry",),
         support_facts=("source.station.altitude_unit",),
-        description="Station elevation in metres in the SENAMHI station registry (vertical datum unspecified).",
-        reference_url=_SENAMHI_CATALOG_DOC_URL,
     ),
     StationMetadataField(
         "legacyStationId",
@@ -76,8 +70,6 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         "String",
         source_scope="station_registry",
         source_facts=("source.station.registry",),
-        description="SENAMHI station type code (for example H for hydrological, M for meteorological).",
-        reference_url=_SENAMHI_CATALOG_DOC_URL,
     ),
     StationMetadataField(
         "typeDescription",
@@ -108,16 +100,12 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         "String",
         source_scope="station_registry",
         source_facts=("source.station.registry",),
-        description="Operational condition code of the station in the SENAMHI catalog.",
-        reference_url=_SENAMHI_CATALOG_DOC_URL,
     ),
     StationMetadataField(
         "subTypeId",
         "String",
         source_scope="station_registry",
         source_facts=("source.station.registry",),
-        description="SENAMHI station subtype code (A for automatic, C for conventional).",
-        reference_url=_SENAMHI_CATALOG_DOC_URL,
     ),
     StationMetadataField(
         "subTypeDescription",
@@ -130,8 +118,6 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         "String",
         source_scope="station_registry",
         source_facts=("source.station.registry",),
-        description="Equipment class code in the SENAMHI station catalog.",
-        reference_url=_SENAMHI_CATALOG_DOC_URL,
     ),
     StationMetadataField(
         "receptionTypeId",
@@ -168,8 +154,6 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         "String",
         source_scope="station_registry",
         source_facts=("source.station.registry",),
-        description="SENAMHI regional zonal directorate identifier.",
-        reference_url=_SENAMHI_CATALOG_DOC_URL,
     ),
     StationMetadataField(
         "waterBody",

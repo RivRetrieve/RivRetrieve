@@ -207,8 +207,8 @@ and the shared catalogue publication helpers:
   Use `merge_scoped_station_metadata` for multi-scope or multi-source metadata
   partitions. Follow these v4 authoring rules:
   - **Curated subset policy:** `extra=True` exposes a curated subset of each
-    agency's published station metadata rather than a blind dump of every raw
-    field. Expose fields that carry verified hydrological, geographic,
+    agency's published station metadata, omitting redundant or unverified raw
+    fields. Expose fields that carry verified hydrological, geographic,
     administrative, or operational station value, and record withheld raw fields
     with reasons in `declarations/<provider>/station_metadata.json` in
     `verification-evidence`.

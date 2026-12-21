@@ -42,8 +42,8 @@ STATION_METADATA_NOTICE = (
 )
 
 _OWF_COLLECTIONS_URL = "https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson"
-_OWF_GENERAL_DOC_URL = "https://ehyd.gv.at/eHYD/Dokumente/eHYD_Allgemein.pdf"
-_PEGEL_AKTUELL_DOC_URL = "https://ehyd.gv.at/eHYD/Dokumente/Aktuelle_Daten.pdf"
+_OWF_GENERAL_DOC_URL = "https://ehyd.gv.at/assets/documents/eHYD_Allgemein.pdf"
+_PEGEL_AKTUELL_DOC_URL = "https://ehyd.gv.at/assets/documents/Aktuelle_Daten.pdf"
 
 OWF_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField(

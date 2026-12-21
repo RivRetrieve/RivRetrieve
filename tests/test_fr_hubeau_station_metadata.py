@@ -631,7 +631,7 @@ def test_curated_station_metadata_fields_cover_all_three_scopes_with_documented_
     assert by_scope[HYDROMETRY_SCOPE]["en_service"].dtype == "Boolean"
     assert by_scope[TEMPERATURE_SCOPE]["code_eu_bassin"].description is None
     assert by_scope[TEMPERATURE_SCOPE]["code_eu_bassin"].reference_url == (
-        "https://hubeau.eaufrance.fr/page/api-temperature-cours-eau"
+        "https://hubeau.eaufrance.fr/page/api-temperature-continu"
     )
     for item in fields:
         assert item.reference_url is not None

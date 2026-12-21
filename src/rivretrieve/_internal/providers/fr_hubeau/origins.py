@@ -55,7 +55,7 @@ SITE_DEFINITION_FACT = "source.station.hubeau_site_metadata_definitions"
 METADATA_TERMS_FACT = "source.provider.hubeau_station_metadata_reuse"
 
 _HYDROMETRY_REF_URL = "https://hubeau.eaufrance.fr/page/api-hydrometrie"
-_TEMPERATURE_REF_URL = "https://hubeau.eaufrance.fr/page/api-temperature-cours-eau"
+_TEMPERATURE_REF_URL = "https://hubeau.eaufrance.fr/page/api-temperature-continu"
 
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField(
