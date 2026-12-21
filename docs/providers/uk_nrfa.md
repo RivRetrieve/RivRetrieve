@@ -197,17 +197,17 @@ values unchanged in `EPSG:4326` (WGS84), confirmed by NRFA across Great Britain,
 Northern Ireland, and closed stations.
 
 `rr.metadata(selection)` returns offline station attributes from the packaged
-snapshot: station name (`name`), river name (`river`), catchment area
-(`catchment-area` in `km²`), and station altitude (`station-level` in `m`, which
-is `null` at 64 stations in the snapshot). See [Station metadata](../station-metadata.md)
-for column structure and decoding.
+snapshot: `station_name` (`name`), `water_body_name` (`river`),
+`drainage_area_km2` (`catchment-area` in `km²`), and `elevation_m`
+(`station-level` in `m`, which is `null` at 64 stations in the snapshot). See
+[Station metadata](../station-metadata.md) and `rr.metadata_fields("uk_nrfa")`
+for column structure.
 
 Station altitude (`station-level`) generally describes the banks at the gauging
-station. In the packaged catalogue, `elevation_datum` in
-`rr.metadata(selection)` is `["Ordnance Datum"]` for 1,550 stations (mainland
-Britain and surrounding islands) and `["Malin Head"]` for 54 stations (Northern
-Ireland), shown as `"Ordnance Datum"` and `"Malin Head"` in `source_datum` when
-`view="source"`. RivRetrieve assigns these datums from NRFA's six-digit
+station. In the packaged catalogue, core `elevation_datum` in
+`rr.metadata(selection)` is `"Ordnance Datum"` for 1,550 stations (mainland
+Britain and surrounding islands) and `"Malin Head"` for 54 stations (Northern
+Ireland). RivRetrieve assigns these datums from NRFA's six-digit
 regional station numbering within the UK inventory without strengthening
 `"Ordnance Datum"` to a specific vertical CRS. Station altitude is not gauge
 zero and must never be added to stage values.

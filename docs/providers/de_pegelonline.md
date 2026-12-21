@@ -144,14 +144,15 @@ with `rr.annotations(result)` or merge them into a single table with
 that `difference` stays in PEGELONLINE's native unit (`cm` for `TRM`), whereas
 `result.data["value"]` is converted to metres (`m`).
 
-For station elevation, `rr.metadata(selection)` exposes `w_gauge_zero_value` in
-metres (`m`) together with the published vertical datum (`w_gauge_zero_unit`, such
-as `m. ü. NHN`, `m. ü. NN`, `m ü. A.`, or `mü.M.`). This value is the stage
-(`W`) gauge-zero altitude (*Pegelnullpunkt*), not ground elevation. Stations
-using sea-level stage (`m+NN`) or lacking a `W` timeseries publish no gauge
-zero, so elevation appears as missing (`null`) in canonical metadata and is
-marked explicitly as missing in the source when inspected with
-`rr.metadata(selection, view="source")`.
+For station elevation, `rr.metadata(selection)` populates core `elevation_m`
+from `w_gauge_zero_value` in metres (`m`) together with the published vertical
+datum (`w_gauge_zero_unit`, such as `m. ü. NHN`, `m. ü. NN`, `m ü. A.`, or
+`mü.M.`) in core `elevation_datum`. This value is the stage (`W`) gauge-zero
+altitude (*Pegelnullpunkt*), not ground elevation. Stations using sea-level
+stage (`m+NN`) or lacking a `W` timeseries publish no gauge zero, so
+`elevation_m` and `elevation_datum` are `null`. Inspect all declared fields
+(including `shortname` and `water_shortname` in `extra=True`) with
+`rr.metadata_fields("de_pegelonline")`.
 
 RivRetrieve keeps missing and zero readings distinct for `de_pegelonline`:
 missing timestamps in regular `W`, `Q`, and `WT` feeds are absent rows rather
