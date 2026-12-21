@@ -86,14 +86,21 @@ and **zero mass-downloading** of SMHI station archives:
    - Generate `native.parquet` deterministically offline from the verified Step
      1 (`v1`, `v2`) and Step 2 support collections and publish it as a private
      native collection (e.g., `se_smhi-catalogue-native-<date>-v1`).
-   - Preserve all raw upstream station fields verbatim in `native.parquet` for
-     auditability and lineage: `station_id` (`str(id)`), `name`, raw `latitude`,
-     raw `longitude`, raw `catchmentName`, raw `catchmentNumber`, raw
-     `catchmentSize`, raw `region`, raw `owner`, raw `measuringStations`,
-     `active`, per-parameter listing presence and raw `from`/`to` timestamps
-     for `{1, 2, 10, 4}`, and per-parameter empirically witnessed non-empty
-     observation booleans derived strictly from retained Step 1/Step 2 CSV
-     witnesses.
+   - Preserve raw upstream station fields in `native.parquet` for auditability
+     and lineage while keeping the declared Format v4 `source_field` columns
+     cleanly aligned with `_validate_native_metadata_projection`: store
+     `station_id` (`str(id)`), `name`, sentinel-masked `latitude` / `longitude`
+     (with `latitude_raw` / `longitude_raw` companions, or raw coordinates
+     masked via a `FieldConversion` subclass in `STATION_CATALOGUE_ORIGINS`),
+     sentinel-masked `catchmentName` / `catchmentNumber` / `catchmentSize`
+     alongside verbatim `catchmentName_raw` / `catchmentNumber_raw` /
+     `catchmentSize_raw` companions (following the `be_wal` companion-column
+     precedent so `build_catalogue_metadata` auto-projects without sentinel
+     leakage or projection mismatch), raw `region`, verbatim `owner`,
+     `measuringStations`, `active`, per-parameter listing presence and raw
+     `from`/`to` timestamps for `{1, 2, 10, 4}`, and per-parameter empirically
+     witnessed non-empty observation booleans derived strictly from retained
+     Step 1/Step 2 CSV witnesses.
    - Author in `RivRetrieve/verification-evidence`:
      - `declarations/se_smhi/station_metadata.json` (`schema_version: 1`,
        strictly matching `docs/station-metadata-review.md` — never embed
@@ -102,7 +109,8 @@ and **zero mass-downloading** of SMHI station archives:
      - `se_smhi` archive and declaration bindings in `archive/test_bindings.py`
        (including `DeclarationBinding` mapping
        `maintenance/catalogue/se_smhi/station_metadata.json` to
-       `declarations/se_smhi/station_metadata.json`);
+       `declarations/se_smhi/station_metadata.json`) and cohort wiring in
+       `verify.py` so `verify.py --catalogue-inputs` selects `se_smhi`;
      - private source catalogue certification tests certifying Format v4
        `STATION_METADATA_FIELDS`, unit/CRS/sentinel support facts,
        `native.parquet` derivation, and `verify.py --catalogue-inputs` parity;
@@ -140,23 +148,27 @@ and **zero mass-downloading** of SMHI station archives:
 Publish directly in **Format v4** (`CATALOGUE_FORMAT_VERSION = 4`), declaring
 `STATION_METADATA_FIELDS` in `origins.py` so `build_catalogue_metadata` emits
 `station_metadata.parquet` and `metadata_fields.json` without a pass-through
-`station_metadata.py` wrapper. Every fact in `support_facts` must resolve to a
-direct (non-transformation), non-runtime source binding in
-`build_inputs.inputs` (`adopted_facts`).
+`station_metadata.py` wrapper (`in_extra` is derived automatically by v4 from
+`core_column` and lossless projection — `StationMetadataField` takes no `extra`
+argument). Every fact in `support_facts` must resolve to a direct
+(non-transformation), non-runtime source binding in `build_inputs.inputs`
+(`adopted_facts`).
 
 ### Shared core mappings
 
-- **`name` → `core_column="station_name"`** (`String`, `extra=False`,
-  `878/878` non-null).
+- **`name` → `core_column="station_name"`** (`String`, `878/878` non-null).
 - **`catchmentSize` → `core_column="drainage_area_km2"`** (`Float64`,
-  `source_unit="km2"`, `extra=False`):
+  `source_unit="km2"`):
   - Supported verbatim by SMHI's official `explorehydroobs` bundle
-    (`catchmentSize:'Area (km²)'` and `e[t]==-9999?'-':...`).
-  - **Sentinel masking:** Mask `catchmentSize <= 0.0` to `null` in the packaged
-    catalogue — covering the `203` `-9999.0` sentinel rows (`27` in param `1`,
-    all `176` in param `4`) and `1` `0.0` row (`90050` *Hestadbäcken HE 30 VM*,
-    witnessed serving real discharge) — while keeping raw `catchmentSize`
-    verbatim in `native.parquet`.
+    (`catchmentSize:'Area (km²)'` and `e[t]==-9999?'-':...`); link
+    `reference_url` to SMHI's official portal/schema documentation.
+  - **Sentinel masking:** Mask `catchmentSize <= 0.0` to `null` in the
+    `catchmentSize` column of `native.parquet` (keeping `catchmentSize_raw`
+    verbatim for lineage) — covering the `203` `-9999.0` sentinel rows (`27` in
+    param `1`, all `176` in param `4`) and `1` `0.0` row (`90050`
+    *Hestadbäcken HE 30 VM*, witnessed serving real discharge) — so core
+    `drainage_area_km2` never stores sentinel values and satisfies
+    `_validate_native_metadata_projection`.
 - **Absent core concepts (unmapped; document in `declarations/se_smhi/station_metadata.json` `limitations`):**
   - `water_body_name`: SMHI HydroObs does not publish local river/stream names
     (`catchmentName` is Sweden's main river basin / *huvudavrinningsområde*,
@@ -164,24 +176,28 @@ direct (non-transformation), non-runtime source binding in
   - `elevation_m`: SMHI HydroObs does not publish gauge elevation (confirmed by
     `explorehydroobs` hiding `height` for `Hydroobs` and by `hydroobs_v1.xsd`).
 
-### Exposed provider-specific extras (`extra=True`, `core_column=None`)
+### Exposed provider-specific extras (`core_column=None`)
 
 - **`catchmentName`** (`String`): main river basin name (*huvudavrinningsområde*);
-  normalize empty string `""` (`33` stations) to `null` (raw value preserved in
-  `native.parquet`).
+  normalize empty string `""` (`33` stations) to `null` in `catchmentName`
+  (preserving `catchmentName_raw` in `native.parquet`); link `reference_url` to
+  `https://opendata.smhi.se/xsd/hydroobs_v1.xsd` (or SMHI portal docs).
 - **`catchmentNumber`** (`Int64`): SMHI catchment identifier code (`0` nulls
   and `0` `-9999` values observed; if `-9999` appears on any future rebuild,
-  mask to `null` consistent with `explorehydroobs`).
+  mask to `null` in `catchmentNumber` while keeping `catchmentNumber_raw`);
+  link `reference_url` to `https://opendata.smhi.se/xsd/hydroobs_v1.xsd`.
 - **`owner`** (`String`): station owner (`SMHI`: `559`, `Extern`: `124`,
   `Extern/SMHI`: `19`, `"-"`: `176`). Preserve **`"-"` verbatim** (do not
-  rewrite to `null`) and document in the field description and
-  `STATION_METADATA_NOTICE` that `"-"` marks unspecified third-party owners on
-  the `176` historical water-temperature stations.
+  rewrite to `null`), link `reference_url` to
+  `https://opendata.smhi.se/hydroobs/resources/station`, and document in the
+  field description and `STATION_METADATA_NOTICE` that `"-"` marks unspecified
+  third-party owners on the `176` historical water-temperature stations.
 - **`measuringStations`** (`String`): SMHI network classification (`CORE`:
-  `666`, `ADDITIONAL`: `212`), linking SMHI's official station documentation
-  (`https://opendata.smhi.se/hydroobs/resources/station`).
+  `666`, `ADDITIONAL`: `212`), linking `reference_url` to
+  `https://opendata.smhi.se/hydroobs/resources/station`.
 - **`active`** (`Boolean`): whether SMHI currently marks the station as live,
-  linking SMHI's official station documentation.
+  linking `reference_url` to
+  `https://opendata.smhi.se/hydroobs/resources/station`.
 
 ### Explicitly withheld (`withheld_fields` in `declarations/se_smhi/station_metadata.json`)
 
@@ -215,11 +231,13 @@ direct (non-transformation), non-runtime source binding in
     witnessed with non-empty observations in our retained Step 1/Step 2 CSV
     originals (`p1/2357`, `p2/2773`, `p10/2357`, `p4/80057`, plus Step 2
     non-empty witnesses `p1/10434`, `p2/8`, `p1/90050`).
-  - **`unknown`:** All other listed `(station_id, product_id)` pairs (including
-    `p2/90038`, or explicitly noting why listing does not prove non-empty data),
-    with a clear `availability_reason` explaining that the station appears in
-    SMHI's parameter listing without an exhaustive per-station archive probe
-    (avoiding mass downloads of unwindowed archives per SMHI's fair-use policy).
+  - **`unknown`:** All other listed `(station_id, product_id)` pairs, including
+    `p2/90038` (keep `p2/90038` as `"unknown"` rather than `"unavailable"`,
+    citing the header-only CSV witness in its `availability_reason`, since a
+    single point-in-time empty archive does not prove permanent absence), with
+    a clear `availability_reason` explaining that the station appears in SMHI's
+    parameter listing without an exhaustive per-station archive probe (avoiding
+    mass downloads of unwindowed archives per SMHI's fair-use policy).
   - **Published record dates:** Leave `published_record_start_date = null` and
     `published_record_end_date = null` in `station_products.parquet` so
     unverified `from`/`to` dates are not presented as guaranteed coverage (raw
@@ -227,15 +245,22 @@ direct (non-transformation), non-runtime source binding in
 
 ## `provider.json`, terms, and verbatim provenance parity
 
-- **`provider.json`:** Set `license = "CC BY 4.0"` (uniform provider-wide
-  `Creative commons Erkännande 4.0 SE` open licence across all four in-scope
-  parameters) and `citation = null` (SMHI specifies *"Du ska ange SMHI som
-  källa"* without a fixed verbatim citation string; a suggested citation belongs
-  in Step 7 user docs).
-- **Verbatim `kind="terms"` `SourceStatement`s (`verified_public_recording`):**
-  Bind the byte-exact Swedish excerpts from Step 1's `se-smhi-terms-villkor.body`
-  and `se-smhi-terms-datapolicy.body` already verified in
-  `research/se-smhi-source-access.md`.
+- **`provider.json` & verbatim `kind="license"` / `kind="terms"` `SourceStatement`s (`verified_public_recording`):**
+  - `verified_catalogue_terms()` populates `provider.json["license"]`
+    exclusively from `kind="license"` `SourceStatement`s with
+    `verification_status="verified_public_recording"`, and requires
+    `provider.json["license"]` to match that verbatim recorded string. Bind a
+    `kind="license"` statement with `exact_text = "Creative commons Erkännande 4.0 SE"`
+    from Step 1's `se-smhi-terms-villkor.body` (verified byte-exact in
+    `research/se-smhi-source-access.md`; matching precedent such as `ar_ina`'s
+    verbatim Spanish CC BY 4.0 string) and set `provider.json["license"]` to
+    that exact string (`"Creative commons Erkännande 4.0 SE"`), with
+    `provider.json["citation"] = null` (SMHI states *"Du ska ange SMHI som
+    källa"* without a fixed verbatim citation string; a suggested citation
+    belongs in Step 7 user docs).
+  - Bind additional verbatim Swedish `kind="terms"` `SourceStatement`s
+    (`verified_public_recording`) for the reuse/attribution and fair-use
+    clauses from `se-smhi-terms-villkor.body` and `se-smhi-terms-datapolicy.body`.
 - **`STATION_METADATA_NOTICE`:** State SMHI as publisher under `CC BY 4.0 SE`,
   explain `CORE` (`SMHIs stationsnät`) vs. `ADDITIONAL` (`Övriga stationer`)
   and `owner="-"` on historical water-temperature stations, note that
@@ -245,23 +270,31 @@ direct (non-transformation), non-runtime source binding in
 
 ## Public integration, verification, and handoff
 
-1. **Provider package, registration, and docs sync on `port/se-smhi`:**
+1. **Provider package, registration, gate enrollment, and docs sync on `port/se-smhi`:**
    - Add `src/rivretrieve/_internal/providers/se_smhi/` (`__init__.py`,
      `origins.py`, `generate_catalogue.py`, `declaration.py`) exporting
-     `build_acquisition_provenance` and `STATION_METADATA_FIELDS` from
-     `origins.py` and `build_catalogue` and `write_catalogue` from
-     `generate_catalogue.py`.
+     `build_acquisition_provenance`, `STATION_CATALOGUE_ORIGINS`,
+     `STATION_METADATA_FIELDS`, `STATION_METADATA_NOTICE`,
+     `CATALOGUE_BUILD_DECLARATIONS`, and `NATIVE_TABLE_ACQUISITION_IDS` from
+     `origins.py`, and `build_catalogue`, `write_catalogue`, and
+     `read_catalogue_sources` from `generate_catalogue.py`.
    - Register `se_smhi` as **`CatalogueOnly`** in
-     `src/rivretrieve/_internal/provider_manifest.py`.
+     `src/rivretrieve/_internal/provider_manifest.py` (with
+     `catalogue=Path(__file__).with_name("catalogue")` in `declaration.py`) and
+     enroll `se_smhi` in the mandatory origin-gate registries:
+     - `ORIGIN_GATE_ENROLLED_PROVIDERS` in
+       `src/rivretrieve/_internal/catalogue_origins.py`,
+     - `tests/test_internal_catalogue_origins.py`, and
+     - `tests/test_catalogue_origin_certification.py`.
    - Copy the verified, reviewed Format v4 catalogue products into
-     `src/rivretrieve/data/catalogues/se_smhi/`.
+     `src/rivretrieve/_internal/providers/se_smhi/catalogue/`.
    - Regenerate `docs/station-metadata.md` via
-     `uv run python docs/scripts/metadata_fields.py` and verify clean parity
-     with `uv run python docs/scripts/metadata_fields.py --check`.
+     `uv run python docs/scripts/metadata_fields.py --write` and verify clean
+     parity with `uv run python docs/scripts/metadata_fields.py --check`.
    - Add focused public tests for `se_smhi` catalogue generation, sentinel
      handling (`(0.0, 0.0)`, `-9999.0`, `0.0`, `""`, verbatim `"-"`), offline
-     discovery (`rr.stations("se_smhi")`, `rr.metadata_fields("se_smhi")`), and
-     origin/lazy-pushdown contracts.
+     discovery (`rr.find(provider="se_smhi")`, `rr.metadata("se_smhi")`,
+     `rr.metadata_fields("se_smhi")`), and origin/lazy-pushdown contracts.
 2. **Verification gates (both repositories):**
    - Public (`RivRetrieve/RivRetrieve` on `port/se-smhi`):
      - `uv run pytest --logic-only` (including
