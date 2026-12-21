@@ -78,16 +78,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "b10697dd4157d7322d38fe968810aa875277450355945bdd0938ee4f199b72ea",
-      "contentSize": "41562 B"
+      "sha256": "969d3fef98dfb656e6e91146fd63ed4d9850972403188a37bb44a3dee8f9043a",
+      "contentSize": "41765 B"
     },
     {
       "@id": "provenance_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "87a5fd72ccd4bec61ddd9cd152d8c8919725e5f7e9f41994bbe0591f75d3946f",
-      "contentSize": "2792 B"
+      "sha256": "b62dd2824f7d496ecfa7488ea70ccac973a5c475064d33e610b6082e28ce436a",
+      "contentSize": "2710 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -102,8 +102,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "89875d63dabb4f6dcdde1139fa87b694e7ba6d7fa63c4ba8ee8004013032963e",
-      "contentSize": "2300 B"
+      "sha256": "034a77fb1e955ead55dd1d61f1dbb87408b9c3a47ec9cbf7735b4b6676ec1c5d",
+      "contentSize": "2287 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
@@ -126,7 +126,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "bae8b0b264c44668b19cd05d815fa0ed72caf979dcfa9369c6abea4a65c8c9a6",
+      "sha256": "f7e81e93952fb8df20157de6cf45a1c6ac4da25dba997ff7822ad158277984e3",
       "contentSize": "118 B"
     },
     {
@@ -158,8 +158,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "2a36a1c53539b4c902a6751945e583af8430aa8ce610101f791f1d1ea0c3b6f9",
-      "contentSize": "8086 B"
+      "sha256": "f9561525f5c1ceb453877b2e127181c571250a676115c4116e1303f6fc5f9402",
+      "contentSize": "4312 B"
+    },
+    {
+      "@id": "metadata_fields.json",
+      "@type": "cr:FileObject",
+      "contentUrl": "metadata_fields.json",
+      "encodingFormat": "application/json",
+      "sha256": "c821a2cbede52213091de2df1db680af3f582c03fef37fffe0ab8ff13f99382e",
+      "contentSize": "740 B"
     },
     {
       "@id": "station_codes.json",
@@ -879,7 +887,7 @@
           }
         },
         {
-          "@id": "station_metadata/source_field",
+          "@id": "station_metadata/station_name",
           "@type": "cr:Field",
           "dataType": "sc:Text",
           "source": {
@@ -887,111 +895,19 @@
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "source_field"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_scope",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_scope"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_value",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_value"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_dtype",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_dtype"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_unit",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_unit"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/state",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "state"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/attribute_role",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "attribute_role"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/support_fact",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "support_fact"
+              "column": "station_name"
             }
           },
-          "references": {
-            "fileObject": {
-              "@id": "provenance_facts.parquet"
-            },
-            "extract": {
-              "column": "name"
-            }
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.wiskiweb_surface_water_filters.station_name",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
           }
         },
         {
-          "@id": "station_metadata/source_datum",
+          "@id": "station_metadata/water_body_name",
           "@type": "cr:Field",
           "dataType": "sc:Text",
           "source": {
@@ -999,54 +915,53 @@
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "source_datum"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_datum_field",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_datum_field"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_datum_dtype",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_datum_dtype"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/datum_support_fact",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "datum_support_fact"
+              "column": "water_body_name"
             }
           },
-          "references": {
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.wiskiweb_surface_water_filters.river",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/drainage_area_km2",
+          "@type": "cr:Field",
+          "dataType": "sc:Float",
+          "source": {
             "fileObject": {
-              "@id": "provenance_facts.parquet"
+              "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "name"
+              "column": "drainage_area_km2"
+            }
+          }
+        },
+        {
+          "@id": "station_metadata/elevation_m",
+          "@type": "cr:Field",
+          "dataType": "sc:Float",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "elevation_m"
+            }
+          }
+        },
+        {
+          "@id": "station_metadata/elevation_datum",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "elevation_datum"
             }
           }
         }

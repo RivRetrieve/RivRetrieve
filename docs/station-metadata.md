@@ -450,6 +450,16 @@ No provider-specific station metadata fields are declared in the packaged catalo
 </details>
 
 <details>
+<summary><code>is_imo</code> (2 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `station_name` | `station_name` | No | `String` | `wiskiweb_surface_water_filters` | Not documented | - |
+| `river` | `water_body_name` | No | `String` | `wiskiweb_surface_water_filters` | Not documented | - |
+
+</details>
+
+<details>
 <summary><code>it_arpae</code> (3 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
