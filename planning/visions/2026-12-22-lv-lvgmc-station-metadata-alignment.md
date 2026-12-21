@@ -1,7 +1,7 @@
 # lv_lvgmc station metadata alignment
 
 - **Parent vision:** [Station metadata alignment for paused provider-port branches](2026-12-22-station-metadata-align-paused-provider-port-branches.md)
-- **Associated issue:** [RivRetrieve/RivRetrieve#1432](https://github.com/RivRetrieve/RivRetrieve/issues/1432) (this vision covers `lv_lvgmc` only; it does not close `#1432` on its own)
+- **Associated issue:** [RivRetrieve/RivRetrieve#1432](https://github.com/RivRetrieve/RivRetrieve/issues/1432) (this vision covers `lv_lvgmc` only; it does not complete `#1432` on its own)
 - **Port records:** Port issue [#1300](https://github.com/RivRetrieve/RivRetrieve/issues/1300), public PR [#1370](https://github.com/RivRetrieve/RivRetrieve/pull/1370) (`port/lv-lvgmc`), Step 8 [#1327](https://github.com/RivRetrieve/RivRetrieve/issues/1327), archive PR `RivRetrieve/verification-evidence#231`, follow-up merge Effort [#1541](https://github.com/RivRetrieve/RivRetrieve/issues/1541)
 
 Follow all shared policies, branch rules, and verification requirements in the parent vision. This document captures `lv_lvgmc`-specific starting facts and audit targets.

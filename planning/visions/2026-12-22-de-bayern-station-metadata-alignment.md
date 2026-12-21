@@ -1,7 +1,7 @@
 # de_bayern station metadata alignment
 
 - **Parent vision:** [Station metadata alignment for paused provider-port branches](2026-12-22-station-metadata-align-paused-provider-port-branches.md)
-- **Associated issue:** [RivRetrieve/RivRetrieve#1432](https://github.com/RivRetrieve/RivRetrieve/issues/1432) (this vision covers `de_bayern` only; it does not close `#1432` on its own)
+- **Associated issue:** [RivRetrieve/RivRetrieve#1432](https://github.com/RivRetrieve/RivRetrieve/issues/1432) (this vision covers `de_bayern` only; it does not complete `#1432` on its own)
 - **Port records:** Port issue [#876](https://github.com/RivRetrieve/RivRetrieve/issues/876), public PR [#1317](https://github.com/RivRetrieve/RivRetrieve/pull/1317) (`port/de-bayern`), Step 8 [#1226](https://github.com/RivRetrieve/RivRetrieve/issues/1226), follow-up merge Effort [#1541](https://github.com/RivRetrieve/RivRetrieve/issues/1541)
 
 Follow all shared policies, branch rules, and verification requirements in the parent vision. This document captures `de_bayern`-specific starting facts and audit targets.
@@ -27,6 +27,7 @@ Inspect the retained 593 Stammdaten HTML pages, 156 `wt_download` captures, and 
 
 ## Port-specific risks and checks
 
+- **Combined value+datum (`Pegelnullpunktshöhe`) and `station_metadata.py` migration:** On `port/de-bayern`, `generate_catalogue.py` (`parse_pegelnullpunkt`) parses `Pegelnullpunktshöhe` from a single HTML cell combining a German-formatted number with three variable unit+datum strings (`m NHN (DHHN2016)`, `m NN (DHHN12)`, `m NN (Alt_System)`) plus `"--"`. Like `de_rlp`'s `pnp` string, `QuantityParseRule` only handles fixed inline unit suffixes rather than variable inline datums; check `main` precedent or raise a dedicated shared-engine issue rather than hiding provider-side workarounds or inventing non-verbatim column names. Migrate custom `station_metadata.py` from removed v3 `merge_scoped_metadata` / `SOURCE_METADATA_SCHEMA` to `merge_scoped_station_metadata` (or omit the wrapper if `build_catalogue_metadata` suffices once schemas are unified, per `docs/maintenance/provider-ports.md`).
 - **Stammdaten HTML label inventory:** The full set of labels in the 593 retained HTML files was not visible from git alone; audit the retained release assets offline before finalising the curated column list and `withheld_fields`.
 - **Non-metadata catch-up:** Because the branch predates `it_piemonte` and `it_bolzano` (26 commits behind), double-check that resolving the 10 shared test conflicts preserves both `main`'s newer providers and `de_bayern`'s test coverage and engine changes.
 - **Archive cutover:** Replace the embedded `station_metadata_review` in `declarations/de_bayern/catalogue.json` with `declarations/de_bayern/station_metadata.json`, move `de_bayern` from `IN_FLIGHT_PORTS` to `BUILTIN_PROVIDERS` and `EXTRACTED_CATALOGUE_PROVIDERS`, and update archive verifiers/source tests to v4.

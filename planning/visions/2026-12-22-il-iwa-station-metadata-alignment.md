@@ -1,7 +1,7 @@
 # il_iwa station metadata alignment
 
 - **Parent vision:** [Station metadata alignment for paused provider-port branches](2026-12-22-station-metadata-align-paused-provider-port-branches.md)
-- **Associated issue:** [RivRetrieve/RivRetrieve#1432](https://github.com/RivRetrieve/RivRetrieve/issues/1432) (this vision covers `il_iwa` only; it does not close `#1432` on its own)
+- **Associated issue:** [RivRetrieve/RivRetrieve#1432](https://github.com/RivRetrieve/RivRetrieve/issues/1432) (this vision covers `il_iwa` only; it does not complete `#1432` on its own)
 - **Port records:** Port issue [#382](https://github.com/RivRetrieve/RivRetrieve/issues/382), public PR [#1412](https://github.com/RivRetrieve/RivRetrieve/pull/1412) (`port/il-iwa`), Step 8 [#1316](https://github.com/RivRetrieve/RivRetrieve/issues/1316), follow-up merge Effort [#1541](https://github.com/RivRetrieve/RivRetrieve/issues/1541)
 
 Follow all shared policies, branch rules, and verification requirements in the parent vision. This document captures `il_iwa`-specific starting facts and audit targets.

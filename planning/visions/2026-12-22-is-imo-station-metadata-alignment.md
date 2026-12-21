@@ -1,7 +1,7 @@
 # is_imo station metadata alignment
 
 - **Parent vision:** [Station metadata alignment for paused provider-port branches](2026-12-22-station-metadata-align-paused-provider-port-branches.md)
-- **Associated issue:** [RivRetrieve/RivRetrieve#1432](https://github.com/RivRetrieve/RivRetrieve/issues/1432) (this vision covers `is_imo` only; it does not close `#1432` on its own)
+- **Associated issue:** [RivRetrieve/RivRetrieve#1432](https://github.com/RivRetrieve/RivRetrieve/issues/1432) (this vision covers `is_imo` only; it does not complete `#1432` on its own)
 - **Port records:** Port issue [#1299](https://github.com/RivRetrieve/RivRetrieve/issues/1299), public PR [#1497](https://github.com/RivRetrieve/RivRetrieve/pull/1497) (`port/is-imo`), Step 8 [#1395](https://github.com/RivRetrieve/RivRetrieve/issues/1395), follow-up merge Effort [#1541](https://github.com/RivRetrieve/RivRetrieve/issues/1541)
 
 Follow all shared policies, branch rules, and verification requirements in the parent vision. This document captures `is_imo`-specific starting facts and audit targets.
@@ -20,7 +20,7 @@ Follow all shared policies, branch rules, and verification requirements in the p
 
 Inspect the full schemas of the three retained WISKI filter Parquets (discharge, level, temperature) in private collection `is_imo-access-2026-12-19-v1` offline so no raw station field is missed:
 
-- **Core-mapped fields (keep):** `station_name` -> `station_name`, `river` -> `water_body_name` (check whether `"---"` handling matches v4 raw-preservation rules if exposed).
+- **Core-mapped fields (keep):** `station_name` -> `station_name`, `river` -> `water_body_name` (follow the parent vision's string-placeholder rule for IMO's `"---"` values).
 - **Candidate extra columns already in `native.parquet`:**
   - `owner` (agency ownership string, e.g. `"Veðurstofa Íslands"`, `"Vegagerðin og Veðurstofa Íslands"`)
   - `station_type`
