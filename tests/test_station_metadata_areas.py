@@ -37,7 +37,7 @@ SOURCE_FIELDS = {
     "de_pegelonline": ("uuid", {}),
     "dk_vanda": ("stationId", {"catchmentAreaKm2": "km2"}),
     "ee_est": ("kkr_kood", {"area": "km2"}),
-    "es_cedex": ("station_id", {"suprest": "km²"}),
+    "es_cedex": ("station_id", {"suprest": "km²", "suprcnc": "km²"}),
     "fi_syke": ("Paikka_Id", {}),
     "fr_hubeau": ("code_station", {"superficie_topo": None, "superficie_reelle": None}),
     "fr_hydroportail": ("bookmarkCode", {}),

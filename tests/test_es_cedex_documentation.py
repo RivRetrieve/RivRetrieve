@@ -211,6 +211,7 @@ def test_es_cedex_page_catalogue_links_and_offline_examples(monkeypatch: pytest.
         station_metadata_doc
     )
     assert "<summary><code>es_cedex</code> (13 fields)</summary>" in station_metadata_doc
+    assert "(providers/es_cedex.md#terms-and-citation)" in station_metadata_doc
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "| Spain | MITECO & CEDEX (Anuario de Aforos) | `es_cedex` | 1,479 | Bulk download |" in readme_text
     assert "https://rivretrieve.github.io/providers/es_cedex/" in readme_text

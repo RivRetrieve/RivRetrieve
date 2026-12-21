@@ -1165,6 +1165,10 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [Keskkonnaagentuur's terms](providers/ee_est.md#terms-and-citation) apply CC BY 4.0 and
   require source attribution under Section 13(4) of Estonia's Environmental Monitoring Act
   (*Keskkonnaseire seadus* § 13(4)).
+- [MITECO & CEDEX's terms](providers/es_cedex.md#terms-and-citation) authorize free
+  reuse with attribution (`Fuente: «© Ministerio para la Transición Ecológica y el Reto
+  Demográfico»`), carry informative/provisional data disclaimers, and leave an SPDX
+  licence identifier unestablished (`license` is `None`).
 - [NIMH's Open Data Terms](providers/bg_nimh.md#terms-and-citation) permit reuse
   under Directive (EU) 2019/1024, Directive 2003/4/EC, and INSPIRE Directive
   2007/2/EC with mandatory attribution to НИМХ / NIMH and a transformation
