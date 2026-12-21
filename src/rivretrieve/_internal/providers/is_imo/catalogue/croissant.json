@@ -78,7 +78,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "969d3fef98dfb656e6e91146fd63ed4d9850972403188a37bb44a3dee8f9043a",
+      "sha256": "204087610eab8783b6f0a05c5492181937157f22c679a5cdb9cbaeac58fb5dad",
       "contentSize": "41765 B"
     },
     {
@@ -86,8 +86,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "b62dd2824f7d496ecfa7488ea70ccac973a5c475064d33e610b6082e28ce436a",
-      "contentSize": "2710 B"
+      "sha256": "4e0db02491d5ffbfbe4111b7517e567d4809abd71f16f8eb9a6e5f0838e615e3",
+      "contentSize": "2786 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -102,31 +102,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "034a77fb1e955ead55dd1d61f1dbb87408b9c3a47ec9cbf7735b4b6676ec1c5d",
-      "contentSize": "2287 B"
+      "sha256": "f6e427e71ead6aad5ef0489395b498c99d1dc3d308e7a8215d632e272498533d",
+      "contentSize": "2341 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "e1f5c20e7583140e6ad4c88a4f139838c63f3d663c1079b3e9a6ca8288439aea",
-      "contentSize": "1368 B"
+      "sha256": "8c9609eef362f055c66df85d983e9981de57e22dac1869e931c089f2062e9c1b",
+      "contentSize": "1378 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "99c3011303c54aee89785927fddacfea89e4c81853fcfc6487b2bf5118e7e4f3",
-      "contentSize": "1571 B"
+      "sha256": "6408b32095910b913f4f17b34f90983127e6fe4dfe1289c40b948593036f5ce7",
+      "contentSize": "1614 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "f7e81e93952fb8df20157de6cf45a1c6ac4da25dba997ff7822ad158277984e3",
+      "sha256": "e48f445be021de6ba9fba2e88f73a692109be1d639b9f497bdfffb389fe58baa",
       "contentSize": "118 B"
     },
     {
@@ -158,16 +158,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "f9561525f5c1ceb453877b2e127181c571250a676115c4116e1303f6fc5f9402",
-      "contentSize": "4312 B"
+      "sha256": "d62fa4e35ee22887c96cf7e5d7bf7d263109a9c0887da41435f1933463f7382b",
+      "contentSize": "8936 B"
     },
     {
       "@id": "metadata_fields.json",
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "c821a2cbede52213091de2df1db680af3f582c03fef37fffe0ab8ff13f99382e",
-      "contentSize": "740 B"
+      "sha256": "ac0e5cb5b96a5c7b536789739befbf193f3426bc5f3411ebc6aa6307068fdb07",
+      "contentSize": "4137 B"
     },
     {
       "@id": "station_codes.json",
@@ -964,9 +964,149 @@
               "column": "elevation_datum"
             }
           }
+        },
+        {
+          "@id": "station_metadata/site_no",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "site_no"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.wiskiweb_surface_water_filters.site_no",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/site_name",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "site_name"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.wiskiweb_surface_water_filters.site_name",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/owner",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "owner"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.wiskiweb_surface_water_filters.owner",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/station_type",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "station_type"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.wiskiweb_surface_water_filters.station_type",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/active",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "active"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.wiskiweb_surface_water_filters.active",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/station_created",
+          "@type": "cr:Field",
+          "dataType": "sc:Date",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "station_created"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.wiskiweb_surface_water_filters.station_created",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/station_elevation",
+          "@type": "cr:Field",
+          "dataType": "sc:Float",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "station_elevation"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.wiskiweb_surface_water_filters.station_elevation",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
         }
       ],
-      "description": "Station metadata from the Icelandic Meteorological Office (Veðurstofa Íslands, IMO) KISTERS WISKI Web X surface-water filter catalogues (https://vedurstofa.wiskiweb.kisters.cloud/internet/filters/surface_water_{discharge,level,temperature}.parquet) and portal configuration (https://vedurstofa.wiskiweb.kisters.cloud/config/config.json). Open data from IMO is released under Creative Commons Attribution 4.0 International (CC BY 4.0) in accordance with Icelandic Act No. 45/2018 with required attribution to the Icelandic Meteorological Office, dataset name, licence terms, and modification notice. One public station (V77, Héraðsvötn, Grundarstokkur) is co-owned by Vegagerðin og Veðurstofa Íslands and managed by IMO. Only public rows (external_web_visible == true) are retained; non-river water bodies V459 (Lake Kleifarvatn) and V416 (Jökulsárlón II glacial lagoon) are excluded, while IMO's 6 site-level discharge entries (vhm*) remain distinct station_no identities alongside V* gauges. RivRetrieve selected station_name and water_body_name (river, with IMO's '---' placeholder on V486, V574, and V633 normalized to null during native.parquet materialization). Drainage area (catchment_size) is withheld in v1 because IMO's structured column contains confirmed upstream copy-paste/forward-fill errors across >=12 stations contradicting IMO's own station_remark descriptions plus 0.0 sentinels. Elevation (station_elevation) is withheld in v1 because no unit or vertical datum is published and 0.0 is used as a missing sentinel on inland gauges. Source names and remaining absence states stay unchanged."
+      "description": "Station metadata from the Icelandic Meteorological Office (Veðurstofa Íslands, IMO) KISTERS WISKI Web X surface-water filter catalogues (https://vedurstofa.wiskiweb.kisters.cloud/internet/filters/surface_water_{discharge,level,temperature}.parquet) and portal configuration (https://vedurstofa.wiskiweb.kisters.cloud/config/config.json). Open data from IMO is released under Creative Commons Attribution 4.0 International (CC BY 4.0) in accordance with Icelandic Act No. 45/2018 with required attribution to the Icelandic Meteorological Office, dataset name, licence terms, and modification notice. One public station (V77, Héraðsvötn, Grundarstokkur) is co-owned by Vegagerðin og Veðurstofa Íslands and managed by IMO. Only public rows (external_web_visible == true) are retained; non-river water bodies V459 (Lake Kleifarvatn) and V416 (Jökulsárlón II glacial lagoon) are excluded, while IMO's 6 site-level discharge entries (vhm*) remain distinct station_no identities alongside V* gauges. RivRetrieve exposes station_name and water_body_name (river, preserving IMO's '---' placeholder verbatim on V486, V574, and V633 alongside 12 source nulls) in core columns, plus curated verbatim extra columns site_no, site_name, owner, station_type, active, station_created, and station_elevation. The active status label reflects the 19 December 2026 listing snapshot and may since have changed; it is informational only. Station elevation (station_elevation) is published without a stated unit or vertical datum and includes 0.0 values on 8 gauges (including inland sites); it stays an extra column while core elevation_m and elevation_datum remain null. Drainage area (catchment_size) is withheld because IMO's structured column contains confirmed upstream copy-paste errors across at least 12 stations contradicting IMO's own station_remark text plus 0.0 placeholders. Staff manager names (manager) and free-text remarks (station_remark) are withheld. Source values and absence states stay unchanged."
     },
     {
       "@id": "provenance_facts",
@@ -1504,8 +1644,8 @@
     "@type": "sc:MediaObject",
     "identifier": "is-imo-catalogue-native",
     "name": "Adopted retained input",
-    "sha256": "61b1076f8eb203647aaf36f8c03cb42acb4d01c86815b853ed80b7685e23c3f0",
-    "contentSize": "20679 B",
+    "sha256": "8c7b72d7e5121893411ab1f18460df2341259d38a7fdfd5a173595b56482fbf6",
+    "contentSize": "23464 B",
     "additionalProperty": [
       {
         "@type": "sc:PropertyValue",
@@ -1515,12 +1655,12 @@
       {
         "@type": "sc:PropertyValue",
         "name": "collection_id",
-        "value": "is_imo-catalogue-native-2026-12-19-v1"
+        "value": "is_imo-catalogue-native-2026-12-22-v1"
       },
       {
         "@type": "sc:PropertyValue",
         "name": "manifest_sha256",
-        "value": "0206d48ec9d92e0e7f25111f0f3e70469173356531f3ca1c81cd5b5803e3a39a"
+        "value": "68f4ad389e44faca9cb64e41ede0d3462b33ea6a2681161cf8d9db32168b864c"
       },
       {
         "@type": "sc:PropertyValue",

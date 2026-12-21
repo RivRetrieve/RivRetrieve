@@ -149,7 +149,7 @@ established. A dash means the provider declares no field for that role.
 | [`fr_hubeau`](providers/fr_hubeau.md) | `libelle_station` | `libelle_cours_eau`, `libelle_masse_eau` | `surface_bv` (km²) | `altitude_ref_alti_station` (m) | `altitude`, `altitude_site`, `code_bassin`, `code_commune`, `code_commune_station`, `code_cours_eau`, `code_departement`, `code_eu_bassin`, `code_eu_masse_eau`, `code_finalite_station`, `code_masse_eau`, `code_regime_station`, `code_region`, `code_sandre_reseau_station`, `code_site`, `code_sous_bassin`, `code_systeme_alti_site`, `code_troncon_hydro`, `date_fermeture_station`, `date_mise_en_service`, `date_mise_hors_service`, `date_ouverture_station`, `en_service`, `influence_locale_station`, `libelle_bassin`, `libelle_commune`, `libelle_departement`, `libelle_region`, `libelle_site`, `libelle_sous_bassin`, `nature_station`, `qualification_donnees_station`, `superficie_reelle`, `superficie_topo`, `type_entite_hydro`, `type_station` |
 | [`fr_hydroportail`](providers/fr_hydroportail.md) | `label` | — | — | — | `entityStatus`, `site_bookmarkCode`, `site_label` |
 | [`ie_opw`](providers/ie_opw.md) | `station_name` | `WTO_OBJECT` | `CATCHMENT_SIZE` (km²) | — | `FFWS`, `RBD`, `Stn_Class`, `catchment_name`, `station_gauge_datum`, `station_gauge_datum_unit`, `station_status` |
-| [`is_imo`](providers/is_imo.md) | `station_name` | `river` | — | — | — |
+| [`is_imo`](providers/is_imo.md) | `station_name` | `river` | — | — | `active`, `owner`, `site_name`, `site_no`, `station_created`, `station_elevation`, `station_type` |
 | [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) | `basin_name`, `macroarea_name`, `maintainer`, `municipality_name`, `owner`, `province_name`, `region_name`; `river_gauge_datum` (m) |
 | [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) | `NAME_D`, `NAME_DE`, `NAME_E`, `NAME_EN`, `NAME_L`, `NAME_LD` |
 | [`it_piemonte`](providers/it_piemonte.md) | `denominazione`, `name`, `stazione` | `corso_acqua`, `river` | `basin_surface`, `superficie_bacino` (km2) | `quota_stazione`, `quote` (m) | `area`, `bacino_idrografico`, `basin`, `codice_istat_comune`, `codice_stazione`, `comune`, `data_fine_dati`, `data_inizio_dati`, `date_start_publication`, `indirizzo_localita`, `locality`, `municipality`, `note`, `periodo`, `province`, `province_sign`, `region`, `sigla_prov`, `station_type`, `tipo_staz`; `zero_hydrometric`, `zero_idrometrico` (m) |
@@ -604,12 +604,19 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
-<summary><code>is_imo</code> (2 fields)</summary>
+<summary><code>is_imo</code> (9 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- |
-| `station_name` | `station_name` | No | `String` | `wiskiweb_surface_water_filters` | Not documented | - |
-| `river` | `water_body_name` | No | `String` | `wiskiweb_surface_water_filters` | Not documented | - |
+| `station_name` | `station_name` | No | `String` | `wiskiweb_surface_water_filters` | Station name published by IMO. | [Agency docs](https://vedurstofa.wiskiweb.kisters.cloud/config/config.json) |
+| `river` | `water_body_name` | No | `String` | `wiskiweb_surface_water_filters` | Watercourse name published by IMO; preserves IMO's '---' placeholder verbatim on V486, V574, and V633. | [Agency docs](https://vedurstofa.wiskiweb.kisters.cloud/config/config.json) |
+| `site_no` | - | Yes | `String` | `wiskiweb_surface_water_filters` | Not documented | - |
+| `site_name` | - | Yes | `String` | `wiskiweb_surface_water_filters` | Not documented | - |
+| `owner` | - | Yes | `String` | `wiskiweb_surface_water_filters` | Not documented | - |
+| `station_type` | - | Yes | `String` | `wiskiweb_surface_water_filters` | Station type label published by IMO. | [Agency docs](https://vedurstofa.wiskiweb.kisters.cloud/config/config.json) |
+| `active` | - | Yes | `String` | `wiskiweb_surface_water_filters` | Operational status label published by IMO ('Í Rekstri' for active stations, '0 mælir' for benchmark gauges). As listed on 19 December 2026; may since have changed. | [Agency docs](https://vedurstofa.wiskiweb.kisters.cloud/config/config.json) |
+| `station_created` | - | Yes | `Date` | `wiskiweb_surface_water_filters` | Station creation or start date published by IMO. | [Agency docs](https://vedurstofa.wiskiweb.kisters.cloud/config/config.json) |
+| `station_elevation` | - | Yes | `Float64` | `wiskiweb_surface_water_filters` | Station elevation above sea level as published by IMO without a stated unit or vertical datum; preserves 0.0 values verbatim (including inland gauges). | [Agency docs](https://vedurstofa.wiskiweb.kisters.cloud/config/config.json) |
 
 </details>
 
