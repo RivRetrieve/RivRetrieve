@@ -32,8 +32,13 @@ archive.
   `station_metadata.py` leaves a name unpublished where a station has several.
 - The native table keeps only a count when a station has several names, and holds
   none of the extra fields below. It must be rebuilt from the retained listing.
-- The archive has no `declarations/uk_ea/station_metadata.json`, and
-  `tests/source/test_uk_ea_catalogue.py` there asserts the earlier format.
+- The archive has no `declarations/uk_ea/station_metadata.json`. The earlier
+  review is embedded in `declarations/uk_ea/catalogue.json` as
+  `station_metadata_review`; replace it rather than keeping both. Archive code
+  that expects the earlier state must change with it:
+  `tests/test_station_metadata_review.py` (`IN_FLIGHT_PORTS`),
+  `verification/uk_ea/catalogue.py` (the name-count columns) and
+  `tests/source/test_uk_ea_catalogue.py`.
 
 Counts below come from the retained 19 December 2026 listing
 (`uk-ea-stations-listing-full`), for the 2,984 stations in the catalogue.
@@ -69,33 +74,39 @@ Counts below come from the retained 19 December 2026 listing
 - **`status`** is a list of EA's labels, for example
   `["Suspended", "Level Suspended"]`. EA publishes each status as a web
   identifier with a label. Each identifier has exactly one label in the listing,
-  so leaving out the identifiers loses nothing.
+  so leaving out the identifiers loses nothing. EA's reference mentions only
+  active, suspended and closed, so do not explain "Level Suspended" or "Flow
+  Suspended" beyond their labels.
+- **Order.** Keep list values in the order EA publishes them, without implying
+  that the order means anything.
 - **Condition fields go out of date.** `status`, `statusReason` and
   `dataQualityMessage` describe the station on 19 December 2026. State that date
   in each of the three column descriptions and in the station metadata notice.
   They are information only: they must not filter stations or affect fetching.
   RivRetrieve has no agreed schedule for refreshing packaged catalogues, and the
   maintainer accepted publishing them with that known.
-- **Withhold four fields**, with reasons in the archive declaration:
+- **Withhold these fields**, with reasons in the archive declaration:
   `rloiStationLink` and `nrfaStationURL` only repeat `RLOIid` and
-  `nrfaStationID` as web addresses, and `easting` and `northing` give a second
-  position that EA's reference does not define.
+  `nrfaStationID` as web addresses, and `easting` and `northing` repeat the
+  station's position in a second form. Also record `type` and `observedProperty`
+  as withheld, because they repeat what the station-products already say.
 - **Reuse the 19 December listing.** Do not make a new capture. Published
   stations, coordinates, products, station-products and series must be the same
   after the rebuild, so any difference there signals a mistake.
 
-EA's retained Hydrology API reference defines most of these fields. Follow the
-guide's rule for descriptions: summarise what EA documents, and do not guess
-where it documents nothing. The snapshot date is RivRetrieve's own fact and is
+EA's retained Hydrology API reference has a definition for all 13 fields. Follow
+the guide's rule for descriptions: summarise what EA documents and add no
+guesses. The snapshot date is RivRetrieve's own fact and is
 required either way.
 
 ## Branches and delivery
 
-- **Merge current `main` into the port first**, through a reviewed pull request
+- **Start by merging current `main` into the port**, through a reviewed pull request
   to `port/uk-ea`. This replaces the "do not merge `main`" rule in the
   [integration vision](2026-12-21-uk-ea-provider-integration.md), which applied
-  only to that Effort. The merge and the `uk_ea` change can share one pull
-  request if the port would not pass its checks between them.
+  only to that Effort. The merge and the `uk_ea` change will need to share
+  one pull request: `main` has removed the shared metadata functions that
+  `uk_ea` imports, so the merge alone would break it.
 - **Do not merge the port into `main`.** That waits for Thiago's explicit
   approval in [#598](https://github.com/RivRetrieve/RivRetrieve/issues/598).
 - Keep merge history. Do not squash a pull request whose catalogue provenance
