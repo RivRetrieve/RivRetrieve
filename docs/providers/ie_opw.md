@@ -10,7 +10,7 @@
 | Read from | Public OPW Hydro-Data service (`waterlevel.ie/hydro-data`) |
 | Quantities | Discharge, stage, water temperature |
 | Stations in the catalogue | 385 river gauges (`00001..41000`). Availability depends on station and quantity |
-| Station metadata | Station name, water-body name, and drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, drainage area, plus basin, class, status, and staff-gauge datum extra fields. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit; OPW asks regular automated systems to notify `waterlevel@opw.ie`. Inspect with `rr.policy("ie_opw")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by OPW | Creative Commons Attribution 4.0 International (CC BY 4.0); source attribution required |
@@ -118,7 +118,9 @@ Station metadata across the `385` river gauges exposes `station_name` (`385` gau
 elevation field is declared in `rr.metadata_fields("ie_opw")`) because
 `station_elevation` is blank across river stations and `station_gauge_datum`
 records local staff-gauge zero height above Ordnance Datum rather than station
-elevation.
+elevation. Pass `extra=True` to `rr.metadata(...)` to access curated station
+columns including `Stn_Class`, `station_status`, `RBD`, `catchment_name`,
+`FFWS`, `station_gauge_datum`, and `station_gauge_datum_unit`.
 
 ## What you can retrieve
 
