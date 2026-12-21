@@ -109,8 +109,25 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
         assert absent["drainage_area_km2"].null_count() == absent.height
         prov_fields = all_fields.filter(pl.col("provider_id") == provider)
         assert "drainage_area_km2" not in prov_fields["core_column"].drop_nulls().to_list()
-    assert "lakeArea" not in all_fields["source_field"]
-    assert "regulationArea" not in all_fields["source_field"]
+    nve_extra_areas = all_fields.filter(
+        (pl.col("provider_id") == "no_nve") & pl.col("source_field").is_in(["lakeArea", "regulationArea"])
+    )
+    assert nve_extra_areas.height == 2
+    assert nve_extra_areas["core_column"].is_null().all()
+    assert "annualRunoff" not in all_fields["source_field"]
+    assert "heightHypso50" not in all_fields["source_field"]
+
+    syke_fields = all_fields.filter(pl.col("provider_id") == "fi_syke")
+    assert "water_body_name" not in syke_fields["core_column"].drop_nulls().to_list()
+    assert {"VesalNimi", "PaaVesalNimi", "JarviNimi", "Tila_Id"} <= set(syke_fields["source_field"])
+    assert "Omschrijving" in set(all_fields.filter(pl.col("provider_id") == "nl_rws")["source_field"])
+    assert {"stationOwnerName", "operatorName", "stationUid"} <= set(
+        all_fields.filter(pl.col("provider_id") == "dk_vanda")["source_field"]
+    )
+    assert {"benchmark", "nhmp", "hydrometric-area", "opened"} <= set(
+        all_fields.filter(pl.col("provider_id") == "uk_nrfa")["source_field"]
+    )
+    assert "station_id" not in set(all_fields.filter(pl.col("provider_id") == "ie_opw")["source_field"])
 
 
 @pytest.mark.parametrize(
