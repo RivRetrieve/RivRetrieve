@@ -44,8 +44,9 @@ from rivretrieve._internal.providers.de_niwis.fetch import (
     DeNiwisRequestPlanner,
 )
 from rivretrieve._internal.providers.de_niwis.series import validate_station_id
-from rivretrieve._internal.providers.registration import CatalogueOnly
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_planning import ConsumerNeed
+from rivretrieve._internal.request_policy import ConstraintBasis
 from rivretrieve._internal.source_acquisition import SourceResponseMeaning
 from rivretrieve._internal.source_series import ParsedSeries, SeriesScope, SeriesWindow
 from rivretrieve._internal.transport import (
@@ -384,7 +385,14 @@ def test_execute_planner_fetch_propagates_http_failures_without_masking(status_c
     assert failed.meaning is SourceResponseMeaning.UNSPECIFIED
 
 
-def test_declaration_stays_catalogue_only_in_step4() -> None:
-    assert isinstance(declaration.observations, CatalogueOnly)
+def test_declaration_wires_live_stages_and_verified_policy() -> None:
+    assert isinstance(declaration.observations, LiveStages)
     assert [p.service_id for p in declaration.service_policies] == [SERVICE_ID]
-    assert declaration.service_policies[0].operations == ("catalogue_capture",)
+    policy = declaration.service_policies[0]
+    assert policy.operations == ("observations", "catalogue_capture")
+    assert policy.recommendations.minimum_interval_seconds == 0.5
+    assert policy.recommendations.max_in_flight == 2
+    assert policy.recommendations.request_window_days == 14_000
+    assert policy.max_window_days_restriction is not None
+    assert policy.max_window_days_restriction[0] == 14_999
+    assert policy.max_window_days_restriction[1] is ConstraintBasis.CORRECTNESS_BOUND
