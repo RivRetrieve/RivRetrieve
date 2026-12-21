@@ -139,7 +139,7 @@ def parse_demarcaciones_html(content: bytes) -> tuple[BasinIndexLink, ...]:
             continue
         if cleaned.startswith("./"):
             cleaned = cleaned[2:]
-        if "/" in cleaned or ":" in cleaned:
+        if "/" in cleaned or ":" in cleaned or not cleaned.casefold().endswith(".asp"):
             continue
         decoded = _percent_decode_utf8(cleaned)
         matched = _EXPECTED_PAGE_BY_LOWER.get(decoded.casefold())
@@ -208,7 +208,13 @@ def normalize_cedex_csv_url(raw_href: str) -> tuple[str, str, Literal["afliq", "
     table: Literal["afliq", "estaf"] = "afliq" if decoded_filename == "afliq.csv" else "estaf"
 
     decoded_basin = _percent_decode_utf8(basin_seg).strip()
-    if not decoded_basin or decoded_basin in {".", ".."} or "/" in decoded_basin:
+    if (
+        not decoded_basin
+        or decoded_basin in {".", ".."}
+        or "/" in decoded_basin
+        or "\\" in decoded_basin
+        or any(ord(ch) < 32 or ord(ch) == 127 for ch in decoded_basin)
+    ):
         raise ValueError(f"es_cedex CSV URL has invalid basin segment {basin_seg!r}: {raw_href!r}")
 
     encoded_basin = _percent_encode_segment(decoded_basin)
@@ -282,6 +288,8 @@ def discover_cedex_artifacts(
     editions = sorted({item.edition for item in artifacts})
     if len(editions) != 1:
         raise ValueError(f"es_cedex discovered conflicting yearbook editions across basins: {editions!r}")
+    if len({item.url for item in artifacts}) != len(artifacts):
+        raise ValueError("es_cedex discovered duplicate CSV URLs across basins")
     return CedexDiscoveryResult(edition=editions[0], artifacts=artifacts)
 
 

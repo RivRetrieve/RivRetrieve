@@ -123,6 +123,7 @@ def test_normalize_cedex_csv_url_rules_and_fail_closed() -> None:
         "https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/../EBRO/afliq.csv",
         "https://ceh.cedex.es/anuarioaforos/anuario-2021-2023/EBRO/afliq.csv",
         "https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/EBRO/afliqc.csv",
+        "https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/EBRO%5CFOO/afliq.csv",
         "https://ceh.cedex.es/other/anuario-2021-2022/EBRO/afliq.csv",
     ):
         with pytest.raises(ValueError):

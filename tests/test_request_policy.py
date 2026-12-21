@@ -573,18 +573,25 @@ def test_publisher_service_policy_tls_ciphers_validation_and_propagation() -> No
         "   ",
         "DEFAULT :AES256-GCM-SHA384",
         "DEFAULT\nAES256-GCM-SHA384",
-        "DEFAULT:@SECLEVEL=0",
-        "DEFAULT:@SECLEVEL=1",
-        "default:@seclevel=1",
         "DEFAULT:Ñ",
     ):
-        with pytest.raises(ValueError, match="tls_ciphers"):
+        with pytest.raises(ValueError, match="non-empty ASCII cipher list"):
             PublisherServicePolicy(
                 service_id="sample.bad_tls",
                 host_origins=("https://ceh.cedex.es",),
                 operations=("catalogue_capture",),
                 recommendations=OperatingRecommendation(minimum_interval_seconds=0.5, max_in_flight=1),
                 tls_ciphers=bad_ciphers,
+            )
+
+    for bad_seclevel in ("DEFAULT:@SECLEVEL=0", "DEFAULT:@SECLEVEL=1", "default:@seclevel=1"):
+        with pytest.raises(ValueError, match="@SECLEVEL=0/1"):
+            PublisherServicePolicy(
+                service_id="sample.bad_seclevel",
+                host_origins=("https://ceh.cedex.es",),
+                operations=("catalogue_capture",),
+                recommendations=OperatingRecommendation(minimum_interval_seconds=0.5, max_in_flight=1),
+                tls_ciphers=bad_seclevel,
             )
 
     with pytest.raises(ValueError, match="https"):

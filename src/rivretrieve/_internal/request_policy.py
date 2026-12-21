@@ -116,7 +116,7 @@ def _validate_origin(origin: str) -> str:
     return f"{split.scheme.lower()}://{authority}"
 
 
-_TLS_CIPHER_STRING_RE = re.compile(r"^[A-Za-z0-9:+!@._-]+$")
+_TLS_CIPHER_STRING_RE = re.compile(r"^[A-Za-z0-9:+!@.=_-]+$")
 
 
 def _validate_tls_ciphers(value: object, host_origins: tuple[str, ...]) -> str:
