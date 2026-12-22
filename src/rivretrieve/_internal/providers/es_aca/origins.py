@@ -154,7 +154,10 @@ _CATALOGUE_SOURCE_FACTS = {
         "source.station.hprm_universe",
         "source.station.wfs_control_auto",
     ),
-    "product": ("source.product.socrata_views",),
+    "product": (
+        "source.product.socrata_views",
+        "source.product.series_physical_meaning",
+    ),
     "station_product": (
         "source.station_product.hprm_daily_census",
         "source.station_product.five_min_census",
@@ -169,6 +172,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
     extra_required_facts=(
         "source.station.crs_epsg25831",
+        "source.series.identity_and_quality",
         "source.provider.citation",
         "source.provider.terms",
         "source.provider.avis_legal_terms",
@@ -232,6 +236,9 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/es_aca/origins.py", "STATION_CATALOGUE_ORIGINS"),
     ("src/rivretrieve/_internal/providers/es_aca/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/es_aca/origins.py", "STATION_METADATA_NOTICE"),
+    ("src/rivretrieve/_internal/providers/es_aca/series.py", "PRODUCT_SPECS"),
+    ("src/rivretrieve/_internal/providers/es_aca/series.py", "physical_facts"),
+    ("src/rivretrieve/_internal/providers/es_aca/series.py", "catalogue_source_descriptions"),
     ("src/rivretrieve/_internal/providers/es_aca/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/es_aca/generate_catalogue.py", "read_catalogue_sources"),
 )

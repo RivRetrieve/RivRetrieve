@@ -338,6 +338,8 @@ def _sample_provenance():
             facts=(
                 "source.station.hprm_universe",
                 "source.product.socrata_views",
+                "source.product.series_physical_meaning",
+                "source.series.identity_and_quality",
                 "source.station_product.hprm_daily_census",
                 "source.station_product.five_min_census",
             ),
@@ -519,15 +521,28 @@ def test_build_catalogue_reprojects_epsg25831_and_emits_v4_metadata_and_terms() 
     assert abrera["latitude"] == pytest.approx(41.51074567322688, abs=1e-6)
     assert abrera["longitude"] == pytest.approx(1.9173103834211498, abs=1e-6)
 
-    # Four unified products with conservative Step 2 unknown temporal/statistic metadata
+    # Four unified products with verified Step 3 PhysicalFacts projection
     products = {r["product_id"]: r for r in catalogue.products.to_dicts()}
     assert set(products) == {"daily_discharge", "daily_stage", "5min_discharge", "5min_stage"}
     assert products["daily_discharge"]["observed_property"] == "discharge"
     assert products["daily_discharge"]["unit"] == "m3/s"
-    assert products["daily_discharge"]["frequency"] == "unknown"
-    assert products["daily_discharge"]["statistic"] == "unknown"
+    assert products["daily_discharge"]["frequency"] == "P1D"
+    assert products["daily_discharge"]["statistic"] == "mean"
+    assert products["daily_discharge"]["period_type"] == "calendar_day"
+    assert products["daily_discharge"]["period_anchor"] == "unknown"
     assert products["5min_stage"]["observed_property"] == "stage"
     assert products["5min_stage"]["unit"] == "m"
+    assert products["5min_stage"]["frequency"] == "PT5M"
+    assert products["5min_stage"]["statistic"] == "unknown"
+    assert products["5min_stage"]["period_type"] == "unknown"
+    assert products["5min_stage"]["period_anchor"] == "unknown"
+
+    # Verified product-level SourceDescriptions (4 products, origin='catalogue')
+    assert len(catalogue.source_descriptions.descriptions) == 4
+    assert {d.product_id for d in catalogue.source_descriptions.descriptions} == set(products)
+    assert all(
+        d.identity.origin == "catalogue" and d.station_id is None for d in catalogue.source_descriptions.descriptions
+    )
 
     # Empirical station_products pairs only (7 empirically observed pairs in synthetic fixture)
     pairs = set(catalogue.station_products.select("station_id", "product_id").iter_rows())
@@ -585,6 +600,12 @@ def test_packaged_es_aca_offline_discovery_metadata_and_policy() -> None:
         "daily_discharge",
         "daily_stage",
     ]
+    daily_rows = frame.filter(pl.col("product_id").str.starts_with("daily_"))
+    assert daily_rows["frequency"].unique().to_list() == ["P1D"]
+    assert daily_rows["statistic"].unique().to_list() == ["mean"]
+    five_min_rows = frame.filter(pl.col("product_id").str.starts_with("5min_"))
+    assert five_min_rows["frequency"].unique().to_list() == ["PT5M"]
+    assert five_min_rows["statistic"].unique().to_list() == [None]
     station_ids = set(frame["station_id"].unique().to_list())
     assert {"EA005_C4005", "EA041", "EA111", "EA112", "EA072a"}.issubset(station_ids)
     assert all(sid.startswith("EA") for sid in station_ids)
