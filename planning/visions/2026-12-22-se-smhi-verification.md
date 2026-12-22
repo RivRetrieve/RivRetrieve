@@ -186,7 +186,8 @@ listings (retrying once on any transient cold error before concluding absence):
 3. **Controlled `verify.py` runs & scratch hygiene:**
    - Run controlled `verify.py` on the final reviewed commits covering:
      - `tests/test_catalogue_origin_certification.py` (for `se_smhi`, passing
-       `--catalogue-inputs --reviewed-declaration-sha <ARCHIVE_SHA>`, triggering
+       `--catalogue-inputs --reviewed-declaration-sha <CODE_SHA>` matching
+       `--reviewed-code-sha`, triggering
        `tests/source/test_se_smhi_catalogue.py` AND
        `tests/source/test_station_metadata_sources.py`),
      - `tests/test_catalogue_descriptor.py` and `tests/test_station_metadata_areas.py` (for `se_smhi`),
