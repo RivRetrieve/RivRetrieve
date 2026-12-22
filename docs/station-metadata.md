@@ -903,13 +903,13 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 
 | Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `name` | `station_name` | No | `String` | - | `smhi_hydroobs_parameters` | Not documented | - |
-| `catchmentSize` | `drainage_area_km2` | No | `Float64` | `km2` | `smhi_hydroobs_parameters` | Drainage area in km² from SMHI HydroObs parameter listings; upstream sentinels -9999.0 and 0.0 are masked to null. | [Agency docs](https://www.smhi.se/data/hitta-data-for-en-plats/ladda-ner-observationer-fran-sjoar-och-vattendrag) |
+| `name` | `station_name` | No | `String` | - | `smhi_hydroobs_parameters` | Station name published in SMHI HydroObs parameter listings. | [Agency docs](https://opendata.smhi.se/hydroobs/resources/station) |
+| `catchmentSize` | `drainage_area_km2` | No | `Float64` | `km2` | `smhi_hydroobs_parameters` | Drainage area in km² from SMHI HydroObs parameter listings. Preserves SMHI's published numeric values verbatim, including 203 stations with -9999.0 (SMHI's missing-area sentinel) and 1 station (90050) with 0.0. | [Agency docs](https://www.smhi.se/data/hitta-data-for-en-plats/ladda-ner-observationer-fran-sjoar-och-vattendrag) |
 | `catchmentName` | - | Yes | `String` | - | `smhi_hydroobs_parameters` | Main river basin name (huvudavrinningsområde), not necessarily the local river at the gauge; empty source strings are normalized to null. | [Agency docs](https://opendata.smhi.se/xsd/hydroobs_v1.xsd) |
 | `catchmentNumber` | - | Yes | `Int64` | - | `smhi_hydroobs_parameters` | SMHI catchment identifier code (huvudavrinningsområdesnummer or coastal basin code). | [Agency docs](https://opendata.smhi.se/xsd/hydroobs_v1.xsd) |
 | `owner` | - | Yes | `String` | - | `smhi_hydroobs_parameters` | Station operator or data owner (SMHI, Extern, Extern/SMHI, or '-' verbatim on 176 historical water-temperature stations with unspecified third-party owners). | [Agency docs](https://opendata.smhi.se/hydroobs/resources/station) |
 | `measuringStations` | - | Yes | `String` | - | `smhi_hydroobs_parameters` | SMHI network classification: CORE (SMHIs stationsnät, maintained and quality-checked by SMHI) or ADDITIONAL (Övriga stationer, third-party agreement stations). | [Agency docs](https://opendata.smhi.se/hydroobs/resources/station) |
-| `active` | - | Yes | `Boolean` | - | `smhi_hydroobs_parameters` | Whether SMHI marks the station as currently active ('live') in the HydroObs listing. | [Agency docs](https://opendata.smhi.se/hydroobs/resources/station) |
+| `active` | - | Yes | `Boolean` | - | `smhi_hydroobs_parameters` | Whether SMHI marks the station as active ('live') in the HydroObs listing. As listed on 2026-12-21; may since have changed. | [Agency docs](https://opendata.smhi.se/hydroobs/resources/station) |
 
 </details>
 

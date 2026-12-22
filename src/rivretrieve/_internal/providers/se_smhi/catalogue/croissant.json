@@ -77,7 +77,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "ac9c978c1c9caf27bfd9b3a8f69772f97cd69777535adc4d1c942f2171ceb593",
+      "sha256": "55e0c302abd426e9028308ffc592f862bce2f20a20d165121fa58addf4f71531",
       "contentSize": "62183 B"
     },
     {
@@ -125,7 +125,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "a8c6f3485facaaf964c9b30d73d86241d8564080d215f0d9427dc0518cc6ba2a",
+      "sha256": "ca88b9d9c20de0295414e226ac598c937d8f127c81e306491466e48f1a52f650",
       "contentSize": "118 B"
     },
     {
@@ -157,16 +157,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "614fe06c71c498e3623f82be38a34cab679fe5d6d7d461abe2bb7ac86b4471ec",
-      "contentSize": "17372 B"
+      "sha256": "407958380d873519d635e30598b34d150fefcf471092c001e0e0a8f7910f375c",
+      "contentSize": "17428 B"
     },
     {
       "@id": "metadata_fields.json",
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "35c09b5fe5220dc47a6ce37ebbd8cbd9adf04d5b1055290ce0be7ae3afa61eec",
-      "contentSize": "3545 B"
+      "sha256": "6b9c5d0a9f0863c4cd02bd3ac2389bc4927b11bfd7db883e08219cf5af023a35",
+      "contentSize": "3786 B"
     }
   ],
   "recordSet": [
@@ -1057,7 +1057,7 @@
           }
         }
       ],
-      "description": "Station metadata from the Swedish Meteorological and Hydrological Institute (SMHI, https://opendata-download-hydroobs.smhi.se/api/version/1.0/), published under Creative commons Erkännande 4.0 SE (CC BY 4.0 SE; attribute SMHI and indicate changes). Combines 878 unique stations across in-scope river parameters 1 (daily discharge), 2 (15-min discharge), 10 (monthly discharge), and 4 (historical 1946-2003 river water temperature). Parameter 3 (Vattenstånd, 10 large lakes) and snow/ice parameters 5-9 are excluded. Network classification distinguishes CORE (SMHIs stationsnät, maintained and quality-checked by SMHI) from ADDITIONAL (Övriga stationer, third-party stations); owner='-' is preserved verbatim on the 176 historical water-temperature stations where no owner name is published. catchmentName is Sweden's main river basin (huvudavrinningsområde), not necessarily the local river at the gauge (water_body_name remains unmapped), and gauge elevation is not published by SMHI HydroObs (elevation_m remains unmapped). Missing-coordinate sentinels (0.0, 0.0) on 6 inactive stations and drainage-area sentinels (catchmentSize <= 0.0: -9999.0 on 203 stations and 0.0 on station 90050) are masked to null; empty catchmentName strings are normalized to null."
+      "description": "Station metadata from the Swedish Meteorological and Hydrological Institute (SMHI, https://opendata-download-hydroobs.smhi.se/api/version/1.0/), published under Creative commons Erkännande 4.0 SE (CC BY 4.0 SE; attribute SMHI and indicate changes). Combines 878 unique stations across in-scope river parameters 1 (daily discharge), 2 (15-min discharge), 10 (monthly discharge), and 4 (historical 1946-2003 river water temperature). Parameter 3 (Vattenstånd, 10 large lakes) and snow/ice parameters 5-9 are excluded. Network classification distinguishes CORE (SMHIs stationsnät, maintained and quality-checked by SMHI) from ADDITIONAL (Övriga stationer, third-party stations); owner='-' is preserved verbatim on the 176 historical water-temperature stations where no owner name is published. catchmentName is Sweden's main river basin (huvudavrinningsområde), which can differ from the local river at the gauge (water_body_name remains unmapped), and gauge elevation is not published by SMHI HydroObs (elevation_m remains unmapped). catchmentSize (mapped to drainage_area_km2 in km²) preserves SMHI's published numeric values verbatim, including 203 stations with -9999.0 (SMHI's missing-area sentinel) and 1 station (90050) with 0.0. active reflects SMHI's station listing as listed on 2026-12-21 and may since have changed. Missing-coordinate sentinels (0.0, 0.0) on 6 inactive stations are masked to null in stations.parquet, and empty catchmentName strings are normalized to null."
     },
     {
       "@id": "provenance_facts",
@@ -1595,8 +1595,8 @@
     "@type": "sc:MediaObject",
     "identifier": "se-smhi-native-parquet",
     "name": "Adopted retained input",
-    "sha256": "b9ff9a233ae7a8328310417c5b41502867221e0771d53c424d071f453d7dca82",
-    "contentSize": "66977 B",
+    "sha256": "25253882d2265639db077390b8186b4a0d77505003a00a52d3ae4eb16d6b89c9",
+    "contentSize": "62554 B",
     "additionalProperty": [
       {
         "@type": "sc:PropertyValue",
@@ -1606,12 +1606,12 @@
       {
         "@type": "sc:PropertyValue",
         "name": "collection_id",
-        "value": "se_smhi-catalogue-native-2026-12-21-v1"
+        "value": "se_smhi-catalogue-native-2026-12-22-v1"
       },
       {
         "@type": "sc:PropertyValue",
         "name": "manifest_sha256",
-        "value": "80a6270542303cc54d06923743e6411692c82556bfc27db97257bd647a067ed2"
+        "value": "b7559de0ee39c83c46e0f387a490caf79b24d8dee1da83d8a4ab06704801d8b7"
       },
       {
         "@type": "sc:PropertyValue",
