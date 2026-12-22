@@ -58,6 +58,7 @@ _PROVENANCE_PROVIDER_IDS = {
     "it_arpae",
     "it_bolzano",
     "it_piemonte",
+    "it_sir",
     "lt_lhmt",
     "nl_rws",
     "no_nve",
