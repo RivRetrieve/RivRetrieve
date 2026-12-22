@@ -130,14 +130,24 @@ def build_consumer_settlement(
     acquisition_id: str,
     calls: tuple[str, ...],
     retrieved_at: datetime | None,
+    emit_observed_success: bool = True,
 ) -> tuple[tuple[SourceSeries, ...], InventorySnapshot, tuple[RetrievalOutcome, ...]]:
-    """Build complete-window inventory and dynamic 1:N outcomes (``SUCCESS``, ``EMPTY``, or ``NO_MATCH``)."""
+    """Build complete-window inventory and dynamic 1:N outcomes (``SUCCESS``, ``EMPTY``, or ``NO_MATCH``).
+
+    Socrata queries filter only by ``(codi_estacio, tipus_variable)`` (never by
+    ``codi_variable`` or caller predicates), so ``InventorySnapshot.scope``
+    always records the unrestricted ``(es_aca, station, product)`` scope while
+    caller ``scope`` restricts known-series ``EMPTY`` and explicit ``NO_MATCH``
+    settlement. Set ``emit_observed_success=False`` when per-page
+    ``OutcomeStatus.SUCCESS`` outcomes were already emitted during pagination.
+    """
     product_str = str(product)
-    effective_scope = scope or SeriesScope(
+    inventory_scope = SeriesScope(
         provider_ids=(_PROVIDER_ID,),
         station_ids=(station,),
         product_ids=(product_str,),
     )
+    effective_scope = scope or inventory_scope
     known_concrete = concrete_known_series(known_series, station=station, product=product, scope=effective_scope)
     observed_by_id = {item.series_id: item for item in observed_series}
     known_by_id = {item.series_id: item for item in known_concrete}
@@ -148,7 +158,7 @@ def build_consumer_settlement(
     evidence = tuple(f"source-call:{call_id}" for call_id in calls) if calls else (f"source-call:{acquisition_id}",)
     inventory = InventorySnapshot(
         snapshot_id=stable_id(acquisition_id, station, product_str, "inventory", *calls),
-        scope=effective_scope,
+        scope=inventory_scope,
         members=tuple(observed_by_id),
         member_facts=tuple(
             (series_id, tuple(f.facts_id for f in item.facts)) for series_id, item in observed_by_id.items()
@@ -162,21 +172,22 @@ def build_consumer_settlement(
     )
 
     outcomes: list[RetrievalOutcome] = []
-    for series_id, item in observed_by_id.items():
-        outcomes.append(
-            RetrievalOutcome(
-                outcome_id=stable_id(acquisition_id, station, product_str, series_id, "success", *calls),
-                series_id=series_id,
-                station_id=station,
-                product_id=product_str,
-                window=window,
-                status=OutcomeStatus.SUCCESS,
-                facts_ids=tuple(f.facts_id for f in item.facts),
-                reason=None,
-                retrieved_at=retrieved_at,
-                calls=calls,
+    if emit_observed_success:
+        for series_id, item in observed_by_id.items():
+            outcomes.append(
+                RetrievalOutcome(
+                    outcome_id=stable_id(acquisition_id, station, product_str, series_id, "success", *calls),
+                    series_id=series_id,
+                    station_id=station,
+                    product_id=product_str,
+                    window=window,
+                    status=OutcomeStatus.SUCCESS,
+                    facts_ids=tuple(f.facts_id for f in item.facts),
+                    reason=None,
+                    retrieved_at=retrieved_at,
+                    calls=calls,
+                )
             )
-        )
 
     for series_id, item in known_by_id.items():
         if series_id in observed_by_id:
@@ -196,7 +207,7 @@ def build_consumer_settlement(
             )
         )
 
-    if not outcomes:
+    if not observed_by_id and not outcomes:
         reason = f"No ACA Socrata observations returned for {station}/{product_str} in requested window"
         if effective_scope.restriction is RestrictionKind.EXPLICIT and (
             effective_scope.variants or effective_scope.series_ids

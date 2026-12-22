@@ -430,19 +430,8 @@ def parse_socrata_rows(
                 descripcio_variable=descripcio_variable,
                 known_series=known_series,
             )
-            if descripcio_variable is not None:
-                existing_desc = series.identity.description
-                if existing_desc is None:
-                    series = series.model_copy(
-                        update={"identity": series.identity.model_copy(update={"description": descripcio_variable})}
-                    )
-                elif existing_desc != descripcio_variable:
-                    raise UnsupportedSourceStructureError(
-                        f"es_aca Socrata row has conflicting descripcio_variable for codi_variable {codi_variable!r}: "
-                        f"{existing_desc!r} != {descripcio_variable!r}"
-                    )
             series_by_code[codi_variable] = series
-        elif descripcio_variable is not None:
+        if descripcio_variable is not None:
             existing_desc = series.identity.description
             if existing_desc is None:
                 series = series.model_copy(

@@ -3,16 +3,23 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from rivretrieve._internal.coverage import RequestedInterval
+from rivretrieve._internal.driver import drive
 from rivretrieve._internal.engine import (
     Daily,
     DailyLabelTime,
     DayDefinition,
+    ObservationRequest,
     Payload,
+    ProductWindowDeclarations,
+    ProviderConfig,
+    RequestedWindow,
     SourceCallOrigin,
     StopConvention,
     Unit,
@@ -41,6 +48,7 @@ from rivretrieve._internal.source_series import (
     SeriesScope,
     SeriesWindow,
 )
+from rivretrieve._internal.store import StoreRoot
 from rivretrieve._internal.transport import (
     HttpMethod,
     ReplaySafety,
@@ -50,6 +58,18 @@ from rivretrieve._internal.transport import (
     TransportResponse,
 )
 from rivretrieve._internal.window_planning import plan_windows
+from tests.test_internal_driver import _provenance
+
+
+@dataclass(frozen=True)
+class _EsAcaStages:
+    """Explicit stage bundle exercising es_aca Step 4 modules through driver.drive()."""
+
+    config: ProviderConfig = es_aca_config.config()
+    window_declarations: ProductWindowDeclarations = es_aca_config.window_declarations()
+    request_planner: es_aca_fetch.EsAcaRequestPlanner = es_aca_fetch.EsAcaRequestPlanner()
+    parse = staticmethod(es_aca_parse.parse)
+    parse_group = staticmethod(es_aca_parse.parse_group)
 
 
 class _RecordingTransport:
@@ -316,8 +336,11 @@ def test_keyset_pagination_3_pages_unseen_settlement_and_descripcio_continuity(m
     assert len(ea089_defs) == 1
     assert ea089_defs[0].identity.description == "EA089_Cabal riu Tordera"
 
+    ea089_page_outcomes = [o for ip in acq.interpretations for o in ip.parsed.outcomes if o.station_id == "EA089"]
+    assert len(ea089_page_outcomes) == 3
+    assert all(o.status is OutcomeStatus.SUCCESS for o in ea089_page_outcomes)
     by_station = {o.station_id: o for o in acq.outcomes}
-    assert by_station["EA089"].status is OutcomeStatus.SUCCESS
+    assert "EA089" not in by_station
     assert by_station["EA004"].status is OutcomeStatus.EMPTY
     assert by_station["EA004"].series_id == known_ea004.series_id
     assert by_station["EA052"].status is OutcomeStatus.NO_MATCH
@@ -505,7 +528,6 @@ def test_parse_group_and_parse_direct_contracts() -> None:
 
 
 def test_parse_parallel_codi_variable_ea101_jitter_and_explicit_selector_no_match(monkeypatch) -> None:
-    monkeypatch.setattr(es_aca_fetch, "PAGE_SIZE", 2)
     planner = es_aca_fetch.EsAcaRequestPlanner()
     cfg = es_aca_config.config()
 
@@ -613,3 +635,178 @@ def test_parse_parallel_codi_variable_ea101_jitter_and_explicit_selector_no_matc
     assert sum(ip.parsed.rows.height for ip in acq_conflict.interpretations) == 0
     assert [o.status for o in acq_conflict.outcomes] == [OutcomeStatus.UNRESOLVED]
     assert any(i.code == "source.unsupported_structure" for i in acq_conflict.issues)
+
+
+def test_planner_heterogeneous_daily_batching_avoids_cartesian_product_leakage() -> None:
+    planner = es_aca_fetch.EsAcaRequestPlanner()
+    cfg = es_aca_config.config()
+    needs = (
+        _need("EA001", "daily_discharge", datetime(2020, 1, 1), datetime(2020, 1, 5)),
+        _need("EA002", "daily_stage", datetime(2020, 1, 1), datetime(2020, 1, 5)),
+        _need("EA003", "daily_discharge", datetime(2020, 1, 1), datetime(2020, 1, 5)),
+        _need("EA003", "daily_stage", datetime(2020, 1, 1), datetime(2020, 1, 5)),
+    )
+    plan = planner.plan_observations(needs, {}, cfg)
+    # Must split into 3 non-Cartesian groups: {EA001: Q}, {EA002: H}, {EA003: Q+H}
+    assert len(plan.requests) == 3
+    by_where = {dict(req.request.params or {})["$where"]: req for req in plan.requests}
+    assert any("EA001" in w and "Cabal riu" in w and "Nivell riu" not in w for w in by_where)
+    assert any("EA002" in w and "Nivell riu" in w and "Cabal riu" not in w for w in by_where)
+    assert any("EA003" in w and "Cabal riu" in w and "Nivell riu" in w for w in by_where)
+
+    # Combined in-range + multi-chunk out-of-range 5-min span splits into disjoint in-range + ONE tail probe
+    combined = (_need("EA089", "5min_discharge", datetime(2019, 12, 1), datetime(2022, 12, 31, 23, 59, 59, 999999)),)
+    combined_plan = planner.plan_observations(combined, {}, cfg)
+    assert len(combined_plan.requests) == 2
+    r_in, r_tail = combined_plan.requests
+    assert r_in.fetch_window.start == WindowEndpoint(2019, 12, 1, 0, 0, 0, 0)
+    assert r_in.fetch_window.end == WindowEndpoint(2019, 12, 31, 23, 59, 59, 999999)
+    assert r_tail.fetch_window.start == WindowEndpoint(2020, 1, 1, 0, 0, 0, 0)
+    assert r_tail.fetch_window.end == WindowEndpoint(2022, 12, 31, 23, 59, 59, 999999)
+    assert r_in.fetch_window.end < r_tail.fetch_window.start
+
+
+def test_driver_drive_multipage_cache_reuse_subday_clipping_empty_pages_and_explicit_selector(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(es_aca_fetch, "PAGE_SIZE", 2)
+    store = StoreRoot(tmp_path / "store")
+
+    # 1. Exact-multiple-of-PAGE_SIZE 2-page chain (Page 1 = 2 rows, Page 2 = []) through driver.drive() + cache="reuse"
+    pages_daily = {
+        1: [
+            {
+                ":id": "d-1",
+                "dia": "2018-05-01T00:00:00.000",
+                "codi_estacio": "EA089",
+                "tipus_variable": "Cabal riu",
+                "codi_variable": "4343824",
+                "descripcio_variable": "EA089_Cabal riu Tordera",
+                "nivell_qualitat": "NQ_REV1",
+                "valor": "2.500",
+                "unitat_mesura": "m³/s",
+            },
+            {
+                ":id": "d-2",
+                "dia": "2018-05-02T00:00:00.000",
+                "codi_estacio": "EA089",
+                "tipus_variable": "Cabal riu",
+                "codi_variable": "4343824",
+                "descripcio_variable": "EA089_Cabal riu Tordera",
+                "nivell_qualitat": "NQ_REV0",
+                "valor": "3.100",
+                "unitat_mesura": "m³/s",
+            },
+        ],
+        2: [],
+    }
+    t_daily = _RecordingTransport(lambda req, n: _json_response(req, pages_daily[n]))
+    req_daily = ObservationRequest(
+        provider_id=ProviderId("es_aca"),
+        stations=("EA089",),
+        products=(ProductId("daily_discharge"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2018, 5, 1)),
+            WindowEndpoint.from_datetime(datetime(2018, 5, 5)),
+        ),
+    )
+    first = drive(
+        req_daily, _EsAcaStages(), provenance=_provenance(req_daily), transport=t_daily, cache="reuse", store=store
+    )
+    assert len(t_daily.requests) == 2
+    assert first.canonical_rows["value"].to_list() == pytest.approx([2.5, 3.1])
+    assert [o.status for o in first.outcomes] == [OutcomeStatus.SUCCESS]
+    assert all(inv.completeness is InventoryCompleteness.COMPLETE for inv in first.inventories)
+    assert all(o.status is not OutcomeStatus.NO_MATCH for o in first.outcomes)
+
+    # Second call reuses cache with 0 network calls!
+    t_offline = _RecordingTransport(lambda req, _n: (_ for _ in ()).throw(AssertionError(f"Unexpected call: {req}")))
+    reused = drive(
+        req_daily, _EsAcaStages(), provenance=_provenance(req_daily), transport=t_offline, cache="reuse", store=store
+    )
+    assert len(t_offline.requests) == 0
+    assert reused.canonical_rows["value"].to_list() == pytest.approx([2.5, 3.1])
+    assert [o.status for o in reused.outcomes] == [OutcomeStatus.SUCCESS]
+
+    # 2. Sub-day 5-minute window (12:00..13:00 when day has one row at 08:00) -> clipped EMPTY over 12:00..13:00
+    monkeypatch.setattr(es_aca_fetch, "PAGE_SIZE", 10)
+    t_subday = _RecordingTransport(
+        lambda req, _n: _json_response(
+            req,
+            [
+                {
+                    ":id": "f-1",
+                    "dia": "2018-05-02T00:00:00.000",
+                    "hora": "08:00",
+                    "codi_estacio": "EA089",
+                    "tipus_variable": "Cabal riu",
+                    "codi_variable": "4652827",
+                    "descripcio_variable": "EA089_Cabal riu_BDX",
+                    "nivell_qualitat": "NQ_REV1",
+                    "valor": "4.200",
+                    "unitat_mesura": "m³/s",
+                }
+            ],
+        )
+    )
+    req_subday = ObservationRequest(
+        provider_id=ProviderId("es_aca"),
+        stations=("EA089",),
+        products=(ProductId("5min_discharge"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2018, 5, 2, 12, 0)),
+            WindowEndpoint.from_datetime(datetime(2018, 5, 2, 13, 0)),
+        ),
+    )
+    subday_res = drive(req_subday, _EsAcaStages(), provenance=_provenance(req_subday), transport=t_subday)
+    assert subday_res.canonical_rows.height == 0
+    assert [o.status for o in subday_res.outcomes] == [OutcomeStatus.EMPTY]
+    assert subday_res.outcomes[0].window.start == datetime(2018, 5, 2, 12, 0)
+    assert subday_res.outcomes[0].window.end == datetime(2018, 5, 2, 13, 0)
+
+    # 3. Single-page empty HTTP 200 [] (out-of-range tail probe) -> exactly 1 NO_MATCH, no duplicate parse()
+    t_empty = _RecordingTransport(lambda req, _n: _json_response(req, []))
+    req_tail = ObservationRequest(
+        provider_id=ProviderId("es_aca"),
+        stations=("EA089",),
+        products=(ProductId("5min_discharge"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2022, 1, 1)),
+            WindowEndpoint.from_datetime(datetime(2023, 12, 31, 23, 59, 59)),
+        ),
+    )
+    tail_res = drive(req_tail, _EsAcaStages(), provenance=_provenance(req_tail), transport=t_empty)
+    assert len(t_empty.requests) == 1
+    assert [o.status for o in tail_res.outcomes] == [OutcomeStatus.NO_MATCH]
+    assert len([inv for inv in tail_res.inventories if all(e.startswith("source-call:") for e in inv.evidence)]) == 1
+    assert all(inv.completeness is InventoryCompleteness.COMPLETE for inv in tail_res.inventories)
+
+    # 4. RestrictionKind.EXPLICIT mismatch when station returns another codi_variable -> clean NO_MATCH, no crash, unrestricted inventory
+    t_explicit = _RecordingTransport(lambda req, _n: _json_response(req, [pages_daily[1][0]]))
+    req_explicit = ObservationRequest(
+        provider_id=ProviderId("es_aca"),
+        stations=("EA089",),
+        products=(ProductId("daily_discharge"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2018, 5, 1)),
+            WindowEndpoint.from_datetime(datetime(2018, 5, 5)),
+        ),
+        scope=SeriesScope(
+            provider_ids=(ProviderId("es_aca"),),
+            station_ids=("EA089",),
+            product_ids=("daily_discharge",),
+            restriction=RestrictionKind.EXPLICIT,
+            variants=("9999999",),
+        ),
+    )
+    explicit_res = drive(req_explicit, _EsAcaStages(), provenance=_provenance(req_explicit), transport=t_explicit)
+    assert explicit_res.canonical_rows.height == 0
+    assert [o.status for o in explicit_res.outcomes] == [OutcomeStatus.NO_MATCH]
+    assert explicit_res.outcomes[0].requested_selector == RequestedSelector(kind="variant", value="9999999")
+    raw_explicit_invs = [
+        inv for inv in explicit_res.inventories if all(e.startswith("source-call:") for e in inv.evidence)
+    ]
+    assert len(raw_explicit_invs) == 1
+    assert raw_explicit_invs[0].scope.restriction is RestrictionKind.ALL
+    assert len(raw_explicit_invs[0].members) == 1
+    assert all(inv.completeness is InventoryCompleteness.COMPLETE for inv in explicit_res.inventories)

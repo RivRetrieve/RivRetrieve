@@ -36,6 +36,7 @@ from rivretrieve._internal.providers.es_aca.config import (
 from rivretrieve._internal.providers.es_aca.parse import (
     build_consumer_settlement,
     decode_socrata_rows_payload,
+    empty_rows_frame,
     partition_socrata_rows,
     retrieved_at_from_payload,
     window_from_payload,
@@ -57,8 +58,9 @@ from rivretrieve._internal.request_planning import (
     PlannedLookup,
     PlannedObservationRequest,
     failure_targets_for_consumers,
+    merge_fetch_windows,
 )
-from rivretrieve._internal.source_series import ParsedSeries, SourceSeries
+from rivretrieve._internal.source_series import OutcomeStatus, ParsedSeries, RetrievalOutcome, SourceSeries, stable_id
 from rivretrieve._internal.time_axis import TimeAxis
 from rivretrieve._internal.transport import HttpMethod, ReplaySafety, TransportRequest
 
@@ -93,7 +95,7 @@ _POST_START_EP = WindowEndpoint(2020, 1, 1, 0, 0, 0, 0)
 
 def _validate_station_id(station_id: str) -> str:
     clean = station_id.strip()
-    if not clean or "'" in clean or "\n" in clean or "\r" in clean:
+    if not clean or clean != station_id or "'" in clean or "\n" in clean or "\r" in clean:
         raise FatalContractError(f"Unsupported es_aca station identifier {station_id!r}")
     return clean
 
@@ -172,10 +174,6 @@ def _clamp_window(window: FetchWindow, low: WindowEndpoint | None, high: WindowE
     return _make_fetch_window(start, end)
 
 
-def _merge_windows(windows: list[FetchWindow]) -> FetchWindow:
-    return _make_fetch_window(min(w.start for w in windows), max(w.end for w in windows))
-
-
 def _rendered_bounds(rendered: RenderedWindow, fallback: FetchWindow) -> FetchWindow:
     return rendered.bounds if rendered.bounds is not None else fallback
 
@@ -249,11 +247,17 @@ def _step_chain(
         raw_rows = decode_socrata_rows_payload(payload.content)
         partitioned = partition_socrata_rows(raw_rows, expected_pairs)
 
+        page_window = window_from_payload(payload)
+        page_retrieved_at = retrieved_at_from_payload(payload)
+        page_calls = (payload.acquisition_id,)
         interpretations: dict[tuple[str, ProductId], ParsedSeries] = {}
         for need in consumers:
             pair = (need.station, need.product)
             pair_rows = partitioned.get(pair)
             if not pair_rows:
+                # Emit an empty unsettled ParsedSeries so page_interpreted=True on empty pages
+                # (preventing fallback re-parse while leaving zero-row consumers unsettled until finalize_chain).
+                interpretations[pair] = ParsedSeries(empty_rows_frame(), (), (), ())
                 continue
             known_tuple = tuple(state_obj.known_by_pair[pair].values())
             decoded = parse_socrata_rows(
@@ -262,14 +266,35 @@ def _step_chain(
                 product_id=str(need.product),
                 known_series=known_tuple,
             )
+            page_outcomes: list[RetrievalOutcome] = []
             for item in decoded.series:
                 state_obj.observed_series[pair][item.series_id] = item
                 state_obj.known_by_pair[pair][item.series_id] = item
+                page_outcomes.append(
+                    RetrievalOutcome(
+                        outcome_id=stable_id(
+                            payload.acquisition_id,
+                            need.station,
+                            str(need.product),
+                            item.series_id,
+                            "success",
+                        ),
+                        series_id=item.series_id,
+                        station_id=need.station,
+                        product_id=str(need.product),
+                        window=page_window,
+                        status=OutcomeStatus.SUCCESS,
+                        facts_ids=tuple(f.facts_id for f in item.facts),
+                        reason=None,
+                        retrieved_at=page_retrieved_at,
+                        calls=page_calls,
+                    )
+                )
             interpretations[pair] = ParsedSeries(
                 rows=decoded.rows,
                 series=decoded.series,
                 inventories=(),
-                outcomes=(),
+                outcomes=tuple(page_outcomes),
                 annotations=decoded.annotations,
             )
 
@@ -353,6 +378,7 @@ def _finalize_chain(
             acquisition_id=first_payload.acquisition_id,
             calls=calls,
             retrieved_at=retrieved_at,
+            emit_observed_success=False,
         )
         for item in settled_series:
             all_series[item.series_id] = item
@@ -464,58 +490,61 @@ class EsAcaRequestPlanner:
         requests: list[PlannedObservationRequest] = []
         batch_selector = BatchSelector(max_items=DAILY_MAX_STATIONS, max_url_length=DAILY_MAX_URL_LENGTH)
 
-        # 1. Daily batched requests on hprm-xuw7 (<= 10 stations, joint Q+H)
+        # 1. Daily batched requests on hprm-xuw7 (<= 10 stations, grouped by exact requested tipus_variable subset)
         for (start_str, stop_str), station_map in daily_buckets.items():
-            station_ids = tuple(station_map.keys())
+            by_var_subset: dict[tuple[Literal["Cabal riu", "Nivell riu"], ...], list[str]] = {}
+            for sid, items in station_map.items():
+                var_subset = _ordered_tipus_variables({need.product for need, _ in items})
+                by_var_subset.setdefault(var_subset, []).append(sid)
 
-            def _estimate_daily_url(
-                candidate: tuple[str, ...],
-                *,
-                _station_map: dict[str, list[tuple[ConsumerNeed, FetchWindow]]] = station_map,
-                _start: str = start_str,
-                _stop: str = stop_str,
-            ) -> int:
-                prods = {n.product for sid in candidate for n, _ in _station_map[sid]}
-                tipus_vars = _ordered_tipus_variables(prods)
-                base_where = _build_base_where(
-                    stations=candidate,
-                    tipus_variables=tipus_vars,
-                    start_date=_start,
-                    stop_date=_stop,
-                )
-                req = _build_socrata_request(view_id=DAILY_VIEW_ID, cadence="daily", base_where=base_where)
-                return _estimate_url_length(req)
+            for tipus_vars, subset_stations in by_var_subset.items():
+                station_ids = tuple(subset_stations)
 
-            for station_batch in batch_selector.pack_batches(station_ids, estimate_url_length=_estimate_daily_url):
-                batch_items = [item for sid in station_batch for item in station_map[sid]]
-                consumers = tuple(need for need, _ in batch_items)
-                fetch_window = _merge_windows([win for _, win in batch_items])
-                tipus_vars = _ordered_tipus_variables({need.product for need in consumers})
-                base_where = _build_base_where(
-                    stations=station_batch,
-                    tipus_variables=tipus_vars,
-                    start_date=start_str,
-                    stop_date=stop_str,
-                )
-                req = _build_socrata_request(view_id=DAILY_VIEW_ID, cadence="daily", base_where=base_where)
-                requests.append(
-                    PlannedObservationRequest(
-                        consumers=consumers,
-                        request=req,
-                        source_coordinates=SourceCoordinates(
-                            EsAcaRequestCoordinates(
-                                view_id=DAILY_VIEW_ID,
-                                cadence="daily",
-                                tipus_variables=tipus_vars,
-                            )
-                        ),
-                        fetch_window=fetch_window,
-                        acquisition_axis=TimeAxis.NATIVE,
-                        failure_targets=failure_targets_for_consumers(consumers),
-                        service_id=SERVICE_ID,
-                        pagination=_SOCRATA_PAGINATION,
+                def _estimate_daily_url(
+                    candidate: tuple[str, ...],
+                    *,
+                    _tipus_vars: tuple[Literal["Cabal riu", "Nivell riu"], ...] = tipus_vars,
+                    _start: str = start_str,
+                    _stop: str = stop_str,
+                ) -> int:
+                    base_where = _build_base_where(
+                        stations=candidate,
+                        tipus_variables=_tipus_vars,
+                        start_date=_start,
+                        stop_date=_stop,
                     )
-                )
+                    req = _build_socrata_request(view_id=DAILY_VIEW_ID, cadence="daily", base_where=base_where)
+                    return _estimate_url_length(req)
+
+                for station_batch in batch_selector.pack_batches(station_ids, estimate_url_length=_estimate_daily_url):
+                    batch_items = [item for sid in station_batch for item in station_map[sid]]
+                    consumers = tuple(need for need, _ in batch_items)
+                    fetch_window = merge_fetch_windows([win for _, win in batch_items])
+                    base_where = _build_base_where(
+                        stations=station_batch,
+                        tipus_variables=tipus_vars,
+                        start_date=start_str,
+                        stop_date=stop_str,
+                    )
+                    req = _build_socrata_request(view_id=DAILY_VIEW_ID, cadence="daily", base_where=base_where)
+                    requests.append(
+                        PlannedObservationRequest(
+                            consumers=consumers,
+                            request=req,
+                            source_coordinates=SourceCoordinates(
+                                EsAcaRequestCoordinates(
+                                    view_id=DAILY_VIEW_ID,
+                                    cadence="daily",
+                                    tipus_variables=tipus_vars,
+                                )
+                            ),
+                            fetch_window=fetch_window,
+                            acquisition_axis=TimeAxis.NATIVE,
+                            failure_targets=failure_targets_for_consumers(consumers),
+                            service_id=SERVICE_ID,
+                            pagination=_SOCRATA_PAGINATION,
+                        )
+                    )
 
         # 2. Collapse 5-minute out-of-range tails per (station, view_id, merged_tail_window) for joint Q+H single probes
         collapsed_tail_requests: dict[
@@ -523,7 +552,7 @@ class EsAcaRequestPlanner:
             list[ConsumerNeed],
         ] = {}
         for (station, _product, side), (need, tail_windows) in five_min_tails.items():
-            merged_tail = _merge_windows(tail_windows)
+            merged_tail = merge_fetch_windows(tail_windows)
             view_id: Literal["mmzz-keb8", "9evs-b5nk"] = (
                 FIVE_MIN_EARLY_VIEW_ID if side == "pre" else FIVE_MIN_LATE_VIEW_ID
             )
