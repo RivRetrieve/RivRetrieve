@@ -93,15 +93,16 @@ def test_station_lookup_advice_matches_the_catalogue(page: str) -> None:
         "Teddington Lock": "River Thames",
     }
 
-    assert "`Teddington` is on Carrant Brook, while the Thames gauge is `Teddington Lock`" in " ".join(page.split())
+    prose = " ".join(page.split())
+    assert "`Teddington` is on Carrant Brook, while the Thames gauge is `Teddington Lock`" in prose
 
     numbers = stations.drop_nulls("nrfaStationID")
     [lookup] = re.findall(r"```python\n(all_stations.*?)```", page, re.DOTALL)
     namespace: dict[str, object] = {"rr": rr, "pl": pl}
     exec(compile(lookup, "uk_ea.md:nrfa-lookup", "exec"), namespace)
     assert namespace["felsted"]["station_id"].to_list() == [FELSTED]  # type: ignore[index]
-    assert "Felsted is `37020`" in page and "At Wellow (NRFA\n  number `53009`)" in page
-    assert "One number, `28007`, is given for\n  two EA stations" in page
+    assert "Felsted is `37020`" in page and "At Wellow (NRFA number `53009`)" in prose
+    assert "One number, `28007`, is given for two EA stations" in prose
     assert numbers.filter(pl.col("nrfaStationID") == "37020")["station_id"].to_list() == [FELSTED]
     assert numbers.filter(pl.col("nrfaStationID") == "53009")["station_name"].to_list() == ["Wellow"]
     assert numbers.filter(pl.col("nrfaStationID").is_duplicated())["nrfaStationID"].to_list() == ["28007", "28007"]

@@ -61,6 +61,11 @@ time,time_zone,value,unit,quality,completeness
 ()
 ```
 
+Each value is the mean over the 24 hours from 09:00 GMT on the date shown (see
+[Time](#time)). The empty tuple `()` means that retrieval reported no issues. This
+output was checked live on 22 December 2026. The EA can revise values, and one
+successful window does not show that the record is continuous.
+
 EA station identifiers are long codes, so look a station up by name first. The
 lookup uses the packaged catalogue and works offline. Check the river as well as
 the name: `Teddington` is on Carrant Brook, while the Thames gauge is
@@ -76,11 +81,6 @@ felsted = all_stations.filter(pl.col("nrfaStationID") == "37020")
 ```
 
 The EA gives an NRFA number for 850 of the 2,984 stations.
-
-Each value is the mean over the 24 hours from 09:00 GMT on the date shown (see
-[Time](#time)). The empty tuple `()` means that retrieval reported no issues. This
-output was checked live on 22 December 2026. The EA can revise values, and one
-successful window does not show that the record is continuous.
 
 ## Who measures, and who publishes
 
