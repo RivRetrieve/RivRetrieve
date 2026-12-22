@@ -66,40 +66,42 @@ Step 4's `es_aca-retrieval-2026-12-22-v1` captured diagnostic `$limit=5`/`10`
 and aggregate `count(*)` queries rather than runtime `EsAcaRequestPlanner`
 URLs. Capture politely (`User-Agent: RivRetrieve`, serial `>= 1.15 s` honoring
 `Crawl-delay: 1`) a dedicated small Step 6 replay collection
-**`es_aca-verification-2026-12-22-v1`** (`8` serial Socrata acquisitions /
-`16` members — paired raw `.body` + sanitized `.receipt.json` omitting
-`Set-Cookie`, matching the exact URLs and query parameters emitted by
-`EsAcaRequestPlanner`), publish to private GitHub Releases, verify SHA-256
-byte parity via independent `archive fetch` (immediately cleaning temporary
-local staging directories after verification), register in
-`inventory/collections.json`, and bind under
-`maintenance/observations/es_aca/retrieval` in `archive/test_bindings.py`:
+**`es_aca-verification-2026-12-22-v1`** (`9` serial Socrata acquisitions /
+`18` members stored under a `web/` subdirectory — paired raw `.body` +
+sanitized `.receipt.json` omitting `Set-Cookie`, matching the exact URLs and
+query parameters emitted by `EsAcaRequestPlanner`), publish to private GitHub
+Releases, verify SHA-256 byte parity via independent `archive fetch`
+(immediately cleaning temporary local staging directories after verification),
+register in `inventory/collections.json`, and bind its `web` subdirectory to
+`maintenance/observations/es_aca/retrieval/web` under requirement
+`maintenance/observations/es_aca/retrieval` in `archive/test_bindings.py`
+(honoring the rule against binding an entire collection root):
 
-1. **`hprm-xuw7` modern daily joint Q+H (`EA089`, `2018-05-15..2018-05-20`):**
+1. **`hprm-xuw7` modern daily joint Q+H (`EA089`, `daily_discharge` + `daily_stage`, `2018-05-15..2018-05-20`, 1 capture):**
    verifies canonical `m3/s` and `m`, `time_zone == "unknown"`, `es_aca.quality`
    observation annotations (`nivell_qualitat`), and `cache="reuse"` offline
    round-trip with annotation parity.
-2. **`hprm-xuw7` earliest daily historical reach (`EA004`, `2000-01-01..2000-01-10`):**
+2. **`hprm-xuw7` earliest daily historical reach (`EA004`, joint `daily_discharge` + `daily_stage`, `2000-01-01..2000-01-10`, 1 capture):**
    verifies genuine retrieval back to the earliest advertised daily depth
-   (`2000-01-01`).
-3. **`hprm-xuw7` parallel 1:N `daily_stage` (`EA012`, `2018-05-15..2018-05-16`):**
+   (`2000-01-01`) across both daily products.
+3. **`hprm-xuw7` parallel 1:N `daily_stage` (`EA012`, `2018-05-15..2018-05-16`, 1 capture):**
    verifies `4140593` (*Nivell riu Muga*) and `4140594` (*Nivell escala peixos*)
    remain distinct `SourceSeries` through public `rr.fetch()` / `rr.series()`.
-4. **`mmzz-keb8` + `9evs-b5nk` cross-boundary 5-minute joint Q+H (`EA089`, `2009-12-31..2010-01-01`, 2 captures):**
+4. **`mmzz-keb8` + `9evs-b5nk` cross-boundary 5-minute joint Q+H (`EA089`, `5min_discharge` + `5min_stage`, `2009-12-31..2010-01-01`, 2 captures):**
    verifies exact disjoint epoch routing across `2009-12-31 | 2010-01-01`,
    single continuous `_BDX` `series_id` per product, `descripcio_variable`
    stability, and `COMPLETE` inventories.
-5. **`mmzz-keb8` earliest 5-minute historical reach (`EA013`, `1996-01-01..1996-01-02`):**
+5. **`mmzz-keb8` earliest 5-minute historical reach (`EA013`, joint `5min_discharge` + `5min_stage`, `1996-01-01..1996-01-02`, 1 capture):**
    verifies genuine retrieval back to the earliest advertised 5-minute depth
    (`1996-01-01`; retry on any transient cold-query timeout before concluding
    data is unretrievable).
-6. **`mmzz-keb8` off-grid clock jitter (`EA101`, `5min_discharge`, `2008-05-15`):**
+6. **`mmzz-keb8` off-grid clock jitter (`EA101`, `5min_discharge`, `2008-05-15`, 1 capture):**
    verifies genuine `288`-row daily parsing of clock-jittered `:01/:07/:10...`
    timestamps through public `rr.fetch()`.
-7. **`9evs-b5nk` co-published conflicting duplicates (`EA026`, `5min_stage`, `2018-10-28`):**
+7. **`9evs-b5nk` co-published conflicting duplicates (`EA026`, `5min_stage`, `2018-10-28`, 1 capture):**
    verifies verbatim source-order preservation of co-published `NQ_REV0` +
    `NQ_REV1` rows (`4652809`) alongside aligned `nivell_qualitat` annotations.
-8. **`9evs-b5nk` post-2019 out-of-range tail (`EA089`, `5min_discharge`, `2022-01-01..2023-12-31`):**
+8. **`9evs-b5nk` post-2019 out-of-range tail (`EA089`, `5min_discharge`, `2022-01-01..2023-12-31`, 1 capture):**
    verifies single-probe collapsed tail returning `HTTP 200 []` →
    `OutcomeStatus.NO_MATCH` and `COMPLETE` empty inventory.
 
@@ -110,10 +112,19 @@ local staging directories after verification), register in
 - Add `tests/source/test_es_aca_retrieval.py`
   (`@pytest.mark.governing("maintenance/observations/es_aca/retrieval")`)
   certifying every retained capture's receipt/body integrity and replaying all
-  `8` captures through `es_aca`'s live stages and driver.
-- Add `TestBinding` for `maintenance/observations/es_aca/retrieval` →
-  `es_aca-verification-2026-12-22-v1` in `archive/test_bindings.py`, and update
-  `tests/test_es_aca_catalogue_evidence.py` to check registration and bindings.
+  `9` captures through `es_aca`'s live stages and driver.
+- Add `TestBinding` for requirement `maintenance/observations/es_aca/retrieval`
+  staging `source="web"` → `target="maintenance/observations/es_aca/retrieval/web"`
+  from `es_aca-verification-2026-12-22-v1` in `archive/test_bindings.py`, and
+  update `tests/test_es_aca_catalogue_evidence.py` to check registration and
+  bindings.
+- Wire `es_aca` retrieval verification into `verify.py` and `tests/test_verify.py`:
+  - Add `"es_aca_retrieval": ("es_aca", ("test_es_aca_retrieval.py",))` to
+    `PRIVATE_TESTS` in `verify.py` and dispatch it when
+    `"maintenance/observations/es_aca/retrieval"` is in `public_requirements`.
+  - Update `tests/test_verify.py` (`PRIVATE_TESTS` key set and
+    requirement-to-private-cohort dispatch assertions) so
+    `pytest -q --ignore=tests/source` passes cleanly.
 - Append Step 6 verification findings to `research/es-aca-source-access.md`:
   release/collection metadata, earliest historical reach (`1996-01-01` &
   `2000-01-01`), controlled `verify.py` results, and the external benchmark
@@ -123,27 +134,29 @@ local staging directories after verification), register in
 
 - Add `tests/test_es_aca_recorded_public.py`
   (`@pytest.mark.recorded("maintenance/observations/es_aca/retrieval")`)
-  replaying all `8` genuine retained captures via `ReplayTransport` through
-  public `rr.find()` / `rr.pick()` / `rr.fetch()`, verifying independently
-  established expected `(timestamp, value)` anchor points derived directly from
-  the retained raw JSON bodies, exact `series_id`, `facts_id`, canonical units
-  (`m3/s`, `m`), `time_zone == "unknown"`, `es_aca.quality` annotations
-  (`rr.annotations()` + `to_polars(annotations=True)`), `cache="reuse"`
-  round-trip parity, parallel 1:N separation, verbatim duplicates, earliest
-  depths (`1996-01-01`, `2000-01-01`), and post-2019 `OutcomeStatus.NO_MATCH`.
-- Verify shared offline & packaging gates on `port/es-aca`:
+  replaying all `9` genuine retained captures via `ReplayTransport` through
+  public `rr.find()` / `rr.pick()` / `rr.fetch()`, verifying:
+  - Independently established expected `(timestamp, value)` anchor points
+    derived directly from the retained raw JSON bodies, exact `series_id`,
+    `facts_id`, canonical units (`m3/s`, `m`), and `time_zone == "unknown"`,
+  - `es_aca.quality` annotations (`rr.annotations()` +
+    `to_polars(annotations=True)`) and `cache="reuse"` round-trip parity,
+  - Parallel 1:N separation (`EA012`), verbatim duplicates (`EA026`), earliest
+    historical depths (`1996-01-01` at `EA013`, `2000-01-01` at `EA004`),
+    `EA101` clock jitter, and post-2019 `OutcomeStatus.NO_MATCH`,
+  - `run_manifest_boundary_probes` across all `4` declared `es_aca` observation
+    products (`daily_discharge`, `daily_stage`, `5min_discharge`, `5min_stage`)
+    backed by the genuine retained `RecordingEnvelope`s.
+- Verify shared offline & distribution-packaging gates on `port/es-aca`:
   - `docs/scripts/metadata_fields.py --check`
   - `tests/test_catalogue_lazy_pushdown.py`, `tests/test_offline_import.py`,
     `tests/test_package.py`, `tests/test_provider_architecture_contracts.py`,
     `tests/test_es_aca_*.py` (`--logic-only`)
-  - Build both wheel and sdist locally (in a temporary output directory cleaned
-    after inspection) and verify that `es_aca` runtime modules and packaged
-    Format v4 catalogue files (`format.json`, `products.parquet`,
-    `stations.parquet`, `station_products.parquet`, `source_series.parquet`,
-    `physical_facts.parquet`, `series_claims.parquet`,
-    `station_metadata.parquet`, `metadata_fields.json`, `provider.json`,
-    `provenance.json`, `provenance_*.parquet`, `croissant.json`) are shipped in
-    both artifacts.
+  - Existing installed-distribution packaging suites
+    `tests/test_packaging_carries_catalogues.py` and
+    `tests/test_station_metadata_packaging.py` (which build and verify both
+    `wheel` and `sdist-wheel` artifacts, including Format v4 catalogue files
+    and planted-file exclusion).
 
 ### 4. External observational benchmark status (absence recorded)
 
@@ -159,14 +172,20 @@ local staging directories after verification), register in
 
 ### 5. Controlled `verify.py` certification
 
-- Run controlled `verify.py` (using a clean `port/es-aca` checkout and clean
-  merged `verification-evidence` checkout, with `--reviewed-declaration-sha`
-  pinned to the reviewed public `port/es-aca` commit SHA) executing:
-  - Private source tests: `tests/source/test_es_aca_catalogue.py`,
-    `tests/source/test_station_metadata_sources.py` (filtered to `es_aca`), and
-    `tests/source/test_es_aca_retrieval.py`
-  - Public recorded/origin tests: `tests/test_es_aca_recorded_public.py` and
-    `tests/test_catalogue_origin_certification.py` (filtered to `es_aca`)
+- Run controlled `verify.py` against clean merged revisions of `port/es-aca`
+  and `RivRetrieve/verification-evidence` `main`, passing
+  `--catalogue-inputs` paired with `--reviewed-declaration-sha <public_sha>`
+  (enforced by `verify.py`) and selecting public tests
+  `tests/test_catalogue_origin_certification.py`,
+  `tests/test_es_aca_recorded_public.py`, and
+  `tests/test_station_metadata_areas.py` with `-k es_aca`:
+  - Public `--tests` + `-k es_aca` runs the `es_aca` origin certification,
+    station-metadata area checks, and recorded public replay tests;
+  - `verify.py` automatically dispatches the matching private `tests/source/`
+    cohorts without `-k` filtering from `public_requirements`: `"es_aca"`
+    (`tests/source/test_es_aca_catalogue.py`), `"station_metadata"` (full
+    `tests/source/test_station_metadata_sources.py`), and `"es_aca_retrieval"`
+    (`tests/source/test_es_aca_retrieval.py`).
 - Immediately remove the six heavy ephemeral `verify.py` subdirectories
   (`cache`, `rivretrieve-environment`, `archive-environment`, `home`,
   `evidence`, `test-inputs`) after inspecting summaries/logs, retaining only
@@ -184,16 +203,21 @@ local staging directories after verification), register in
 
 ## Evidence of completion
 
-1. `es_aca-verification-2026-12-22-v1` published, SHA-256 parity verified via
-   `archive fetch`, registered in `inventory/collections.json`, bound in
-   `archive/test_bindings.py`, and certified by `verification/es_aca/retrieval.py`
+1. `es_aca-verification-2026-12-22-v1` (`9` acquisitions / `18` members under
+   `web/`) published, SHA-256 parity verified via `archive fetch`, registered
+   in `inventory/collections.json`, bound in `archive/test_bindings.py`,
+   wired into `verify.py` (`PRIVATE_TESTS` + `public_requirements` dispatch)
+   and `tests/test_verify.py`, and certified by `verification/es_aca/retrieval.py`
    and `tests/source/test_es_aca_retrieval.py` on `RivRetrieve/verification-evidence`
    `main` (with `archive validate` and `pytest -q --ignore=tests/source` green,
    and Step 6 findings + benchmark absence recorded in
    `research/es-aca-source-access.md`).
-2. `tests/test_es_aca_recorded_public.py` merged to `RivRetrieve/RivRetrieve`
-   `port/es-aca` (**never `main`**) with all `--logic-only`, `ruff`, `ty`,
-   `metadata_fields.py --check`, and wheel/sdist inspection checks passing.
+2. `tests/test_es_aca_recorded_public.py` (including
+   `run_manifest_boundary_probes` across all `4` products) merged to
+   `RivRetrieve/RivRetrieve` `port/es-aca` (**never `main`**) with all
+   `--logic-only`, `ruff`, `ty`, `metadata_fields.py --check`,
+   `tests/test_packaging_carries_catalogues.py`, and
+   `tests/test_station_metadata_packaging.py` checks passing.
 3. Controlled `verify.py` run passing against merged revisions for catalogue
    rebuild, station metadata parity, origin certification, private retrieval
    certification, and public recorded-response replay (ephemeral `verify.py`
