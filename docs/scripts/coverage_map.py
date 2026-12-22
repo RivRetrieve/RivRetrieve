@@ -54,6 +54,7 @@ PROVIDER_COUNTRY = {
     "it_bolzano": "ITA",
     "it_piemonte": "ITA",
     "lt_lhmt": "LTU",
+    "lv_lvgmc": "LVA",
     "nl_rws": "NLD",
     "no_nve": "NOR",
     "pe_senamhi": "PER",

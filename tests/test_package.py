@@ -101,6 +101,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "it_arpae": (525, 496, 525),
         "it_piemonte": (1_334, 1_219, 1_219),
         "lt_lhmt": (194, 0, 0),
+        "lv_lvgmc": (148, 0, 0),
         "nl_rws": (5_512, 0, 0),
         "no_nve": (44_118, 0, 0),
         "pl_imgw": (3_903, 0, 0),
@@ -145,6 +146,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "it_bolzano",
         "it_piemonte",
         "lt_lhmt",
+        "lv_lvgmc",
         "nl_rws",
         "no_nve",
         "pl_imgw",
@@ -207,6 +209,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "Per Meteo LT API teikiami duomenys (toliau – duomenys) yra viešai prieinami ir nemokami visuomeniniam naudojimui, platinimui ir tolimesniam apdorojimui, laikantis šių duomenų naudojimo sąlygų: 1) duomenys, jeigu nenustatyta kitaip, teikiami pagal Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0) tarptautinę duomenų naudojimo licenciją, būtina susipažinti su licencijos sąlygomis;",
         "5) publikuojant, pakartotinai atkartojant ar kitaip naudojant duomenis, būtina nurodyti, kad duomenų šaltinis yra Tarnyba. Nenurodant duomenų šaltinio, gali būti nutraukta prieiga prie duomenų.",
     )
+    expected_provider_terms["lv_lvgmc"] = ("CC0-1.0", None)
     expected_provider_terms["usgs_nwis"] = (
         "USGS-authored or produced data and information are considered to be in the U.S. Public Domain.",
         "Example of how to cite USGS Water Data for the Nation in general: U.S. Geological Survey, [2024], USGS Water Data for the Nation: U.S. Geological Survey National Water Information System database, accessed [April 8, 2024], at https://doi.org/10.5066/F7P55KJN.",

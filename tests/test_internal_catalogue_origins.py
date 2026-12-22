@@ -299,6 +299,7 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
             ProviderId("it_bolzano"),
             ProviderId("it_piemonte"),
             ProviderId("lt_lhmt"),
+            ProviderId("lv_lvgmc"),
             ProviderId("nl_rws"),
             ProviderId("no_nve"),
             ProviderId("pe_senamhi"),

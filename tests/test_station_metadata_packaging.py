@@ -100,6 +100,7 @@ for provider_id in provider_ids:
         "it_bolzano",
         "it_piemonte",
         "lt_lhmt",
+        "lv_lvgmc",
         "no_nve",
         "uk_ea",
         "uk_nrfa",

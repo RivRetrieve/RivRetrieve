@@ -187,9 +187,9 @@ def _adapter(
         build = partial(
             build, associations=sources.associations, checked_on=sources.checked_on, provenance=sources.provenance
         )
-    if provider == "de_pegelonline":
+    if provider in {"de_pegelonline", "lv_lvgmc"}:
         sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
-        native_path = retained_evidence_root / "maintenance/catalogue/de_pegelonline/official/native.parquet"
+        native_path = retained_evidence_root / f"maintenance/catalogue/{provider}/official/native.parquet"
         build = partial(build, acquisition_provenance=sources.provenance)
     if provider == "nl_rws":
         sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
@@ -457,6 +457,7 @@ DECLARATIONS = {
         "it_bolzano",
         "it_piemonte",
         "lt_lhmt",
+        "lv_lvgmc",
         "nl_rws",
         "no_nve",
         "pe_senamhi",
@@ -509,6 +510,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "it_arpae",
             "it_bolzano",
             "it_piemonte",
+            "lv_lvgmc",
             "nl_rws",
             "pe_senamhi",
             "si_arso",
@@ -567,6 +569,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "it_arpae",
             "it_bolzano",
             "it_piemonte",
+            "lv_lvgmc",
             "nl_rws",
             "pe_senamhi",
             "si_arso",
@@ -870,6 +873,15 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("coordinates", StructMemberConversion()),
             "longitude": field("coordinates", StructMemberConversion()),
             "crs": documented("https://api.meteo.lt/"),
+        },
+        (ProviderId("lv_lvgmc"), "stations"): {
+            "provider_id": authored("lv_lvgmc"),
+            "station_id": field("STATION_ID"),
+            "latitude": field("GEOGR2"),
+            "longitude": field("GEOGR1"),
+            "crs": documented(
+                "https://data.gov.lv/dati/lv/dataset/hidrometeorologiskie-noverojumi/resource/93fd5e2c-20c4-496e-a920-ff29bda20383"
+            ),
         },
         (ProviderId("nl_rws"), "stations"): {
             "provider_id": authored("nl_rws"),
@@ -1194,6 +1206,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("it_bolzano"), "stations"): (55, "EPSG:4326"),
     (ProviderId("it_piemonte"), "stations"): (144, "EPSG:4326"),
     (ProviderId("lt_lhmt"), "stations"): (97, "EPSG:4326"),
+    (ProviderId("lv_lvgmc"), "stations"): (74, "EPSG:4326"),
     (ProviderId("uk_ea"), "stations"): (2_984, "unknown"),
     (ProviderId("uk_nrfa"), "stations"): (1_604, "EPSG:4326"),
     (ProviderId("no_nve"), "stations"): (4_902, "unknown"),
@@ -1539,6 +1552,13 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "lv_lvgmc",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/lv_lvgmc/official",
+                "maintenance/catalogue/lv_lvgmc/station_metadata.json",
+            ),
+        ),
+        pytest.param(
             "nl_rws",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/nl_rws/official",
@@ -1748,6 +1768,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "lv_lvgmc",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1776,6 +1797,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "lv_lvgmc",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1851,6 +1873,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "lv_lvgmc",
         "nl_rws",
         "pe_senamhi",
         "si_arso",
@@ -1869,6 +1892,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_pegelonline",
         "fi_syke",
         "lt_lhmt",
+        "lv_lvgmc",
         "nl_rws",
         "uk_nrfa",
         "no_nve",
@@ -1896,6 +1920,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "lv_lvgmc",
         "nl_rws",
         "pe_senamhi",
         "si_arso",

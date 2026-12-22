@@ -180,6 +180,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `it_bolzano` | live | none | 55 | 150 | 0 | 0 |
 | `it_piemonte` | live | none | 144 | 1334 | 0 | 0 |
 | `lt_lhmt` | live | none | 97 | 0 | 194 | 0 |
+| `lv_lvgmc` | live | none | 74 | 137 | 11 | 0 |
 | `nl_rws` | live | none | 689 | 911 | 4601 | 0 |
 | `no_nve` | live | `NVE_API_KEY` | 4902 | 14847 | 0 | 29271 |
 | `pe_senamhi` | live | none | 771 | 1170 | 10395 | 0 |
@@ -484,6 +485,8 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `it_piemonte` | `stage_hourly_realtime` | `m` |
 | `lt_lhmt` | `discharge_daily_mean` | `m3/s` |
 | `lt_lhmt` | `stage_daily_mean` | `m` |
+| `lv_lvgmc` | `stage_hourly_mean` | `m` |
+| `lv_lvgmc` | `water_temperature_hourly_mean` | `degC` |
 | `nl_rws` | `discharge_m3s_gem24h` | `m3/s` |
 | `nl_rws` | `discharge_m3s_nvt` | `m3/s` |
 | `nl_rws` | `stage_nap_gem24h` | `m` |

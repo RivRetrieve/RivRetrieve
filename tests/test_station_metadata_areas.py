@@ -48,6 +48,7 @@ SOURCE_FIELDS = {
     "it_bolzano": ("station_id", {}),
     "it_piemonte": ("station_id", {"superficie_bacino": "km2", "basin_surface": "km2"}),
     "lt_lhmt": ("code", {}),
+    "lv_lvgmc": ("STATION_ID", {}),
     "nl_rws": ("Code", {}),
     "no_nve": (
         "stationId",
@@ -188,6 +189,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "it_bolzano"
                 else "maintenance/catalogue/it_piemonte/official"
                 if provider == "it_piemonte"
+                else "maintenance/catalogue/lv_lvgmc/official/native.parquet"
+                if provider == "lv_lvgmc"
                 else "maintenance/catalogue/nl_rws/official"
                 if provider == "nl_rws"
                 else "maintenance/catalogue/si_arso/official/native.parquet"
@@ -242,6 +245,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "it_bolzano"
         else retained_evidence_root / "maintenance/catalogue/it_piemonte/official/native.parquet"
         if provider == "it_piemonte"
+        else retained_evidence_root / "maintenance/catalogue/lv_lvgmc/official/native.parquet"
+        if provider == "lv_lvgmc"
         else retained_evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet"
         if provider == "nl_rws"
         else retained_evidence_root / "maintenance/catalogue/si_arso/official/native.parquet"

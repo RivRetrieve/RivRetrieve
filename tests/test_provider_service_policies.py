@@ -97,7 +97,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
 
     covered_providers = {pid for service in effective.services for pid in service.provider_ids}
     assert covered_providers == set(BUILTIN_PROVIDER_IDS)
-    assert len(covered_providers) == 35
+    assert len(covered_providers) == 36
 
     df = effective.to_polars()
     assert not df.is_empty()
@@ -968,6 +968,28 @@ def test_de_pegelonline_service_policy_uses_overridable_recommendation() -> None
         "de_pegelonline",
         policy=RequestPolicy(
             services={"de_pegelonline.rest_v2": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=1)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 1
+
+
+def test_lv_lvgmc_service_policy_uses_overridable_recommendation() -> None:
+    effective = rr.policy("lv_lvgmc")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "lv_lvgmc.datagovlv_ckan"
+    assert svc.host_origins == ("https://data.gov.lv",)
+    assert svc.operations == ("observations",)
+    assert svc.minimum_interval_seconds == 0.25
+    assert svc.max_in_flight == 2
+    assert "32,000" in (svc.notes or "")
+    assert "365-day" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "lv_lvgmc",
+        policy=RequestPolicy(
+            services={"lv_lvgmc.datagovlv_ckan": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=1)}
         ),
     )
     assert relaxed.services[0].minimum_interval_seconds == 0.5
