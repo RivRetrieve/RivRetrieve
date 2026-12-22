@@ -267,6 +267,12 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "water_temperature_hourly_mean",
         "water_temperature_hourly_min",
     ],
+    "es_aca": [
+        "5min_discharge",
+        "5min_stage",
+        "daily_discharge",
+        "daily_stage",
+    ],
     "fi_syke": [
         "discharge_reported",
         "stage_reported",
@@ -440,6 +446,7 @@ EXPECTED_PRODUCT_IDS = sorted(
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["pe_senamhi"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["dk_vanda"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ee_est"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["es_aca"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["fi_syke"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ie_opw"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_arpae"])
@@ -491,6 +498,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "de_pegelonline",
         "dk_vanda",
         "ee_est",
+        "es_aca",
         "fi_syke",
         "fr_hubeau",
         "fr_hydroportail",

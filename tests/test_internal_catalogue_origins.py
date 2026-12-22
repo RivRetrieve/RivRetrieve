@@ -288,6 +288,7 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
             ProviderId("de_pegelonline"),
             ProviderId("dk_vanda"),
             ProviderId("ee_est"),
+            ProviderId("es_aca"),
             ProviderId("fi_syke"),
             ProviderId("fr_hubeau"),
             ProviderId("fr_hydroportail"),

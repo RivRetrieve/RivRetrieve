@@ -160,7 +160,7 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider in {"bg_nimh", "cl_dga", "it_bolzano"}:
+    if provider in {"bg_nimh", "cl_dga", "es_aca", "it_bolzano"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -311,6 +311,7 @@ def _adapter(
         "ch_foen",
         "co_ideam",
         "ee_est",
+        "es_aca",
         "ie_opw",
         "it_arpae",
         "it_bolzano",
@@ -443,6 +444,7 @@ DECLARATIONS = {
         "de_pegelonline",
         "dk_vanda",
         "ee_est",
+        "es_aca",
         "fi_syke",
         "fr_hydroportail",
         "ie_opw",
@@ -493,6 +495,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "de_pegelonline",
             "dk_vanda",
             "ee_est",
+            "es_aca",
             "fi_syke",
             "ie_opw",
             "it_arpae",
@@ -547,6 +550,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "de_pegelonline",
             "dk_vanda",
             "ee_est",
+            "es_aca",
             "fi_syke",
             "ie_opw",
             "it_arpae",
@@ -635,6 +639,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         target_crs="EPSG:4326",
         x_column=NativeColumn("kesk_x"),
         y_column=NativeColumn("kesk_y"),
+    )
+    es_aca_proj = PyprojCrsConversion(
+        ConversionName("etrs89_utm31n_epsg25831_to_wgs84"),
+        source_crs="EPSG:25831",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("VALOR_UTM_X"),
+        y_column=NativeColumn("VALOR_UTM_Y"),
     )
     si_arso_proj = PyprojCrsConversion(
         ConversionName("d48gk_epsg3912_to_wgs84"),
@@ -846,6 +857,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("kesk_y", ee_est_proj),
             "longitude": field("kesk_x", ee_est_proj),
             "crs": documented("https://keskkonnaandmed.envir.ee/f_seirejaamad"),
+        },
+        (ProviderId("es_aca"), "stations"): {
+            "provider_id": authored("es_aca"),
+            "station_id": field("COD_ESTACION_USR"),
+            "latitude": field("VALOR_UTM_Y", es_aca_proj),
+            "longitude": field("VALOR_UTM_X", es_aca_proj),
+            "crs": documented("https://sig.gencat.cat/ows/AIGUA/wfs?SERVICE=WFS&REQUEST=GetCapabilities&VERSION=2.0.0"),
         },
         (ProviderId("it_arpae"), "stations"): {
             "provider_id": authored("it_arpae"),
@@ -1114,6 +1132,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("cz_chmi"), "stations"): (831, "unknown"),
     (ProviderId("dk_vanda"), "stations"): (1_565, "EPSG:4326"),
     (ProviderId("ee_est"), "stations"): (60, "EPSG:4326"),
+    (ProviderId("es_aca"), "stations"): (91, "EPSG:4326"),
     # Native publication inventories acquired 2026-09-21.
     (ProviderId("fr_hubeau"), "hydrometrie/referentiel/stations"): (6_475, "EPSG:4326"),
     (ProviderId("fr_hubeau"), "temperature/station"): (872, "EPSG:4326"),
@@ -1426,6 +1445,14 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "es_aca",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/es_aca/official",
+                "maintenance/catalogue/es_aca/official/selection.json",
+                "maintenance/catalogue/es_aca/station_metadata.json",
+            ),
+        ),
+        pytest.param(
             "de_pegelonline",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/de_pegelonline/official",
@@ -1626,6 +1653,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_pegelonline",
         "dk_vanda",
         "ee_est",
+        "es_aca",
         "fi_syke",
         "ie_opw",
         "it_arpae",
@@ -1651,6 +1679,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_pegelonline",
         "dk_vanda",
         "ee_est",
+        "es_aca",
         "ie_opw",
         "it_arpae",
         "it_bolzano",
@@ -1721,6 +1750,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_pegelonline",
         "dk_vanda",
         "ee_est",
+        "es_aca",
         "fi_syke",
         "ie_opw",
         "it_arpae",
@@ -1760,6 +1790,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_pegelonline",
         "dk_vanda",
         "ee_est",
+        "es_aca",
         "fi_syke",
         "fr_hubeau",
         "ie_opw",
@@ -1779,6 +1810,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "bg_nimh",
         "co_ideam",
         "ee_est",
+        "es_aca",
         "ie_opw",
         "it_arpae",
         "it_bolzano",
