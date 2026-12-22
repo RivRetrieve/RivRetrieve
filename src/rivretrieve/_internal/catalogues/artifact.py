@@ -59,6 +59,7 @@ REQUIRED_ARTIFACT_FILES = (
 ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(
     {
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "au_bom",
         "ba_fhmzbih",
@@ -70,6 +71,7 @@ ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_bayern",
         "de_pegelonline",
         "de_rlp",
         "ee_est",

@@ -87,6 +87,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
     "provider",
     [
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "be_wal",
         "bg_nimh",
@@ -98,6 +99,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "uk_nrfa",
         "usgs_nwis",
         "co_ideam",
+        "de_bayern",
         "de_pegelonline",
         "de_rlp",
         "ee_est",
@@ -441,6 +443,24 @@ def test_it_arpae_packaged_series_meaning_preserves_eve_rt_fidupo_and_temperatur
     assert wt.source_unit.value == "K"
     assert wt.normalized_unit == "K"
     assert wt.clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+
+
+def test_ar_snih_packaged_series_meaning_preserves_utc_and_gauge_zero():
+    from rivretrieve._internal.source_series import ClippingAxis
+
+    artifact = load_packaged_catalogue_artifact(BASE / "ar_snih/catalogue")
+    series, _ = catalogue_series(artifact, scope=SeriesScope(station_ids=("10604",)))
+    by_product = {item.product_id: item.facts[0] for item in series}
+    assert "stage" in by_product and "discharge_daily_mean" in by_product and "water_temperature" in by_product
+    assert by_product["stage"].vertical_reference.value == "gauge_zero"
+    assert by_product["stage"].time_zone.value == "UTC"
+    assert by_product["stage"].clipping_axis is ClippingAxis.SOURCE_TIMESTAMP
+    assert by_product["discharge_daily_mean"].source_unit.value == "m3/seg"
+    assert by_product["discharge_daily_mean"].normalized_unit == "m3/s"
+    assert by_product["discharge_daily_mean"].frequency.value == "P1D"
+    assert by_product["discharge_daily_mean"].timestamp_anchor.value is None
+    assert by_product["water_temperature"].source_unit.value == "ºC"
+    assert by_product["water_temperature"].normalized_unit == "degC"
 
 
 def test_bg_nimh_packaged_series_meaning_preserves_sofia_instantaneous_and_gauge_zero():

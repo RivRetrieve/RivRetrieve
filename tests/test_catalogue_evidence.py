@@ -171,7 +171,8 @@ def test_complete_ordered_provenance_roundtrip(provider):
 
 
 @pytest.mark.parametrize(
-    "provider", ["at_ehyd", "be_wal", "bg_nimh", "co_ideam", "it_arpae", "it_bolzano", "it_piemonte", "pe_senamhi"]
+    "provider",
+    ["ar_snih", "at_ehyd", "be_wal", "bg_nimh", "co_ideam", "it_arpae", "it_bolzano", "it_piemonte", "pe_senamhi"],
 )
 def test_selected_metadata_publication_has_declared_source_lineage(provider: str):
     from importlib import import_module
@@ -233,7 +234,7 @@ def test_selected_metadata_publication_has_declared_source_lineage(provider: str
         assert transform.declaration == declaration
         expected_exec_path, expected_exec_symbol = (
             (prefix + "station_metadata.py", "project_station_metadata")
-            if provider in {"at_ehyd", "it_bolzano", "it_piemonte", "pe_senamhi"}
+            if provider in {"ar_snih", "at_ehyd", "it_bolzano", "it_piemonte", "pe_senamhi"}
             else ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata_v4")
         )
         assert transform.executable == CodeReference(
@@ -733,11 +734,13 @@ def _assert_metadata_source_extensions_and_restore_original(provenance):
         for p in BUILTIN_PROVIDER_IDS
         if p
         not in {
+            "ar_snih",
             "at_ehyd",
             "be_wal",
             "bg_nimh",
             "ch_foen",
             "co_ideam",
+            "de_bayern",
             "de_pegelonline",
             "de_rlp",
             "dk_vanda",
@@ -771,11 +774,13 @@ def test_historical_projection_preserves_sources_and_validates_metadata(provider
         for p in BUILTIN_PROVIDER_IDS
         if p
         not in {
+            "ar_snih",
             "at_ehyd",
             "be_wal",
             "bg_nimh",
             "ch_foen",
             "co_ideam",
+            "de_bayern",
             "de_pegelonline",
             "de_rlp",
             "dk_vanda",

@@ -131,6 +131,7 @@ established. A dash means the provider declares no field for that role.
 | Provider | Station name | Water body | Drainage area | Elevation | Extra fields |
 |---|---|---|---|---|---|
 | [`ar_ina`](providers/ar_ina.md) | `nombre` | `rio` | — | — | `abreviatura`, `automatica`, `habilitar`, `id_externo`, `localidad`, `pais`, `propietario`, `provincia`, `tabla`, `tipo` |
+| [`ar_snih`](providers/ar_snih.md) | `Descripcion` | `Rio` | `Area` (km²) | `Cota` (m) | `AfluenteDe`, `Alta`, `Baja`, `Cuenca`, `Departamento`, `Descripcion`, `Lugar`, `MesHidrologico`, `Nombre`, `Poblado`, `Provincia`, `Red`, `Sistema`, `Subcuenca`, `Tipo`, `Transmision` |
 | [`at_ehyd`](providers/at_ehyd.md) | `messstelle`, `name` | `gewaesser`, `gewasser` | `orogr.Einzugsgebiet [km²]` (km²) | — | `aufgelassen`, `dienststelle`, `errichtet`, `hd`, `messstellenart` |
 | [`au_bom`](providers/au_bom.md) | `station_name` | — | — | — | `DATA_OWNER`, `DATA_OWNER_NAME`, `REGULATION_NAME`, `WDTF_REGULATION`, `site_no`, `station_georefsystem`, `station_longname` |
 | [`ba_fhmzbih`](providers/ba_fhmzbih.md) | `metadata_station_name` | `metadata_river_name` | `metadata_CATCHMENT_SIZE` (km²) | — | `metadata_catchment_name`, `metadata_site_no` |
@@ -142,6 +143,7 @@ established. A dash means the provider declares no field for that role.
 | [`cl_dga`](providers/cl_dga.md) | `NOMBRE ESTACION` | — | — | `ALTITUD` (m) | `COD_REGION`, `COMUNA`, `Cuenca`, `Fecha Instalación`, `Provincia`, `REGION`, `SubCuenca`, `SubSubCuenca`, `Tipo de Estación`, `estado_estacion` |
 | [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud`, `Area_Hidrografica`, `Area_Operativa`, `Categoria`, `Departamento`, `Entidad`, `Estado`, `Fecha_instalacion`, `Fecha_suspension`, `Municipio`, `Red`, `Subred`, `Subzona_Hidrografica`, `Tecnologia`, `Zona_Hidrografica` |
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | `DBC`, `HLGP4` |
+| [`de_bayern`](providers/de_bayern.md) | `n` | `g` | `Einzugsgebiet` (km2) | `gauge_zero_m` (m) | `Beobachtet seit`, `Betreiber`, `Gemeinde`, `Landkreis`; `Flusskilometer` (km); `Geländehöhe`, `Pegelnullpunktshöhe` (m) |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
 | [`de_rlp`](providers/de_rlp.md) | `messstelle` | `gewaesser` | — | `pnp_value_m` (m) | `pnp` |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | `oldStationNumber`, `operatorCvr`, `operatorName`, `operatorStationId`, `stationOwnerCvr`, `stationOwnerName`, `stationUid` |
@@ -201,6 +203,36 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `tipo` | - | Yes | `String` | Station type code. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
 | `automatica` | - | Yes | `Boolean` | Whether the station is automated. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
 | `habilitar` | - | Yes | `Boolean` | Whether the station is enabled. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
+
+</details>
+
+<details>
+<summary><code>ar_snih</code> (22 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `snih_leer_estaciones.Descripcion` | `station_name` | No | `String` | - | `snih_leer_estaciones` | Station name published by SNIH. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Rio` | `water_body_name` | No | `String` | - | `snih_leer_estaciones` | Watercourse name published by SNIH (literal 'NA' on stations 12627 and 282338 is preserved verbatim). | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Area` | `drainage_area_km2` | No | `Float64` | `km²` | `snih_leer_estaciones` | Contributing catchment area in square kilometres per SNIH Publicaciones Hidrometeorológicas station sheets; agency values -999 (274 stations), 0 (97 stations), and outlier 10200000 km² (station 12622) are preserved verbatim. | [Agency docs](https://snih.hidricosargentina.gob.ar/Publicaciones/Datos/Metodo/Met_Est_Hid.pdf) |
+| `Cota` | `elevation_m` | No | `Float64` | `m` | `snih_leer_estaciones` | Station altitude in metres (ALTITUD msnm per SNIH station sheets; vertical datum unset because SistemaCota uses unlabelled numeric codes); agency values -999 (107 stations), -99 (station 13413), and 0 (39 stations) are preserved verbatim. | [Agency docs](https://snih.hidricosargentina.gob.ar/Publicaciones/Datos/Metodo/Met_Est_Hid.pdf) |
+| `Red` | - | Yes | `Int64` | - | `snih_leer_estaciones` | SNIH contributing hydrological network code, paired with snih_leer_lista_redes.Descripcion. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Provincia` | - | Yes | `Int64` | - | `snih_leer_estaciones` | SNIH Argentine province code (1 to 23), paired with snih_filtros_js_provincias.Nombre. | [Agency docs](https://snih.hidricosargentina.gob.ar/Script/Filtros.js) |
+| `Sistema` | - | Yes | `Int64` | - | `snih_leer_estaciones` | SNIH hydrological system code, paired with snih_leer_lista_sistemas.Descripcion. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Cuenca` | - | Yes | `Int64` | - | `snih_leer_estaciones` | SNIH hydrological basin code, paired with snih_leer_lista_cuencas.Nombre (-1 on 4 stations and 0 on 1 station are unset). | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Subcuenca` | - | Yes | `String` | - | `snih_leer_estaciones` | Sub-basin name published by SNIH (non-empty placeholders such as '--', '-', and 'S/D' preserved verbatim). | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `AfluenteDe` | - | Yes | `String` | - | `snih_leer_estaciones` | Receiving watercourse or tributary-of name published by SNIH. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Departamento` | - | Yes | `String` | - | `snih_leer_estaciones` | Argentine administrative department name published by SNIH. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Poblado` | - | Yes | `String` | - | `snih_leer_estaciones` | Nearest town or settlement name published by SNIH. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Lugar` | - | Yes | `String` | - | `snih_leer_estaciones` | Site or landmark location label published by SNIH and shown in map popups and QMM station sheets. | [Agency docs](https://snih.hidricosargentina.gob.ar/Script/Mapa.js) |
+| `MesHidrologico` | - | Yes | `Int64` | - | `snih_leer_estaciones` | Starting calendar month (1 to 12) of the station's hydrological year (año hidrológico), used to stamp annual discharge extrema (codes 105 and 106). | [Agency docs](https://snih.hidricosargentina.gob.ar/Publicaciones/Datos/Metodo/Met_Est_Hid.pdf) |
+| `Tipo` | - | Yes | `String` | - | `snih_leer_estaciones` | Station parameter-class letter codes as of the 2026-12-18 listing snapshot (informational only): H (Hidrométrico), M (Meteorológico), G (Geohidrométrico), A (Calidad de Agua), N (Nivométrico). | [Agency docs](https://snih.hidricosargentina.gob.ar/Script/MuestraDatos.js) |
+| `Transmision` | - | Yes | `String` | - | `snih_leer_estaciones` | Data transmission mode code as of the 2026-12-18 listing snapshot (informational only): T (telemetric), M (manual), A (automatic); M and A are grouped as conventional in the SNIH portal. | [Agency docs](https://snih.hidricosargentina.gob.ar/Script/Filtros.js) |
+| `Alta` | - | Yes | `Date` | - | `snih_leer_estaciones` | Station opening or registration calendar date parsed from SNIH /Date(<epoch_ms>)/ (2 stations carry 1901-01-01). | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Baja` | - | Yes | `Date` | - | `snih_leer_estaciones` | Station deactivation calendar date as of the 2026-12-18 listing snapshot (informational only); 2200-12-31 is SNIH's open/active sentinel (585 active, 193 inactive from 1943-09-30 to 2023-06-07). | [Agency docs](https://snih.hidricosargentina.gob.ar/Script/Mapa.js) |
+| `snih_leer_lista_redes.Descripcion` | - | Yes | `String` | - | `snih_leer_lista_redes` | Official SNIH contributing network name from Filtros.aspx/leerListaRedes joined on Red == Codigo. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `snih_leer_lista_sistemas.Descripcion` | - | Yes | `String` | - | `snih_leer_lista_sistemas` | Official SNIH hydrological system name from Filtros.aspx/leerListaSistemas joined on Sistema == Codigo. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `snih_leer_lista_cuencas.Nombre` | - | Yes | `String` | - | `snih_leer_lista_cuencas` | Official SNIH hydrological basin name from Filtros.aspx/leerListaCuencas joined on Cuenca == Codigo (null on 5 Sistema=20 stations with unset Cuenca codes -1 or 0). | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `snih_filtros_js_provincias.Nombre` | - | Yes | `String` | - | `snih_filtros_js_provincias` | Official Argentine province name from Script/Filtros.js listaProvincias joined on Provincia == Codigo. | [Agency docs](https://snih.hidricosargentina.gob.ar/Script/Filtros.js) |
 
 </details>
 
@@ -440,6 +472,27 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `STREAM_NAME` | `water_body_name` | No | `String` | - | Watercourse name (Czech: Název toku). | [Agency docs](https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf) |
 | `DBC` | - | Yes | `String` | - | CHMI database object number (Czech: Databázové číslo objektu v databázi ČHMÚ). | [Agency docs](https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf) |
 | `HLGP4` | - | Yes | `String` | - | Fourth-order hydrological catchment code (Czech: Hydrologické povodí IV. řádu). | [Agency docs](https://opendata.chmi.cz/hydrology/read_me/Popis_kodu_historical.pdf) |
+
+</details>
+
+<details>
+<summary><code>de_bayern</code> (13 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Datum | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `n` | `station_name` | No | `String` | - | - | `gkd_map_pointer` | Station name from the GKD Bayern river map index (wasserstand, else abfluss, else wassertemperatur for temperature-only sites). | [Agency docs](https://www.gkd.bayern.de/de/fluesse) |
+| `g` | `water_body_name` | No | `String` | - | - | `gkd_map_pointer` | Water body name from the GKD Bayern river map index (matches Stammdaten Gewässer across all stations). | [Agency docs](https://www.gkd.bayern.de/de/fluesse) |
+| `Betreiber` | - | Yes | `String` | - | - | `gkd_stammdaten` | Responsible operating authority or agency for the gauging station (German: Betreiber). | [Agency docs](https://www.gkd.bayern.de/de/fluesse) |
+| `Gemeinde` | - | Yes | `String` | - | - | `gkd_stammdaten` | Municipality where the gauging station is located (German: Gemeinde). | [Agency docs](https://www.gkd.bayern.de/de/fluesse) |
+| `Landkreis` | - | Yes | `String` | - | - | `gkd_stammdaten` | Administrative district or independent city containing the station (German: Landkreis). | [Agency docs](https://www.gkd.bayern.de/de/fluesse) |
+| `Einzugsgebiet` | `drainage_area_km2` | Yes | `String` | `km2` | - | `gkd_stammdaten_hydrometric` | Catchment area in square kilometres published in the hydrometric Stammdaten sheet (German decimal format with inline km2 unit; '--' when unpublished). | [Agency docs](https://www.gkd.bayern.de/de/fluesse/abfluss) |
+| `gauge_zero_m` | `elevation_m` | No | `Float64` | `m` | from `gauge_zero_unit` | `gkd_stammdaten_hydrometric` | Gauge-zero altitude (Pegelnullpunktshöhe) in metres parsed from the hydrometric Stammdaten sheet above the station's published vertical datum, not ground elevation. | [Agency docs](https://www.gkd.bayern.de/de/fluesse/wasserstand) |
+| `Pegelnullpunktshöhe` | - | Yes | `String` | `m` | - | `gkd_stammdaten_hydrometric` | Verbatim gauge-zero altitude string from the hydrometric Stammdaten sheet combining value, metre unit, and vertical datum (m NHN (DHHN2016), m NN (DHHN12), or m NN (Alt_System); '--' when unpublished). | [Agency docs](https://www.gkd.bayern.de/de/fluesse/wasserstand) |
+| `Flusskilometer` | - | Yes | `String` | `km` | - | `gkd_stammdaten_hydrometric` | Verbatim river kilometre string along the watercourse from the hydrometric Stammdaten sheet (German decimal format with inline km unit; '--' when unpublished). | [Agency docs](https://www.gkd.bayern.de/de/fluesse/wasserstand) |
+| `Geländehöhe` | - | Yes | `String` | `m` | - | `gkd_stammdaten_wassertemperatur` | Verbatim ground elevation string from the water-temperature-only Stammdaten sheet (metres above historic NN, m ü. NN); kept separate from core elevation_m because it is ground height rather than gauge-zero altitude. | [Agency docs](https://www.gkd.bayern.de/de/fluesse/wassertemperatur) |
+| `Beobachtet seit` | - | Yes | `String` | - | - | `gkd_stammdaten_wassertemperatur` | Year observations began as published on the water-temperature-only Stammdaten sheet (German: Beobachtet seit; null when blank). | [Agency docs](https://www.gkd.bayern.de/de/fluesse/wassertemperatur) |
+| `gauge_zero_unit` | `elevation_datum` | No | `String` | - | - | `gkd_stammdaten_hydrometric` | Not documented | - |
+| `source_scopes` | - | Yes | `List(String)` | - | - | - | Source scopes containing this station record. | - |
 
 </details>
 
@@ -1154,6 +1207,9 @@ packaged catalogue descriptor offline; metadata notices appear in its
   the station inventory and excluded from RivRetrieve's MIT licence.
 - [IDEAM's terms](providers/co_ideam.md#terms-and-citation) require source attribution
   to IDEAM and apply CC BY-SA 4.0. Adaptations must follow the licence's share-alike conditions.
+- [LfU / GKD Bayern's terms](providers/de_bayern.md#terms-and-citation) apply CC BY 4.0 to
+  downloadable hydrological data and require attribution
+  (`Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de`).
 - [LfU RLP's terms](providers/de_rlp.md#terms-and-citation) apply CC BY 4.0 across
   Wasserportal RLP and require attribution to `Landesamt für Umwelt RLP`, a link to
   the licence and data, access/status dates, and an indication of any modifications.

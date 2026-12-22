@@ -274,6 +274,7 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
     expected = frozenset(
         {
             ProviderId("ar_ina"),
+            ProviderId("ar_snih"),
             ProviderId("at_ehyd"),
             ProviderId("au_bom"),
             ProviderId("ba_fhmzbih"),
@@ -285,6 +286,7 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
             ProviderId("cl_dga"),
             ProviderId("co_ideam"),
             ProviderId("cz_chmi"),
+            ProviderId("de_bayern"),
             ProviderId("de_pegelonline"),
             ProviderId("de_rlp"),
             ProviderId("dk_vanda"),

@@ -81,6 +81,7 @@ for provider_id in provider_ids:
     frames.append(rr.metadata(selections[-1]))
     if provider_id in {
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "be_wal",
         "bg_nimh",
@@ -89,6 +90,7 @@ for provider_id in provider_ids:
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_bayern",
         "de_pegelonline",
         "de_rlp",
         "ee_est",

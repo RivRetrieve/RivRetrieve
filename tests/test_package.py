@@ -78,6 +78,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     providers_root = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers"
     expected_station_products = {
         "ar_ina": (10_777, 0, 0),
+        "ar_snih": (7_002, 0, 0),
         "at_ehyd": (8_206, 0, 0),
         "ba_fhmzbih": (180, 0, 0),
         "be_wal": (20_956, 0, 0),
@@ -89,6 +90,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "cl_dga": (1_568, 0, 0),
         "co_ideam": (27_440, 0, 0),
         "cz_chmi": (4_155, 0, 0),
+        "de_bayern": (7_116, 0, 0),
         "de_pegelonline": (3_820, 0, 0),
         "de_rlp": (552, 0, 0),
         "ee_est": (1_080, 0, 0),
@@ -120,6 +122,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     )
     provider_ids = (
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "ba_fhmzbih",
         "be_wal",
@@ -130,6 +133,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_bayern",
         "de_pegelonline",
         "de_rlp",
         "ee_est",
@@ -155,6 +159,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         None,
         "« Sources des données : Service public de Wallonie » ou « Sources des données : SPW »",
     )
+    expected_provider_terms["ar_snih"] = (
+        None,
+        "Sin embargo, la utilización, reproducción, modificación o distribución de los conjuntos de datos supone siempre la obligación de reconocer, citar y/o enlazar a la entidad SIPH y/o a la/s otras redes que contribuyen al portal web, como fuente de los conjuntos de datos.",
+    )
     expected_provider_terms["bg_nimh"] = (
         None,
         "При всяко публикуване, разпространение или интегриране на данните — независимо от формата и целта — потребителят е длъжен ясно и видимо да посочи НИМХ като източник на първичните данни, включително когато данните са обработени, агрегирани или комбинирани с други източници.",
@@ -179,6 +187,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["cz_chmi"] = (
         "Produkty Českého hydrometeorologického ústavu dostupné na těchto webových stránkách podléhají licenci Creative Commons 4.0 CC-BY.",
         "Dílo smíte sdílet a upravovat za podmínky uvedení původu (zdroje ČHMÚ).",
+    )
+    expected_provider_terms["de_bayern"] = (
+        "Namensnennung 4.0 International (CC BY 4.0)",
+        "Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de",
     )
     expected_provider_terms["de_pegelonline"] = (
         "Informationen, Produkte oder Dienste, die Sie von dieser Website erhalten, dürfen übernommen werden. Dies geschieht auf der Grundlage der Lizenz DL-DE->Zero-2.0",
