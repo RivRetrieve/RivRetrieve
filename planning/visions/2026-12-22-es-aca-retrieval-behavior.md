@@ -89,7 +89,7 @@ Polite live probes (`User-Agent: RivRetrieve`, serial `>= 1.15 s` honoring
 
 ### 1. Configuration and window declarations (`config.py`)
 
-- `ProviderConfig(provider_id=ProviderId("es_aca"), zone=ZoneValue("unknown"), products=...)`:
+- `ProviderConfig(zone=ZoneValue("unknown"), products=...)`:
   - `daily_discharge` / `daily_stage`: `Unit.M3_S` / `Unit.M`,
     `semantics = Daily(DayDefinition("unknown"), DailyLabelTime("00:00"))`,
     typed `SourceCoordinates` referencing `hprm-xuw7` and `tipus_variable`.
@@ -98,54 +98,86 @@ Polite live probes (`User-Agent: RivRetrieve`, serial `>= 1.15 s` honoring
     referencing the unified `mmzz-keb8` (`<= 2009-12-31`) + `9evs-b5nk`
     (`2010-01-01..2019-12-31`) epoch routes and `tipus_variable`.
 - `ProductWindowDeclarations` (`WindowGranularity("capped-span")`,
-  `rendering=WindowRenderingVocabulary.ISO_DATE`,
-  `stop_convention=StopConvention.INCLUSIVE`):
+  `rendering=WindowRenderingVocabulary.DATE`,
+  `stop_convention=StopConvention.INCLUSIVE`, `fetch_padding=timedelta(0)` —
+  matching `it_arpae`, `it_bolzano`, `br_ana`, `si_arso`, `ee_est`, and
+  `de_pegelonline` because Socrata `dia` filters directly on native calendar
+  dates with `time_zone="unknown"` and zero padding prevents `±2`-day bleed
+  across `1996-01-01`, `2009-12-31 | 2010-01-01`, and `2019-12-31`):
   - Daily (`daily_discharge`, `daily_stage`): `size=3650` days (~10 years).
   - 5-minute (`5min_discharge`, `5min_stage`): `size=60` days.
-- Consume the shared planner's rendered bounds verbatim without shifting them.
+- Never shift the shared planner's outer request bounds.
 
 ### 2. Request planning, batching, epoch routing, and pagination (`fetch.py`)
 
 Implement `EsAcaRequestPlanner` (`SourceRequestPlanner`) with module-level /
 frozen dataclass handlers (no per-request closures on `BatchPaginationSpec`,
-honoring `SourceRequestIdentity` value-equality deduplication):
+honoring `SourceRequestIdentity` value-equality deduplication) and
+`service_id="es_aca.socrata"` on every `PlannedObservationRequest` (aligning
+with `_ACA_SOCRATA_POLICY` in `declaration.py`):
 
 - **Daily batching & joint Q+H (`hprm-xuw7`):**
   - Group up to `10` stations per request via `BatchSelector` on identical
     rendered date windows, co-acquiring `daily_discharge` and `daily_stage`
-    together when both are requested (`tipus_variable IN (...)`, or omit
-    `tipus_variable` filter only if both admitted variables are requested and
-    the view contains no other `tipus_variable`; filtering explicitly on
-    requested `tipus_variable` values keeps requests self-contained and safe
-    against future upstream variables).
+    together when both are requested (`tipus_variable IN (...)`, filtering
+    explicitly on the requested `tipus_variable` values so requests stay safe
+    against any future upstream variables).
 - **5-minute single-station joint Q+H & cross-view epoch routing
   (`mmzz-keb8` + `9evs-b5nk`):**
   - Plan `1` station per request, co-acquiring `5min_discharge` and
     `5min_stage` together on matching rendered windows.
-  - Split each rendered 5-minute chunk cleanly at the `2009-12-31 | 2010-01-01`
-    boundary so `mmzz-keb8` receives only `<= 2009-12-31` and `9evs-b5nk`
-    receives only `2010-01-01..2019-12-31`.
+  - Partition rendered 5-minute windows strictly inside their bounds into
+    exact **disjoint** sub-`FetchWindow`s (constructed via `_make_fetch_window`
+    / `merge_fetch_windows` matching `usgs_nwis/fetch.py` so failures on one
+    view never wipe out valid rows from the other view):
+    - `mmzz-keb8` receives `<= 2009-12-31` (`..2009-12-31T23:59:59.999999`),
+    - `9evs-b5nk` receives `2010-01-01..2019-12-31`
+      (`2010-01-01T00:00:00..2019-12-31T23:59:59.999999`).
   - Collapse any requested out-of-range tail (`> 2019-12-31` or `< 1996-01-01`)
-    across a consumer's rendered windows into **one** single live probe
-    (`9evs-b5nk` for `> 2019-12-31`, `mmzz-keb8` for `< 1996-01-01`, returning
-    `HTTP 200 []` in `~0.29 s`) so every `OutcomeStatus.EMPTY` carries a real
-    HTTP receipt without issuing dozens of redundant 60-day empty requests.
+    across a consumer's rendered windows into **one** single live probe over
+    that exact disjoint tail `FetchWindow` (`9evs-b5nk` for `> 2019-12-31`,
+    `mmzz-keb8` for `< 1996-01-01`, returning `HTTP 200 []` in `~0.29 s`,
+    still carrying the same `BatchPaginationSpec` so any future upstream
+    backfill cannot silently truncate at `50,000` rows) so every zero-row
+    outcome carries a genuine HTTP receipt without issuing dozens of redundant
+    60-day empty requests.
 - **Explicit `$select` & `:id` keyset pagination (`BatchPaginationSpec`):**
   - Request explicit columns
     `:id,dia,codi_estacio,tipus_variable,codi_variable,descripcio_variable,nivell_qualitat,valor,unitat_mesura`
     (plus `hora` on 5-minute views), `$order=:id`, and `$limit=50000`.
-  - Whenever a decoded page returns `len(rows) == 50000`, build the next
-    `TransportRequest` appending `AND :id > '<last_id>'` (wrapping the base
-    `$where` in parentheses) with cursor key `last_id`.
-  - Use default `PaginationStopPolicy.SANITIZE_AND_UNRESOLVED` and `on_cycle`
-    to sanitize partial pages and emit `OutcomeStatus.UNRESOLVED` on stopped or
-    cyclic chains; fail closed with `source.unsupported_structure` if a full
-    page lacks a valid non-empty string `:id` on its final row.
-  - Every `TransportRequest` sets `replay_safety=ReplaySafety.SAFE`.
+  - Drive multi-page chains via `init_chain`, `step_chain`, and
+    `finalize_chain` (or `finalize_unseen_consumer`) on `BatchPaginationSpec`
+    with default `PaginationStopPolicy.SANITIZE_AND_UNRESOLVED` and `on_cycle`:
+    - Retain the clean base `$where` in chain state so page 2, 3, … always
+      construct `(<base_where>) AND :id > '<last_id>'` without nesting prior
+      `:id` predicates, and validate that `:id` is a non-empty string
+      containing no single quote `'` before interpolation.
+    - Accumulate seen `(station_id, product_id)` consumers and concrete
+      `known_series` across pages in chain state so a later page never
+      overwrites a non-empty `descripcio_variable` from an earlier page.
+    - During per-page stepping, omit zero-row consumers from
+      `BatchPageStep.interpretations` (never emitting zero-row outcomes on an
+      intermediate page); settle genuinely unseen consumers only after chain
+      completion over the chunk's `payload.fetch_window` (not
+      `need.fetch_window`).
+    - On malformed HTTP 200 JSON, invalid row structure, missing/quoted `:id`
+      on a full page, or unexpected rows outside the requested batch, return
+      `BatchPageStep(interpretations={}, stop_reason=..., issues=(...))` with
+      error code `source.unsupported_structure` (matching `fi_syke` and
+      `it_arpae`, yielding a clean single `OutcomeStatus.UNRESOLVED` plus
+      `source.unsupported_structure` issue without duplicate `FAILED` +
+      `UNRESOLVED` outcomes).
+  - Every `TransportRequest` sets `replay_safety=ReplaySafety.SAFE`. Respect
+    `tests/test_provider_architecture_contracts.py` (no direct HTTP imports,
+    no catching `TransportFailure`/`CredentialExchangeError`, and no branching
+    on `.status_code` in `fetch.py`).
 
 ### 3. Shared multi-consumer parsing and `series.py` refinements (`parse.py`, `series.py`)
 
 - **`series.py` live-verified refinements:**
+  - Leave `PRODUCT_SPECS`, `physical_facts`, and
+    `catalogue_source_descriptions` untouched (they are pinned in
+    `origins.CATALOGUE_BUILD_DECLARATIONS`).
   - Relax `_parse_hora` from `minute % 5 == 0` to any valid `HH:MM`
     (`00:00..23:59`, retaining nominal `PhysicalFacts.frequency = KNOWN("PT5M")`)
     so `EA101`'s 288-step/day clock-jittered `mmzz-keb8` rows parse cleanly.
@@ -154,20 +186,31 @@ honoring `SourceRequestIdentity` value-equality deduplication):
     a non-empty description, and raise `UnsupportedSourceStructureError` if two
     rows for the same `codi_variable` carry conflicting non-empty descriptions.
 - **Single-pass `parse` and `parse_group` (`parse.py`):**
-  - Decode the JSON array once per payload (rejecting non-list JSON or malformed
-    JSON with `UnsupportedSourceStructureError` → `OutcomeStatus.FAILED` +
-    `source.unsupported_structure`), partition rows by `(codi_estacio,
-    tipus_variable)` across the planned consumers, and release raw decoded
-    structures before returning.
+  - Conform to `PlannedAcquisitionProvider` (`parse`) and `SharedParseProvider`
+    (`parse_group`) from `driver/protocols.py`: decode the JSON array once per
+    payload (rejecting non-list JSON or malformed JSON with
+    `UnsupportedSourceStructureError` → `OutcomeStatus.FAILED` +
+    `source.unsupported_structure` on direct `parse`/`parse_group` calls, or
+    via `BatchPageStep.stop_reason` inside pagination), partition rows by
+    `(codi_estacio, tipus_variable)` across the planned consumers, and release
+    raw decoded structures before returning.
   - Delegate per-consumer decoding to `series.parse_socrata_rows(...)` so 1:N
     `codi_variable` separation, shared 5-minute `_BDX` `series_id` continuity
     (`reuse_known_series`), verbatim source-order row preservation (exact and
     conflicting duplicates, finite outliers, negative local stages),
     `time_zone="unknown"`, and `es_aca.quality` (`nivell_qualitat`) observation
     annotations remain unified.
-  - Any planned consumer that receives zero rows in a valid `HTTP 200` JSON
-    array emits `OutcomeStatus.EMPTY` (including empty `[]` responses or
-    co-acquired responses containing rows only for another station/product).
+  - **Dynamic 1:N zero-row outcome contract** (matching `nl_rws/parse.py` and
+    `usgs_nwis/fetch.py` and honoring `source_series.py`'s non-null
+    `series_id` rule on `OutcomeStatus.EMPTY`):
+    - Emit `OutcomeStatus.EMPTY` only for concrete `SourceSeries` already in
+      `known_series` (for that `(station_id, product_id)`) that received zero
+      rows over the completed request/chain.
+    - When no concrete `SourceSeries` is known or observed for a requested
+      `(station_id, product_id)` over the completed window, emit a `COMPLETE`
+      `InventorySnapshot(members=(), ...)` and **`OutcomeStatus.NO_MATCH`**
+      (`series_id=None`, with `reason`), or defer to explicit-selector
+      assessment under `RestrictionKind.EXPLICIT`.
   - Unexpected `(codi_estacio, tipus_variable)` rows outside the requested
     batch fail closed (`UnsupportedSourceStructureError`) rather than silently
     dropping or misattributing data.
@@ -206,10 +249,12 @@ to the single continuing private research record
      single-probe out-of-range tail collapse, explicit `$select` + `:id` keyset
      multi-page continuation, `SANITIZE_AND_UNRESOLVED` early-stop sanitization
      and `on_cycle` handling, `parse_group` single-pass partitioning (including
-     `OutcomeStatus.EMPTY` for unseen consumers, parallel `codi_variable` 1:N
+     dynamic 1:N `OutcomeStatus.NO_MATCH` vs. known-series `OutcomeStatus.EMPTY`
+     settlement only after chain completion, parallel `codi_variable` 1:N
      separation, verbatim duplicate preservation, `EA101` clock-jitter `HH:MM`
      acceptance, `descripcio_variable` backfill/conflict handling, and
-     `UnsupportedSourceStructureError` on malformed payloads/units/null `valor`).
+     `UnsupportedSourceStructureError` on malformed payloads/units/null `valor`
+     or quoted `:id`).
    - Passing `pytest -q --logic-only` on `tests/test_es_aca_retrieval.py`,
      `tests/test_es_aca_series.py`, `tests/test_es_aca_catalogue.py`, and
      `tests/test_provider_architecture_contracts.py` (confirming `declaration.py`
