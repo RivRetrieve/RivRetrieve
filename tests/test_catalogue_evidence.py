@@ -171,7 +171,8 @@ def test_complete_ordered_provenance_roundtrip(provider):
 
 
 @pytest.mark.parametrize(
-    "provider", ["at_ehyd", "be_wal", "bg_nimh", "co_ideam", "it_arpae", "it_bolzano", "it_piemonte", "pe_senamhi"]
+    "provider",
+    ["at_ehyd", "be_wal", "bg_nimh", "co_ideam", "it_arpae", "it_bolzano", "it_piemonte", "it_sir", "pe_senamhi"],
 )
 def test_selected_metadata_publication_has_declared_source_lineage(provider: str):
     from importlib import import_module
@@ -242,7 +243,7 @@ def test_selected_metadata_publication_has_declared_source_lineage(provider: str
             repository_path=expected_exec_path,
             symbol=expected_exec_symbol,
         )
-        support = (*field.source_facts, *field.support_facts)
+        support = tuple(dict.fromkeys((*field.source_facts, *field.support_facts)))
         assert set(support) <= adopted
         assert transform.external_inputs == tuple(
             ExternalFactReference(source_id=provider, fact=item) for item in support
@@ -745,6 +746,7 @@ def _assert_metadata_source_extensions_and_restore_original(provenance):
             "it_arpae",
             "it_bolzano",
             "it_piemonte",
+            "it_sir",
             "nl_rws",
             "pe_senamhi",
             "si_arso",
@@ -782,6 +784,7 @@ def test_historical_projection_preserves_sources_and_validates_metadata(provider
             "it_arpae",
             "it_bolzano",
             "it_piemonte",
+            "it_sir",
             "nl_rws",
             "pe_senamhi",
             "si_arso",

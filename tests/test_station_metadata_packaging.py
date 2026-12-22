@@ -96,6 +96,7 @@ for provider_id in provider_ids:
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lt_lhmt",
         "no_nve",
         "uk_nrfa",
@@ -236,6 +237,23 @@ assert it_piemonte_summary["drainage_area_km2"] == 3976.0
 assert it_piemonte_summary["elevation_m"] == 240.0
 it_piemonte_fallback = rr.find(provider="it_piemonte", station="PIE-004233-901")
 assert rr.metadata(it_piemonte_fallback).row(0, named=True)["drainage_area_km2"] == 213.0
+
+it_sir_auto = rr.metadata(rr.find(provider="it_sir", station="TOS01004659"), extra=True).row(0, named=True)
+assert it_sir_auto["station_name"] == "Nave di Rosano"
+assert it_sir_auto["water_body_name"] == "Arno"
+assert abs(it_sir_auto["drainage_area_km2"] - 4095.076777207081) < 1e-9
+assert it_sir_auto["elevation_m"] == 78.84
+assert it_sir_auto["elevation_datum"] is None
+assert it_sir_auto["zero_idrometrico"] == 72.27
+assert it_sir_auto["provincia"] == "FI"
+assert it_sir_auto["zona"] == "A3"
+it_sir_trad = rr.metadata(rr.find(provider="it_sir", station="TOS10004860"), extra=True).row(0, named=True)
+assert it_sir_trad["station_name"] == "Burgianico"
+assert it_sir_trad["water_body_name"] == "Brana"
+assert it_sir_trad["drainage_area_km2"] is None
+assert it_sir_trad["elevation_m"] is None
+assert it_sir_trad["zero_idrometrico"] is None
+assert it_sir_trad["provincia"] == "PT"
 
 thames = rr.metadata(rr.find(provider="uk_nrfa", station="39001")).row(0, named=True)
 assert thames["elevation_m"] == 4.7
