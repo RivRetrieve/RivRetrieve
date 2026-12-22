@@ -44,6 +44,8 @@ def test_init_public_surface_exports_catalogue_and_retrieval_functions() -> None
         "from_frame",
         "map",
         "metadata",
+        "metadata_by_provider",
+        "metadata_fields",
         "pick",
         "policy",
         "products",
@@ -103,7 +105,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "si_arso": (11_142, 4_038, 4_038),
         "th_thaiwater": (1_650, 0, 0),
         # Modern metadata UTC ranges do not establish calendar observation support.
-        "usgs_nwis": (177_852, 0, 0),
+        "usgs_nwis": (177_750, 0, 0),
         "uk_nrfa": (9_052, 0, 0),
     }
     expected_station_product_columns = (

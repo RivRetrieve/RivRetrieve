@@ -23,7 +23,7 @@ def test_usgs_nwis_declares_the_engine_stage_contract() -> None:
     assert stages.window_declarations is window_declarations()
     assert isinstance(stages.request_planner, UsgsNwisRequestPlanner)
     assert not hasattr(stages, "fetch")
-    assert len(stages.request_planner._monitoring_locations) == 29_642
+    assert len(stages.request_planner._monitoring_locations) == 29_625
     assert stages.request_planner._monitoring_locations["07374000"] == "USGS-07374000"
     assert stages.parse is parse
     assert stages.observation_source == "live"
@@ -31,7 +31,7 @@ def test_usgs_nwis_declares_the_engine_stage_contract() -> None:
 
 def test_usgs_nwis_stations_offline() -> None:
     result = catalogue_reader("usgs_nwis").read_stations()
-    assert result.data.height == 29_642
+    assert result.data.height == 29_625
     assert set(result.data["crs"].unique()) == {"EPSG:4326", "unknown"}
 
 
@@ -51,12 +51,11 @@ def test_usgs_nwis_products_offline() -> None:
 
 def test_usgs_nwis_station_products_offline() -> None:
     result = catalogue_reader("usgs_nwis").read_station_products()
-    assert result.data.height == 177_852
+    assert result.data.height == 177_750
     assert "unknown" not in set(result.data["availability"].cast(str))
-    assert result.data.filter(pl.col("availability") == "available").height == 63_502
-    # Metadata ranges are UTC bounds, not daily physical support dates.
-    assert result.data["published_record_start_date"].null_count() == 177_852
-    assert result.data["published_record_end_date"].null_count() == 177_852
+    assert result.data.filter(pl.col("availability") == "available").height == 63_469
+    assert result.data["published_record_start_date"].null_count() == 177_750
+    assert result.data["published_record_end_date"].null_count() == 177_750
     missing = result.data.filter((pl.col("station_id") == "04208504") & (pl.col("product_id") == "stage_instantaneous"))
     assert missing["availability"].item() == "unavailable"
     assert missing["availability_reason"].item() == "No matching series in the complete modern metadata snapshot"

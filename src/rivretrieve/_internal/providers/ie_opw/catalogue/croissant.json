@@ -78,16 +78,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "0ad3b7ca823b4af36069e78a82088b2ed833fffd1285cc04cf8cfee08b68709f",
-      "contentSize": "1428172 B"
+      "sha256": "3a1ec0a8ab9f993c5969b1976129565307fd5af41d5e48a73ef039ed2cd2cb27",
+      "contentSize": "1428356 B"
     },
     {
       "@id": "provenance_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "aade2c6886c560befcecb4484d41a7b859fa07106cc2a16d749f2a2e546234f7",
-      "contentSize": "2880 B"
+      "sha256": "de7817fa68f4696ef19b61dae0103ba9aeb8fc0198788e8b9fc00f62a05b4dae",
+      "contentSize": "2869 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -102,31 +102,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "d56a476d061bfb85fdee3b1da5fcd452acf8fe31d664a308c64bff9872cedc86",
-      "contentSize": "2513 B"
+      "sha256": "f1f2b3c5bfad7759e6de48d3d45cdd07901497a7afb76cbc5164bd2fbc68b7d6",
+      "contentSize": "2578 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "732536b907c5c7aab82ec9356c05bc0d6e7a71b81c7c244cda511007e4230f8a",
-      "contentSize": "1394 B"
+      "sha256": "89d1c10e23d990ef82d998ecfa10a0650fbd7429a07aa5c85f2c326065b30f78",
+      "contentSize": "1411 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "0c5825364b09d53684e46d0a088c89ab6f9b84be34c59f8cdb02228f989a31fa",
-      "contentSize": "1612 B"
+      "sha256": "29780643a17129d2137f933f9436e5bd4bc872be59be650cc46008ce9a372ab5",
+      "contentSize": "1660 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "3172b49dd0c60962ec62b3f0c56f274dc45001d6122ee8d857f251c95e80c862",
+      "sha256": "5d6803b2c5f7037bd3edfef8e8c67599cb81a6fe59b930e39a0eb5781dddd6ed",
       "contentSize": "118 B"
     },
     {
@@ -158,8 +158,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "e25505427cc84bded0c53761024a83c3706e9700f2bc521e2b4b8cea716092da",
-      "contentSize": "16689 B"
+      "sha256": "c5f357dc5a0e5b65fc6645f895dd5840348f72294cc068ead89386be9d2a4c58",
+      "contentSize": "17061 B"
+    },
+    {
+      "@id": "metadata_fields.json",
+      "@type": "cr:FileObject",
+      "contentUrl": "metadata_fields.json",
+      "encodingFormat": "application/json",
+      "sha256": "ece7051abd73edd0faabb7dfa8e31188aae13248a844265806e263496d034dd3",
+      "contentSize": "3732 B"
     }
   ],
   "recordSet": [
@@ -871,7 +879,7 @@
           }
         },
         {
-          "@id": "station_metadata/source_field",
+          "@id": "station_metadata/station_name",
           "@type": "cr:Field",
           "dataType": "sc:Text",
           "source": {
@@ -879,111 +887,19 @@
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "source_field"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_scope",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_scope"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_value",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_value"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_dtype",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_dtype"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_unit",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_unit"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/state",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "state"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/attribute_role",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "attribute_role"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/support_fact",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "support_fact"
+              "column": "station_name"
             }
           },
-          "references": {
-            "fileObject": {
-              "@id": "provenance_facts.parquet"
-            },
-            "extract": {
-              "column": "name"
-            }
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.hydro_stations.station_name",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
           }
         },
         {
-          "@id": "station_metadata/source_datum",
+          "@id": "station_metadata/water_body_name",
           "@type": "cr:Field",
           "dataType": "sc:Text",
           "source": {
@@ -991,59 +907,225 @@
               "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "source_datum"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_datum_field",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_datum_field"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/source_datum_dtype",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "source_datum_dtype"
-            }
-          }
-        },
-        {
-          "@id": "station_metadata/datum_support_fact",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "datum_support_fact"
+              "column": "water_body_name"
             }
           },
-          "references": {
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.hydro_stations.WTO_OBJECT",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/drainage_area_km2",
+          "@type": "cr:Field",
+          "dataType": "sc:Float",
+          "source": {
             "fileObject": {
-              "@id": "provenance_facts.parquet"
+              "@id": "station_metadata.parquet"
             },
             "extract": {
-              "column": "name"
+              "column": "drainage_area_km2"
             }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.hydro_stations.CATCHMENT_SIZE",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/elevation_m",
+          "@type": "cr:Field",
+          "dataType": "sc:Float",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "elevation_m"
+            }
+          }
+        },
+        {
+          "@id": "station_metadata/elevation_datum",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "elevation_datum"
+            }
+          }
+        },
+        {
+          "@id": "station_metadata/CATCHMENT_SIZE",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "CATCHMENT_SIZE"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.hydro_stations.CATCHMENT_SIZE",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/Stn_Class",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "Stn_Class"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.hydro_stations.Stn_Class",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/station_status",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "station_status"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.hydro_stations.station_status",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/RBD",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "RBD"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.hydro_stations.RBD",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/catchment_name",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "catchment_name"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.hydro_stations.catchment_name",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/FFWS",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "FFWS"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.hydro_stations.FFWS",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/station_gauge_datum",
+          "@type": "cr:Field",
+          "dataType": "sc:Float",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "station_gauge_datum"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.hydro_stations.station_gauge_datum",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/station_gauge_datum_unit",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "station_gauge_datum_unit"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.hydro_stations.station_gauge_datum_unit",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
           }
         }
       ],
-      "description": "Station metadata from Ireland's Office of Public Works (OPW) Hydro-Data registry (https://waterlevel.ie/hydro-data/data/internet/stations/stations.json): station name (`station_name`), waterbody (`WTO_OBJECT`), and catchment size (`CATCHMENT_SIZE` in inline km2 units). Elevation is withheld (`station_elevation` is blank across river stations and `station_gauge_datum` is staff-gauge datum height above Ordnance Datum). Contains Irish Public Sector Information licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence (source http://waterlevel.ie/hydro-data/ - provided by the Office of Public Works.)."
+      "description": "Station metadata from Ireland's Office of Public Works (OPW) Hydro-Data registry (https://waterlevel.ie/hydro-data/data/internet/stations/stations.json): station name (`station_name`), waterbody (`WTO_OBJECT`), catchment size (`CATCHMENT_SIZE` in inline km² units), and curated classification, basin, and staff-gauge datum fields. Core elevation is absent (`station_elevation` is blank across river stations and `station_gauge_datum` is staff-gauge zero height above Ordnance Datum kept as an extra column). Contains Irish Public Sector Information licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence (source http://waterlevel.ie/hydro-data/ - provided by the Office of Public Works.)."
     },
     {
       "@id": "provenance_facts",
@@ -1579,10 +1661,10 @@
   "isBasedOn": {
     "@id": "native-table",
     "@type": "sc:MediaObject",
-    "identifier": "ie-opw-catalogue-native-parquet",
+    "identifier": "native-table",
     "name": "Adopted retained input",
-    "sha256": "18ae2872e34eb568a648681fc995ffeb87922b9700f1b301a028832766552f47",
-    "contentSize": "18699 B",
+    "sha256": "284d8c0d49853c31313970146745a7a140390648672b7a9a562b6f9e89098f7a",
+    "contentSize": "22837 B",
     "additionalProperty": [
       {
         "@type": "sc:PropertyValue",
@@ -1592,17 +1674,17 @@
       {
         "@type": "sc:PropertyValue",
         "name": "collection_id",
-        "value": "ie_opw-catalogue-native-2026-11-23-v2"
+        "value": "ie_opw-catalogue-native-2026-12-21-v1"
       },
       {
         "@type": "sc:PropertyValue",
         "name": "manifest_sha256",
-        "value": "816116a466f8a15b7a716ec4be69b03d787e6bb0f2ff494957bf1cda406a91d3"
+        "value": "ed9cff97f000f03760a3f474430ba39b5c68c5717a59f5df8261f079479acbdf"
       },
       {
         "@type": "sc:PropertyValue",
         "name": "artifact_id",
-        "value": "ie-opw-catalogue-native-parquet"
+        "value": "native-table"
       },
       {
         "@type": "sc:PropertyValue",

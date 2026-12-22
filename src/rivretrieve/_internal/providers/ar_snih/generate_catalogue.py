@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -33,7 +34,7 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.ar_snih.origins import (
@@ -54,6 +55,10 @@ from rivretrieve._internal.providers.ar_snih.series import (
 PROVIDER_ID = ProviderId("ar_snih")
 PROVIDER_NAME = "Argentina SSRH — Sistema Nacional de Información Hídrica (SNIH)"
 ACTIVE_BAJA_SENTINEL = "/Date(7289578800000)/"
+ACTIVE_BAJA_DATE = date(2200, 12, 31)
+
+_DOTNET_DATE_RE = re.compile(r"^/Date\((-?\d+)\)/$")
+_PROVINCIA_JS_RE = re.compile(r'Codigo:\s*(\d+),\s*Nombre:\s*"([^"]+)"')
 
 AVAILABILITY_HISTORICAL_REASON = (
     "Advertised in SNIH MuestraDatos.aspx/LeerListaAsociaciones snapshot; "
@@ -69,28 +74,34 @@ NON_TELEMETRIC_REASON = "Station Transmision is not 'T' (conventional) or lacks 
 STATION_SOURCE_SCHEMA = pl.Schema(
     {
         "station_id": pl.String,
-        "station_name": pl.String,
-        "river_name": pl.String,
-        "river_raw": pl.String,
-        "red_id": pl.Int64,
-        "red_name": pl.String,
-        "provincia_id": pl.Int64,
-        "sistema_id": pl.Int64,
-        "cuenca_id": pl.Int64,
-        "tipo": pl.String,
-        "transmision": pl.String,
-        "is_active": pl.Boolean,
-        "mes_hidrologico": pl.Int64,
-        "latitud_raw": pl.Float64,
-        "longitud_raw": pl.Float64,
+        "Descripcion": pl.String,
+        "Rio": pl.String,
+        "Area": pl.Float64,
+        "Cota": pl.Float64,
+        "Red": pl.Int64,
+        "snih_leer_lista_redes.Descripcion": pl.String,
+        "Provincia": pl.Int64,
+        "snih_filtros_js_provincias.Nombre": pl.String,
+        "Sistema": pl.Int64,
+        "snih_leer_lista_sistemas.Descripcion": pl.String,
+        "Cuenca": pl.Int64,
+        "snih_leer_lista_cuencas.Nombre": pl.String,
+        "Subcuenca": pl.String,
+        "AfluenteDe": pl.String,
+        "Departamento": pl.String,
+        "Poblado": pl.String,
+        "Lugar": pl.String,
+        "MesHidrologico": pl.Int64,
+        "Tipo": pl.String,
+        "Transmision": pl.String,
+        "Alta": pl.Date,
+        "Baja": pl.Date,
+        "Latitud": pl.Float64,
+        "Longitud": pl.Float64,
         "latitude": pl.Float64,
         "longitude": pl.Float64,
-        "area_raw": pl.Float64,
-        "area_km2": pl.Float64,
-        "cota_raw": pl.Float64,
-        "cota_m": pl.Float64,
-        "cero_escala_raw": pl.Float64,
-        "sistema_cota": pl.Int64,
+        "CeroEscala": pl.Float64,
+        "SistemaCota": pl.Int64,
         "associated_codigos": pl.String,
     }
 )
@@ -135,22 +146,75 @@ def _require_float(row: dict[str, object], key: str, ctx: str) -> float:
     return float(val)
 
 
+def _require_nonempty_str(row: dict[str, object], key: str, ctx: str) -> str:
+    val = row.get(key)
+    if not isinstance(val, str) or not val.strip():
+        raise FatalContractError(f"SNIH {ctx} missing non-empty {key!r}")
+    return val
+
+
+def _optional_str(row: dict[str, object], key: str, ctx: str) -> str | None:
+    val = row.get(key)
+    if not isinstance(val, str):
+        raise FatalContractError(f"SNIH {ctx} field {key!r} must be a string, got {val!r}")
+    return None if val == "" else val
+
+
+def _parse_dotnet_utc_date(row: dict[str, object], key: str, ctx: str) -> date:
+    val = row.get(key)
+    if not isinstance(val, str):
+        raise FatalContractError(f"SNIH {ctx} field {key!r} must be a .NET date string, got {val!r}")
+    match = _DOTNET_DATE_RE.fullmatch(val.strip())
+    if match is None:
+        raise FatalContractError(f"SNIH {ctx} field {key!r} has unexpected .NET date format: {val!r}")
+    dt = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=int(match.group(1)))
+    return dt.date()
+
+
+def _parse_provincias_js(filtros_js_bytes: bytes) -> dict[int, str]:
+    text = filtros_js_bytes.decode("utf-8", errors="replace")
+    provincias: dict[int, str] = {}
+    for code_str, escaped_name in _PROVINCIA_JS_RE.findall(text):
+        code = int(code_str)
+        name = bytes(escaped_name, "utf-8").decode("unicode_escape")
+        if not name.strip():
+            raise FatalContractError(f"SNIH Script/Filtros.js provincia {code} has blank name")
+        provincias[code] = name
+    if not provincias:
+        raise FatalContractError("SNIH Script/Filtros.js missing listaProvincias entries")
+    return provincias
+
+
 def station_native_table(
     estaciones_bytes: bytes,
     redes_bytes: bytes,
+    sistemas_bytes: bytes,
+    cuencas_bytes: bytes,
+    filtros_js_bytes: bytes,
     asociaciones_bytes: bytes,
     *,
     retrieved_at: RetrievedAt,
 ) -> NativeTable:
-    """Build the verified SNIH native station table from retained WebMethod JSON captures."""
+    """Build the verified SNIH verbatim v4 native station table from retained captures."""
     redes_rows = _decode_d_list(redes_bytes, "leerListaRedes")
     red_names: dict[int, str] = {}
     for row in redes_rows:
         rid = _require_int(row, "Codigo", "leerListaRedes")
-        desc = row.get("Descripcion")
-        if not isinstance(desc, str) or not desc.strip():
-            raise FatalContractError(f"SNIH leerListaRedes {rid} missing Descripcion")
-        red_names[rid] = desc.strip()
+        red_names[rid] = _require_nonempty_str(row, "Descripcion", f"leerListaRedes {rid}")
+
+    sistemas_rows = _decode_d_list(sistemas_bytes, "leerListaSistemas")
+    sistema_names: dict[int, str] = {}
+    for row in sistemas_rows:
+        sid_int = _require_int(row, "Codigo", "leerListaSistemas")
+        sistema_names[sid_int] = _require_nonempty_str(row, "Descripcion", f"leerListaSistemas {sid_int}")
+
+    cuencas_rows = _decode_d_list(cuencas_bytes, "leerListaCuencas")
+    cuenca_names: dict[int, str] = {}
+    for row in cuencas_rows:
+        cid_int = _require_int(row, "Codigo", "leerListaCuencas")
+        cuenca_names[cid_int] = _require_nonempty_str(row, "Nombre", f"leerListaCuencas {cid_int}")
+
+    provincia_names = _parse_provincias_js(filtros_js_bytes)
 
     asoc_rows = _decode_d_list(asociaciones_bytes, "LeerListaAsociaciones")
     codigos_by_station: dict[int, set[int]] = {}
@@ -184,63 +248,56 @@ def station_native_table(
         if not assoc:
             continue
 
-        lat_raw = _require_float(row, "Latitud", f"station {station_id}")
-        lon_raw = _require_float(row, "Longitud", f"station {station_id}")
+        ctx = f"station {station_id}"
+        provincia_id = _require_int(row, "Provincia", ctx)
+        if provincia_id not in provincia_names:
+            raise FatalContractError(f"SNIH station {station_id} references unknown Provincia {provincia_id}")
+        sistema_id = _require_int(row, "Sistema", ctx)
+        if sistema_id not in sistema_names:
+            raise FatalContractError(f"SNIH station {station_id} references unknown Sistema {sistema_id}")
+        cuenca_id = _require_int(row, "Cuenca", ctx)
+
+        lat_raw = _require_float(row, "Latitud", ctx)
+        lon_raw = _require_float(row, "Longitud", ctx)
         if not (20.0 <= lat_raw <= 60.0) or not (52.0 <= lon_raw <= 76.0):
             raise FatalContractError(
                 f"SNIH station {station_id} raw coordinates ({lat_raw}, {lon_raw}) outside Argentina bounds"
             )
-        lat = -lat_raw
-        lon = -lon_raw
 
-        raw_name = row.get("Descripcion")
-        if not isinstance(raw_name, str) or not raw_name.strip():
-            raise FatalContractError(f"SNIH station {station_id} missing Descripcion")
-        station_name = raw_name.strip()
-
-        raw_rio = row.get("Rio")
-        river_raw = raw_rio if isinstance(raw_rio, str) else ""
-        rio_stripped = river_raw.strip()
-        river_name = None if rio_stripped in ("", "NA") else rio_stripped
-
-        area_raw = _require_float(row, "Area", f"station {station_id}")
-        area_km2 = area_raw if area_raw > 0.0 else None
-        cota_raw = _require_float(row, "Cota", f"station {station_id}")
-        cota_m = cota_raw if cota_raw > 0.0 else None
-        cero_raw = _require_float(row, "CeroEscala", f"station {station_id}")
-
-        trans = row.get("Transmision")
-        if not isinstance(trans, str) or trans.strip() not in ("T", "M", "A"):
+        trans = _require_nonempty_str(row, "Transmision", ctx)
+        if trans not in ("T", "M", "A"):
             raise FatalContractError(f"SNIH station {station_id} unexpected Transmision {trans!r}")
-        tipo = row.get("Tipo")
-        tipo_str = tipo.strip() if isinstance(tipo, str) else ""
-        baja = row.get("Baja")
-        is_active = baja == ACTIVE_BAJA_SENTINEL
 
         records_by_id[station_id] = {
             "station_id": station_id,
-            "station_name": station_name,
-            "river_name": river_name,
-            "river_raw": river_raw,
-            "red_id": red_id,
-            "red_name": red_names[red_id],
-            "provincia_id": _require_int(row, "Provincia", f"station {station_id}"),
-            "sistema_id": _require_int(row, "Sistema", f"station {station_id}"),
-            "cuenca_id": _require_int(row, "Cuenca", f"station {station_id}"),
-            "tipo": tipo_str,
-            "transmision": trans.strip(),
-            "is_active": is_active,
-            "mes_hidrologico": _require_int(row, "MesHidrologico", f"station {station_id}"),
-            "latitud_raw": lat_raw,
-            "longitud_raw": lon_raw,
-            "latitude": lat,
-            "longitude": lon,
-            "area_raw": area_raw,
-            "area_km2": area_km2,
-            "cota_raw": cota_raw,
-            "cota_m": cota_m,
-            "cero_escala_raw": cero_raw,
-            "sistema_cota": _require_int(row, "SistemaCota", f"station {station_id}"),
+            "Descripcion": _require_nonempty_str(row, "Descripcion", ctx),
+            "Rio": _require_nonempty_str(row, "Rio", ctx),
+            "Area": _require_float(row, "Area", ctx),
+            "Cota": _require_float(row, "Cota", ctx),
+            "Red": red_id,
+            "snih_leer_lista_redes.Descripcion": red_names[red_id],
+            "Provincia": provincia_id,
+            "snih_filtros_js_provincias.Nombre": provincia_names[provincia_id],
+            "Sistema": sistema_id,
+            "snih_leer_lista_sistemas.Descripcion": sistema_names[sistema_id],
+            "Cuenca": cuenca_id,
+            "snih_leer_lista_cuencas.Nombre": cuenca_names.get(cuenca_id),
+            "Subcuenca": _optional_str(row, "Subcuenca", ctx),
+            "AfluenteDe": _optional_str(row, "AfluenteDe", ctx),
+            "Departamento": _optional_str(row, "Departamento", ctx),
+            "Poblado": _optional_str(row, "Poblado", ctx),
+            "Lugar": _require_nonempty_str(row, "Lugar", ctx),
+            "MesHidrologico": _require_int(row, "MesHidrologico", ctx),
+            "Tipo": _require_nonempty_str(row, "Tipo", ctx),
+            "Transmision": trans,
+            "Alta": _parse_dotnet_utc_date(row, "Alta", ctx),
+            "Baja": _parse_dotnet_utc_date(row, "Baja", ctx),
+            "Latitud": lat_raw,
+            "Longitud": lon_raw,
+            "latitude": -lat_raw,
+            "longitude": -lon_raw,
+            "CeroEscala": _require_float(row, "CeroEscala", ctx),
+            "SistemaCota": _require_int(row, "SistemaCota", ctx),
             "associated_codigos": ",".join(str(c) for c in sorted(assoc)),
         }
 
@@ -292,7 +349,7 @@ def build_station_products(native_table: NativeTable, *, checked_on: date) -> St
     for row in native_table.data.iter_rows(named=True):
         sid = str(row["station_id"])
         codigos = _parsed_codigos(str(row["associated_codigos"]))
-        trans = str(row["transmision"])
+        trans = str(row["Transmision"])
         for spec in PRODUCT_SPECS:
             avail, reason = _is_product_available(spec, codigos, trans)
             rows.append(
@@ -319,7 +376,7 @@ def build_source_descriptions(native_table: NativeTable) -> SourceDescriptions:
     for row in native_table.data.sort("station_id").iter_rows(named=True):
         sid = str(row["station_id"])
         codigos = _parsed_codigos(str(row["associated_codigos"]))
-        trans = str(row["transmision"])
+        trans = str(row["Transmision"])
         for spec in PRODUCT_SPECS:
             avail, _ = _is_product_available(spec, codigos, trans)
             if avail:
@@ -331,9 +388,9 @@ def build_station_routing_json(native_table: NativeTable) -> bytes:
     """Serialize compact deterministic per-station routing metadata for runtime ``validados`` and annotations."""
     mapping = {
         str(row["station_id"]): {
-            "red_id": int(row["red_id"]),
-            "red_name": str(row["red_name"]),
-            "mes_hidrologico": int(row["mes_hidrologico"]),
+            "red_id": int(row["Red"]),
+            "red_name": str(row["snih_leer_lista_redes.Descripcion"]),
+            "mes_hidrologico": int(row["MesHidrologico"]),
         }
         for row in native_table.data.sort("station_id").iter_rows(named=True)
     }
@@ -404,11 +461,13 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = STATION_METADATA_FIELDS,
+    metadata_fields: tuple[StationMetadataField, ...] = STATION_METADATA_FIELDS,
 ) -> None:
     """Write all approved packaged catalogue artifacts for ``ar_snih``."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
+    from rivretrieve._internal.providers.ar_snih.station_metadata import project_station_metadata
 
+    station_metadata, field_catalog = project_station_metadata(native_table, catalogue.stations)
     publish_catalogue_dir(
         Path(out_dir),
         provider_info=catalogue.provider_info,
@@ -420,6 +479,12 @@ def write_catalogue(
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=metadata_fields,
+        station_metadata=station_metadata,
+        metadata_field_catalog=field_catalog,
+        metadata_implementation=(
+            "src/rivretrieve/_internal/providers/ar_snih/station_metadata.py",
+            "project_station_metadata",
+        ),
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
         extra_files={"station_codes.json": catalogue.station_routing_json},
@@ -449,6 +514,9 @@ def _read_selection_and_originals(
     est_bytes: bytes | None = None
     est_retrieved_at: datetime | None = None
     redes_bytes: bytes | None = None
+    sistemas_bytes: bytes | None = None
+    cuencas_bytes: bytes | None = None
+    filtros_js_bytes: bytes | None = None
     asoc_bytes: bytes | None = None
 
     for raw_capture in cast("list[dict[str, object]]", selection["captures"]):
@@ -463,10 +531,15 @@ def _read_selection_and_originals(
             est_retrieved_at = reference.retrieved_at
         elif kind == "leer_lista_redes":
             redes_bytes = raw
+        elif kind == "leer_lista_sistemas":
+            sistemas_bytes = raw
+        elif kind == "leer_lista_cuencas":
+            cuencas_bytes = raw
+        elif kind == "filtros_js":
+            filtros_js_bytes = raw
         elif kind == "leer_lista_asociaciones":
             asoc_bytes = raw
         elif kind == "codigos_medicion":
-            # Verify all 8 historical codes exist with expected units.
             cod_rows = {
                 _require_int(r, "Codigo", "LeerCodigosMedicion"): r for r in _decode_d_list(raw, "LeerCodigosMedicion")
             }
@@ -484,7 +557,6 @@ def _read_selection_and_originals(
             "terms",
             "home_root",
             "mapa_js",
-            "filtros_js",
             "muestradatos_js",
             "met_est_hid_pdf",
             "met_an_hid_pdf",
@@ -494,14 +566,26 @@ def _read_selection_and_originals(
         }:
             raise FatalContractError(f"Unsupported ar_snih capture kind {kind!r}")
 
-    if est_bytes is None or est_retrieved_at is None or redes_bytes is None or asoc_bytes is None:
+    if (
+        est_bytes is None
+        or est_retrieved_at is None
+        or redes_bytes is None
+        or sistemas_bytes is None
+        or cuencas_bytes is None
+        or filtros_js_bytes is None
+        or asoc_bytes is None
+    ):
         raise FatalContractError(
-            "ar_snih selection requires leer_estaciones, leer_lista_redes, leer_lista_asociaciones"
+            "ar_snih selection requires leer_estaciones, leer_lista_redes, leer_lista_sistemas, "
+            "leer_lista_cuencas, filtros_js, and leer_lista_asociaciones"
         )
 
     reconstructed = station_native_table(
         est_bytes,
         redes_bytes,
+        sistemas_bytes,
+        cuencas_bytes,
+        filtros_js_bytes,
         asoc_bytes,
         retrieved_at=RetrievedAt(est_retrieved_at),
     )

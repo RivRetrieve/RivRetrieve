@@ -23,7 +23,7 @@ from rivretrieve._internal.request_policy import (
 from rivretrieve._internal.selection import QUERY_VOCABULARIES, _series_frame
 from rivretrieve._internal.source_annotations import CATALOG_SCHEMA
 from rivretrieve._internal.source_series import SeriesScope
-from rivretrieve._internal.station_metadata import SOURCE_METADATA_SCHEMA, STATION_METADATA_SCHEMA
+from rivretrieve._internal.station_metadata import CORE_METADATA_SCHEMA, METADATA_FIELDS_SCHEMA
 
 SERVICE_POLICIES_START = "<!-- service-policies:start -->"
 SERVICE_POLICIES_END = "<!-- service-policies:end -->"
@@ -74,9 +74,9 @@ def render_tables() -> str:
             _schema("Series inspection frame", _series_frame((), SeriesScope()).schema),
             "Identity and facts are separate. Nullable facts carry explicit evidence states; "
             "admission and inventory are not completeness scores. Use to_bundle for lossless exports.\n",
-            _schema("Station metadata summary", STATION_METADATA_SCHEMA),
-            _schema("Source metadata frame", SOURCE_METADATA_SCHEMA),
-            "See `metadata` above and [station metadata](station-metadata.md) for name alternatives, JSON decoding and absence states.\n",
+            _schema("Station metadata core", CORE_METADATA_SCHEMA),
+            _schema("Station metadata fields", METADATA_FIELDS_SCHEMA),
+            "See `metadata` and `metadata_fields` above and [station metadata](station-metadata.md) for core harmonization, native extra columns and field provenance.\n",
             _schema("Observation frame", ObservationDataSchema.polars_schema),
             "Only value is nullable. Time precision can vary while remaining Datetime. "
             "The zone belongs to each row, not the timestamp dtype. "

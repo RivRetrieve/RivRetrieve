@@ -7,12 +7,13 @@ import math
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 
 from rivretrieve._internal.catalogue_origins import Field
 from rivretrieve._internal.catalogues.native import NativeTable
-from rivretrieve._internal.catalogues.station_metadata import build_station_metadata as project_metadata
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
 from rivretrieve._internal.issues import FatalContractError
 
 
@@ -78,7 +79,7 @@ def build_station_metadata(
     native_table: NativeTable,
     stations: pl.DataFrame,
     elevations: tuple[GaugeZeroElevation, ...],
-) -> pl.DataFrame:
+) -> tuple[pl.DataFrame, list[dict[str, Any]]]:
     """Attach each workbook reference without rewriting native height strings.
 
     Numerical reconciliation uses exact equality between the decoded Excel
@@ -147,4 +148,4 @@ def build_station_metadata(
     station_origin = STATION_CATALOGUE_ORIGINS["station_id"]
     if not isinstance(station_origin, Field):
         raise FatalContractError("Polish station identity requires a native field origin")
-    return project_metadata("pl_imgw", enriched, stations, station_origin, STATION_METADATA_FIELDS)
+    return build_station_metadata_v4("pl_imgw", enriched, stations, station_origin, STATION_METADATA_FIELDS)

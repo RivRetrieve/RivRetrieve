@@ -188,7 +188,7 @@ def test_artifact_loader_preserves_corrupt_catalogue_error_for_invalid_reference
         pl.read_parquet(BytesIO(series_bytes)).with_columns(pl.lit(["missing"]).alias("facts_ids"))
     )
     (tmp_path / "provider.json").write_text('{"provider_id":"test"}')
-    (tmp_path / "format.json").write_text('{"catalogue_format_version":3}')
+    (tmp_path / "format.json").write_text('{"catalogue_format_version":4}')
     for name in ("series_claims", "products", "stations", "station_products"):
         (tmp_path / f"{name}.parquet").write_bytes(b"must not be interpreted")
     (tmp_path / "physical_facts.parquet").write_bytes(facts_bytes)
@@ -246,7 +246,7 @@ def test_provenance_and_scoped_catalogue_series_avoid_source_description_constru
     facts_df, facts_map = mem_store.read_physical_facts()
     series_df = mem_store.scan_source_series().collect()
     assert len(facts_map) == facts_df.height
-    assert series_df.height == 64439
+    assert series_df.height == 64406
     assert constructed == 0
 
     # 4. Eagerly decoded descriptions match lazy materialization, PhysicalFacts identity, and scoped output

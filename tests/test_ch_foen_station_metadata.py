@@ -4,7 +4,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.ch_foen.station_metadata import (
     parse_station_directory,
@@ -26,27 +26,45 @@ def station_page(
     return (
         f"<h1>General site heading</h1><h1><span>Display title</span><small>{station}</small></h1>"
         f"<div><h2>Station information</h2></div><div><dl>{fields}"
-        "<dt>Mean catchment altitude</dt><dd>Excluded</dd></dl></div>"
+        "<dt>Station coordinates</dt><dd>Excluded</dd></dl></div>"
         "<h3>Data availability</h3><dl><dt>Station altitude</dt><dd>Unrelated</dd></dl>"
     ).encode()
 
 
 FIELDS = (
-    MetadataField("station_name", "data-name", source_scope="station_directory", source_facts=("source.directory",)),
-    MetadataField(
-        "water_body_name", "data-hydro-body", source_scope="station_directory", source_facts=("source.directory",)
+    StationMetadataField(
+        "data-name",
+        "String",
+        core_column="station_name",
+        source_scope="station_directory",
+        source_facts=("source.directory",),
     ),
-    MetadataField(
-        "drainage_area", "Catchment size", "km2", source_scope="station_page", source_facts=("source.pages",)
+    StationMetadataField(
+        "data-hydro-body",
+        "String",
+        core_column="water_body_name",
+        source_scope="station_directory",
+        source_facts=("source.directory",),
     ),
-    MetadataField(
-        "elevation",
+    StationMetadataField(
+        "Catchment size",
+        "String",
+        core_column="drainage_area_km2",
+        source_unit="km2",
+        source_scope="station_page",
+        source_facts=("source.pages",),
+        parse_rule=QuantityParseRule(inline_suffix="km2"),
+    ),
+    StationMetadataField(
         "Station altitude",
-        "m",
+        "String",
+        core_column="elevation_m",
+        source_unit="m",
         datum="LN02",
         datum_support=("source.reference",),
         source_scope="station_page",
         source_facts=("source.pages",),
+        parse_rule=QuantityParseRule(inline_suffix="m a.s.l."),
     ),
 )
 
@@ -76,8 +94,20 @@ def test_directory_rejects_missing_or_contradictory_source_identity(source):
 
 
 def test_station_page_keeps_entire_decoded_text_and_excludes_other_sections():
-    body = station_page(fields="<dt>Station altitude</dt><dd> 0&nbsp;m a.s.l. </dd><dt>Catchment size</dt><dd></dd>")
-    assert parse_station_page(body, "001") == {"Station altitude": " 0\u00a0m a.s.l. ", "Catchment size": ""}
+    body = station_page(
+        fields=(
+            "<dt>Station altitude</dt><dd> 0&nbsp;m a.s.l. </dd>"
+            "<dt>Catchment size</dt><dd></dd>"
+            "<dt>Mean catchment altitude</dt><dd>637 m a.s.l.</dd>"
+            "<dt>Glacial area</dt><dd>11.000%</dd>"
+        )
+    )
+    assert parse_station_page(body, "001") == {
+        "Station altitude": " 0\u00a0m a.s.l. ",
+        "Catchment size": "",
+        "Mean catchment altitude": "637 m a.s.l.",
+        "Glacial area": "11.000%",
+    }
     assert parse_station_page(station_page(fields=""), "001") == {}
 
 
@@ -102,7 +132,7 @@ def test_station_page_rejects_invalid_identity_or_ambiguous_scalar_structure(bod
 def test_projection_keeps_unmatched_gauges_and_distinguishes_absent_from_blank_fields():
     stations = pl.DataFrame({"station_id": ["001", "002"], "latitude": [1.0, None], "longitude": [2.0, None]})
     before = stations.clone()
-    source = project_station_metadata(
+    metadata, catalog = project_station_metadata(
         stations,
         directory_row().encode(),
         {
@@ -110,29 +140,33 @@ def test_projection_keeps_unmatched_gauges_and_distinguishes_absent_from_blank_f
         },
         FIELDS,
     )
-    assert source.filter(pl.col("station_id") == "002")["state"].to_list() == ["no_metadata"] * 4
-    exposed = source.filter(pl.col("station_id") == "001")
-    assert exposed.filter(pl.col("attribute_role") == "drainage_area")["state"].item() == "no_metadata"
-    elevation = exposed.filter(pl.col("attribute_role") == "elevation")
-    assert elevation.select("source_value", "source_unit", "source_datum", "state").row(0) == (
-        '""',
-        "m",
-        "LN02",
-        "value",
-    )
-    assert elevation["source_field"].item() == "Station altitude"
-    assert elevation["source_scope"].item() == "station_page"
-    assert exposed.filter(pl.col("attribute_role") == "water_body_name")["source_value"].item() == '""'
+    rows = {row["station_id"]: row for row in metadata.iter_rows(named=True)}
+    assert rows["002"]["source_scopes"] == []
+    assert rows["002"]["station_name"] is None
+    assert rows["002"]["water_body_name"] is None
+    assert rows["002"]["drainage_area_km2"] is None
+    assert rows["002"]["elevation_m"] is None
+    assert rows["001"]["source_scopes"] == ["station_directory", "station_page"]
+    assert rows["001"]["Catchment size"] is None
+    assert rows["001"]["Station altitude"] == ""
+    assert rows["001"]["elevation_m"] is None
+    assert rows["001"]["elevation_datum"] == "LN02"
+    assert rows["001"]["data-hydro-body"] == ""
+    assert rows["001"]["water_body_name"] is None
+    alt_entry = next(entry for entry in catalog if entry["source_field"] == "Station altitude")
+    assert alt_entry["source_scope"] == "station_page"
+    assert alt_entry["source_unit"] == "m"
+    assert alt_entry["datum"] == "LN02"
     assert_frame_equal(stations, before)
 
 
 def test_projection_keeps_directory_metadata_when_no_optional_page_was_selected():
-    source = project_station_metadata(pl.DataFrame({"station_id": ["001"]}), directory_row().encode(), {}, FIELDS)
-    assert source.filter(pl.col("attribute_role") == "station_name")["source_value"].item() == '" Gauge & name "'
-    assert source.filter(pl.col("attribute_role").is_in(["elevation", "drainage_area"]))["state"].to_list() == [
-        "no_metadata",
-        "no_metadata",
-    ]
+    metadata, _ = project_station_metadata(pl.DataFrame({"station_id": ["001"]}), directory_row().encode(), {}, FIELDS)
+    row = metadata.row(0, named=True)
+    assert row["station_name"] == " Gauge & name "
+    assert row["Catchment size"] is None
+    assert row["Station altitude"] is None
+    assert row["source_scopes"] == ["station_directory"]
 
 
 @pytest.mark.parametrize("pages", [{"001": station_page(), "outside": station_page("outside")}])
@@ -311,22 +345,76 @@ def test_official_metadata_keeps_api_names_and_existing_directory_claims_separat
 
     native = stamp_native_table(
         pl.DataFrame(
-            {"no": ["001", "002"], "name": ["API spelling", ""], "riverName": [None, "Historical river"]},
-            schema={"no": pl.String, "name": pl.String, "riverName": pl.String},
+            {
+                "no": ["001", "002"],
+                "name": ["API spelling", ""],
+                "riverName": [None, "Historical river"],
+                "catchmentName": ["Aare", "Rhone"],
+                "status": ["Aufgebaut", "Aufgehoben"],
+                "adminName": ["Bern", "Valais"],
+                "adminLevel": ["Kanton", "Kanton"],
+                "coverageFrom": ["1970-01-01T00:00:00Z", "1950-01-01T00:00:00Z"],
+                "coverageTo": ["2026-10-22T00:00:00Z", "2001-12-31T00:00:00Z"],
+                "elevation": [552.0, 420.5],
+            },
+            schema={
+                "no": pl.String,
+                "name": pl.String,
+                "riverName": pl.String,
+                "catchmentName": pl.String,
+                "status": pl.String,
+                "adminName": pl.String,
+                "adminLevel": pl.String,
+                "coverageFrom": pl.String,
+                "coverageTo": pl.String,
+                "elevation": pl.Float64,
+            },
         ),
         RetrievedAt(datetime(2026, 1, 1, tzinfo=UTC)),
     )
     stations = pl.DataFrame({"provider_id": ["ch_foen", "ch_foen"], "station_id": ["001", "002"]})
-    existing = project_station_metadata(stations, directory_row().encode(), {"001": station_page()}, FIELDS)
-    result = project_official_station_metadata(native, stations, existing)
-    api = result.filter(pl.col("source_scope") == "station_api")
-    assert api.select("station_id", "source_field", "source_value", "state").sort(
-        "station_id", "source_field"
-    ).rows() == [
-        ("001", "name", '"API spelling"', "value"),
-        ("001", "riverName", None, "source_null"),
-        ("002", "name", '""', "value"),
-        ("002", "riverName", '"Historical river"', "value"),
-    ]
-    original = existing.filter(pl.col("state") != "no_metadata")
-    assert_frame_equal(result.filter(pl.col("source_scope").is_in(["station_directory", "station_page"])), original)
+    page_001 = station_page(
+        fields=(
+            "<dt>Station altitude</dt><dd>552 m a.s.l.</dd>"
+            "<dt>Catchment size</dt><dd>0 km2</dd>"
+            "<dt>Mean catchment altitude</dt><dd>637 m a.s.l.</dd>"
+            "<dt>Glacial area</dt><dd>11.000%</dd>"
+        )
+    )
+    result, catalog = project_official_station_metadata(native, stations, directory_row().encode(), {"001": page_001})
+    rows = {row["station_id"]: row for row in result.iter_rows(named=True)}
+    assert rows["001"]["name"] == "API spelling"
+    assert rows["001"]["riverName"] is None
+    assert rows["001"]["data-name"] == " Gauge & name "
+    assert rows["001"]["station_name"] is None
+    assert rows["001"]["elevation_m"] == pytest.approx(552.0)
+    assert rows["001"]["elevation_datum"] == "LN02"
+    assert rows["001"]["elevation"] == pytest.approx(552.0)
+    assert rows["001"]["Mean catchment altitude"] == "637 m a.s.l."
+    assert rows["001"]["Glacial area"] == "11.000%"
+    assert rows["001"]["catchmentName"] == "Aare"
+    assert rows["001"]["status"] == "Aufgebaut"
+    assert rows["001"]["source_scopes"] == ["station_api", "station_directory", "station_page"]
+    assert rows["002"]["name"] == ""
+    assert rows["002"]["riverName"] == "Historical river"
+    assert rows["002"]["station_name"] is None
+    assert rows["002"]["water_body_name"] == "Historical river"
+    assert rows["002"]["elevation_m"] == pytest.approx(420.5)
+    assert rows["002"]["elevation_datum"] is None
+    assert rows["002"]["status"] == "Aufgehoben"
+    assert rows["002"]["source_scopes"] == ["station_api"]
+    api_entries = {e["source_field"]: e for e in catalog if e["source_scope"] == "station_api"}
+    assert set(api_entries) == {
+        "name",
+        "riverName",
+        "catchmentName",
+        "status",
+        "adminName",
+        "adminLevel",
+        "coverageFrom",
+        "coverageTo",
+        "elevation",
+    }
+    assert all(e["description"] and e["reference_url"] for e in api_entries.values())
+    page_entries = {e["source_field"]: e for e in catalog if e["source_scope"] == "station_page"}
+    assert set(page_entries) == {"Catchment size", "Station altitude", "Mean catchment altitude", "Glacial area"}

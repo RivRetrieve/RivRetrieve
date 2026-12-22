@@ -6,7 +6,7 @@ import hashlib
 import json
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -39,11 +39,14 @@ from rivretrieve._internal.providers.ar_snih.fetch import (
     StationRouting,
 )
 from rivretrieve._internal.providers.ar_snih.generate_catalogue import (
+    ACTIVE_BAJA_DATE,
     ACTIVE_BAJA_SENTINEL,
     build_station_products,
     build_station_routing_json,
+    build_stations,
     station_native_table,
 )
+from rivretrieve._internal.providers.ar_snih.origins import STATION_METADATA_FIELDS
 from rivretrieve._internal.providers.ar_snih.parse import parse, parse_dotnet_date_ms
 from rivretrieve._internal.providers.ar_snih.series import (
     NO_DATA_MIN,
@@ -54,6 +57,7 @@ from rivretrieve._internal.providers.ar_snih.series import (
     source_series,
     validate_station_id,
 )
+from rivretrieve._internal.providers.ar_snih.station_metadata import project_station_metadata
 from rivretrieve._internal.source_series import ClippingAxis, OutcomeStatus, stable_id
 from rivretrieve._internal.transport import HttpMethod, ReplaySafety
 from rivretrieve._internal.window_planning import plan_windows
@@ -390,16 +394,31 @@ def test_parse_empty_future_window_is_unresolved_while_past_is_empty() -> None:
     assert future.outcomes[0].status is OutcomeStatus.UNRESOLVED
 
 
-def test_station_native_table_filters_stubs_negates_coords_and_nulls_sentinels() -> None:
+def test_station_native_table_filters_stubs_negates_coords_and_preserves_verbatim_metadata() -> None:
+    from rivretrieve._internal.catalogues.station_metadata import validate_station_metadata_fields
+
     redes = json.dumps({"d": [{"Codigo": 1, "Descripcion": "RHN"}, {"Codigo": 99, "Descripcion": "Stub"}]}).encode()
+    sistemas = json.dumps(
+        {
+            "d": [
+                {"Codigo": 1, "Descripcion": "Sistema Río de la Plata"},
+                {"Codigo": 2, "Descripcion": "Sistema Río Uruguay"},
+            ]
+        }
+    ).encode()
+    cuencas = json.dumps({"d": [{"Codigo": 2, "Nombre": "Cuenca A"}]}).encode()
+    filtros_js = (
+        b'listaProvincias.push({ Codigo: 10, Nombre: "R\\u00EDo Negro" });\n'
+        b'listaProvincias.push({ Codigo: 13, Nombre: "Buenos Aires" });\n'
+    )
     asoc = json.dumps(
         {
             "d": [
                 {"Estacion": 10604, "Codigo": 1},
                 {"Estacion": 10604, "Codigo": 101},
                 {"Estacion": 11499, "Codigo": 206},
-                {"Estacion": 19999, "Codigo": 999},  # out-of-scope code only
-                {"Estacion": 88888, "Codigo": 1},  # orphan station
+                {"Estacion": 19999, "Codigo": 999},
+                {"Estacion": 88888, "Codigo": 1},
             ]
         }
     ).encode()
@@ -410,12 +429,18 @@ def test_station_native_table_filters_stubs_negates_coords_and_nulls_sentinels()
                     "Codigo": 10604,
                     "Red": 99,
                     "Descripcion": "Ghost",
-                    "Rio": "",
-                    "Provincia": 1,
+                    "Rio": "NA",
+                    "Provincia": 10,
                     "Sistema": 1,
                     "Cuenca": 1,
-                    "Tipo": "",
+                    "Subcuenca": "",
+                    "AfluenteDe": "",
+                    "Departamento": "",
+                    "Poblado": "",
+                    "Lugar": "Ghost",
+                    "Tipo": "H",
                     "Transmision": "T",
+                    "Alta": "/Date(415594800000)/",
                     "Baja": ACTIVE_BAJA_SENTINEL,
                     "MesHidrologico": 9,
                     "Latitud": 25.0,
@@ -433,8 +458,14 @@ def test_station_native_table_filters_stubs_negates_coords_and_nulls_sentinels()
                     "Provincia": 10,
                     "Sistema": 1,
                     "Cuenca": 2,
+                    "Subcuenca": "Sub A",
+                    "AfluenteDe": "Río Bermejo",
+                    "Departamento": "Orán",
+                    "Poblado": "Algarrobal",
+                    "Lugar": "Puente RN 50",
                     "Tipo": "H",
                     "Transmision": "T",
+                    "Alta": "/Date(415594800000)/",
                     "Baja": ACTIVE_BAJA_SENTINEL,
                     "MesHidrologico": 9,
                     "Latitud": 23.4,
@@ -451,10 +482,16 @@ def test_station_native_table_filters_stubs_negates_coords_and_nulls_sentinels()
                     "Rio": "NA",
                     "Provincia": 13,
                     "Sistema": 2,
-                    "Cuenca": 3,
+                    "Cuenca": -1,
+                    "Subcuenca": "",
+                    "AfluenteDe": "",
+                    "Departamento": "",
+                    "Poblado": "",
+                    "Lugar": "Tunel",
                     "Tipo": "N",
                     "Transmision": "M",
-                    "Baja": "/Date(1262304000000)/",
+                    "Alta": "/Date(-2177442000000)/",
+                    "Baja": "/Date(1262314800000)/",
                     "MesHidrologico": 7,
                     "Latitud": 32.8,
                     "Longitud": 70.1,
@@ -467,12 +504,18 @@ def test_station_native_table_filters_stubs_negates_coords_and_nulls_sentinels()
                     "Codigo": 19999,
                     "Red": 1,
                     "Descripcion": "MetOnly",
-                    "Rio": "",
-                    "Provincia": 1,
+                    "Rio": "NA",
+                    "Provincia": 10,
                     "Sistema": 1,
-                    "Cuenca": 1,
+                    "Cuenca": 2,
+                    "Subcuenca": "",
+                    "AfluenteDe": "",
+                    "Departamento": "",
+                    "Poblado": "",
+                    "Lugar": "MetOnly",
                     "Tipo": "M",
                     "Transmision": "T",
+                    "Alta": "/Date(415594800000)/",
                     "Baja": ACTIVE_BAJA_SENTINEL,
                     "MesHidrologico": 1,
                     "Latitud": 30.0,
@@ -485,13 +528,40 @@ def test_station_native_table_filters_stubs_negates_coords_and_nulls_sentinels()
             ]
         }
     ).encode()
-    nt = station_native_table(est, redes, asoc, retrieved_at=RetrievedAt(datetime(2026, 12, 18, tzinfo=UTC)))
+    nt = station_native_table(
+        est,
+        redes,
+        sistemas,
+        cuencas,
+        filtros_js,
+        asoc,
+        retrieved_at=RetrievedAt(datetime(2026, 12, 18, tzinfo=UTC)),
+    )
     assert nt.data["station_id"].to_list() == ["10604", "11499"]
     r0 = nt.data.row(0, named=True)
     r1 = nt.data.row(1, named=True)
     assert (r0["latitude"], r0["longitude"]) == pytest.approx((-23.4, -64.5))
-    assert (r0["area_km2"], r0["cota_m"], r0["is_active"]) == (12000.0, 420.0, True)
-    assert (r1["river_name"], r1["area_km2"], r1["cota_m"], r1["is_active"]) == (None, None, None, False)
+    assert (r0["Area"], r0["Cota"], r0["Baja"]) == (12000.0, 420.0, ACTIVE_BAJA_DATE)
+    assert (r1["Rio"], r1["Area"], r1["Cota"], r1["Baja"]) == ("NA", 0.0, -99.0, date(2010, 1, 1))
+    assert r0["snih_filtros_js_provincias.Nombre"] == "Río Negro"
+    assert r0["snih_leer_lista_cuencas.Nombre"] == "Cuenca A"
+    assert r1["snih_leer_lista_cuencas.Nombre"] is None
+    assert r1["Subcuenca"] is None
+
+    stations = build_stations(nt)
+    meta_table, meta_catalog = project_station_metadata(nt, stations)
+    validate_station_metadata_fields("ar_snih", meta_table, meta_catalog, STATION_METADATA_FIELDS)
+    assert meta_table["water_body_name"].to_list() == ["San Francisco", "NA"]
+    assert meta_table["drainage_area_km2"].to_list() == [12000.0, 0.0]
+    assert meta_table["elevation_m"].to_list() == [420.0, -99.0]
+    assert meta_table["elevation_datum"].to_list() == [None, None]
+    assert meta_table["snih_leer_lista_redes.Descripcion"].to_list() == ["RHN", "RHN"]
+    assert meta_table["snih_leer_lista_sistemas.Descripcion"].to_list() == [
+        "Sistema Río de la Plata",
+        "Sistema Río Uruguay",
+    ]
+    assert meta_table["snih_leer_lista_cuencas.Nombre"].to_list() == ["Cuenca A", None]
+    assert meta_table["snih_filtros_js_provincias.Nombre"].to_list() == ["Río Negro", "Buenos Aires"]
 
     sp = build_station_products(nt, checked_on=datetime(2026, 12, 18, tzinfo=UTC).date())
     avail_10604 = set(

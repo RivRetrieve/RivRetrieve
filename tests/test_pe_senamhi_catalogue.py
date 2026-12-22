@@ -100,11 +100,15 @@ def test_metadata_joins_only_exact_primary_code_and_preserves_unknowns():
     )
     assert enriched.data.select("stationId", "waterBody").rows() == [("A", None), ("B", "Synthetic river")]
     stations = pl.DataFrame({"provider_id": ["pe_senamhi"] * 2, "station_id": ["A", "B"]})
-    metadata = project_station_metadata(enriched, stations)
-    elevation = metadata.filter((pl.col("station_id") == "A") & (pl.col("attribute_role") == "elevation"))
-    assert elevation.select("source_value", "source_unit", "source_datum").row(0) == ("123.5", "m", None)
-    missing = metadata.filter((pl.col("station_id") == "A") & (pl.col("attribute_role") == "water_body_name"))
-    assert missing["state"].item() == "source_null"
+    metadata, catalog = project_station_metadata(enriched, stations)
+    rows = {row["station_id"]: row for row in metadata.iter_rows(named=True)}
+    assert rows["A"]["elevation_m"] == 123.5
+    assert rows["A"]["elevation_datum"] is None
+    assert rows["A"]["water_body_name"] is None
+    assert rows["B"]["water_body_name"] == "Synthetic river"
+    elev_entry = next(entry for entry in catalog if entry["source_field"] == "altitude")
+    assert elev_entry["source_unit"] == "m"
+    assert elev_entry["datum"] is None
 
 
 def test_catalogue_keeps_unknown_pairs_and_distinguishes_unit_based_level_products():
@@ -437,17 +441,45 @@ def test_provenance_requires_direct_sources_and_retains_derived_native_identity(
         project_station_metadata,
     )
 
-    rows = station_native_table(
+    base_rows = station_native_table(
         envelope([station("A")]), envelope([]), envelope([]), retrieved_at=RetrievedAt(datetime(2026, 1, 1, tzinfo=UTC))
     )
-    rows = enrich_station_metadata(rows, [])
+    rows = enrich_station_metadata(base_rows, [])
     associations = pl.DataFrame([("A", "phisis", "DAILY", "FLOW", "m3/s")], schema=ASSOCIATION_SCHEMA, orient="row")
     catalogue = build_catalogue(
         rows, STATION_CATALOGUE_ORIGINS, associations=associations, checked_on=date(2026, 1, 1), provenance=provenance
     )
     from dataclasses import replace
 
-    catalogue = replace(catalogue, station_metadata=project_station_metadata(rows, catalogue.stations))
+    station_metadata, metadata_field_catalog = project_station_metadata(rows, catalogue.stations)
+    assert station_metadata["source_scopes"].to_list() == [["station_registry"]]
+    assert station_metadata["typeId"].to_list() == ["H"]
+    assert station_metadata["zonalDirectionId"].to_list() == [None]
+    assert station_metadata["waterBodyType"].to_list() == [None]
+    by_field = {entry["source_field"]: entry for entry in metadata_field_catalog if entry["source_scope"]}
+    assert len(by_field) == 23
+    assert all(entry["description"] is None and entry["reference_url"] is None for entry in by_field.values())
+    enriched = enrich_station_metadata(
+        base_rows,
+        [
+            envelope(
+                {
+                    "code": "A",
+                    "waterBody": "Río Rimac",
+                    "waterBodyType": "RIO",
+                    "levelType": "LIMNIGRAFICO",
+                    "automaticCode": "47E001",
+                    "conventionalCode": None,
+                }
+            )
+        ],
+    )
+    scoped_meta, _ = project_station_metadata(enriched, catalogue.stations)
+    assert scoped_meta["source_scopes"].to_list() == [["phisis_detail", "station_registry"]]
+    assert scoped_meta["water_body_name"].to_list() == ["Río Rimac"]
+    assert scoped_meta["waterBodyType"].to_list() == ["RIO"]
+    assert scoped_meta["automaticCode"].to_list() == ["47E001"]
+    catalogue = replace(catalogue, station_metadata=station_metadata, metadata_field_catalog=metadata_field_catalog)
     assert catalogue.provider_info["license"] is None
     assert catalogue.provider_info["citation"] is None
 
@@ -592,6 +624,7 @@ def test_station_origins_preserve_source_null_coordinates():
 @pytest.mark.governing(
     "maintenance/catalogue/pe_senamhi/official",
     "maintenance/catalogue/pe_senamhi/official/selection.json",
+    "maintenance/catalogue/pe_senamhi/station_metadata.json",
 )
 def test_selected_inputs_publish_deterministic_catalogue(
     retained_evidence_root, catalogue_input_receipt, catalogue_build_inputs, tmp_path

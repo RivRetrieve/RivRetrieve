@@ -22,7 +22,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 CRS_EVIDENCE_URL = "https://alerta.ina.gob.ar/a5/secciones/mapa/puntual"
 
@@ -36,13 +36,77 @@ STATION_CATALOGUE_ORIGINS = {
 
 STATION_METADATA_NOTICE = (
     "Station metadata is published under Creative Commons Atribución 4.0 Internacional by the "
-    "Instituto Nacional del Agua (INA) via Argentina.gob.ar. Source station and water-body names "
+    "Instituto Nacional del Agua (INA) via Argentina.gob.ar. Source station metadata values "
     "remain unchanged; this metadata projection is produced by RivRetrieve."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("station_name", "nombre"),
-    MetadataField("water_body_name", "rio"),
+_API_DOCS_URL = "https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml"
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "nombre",
+        "String",
+        core_column="station_name",
+        description="Station name.",
+        reference_url=_API_DOCS_URL,
+    ),
+    StationMetadataField(
+        "rio",
+        "String",
+        core_column="water_body_name",
+        description="Watercourse name for the station.",
+        reference_url=_API_DOCS_URL,
+    ),
+    StationMetadataField(
+        "tabla",
+        "String",
+        description="Alphanumeric identifier of the source network table containing the station.",
+        reference_url=_API_DOCS_URL,
+    ),
+    StationMetadataField(
+        "propietario",
+        "String",
+        description="Station owner or operating organization.",
+        reference_url=_API_DOCS_URL,
+    ),
+    StationMetadataField(
+        "pais",
+        "String",
+        description="First-order jurisdiction (country) where the station is located.",
+        reference_url=_API_DOCS_URL,
+    ),
+    StationMetadataField("provincia", "String"),
+    StationMetadataField(
+        "localidad",
+        "String",
+        description="Locality where the station is located.",
+        reference_url=_API_DOCS_URL,
+    ),
+    StationMetadataField(
+        "id_externo",
+        "String",
+        description="External station identifier from the contributing network.",
+        reference_url=_API_DOCS_URL,
+    ),
+    StationMetadataField("abreviatura", "String"),
+    StationMetadataField(
+        "tipo",
+        "String",
+        description="Station type code.",
+        reference_url=_API_DOCS_URL,
+    ),
+    StationMetadataField(
+        "automatica",
+        "Boolean",
+        description="Whether the station is automated.",
+        reference_url=_API_DOCS_URL,
+    ),
+    StationMetadataField(
+        "habilitar",
+        "Boolean",
+        description="Whether the station is enabled.",
+        reference_url=_API_DOCS_URL,
+    ),
 )
 
 NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = (
@@ -114,7 +178,7 @@ def build_acquisition_provenance(
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
     ("maintenance/catalogue/ar_ina/official/selection.json", None),
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/ar_ina/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/ar_ina/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/ar_ina/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/ar_ina/origins.py", "STATION_METADATA_NOTICE"),

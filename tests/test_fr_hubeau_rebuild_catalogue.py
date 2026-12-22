@@ -111,9 +111,15 @@ def test_rebuild_hands_metadata_to_real_build_and_publication(rebuild_inputs, tm
     call = final_metadata.call_args
     assert call.kwargs["build_inputs"] is build
     metadata = call.kwargs["station_metadata"]
-    elevation = metadata.filter(pl.col("source_field") == "altitude_site")
-    expected = pl.DataFrame({"station_id": ["H001"], "source_value": ["0.0"], "source_datum": ["0"]})
-    assert_frame_equal(elevation.select(expected.columns), expected)
+    assert call.kwargs["metadata_field_catalog"] is not None
+    expected = pl.DataFrame(
+        {
+            "station_id": ["H001"],
+            "altitude_site": [0.0],
+            "hydrometrie/referentiel/sites.code_systeme_alti_site": [0],
+        }
+    )
+    assert_frame_equal(metadata.select(expected.columns), expected)
     assert (
         call.args[0].native_table
         == generator.NativeInventoryCapture.model_validate_json(capture.read_bytes()).native_table

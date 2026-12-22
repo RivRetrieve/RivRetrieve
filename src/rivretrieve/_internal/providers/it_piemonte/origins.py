@@ -24,7 +24,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
     StatementRequirement,
     build_selected_acquisition_provenance,
 )
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 PROVIDER_ID = "it_piemonte"
 PROVIDER_NAME = "Arpa Piemonte (Agenzia Regionale per la Protezione Ambientale del Piemonte)"
@@ -45,59 +45,248 @@ STATION_CATALOGUE_ORIGINS = {
 
 STATION_METADATA_NOTICE = (
     "Station metadata from Arpa Piemonte (https://www.arpa.piemonte.it/), combining the MeteoIdro "
-    "hydrological registry (punti_misura_idro, stazione_idrologica, sensore_idro), the real-time "
-    "sensor registry (rischi_naturali/data/tr/sensors.geojson), and the FLORA/RESBA Portate al colmo "
-    "Geoportale layer (Portate_al_colmo/MapServer/0; attribution: Arpa Piemonte - Geoportale), all "
-    "released under Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0, "
-    "https://creativecommons.org/licenses/by/4.0/deed.it). RivRetrieve preserves published station "
-    "names, water-body names (when a dedicated column is present), station elevations (m s.l.m.), "
-    "and drainage areas (km2; falling back to the earlier era only when the latest era omits it, as "
-    "at PIE-004233-901). All 141 MeteoIdro measurement points are retained (including 4 lakes, "
-    "historical Q.A./FINO precursors kept separate from successors, and 5 cross-border Po-basin "
-    "gauges in Liguria and Lombardy), plus 2 real-time-only gauges and 1 FLORA-only gauge."
+    "hydrological registry (source_scope='meteoidro': punti_misura_idro and stazione_idrologica), "
+    "the real-time sensor registry (source_scope='rischi_naturali': "
+    "rischi_naturali/data/tr/sensors.geojson), and the FLORA/RESBA Portate al colmo Geoportale "
+    "layer (source_scope='flora': Portate_al_colmo/MapServer/0; attribution: Arpa Piemonte - "
+    "Geoportale), all released under Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0, "
+    "https://creativecommons.org/licenses/by/4.0/deed.it). RivRetrieve preserves verbatim scoped "
+    "native field names across the three non-overlapping registries with source_scopes, keeping "
+    "prior-era superficie_bacino fallback where the latest era omits it (as at PIE-004233-901) "
+    "and leaving water_body_name null for the composite FLORA-only label at PIE-006037-700. "
+    "All 141 MeteoIdro measurement points are retained (including 4 lakes, historical Q.A./FINO "
+    "precursors kept separate from successors, and 5 cross-border Po-basin gauges in Liguria and "
+    "Lombardy), plus 2 real-time-only gauges and 1 FLORA-only gauge."
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField(
-        "station_name",
-        "station_name",
-        source_scope="arpa_piemonte_hydro_registry",
-        source_facts=(
-            "source.station.punti_misura_idro",
-            "source.station.stazione_idrologica",
-            "source.station.tr_sensors",
-            "source.station.flora_layer0",
-        ),
+_HYDRO_GUIDE_URL = (
+    "https://www.arpa.piemonte.it/rischi_naturali/document/Guida_alla_lettura_dati_idrologici_-_Banca_Dati_Storica.pdf"
+)
+
+METEOIDRO_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "denominazione",
+        "String",
+        core_column="station_name",
+        source_scope="meteoidro",
+        source_facts=("source.station.punti_misura_idro", "source.station.stazione_idrologica"),
     ),
-    MetadataField(
-        "water_body_name",
-        "water_body_name",
-        source_scope="arpa_piemonte_hydro_registry",
-        source_facts=(
-            "source.station.stazione_idrologica",
-            "source.station.tr_sensors",
-        ),
+    StationMetadataField(
+        "corso_acqua",
+        "String",
+        core_column="water_body_name",
+        source_scope="meteoidro",
+        source_facts=("source.station.stazione_idrologica",),
     ),
-    MetadataField(
-        "elevation",
-        "elevation_m",
-        "m",
-        source_scope="arpa_piemonte_hydro_registry",
-        source_facts=(
-            "source.station.stazione_idrologica",
-            "source.station.tr_sensors",
-        ),
+    StationMetadataField(
+        "quota_stazione",
+        "Float64",
+        core_column="elevation_m",
+        source_unit="m",
+        source_scope="meteoidro",
+        source_facts=("source.station.stazione_idrologica",),
     ),
-    MetadataField(
-        "drainage_area",
-        "drainage_area_km2",
-        "km2",
-        source_scope="arpa_piemonte_hydro_registry",
-        source_facts=(
-            "source.station.stazione_idrologica",
-            "source.station.tr_sensors",
-        ),
+    StationMetadataField(
+        "superficie_bacino",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
+        source_scope="meteoidro",
+        source_facts=("source.station.stazione_idrologica",),
+        description="Catchment area in square kilometres from the Arpa Piemonte MeteoIdro hydrological registry.",
+        reference_url=_HYDRO_GUIDE_URL,
     ),
+    StationMetadataField(
+        "codice_stazione",
+        "String",
+        source_scope="meteoidro",
+        source_facts=("source.station.stazione_idrologica",),
+    ),
+    StationMetadataField(
+        "zero_idrometrico",
+        "Float64",
+        source_unit="m",
+        source_scope="meteoidro",
+        source_facts=("source.station.stazione_idrologica",),
+        description="Fixed local staff-gauge zero reference height in metres (Italian: zero idrometrico).",
+        reference_url=_HYDRO_GUIDE_URL,
+    ),
+    StationMetadataField(
+        "bacino_idrografico",
+        "String",
+        source_scope="meteoidro",
+        source_facts=("source.station.stazione_idrologica",),
+    ),
+    StationMetadataField(
+        "comune",
+        "String",
+        source_scope="meteoidro",
+        source_facts=("source.station.stazione_idrologica",),
+    ),
+    StationMetadataField(
+        "codice_istat_comune",
+        "String",
+        source_scope="meteoidro",
+        source_facts=("source.station.stazione_idrologica",),
+    ),
+    StationMetadataField(
+        "sigla_prov",
+        "String",
+        source_scope="meteoidro",
+        source_facts=("source.station.stazione_idrologica",),
+    ),
+    StationMetadataField(
+        "indirizzo_localita",
+        "String",
+        source_scope="meteoidro",
+        source_facts=("source.station.stazione_idrologica",),
+    ),
+    StationMetadataField(
+        "tipo_staz",
+        "String",
+        source_scope="meteoidro",
+        source_facts=("source.station.stazione_idrologica",),
+    ),
+    StationMetadataField(
+        "data_inizio_dati",
+        "Date",
+        source_scope="meteoidro",
+        source_facts=("source.station.punti_misura_idro",),
+    ),
+    StationMetadataField(
+        "data_fine_dati",
+        "Date",
+        source_scope="meteoidro",
+        source_facts=("source.station.punti_misura_idro",),
+    ),
+    StationMetadataField(
+        "note",
+        "String",
+        source_scope="meteoidro",
+        source_facts=("source.station.stazione_idrologica",),
+    ),
+)
+
+RISCHI_NATURALI_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "name",
+        "String",
+        core_column="station_name",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+    StationMetadataField(
+        "river",
+        "String",
+        core_column="water_body_name",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+    StationMetadataField(
+        "quote",
+        "Float64",
+        core_column="elevation_m",
+        source_unit="m",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+    StationMetadataField(
+        "basin_surface",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+    StationMetadataField(
+        "zero_hydrometric",
+        "Float64",
+        source_unit="m",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+    StationMetadataField(
+        "basin",
+        "String",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+    StationMetadataField(
+        "municipality",
+        "String",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+    StationMetadataField(
+        "province",
+        "String",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+    StationMetadataField(
+        "province_sign",
+        "String",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+    StationMetadataField(
+        "region",
+        "String",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+    StationMetadataField(
+        "area",
+        "String",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+    StationMetadataField(
+        "locality",
+        "String",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+    StationMetadataField(
+        "station_type",
+        "String",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+    StationMetadataField(
+        "date_start_publication",
+        "String",
+        source_scope="rischi_naturali",
+        source_facts=("source.station.tr_sensors",),
+    ),
+)
+
+FLORA_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "stazione",
+        "String",
+        core_column="station_name",
+        source_scope="flora",
+        source_facts=("source.station.flora_layer0",),
+    ),
+    StationMetadataField(
+        "comune",
+        "String",
+        source_scope="flora",
+        source_facts=("source.station.flora_layer0",),
+    ),
+    StationMetadataField(
+        "periodo",
+        "String",
+        source_scope="flora",
+        source_facts=("source.station.flora_layer0",),
+    ),
+)
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    *METEOIDRO_METADATA_FIELDS,
+    *RISCHI_NATURALI_METADATA_FIELDS,
+    *FLORA_METADATA_FIELDS,
 )
 
 _CATALOGUE_SOURCE_FACTS = {
@@ -182,11 +371,13 @@ CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 
 CATALOGUE_BUILD_DECLARATIONS: tuple[tuple[str, str | None], ...] = (
     ("maintenance/catalogue/it_piemonte/official/selection.json", None),
+    ("maintenance/catalogue/it_piemonte/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/it_piemonte/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/it_piemonte/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/it_piemonte/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
     ("src/rivretrieve/_internal/providers/it_piemonte/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/it_piemonte/origins.py", "STATION_METADATA_NOTICE"),
+    ("src/rivretrieve/_internal/providers/it_piemonte/station_metadata.py", "project_station_metadata"),
     ("src/rivretrieve/_internal/providers/it_piemonte/annotations.py", "IT_PIEMONTE_DAILY_OBSERVATION_SCHEMA"),
     ("src/rivretrieve/_internal/providers/it_piemonte/annotations.py", "IT_PIEMONTE_REALTIME_OBSERVATION_SCHEMA"),
     ("src/rivretrieve/_internal/providers/it_piemonte/annotations.py", "IT_PIEMONTE_FLORA_OBSERVATION_SCHEMA"),

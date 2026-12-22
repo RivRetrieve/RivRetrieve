@@ -27,16 +27,17 @@ from rivretrieve._internal.catalogue_origins import (
     NativeColumn,
 )
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
 STATION_METADATA_NOTICE = (
-    "Station metadata from Environment and Climate Change Canada, Meteorological Service of Canada. "
-    "Contains information licensed under the Open Government Licence – Canada "
-    "(https://open.canada.ca/en/open-government-licence-canada). RivRetrieve selected the declared source "
-    "fields and encoded their values and absence states; source names remain unchanged. Processing and "
-    "publication of this projection: RivRetrieve."
+    "Station metadata from Environment and Climate Change Canada, Meteorological Service of Canada "
+    "(MSC GeoMet / HYDAT). Governed by the Environment and Climate Change Canada Data Servers End-use Licence "
+    "(https://eccc-msc.github.io/open-data/licence/readme_en/) and contains information licensed under the "
+    "Open Government Licence - Canada (https://open.canada.ca/en/open-government-licence-canada). "
+    "RivRetrieve selected the declared source fields and preserved verbatim values and absence states; "
+    "source names remain unchanged. Processing and publication of this projection: RivRetrieve."
 )
 
 _DRAINAGE_AREA_SUPPORT = (
@@ -45,10 +46,81 @@ _DRAINAGE_AREA_SUPPORT = (
     "source.provider.geomet_source_project",
 )
 
-STATION_METADATA_FIELDS: tuple[MetadataField, ...] = (
-    MetadataField("drainage_area", "DRAINAGE_AREA_GROSS", "km2", support_facts=_DRAINAGE_AREA_SUPPORT),
-    MetadataField("drainage_area", "DRAINAGE_AREA_EFFECT", "km2", support_facts=_DRAINAGE_AREA_SUPPORT),
-    MetadataField("station_name", "STATION_NAME"),
+_HYDAT_DEFINITION_URL = "https://collaboration.cmc.ec.gc.ca/cmc/hydrometrics/www/HYDAT_Definition_EN.pdf"
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "STATION_NAME",
+        "String",
+        core_column="station_name",
+        description="Official station name used for hydrometric station identification.",
+        reference_url=_HYDAT_DEFINITION_URL,
+    ),
+    StationMetadataField(
+        "DRAINAGE_AREA_GROSS",
+        "Float64",
+        core_column="drainage_area_km2",
+        source_unit="km2",
+        support_facts=_DRAINAGE_AREA_SUPPORT,
+        description="Total surface area draining to the gauge site in square kilometres.",
+        reference_url=_HYDAT_DEFINITION_URL,
+    ),
+    StationMetadataField(
+        "DRAINAGE_AREA_EFFECT",
+        "Float64",
+        source_unit="km2",
+        support_facts=_DRAINAGE_AREA_SUPPORT,
+        description="Effective drainage area contributing runoff to the gauge site in square kilometres.",
+        reference_url=_HYDAT_DEFINITION_URL,
+    ),
+    StationMetadataField(
+        "PROV_TERR_STATE_LOC",
+        "String",
+        description="Two-character province, territory, or state code where the station is located.",
+        reference_url=_HYDAT_DEFINITION_URL,
+    ),
+    StationMetadataField(
+        "STATUS_EN",
+        "String",
+        description="English hydrometric data collection status (Active or Discontinued).",
+        reference_url=_HYDAT_DEFINITION_URL,
+    ),
+    StationMetadataField(
+        "STATUS_FR",
+        "String",
+        description="French hydrometric data collection status.",
+        reference_url=_HYDAT_DEFINITION_URL,
+    ),
+    StationMetadataField(
+        "CONTRIBUTOR_EN",
+        "String",
+        description="English name of the non-WSC agency contributing data to HYDAT.",
+        reference_url=_HYDAT_DEFINITION_URL,
+    ),
+    StationMetadataField(
+        "CONTRIBUTOR_FR",
+        "String",
+        description="French name of the non-WSC agency contributing data to HYDAT.",
+        reference_url=_HYDAT_DEFINITION_URL,
+    ),
+    StationMetadataField(
+        "VERTICAL_DATUM",
+        "String",
+        description="English descriptive name of the gauge vertical datum in HYDAT.",
+        reference_url=_HYDAT_DEFINITION_URL,
+    ),
+    StationMetadataField(
+        "REAL_TIME",
+        "Int64",
+        description="Indicator (1 or 0) of whether the station can deliver real-time or near-real-time data.",
+        reference_url=_HYDAT_DEFINITION_URL,
+    ),
+    StationMetadataField(
+        "RHBN",
+        "Int64",
+        description="Indicator (1 or 0) of Reference Hydrometric Basin Network membership.",
+        reference_url=_HYDAT_DEFINITION_URL,
+    ),
 )
 
 CRS_EVIDENCE_URL = "https://api.weather.gc.ca/collections/hydrometric-stations?f=json"
@@ -399,7 +471,7 @@ NATIVE_TABLE_ACQUISITION_IDS = ("station_registry_capture_2026_08_02",)
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/station_metadata/review.json", None),
+    ("maintenance/catalogue/ca_eccc/station_metadata.json", None),
     ("src/rivretrieve/_internal/providers/ca_eccc/origins.py", "build_acquisition_provenance"),
     ("src/rivretrieve/_internal/providers/ca_eccc/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/ca_eccc/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),

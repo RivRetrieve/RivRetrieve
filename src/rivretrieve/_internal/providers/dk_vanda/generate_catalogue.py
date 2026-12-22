@@ -31,7 +31,7 @@ from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.dk_vanda.series import (
     EXAMINATION_PRODUCTS,
@@ -51,7 +51,11 @@ STATION_SOURCE_SCHEMA = pl.Schema(
         "name": pl.String,
         "locationType": pl.String,
         "stationOwnerName": pl.String,
+        "stationOwnerCvr": pl.String,
         "operatorName": pl.String,
+        "operatorCvr": pl.String,
+        "operatorStationId": pl.String,
+        "oldStationNumber": pl.String,
         "x": pl.Float64,
         "y": pl.Float64,
         "catchmentAreaKm2": pl.Float64,
@@ -95,7 +99,11 @@ def station_native_table(payload: object, *, retrieved_at: RetrievedAt) -> Nativ
             "name": row.get("name"),
             "locationType": row.get("locationType"),
             "stationOwnerName": row.get("stationOwnerName"),
+            "stationOwnerCvr": row.get("stationOwnerCvr"),
             "operatorName": row.get("operatorName"),
+            "operatorCvr": row.get("operatorCvr"),
+            "operatorStationId": row.get("operatorStationId"),
+            "oldStationNumber": row.get("oldStationNumber"),
             "x": location.get("x"),
             "y": location.get("y"),
             "catchmentAreaKm2": row.get("catchmentAreaKm2"),
@@ -377,7 +385,7 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = (),
+    metadata_fields: tuple[StationMetadataField, ...] = (),
 ) -> None:
     """Publish candidate tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir

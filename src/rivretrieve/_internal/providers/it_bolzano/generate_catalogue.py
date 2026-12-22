@@ -49,7 +49,7 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import MetadataField
+from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.it_bolzano.origins import (
@@ -542,11 +542,13 @@ def write_catalogue(
     *,
     build_inputs: CatalogueBuildInputs,
     native_table: NativeTable,
-    metadata_fields: tuple[MetadataField, ...] = STATION_METADATA_FIELDS,
+    metadata_fields: tuple[StationMetadataField, ...] = STATION_METADATA_FIELDS,
 ) -> None:
     """Write all approved packaged catalogue artifacts for ``it_bolzano``."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
+    from rivretrieve._internal.providers.it_bolzano.station_metadata import project_station_metadata
 
+    station_metadata, field_catalog = project_station_metadata(native_table, catalogue.stations)
     publish_catalogue_dir(
         Path(out_dir),
         provider_info=catalogue.provider_info,
@@ -558,6 +560,12 @@ def write_catalogue(
         build_inputs=build_inputs,
         native_table=native_table,
         metadata_fields=metadata_fields,
+        station_metadata=station_metadata,
+        metadata_field_catalog=field_catalog,
+        metadata_implementation=(
+            "src/rivretrieve/_internal/providers/it_bolzano/station_metadata.py",
+            "project_station_metadata",
+        ),
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
     )
