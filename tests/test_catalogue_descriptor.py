@@ -467,6 +467,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                     "ee_est": "maintenance/catalogue/ee_est/official/native.parquet",
                     "fi_syke": "maintenance/catalogue/fi_syke/official",
                     "ie_opw": "maintenance/catalogue/ie_opw/official/native.parquet",
+                    "il_iwa": "maintenance/catalogue/il_iwa/official/native.parquet",
                     "it_arpae": "maintenance/catalogue/it_arpae/official/native.parquet",
                     "it_piemonte": "maintenance/catalogue/it_piemonte/official/native.parquet",
                     "lv_lvgmc": "maintenance/catalogue/lv_lvgmc/official/native.parquet",

@@ -79,6 +79,7 @@ ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(
         "fr_hubeau",
         "fr_hydroportail",
         "ie_opw",
+        "il_iwa",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",

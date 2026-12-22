@@ -176,6 +176,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `fr_hubeau` | live | none | 7347 | 15283 | 5014 | 0 |
 | `fr_hydroportail` | live | none | 6409 | 59 | 12759 | 0 |
 | `ie_opw` | live | none | 385 | 3788 | 0 | 832 |
+| `il_iwa` | live | none | 459 | 1024 | 1271 | 0 |
 | `it_arpae` | live | none | 380 | 525 | 0 | 0 |
 | `it_bolzano` | live | none | 55 | 150 | 0 | 0 |
 | `it_piemonte` | live | none | 144 | 1334 | 0 | 0 |
@@ -449,6 +450,11 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `ie_opw` | `water_temperature_daily_mean` | `degC` |
 | `ie_opw` | `water_temperature_daily_min` | `degC` |
 | `ie_opw` | `water_temperature_instantaneous` | `degC` |
+| `il_iwa` | `hidrograph_event_discharge` | `m3/s` |
+| `il_iwa` | `hidrograph_event_stage` | `m` |
+| `il_iwa` | `level_discharge_daily_discharge` | `m3/s` |
+| `il_iwa` | `maxdischarge_annual_peak_discharge` | `m3/s` |
+| `il_iwa` | `maxdischarge_annual_peak_stage` | `m` |
 | `it_arpae` | `discharge_daily_mean` | `m3/s` |
 | `it_arpae` | `discharge_daily_mean_realtime` | `m3/s` |
 | `it_arpae` | `discharge_subdaily_realtime` | `m3/s` |

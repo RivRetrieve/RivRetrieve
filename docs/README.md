@@ -35,6 +35,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [Germany: PEGELONLINE](providers/de_pegelonline.md)
 - [Germany (Rhineland-Palatinate): LfU RLP Wasserportal](providers/de_rlp.md)
 - [Ireland: OPW](providers/ie_opw.md)
+- [Israel: Israel Water Authority](providers/il_iwa.md)
 - [Italy (Emilia-Romagna): ARPAE-SIMC](providers/it_arpae.md)
 - [Italy (South Tyrol): Provincia Autonoma di Bolzano](providers/it_bolzano.md)
 - [Italy (Piedmont): ARPA Piemonte MeteoIdro](providers/it_piemonte.md)

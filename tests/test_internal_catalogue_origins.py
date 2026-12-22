@@ -295,6 +295,7 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
             ProviderId("fr_hubeau"),
             ProviderId("fr_hydroportail"),
             ProviderId("ie_opw"),
+            ProviderId("il_iwa"),
             ProviderId("it_arpae"),
             ProviderId("it_bolzano"),
             ProviderId("it_piemonte"),

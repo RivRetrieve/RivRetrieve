@@ -125,6 +125,7 @@ nav:
       - Germany (PEGELONLINE): providers/de_pegelonline.md
       - Germany (Rhineland-Palatinate, LfU RLP): providers/de_rlp.md
       - Ireland (OPW): providers/ie_opw.md
+      - Israel (Water Authority): providers/il_iwa.md
       - Italy (Emilia-Romagna, ARPAE): providers/it_arpae.md
       - Italy (South Tyrol, Bolzano): providers/it_bolzano.md
       - Italy (Piedmont, ARPA Piemonte): providers/it_piemonte.md

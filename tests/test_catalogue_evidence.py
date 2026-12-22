@@ -172,7 +172,18 @@ def test_complete_ordered_provenance_roundtrip(provider):
 
 @pytest.mark.parametrize(
     "provider",
-    ["ar_snih", "at_ehyd", "be_wal", "bg_nimh", "co_ideam", "it_arpae", "it_bolzano", "it_piemonte", "pe_senamhi"],
+    [
+        "ar_snih",
+        "at_ehyd",
+        "be_wal",
+        "bg_nimh",
+        "co_ideam",
+        "il_iwa",
+        "it_arpae",
+        "it_bolzano",
+        "it_piemonte",
+        "pe_senamhi",
+    ],
 )
 def test_selected_metadata_publication_has_declared_source_lineage(provider: str):
     from importlib import import_module
@@ -243,7 +254,7 @@ def test_selected_metadata_publication_has_declared_source_lineage(provider: str
             repository_path=expected_exec_path,
             symbol=expected_exec_symbol,
         )
-        support = (*field.source_facts, *field.support_facts)
+        support = tuple(dict.fromkeys((*field.source_facts, *field.support_facts)))
         assert set(support) <= adopted
         assert transform.external_inputs == tuple(
             ExternalFactReference(source_id=provider, fact=item) for item in support

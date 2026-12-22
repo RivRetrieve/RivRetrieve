@@ -23,6 +23,7 @@ BUILTIN_PROVIDER_IDS = (
     "fr_hubeau",
     "fr_hydroportail",
     "ie_opw",
+    "il_iwa",
     "it_arpae",
     "it_bolzano",
     "it_piemonte",
