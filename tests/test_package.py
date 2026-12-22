@@ -95,6 +95,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "fr_hubeau": (20_297, 0, 0),
         "fr_hydroportail": (12_818, 0, 0),
         "ie_opw": (4_620, 0, 0),
+        "is_imo": (198, 187, 187),
         "it_arpae": (525, 496, 525),
         "it_piemonte": (1_334, 1_219, 1_219),
         "lt_lhmt": (194, 0, 0),
@@ -134,6 +135,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "fr_hubeau",
         "fr_hydroportail",
         "ie_opw",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
@@ -201,6 +203,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["ie_opw"] = (
         "CC BY 4.0",
         "Contains Irish Public Sector Information licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence (source http://waterlevel.ie/hydro-data/ - provided by the Office of Public Works.)",
+    )
+    expected_provider_terms["is_imo"] = (
+        "CC BY 4.0",
+        "When open data from the Icelandic Meteorological Office is used under this licence, the source of the information (the Icelandic Meteorological Office), the name of the dataset, and the licence terms must always be cited.",
     )
     expected_provider_terms["it_arpae"] = (
         "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",

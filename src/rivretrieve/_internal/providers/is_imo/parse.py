@@ -6,6 +6,7 @@ import io
 import json
 import math
 import struct
+import sys
 from array import array
 from bisect import bisect_left, bisect_right
 from collections.abc import Mapping
@@ -53,6 +54,11 @@ _BLOSC_FLAG_BITSHUFFLE = 0x04
 _BLOSC_FLAG_DELTA = 0x08
 _BLOSC_CODEC_MASK = 0xE0
 _BLOSC_CODEC_LZ4 = 0x20
+
+_MAX_CHUNK_ROWS = 4_000_000
+_MAX_BLOSC_NBYTES = 64 * 1024 * 1024
+_MIN_EPOCH_SECONDS = -62_135_596_800
+_MAX_EPOCH_SECONDS = 253_402_300_799
 
 _HTML_PREFIXES = (b"<!doctype html", b"<html")
 
@@ -187,6 +193,10 @@ def decode_zarr_array_meta(
         raise UnsupportedSourceStructureError(
             f"IMO Zarr data .zarray expected {expected_cols} columns, got shape={shape!r}, chunks={chunks!r}"
         )
+    if chunks and chunks[0] > _MAX_CHUNK_ROWS:
+        raise UnsupportedSourceStructureError(
+            f"IMO Zarr .zarray chunks[0]={chunks[0]} exceeds maximum allowed {_MAX_CHUNK_ROWS}"
+        )
     return ZarrArrayMeta(shape=shape, chunks=chunks, dtype=str(dtype), order=str(order))
 
 
@@ -212,6 +222,10 @@ def decode_blosc1_lz4(
     if cbytes != len(buf):
         raise UnsupportedSourceStructureError(
             f"IMO Blosc1 cbytes header ({cbytes}) does not match payload size ({len(buf)})"
+        )
+    if nbytes > _MAX_BLOSC_NBYTES:
+        raise UnsupportedSourceStructureError(
+            f"IMO Blosc1 nbytes ({nbytes}) exceeds maximum allowed ({_MAX_BLOSC_NBYTES})"
         )
     if nbytes != expected_nbytes:
         raise UnsupportedSourceStructureError(
@@ -331,6 +345,8 @@ def decode_time_chunk(
     )
     arr: array[int] = array("q")
     arr.frombytes(raw[: valid_rows * 8])
+    if sys.byteorder != "little":
+        arr.byteswap()
     if len(arr) > 1:
         prev = arr[0]
         for idx in range(1, len(arr)):
@@ -340,6 +356,11 @@ def decode_time_chunk(
                     f"IMO Zarr time chunk is not strictly monotonic ascending at row {idx}: {prev} -> {cur}"
                 )
             prev = cur
+    if arr[0] < _MIN_EPOCH_SECONDS or arr[-1] > _MAX_EPOCH_SECONDS:
+        raise UnsupportedSourceStructureError(
+            f"IMO Zarr time chunk epoch bounds [{arr[0]}, {arr[-1]}] outside supported UTC datetime range "
+            f"[{_MIN_EPOCH_SECONDS}, {_MAX_EPOCH_SECONDS}]"
+        )
     return arr
 
 
@@ -363,6 +384,8 @@ def decode_data_chunk(
     )
     arr: array[float] = array("d")
     arr.frombytes(raw[: valid_rows * 2 * 8])
+    if sys.byteorder != "little":
+        arr.byteswap()
     return arr
 
 

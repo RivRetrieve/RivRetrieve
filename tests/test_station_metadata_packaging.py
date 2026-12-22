@@ -93,6 +93,7 @@ for provider_id in provider_ids:
         "ee_est",
         "fr_hubeau",
         "ie_opw",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
@@ -222,6 +223,20 @@ assert ie_opw_summary["water_body_name"] == "DEELE"
 assert ie_opw_summary["CATCHMENT_SIZE"] == "113.00 km²"
 assert ie_opw_summary["drainage_area_km2"] == 113.0
 assert ie_opw_summary["elevation_m"] is None
+
+is_imo_v10 = rr.metadata(rr.find(provider="is_imo", station="V10"), extra=True).row(0, named=True)
+assert is_imo_v10["station_name"] == "Svartá, Reykjafoss"
+assert is_imo_v10["water_body_name"] == "Svartá"
+assert is_imo_v10["drainage_area_km2"] is None
+assert is_imo_v10["elevation_m"] is None
+assert is_imo_v10["station_elevation"] == 40.0
+is_imo_v486 = rr.metadata(rr.find(provider="is_imo", station="V486"), extra=True).row(0, named=True)
+assert is_imo_v486["water_body_name"] == "---"
+assert is_imo_v486["elevation_m"] is None
+is_imo_v159 = rr.metadata(rr.find(provider="is_imo", station="V159"), extra=True).row(0, named=True)
+assert is_imo_v159["station_elevation"] == 0.0
+assert is_imo_v159["elevation_m"] is None
+assert is_imo_v159["elevation_datum"] is None
 
 it_arpae_summary = rr.metadata(rr.find(provider="it_arpae", station="11255"), extra=True).row(0, named=True)
 assert it_arpae_summary["station_name"] == "Bobbio"

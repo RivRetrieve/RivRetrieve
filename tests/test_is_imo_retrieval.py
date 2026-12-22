@@ -226,6 +226,66 @@ def test_blosc1_lz4_and_zarr_metadata_reject_corruption_and_spa_html() -> None:
         decode_zarr_array_meta(bad_comp, content_type="binary/octet-stream", expected_dtype="<i8", expected_ndim=1)
 
 
+def test_zarr_meta_rejects_oversized_chunks() -> None:
+    from rivretrieve._internal.providers.is_imo.parse import decode_zarr_array_meta
+
+    oversized_time = (
+        b'{"chunks":[250000000],"compressor":{"blocksize":0,"clevel":5,"cname":"lz4","id":"blosc","shuffle":1},'
+        b'"dtype":"<i8","fill_value":0,"filters":null,"order":"C","shape":[250000000],"zarr_format":2}'
+    )
+    with pytest.raises(UnsupportedSourceStructureError, match="chunks"):
+        decode_zarr_array_meta(
+            oversized_time, content_type="binary/octet-stream", expected_dtype="<i8", expected_ndim=1
+        )
+
+    oversized_data = (
+        b'{"chunks":[250000000,2],"compressor":{"blocksize":0,"clevel":5,"cname":"lz4","id":"blosc","shuffle":1},'
+        b'"dtype":"<f8","fill_value":0.0,"filters":null,"order":"C","shape":[250000000,2],"zarr_format":2}'
+    )
+    with pytest.raises(UnsupportedSourceStructureError, match="chunks"):
+        decode_zarr_array_meta(
+            oversized_data,
+            content_type="binary/octet-stream",
+            expected_dtype="<f8",
+            expected_ndim=2,
+            expected_cols=2,
+        )
+
+
+def test_blosc1_rejects_oversized_nbytes_decompression_bomb() -> None:
+    from rivretrieve._internal.providers.is_imo.parse import decode_blosc1_lz4
+
+    bomb_nbytes = 64 * 1024 * 1024 + 8
+    bomb_payload = (
+        struct.pack("<BBBBIII", 2, 1, 0x20, 8, bomb_nbytes, bomb_nbytes, 24)
+        + struct.pack("<i", 20)
+        + struct.pack("<i", 0)
+    )
+    with pytest.raises(UnsupportedSourceStructureError, match="nbytes"):
+        decode_blosc1_lz4(bomb_payload, expected_typesize=8, expected_nbytes=bomb_nbytes)
+
+
+@pytest.mark.parametrize(
+    "bad_epochs",
+    [
+        [10**14],
+        [10**14, 10**14 + 60],
+        [10**15],
+        [-(10**14)],
+        [-(10**14), -(10**14) + 60],
+        [-62_135_596_801],
+        [253_402_300_800],
+    ],
+)
+def test_decode_time_chunk_rejects_out_of_range_epoch_seconds(bad_epochs: list[int]) -> None:
+    from rivretrieve._internal.providers.is_imo.parse import decode_time_chunk
+
+    raw = struct.pack(f"<{len(bad_epochs)}q", *bad_epochs)
+    blob = _encode_blosc1_lz4(raw, typesize=8, blocksize=len(raw))
+    with pytest.raises(UnsupportedSourceStructureError, match="epoch"):
+        decode_time_chunk(blob, chunk_rows=len(bad_epochs), valid_rows=len(bad_epochs))
+
+
 def test_parse_zarr_chunk_measured_and_nan_unmeasured_slot_preservation() -> None:
     from rivretrieve._internal.providers.is_imo.config import IsImoZarrCoordinates
     from rivretrieve._internal.providers.is_imo.parse import parse_zarr_chunk

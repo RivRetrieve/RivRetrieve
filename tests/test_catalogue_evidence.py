@@ -171,7 +171,8 @@ def test_complete_ordered_provenance_roundtrip(provider):
 
 
 @pytest.mark.parametrize(
-    "provider", ["at_ehyd", "be_wal", "bg_nimh", "co_ideam", "it_arpae", "it_bolzano", "it_piemonte", "pe_senamhi"]
+    "provider",
+    ["at_ehyd", "be_wal", "bg_nimh", "co_ideam", "is_imo", "it_arpae", "it_bolzano", "it_piemonte", "pe_senamhi"],
 )
 def test_selected_metadata_publication_has_declared_source_lineage(provider: str):
     from importlib import import_module
