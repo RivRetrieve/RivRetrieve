@@ -11,8 +11,11 @@ the catalogue fact that binds it:
   all its hydrological data is recorded in GMT; 15-minute readings across UK
   clock changes show no missing or repeated hour.
 - **Day definition:** the Environment Agency's water day, 09:00 GMT to 08:59 GMT
-  the next day, for the five daily discharge and stage products. Daily water
-  temperature is stamped ``00:00``, so the statement is not applied to it.
+  the next day, for the five daily discharge and stage products. Daily mean water
+  temperature is stamped ``00:00``, while daily minimum and maximum are stamped at
+  varying times of day, and the Environment Agency's water-day statement does not
+  state whether it covers temperature, so ``day_definition`` remains unestablished
+  for all three daily water-temperature products.
 - **Timestamp anchor:** ``start`` only for the daily mean discharge, whose
   published example names the day by the 09:00 that begins it. What ``dateTime``
   marks on every other product is not stated.

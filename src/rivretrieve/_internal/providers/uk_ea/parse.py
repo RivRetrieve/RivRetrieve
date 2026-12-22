@@ -10,6 +10,7 @@ never reported as complete.
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -121,12 +122,17 @@ def decode_readings(content: bytes, *, measure: str, start: datetime, end: datet
         stamp = item.get("dateTime")
         if not isinstance(stamp, str) or _DATE_TIME.fullmatch(stamp) is None:
             raise UnsupportedSourceStructureError(f"uk_ea reading dateTime is not a published stamp: {stamp!r}")
-        time = datetime.fromisoformat(stamp)
+        try:
+            time = datetime.fromisoformat(stamp)
+        except ValueError as error:
+            raise UnsupportedSourceStructureError(
+                f"uk_ea reading dateTime is not a valid calendar stamp: {stamp!r}"
+            ) from error
         if not start <= time <= end:
             raise UnsupportedSourceStructureError(f"uk_ea reading {stamp} lies outside the requested window")
         value = item.get("value")
-        if value is not None and (type(value) not in (int, float)):
-            raise UnsupportedSourceStructureError(f"uk_ea reading value is not a number: {value!r}")
+        if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+            raise UnsupportedSourceStructureError(f"uk_ea reading value is not a finite number: {value!r}")
         times.append(time)
         values.append(None if value is None else float(value))
     annotations = reading_annotation_columns(items)
