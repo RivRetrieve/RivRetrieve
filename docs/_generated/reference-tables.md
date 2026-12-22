@@ -186,6 +186,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `pl_imgw` | bulk store | none | 1301 | 0 | 3903 | 0 |
 | `si_arso` | live | none | 619 | 5628 | 0 | 5514 |
 | `th_thaiwater` | live | none | 825 | 1096 | 554 | 0 |
+| `uk_ea` | live | none | 2984 | 0 | 12502 | 0 |
 | `uk_nrfa` | live | none | 1604 | 9052 | 0 | 0 |
 | `usgs_nwis` | live | none | 29625 | 63469 | 0 | 114281 |
 
@@ -538,6 +539,17 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `si_arso` | `operational_temperature_hourly` | `degC` |
 | `th_thaiwater` | `discharge_reported` | `m3/s` |
 | `th_thaiwater` | `stage_reported` | `m` |
+| `uk_ea` | `discharge_15min_instantaneous` | `m3/s` |
+| `uk_ea` | `discharge_daily_max` | `m3/s` |
+| `uk_ea` | `discharge_daily_mean` | `m3/s` |
+| `uk_ea` | `discharge_daily_min` | `m3/s` |
+| `uk_ea` | `stage_15min_instantaneous` | `m` |
+| `uk_ea` | `stage_daily_max` | `m` |
+| `uk_ea` | `stage_daily_min` | `m` |
+| `uk_ea` | `water_temperature_15min_instantaneous` | `degC` |
+| `uk_ea` | `water_temperature_daily_max` | `degC` |
+| `uk_ea` | `water_temperature_daily_mean` | `degC` |
+| `uk_ea` | `water_temperature_daily_min` | `degC` |
 | `uk_nrfa` | `amax-flow` | `m3/s` |
 | `uk_nrfa` | `amax-stage` | `m` |
 | `uk_nrfa` | `gauging-flow` | `m3/s` |

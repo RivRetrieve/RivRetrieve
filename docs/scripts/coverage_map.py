@@ -60,6 +60,7 @@ PROVIDER_COUNTRY = {
     "pl_imgw": "POL",
     "si_arso": "SVN",
     "th_thaiwater": "THA",
+    "uk_ea": "GBR",
     "uk_nrfa": "GBR",
     "usgs_nwis": "USA",
 }

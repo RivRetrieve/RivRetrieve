@@ -101,6 +101,7 @@ for provider_id in provider_ids:
         "it_piemonte",
         "lt_lhmt",
         "no_nve",
+        "uk_ea",
         "uk_nrfa",
         "usgs_nwis",
     }:

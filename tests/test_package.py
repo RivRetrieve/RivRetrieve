@@ -108,6 +108,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "th_thaiwater": (1_650, 0, 0),
         # Modern metadata UTC ranges do not establish calendar observation support.
         "usgs_nwis": (177_750, 0, 0),
+        "uk_ea": (12_502, 0, 0),
         "uk_nrfa": (9_052, 0, 0),
     }
     expected_station_product_columns = (
@@ -150,6 +151,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "si_arso",
         "th_thaiwater",
         "usgs_nwis",
+        "uk_ea",
         "uk_nrfa",
     )
     expected_provider_terms: dict[str, tuple[str | None, str | None]] = dict.fromkeys(provider_ids, (None, None))
@@ -239,6 +241,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         None,
     )
     expected_provider_terms["cl_dga"] = (None, None)
+    expected_provider_terms["uk_ea"] = (
+        "OGL 3",
+        "© Environment Agency copyright and/or database right 2015. All rights reserved.",
+    )
     expected_provider_terms["uk_nrfa"] = (
         "Click-Through Licence for Access to UK National River Flow Archive Data "
         "Available from the UK Centre for Ecology & Hydrology",
