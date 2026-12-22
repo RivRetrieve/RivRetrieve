@@ -81,6 +81,7 @@ for provider_id in provider_ids:
     frames.append(rr.metadata(selections[-1]))
     if provider_id in {
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "be_wal",
         "bg_nimh",
@@ -89,16 +90,22 @@ for provider_id in provider_ids:
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_bayern",
         "de_pegelonline",
+        "de_rlp",
         "ee_est",
         "fr_hubeau",
         "ie_opw",
+        "il_iwa",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
         "it_sir",
         "lt_lhmt",
+        "lv_lvgmc",
         "no_nve",
+        "uk_ea",
         "uk_nrfa",
         "usgs_nwis",
     }:
@@ -224,6 +231,42 @@ assert ie_opw_summary["CATCHMENT_SIZE"] == "113.00 km²"
 assert ie_opw_summary["drainage_area_km2"] == 113.0
 assert ie_opw_summary["elevation_m"] is None
 
+il_iwa_banyas = rr.metadata(rr.find(provider="il_iwa", station="30110"), extra=True).row(0, named=True)
+assert il_iwa_banyas["station_name"] == "בניאס-שמורת הטבע"
+assert il_iwa_banyas["water_body_name"] is None
+assert il_iwa_banyas["drainage_area_km2"] == 99999.0
+assert il_iwa_banyas["elevation_m"] is None
+assert il_iwa_banyas["crs"] == "EPSG:4326"
+assert il_iwa_banyas["תחום התנקזות של נחל ראשי"] == "חרמון"
+assert il_iwa_banyas["שם אנגלית"] == "BANYAS-THE NATURE RESERVE"
+il_iwa_haroa = rr.metadata(rr.find(provider="il_iwa", station="23103"), extra=True).row(0, named=True)
+assert il_iwa_haroa["station_name"] == "הרועה - הר הנגב 6"
+assert il_iwa_haroa["drainage_area_km2"] == 0.0
+assert il_iwa_haroa["elevation_m"] is None
+assert il_iwa_haroa["תחום התנקזות של נחל ראשי"] == "בשור"
+il_iwa_natuf = rr.metadata(rr.find(provider="il_iwa", station="17141"), extra=True).row(0, named=True)
+assert il_iwa_natuf["station_name"] == "נטוף - אתר גשר הכביש"
+assert il_iwa_natuf["latitude"] is None
+assert il_iwa_natuf["longitude"] is None
+assert il_iwa_natuf["crs"] == "unknown"
+assert il_iwa_natuf["drainage_area_km2"] is None
+assert il_iwa_natuf["תחום התנקזות של נחל ראשי"] == "ירקון"
+assert il_iwa_natuf["שטח משותף"] is None
+
+is_imo_v10 = rr.metadata(rr.find(provider="is_imo", station="V10"), extra=True).row(0, named=True)
+assert is_imo_v10["station_name"] == "Svartá, Reykjafoss"
+assert is_imo_v10["water_body_name"] == "Svartá"
+assert is_imo_v10["drainage_area_km2"] is None
+assert is_imo_v10["elevation_m"] is None
+assert is_imo_v10["station_elevation"] == 40.0
+is_imo_v486 = rr.metadata(rr.find(provider="is_imo", station="V486"), extra=True).row(0, named=True)
+assert is_imo_v486["water_body_name"] == "---"
+assert is_imo_v486["elevation_m"] is None
+is_imo_v159 = rr.metadata(rr.find(provider="is_imo", station="V159"), extra=True).row(0, named=True)
+assert is_imo_v159["station_elevation"] == 0.0
+assert is_imo_v159["elevation_m"] is None
+assert is_imo_v159["elevation_datum"] is None
+
 it_arpae_summary = rr.metadata(rr.find(provider="it_arpae", station="11255"), extra=True).row(0, named=True)
 assert it_arpae_summary["station_name"] == "Bobbio"
 assert it_arpae_summary["water_body_name"] == "TREBBIA"
@@ -237,6 +280,18 @@ assert it_piemonte_summary["drainage_area_km2"] == 3976.0
 assert it_piemonte_summary["elevation_m"] == 240.0
 it_piemonte_fallback = rr.find(provider="it_piemonte", station="PIE-004233-901")
 assert rr.metadata(it_piemonte_fallback).row(0, named=True)["drainage_area_km2"] == 213.0
+
+de_rlp_summary = rr.metadata(rr.find(provider="de_rlp", station="2718040300"), extra=True).row(0, named=True)
+assert de_rlp_summary["station_name"] == "Altenahr"
+assert de_rlp_summary["water_body_name"] == "Ahr"
+assert de_rlp_summary["drainage_area_km2"] is None
+assert de_rlp_summary["elevation_m"] == 160.522
+assert de_rlp_summary["elevation_datum"] == "DHHN2016"
+assert de_rlp_summary["pnp"] == "160,522(DHHN2016)"
+de_rlp_burgen = rr.metadata(rr.find(provider="de_rlp", station="2698070000"), extra=True).row(0, named=True)
+assert de_rlp_burgen["elevation_m"] == 88977.0
+assert de_rlp_burgen["elevation_datum"] == "DHHN2016"
+assert de_rlp_burgen["pnp"] == "88977(DHHN2016)"
 
 it_sir_auto = rr.metadata(rr.find(provider="it_sir", station="TOS01004659"), extra=True).row(0, named=True)
 assert it_sir_auto["station_name"] == "Nave di Rosano"

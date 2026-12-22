@@ -218,13 +218,13 @@ Official SIR pages and services checked on 2026-12-22:
 
 - [SIR Consistenza Rete](https://www.sir.toscana.it/consistenza-rete) and archive
   endpoints (`https://www.sir.toscana.it/open_layers/ajax_stations.php`,
-  `https://www.sir.toscana.it/archivio/download.php`): station registry and daily
-  historical CSV archives.
+  `https://www.sir.toscana.it/archivio/download.php`): station registry (`quota`
+  and WGS84 fallback coordinates) and daily historical CSV archives.
 - [SIR Criteri di validazione](https://www.sir.toscana.it/criteri-validazione):
   validation workflow and `Tipo Dato` quality-flag definitions.
 - [SIR Strati GIS](https://www.sir.toscana.it/strati-gis) and GeoServer OGC WFS
   (`https://geo.sir.toscana.it/geoserver/geo/ows`): `geo:cf_idrometri` (coordinates,
-  `quota`, `zero_idrometrico`) and `geo:cf_bacini_sottesi_2022` (`sup_kmq`).
+  `zero_idrometrico`, `gc`, `zona`) and `geo:cf_bacini_sottesi_2022` (`sup_kmq`).
 - [SIR Licenze](https://www.sir.toscana.it/licenze) and
   [CC BY-SA 4.0 deed](https://creativecommons.org/licenses/by-sa/4.0/deed.it):
   open-data licensing and attribution requirements.
