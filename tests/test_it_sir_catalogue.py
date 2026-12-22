@@ -15,16 +15,18 @@ from rivretrieve._internal.acquisition_provenance import (
     RecordingReference,
     SourceStatement,
 )
-from rivretrieve._internal.catalogue_origins import NativeColumn
+from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.native import RetrievedAt
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
 )
+from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.it_sir.generate_catalogue import (
     EXCLUDED_NON_RIVER_IDS,
+    NATIVE_SOURCE_SCHEMA,
     build_catalogue,
     csv_has_observations,
     parse_census_products,
@@ -33,6 +35,7 @@ from rivretrieve._internal.providers.it_sir.generate_catalogue import (
 from rivretrieve._internal.providers.it_sir.origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
+    STATION_METADATA_NOTICE,
     VERIFIED_CITATION,
     VERIFIED_LICENSE,
     SirMixedCoordinateConversion,
@@ -380,10 +383,11 @@ def test_station_native_table_and_build_catalogue_contracts(tmp_path: Path) -> N
     assert by_id["TOS10005700"]["name"] == "Casamallecchi ò"
     assert by_id["TOS10005700"]["comune"] == "Campo nell\u2019Elba"
     assert "\x92" not in by_id["TOS10005700"]["comune"]
-    # quota == 0.0 masked to None while quota_raw retains 0.0; negative -0.23 preserved
-    assert by_id["TOS01004731"]["quota"] is None
-    assert by_id["TOS01004731"]["quota_raw"] == 0.0
+    assert "quota_raw" not in NATIVE_SOURCE_SCHEMA
+    assert "quota_raw" not in native.data.columns
+    assert by_id["TOS01004731"]["quota"] == 0.0
     assert by_id["TOS02004369"]["quota"] == -0.23
+    assert by_id["TOS10005700"]["quota"] is None
     # Strict verbatim bacini join: TOS01004005 matches, TO001004731 typo stays None
     assert by_id["TOS01004005"]["sup_kmq"] == 48.25
     assert by_id["TOS01004731"]["sup_kmq"] is None
@@ -435,7 +439,6 @@ def test_station_native_table_and_build_catalogue_contracts(tmp_path: Path) -> N
         assert row["published_record_start_date"] is None
         assert row["published_record_end_date"] is None
 
-    # Format v4 metadata fields check
     field_names = [f.source_field for f in STATION_METADATA_FIELDS]
     assert field_names == [
         "name",
@@ -445,9 +448,34 @@ def test_station_native_table_and_build_catalogue_contracts(tmp_path: Path) -> N
         "zero_idrometrico",
         "comune",
         "provincia",
-        "gc",
         "zona",
     ]
+    assert "gc" not in field_names
+    quota_field = next(f for f in STATION_METADATA_FIELDS if f.source_field == "quota")
+    assert quota_field.description is not None
+    assert "verbatim" in quota_field.description.lower()
+    assert "0.0" in quota_field.description
+    assert "masked to null" not in quota_field.description.lower()
+    assert "0.0" in STATION_METADATA_NOTICE
+    assert "verbatim" in STATION_METADATA_NOTICE.lower()
+    assert "masks 61 missing-elevation" not in STATION_METADATA_NOTICE.lower()
+
+    station_origin = STATION_CATALOGUE_ORIGINS["station_id"]
+    assert isinstance(station_origin, Field)
+    meta_table, meta_catalog = build_station_metadata_v4(
+        "it_sir",
+        native,
+        cat.stations,
+        station_origin,
+        STATION_METADATA_FIELDS,
+    )
+    assert "gc" not in meta_table.columns
+    assert [entry["column"] for entry in meta_catalog] == field_names
+    meta_by_id = {row["station_id"]: row for row in meta_table.to_dicts()}
+    assert meta_by_id["TOS01004731"]["elevation_m"] == 0.0
+    assert meta_by_id["TOS02004369"]["elevation_m"] == pytest.approx(-0.23)
+    assert meta_by_id["TOS10005700"]["elevation_m"] is None
+
     assert cat.provider_info["license"] == VERIFIED_LICENSE
     assert cat.provider_info["citation"] == VERIFIED_CITATION
 

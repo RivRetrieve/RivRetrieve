@@ -10,7 +10,7 @@
 | Read from | Official SIR historical archive (`www.sir.toscana.it/archivio/download.php`, `www.sir.toscana.it/open_layers/ajax_stations.php`) and GeoServer OGC WFS (`geo.sir.toscana.it/geoserver/geo/ows`) |
 | Quantities | Discharge, stage |
 | Stations in the catalogue | 223 river stations (218 with selectable archive series across 370 station-series pairs, plus 5 with empty archives). Availability depends on station, quantity, and period |
-| Station metadata | Station name, water body (`fiume`), elevation (`quota`, m above sea level with `0.0` sentinels masked), drainage area (`sup_kmq`, km² for 157 of 223 stations), plus `zero_idrometrico` (m, 172 of 223 stations), `comune`, `provincia`, `gc`, and `zona` in `extra=True`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water body (`fiume`), elevation (`quota`, m above sea level; preserves agency-published `0.0` values verbatim on 61 stations), drainage area (`sup_kmq`, km² for 157 of 223 stations), plus `zero_idrometrico` (m, 172 of 223 stations), `comune`, `provincia`, and `zona` in `extra=True`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("it_sir")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by SIR | Creative Commons Attribuzione-CondividiAlloStessoModo 4.0 Internazionale (CC BY-SA 4.0); mandatory attribution (`Settore Idrologico e Geologico Regionale (SIR) - Regione Toscana. Dati distribuiti con licenza Creative Commons CC BY-SA 4.0.`) |
@@ -184,9 +184,11 @@ likewise retained only as unmeasured slots rather than numeric values.
     (`EPSG:4326` for 47 stations). Three traditional stations carrying exact
     `(43.0, 11.0)` placeholder coordinates (`TOS10004750`, `TOS10005700`,
     `TOS10005710`) are masked to `null` with `crs="unknown"`.
-  - Elevation (`elevation_m`, from `quota`) masks 61 missing-elevation `0.0`
-    sentinels to `null` while preserving genuine negative coastal-plain elevations
-    (such as `-0.23 m` at `TOS02004369`, Bocca di Serchio).
+  - Elevation (`elevation_m`, from `quota`) preserves agency-published values
+    verbatim, including `0.0` on 61 stations (including inland stations where
+    `0.0` is an agency missing-elevation sentinel) and genuine negative
+    coastal-plain elevations (such as `-0.23 m` at `TOS02004369`, Bocca di
+    Serchio). SIR states no vertical datum beyond generic `slm`.
   - Drainage area (`drainage_area_km2`, from `sup_kmq` in GeoServer WFS
     `geo:cf_bacini_sottesi_2022`) covers 157 of 223 stations; `TOS01004731` (Ponte
     di Scandicci) stays `null` because the upstream WFS layer misspells its station
@@ -224,7 +226,7 @@ Official SIR pages and services checked on 2026-12-22:
   validation workflow and `Tipo Dato` quality-flag definitions.
 - [SIR Strati GIS](https://www.sir.toscana.it/strati-gis) and GeoServer OGC WFS
   (`https://geo.sir.toscana.it/geoserver/geo/ows`): `geo:cf_idrometri` (coordinates,
-  `zero_idrometrico`, `gc`, `zona`) and `geo:cf_bacini_sottesi_2022` (`sup_kmq`).
+  `zero_idrometrico`, `zona`) and `geo:cf_bacini_sottesi_2022` (`sup_kmq`).
 - [SIR Licenze](https://www.sir.toscana.it/licenze) and
   [CC BY-SA 4.0 deed](https://creativecommons.org/licenses/by-sa/4.0/deed.it):
   open-data licensing and attribution requirements.

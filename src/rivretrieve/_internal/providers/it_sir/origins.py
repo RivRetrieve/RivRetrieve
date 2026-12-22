@@ -176,9 +176,10 @@ STATION_METADATA_NOTICE = (
     "gauges) are excluded; 4 Arno river Sonde and 6 named-river flood-detention gauges (casse) are retained. "
     "Coordinates combine WFS EPSG:3003 reprojected to EPSG:4326 (176 stations) and AJAX WGS84 (47 stations), "
     "masking exact (43.0, 11.0) placeholder coordinates on 3 traditional stations (TOS10004750, TOS10005700, "
-    "TOS10005710) to null with crs='unknown'. Station elevation (Quota staz. slm [m]) masks 61 missing-elevation "
-    "sentinels (quota == 0.0) to null while preserving genuine negative coastal-plain elevations (e.g., -0.23 m "
-    "at Bocca di Serchio); no vertical datum beyond generic 'slm' is stated. Drainage area joins "
+    "TOS10005710) to null with crs='unknown'. Station elevation (Quota staz. slm [m]) preserves "
+    "agency-published values verbatim, including 61 stations with 0.0 (including inland stations where "
+    "0.0 is an agency missing-elevation sentinel) and genuine negative coastal-plain elevations (e.g., "
+    "-0.23 m at Bocca di Serchio); no vertical datum beyond generic 'slm' is stated. Drainage area joins "
     "geo:cf_bacini_sottesi_2022 strictly verbatim on id_stazion == station_id, leaving the upstream typo "
     "'TO001004731' for TOS01004731 (Ponte di Scandicci) unmapped."
 )
@@ -214,8 +215,9 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         support_facts=("source.station.ajax_inventory",),
         description=(
             "Station elevation in metres above sea level (Quota staz. slm [m]) from SIR's archive "
-            "inventory; missing-elevation sentinels (0.0) are masked to null and no specific vertical "
-            "datum is stated beyond 'slm'."
+            "inventory; published values are preserved verbatim, including 0.0 on 61 stations "
+            "(including inland stations where 0.0 is an agency missing-elevation sentinel) and "
+            "negative coastal-plain elevations. No specific vertical datum is stated beyond 'slm'."
         ),
         reference_url=ARCHIVE_PORTAL_URL,
     ),
@@ -261,14 +263,6 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_facts=("source.station.ajax_inventory",),
         description="Two-letter Italian province code (Provincia).",
         reference_url=ARCHIVE_PORTAL_URL,
-    ),
-    StationMetadataField(
-        "gc",
-        "String",
-        source_scope="sir_toscana_registry",
-        source_facts=("source.station.wfs_idrometri",),
-        description=None,
-        reference_url=None,
     ),
     StationMetadataField(
         "zona",

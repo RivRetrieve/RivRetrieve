@@ -41,8 +41,13 @@ def test_it_sir_page_prose_and_offline_discovery(monkeypatch: pytest.MonkeyPatch
         "discharge_daily",
         "stage_daily",
         "stage_daily_historical",
+        "`gc`",
+        "sentinels masked",
+        "sentinels to `null`",
     ):
         assert forbidden not in page
+    assert "0.0" in page
+    assert "verbatim" in page.lower()
     assert (
         "| Quantity filter | Source field / `variant` | Frequency | Statistic | Source unit | Returned unit |" in page
     )

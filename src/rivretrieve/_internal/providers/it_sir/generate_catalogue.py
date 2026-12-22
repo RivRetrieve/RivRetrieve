@@ -137,7 +137,6 @@ NATIVE_SOURCE_SCHEMA = pl.Schema(
         "name": pl.String,
         "fiume": pl.String,
         "quota": pl.Float64,
-        "quota_raw": pl.Float64,
         "sup_kmq": pl.Float64,
         "zero_idrometrico": pl.Float64,
         "comune": pl.String,
@@ -244,7 +243,7 @@ def _optional_trimmed_str(value: object, *, label: str) -> str | None:
     return trimmed or None
 
 
-def _parse_description(description: str, *, station_id: str) -> tuple[str, str, str | None, float | None, float | None]:
+def _parse_description(description: str, *, station_id: str) -> tuple[str, str, str | None, float | None]:
     com_match = _COMUNE_RE.search(description)
     if com_match is None:
         raise FatalContractError(f"it_sir station {station_id} description missing municipality/province")
@@ -257,16 +256,12 @@ def _parse_description(description: str, *, station_id: str) -> tuple[str, str, 
     quota_match = _QUOTA_RE.search(description)
     quota_str = quota_match.group(1).strip() if quota_match else ""
     if quota_str:
-        quota_val = float(quota_str.replace(",", "."))
-        if not math.isfinite(quota_val):
+        quota: float | None = float(quota_str.replace(",", "."))
+        if not math.isfinite(quota):
             raise FatalContractError(f"it_sir station {station_id} quota must be finite, got {quota_str!r}")
-        quota_raw: float | None = quota_val
-        # Mask missing-elevation sentinel 0.0 to null while preserving negative coastal-plain elevations.
-        quota: float | None = None if quota_raw == 0.0 else quota_raw
     else:
-        quota_raw = None
         quota = None
-    return comune, provincia, fiume, quota, quota_raw
+    return comune, provincia, fiume, quota
 
 
 def station_native_table(
@@ -338,7 +333,7 @@ def station_native_table(
         if not name:
             raise FatalContractError(f"it_sir station {sid} has blank name")
         desc = str(feat.get("description") or "")
-        comune, provincia, fiume, quota, quota_raw = _parse_description(desc, station_id=sid)
+        comune, provincia, fiume, quota = _parse_description(desc, station_id=sid)
 
         ajax_lat = _optional_finite_float(feat.get("lat"), label=f"ajax[{sid}].lat")
         ajax_lon = _optional_finite_float(feat.get("lon"), label=f"ajax[{sid}].lon")
@@ -380,7 +375,6 @@ def station_native_table(
                 "name": name,
                 "fiume": fiume,
                 "quota": quota,
-                "quota_raw": quota_raw,
                 "sup_kmq": sup_kmq,
                 "zero_idrometrico": zero_idr,
                 "comune": comune,
