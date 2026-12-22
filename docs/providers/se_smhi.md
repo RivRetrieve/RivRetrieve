@@ -165,8 +165,10 @@ Core and extra station metadata (`rr.metadata(selection)` and `extra=True`)
 carry the following material caveats:
 
 - **Drainage area (`drainage_area_km2`):** Mapped from `catchmentSize` (`km2`).
-  SMHI's sentinel values (`-9999.0` at `203` stations and `0.0` at station
-  `90050`) are masked to `null`, leaving `204` stations without a numeric area.
+  RivRetrieve preserves SMHI's published numeric values verbatim, including
+  `203` stations with `-9999.0` (SMHI's missing-area sentinel) and `1` station
+  (`90050`) with `0.0`. Filter out `-9999.0` (and check `0.0`) before using
+  `drainage_area_km2` in numerical analysis.
 - **Basin vs. river name:** `catchmentName` identifies Sweden's main river basin
   (*huvudavrinningsområde*), which can differ from the local river at a
   tributary gauge. `water_body_name` therefore stays unmapped (`null`), and

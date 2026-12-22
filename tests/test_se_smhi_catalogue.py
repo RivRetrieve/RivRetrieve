@@ -106,7 +106,9 @@ def _synthetic_param_payloads() -> dict[str, dict[str, list[dict[str, object]]]]
     s_zero_area = _station(
         90050, "Hestadbäcken HE 30 VM", lat=58.4654, lon=15.9936, catchment_size=0.0, catchment_name="", region=-9999
     )
-    s_neg_area = _station(2755, "AVERSTADÅN", lat=59.1, lon=13.5, catchment_size=-9999.0, region=-9999)
+    s_neg_area = _station(
+        2755, "AVERSTADÅN", lat=59.1, lon=13.5, catchment_number=-9999, catchment_size=-9999.0, region=-9999
+    )
     s_p2_empty = _station(
         90038, "Hörnefors VM", lat=63.6356, lon=19.9133, catchment_name="", catchment_size=388.967, active=False
     )
@@ -242,7 +244,7 @@ def test_csv_has_observations_distinguishes_data_from_header_only() -> None:
     assert csv_has_observations(_SAMPLE_EMPTY_CSV) is False
 
 
-def test_station_native_table_masks_sentinels_and_preserves_raw_companions() -> None:
+def test_station_native_table_preserves_numeric_sentinels_and_masks_zero_coords() -> None:
     payloads = _synthetic_param_payloads()
     native = station_native_table(
         payloads,
@@ -252,31 +254,27 @@ def test_station_native_table_masks_sentinels_and_preserves_raw_companions() -> 
     )
     df = native.data
     assert df.height == 6
+    assert "catchmentSize_raw" not in df.columns
+    assert "catchmentNumber_raw" not in df.columns
     by_id = {row["station_id"]: row for row in df.to_dicts()}
 
-    # (0.0, 0.0) masked to null with raw companions preserved
     assert by_id["10434"]["latitude"] is None
     assert by_id["10434"]["longitude"] is None
     assert by_id["10434"]["latitude_raw"] == 0.0
     assert by_id["10434"]["longitude_raw"] == 0.0
 
-    # catchmentSize <= 0 (-9999.0 and 0.0) masked to null with raw companions preserved
-    assert by_id["2755"]["catchmentSize"] is None
-    assert by_id["2755"]["catchmentSize_raw"] == -9999.0
-    assert by_id["90050"]["catchmentSize"] is None
-    assert by_id["90050"]["catchmentSize_raw"] == 0.0
+    assert by_id["2755"]["catchmentSize"] == -9999.0
+    assert by_id["2755"]["catchmentNumber"] == -9999
+    assert by_id["90050"]["catchmentSize"] == 0.0
     assert by_id["2357"]["catchmentSize"] == 3350.0
 
-    # Empty catchmentName normalized to null with raw companion preserved
     assert by_id["90050"]["catchmentName"] is None
     assert by_id["90050"]["catchmentName_raw"] == ""
 
-    # owner "-" preserved verbatim on historical water-temp station
     assert by_id["80057"]["owner"] == "-"
     assert by_id["80057"]["measuringStations"] == "ADDITIONAL"
     assert by_id["80057"]["active"] is False
 
-    # Witnessed availability flags
     assert by_id["2357"]["witnessed_p1"] is True
     assert by_id["2357"]["witnessed_p2"] is False
     assert by_id["90038"]["witnessed_empty_p2"] is True
@@ -435,8 +433,9 @@ def test_build_catalogue_and_v4_metadata_contract() -> None:
     assert meta_table.height == 6
     assert meta_table["water_body_name"].null_count() == 6
     assert meta_table["elevation_m"].null_count() == 6
-    assert meta_table.filter(pl.col("station_id") == "2755")["drainage_area_km2"].item() is None
-    assert meta_table.filter(pl.col("station_id") == "90050")["drainage_area_km2"].item() is None
+    assert meta_table.filter(pl.col("station_id") == "2755")["drainage_area_km2"].item() == -9999.0
+    assert meta_table.filter(pl.col("station_id") == "2755")["catchmentNumber"].item() == -9999
+    assert meta_table.filter(pl.col("station_id") == "90050")["drainage_area_km2"].item() == 0.0
     assert meta_table.filter(pl.col("station_id") == "2357")["drainage_area_km2"].item() == 3350.0
     assert meta_table.filter(pl.col("station_id") == "80057")["owner"].item() == "-"
     extra_cols = [c["column"] for c in meta_catalog if c["in_extra"]]
@@ -482,9 +481,11 @@ def test_packaged_se_smhi_catalogue_supports_offline_discovery() -> None:
     assert core_meta["station_name"].null_count() == 0
     assert core_meta["water_body_name"].null_count() == 878
     assert core_meta["elevation_m"].null_count() == 878
-    assert core_meta["drainage_area_km2"].null_count() == 204
-    assert core_meta.filter(pl.col("station_id") == "90050")["drainage_area_km2"].item() is None
-    assert core_meta.filter(pl.col("station_id") == "2755")["drainage_area_km2"].item() is None
+    assert core_meta["drainage_area_km2"].null_count() == 0
+    assert core_meta.filter(pl.col("drainage_area_km2") == -9999.0).height == 203
+    assert core_meta.filter(pl.col("drainage_area_km2") == 0.0).height == 1
+    assert core_meta.filter(pl.col("station_id") == "90050")["drainage_area_km2"].item() == 0.0
+    assert core_meta.filter(pl.col("station_id") == "2755")["drainage_area_km2"].item() == -9999.0
     assert core_meta.filter(pl.col("station_id") == "1954")["drainage_area_km2"].item() == 46882.71
 
     extra_meta = rr.metadata(selection, extra=True)

@@ -67,11 +67,14 @@ STATION_METADATA_NOTICE = (
     "quality-checked by SMHI) from ADDITIONAL (Övriga stationer, third-party stations); "
     "owner='-' is preserved verbatim on the 176 historical water-temperature stations where "
     "no owner name is published. catchmentName is Sweden's main river basin "
-    "(huvudavrinningsområde), not necessarily the local river at the gauge (water_body_name "
-    "remains unmapped), and gauge elevation is not published by SMHI HydroObs (elevation_m "
-    "remains unmapped). Missing-coordinate sentinels (0.0, 0.0) on 6 inactive stations and "
-    "drainage-area sentinels (catchmentSize <= 0.0: -9999.0 on 203 stations and 0.0 on "
-    "station 90050) are masked to null; empty catchmentName strings are normalized to null."
+    "(huvudavrinningsområde), which can differ from the local river at the gauge "
+    "(water_body_name remains unmapped), and gauge elevation is not published by SMHI HydroObs "
+    "(elevation_m remains unmapped). catchmentSize (mapped to drainage_area_km2 in km²) "
+    "preserves SMHI's published numeric values verbatim, including 203 stations with -9999.0 "
+    "(SMHI's missing-area sentinel) and 1 station (90050) with 0.0. active reflects SMHI's "
+    "station listing as listed on 2026-12-21 and may since have changed. Missing-coordinate "
+    "sentinels (0.0, 0.0) on 6 inactive stations are masked to null in stations.parquet, and "
+    "empty catchmentName strings are normalized to null."
 )
 
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
@@ -81,6 +84,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="station_name",
         source_scope="smhi_hydroobs_parameters",
         source_facts=("source.station.parameter_listings",),
+        description="Station name published in SMHI HydroObs parameter listings.",
+        reference_url=STATION_DOCS_URL,
     ),
     StationMetadataField(
         "catchmentSize",
@@ -91,8 +96,9 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_facts=("source.station.parameter_listings",),
         support_facts=("source.station.catchment_size_unit_and_sentinels",),
         description=(
-            "Drainage area in km² from SMHI HydroObs parameter listings; upstream sentinels "
-            "-9999.0 and 0.0 are masked to null."
+            "Drainage area in km² from SMHI HydroObs parameter listings. Preserves SMHI's "
+            "published numeric values verbatim, including 203 stations with -9999.0 (SMHI's "
+            "missing-area sentinel) and 1 station (90050) with 0.0."
         ),
         reference_url=PORTAL_URL,
     ),
@@ -142,7 +148,10 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         "Boolean",
         source_scope="smhi_hydroobs_parameters",
         source_facts=("source.station.parameter_listings",),
-        description="Whether SMHI marks the station as currently active ('live') in the HydroObs listing.",
+        description=(
+            "Whether SMHI marks the station as active ('live') in the HydroObs listing. "
+            "As listed on 2026-12-21; may since have changed."
+        ),
         reference_url=STATION_DOCS_URL,
     ),
 )

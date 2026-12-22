@@ -72,10 +72,11 @@ def test_discovery_metadata_and_predicates_remain_offline(
     assert len(zero_coord_locs) == 2
     assert all(loc.latitude is None and loc.longitude is None for loc in zero_coord_locs)
 
-    # Format v4 station metadata (878 stations, 204 masked catchmentSize <= 0, verbatim extras).
     meta_extra = rr.metadata(selection, extra=True)
     assert meta_extra.height == 878
-    assert meta_extra["drainage_area_km2"].null_count() == 204
+    assert meta_extra["drainage_area_km2"].null_count() == 0
+    assert meta_extra.filter(pl.col("drainage_area_km2") == -9999.0).height == 203
+    assert meta_extra.filter(pl.col("drainage_area_km2") == 0.0).height == 1
     assert meta_extra["water_body_name"].null_count() == 878
     assert meta_extra["elevation_m"].null_count() == 878
     fields_df = rr.metadata_fields("se_smhi")

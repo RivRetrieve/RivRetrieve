@@ -67,6 +67,27 @@ and user documentation. Keep any review fixes on the port branch. Merge the
 port branch into `main` through the final pull request only after the reviewer
 explicitly approves the completed port.
 
+## Keep provider ports out of the shared engine
+
+Provider ports must not modify shared-engine code. Keep `port/<provider>` changes
+inside the provider's own package (`src/rivretrieve/_internal/providers/<provider>/`),
+the standard provider registration and enrollment entries
+(`src/rivretrieve/_internal/provider_manifest.py`,
+`src/rivretrieve/_internal/catalogue_origins.py`,
+`src/rivretrieve/_internal/catalogues/artifact.py`), and the corresponding tests
+and documentation.
+
+When a provider port requires new shared-engine capability or a shared-contract
+change:
+
+1. Open a separate GitHub issue describing the shared-engine capability needed.
+2. Design, review, and merge the shared-engine change separately on `main`.
+3. Align `port/<provider>` with `main` and resume the port against the landed
+   shared contract.
+
+Do not add shared-engine features, window-planning hooks, or shared-driver
+changes directly on a `port/<provider>` branch.
+
 ## Progress through evidence-backed steps
 
 1. Establish source, scope and access.
@@ -419,7 +440,11 @@ Current fetcher exemplars on `main`:
   single-product payloads to `parse`).
 
 **Outcome:** a defensible acquisition contract, including failure and completeness
-limits. Identify necessary shared-engine changes rather than hiding them in source code.
+limits. If retrieval requires new shared-engine functionality, stop and handle
+it through a separate shared-engine issue and pull request on `main` (see
+[Keep provider ports out of the shared engine](#keep-provider-ports-out-of-the-shared-engine))
+rather than hiding a workaround in provider code or modifying shared-engine
+files on `port/<provider>`.
 
 ### 5. Provider integration
 

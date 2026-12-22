@@ -75,7 +75,6 @@ __all__ = [
 PROVIDER_ID = ProviderId("se_smhi")
 PROVIDER_NAME = "Swedish Meteorological and Hydrological Institute (SMHI)"
 IN_SCOPE_PARAM_IDS: tuple[str, ...] = ("1", "2", "10", "4")
-_SENTINEL_MISSING_INT = -9999
 _SWEDEN_LAT_BOUNDS = (54.0, 70.0)
 _SWEDEN_LON_BOUNDS = (10.0, 25.0)
 _CROSS_PARAM_META_FIELDS: tuple[str, ...] = (
@@ -119,9 +118,7 @@ NATIVE_SOURCE_SCHEMA = pl.Schema(
         "catchmentName": pl.String,
         "catchmentName_raw": pl.String,
         "catchmentNumber": pl.Int64,
-        "catchmentNumber_raw": pl.Int64,
         "catchmentSize": pl.Float64,
-        "catchmentSize_raw": pl.Float64,
         "region": pl.Int64,
         "owner": pl.String,
         "measuringStations": pl.String,
@@ -321,11 +318,8 @@ def station_native_table(
         cname_raw = _optional_raw_str(canonical, "catchmentName", context=ctx)
         cname = None if cname_raw is None or not cname_raw.strip() else cname_raw
 
-        cnum_raw = _optional_int(canonical, "catchmentNumber", context=ctx)
-        cnum = None if cnum_raw is None or cnum_raw == _SENTINEL_MISSING_INT else cnum_raw
-
-        csize_raw = _optional_float(canonical, "catchmentSize", context=ctx)
-        csize = None if csize_raw is None or csize_raw <= 0.0 else csize_raw
+        cnum = _optional_int(canonical, "catchmentNumber", context=ctx)
+        csize = _optional_float(canonical, "catchmentSize", context=ctx)
 
         row_out: dict[str, object] = {
             "station_id": station_id,
@@ -337,9 +331,7 @@ def station_native_table(
             "catchmentName": cname,
             "catchmentName_raw": cname_raw,
             "catchmentNumber": cnum,
-            "catchmentNumber_raw": cnum_raw,
             "catchmentSize": csize,
-            "catchmentSize_raw": csize_raw,
             "region": _optional_int(canonical, "region", context=ctx),
             "owner": _require_str(canonical, "owner", context=ctx),
             "measuringStations": _require_str(canonical, "measuringStations", context=ctx),

@@ -93,7 +93,9 @@ def test_se_smhi_page_selection_discovery_and_catalogue_claims_are_offline(
     all_meta = rr.metadata(all_smhi, extra=True)
     assert all_meta.filter(pl.col("active")).height == 297
     assert all_meta.filter(~pl.col("active")).height == 581
-    assert all_meta["drainage_area_km2"].null_count() == 204
+    assert all_meta["drainage_area_km2"].null_count() == 0
+    assert all_meta.filter(pl.col("drainage_area_km2") == -9999.0).height == 203
+    assert all_meta.filter(pl.col("drainage_area_km2") == 0.0).height == 1
     assert all_meta.filter(pl.col("owner") == "-").height == 176
 
     expected_header = (
