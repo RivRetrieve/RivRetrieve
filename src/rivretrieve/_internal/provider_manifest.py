@@ -16,6 +16,7 @@ BUILTIN_PROVIDER_IDS = (
     "cz_chmi",
     "de_bayern",
     "de_pegelonline",
+    "de_rlp",
     "dk_vanda",
     "ee_est",
     "fi_syke",

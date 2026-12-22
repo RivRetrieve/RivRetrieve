@@ -160,7 +160,7 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider in {"ar_snih", "bg_nimh", "cl_dga", "de_bayern", "it_bolzano"}:
+    if provider in {"ar_snih", "bg_nimh", "cl_dga", "de_bayern", "de_rlp", "it_bolzano"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -312,6 +312,7 @@ def _adapter(
         "ch_foen",
         "co_ideam",
         "de_bayern",
+        "de_rlp",
         "ee_est",
         "ie_opw",
         "it_arpae",
@@ -445,6 +446,7 @@ DECLARATIONS = {
         "cz_chmi",
         "de_bayern",
         "de_pegelonline",
+        "de_rlp",
         "dk_vanda",
         "ee_est",
         "fi_syke",
@@ -497,6 +499,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "co_ideam",
             "de_bayern",
             "de_pegelonline",
+            "de_rlp",
             "dk_vanda",
             "ee_est",
             "fi_syke",
@@ -553,6 +556,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "co_ideam",
             "de_bayern",
             "de_pegelonline",
+            "de_rlp",
             "dk_vanda",
             "ee_est",
             "fi_syke",
@@ -657,6 +661,23 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         ConversionName("d48gk_to_wgs84_crs"),
         crs="EPSG:4326",
         coordinate_columns=(NativeColumn("gky"), NativeColumn("gkx")),
+        on_missing="unknown",
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    de_rlp_proj = PyprojCrsConversion(
+        ConversionName("utm32_epsg25832_to_wgs84"),
+        source_crs="EPSG:25832",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("rechtswert"),
+        y_column=NativeColumn("hochwert"),
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    de_rlp_crs = ConstantCrsConversion(
+        ConversionName("utm32_epsg25832_to_wgs84_crs"),
+        crs="EPSG:4326",
+        coordinate_columns=(NativeColumn("rechtswert"), NativeColumn("hochwert")),
         on_missing="unknown",
         require_complete_pair=True,
         strict_numeric=True,
@@ -787,6 +808,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("latitude"),
             "longitude": field("longitude"),
             "crs": field("latitude", de_pegelonline_crs),
+        },
+        (ProviderId("de_rlp"), "stations"): {
+            "provider_id": authored("de_rlp"),
+            "station_id": field("station_id"),
+            "latitude": field("hochwert", de_rlp_proj),
+            "longitude": field("rechtswert", de_rlp_proj),
+            "crs": field("rechtswert", de_rlp_crs),
         },
         (ProviderId("fi_syke"), "stations"): {
             "provider_id": authored("fi_syke"),
@@ -1237,6 +1265,16 @@ def _assert_reviewed_crs(
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "Coordinatenstelsel"
         assert stations["crs"].unique().to_list() == ["EPSG:4258"]
+    elif adapter.provider_id == ProviderId("de_rlp"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "rechtswert"
+        assert stations.height == 138
+        assert stations.filter(pl.col("crs") == "EPSG:4326").height == 138
+        expected_crs = [
+            "EPSG:4326" if val is not None else "unknown"
+            for val in case_native.data.sort("station_id")["rechtswert"].to_list()
+        ]
+        assert stations.sort("station_id")["crs"].to_list() == expected_crs
     elif adapter.provider_id == ProviderId("si_arso"):
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "gky"
@@ -1613,6 +1651,14 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "de_rlp",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/de_rlp/official",
+                "maintenance/catalogue/de_rlp/official/selection.json",
+                "maintenance/catalogue/de_rlp/station_metadata.json",
+            ),
+        ),
+        pytest.param(
             "si_arso",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/si_arso/official",
@@ -1674,6 +1720,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "co_ideam",
         "de_bayern",
         "de_pegelonline",
+        "de_rlp",
         "dk_vanda",
         "ee_est",
         "fi_syke",
@@ -1701,6 +1748,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "co_ideam",
         "de_bayern",
         "de_pegelonline",
+        "de_rlp",
         "dk_vanda",
         "ee_est",
         "ie_opw",
@@ -1773,6 +1821,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "co_ideam",
         "de_bayern",
         "de_pegelonline",
+        "de_rlp",
         "dk_vanda",
         "ee_est",
         "fi_syke",
@@ -1815,6 +1864,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "co_ideam",
         "de_bayern",
         "de_pegelonline",
+        "de_rlp",
         "dk_vanda",
         "ee_est",
         "fi_syke",
@@ -1837,6 +1887,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "bg_nimh",
         "co_ideam",
         "de_bayern",
+        "de_rlp",
         "ee_est",
         "ie_opw",
         "it_arpae",

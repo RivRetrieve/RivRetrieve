@@ -37,6 +37,7 @@ SOURCE_FIELDS = {
     "cz_chmi": ("objID", {"PLO_STA": "km²"}),
     "de_bayern": ("station_id", {"Einzugsgebiet": "km2"}),
     "de_pegelonline": ("uuid", {}),
+    "de_rlp": ("station_id", {}),
     "dk_vanda": ("stationId", {"catchmentAreaKm2": "km2"}),
     "ee_est": ("kkr_kood", {"area": "km2"}),
     "fi_syke": ("Paikka_Id", {}),
@@ -170,6 +171,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "de_bayern"
                 else "maintenance/catalogue/de_pegelonline/official/native.parquet"
                 if provider == "de_pegelonline"
+                else "maintenance/catalogue/de_rlp/official/native.parquet"
+                if provider == "de_rlp"
                 else "maintenance/catalogue/dk_vanda/official"
                 if provider == "dk_vanda"
                 else "maintenance/catalogue/ee_est/official"
@@ -220,6 +223,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "de_bayern"
         else retained_evidence_root / "maintenance/catalogue/de_pegelonline/official/native.parquet"
         if provider == "de_pegelonline"
+        else retained_evidence_root / "maintenance/catalogue/de_rlp/official/native.parquet"
+        if provider == "de_rlp"
         else retained_evidence_root / "maintenance/catalogue/dk_vanda/official/native.parquet"
         if provider == "dk_vanda"
         else retained_evidence_root / "maintenance/catalogue/ee_est/official/native.parquet"

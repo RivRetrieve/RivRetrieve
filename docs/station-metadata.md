@@ -145,6 +145,7 @@ established. A dash means the provider declares no field for that role.
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | `DBC`, `HLGP4` |
 | [`de_bayern`](providers/de_bayern.md) | `n` | `g` | `Einzugsgebiet` (km2) | `gauge_zero_m` (m) | `Beobachtet seit`, `Betreiber`, `Gemeinde`, `Landkreis`; `Flusskilometer` (km); `Geländehöhe`, `Pegelnullpunktshöhe` (m) |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
+| [`de_rlp`](providers/de_rlp.md) | `messstelle` | `gewaesser` | — | `pnp_value_m` (m) | `pnp` |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | `oldStationNumber`, `operatorCvr`, `operatorName`, `operatorStationId`, `stationOwnerCvr`, `stationOwnerName`, `stationUid` |
 | [`ee_est`](providers/ee_est.md) | `nimi` | `veekogu_nimi` | `area` (km2) | — | `alg_kpv`, `ehak_tekst`, `kood`, `lopp_kpv`, `seisund`, `veekogu_kkr_kood`, `veekogu_tyyp_selg`, `veekogum_nimi`; `suudmest` (km) |
 | [`fi_syke`](providers/fi_syke.md) | `Nimi` | — | — | — | `JarviNimi`, `JarviNro`, `KuntaNimi`, `Nro`, `PaaVesalNimi`, `Tila_Id`, `VesalNimi` |
@@ -509,6 +510,19 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `agency` | - | Yes | `String` | - | - | Operating waterway office or data-providing agency (German: Wasserstraßen- und Schifffahrtsamt or partner agency). | [Agency docs](https://www.pegelonline.wsv.de/webservice/dokuRestapi) |
 | `w_gauge_zero_value` | `elevation_m` | No | `Float64` | `m` | from `w_gauge_zero_unit` | Gauge-zero altitude (Pegelnullpunkt) of the W stage timeseries in metres above the published vertical datum, not ground elevation. | [Agency docs](https://www.pegelonline.wsv.de/webservice/dokuRestapi) |
 | `w_gauge_zero_unit` | `elevation_datum` | No | `String` | - | - | Not documented | - |
+
+</details>
+
+<details>
+<summary><code>de_rlp</code> (5 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Datum | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `messstelle` | `station_name` | No | `String` | - | - | `rest_v01_messstellen` | Not documented | - |
+| `gewaesser` | `water_body_name` | No | `String` | - | - | `rest_v01_messstellen` | Not documented | - |
+| `pnp_value_m` | `elevation_m` | No | `Float64` | `m` | from `pnp_datum` | `rest_v01_messstellen` | Gauge-zero altitude (Pegelnullpunkt) in metres above the published vertical datum, parsed from pnp (gauge zero, not ground elevation). | - |
+| `pnp` | - | Yes | `String` | - | - | `rest_v01_messstellen` | Verbatim LfU RLP gauge-zero (Pegelnullpunkt) string combining the altitude value in metres and its parenthetical vertical datum. | - |
+| `pnp_datum` | `elevation_datum` | No | `String` | - | - | `rest_v01_messstellen` | Not documented | - |
 
 </details>
 
@@ -1196,6 +1210,9 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [LfU / GKD Bayern's terms](providers/de_bayern.md#terms-and-citation) apply CC BY 4.0 to
   downloadable hydrological data and require attribution
   (`Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de`).
+- [LfU RLP's terms](providers/de_rlp.md#terms-and-citation) apply CC BY 4.0 across
+  Wasserportal RLP and require attribution to `Landesamt für Umwelt RLP`, a link to
+  the licence and data, access/status dates, and an indication of any modifications.
 - [Keskkonnaagentuur's terms](providers/ee_est.md#terms-and-citation) apply CC BY 4.0 and
   require source attribution under Section 13(4) of Estonia's Environmental Monitoring Act
   (*Keskkonnaseire seadus* § 13(4)).

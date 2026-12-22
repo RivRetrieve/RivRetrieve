@@ -101,6 +101,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "co_ideam",
         "de_bayern",
         "de_pegelonline",
+        "de_rlp",
         "ee_est",
         "ie_opw",
         "it_arpae",

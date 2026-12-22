@@ -33,6 +33,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [France: HydroPortail (`fr_hydroportail`)](providers/fr_hydroportail.md)
 - [Germany (Bavaria): LfU GKD Bayern](providers/de_bayern.md)
 - [Germany: PEGELONLINE](providers/de_pegelonline.md)
+- [Germany (Rhineland-Palatinate): LfU RLP Wasserportal](providers/de_rlp.md)
 - [Ireland: OPW](providers/ie_opw.md)
 - [Italy (Emilia-Romagna): ARPAE-SIMC](providers/it_arpae.md)
 - [Italy (South Tyrol): Provincia Autonoma di Bolzano](providers/it_bolzano.md)

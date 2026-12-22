@@ -43,6 +43,7 @@ PROVIDER_COUNTRY = {
     "cz_chmi": "CZE",
     "de_bayern": "DEU",
     "de_pegelonline": "DEU",
+    "de_rlp": "DEU",
     "dk_vanda": "DNK",
     "ee_est": "EST",
     "fi_syke": "FIN",

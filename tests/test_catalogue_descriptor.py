@@ -462,6 +462,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                     "co_ideam": "maintenance/catalogue/co_ideam/official/native.parquet",
                     "de_bayern": "maintenance/catalogue/de_bayern/official/native.parquet",
                     "de_pegelonline": "maintenance/catalogue/de_pegelonline/official/native.parquet",
+                    "de_rlp": "maintenance/catalogue/de_rlp/official/native.parquet",
                     "dk_vanda": "maintenance/catalogue/dk_vanda/official",
                     "ee_est": "maintenance/catalogue/ee_est/official/native.parquet",
                     "fi_syke": "maintenance/catalogue/fi_syke/official",
