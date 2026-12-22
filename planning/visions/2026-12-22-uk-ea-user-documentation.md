@@ -28,7 +28,11 @@ verified against real EA readings and CAMELS-GB v2
 ([#588](https://github.com/RivRetrieve/RivRetrieve/issues/588)).
 
 The current page is accurate on series and physical meaning, time, units,
-datum and the `uk_ea.readings` annotations; keep that substance. It still
+datum and the `uk_ea.readings` annotations; keep that substance. Its series
+table (product, frequency, statistic, temporal support, day, timestamp anchor)
+is not the shared product table: add the shared "What you can retrieve" table
+and keep the day definition and timestamp anchor facts, for example as a
+second table in the series section. It still
 carries a "port in progress" banner and lacks a worked example, the standard
 sections of other provider pages (who publishes, what you can retrieve,
 availability, terms and citation, sources) and the findings from #588. There is
@@ -39,7 +43,9 @@ Provider-specific detail comes from the continuing private record
 [verification-evidence](https://github.com/RivRetrieve/verification-evidence):
 "Publication lag" under Step 4, "Findings users need to know" under Step 6, the
 draft questions to the EA under Step 3, and the handoff table. Public summaries
-are on #588 and #582. Use what the page needs; leave station lists, capture
+are on #588 and #582. Several dated claims below exist only there; if the archive is unavailable,
+report the work as blocked rather than dropping or guessing them. Use what the
+page needs; leave station lists, capture
 details and the CAMELS-GB comparison report in the archive.
 
 ## Settled decisions
@@ -72,7 +78,9 @@ user can meet:
 - recent periods published late, and unevenly between products of the same
   station, with values that EA says are "subject to change after publication";
 - products with sparse readings, where an empty window is what EA publishes;
-- extra or repeated timestamps in a series described as 15-minute;
+- extra readings between the regular stamps of a series described as
+  15-minute, which can repeat a neighbouring value (at `53009` in 1979 to 1981,
+  a reading at `23:59:59` repeats the following midnight value);
 - daily minimum and maximum readings at varying times of day, whose `date` can
   repeat or be missing.
 
@@ -92,7 +100,8 @@ recommending either:
 - NRFA publishes quality-controlled daily data built from the original data of
   the measuring authorities, including the EA, Natural Resources Wales and the
   Scottish Environment Protection Agency;
-- NRFA records generally end earlier than EA's;
+- NRFA records generally end earlier than EA's (a maintainer statement from
+  the discussion; phrase it as a general tendency);
 - daily flows from the two can differ for years at a time;
 - at gauge `53009`, CAMELS-GB v2 daily flow (taken from NRFA) is dated a day
   earlier than EA's until the end of 1980. Attribute this to CAMELS-GB, because
@@ -106,7 +115,8 @@ recommending either:
 with `cache="reuse"` or `cache="refresh"` fails once, the old failure keeps
 being reported after the source recovers, although the data are correct. Add a
 short note with the workaround (the default `cache="bypass"`, or
-`rr.clear_cache("uk_ea")`) and a link to #1483, to be removed when it is fixed.
+`rr.clear_cache("uk_ea")`, which deletes all cached `uk_ea` observations) and a
+link to #1483, to be removed when it is fixed.
 Fixing #1483 is not part of this work.
 
 ### Facts the EA does not state
