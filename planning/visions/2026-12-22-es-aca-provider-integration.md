@@ -119,10 +119,37 @@ Update `src/rivretrieve/_internal/providers/es_aca/declaration.py` to replace
   if real ACA upstream data actually renames `descripcio_variable` across
   `mmzz-keb8` and `9evs-b5nk` for a shared `codi_variable`.
 
-### 4. Public-API offline integration tests (`tests/test_es_aca_integration.py`)
+### 4. Shared contract synchronization required by `LiveStages`
+
+Promoting `es_aca` from `CatalogueOnly()` to `LiveStages(stages_loader=_load_stages)`
+and adding `"observations"` to `_ACA_SOCRATA_POLICY.operations` requires
+updating the shared `--logic-only` repository contract files so the full
+offline suite stays green on `port/es-aca`:
+
+- `docs/scripts/coverage_map.py`: add `"es_aca": "ESP"` to `PROVIDER_COUNTRY`
+  and remove `"ESP": "Spain"` from `PLANNED_COUNTRY` (enforced by
+  `tests/test_coverage_map.py`).
+- `README.md`: update provider/country totals (`32` providers across `29`
+  countries), add the `es_aca` table row (`91` stations, `Open`), and remove
+  `Spain` from `"Countries coming soon"` (enforced by
+  `tests/test_coverage_map.py`).
+- Generated reference docs: run `scripts/generate_reference.py` to regenerate
+  `docs/_generated/reference-tables.md` (`es_aca`: `catalogue-only` → `live`)
+  and `docs/request-policies.md` (`es_aca.socrata`: `observations`,
+  `catalogue_capture`) (enforced by `tests/test_documentation.py` and
+  `tests/test_reference_contracts.py`).
+- `tests/test_boundary_probe_harness.py`: enroll the four `es_aca` observation
+  products (`5min_discharge`, `5min_stage`, `daily_discharge`, `daily_stage`).
+- `tests/test_provider_service_policies.py`: enroll `es_aca.socrata`'s
+  `1.0 s` publisher `min_interval_restriction` in weakening-override
+  enforcement checks (`PolicyViolationError`).
+
+### 5. Public-API offline integration tests (`tests/test_es_aca_integration.py`)
 
 Add focused source-independent integration tests exercising `es_aca` end-to-end
-through RivRetrieve's **public APIs** using an injected stub `Transport` (100%
+through RivRetrieve's **public APIs** using an offline stub transport wired
+through `monkeypatch.setattr(discovery, "HttpClient", ...)` and an isolated
+cache directory via `monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", ...)` (100%
 offline under `--logic-only`):
 
 - **Public discovery, policy, and lazy imports:**
@@ -131,9 +158,11 @@ offline under `--logic-only`):
     `rr.find(provider="es_aca")` and `rr.metadata(...)` resolve all `91`
     stations / `310` station-product pairs; `rr.policy("es_aca")` reports
     `"observations"` on `es_aca.socrata` (`minimum_interval_seconds == 1.15`,
-    `max_in_flight == 1`).
-  - Confirm `rr.find(provider="es_aca")` does **not** eagerly import
-    `rivretrieve._internal.providers.es_aca.{config,fetch,parse}`.
+    `max_in_flight == 1`) and rejects weakening interval overrides (e.g.
+    `minimum_interval_seconds=0.5`) with `PolicyViolationError`.
+  - Confirm in a fresh Python subprocess (matching `tests/test_offline_import.py`)
+    that `rr.find(provider="es_aca")` does **not** eagerly import
+    `rivretrieve._internal.providers.es_aca.{config,fetch,parse,series,annotations}`.
 - **Public retrieval (`rr.fetch()`):**
   - All `4` admitted products (`daily_discharge`, `daily_stage`,
     `5min_discharge`, `5min_stage`) return canonical units (`m3/s`, `m`) and
@@ -142,20 +171,18 @@ offline under `--logic-only`):
     `2009-12-31 | 2010-01-01` (`mmzz-keb8` + `9evs-b5nk`) stitching preserve a
     single continuous `_BDX` `series_id`.
   - `es_aca.quality` (`nivell_qualitat`) observation annotations are exposed
-    through `result.to_polars(annotations=...)` and series metadata through
-    `rr.series(result)`.
+    through `result.to_polars(annotations=...)`, schema metadata through
+    `rr.annotations(result)`, and series metadata through `rr.series(result)`.
   - Parallel 1:N `codi_variable` streams (e.g. `EA012` main channel `4140593`
     vs. fish ladder `4140594`) stay distinct without collapsing, and verbatim
     duplicate rows are preserved.
   - Multi-station partial failure isolation: a transport/HTTP failure on one
     request surfaces `OutcomeStatus.FAILED` while independent stations in the
     same `rr.fetch()` succeed and return observations.
-  - Cache round-trip (`cache="reuse"` with a temporary store directory) reuses
-    stored observations offline with zero additional HTTP calls.
-- Update any shared repository contract tests affected by moving `es_aca` from
-  `CatalogueOnly()` to `LiveStages(stages_loader=...)`.
+  - Cache round-trip (`cache="reuse"` under a temporary `RIVRETRIEVE_CACHE_DIR`)
+    reuses stored observations offline with zero additional HTTP calls.
 
-### 5. Polite ad-hoc live smoke check (not committed in tests)
+### 6. Polite ad-hoc live smoke check (not committed in tests)
 
 Before merging Step 5, run an ad-hoc live smoke check (outside committed tests)
 using `rr.find(provider="es_aca", ...)` and `rr.fetch(..., cache="bypass")`
@@ -184,18 +211,30 @@ summary. All committed tests remain strictly offline (`--logic-only`).
   certification against genuine retained `verification-evidence` captures,
   controlled `verify.py` certification, wheel/sdist checks, and any external
   sanity comparison.
-- **Step 7 (`#1557` — User documentation):** `docs/providers/es_aca.md` and
-  top-level provider documentation updates.
+- **Step 7 (`#1557` — User documentation):** Expand the existing catalogue-only
+  placeholder `docs/providers/es_aca.md` into full user documentation (usage
+  examples, caveats on unvalidated `NQ_REV0` outliers, co-published duplicates,
+  unknown time zone/datum, 5-minute `1996–2019` epoch span, and `es_aca.quality`
+  annotations) plus any coverage-map SVG/asset regeneration and final narrative
+  doc updates (beyond the minimal Step 5 contract sync in `README.md`,
+  `docs/scripts/coverage_map.py`, and `scripts/generate_reference.py`).
 
 ## Evidence of completion
 
 1. `src/rivretrieve/_internal/providers/es_aca/declaration.py` updated to lazy
    `LiveStages(stages_loader=_load_stages)` with `"observations"` added to
-   `_ACA_SOCRATA_POLICY.operations` on `port/es-aca`.
+   `_ACA_SOCRATA_POLICY.operations` on `port/es-aca`, plus synced
+   `docs/scripts/coverage_map.py`, `README.md`, regenerated
+   `docs/_generated/reference-tables.md` and `docs/request-policies.md` (via
+   `scripts/generate_reference.py`), `tests/test_boundary_probe_harness.py`,
+   and `tests/test_provider_service_policies.py`.
 2. `tests/test_es_aca_integration.py` and the shared `--logic-only` test suite
    (including `tests/test_offline_import.py`,
    `tests/test_provider_architecture_contracts.py`,
    `tests/test_public_policy_wiring.py`, `tests/test_request_policy.py`,
+   `tests/test_provider_service_policies.py`,
+   `tests/test_boundary_probe_harness.py`, `tests/test_coverage_map.py`,
+   `tests/test_documentation.py`, `tests/test_reference_contracts.py`,
    `tests/test_package.py`, `tests/test_catalogue_source_series.py`, and all
    `tests/test_es_aca_*.py`) pass with zero errors.
 3. `ruff check`, `ruff format --check`, and
