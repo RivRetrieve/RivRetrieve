@@ -76,7 +76,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "e05414007649ecd530eb330bd675e789636900a259db4bba1f3f1895eb9955d2",
+      "sha256": "d74d2c070fa2a27300707a16ae0ccd37ad011916a7d272dd0dd811e32edb4f23",
       "contentSize": "19130 B"
     },
     {
@@ -84,8 +84,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "c55fc4b057dbb819ab7a91fe491b5887dd63c114ca201a0612ce1becacf4f716",
-      "contentSize": "2848 B"
+      "sha256": "0b2dbdd96c60481a241520634118af194d472ac716812c4a939902764ad4e3f3",
+      "contentSize": "2821 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -100,31 +100,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "5c7a007951b47739783ced11e6032f01639fdda3daf86fb55cc2f7dc732db9ab",
-      "contentSize": "2384 B"
+      "sha256": "f43e45da9444906cd3a2fee80b4ab89464ee4b08f1729405e584ba018c3234b1",
+      "contentSize": "2348 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "ea36fbab7cf06c019661a6af23092a3f8033ea9a663e7c877e55d422222200e3",
-      "contentSize": "1402 B"
+      "sha256": "641b9c5dff80bd3dfd7b7e608e4fee0ebc9223212df424a3d9457b59ca902c6c",
+      "contentSize": "1395 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "1d5fae2338b560afc7bd7d09deb08cd3e39b007254cb5bfeab58a378118814b7",
-      "contentSize": "1608 B"
+      "sha256": "577944f4048eddd33e1f477c696f6576a1e915b90ca212791101d26f5551a4e2",
+      "contentSize": "1586 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "0b618203457ce0251e959cdb737bcfeb8d82d0c655d42662aa7cca16f5c04838",
+      "sha256": "60a8f269779bacc42437dec4400720e1486b5d5a37b34018fd2ca6c41111cbbd",
       "contentSize": "118 B"
     },
     {
@@ -156,16 +156,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "6c2b74ce548456221d558ab129ae3624e22586757207c09b2cc8681930cd66e3",
-      "contentSize": "25766 B"
+      "sha256": "219317b1535917b865f5ff562fd5c94e82cea682eb5b1abab0683726c396ba36",
+      "contentSize": "20511 B"
     },
     {
       "@id": "metadata_fields.json",
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "881f38d672b8ce8e08c0fc6dec692d4e2b6e3564a85390732fdeb88e73c555d7",
-      "contentSize": "5117 B"
+      "sha256": "dae1042bc0ae66c20530537fa873acfbd2f7677d1deab9953669392465a5dccc",
+      "contentSize": "5440 B"
     }
   ],
   "recordSet": [
@@ -1061,66 +1061,6 @@
           }
         },
         {
-          "@id": "station_metadata/urlInstitution",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "urlInstitution"
-            }
-          },
-          "subjectOf": {
-            "@type": "sc:CreativeWork",
-            "identifier": "metadata.niwis_stammdaten.urlInstitution",
-            "url": "provenance_facts.parquet",
-            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
-            "description": "Select the exact name key in provenance_facts."
-          }
-        },
-        {
-          "@id": "station_metadata/urlBetreiber",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "urlBetreiber"
-            }
-          },
-          "subjectOf": {
-            "@type": "sc:CreativeWork",
-            "identifier": "metadata.niwis_stammdaten.urlBetreiber",
-            "url": "provenance_facts.parquet",
-            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
-            "description": "Select the exact name key in provenance_facts."
-          }
-        },
-        {
-          "@id": "station_metadata/urlMessstelle",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "urlMessstelle"
-            }
-          },
-          "subjectOf": {
-            "@type": "sc:CreativeWork",
-            "identifier": "metadata.niwis_stammdaten.urlMessstelle",
-            "url": "provenance_facts.parquet",
-            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
-            "description": "Select the exact name key in provenance_facts."
-          }
-        },
-        {
           "@id": "station_metadata/gkz",
           "@type": "cr:Field",
           "dataType": "sc:Integer",
@@ -1181,7 +1121,7 @@
           }
         }
       ],
-      "description": "Station metadata from Bundesanstalt für Gewässerkunde (BfG) / LAWA NIWIS (https://niwis-online.de/api/daten). NIWIS aggregates 395 curated surface-water gauges across 15 German jurisdictions (WSV Federal plus 14 Länder) under per-station open licences (dl-zero-de/2.0, dl-by-de/2.0 / dl-de/by-2-0, cc-by/4.0, and cc by-sa 3.0 on 10 gauges: all 9 Mecklenburg-Vorpommern DEMV gauges plus jointly operated DESM_DEXX581000 Mirow OP, which carry a ShareAlike requirement). Exact per-station lizenz, landcode, institution, and betreiber values are exposed in extra columns; note that the portal's DATENQUELLEN_UND_LIZENZEN prose cards print CC BY 2.0 for 10 states where /messstelle.lizenz states dl-zero-de/2.0 or dl-by-de/2.0 / dl-de/by-2-0 (all listed licences are open). Elevation exposes hoehePnp in metres as gauge-zero altitude (Pegelnullpunkt) above the station's verbatim hoehensystem vertical datum, not ground elevation. Source names, datum labels, and absence states remain unchanged."
+      "description": "Station metadata from Bundesanstalt für Gewässerkunde (BfG) / LAWA NIWIS (https://niwis-online.de/api/daten). NIWIS aggregates 395 curated surface-water gauges across 15 German jurisdictions (WSV Federal plus 14 Länder) under per-station open licences (dl-zero-de/2.0, dl-by-de/2.0 / dl-de/by-2-0, cc-by/4.0, and cc by-sa 3.0 on 10 gauges: all 9 Mecklenburg-Vorpommern DEMV gauges plus jointly operated DESM_DEXX581000 Mirow OP, which carry a ShareAlike requirement). Exact per-station lizenz, landcode, institution, and betreiber values are exposed in extra columns; note that the portal's DATENQUELLEN_UND_LIZENZEN prose cards print CC BY 2.0 for 10 states where /messstelle.lizenz states dl-zero-de/2.0 or dl-by-de/2.0 / dl-de/by-2-0 (all listed licences are open). Elevation exposes hoehePnp in metres as gauge-zero altitude (Pegelnullpunkt) above the station's verbatim hoehensystem vertical datum, not ground elevation. Agency remarks in bemerkung preserve the source string '0' verbatim on 16 DENW (LANUV NRW) stations. Source names, datum labels, and absence states remain unchanged."
     },
     {
       "@id": "provenance_facts",
