@@ -474,6 +474,25 @@ def test_station_native_table_rejects_unexpected_constant_type_or_missing_wfs() 
             retrieved_at=RetrievedAt(datetime(2026, 12, 22, 12, 0, 0, tzinfo=UTC)),
         )
 
+    with pytest.raises(FatalContractError, match="EPSG:25831"):
+        station_native_table(
+            hprm_rows,
+            {**wfs_geojson, "crs": None},
+            mmzz_rows,
+            nineevs_rows,
+            retrieved_at=RetrievedAt(datetime(2026, 12, 22, 12, 0, 0, tzinfo=UTC)),
+        )
+
+    bad_unit = [{**mmzz_rows[0], "unitat_mesura": "l/s"}, *mmzz_rows[1:]]
+    with pytest.raises(FatalContractError, match="unitat_mesura"):
+        station_native_table(
+            hprm_rows,
+            wfs_geojson,
+            bad_unit,
+            nineevs_rows,
+            retrieved_at=RetrievedAt(datetime(2026, 12, 22, 12, 0, 0, tzinfo=UTC)),
+        )
+
 
 def test_build_catalogue_reprojects_epsg25831_and_emits_v4_metadata_and_terms() -> None:
     hprm_rows, wfs_geojson, mmzz_rows, nineevs_rows = _sample_inputs()

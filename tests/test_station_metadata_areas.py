@@ -37,6 +37,7 @@ SOURCE_FIELDS = {
     "de_pegelonline": ("uuid", {}),
     "dk_vanda": ("stationId", {"catchmentAreaKm2": "km2"}),
     "ee_est": ("kkr_kood", {"area": "km2"}),
+    "es_aca": ("COD_ESTACION_USR", {"Superfície de conca drenada": None}),
     "fi_syke": ("Paikka_Id", {}),
     "fr_hubeau": ("code_station", {"superficie_topo": None, "superficie_reelle": None}),
     "fr_hydroportail": ("bookmarkCode", {}),
@@ -168,6 +169,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "dk_vanda"
                 else "maintenance/catalogue/ee_est/official"
                 if provider == "ee_est"
+                else "maintenance/catalogue/es_aca/official"
+                if provider == "es_aca"
                 else "maintenance/catalogue/fi_syke/official"
                 if provider == "fi_syke"
                 else "maintenance/catalogue/ie_opw/official"
@@ -214,6 +217,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "dk_vanda"
         else retained_evidence_root / "maintenance/catalogue/ee_est/official/native.parquet"
         if provider == "ee_est"
+        else retained_evidence_root / "maintenance/catalogue/es_aca/official/native.parquet"
+        if provider == "es_aca"
         else retained_evidence_root / "maintenance/catalogue/fi_syke/official/native.parquet"
         if provider == "fi_syke"
         else retained_evidence_root / "maintenance/catalogue/ie_opw/official/native.parquet"

@@ -226,7 +226,9 @@ def _merge_span(
 def _index_wfs_stations(wfs_geojson: Any) -> dict[str, dict[str, object]]:
     if not isinstance(wfs_geojson, dict) or not isinstance(wfs_geojson.get("features"), list):
         raise FatalContractError("es_aca WFS payload must be a GeoJSON FeatureCollection object")
-    crs_name = str(wfs_geojson.get("crs", {}).get("properties", {}).get("name", ""))
+    raw_crs = wfs_geojson.get("crs")
+    raw_props = raw_crs.get("properties") if isinstance(raw_crs, dict) else None
+    crs_name = str(raw_props.get("name", "")) if isinstance(raw_props, dict) else ""
     if "25831" not in crs_name:
         raise FatalContractError(f"es_aca WFS payload expected EPSG:25831 CRS, got {crs_name!r}")
 
@@ -332,6 +334,7 @@ def station_native_table(
         raise FatalContractError("es_aca hprm-xuw7 summary yielded zero EA* river stations")
 
     five_min_spans: dict[tuple[str, str], tuple[date, date]] = {}
+    expected_units = {"Cabal riu": "m³/s", "Nivell riu": "m"}
     for label, census_rows in (("mmzz-keb8", mmzz_census_rows), ("9evs-b5nk", nineevs_census_rows)):
         for row in census_rows:
             if not isinstance(row, dict):
@@ -346,6 +349,11 @@ def station_native_table(
             variable = _require_nonblank_str(row.get("tipus_variable"), field="tipus_variable", code=code)
             if variable not in allowed_vars:
                 raise FatalContractError(f"es_aca {label} station {code!r} has unexpected tipus_variable {variable!r}")
+            unit = row.get("unitat_mesura")
+            if unit is not None and (not isinstance(unit, str) or unit.strip() != expected_units[variable]):
+                raise FatalContractError(
+                    f"es_aca {label} station {code!r} has unexpected unitat_mesura {unit!r} for {variable!r}"
+                )
             _parse_positive_count(row.get("n"), field="n", code=code)
             start = _parse_socrata_date(row.get("dmin"), field="dmin", code=code)
             end = _parse_socrata_date(row.get("dmax"), field="dmax", code=code)
