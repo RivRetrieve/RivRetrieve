@@ -10,7 +10,7 @@
 | Read from | MeteoIdro REST API (`utility.arpa.piemonte.it/meteoidro/`), Rischi Naturali rolling hourly GeoJSON (`www.arpa.piemonte.it/rischi_naturali/data/tr/idro/`), and Geoportale FLORA/RESBA ArcGIS MapServer (`webgis.arpa.piemonte.it/.../Portate_al_colmo/MapServer`) |
 | Quantities | Discharge, stage |
 | Stations in the catalogue | 144 stations (1,334 selectable series): 141 MeteoIdro measurement points, 2 real-time-only gauges, and 1 FLORA-only gauge. Availability depends on station, quantity, variant, and period |
-| Station metadata | Station name, water-body name, elevation, and drainage area (137 of 144 stations). See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, elevation, drainage area (137 of 144 stations), and verbatim multi-scope registry attributes (`meteoidro`, `rischi_naturali`, `flora`) plus `source_scopes` in `extra=True`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit (separate pacing across `meteoidro`, `rischi_naturali`, and `webgis_flora`). Inspect with `rr.policy("it_piemonte")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by Arpa Piemonte | Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0); mandatory attribution (`Fonte: Arpa Piemonte - www.arpa.piemonte.it`, and `Arpa Piemonte - Geoportale` for FLORA) |
@@ -305,7 +305,10 @@ station-level notes through four declared annotation schemas without altering
   whose 2025 era omits `superficie_bacino`, RivRetrieve retains `213.0 km2` from
   the prior published era. For `PIE-006037-700`, `water_body_name` and
   `elevation_m` remain `null` because the FLORA table publishes only the
-  combined label `"Orba a Casalcermelli"`.
+  combined label `"Orba a Casalcermelli"`. Passing `extra=True` exposes the
+  verbatim native columns across `meteoidro`, `rischi_naturali`, and `flora`
+  together with `source_scopes` (qualifying the colliding `comune` column as
+  `meteoidro.comune` and `flora.comune`).
 
 ## Terms and citation
 

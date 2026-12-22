@@ -153,6 +153,7 @@ def test_window_declarations_and_renderings_are_immutable_and_non_arithmetic() -
         "size",
         "calendar_labels",
         "timestamp_precision",
+        "start_extension",
         "stop_extension",
         "year_start_month",
         "fetch_padding",
@@ -160,6 +161,7 @@ def test_window_declarations_and_renderings_are_immutable_and_non_arithmetic() -
         "millisecond_precision",
     )
     assert declaration.timestamp_precision is None
+    assert declaration.start_extension is None
     assert declaration.stop_extension is None
     assert declaration.year_start_month == 1
     assert declaration.fetch_padding is None

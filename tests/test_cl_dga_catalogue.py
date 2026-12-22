@@ -77,14 +77,26 @@ def test_cl_dga_origins_and_provenance_preserve_withheld_crs_and_unlicensed_term
     }
     assert expected_origins == STATION_CATALOGUE_ORIGINS
     assert [
-        (f.core_column, f.source_field, f.source_unit, f.datum_field, f.datum) for f in STATION_METADATA_FIELDS
+        (f.source_scope, f.core_column, f.source_field, f.dtype, f.source_unit, f.datum_field, f.datum)
+        for f in STATION_METADATA_FIELDS
     ] == [
-        ("station_name", "NOMBRE ESTACION", None, None, None),
-        ("elevation_m", "ALTITUD", "m", None, None),
+        ("mapas2_historico", "station_name", "NOMBRE ESTACION", "String", None, None, None),
+        ("mapas2_historico", "elevation_m", "ALTITUD", "Int64", "m", None, None),
+        ("mapas2_historico", None, "COD_REGION", "String", None, None, None),
+        ("mapas2_historico", None, "REGION", "String", None, None, None),
+        ("mapas2_historico", None, "COMUNA", "String", None, None, None),
+        ("informe_nacional", None, "Cuenca", "String", None, None, None),
+        ("informe_nacional", None, "SubCuenca", "String", None, None, None),
+        ("informe_nacional", None, "SubSubCuenca", "String", None, None, None),
+        ("informe_nacional", None, "Provincia", "List(String)", None, None, None),
+        ("informe_nacional", None, "Fecha Instalación", "Date", None, None, None),
+        ("informe_nacional", None, "Tipo de Estación", "String", None, None, None),
+        ("mapas2_visor", None, "estado_estacion", "String", None, None, None),
     ]
     assert "mapas2.mop.gob.cl" in STATION_METADATA_NOTICE
     assert "condiciones-de-uso" in STATION_METADATA_NOTICE
     assert "MIT" in STATION_METADATA_NOTICE
+    assert "source_null" not in STATION_METADATA_NOTICE
 
     ts = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
     native_identity = NativeTableIdentity(
@@ -138,6 +150,7 @@ def test_cl_dga_origins_and_provenance_preserve_withheld_crs_and_unlicensed_term
             facts=(
                 "source.station.zip_metadata",
                 "source.station.supporting_reconciliation",
+                "source.station.mapas2_json",
                 "source.station.altitud_unit",
                 "source.product.daily_discharge_zip",
                 "source.product.monthly_discharge_zip",
@@ -314,49 +327,128 @@ def test_cl_dga_series_admission_and_physical_filters() -> None:
         assert not any(scope.matches(item) for item in broad.series)
 
 
-def test_cl_dga_station_metadata_projection_withholds_altitud_zero() -> None:
-    from datetime import UTC, datetime
+def test_cl_dga_station_metadata_projection_merges_three_scopes_and_withholds_altitud_zero() -> None:
+    from datetime import UTC, date, datetime
 
     import polars as pl
 
-    from rivretrieve._internal.catalogue_origins import Field, NativeColumn
     from rivretrieve._internal.catalogues.native import RetrievedAt, stamp_native_table
-    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
-    from rivretrieve._internal.providers.cl_dga.origins import STATION_METADATA_FIELDS
+    from rivretrieve._internal.issues import FatalContractError
+    from rivretrieve._internal.providers.cl_dga.generate_catalogue import project_station_metadata
 
+    ts = RetrievedAt(datetime(2026, 11, 18, 12, 0, tzinfo=UTC))
     native = stamp_native_table(
         pl.DataFrame(
             {
-                "CODIGO ESTACION": ["01001002", "01001005"],
-                "NOMBRE ESTACION": ["RIO CAQUENA EN VERTEDERO", "RIO LAUCA EN CHUCUYO"],
-                "ALTITUD_RAW": ["0", "4400"],
-                "ALTITUD": [None, 4400],
+                "CODIGO ESTACION": ["01001002", "01001005", "08115006"],
+                "NOMBRE ESTACION": ["RIO CAQUENA EN VERTEDERO", "RIO LAUCA EN CHUCUYO", "RIO ITATA EN TRILALEO"],
+                "COD_REGION": ["15", "15", "16"],
+                "REGION": ["ARICA Y PARINACOTA", "ARICA Y PARINACOTA", "NUBLE"],
+                "COMUNA": ["PUTRE", "PUTRE", "YUNGAY"],
+                "ALTITUD_RAW": ["0", "4400", "350"],
+                "ALTITUD": [None, 4400, 350],
             },
             schema={
                 "CODIGO ESTACION": pl.String,
                 "NOMBRE ESTACION": pl.String,
+                "COD_REGION": pl.String,
+                "REGION": pl.String,
+                "COMUNA": pl.String,
                 "ALTITUD_RAW": pl.String,
                 "ALTITUD": pl.Int64,
             },
         ),
-        RetrievedAt(datetime(2026, 11, 18, 12, 0, tzinfo=UTC)),
+        ts,
     )
-    stations = pl.DataFrame({"provider_id": ["cl_dga", "cl_dga"], "station_id": ["01001002", "01001005"]})
-    projected, catalog = build_station_metadata_v4(
-        "cl_dga", native, stations, Field(NativeColumn("CODIGO ESTACION")), STATION_METADATA_FIELDS
+    stations = pl.DataFrame(
+        {"provider_id": ["cl_dga", "cl_dga", "cl_dga"], "station_id": ["01001002", "01001005", "08115006"]}
+    )
+    informe_rows = {
+        "01001002": [
+            {
+                "Cuenca": "ALTIPLANICAS",
+                "SubCuenca": "RIO LAUCA",
+                "SubSubCuenca": "RIO CAQUENA",
+                "Provincia": "PARINACOTA",
+                "Fecha Instalación": "",
+                "Tipo de Estación": "*FLUVIOMETRICA\n",
+            }
+        ],
+        "08115006": [
+            {
+                "Cuenca": "RIO ITATA",
+                "SubCuenca": "ITATA ALTO",
+                "SubSubCuenca": "RIO ITATA ANTES JUNTA",
+                "Provincia": "ITATA",
+                "Fecha Instalación": "01/05/1984",
+                "Tipo de Estación": "*FLUVIOMETRICA\n*CALIDAD DE AGUA\n",
+            },
+            {
+                "Cuenca": "RIO ITATA",
+                "SubCuenca": "ITATA ALTO",
+                "SubSubCuenca": "RIO ITATA ANTES JUNTA",
+                "Provincia": "GNUBLE",
+                "Fecha Instalación": "01/05/1984",
+                "Tipo de Estación": "*FLUVIOMETRICA\n*CALIDAD DE AGUA\n",
+            },
+        ],
+    }
+    mapas2_stations = {
+        "01001002": {"estado_estacion": "Activa"},
+        "01001005": {"estado_estacion": "Inactiva"},
+    }
+    projected, catalog = project_station_metadata(
+        native,
+        stations,
+        informe_rows=informe_rows,
+        mapas2_stations=mapas2_stations,
     )
     rows = {row["station_id"]: row for row in projected.iter_rows(named=True)}
     assert rows["01001002"]["elevation_m"] is None
     assert rows["01001002"]["ALTITUD"] is None
     assert rows["01001002"]["elevation_datum"] is None
+    assert rows["01001002"]["COD_REGION"] == "15"
+    assert rows["01001002"]["REGION"] == "ARICA Y PARINACOTA"
+    assert rows["01001002"]["COMUNA"] == "PUTRE"
+    assert rows["01001002"]["Cuenca"] == "ALTIPLANICAS"
+    assert rows["01001002"]["Provincia"] == ["PARINACOTA"]
+    assert rows["01001002"]["Fecha Instalación"] is None
+    assert rows["01001002"]["Tipo de Estación"] == "*FLUVIOMETRICA"
+    assert rows["01001002"]["estado_estacion"] == "Activa"
+    assert rows["01001002"]["source_scopes"] == ["informe_nacional", "mapas2_historico", "mapas2_visor"]
+
     assert rows["01001005"]["elevation_m"] == 4400.0
     assert rows["01001005"]["ALTITUD"] == 4400
-    assert rows["01001002"]["station_name"] == "RIO CAQUENA EN VERTEDERO"
-    assert rows["01001002"]["water_body_name"] is None
+    assert rows["01001005"]["Cuenca"] is None
+    assert rows["01001005"]["Provincia"] is None
+    assert rows["01001005"]["estado_estacion"] == "Inactiva"
+    assert rows["01001005"]["source_scopes"] == ["mapas2_historico", "mapas2_visor"]
+
+    assert rows["08115006"]["Provincia"] == ["GNUBLE", "ITATA"]
+    assert rows["08115006"]["Fecha Instalación"] == date(1984, 5, 1)
+    assert rows["08115006"]["Tipo de Estación"] == "*FLUVIOMETRICA\n*CALIDAD DE AGUA"
+    assert rows["08115006"]["estado_estacion"] is None
+    assert rows["08115006"]["source_scopes"] == ["informe_nacional", "mapas2_historico"]
+
     alt_entry = next(entry for entry in catalog if entry["source_field"] == "ALTITUD")
     assert alt_entry["source_unit"] == "m"
     assert alt_entry["dtype"] == "Int64"
     assert rows["01001002"]["drainage_area_km2"] is None
+
+    bad_date_rows = {
+        "01001002": [{**informe_rows["01001002"][0], "Fecha Instalación": "1970-01-01"}],
+    }
+    with pytest.raises(FatalContractError, match="Fecha Instalación"):
+        project_station_metadata(native, stations, informe_rows=bad_date_rows, mapas2_stations=mapas2_stations)
+
+    conflicting_cuenca = {
+        "08115006": [
+            informe_rows["08115006"][0],
+            {**informe_rows["08115006"][1], "Cuenca": "OTRA CUENCA"},
+        ],
+    }
+    with pytest.raises(FatalContractError, match="Cuenca"):
+        project_station_metadata(native, stations, informe_rows=conflicting_cuenca, mapas2_stations=mapas2_stations)
 
 
 def _make_zip_bytes(filename: str, fieldnames: list[str], rows: list[dict[str, str]]) -> bytes:
@@ -435,6 +527,7 @@ def test_cl_dga_catalogue_descriptions_enforce_withheld_fact_checks() -> None:
             facts=(
                 "source.station.zip_metadata",
                 "source.station.supporting_reconciliation",
+                "source.station.mapas2_json",
                 "source.station.altitud_unit",
                 "source.product.daily_discharge_zip",
                 "source.product.monthly_discharge_zip",
@@ -860,6 +953,7 @@ def test_generate_catalogue_excludes_non_zip_stations_and_enforces_conflicts() -
             facts=(
                 "source.station.zip_metadata",
                 "source.station.supporting_reconciliation",
+                "source.station.mapas2_json",
                 "source.station.altitud_unit",
                 "source.product.daily_discharge_zip",
                 "source.product.monthly_discharge_zip",
@@ -1343,6 +1437,18 @@ def test_cl_dga_end_to_end_read_write_and_load_artifact(tmp_path) -> None:
     assert artifact.provider_info["license"] is None
     assert artifact.stations["station_id"].to_list() == ["01001002"]
     assert artifact.stations["crs"].to_list() == ["unknown"]
+    from datetime import date
+
+    import polars as pl
+
+    packaged_meta = pl.read_parquet(cat_out / "station_metadata.parquet").row(0, named=True)
+    assert packaged_meta["COD_REGION"] == "1"
+    assert packaged_meta["Cuenca"] == "ALTIPLANICAS"
+    assert packaged_meta["Provincia"] == ["PARINACOTA"]
+    assert packaged_meta["Fecha Instalación"] == date(1970, 1, 1)
+    assert packaged_meta["Tipo de Estación"] == "*FLUVIOMETRICA"
+    assert packaged_meta["estado_estacion"] == "Activa"
+    assert packaged_meta["source_scopes"] == ["informe_nacional", "mapas2_historico", "mapas2_visor"]
     with pytest.raises(FatalContractError, match="new path"):
         main(
             [

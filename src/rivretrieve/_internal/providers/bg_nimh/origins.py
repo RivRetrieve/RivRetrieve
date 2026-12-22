@@ -47,24 +47,48 @@ STATION_METADATA_NOTICE = (
     "and NIMH Open Data static metadata (https://info.meteo.bg/openData/static/rekiDataConstB.txt), "
     "reused under NIMH Open Data Terms (Directive (EU) 2019/1024, Directive 2003/4/EC, and INSPIRE "
     "Directive 2007/2/EC). RivRetrieve selected the 68 operational ('оперативна') stations, normalized "
-    "Latin/Cyrillic homoglyphs in register text, and projected station_name and water_body_name from "
-    "the 2025 Hydrometric Register."
+    "Latin/Cyrillic homoglyphs in Cyrillic register text cells, and preserved verbatim Bulgarian column "
+    "headers (пункт, река, стар № ХМС, водно тяло, честота (воден стоеж), and БАСЕЙН)."
 )
 
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField(
-        "station_name",
+        "пункт",
         "String",
         core_column="station_name",
         source_scope="registar_xmc_nimh_2025",
         source_facts=("source.station.registar_2025_pdf",),
     ),
     StationMetadataField(
-        "river_name",
+        "река",
         "String",
         core_column="water_body_name",
         source_scope="registar_xmc_nimh_2025",
         source_facts=("source.station.registar_2025_pdf",),
+    ),
+    StationMetadataField(
+        "стар № ХМС",
+        "String",
+        source_scope="registar_xmc_nimh_2025",
+        source_facts=("source.station.registar_2025_pdf",),
+    ),
+    StationMetadataField(
+        "водно тяло",
+        "String",
+        source_scope="registar_xmc_nimh_2025",
+        source_facts=("source.station.registar_2025_pdf",),
+    ),
+    StationMetadataField(
+        "честота (воден стоеж)",
+        "String",
+        source_scope="registar_xmc_nimh_2025",
+        source_facts=("source.station.registar_2025_pdf",),
+    ),
+    StationMetadataField(
+        "БАСЕЙН",
+        "String",
+        source_scope="reki_data_const_b",
+        source_facts=("source.station.reki_data_const_b",),
     ),
 )
 

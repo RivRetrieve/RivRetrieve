@@ -10,7 +10,7 @@
 | Read from | Official INA Alerta5 REST API (`alerta.ina.gob.ar/a5`) |
 | Quantities | Discharge, stage |
 | Stations in the catalogue | 829 river gauges. Availability depends on station, quantity, series and period |
-| Station metadata | Station name and water-body name. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name and water-body name in core; network, ownership, location, and station-type attributes in `extra=True`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("ar_ina")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by Argentina.gob.ar | Creative Commons Attribution 4.0 International (`Creative Commons Atribución 4.0 Internacional`, CC BY 4.0); source attribution required |
@@ -126,9 +126,8 @@ with observed discharge or stage records:
 
 Argentina's *Subsecretaría de Recursos Hídricos* (SSRH) also operates a separate
 federal hydrological portal ([SNIH](https://snih.hidricosargentina.gob.ar/))
-with additional historical discharge, stage, and water-temperature records; a
-separate provider for SNIH is tracked in
-[#729](https://github.com/RivRetrieve/RivRetrieve/issues/729).
+with additional historical discharge, stage, and water-temperature records,
+available as [`ar_snih`](ar_snih.md).
 
 ## What you can retrieve
 
@@ -217,12 +216,16 @@ low-water periods and remain negative (for example `-0.27 m` in monthly minimum
 stage at station `8`, Andresito). Do not compare raw stage values across
 different gauges as elevations above sea level.
 
-Station metadata from `rr.metadata(selection)` exposes two native fields from
-Alerta5:
+Station metadata from `rr.metadata(selection)` exposes two core fields and ten
+extra fields (`extra=True`) from Alerta5:
 
-- `nombre` in `station_name` (populated for all `829` river gauges), and
+- `nombre` in `station_name` (populated for all `829` river gauges),
 - `rio` in `water_body_name` (populated for `353` gauges and `null` at the
-  remaining `476` gauges where Alerta5 leaves `rio` empty).
+  remaining `476` gauges where Alerta5 leaves `rio` empty), and
+- ten network, ownership, administrative location, and station-type fields in
+  `rr.metadata(selection, extra=True)`: `tabla`, `propietario`, `pais`,
+  `provincia`, `localidad`, `id_externo`, `abreviatura`, `tipo`, `automatica`,
+  and `habilitar`.
 
 Core `drainage_area_km2`, `elevation_m`, and `elevation_datum` are `null`, and
 `rr.metadata_fields("ar_ina")` declares no drainage-area or elevation fields:

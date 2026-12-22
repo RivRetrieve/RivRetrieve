@@ -510,6 +510,31 @@ def test_build_and_write_format_v4_catalogue_roundtrip(tmp_path: Path) -> None:
     assert meta["elevation_datum"].to_list() == ["SNN76", "NHN"]
     assert meta["lizenz"].to_list() == ["cc by-sa 3.0", "dl-by-de/2.0"]
     assert meta["gkz"].to_list() == [9664, None]
+    assert meta["bemerkung"].to_list() == ["Test note", None]
+    for withheld_url in ("urlInstitution", "urlBetreiber", "urlMessstelle"):
+        assert withheld_url not in meta.columns
+
+    field_catalog = json.loads((out_dir / METADATA_FIELD_CATALOG_FILENAME).read_text(encoding="utf-8"))
+    assert len(field_catalog) == 12
+    by_col = {entry["column"]: entry for entry in field_catalog}
+    for withheld_url in ("urlInstitution", "urlBetreiber", "urlMessstelle"):
+        assert withheld_url not in by_col
+    for documented_col in (
+        "name",
+        "gewaesser",
+        "ezgGroesse",
+        "hoehePnp",
+        "landcode",
+        "lizenz",
+        "institution",
+        "betreiber",
+        "bemerkung",
+    ):
+        assert isinstance(by_col[documented_col]["description"], str) and by_col[documented_col]["description"].strip()
+        assert str(by_col[documented_col]["reference_url"]).startswith("https://niwis-online.de/")
+    for undocumented_col in ("gkz", "lageGewaesser"):
+        assert by_col[undocumented_col]["description"] is None
+        assert by_col[undocumented_col]["reference_url"] is None
 
 
 def test_packaged_de_niwis_offline_discovery_format_v4_metadata_and_catalogue_only() -> None:
@@ -542,7 +567,9 @@ def test_packaged_de_niwis_offline_discovery_format_v4_metadata_and_catalogue_on
     packaged_sp = pl.read_parquet(
         Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/de_niwis/catalogue/station_products.parquet"
     )
-    assert packaged_sp.filter((pl.col("product_id") == "abfluss") & (pl.col("availability") == "available")).height == 390
+    assert (
+        packaged_sp.filter((pl.col("product_id") == "abfluss") & (pl.col("availability") == "available")).height == 390
+    )
     assert packaged_sp.filter((pl.col("product_id") == "abfluss") & (pl.col("availability") == "unknown")).height == 5
     assert (
         packaged_sp.filter((pl.col("product_id") == "wasserstand") & (pl.col("availability") == "available")).height
@@ -565,22 +592,22 @@ def test_packaged_de_niwis_offline_discovery_format_v4_metadata_and_catalogue_on
         "lizenz",
         "institution",
         "betreiber",
-        "urlInstitution",
-        "urlBetreiber",
-        "urlMessstelle",
         "gkz",
         "lageGewaesser",
         "bemerkung",
     ):
         assert col in extra_meta.columns
+    for withheld_url in ("urlInstitution", "urlBetreiber", "urlMessstelle"):
+        assert withheld_url not in extra_meta.columns
     assert extra_meta.schema["gkz"] == pl.Int64
     assert extra_meta["gkz"].drop_nulls().len() == 329
+    assert extra_meta.filter(pl.col("bemerkung") == "0").height == 16
     cc_by_sa = extra_meta.filter(pl.col("lizenz") == "cc by-sa 3.0")
     assert cc_by_sa.height == 10
     assert "DESM_DEXX581000" in cc_by_sa["station_id"].to_list()
 
     fields_df = rr.metadata_fields("de_niwis")
-    assert fields_df.height == 15
+    assert fields_df.height == 12
     assert fields_df.filter(pl.col("column") == "gkz").row(0, named=True)["dtype"] == "Int64"
     assert fields_df.filter(pl.col("column") == "ezgGroesse").row(0, named=True)["source_unit"] == "km²"
     assert fields_df.filter(pl.col("column") == "hoehePnp").row(0, named=True)["datum_column"] == "hoehensystem"
@@ -597,4 +624,3 @@ def test_packaged_de_niwis_offline_discovery_format_v4_metadata_and_catalogue_on
     assert svc.minimum_interval_seconds == 0.5
     assert svc.max_in_flight == 2
     assert svc.request_window_days == 14_000
-

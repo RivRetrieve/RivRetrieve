@@ -324,12 +324,47 @@ def test_metadata_projection_and_source_descriptions_preserve_units_and_null_cor
     assert rows["0013085010"]["water_body_name"] is None
     assert rows["0021207010"]["water_body_name"] == "BOGOTÁ"
     assert rows["0021207010"]["Altitud"] == "320"
+    assert rows["0021207010"]["Categoria"] == "Limnimétrica"
+    assert rows["0021207010"]["Tecnologia"] == "Convencional"
+    assert rows["0021207010"]["Estado"] == "Activa"
+    assert rows["0021207010"]["Fecha_instalacion"] == "1980-01-01"
+    assert rows["0021207010"]["Departamento"] == "Cundinamarca"
+    assert rows["0021207010"]["Area_Hidrografica"] == "Magdalena Cauca"
     assert rows["0021207010"]["elevation_m"] is None
     assert rows["0021207010"]["elevation_datum"] is None
     assert rows["0021207010"]["drainage_area_km2"] is None
-    alt_entry = next(entry for entry in catalog if entry["source_field"] == "Altitud")
+    assert "Descripcion" not in metadata.columns
+    by_source = {entry["source_field"]: entry for entry in catalog}
+    assert set(by_source) == {
+        "Nombre",
+        "Corriente",
+        "Altitud",
+        "Categoria",
+        "Tecnologia",
+        "Estado",
+        "Fecha_instalacion",
+        "Fecha_suspension",
+        "Departamento",
+        "Municipio",
+        "Area_Operativa",
+        "Area_Hidrografica",
+        "Zona_Hidrografica",
+        "Subzona_Hidrografica",
+        "Entidad",
+        "Red",
+        "Subred",
+    }
+    alt_entry = by_source["Altitud"]
     assert alt_entry["source_unit"] is None
     assert alt_entry["core_column"] is None
+    assert (
+        by_source["Nombre"]["reference_url"]
+        == "https://www.datos.gov.co/Ambiente-y-Desarrollo-Sostenible/Cat-logo-Nacional-de-Estaciones-del-IDEAM/hp9r-jxuu"
+    )
+    assert by_source["Red"]["description"] is None
+    assert by_source["Red"]["reference_url"] is None
+    assert by_source["Subred"]["description"] is None
+    assert by_source["Subred"]["reference_url"] is None
 
     descriptions = {item.product_id: item for item in describe_associations(associations).descriptions}
     q_facts = descriptions["q_media_d"].facts[0]

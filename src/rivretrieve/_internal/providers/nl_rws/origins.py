@@ -53,11 +53,13 @@ STATION_METADATA_NOTICE = (
     "Public Domain Mark 1.0 / CC0 1.0 (https://www.rijkswaterstaat.nl/copyright, "
     "https://data.overheid.nl/dataset/9442-waterinfo-rijkswateren); recommended "
     "attribution is 'Bron: Rijkswaterstaat – Waterwebservices'. Source station "
-    "names remain unchanged; this metadata projection is produced by RivRetrieve."
+    "names and descriptions remain unchanged; this metadata projection is "
+    "produced by RivRetrieve."
 )
 
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField("Naam", "String", core_column="station_name"),
+    StationMetadataField("Omschrijving", "String"),
 )
 
 CATALOGUE_BUILD_DECLARATIONS = (

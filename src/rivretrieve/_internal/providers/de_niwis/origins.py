@@ -37,6 +37,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 API_DOCS_URL = "https://niwis-online.de/api/redaktion/215"
+GLOSSAR_URL = "https://niwis-online.de/api/redaktion/203"
+DATENQUELLEN_URL = "https://niwis-online.de/api/redaktion/seitenlink/DATENQUELLEN_UND_LIZENZEN"
 
 STATION_CATALOGUE_ORIGINS = {
     "provider_id": Authored(AuthoredValue("de_niwis")),
@@ -57,7 +59,8 @@ STATION_METADATA_NOTICE = (
     "prose cards print CC BY 2.0 for 10 states where /messstelle.lizenz states dl-zero-de/2.0 or "
     "dl-by-de/2.0 / dl-de/by-2-0 (all listed licences are open). Elevation exposes hoehePnp in metres "
     "as gauge-zero altitude (Pegelnullpunkt) above the station's verbatim hoehensystem vertical datum, "
-    "not ground elevation. Source names, datum labels, and absence states remain unchanged."
+    "not ground elevation. Agency remarks in bemerkung preserve the source string '0' verbatim on "
+    "16 DENW (LANUV NRW) stations. Source names, datum labels, and absence states remain unchanged."
 )
 
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
@@ -67,6 +70,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="station_name",
         source_scope="niwis_stammdaten",
         source_facts=("source.station.messstelle_and_stammdaten",),
+        description="Station name from NIWIS /api/daten/stammdaten.",
+        reference_url=API_DOCS_URL,
     ),
     StationMetadataField(
         "gewaesser",
@@ -74,6 +79,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="water_body_name",
         source_scope="niwis_stammdaten",
         source_facts=("source.station.messstelle_and_stammdaten",),
+        description="Water body name (German: Gewässer) from NIWIS /api/daten/stammdaten.",
+        reference_url=API_DOCS_URL,
     ),
     StationMetadataField(
         "ezgGroesse",
@@ -83,6 +90,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_scope="niwis_stammdaten",
         source_facts=("source.station.messstelle_and_stammdaten",),
         support_facts=("source.station.ezg_groesse_unit",),
+        description="Catchment area in square kilometres (German: EZG-Größe [km²]).",
+        reference_url=GLOSSAR_URL,
     ),
     StationMetadataField(
         "hoehePnp",
@@ -95,48 +104,49 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_scope="niwis_stammdaten",
         source_facts=("source.station.messstelle_and_stammdaten",),
         support_facts=("source.station.pegelnullpunkt_unit_and_datum",),
+        description=(
+            "Gauge-zero altitude (Pegelnullpunkt) in metres above the station's verbatim "
+            "hoehensystem vertical datum, not ground elevation."
+        ),
+        reference_url=GLOSSAR_URL,
     ),
     StationMetadataField(
         "landcode",
         "String",
         source_scope="niwis_stammdaten",
         source_facts=("source.station.messstelle_and_stammdaten",),
+        description=(
+            "German jurisdiction code (Bundesland or federal WSV): DEXX for federal waterways "
+            "plus 14 state codes (such as DEBY, DENW, and DETH)."
+        ),
+        reference_url=DATENQUELLEN_URL,
     ),
     StationMetadataField(
         "lizenz",
         "String",
         source_scope="niwis_stammdaten",
         source_facts=("source.station.messstelle_and_stammdaten",),
+        description=(
+            "Per-station open licence string published by NIWIS (dl-zero-de/2.0, dl-by-de/2.0, "
+            "dl-de/by-2-0, cc-by/4.0, or ShareAlike cc by-sa 3.0 on 10 gauges)."
+        ),
+        reference_url=DATENQUELLEN_URL,
     ),
     StationMetadataField(
         "institution",
         "String",
         source_scope="niwis_stammdaten",
         source_facts=("source.station.messstelle_and_stammdaten",),
+        description="Originating federal or state water authority name (German: Institution), used for source attribution.",
+        reference_url=DATENQUELLEN_URL,
     ),
     StationMetadataField(
         "betreiber",
         "String",
         source_scope="niwis_stammdaten",
         source_facts=("source.station.messstelle_and_stammdaten",),
-    ),
-    StationMetadataField(
-        "urlInstitution",
-        "String",
-        source_scope="niwis_stammdaten",
-        source_facts=("source.station.messstelle_and_stammdaten",),
-    ),
-    StationMetadataField(
-        "urlBetreiber",
-        "String",
-        source_scope="niwis_stammdaten",
-        source_facts=("source.station.messstelle_and_stammdaten",),
-    ),
-    StationMetadataField(
-        "urlMessstelle",
-        "String",
-        source_scope="niwis_stammdaten",
-        source_facts=("source.station.messstelle_and_stammdaten",),
+        description="Operating agency or regional office responsible for the gauge (German: Betreiber).",
+        reference_url=GLOSSAR_URL,
     ),
     StationMetadataField(
         "gkz",
@@ -155,6 +165,11 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         "String",
         source_scope="niwis_stammdaten",
         source_facts=("source.station.messstelle_and_stammdaten",),
+        description=(
+            "Agency remarks on gauge regulation, hydrometric conditions, or site changes "
+            "(German: Bemerkungen); preserves '0' verbatim on 16 DENW (LANUV NRW) stations."
+        ),
+        reference_url=API_DOCS_URL,
     ),
 )
 

@@ -170,7 +170,25 @@ def test_co_ideam_page_selection_discovery_and_catalogue_claims_are_offline(
     assert set(stage_series["vertical_datum"].to_list()) == {None}
 
     co_fields = rr.metadata_fields("co_ideam")
-    assert sorted(co_fields["source_field"].to_list()) == ["Altitud", "Corriente", "Nombre"]
+    assert sorted(co_fields["source_field"].to_list()) == [
+        "Altitud",
+        "Area_Hidrografica",
+        "Area_Operativa",
+        "Categoria",
+        "Corriente",
+        "Departamento",
+        "Entidad",
+        "Estado",
+        "Fecha_instalacion",
+        "Fecha_suspension",
+        "Municipio",
+        "Nombre",
+        "Red",
+        "Subred",
+        "Subzona_Hidrografica",
+        "Tecnologia",
+        "Zona_Hidrografica",
+    ]
     assert co_fields.filter(co_fields["source_field"] == "Nombre")["core_column"].to_list() == ["station_name"]
     assert co_fields.filter(co_fields["source_field"] == "Corriente")["core_column"].to_list() == ["water_body_name"]
     assert co_fields.filter(co_fields["source_field"] == "Altitud")["core_column"].to_list() == [None]
@@ -183,7 +201,12 @@ def test_co_ideam_page_selection_discovery_and_catalogue_claims_are_offline(
     assert "providers/co_ideam.md" in (ROOT / "docs/README.md").read_text()
     assert "providers/co_ideam.md" in (ROOT / "mkdocs.yml").read_text()
     station_metadata_doc = (ROOT / "docs/station-metadata.md").read_text()
-    assert "[`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud` |" in station_metadata_doc
+    assert (
+        "[`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | "
+        "`Altitud`, `Area_Hidrografica`, `Area_Operativa`, `Categoria`, `Departamento`, "
+        "`Entidad`, `Estado`, `Fecha_instalacion`, `Fecha_suspension`, `Municipio`, "
+        "`Red`, `Subred`, `Subzona_Hidrografica`, `Tecnologia`, `Zona_Hidrografica` |" in station_metadata_doc
+    )
     assert "[IDEAM's terms](providers/co_ideam.md#terms-and-citation)" in station_metadata_doc
     assert (
         "| Colombia | Instituto de Hidrología, Meteorología y Estudios Ambientales (IDEAM) | `co_ideam` | 1,372 | Open |"

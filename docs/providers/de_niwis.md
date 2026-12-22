@@ -10,7 +10,7 @@
 | Read from | NIWIS public REST JSON API (`niwis-online.de/api/daten`) |
 | Quantities | Discharge, stage |
 | Stations in the catalogue | 395 curated surface-water gauges across 15 German jurisdictions (WSV Federal plus 14 *Länder*). Availability depends on station and quantity |
-| Station metadata | Station name, water-body name, catchment area (`km²`), gauge-zero elevation (`m` with verbatim `hoehensystem` datum), plus per-station `lizenz`, `landcode`, `institution`, `betreiber`, agency links, `gkz`, `lageGewaesser`, and `bemerkung` via `extra=True`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, water-body name, catchment area (`km²`), gauge-zero elevation (`m` with verbatim `hoehensystem` datum), plus per-station `lizenz`, `landcode`, `institution`, `betreiber`, `gkz`, `lageGewaesser`, and `bemerkung` via `extra=True`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit (15,000-row per-request cap). Inspect with `rr.policy("de_niwis")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by the publisher | Per-station open licences (`dl-zero-de/2.0`, `dl-by-de/2.0` / `dl-de/by-2-0`, `cc-by/4.0`, and ShareAlike `cc by-sa 3.0` on 10 gauges), exposed per station via `rr.metadata(..., extra=True)` under [NIWIS Nutzungsbedingungen](https://niwis-online.de/redaktion/seitenlink/NUTZUNGSBEDINGUNGEN) and [Datenquellen und Lizenzen](https://niwis-online.de/redaktion/seitenlink/DATENQUELLEN_UND_LIZENZEN) |
@@ -116,8 +116,10 @@ pattern, such as `DESM_DEXX2790010` or `DESM_DERP2375010200`. All 9
 Mecklenburg-Vorpommern identifiers contain a decimal point (for example
 `DESM_DEMV04803.5`), which RivRetrieve preserves verbatim.
 
-`de_niwis` complements [Germany: PEGELONLINE (`de_pegelonline`)](de_pegelonline.md),
-the other German provider in RivRetrieve:
+`de_niwis` complements the other German providers in RivRetrieve
+([Germany: PEGELONLINE (`de_pegelonline`)](de_pegelonline.md),
+[Germany (Bavaria): LfU GKD Bayern (`de_bayern`)](de_bayern.md), and
+[Germany (Rhineland-Palatinate): LfU RLP Wasserportal (`de_rlp`)](de_rlp.md)):
 
 - `de_niwis` provides multi-decade (`1991` to present) daily means across a
   curated nationwide 395-gauge subset spanning federal waterways and 14 German
@@ -125,8 +127,9 @@ the other German provider in RivRetrieve:
 - `de_pegelonline` provides high-resolution sub-daily telemetry (1- to 15-minute
   intervals, plus water temperature) over a rolling ~31-day buffer on WSV
   federal waterways.
-- External state agency portals may publish denser regional station networks or
-  sub-daily records. Series remain separate across providers.
+- `de_bayern` and `de_rlp` provide denser state-level networks and sub-daily or
+  water-temperature products for Bavaria and Rhineland-Palatinate. Series
+  remain separate across providers.
 
 ## What you can retrieve
 
@@ -177,19 +180,14 @@ historical records and recent provisional readings without a per-row validation
 flag. Because no validation selector exists, `variant` stays unset; account for
 possible provisional revisions on recent dates.
 
-For station metadata, `rr.metadata(selection)` exposes:
-
-- `station_name` (`name`), `water_body_name` (`gewaesser`), and
-  `drainage_area_km2` (`ezgGroesse`, in km²).
-- `elevation_m` (`hoehePnp`, gauge-zero altitude in metres, representing the
-  *Pegelnullpunkt* rather than ground elevation) paired with `elevation_datum`
-  (`hoehensystem`).
-- Station coordinates (`breite`, `laenge`) published verbatim with
-  `crs="unknown"`, because NIWIS does not declare a coordinate reference
-  system.
-- Ten extra columns via `rr.metadata(selection, extra=True)`: `landcode`,
-  `lizenz`, `institution`, `betreiber`, `urlInstitution`, `urlBetreiber`,
-  `urlMessstelle`, `gkz`, `lageGewaesser`, and `bemerkung`.
+Inspect available station metadata columns with `rr.metadata_fields("de_niwis")`
+and [Fields by provider](../station-metadata.md#fields-by-provider). Key
+caveats: `elevation_m` (`hoehePnp`) is gauge-zero altitude (*Pegelnullpunkt*)
+above the station's verbatim `hoehensystem` datum instead of ground elevation;
+station coordinates (`breite`, `laenge`) carry `crs="unknown"` because NIWIS
+does not declare a coordinate reference system; and `bemerkung` (in
+`extra=True`) preserves the source string `'0'` verbatim on 16 `DENW` (LANUV
+NRW) stations alongside substantive agency remarks.
 
 ## Time, time zones and availability
 

@@ -21,9 +21,42 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
-# Name mappings require genuine-input validation and owner disclosure approval
-# before generated metadata can be packaged. Native presence is insufficient.
-STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = ()
+STATION_METADATA_NOTICE = (
+    "Station metadata from Service Central Vigicrues / EauFrance HydroPortail "
+    "(https://hydro.eaufrance.fr/edito/a-propos-dhydroportail; "
+    "https://hydro.eaufrance.fr/edito/mentions-legales). "
+    "This metadata projection is excluded from RivRetrieve's MIT software licence and "
+    "remains subject to the publisher's own terms; no separate reuse licence is "
+    "established for HydroPortail's native public search inventory. Curated station "
+    "and parent-site discovery fields (label, entityStatus, site_bookmarkCode, and "
+    "site_label, flattening parent-site keys with a site_ prefix) are projected "
+    "verbatim from the retained public search snapshot; temporal gauge_zero_history "
+    "remains withheld."
+)
+
+STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField(
+        "label",
+        "String",
+        core_column="station_name",
+        source_facts=("source.station_inventory.identity_location_crs",),
+    ),
+    StationMetadataField(
+        "entityStatus",
+        "String",
+        source_facts=("source.station_inventory.identity_location_crs",),
+    ),
+    StationMetadataField(
+        "site_bookmarkCode",
+        "String",
+        source_facts=("source.station_inventory.identity_location_crs",),
+    ),
+    StationMetadataField(
+        "site_label",
+        "String",
+        source_facts=("source.station_inventory.identity_location_crs",),
+    ),
+)
 
 if TYPE_CHECKING:
     from rivretrieve._internal.catalogues.native import NativeTable
@@ -223,6 +256,8 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/fr_hydroportail/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/fr_hydroportail/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
     ("src/rivretrieve/_internal/providers/fr_hydroportail/origins.py", "STATION_METADATA_FIELDS"),
+    ("src/rivretrieve/_internal/providers/fr_hydroportail/origins.py", "STATION_METADATA_NOTICE"),
+    ("src/rivretrieve/_internal/providers/fr_hydroportail/station_metadata.py", "project_station_metadata"),
     ("src/rivretrieve/_internal/providers/fr_hydroportail/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/assembly.py", "assemble"),
     ("src/rivretrieve/_internal/providers/fr_hydroportail/config.py", "config"),

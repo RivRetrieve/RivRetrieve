@@ -153,7 +153,9 @@ def _optional_str(row: Mapping[str, object], field: str, *, context: str) -> str
     if value is None:
         return None
     if not isinstance(value, str):
-        raise FatalContractError(f"de_niwis {context} field {field!r} must be string or null, got {type(value).__name__}")
+        raise FatalContractError(
+            f"de_niwis {context} field {field!r} must be string or null, got {type(value).__name__}"
+        )
     return value
 
 

@@ -213,7 +213,7 @@ def test_service_policies_generator_surfaces_all_services_bounds_and_drift(tmp_p
     namespace = runpy.run_path(str(ROOT / "scripts/generate_reference.py"))
     table = namespace["render_service_policies_table"]()
     data_rows = [line for line in table.splitlines() if line.startswith("| [`")]
-    assert len(data_rows) == 40
+    assert len(data_rows) == 47
     for provider_id in BUILTIN_PROVIDER_IDS:
         assert f"[`{provider_id}`](providers/{provider_id}.md)" in table
 
@@ -385,7 +385,7 @@ def test_metadata_field_guides_render_all_providers_and_populated_docs():
     for provider_id in BUILTIN_PROVIDER_IDS:
         assert f"<summary><code>{provider_id}</code>" in rendered
 
-    assert "<summary><code>fr_hydroportail</code> (0 fields)</summary>" in rendered
+    assert "<summary><code>fr_hydroportail</code> (4 fields)</summary>" in rendered
     assert "<summary><code>th_thaiwater</code> (0 fields)</summary>" in rendered
 
     synthetic = pl.DataFrame(

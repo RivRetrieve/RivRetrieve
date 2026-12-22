@@ -64,6 +64,8 @@ STATION_METADATA_NOTICE = (
     "continuing research record's 'Terms and attribution: resolved' section)."
 )
 
+_SWAGGER_URL = "https://vandah.miljoeportal.dk/api/swagger/index.html"
+
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField(
         "name",
@@ -71,6 +73,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="station_name",
         source_scope="station_registry",
         source_facts=("source.station.registry",),
+        description="Station name in the VandA station registry.",
+        reference_url=_SWAGGER_URL,
     ),
     StationMetadataField(
         "catchmentAreaKm2",
@@ -80,6 +84,64 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_scope="station_registry",
         source_facts=("source.station.registry",),
         support_facts=("source.station.catchment_area_unit",),
+        description="Catchment area (oplandsareal) of the hydrometric station in square kilometres.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "stationOwnerName",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="Name of the organisation that owns the station.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "stationOwnerCvr",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="Danish CVR business register number of the station owner.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "operatorName",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="Name of the organisation operating the station.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "operatorCvr",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="Danish CVR business register number of the station operator.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "operatorStationId",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="Station identifier assigned by the field operator.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "oldStationNumber",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="Legacy station number recorded in VandA.",
+        reference_url=_SWAGGER_URL,
+    ),
+    StationMetadataField(
+        "stationUid",
+        "String",
+        source_scope="station_registry",
+        source_facts=("source.station.registry",),
+        description="VandA station GUID identifier.",
+        reference_url=_SWAGGER_URL,
     ),
 )
 

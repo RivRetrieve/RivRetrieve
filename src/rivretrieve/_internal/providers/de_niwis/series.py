@@ -244,7 +244,9 @@ def classify_observation_row(row: Mapping[str, object], *, product_id: str) -> C
     try:
         obs_date = datetime.strptime(raw_date, "%Y-%m-%d")
     except ValueError as exc:
-        raise UnsupportedSourceStructureError(f"de_niwis {product_id} row has invalid calendar datum: {raw_date!r}") from exc
+        raise UnsupportedSourceStructureError(
+            f"de_niwis {product_id} row has invalid calendar datum: {raw_date!r}"
+        ) from exc
 
     raw_unit = row.get("einheit")
     if raw_unit != spec.source_unit:
@@ -254,22 +256,16 @@ def classify_observation_row(row: Mapping[str, object], *, product_id: str) -> C
 
     raw_flag = row.get("flag")
     if raw_flag is not None and not isinstance(raw_flag, str):
-        raise UnsupportedSourceStructureError(
-            f"de_niwis {product_id} row has non-string flag: {raw_flag!r}"
-        )
+        raise UnsupportedSourceStructureError(f"de_niwis {product_id} row has non-string flag: {raw_flag!r}")
 
     raw_val = row.get("messwert")
     if raw_val is None:
         return ClassifiedObservationRow(observation_date=obs_date, measured=False, value=None, flag=raw_flag)
     if isinstance(raw_val, bool) or not isinstance(raw_val, (int, float)):
-        raise UnsupportedSourceStructureError(
-            f"de_niwis {product_id} row has non-numeric messwert: {raw_val!r}"
-        )
+        raise UnsupportedSourceStructureError(f"de_niwis {product_id} row has non-numeric messwert: {raw_val!r}")
     fval = float(raw_val)
     if not math.isfinite(fval):
-        raise UnsupportedSourceStructureError(
-            f"de_niwis {product_id} row has non-finite messwert: {raw_val!r}"
-        )
+        raise UnsupportedSourceStructureError(f"de_niwis {product_id} row has non-finite messwert: {raw_val!r}")
     if fval == MISSING_SENTINEL:
         return ClassifiedObservationRow(observation_date=obs_date, measured=False, value=None, flag=raw_flag)
     return ClassifiedObservationRow(observation_date=obs_date, measured=True, value=fval, flag=raw_flag)
