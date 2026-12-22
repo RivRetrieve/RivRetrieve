@@ -180,15 +180,14 @@ available station-series pairs in the packaged catalogue):
   1966 or occasional sub-daily water-temperature gaps). RivRetrieve preserves
   `--` cells as explicit `null` values in `result.data["value"]`, distinct from
   absent timestamps.
-- **Request chunking, pacing, and upstream firewall:** RivRetrieve chunks daily
-  queries into 5-year spans and sub-daily queries into 31-day spans (adding a
-  1-day lookback to recover summer `00:00` to `00:45` timestamps that GKD shifts
-  across midnight). Because GKD Bayern serves traffic behind an F5 BIG-IP
-  firewall that rejects aggressive request bursts, `rr.policy("de_bayern")`
-  paces requests serially; see
-  [Policies by provider](../request-policies.md#policies-by-provider). A
-  multi-year sub-daily download therefore issues roughly 12 serial requests per
-  year; use `cache="reuse"` to avoid repeating long downloads.
+- **Upstream firewall and summer midnight shift:** GKD Bayern serves traffic
+  behind an F5 BIG-IP firewall that rejects burst requests, and its sub-daily
+  tables shift summer `00:00` to `00:45` readings across midnight under
+  MEZ/MESZ date filtering (RivRetrieve widens the sub-daily query start so those
+  timestamps are retained). Inspect the active request policy with
+  `rr.policy("de_bayern")` or see
+  [Policies by provider](../request-policies.md#policies-by-provider), and pass
+  `cache="reuse"` to avoid repeating multi-year sub-daily downloads.
 
 ## Source annotations
 

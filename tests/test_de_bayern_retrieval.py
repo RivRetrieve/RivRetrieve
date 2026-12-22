@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
@@ -17,8 +18,10 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.de_bayern import declaration as de_bayern_declaration
 from rivretrieve._internal.providers.de_bayern import series as de_bayern_series
+from rivretrieve._internal.providers.de_bayern.config import DeBayernStationCodeEntry
+from rivretrieve._internal.providers.de_bayern.fetch import DeBayernRequestPlanner
 from rivretrieve._internal.providers.registration import LiveStages
-from rivretrieve._internal.request_planning import ConsumerNeed
+from rivretrieve._internal.request_planning import ConsumerNeed, execute_planned_acquisition
 from rivretrieve._internal.source_series import (
     EvidenceState,
     InventoryCompleteness,
@@ -26,8 +29,9 @@ from rivretrieve._internal.source_series import (
     RestrictionKind,
     SeriesScope,
     SeriesWindow,
+    SourceSeries,
 )
-from rivretrieve._internal.transport import TransportRequest, TransportResponse
+from rivretrieve._internal.transport import Transport, TransportRequest, TransportResponse
 
 _SAMPLE_DAILY_Q_HTML = """<!doctype html><html lang="de"><body>
 <table class="tblsort">
@@ -217,6 +221,60 @@ class _RecordingTransport:
         )
 
 
+def _endpoint_to_datetime(ep: engine.WindowEndpoint | datetime) -> datetime:
+    if isinstance(ep, datetime):
+        return ep.replace(tzinfo=None)
+    return datetime(ep.year, ep.month, ep.day, ep.hour, ep.minute, ep.second, ep.microsecond)
+
+
+def _acquire_de_bayern(
+    stations: tuple[str, ...],
+    products: tuple[ProductId, ...],
+    rendered_windows: Mapping[ProductId, tuple[engine.RenderedWindow, ...]],
+    fetch_window: engine.FetchWindow,
+    config: engine.ProviderConfig,
+    transport: Transport,
+    *,
+    scope: SeriesScope | None = None,
+    known_series: tuple[SourceSeries, ...] = (),
+    station_codes: Mapping[str, DeBayernStationCodeEntry] = MappingProxyType({}),
+) -> engine.SourceAcquisition:
+    needs = tuple(
+        ConsumerNeed(
+            station=station,
+            product=product,
+            scope=scope
+            if scope is not None
+            else SeriesScope(
+                station_ids=(station,),
+                product_ids=(str(product),),
+                restriction=RestrictionKind.ALL,
+            ),
+            known_series=tuple(
+                item for item in known_series if item.station_id == station and item.product_id == str(product)
+            ),
+            interval=RequestedInterval(
+                start=_endpoint_to_datetime(fetch_window.start),
+                end=_endpoint_to_datetime(fetch_window.end),
+            ),
+            window=SeriesWindow(
+                start=_endpoint_to_datetime(fetch_window.start),
+                end=_endpoint_to_datetime(fetch_window.end),
+            ),
+            fetch_window=fetch_window,
+            rendered=rendered_windows.get(product, ()),
+        )
+        for station in stations
+        for product in products
+    )
+    return execute_planned_acquisition(
+        DeBayernRequestPlanner(station_codes=station_codes),
+        needs,
+        config,
+        transport,
+    )
+
+
 def test_declaration_registers_live_stages_and_unified_policy() -> None:
     assert isinstance(de_bayern_declaration.declaration.observations, LiveStages)
     assert len(de_bayern_declaration.declaration.service_policies) == 1
@@ -294,7 +352,6 @@ def test_load_station_codes_validates_digest_and_schema(tmp_path: Path) -> None:
 
 def test_planner_coacquires_daily_stats_and_isolates_ineligible_or_unknown_pairs() -> None:
     from rivretrieve._internal.providers.de_bayern import config as cfg_mod
-    from rivretrieve._internal.providers.de_bayern.fetch import DeBayernRequestPlanner
 
     cfg = cfg_mod.config()
     decls = cfg_mod.window_declarations()
@@ -340,7 +397,7 @@ def test_planner_coacquires_daily_stats_and_isolates_ineligible_or_unknown_pairs
     )
     assert dict(req.request.params or {}) == {"beginn": "01.01.2020", "ende": "31.12.2024"}
     assert req.fetch_window == rendered_daily[0].bounds
-    assert req.interpret_group is not None
+    assert req.interpret_group == planner._parse_group
 
     # Ineligible stage + uncatalogued station are isolated per-pair UNRESOLVED without HTTP requests
     assert len(plan.outcomes) == 2
@@ -364,7 +421,6 @@ def test_planner_coacquires_daily_stats_and_isolates_ineligible_or_unknown_pairs
 
 def test_subdaily_multi_chunk_summer_boundary_continuity_preserves_seam_hour() -> None:
     from rivretrieve._internal.providers.de_bayern import config as cfg_mod
-    from rivretrieve._internal.providers.de_bayern import fetch as fetch_mod
     from rivretrieve._internal.providers.de_bayern import parse as parse_mod
 
     cfg = cfg_mod.config()
@@ -387,7 +443,7 @@ def test_subdaily_multi_chunk_summer_boundary_continuity_preserves_seam_hour() -
             (url, (("beginn", "31.05.2024"), ("ende", "01.07.2024"))): _SAMPLE_SUBDAILY_SUMMER_SEAM_CHUNK2_HTML,
         }
     )
-    acq = fetch_mod.fetch(
+    acq = _acquire_de_bayern(
         ("11944004",),
         (pid,),
         {pid: rendered},
@@ -437,7 +493,6 @@ def test_subdaily_multi_chunk_summer_boundary_continuity_preserves_seam_hour() -
 
 def test_parse_group_daily_nulls_wt_header_and_virtual_annotations() -> None:
     from rivretrieve._internal.providers.de_bayern import config as cfg_mod
-    from rivretrieve._internal.providers.de_bayern import fetch as fetch_mod
     from rivretrieve._internal.providers.de_bayern import parse as parse_mod
 
     cfg = cfg_mod.config()
@@ -448,7 +503,7 @@ def test_parse_group_daily_nulls_wt_header_and_virtual_annotations() -> None:
     rw = engine.RenderedWindow("2024", "2024", bounds=fw)
     prods = tuple(ProductId(p) for p in ("discharge_daily_mean", "discharge_daily_max", "discharge_daily_min"))
     url_q = "https://www.gkd.bayern.de/de/fluesse/abfluss/kelheim/muenchen-virtuell-16005703/jahreswerte/tabelle"
-    acq = fetch_mod.fetch(
+    acq = _acquire_de_bayern(
         ("16005703",),
         prods,
         dict.fromkeys(prods, (rw,)),
@@ -486,7 +541,7 @@ def test_parse_group_daily_nulls_wt_header_and_virtual_annotations() -> None:
     # Water temperature daily uses "Wassertemperatur [°C]" for column 2 (daily mean)
     wt_prods = tuple(ProductId(p) for p in ("temperature_daily_mean", "temperature_daily_max", "temperature_daily_min"))
     url_wt = "https://www.gkd.bayern.de/de/fluesse/wassertemperatur/passau/passau-donau-10091008/jahreswerte/tabelle"
-    wt_acq = fetch_mod.fetch(
+    wt_acq = _acquire_de_bayern(
         ("10091008",),
         wt_prods,
         dict.fromkeys(wt_prods, (rw,)),
@@ -509,7 +564,6 @@ def test_parse_group_daily_nulls_wt_header_and_virtual_annotations() -> None:
 
 def test_negative_stage_native_cm_and_known_series_datum_reuse_and_engine_conversion() -> None:
     from rivretrieve._internal.providers.de_bayern import config as cfg_mod
-    from rivretrieve._internal.providers.de_bayern import fetch as fetch_mod
     from rivretrieve._internal.providers.de_bayern import parse as parse_mod
 
     cfg = cfg_mod.config()
@@ -520,7 +574,7 @@ def test_negative_stage_native_cm_and_known_series_datum_reuse_and_engine_conver
     rw = engine.RenderedWindow("2026", "2026", bounds=fw)
     known_10039802 = (de_bayern_series.source_series("10039802", "stage_daily_min", gauge_zero_unit="m NN (DHHN12)"),)
     url = "https://www.gkd.bayern.de/de/fluesse/wasserstand/kelheim/donauwoerth-10039802/jahreswerte/tabelle"
-    acq = fetch_mod.fetch(
+    acq = _acquire_de_bayern(
         ("10039802",),
         (ProductId("stage_daily_min"),),
         {ProductId("stage_daily_min"): (rw,)},
@@ -536,6 +590,27 @@ def test_negative_stage_native_cm_and_known_series_datum_reuse_and_engine_conver
     assert parsed.series[0].facts[0].vertical_datum.value == "m NN (DHHN12)"
     assert parsed.series[0].facts[0].facts_id == known_10039802[0].facts[0].facts_id
 
+    known_10039802_group = (
+        de_bayern_series.source_series("10039802", "stage_daily_mean", gauge_zero_unit="m NN (DHHN12)"),
+        de_bayern_series.source_series("10039802", "stage_daily_min", gauge_zero_unit="m NN (DHHN12)"),
+    )
+    group_prods = (ProductId("stage_daily_mean"), ProductId("stage_daily_min"))
+    acq_group = _acquire_de_bayern(
+        ("10039802",),
+        group_prods,
+        dict.fromkeys(group_prods, (rw,)),
+        fw,
+        cfg,
+        _RecordingTransport({(url, (("beginn", "01.01.2026"), ("ende", "31.12.2026"))): _SAMPLE_DAILY_W_NEG_HTML}),
+        known_series=known_10039802_group,
+        station_codes=_sample_codes(),
+    )
+    grouped_by_product = {item.context.station_products[0][1]: item.parsed for item in acq_group.interpretations}
+    for expected in known_10039802_group:
+        resolved = grouped_by_product[ProductId(expected.product_id)].series[0]
+        assert resolved.facts[0].vertical_datum.value == "m NN (DHHN12)"
+        assert resolved.facts[0].facts_id == expected.facts[0].facts_id
+
     # Shared engine converts native cm -> canonical m via * 0.01 preserving negative values
     req_win = engine.RequestedWindow(
         engine.WindowEndpoint(2026, 12, 3, 0, 0, 0, 0),
@@ -548,7 +623,7 @@ def test_negative_stage_native_cm_and_known_series_datum_reuse_and_engine_conver
     # Station 24118355 preserves SOURCE_SILENT vertical_datum via known_series
     known_24118355 = (de_bayern_series.source_series("24118355", "stage_daily_mean", gauge_zero_unit=None),)
     url_24 = "https://www.gkd.bayern.de/de/fluesse/wasserstand/elbe/grossrehmuehle-24118355/jahreswerte/tabelle"
-    acq_24 = fetch_mod.fetch(
+    acq_24 = _acquire_de_bayern(
         ("24118355",),
         (ProductId("stage_daily_mean"),),
         {ProductId("stage_daily_mean"): (rw,)},
@@ -564,7 +639,6 @@ def test_negative_stage_native_cm_and_known_series_datum_reuse_and_engine_conver
 
 def test_duplicate_timestamps_dst_and_empty_vs_waf_error_classification() -> None:
     from rivretrieve._internal.providers.de_bayern import config as cfg_mod
-    from rivretrieve._internal.providers.de_bayern import fetch as fetch_mod
     from rivretrieve._internal.providers.de_bayern import parse as parse_mod
 
     cfg = cfg_mod.config()
@@ -575,7 +649,7 @@ def test_duplicate_timestamps_dst_and_empty_vs_waf_error_classification() -> Non
     )
     rw_dup = engine.RenderedWindow("2024-10-26", "2024-10-27", bounds=fw_dup)
     url_wt = "https://www.gkd.bayern.de/de/fluesse/wassertemperatur/passau/passau-donau-10091008/messwerte/tabelle"
-    acq_dup = fetch_mod.fetch(
+    acq_dup = _acquire_de_bayern(
         ("10091008",),
         (ProductId("temperature_subdaily"),),
         {ProductId("temperature_subdaily"): (rw_dup,)},
@@ -604,7 +678,7 @@ def test_duplicate_timestamps_dst_and_empty_vs_waf_error_classification() -> Non
     )
     rw_dst = engine.RenderedWindow("2024-03-30", "2024-03-31", bounds=fw_dst)
     url_sub = "https://www.gkd.bayern.de/de/fluesse/abfluss/kelheim/achsheim-11944004/messwerte/tabelle"
-    acq_dst = fetch_mod.fetch(
+    acq_dst = _acquire_de_bayern(
         ("11944004",),
         (ProductId("discharge_subdaily"),),
         {ProductId("discharge_subdaily"): (rw_dst,)},
@@ -628,7 +702,7 @@ def test_duplicate_timestamps_dst_and_empty_vs_waf_error_classification() -> Non
     )
     rw_empty = engine.RenderedWindow("1850", "1850", bounds=fw_empty)
     url_daily = "https://www.gkd.bayern.de/de/fluesse/abfluss/kelheim/achsheim-11944004/jahreswerte/tabelle"
-    acq_empty = fetch_mod.fetch(
+    acq_empty = _acquire_de_bayern(
         ("11944004",),
         (ProductId("discharge_daily_mean"),),
         {ProductId("discharge_daily_mean"): (rw_empty,)},
@@ -644,7 +718,7 @@ def test_duplicate_timestamps_dst_and_empty_vs_waf_error_classification() -> Non
     assert parsed_empty.outcomes[0].status is OutcomeStatus.EMPTY
     assert parsed_empty.issues == ()
 
-    acq_empty_sub = fetch_mod.fetch(
+    acq_empty_sub = _acquire_de_bayern(
         ("11944004",),
         (ProductId("discharge_subdaily"),),
         {ProductId("discharge_subdaily"): (rw_dst,)},
@@ -661,7 +735,7 @@ def test_duplicate_timestamps_dst_and_empty_vs_waf_error_classification() -> Non
     assert parsed_empty_sub.issues == ()
 
     # HTTP 200 F5 WAF Request Rejected -> OutcomeStatus.FAILED + source.unsupported_structure (never EMPTY)
-    acq_waf = fetch_mod.fetch(
+    acq_waf = _acquire_de_bayern(
         ("11944004",),
         (ProductId("discharge_daily_mean"),),
         {ProductId("discharge_daily_mean"): (rw_empty,)},
@@ -681,7 +755,6 @@ def test_duplicate_timestamps_dst_and_empty_vs_waf_error_classification() -> Non
 
 def test_parse_group_isolates_corrupt_column_rejects_malformed_german_decimals_and_header_mismatch() -> None:
     from rivretrieve._internal.providers.de_bayern import config as cfg_mod
-    from rivretrieve._internal.providers.de_bayern import fetch as fetch_mod
     from rivretrieve._internal.providers.de_bayern import parse as parse_mod
 
     cfg = cfg_mod.config()
@@ -703,7 +776,7 @@ def test_parse_group_isolates_corrupt_column_rejects_malformed_german_decimals_a
         b"<tr><td>01.01.2024</td><td>10,25</td><td>15,00</td><td>9,75</td></tr>"
         b"</tbody></table>"
     )
-    acq_iso = fetch_mod.fetch(
+    acq_iso = _acquire_de_bayern(
         ("11944004",),
         prods,
         dict.fromkeys(prods, (rw,)),
@@ -732,7 +805,7 @@ def test_parse_group_isolates_corrupt_column_rejects_malformed_german_decimals_a
             f"</tr></thead><tbody><tr><td>01.01.2024</td><td>{bad_cell}</td><td>15,0</td><td>9,0</td></tr>"
             "</tbody></table>"
         ).encode()
-        acq_bad = fetch_mod.fetch(
+        acq_bad = _acquire_de_bayern(
             ("11944004",),
             (ProductId("discharge_daily_mean"),),
             {ProductId("discharge_daily_mean"): (rw,)},
@@ -751,7 +824,7 @@ def test_parse_group_isolates_corrupt_column_rejects_malformed_german_decimals_a
         b"<th>Datum</th><th>Abfluss [m\xc2\xb3/s]</th><th>Maximum [m\xc2\xb3/s]</th><th>Minimum [m\xc2\xb3/s]</th>"
         b"</tr></thead><tbody><tr><td>01.01.2024</td><td>10,25</td><td>15,00</td><td>9,75</td></tr></tbody></table>"
     )
-    acq_hdr = fetch_mod.fetch(
+    acq_hdr = _acquire_de_bayern(
         ("11944004",),
         prods,
         dict.fromkeys(prods, (rw,)),
@@ -772,7 +845,6 @@ def test_parse_group_isolates_corrupt_column_rejects_malformed_german_decimals_a
 @pytest.mark.governing("maintenance/observations/de_bayern/retrieval")
 def test_retained_de_bayern_retrieval_witnesses_replay_cleanly(retained_evidence_root: Path) -> None:
     from rivretrieve._internal.providers.de_bayern import config as cfg_mod
-    from rivretrieve._internal.providers.de_bayern import fetch as fetch_mod
     from rivretrieve._internal.providers.de_bayern import parse as parse_mod
 
     root = retained_evidence_root / "maintenance/observations/de_bayern/retrieval"
@@ -788,7 +860,7 @@ def test_retained_de_bayern_retrieval_witnesses_replay_cleanly(retained_evidence
     rw_hist = engine.RenderedWindow("1901", "1905", bounds=fw_hist)
     prods = tuple(ProductId(p) for p in ("discharge_daily_mean", "discharge_daily_max", "discharge_daily_min"))
     url_hist = "https://www.gkd.bayern.de/de/fluesse/abfluss/iller_lech/kempten-11402001/jahreswerte/tabelle"
-    acq_hist = fetch_mod.fetch(
+    acq_hist = _acquire_de_bayern(
         ("11402001",),
         prods,
         dict.fromkeys(prods, (rw_hist,)),
@@ -816,7 +888,7 @@ def test_retained_de_bayern_retrieval_witnesses_replay_cleanly(retained_evidence
     )
     rw_sum = engine.RenderedWindow("2024-05-31", "2024-06-08", bounds=fw_sum)
     url_sum = "https://www.gkd.bayern.de/de/fluesse/abfluss/kelheim/muenchen-16005701/messwerte/tabelle"
-    acq_sum = fetch_mod.fetch(
+    acq_sum = _acquire_de_bayern(
         ("16005701",),
         (ProductId("discharge_subdaily"),),
         {ProductId("discharge_subdaily"): (rw_sum,)},
