@@ -94,6 +94,7 @@ for provider_id in provider_ids:
         "de_pegelonline",
         "de_rlp",
         "ee_est",
+        "es_cedex",
         "fr_hubeau",
         "ie_opw",
         "il_iwa",
@@ -223,6 +224,21 @@ assert ee_est_summary["station_name"] == "Ahja HJ"
 assert ee_est_summary["water_body_name"] == "Ahja jõgi"
 assert ee_est_summary["drainage_area_km2"] == 896.51
 assert ee_est_summary["elevation_m"] is None
+
+es_cedex_summary = rr.metadata(rr.find(provider="es_cedex", station="1510"), extra=True).row(0, named=True)
+assert es_cedex_summary["station_name"] == "ESCABANAS"
+assert es_cedex_summary["water_body_name"] == "CEE"
+assert es_cedex_summary["drainage_area_km2"] == 5.0
+assert es_cedex_summary["elevation_m"] == 13.0
+assert es_cedex_summary["elevation_datum"] is None
+assert es_cedex_summary["gr_cuenca"] == "GALICIA COSTA"
+assert es_cedex_summary["suprcnc"] == 102.0
+es_cedex_zero = rr.metadata(rr.find(provider="es_cedex", station="1299"), extra=True).row(0, named=True)
+assert es_cedex_zero["station_name"] == "SANTIANES DE TORNIN"
+assert es_cedex_zero["drainage_area_km2"] == 463.0
+assert es_cedex_zero["elevation_m"] == 0.0
+assert es_cedex_zero["elevation_datum"] is None
+assert es_cedex_zero["observ1"] == "FALTA FIABILIDAD EN CURVA DE GASTO, NO SE PUBLICAN Q PARA TODAS LAS H"
 
 ie_opw_summary = rr.metadata(rr.find(provider="ie_opw", station="01041"), extra=True).row(0, named=True)
 assert ie_opw_summary["station_name"] == "Sandy Mills"

@@ -149,6 +149,7 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.de_pegelonline import series as de_pegelonline_series
     from rivretrieve._internal.providers.de_rlp import series as de_rlp_series
     from rivretrieve._internal.providers.dk_vanda import series as dk_vanda_series
+    from rivretrieve._internal.providers.es_cedex import series as es_cedex_series
     from rivretrieve._internal.providers.it_arpae import series as it_arpae_series
     from rivretrieve._internal.providers.it_bolzano import series as it_bolzano_series
     from rivretrieve._internal.providers.it_piemonte import series as it_piemonte_series
@@ -224,6 +225,9 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     dk_map_b = dk_vanda_series.series_mappings(27)
     assert dk_map_a is not dk_map_b
     assert dk_map_a["result"] is dk_map_b["result"]
+
+    assert es_cedex_series.physical_facts("caudal") is es_cedex_series.physical_facts("caudal")
+    assert es_cedex_series.physical_facts("altura") is es_cedex_series.physical_facts("altura")
 
     it_spec = next(iter(it_arpae_series.SPECS_BY_PRODUCT_ID.values()))
     assert it_arpae_series.product_physical_facts(it_spec) is it_arpae_series.product_physical_facts(it_spec)

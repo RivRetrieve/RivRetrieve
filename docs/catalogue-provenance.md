@@ -72,7 +72,7 @@ pinned by `tests/test_provider_row_withholding.py`.
 
 `ORIGIN_GATE_ENROLLED_PROVIDERS` in `catalogue_origins.py` is the executable certification boundary.
 Every provider in `ORIGIN_GATE_ENROLLED_PROVIDERS` has complete audited catalogue origin declarations.
-All 39 providers across 31 countries are enrolled: 36 live providers and Canada, Chile, and Poland with bulk
+All 40 providers across 32 countries are enrolled: 36 live providers and Canada, Chile, Poland, and Spain with bulk
 stores. Certification concerns catalogue
 origins; it does not activate observation retrieval.
 

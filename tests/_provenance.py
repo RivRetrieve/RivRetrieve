@@ -230,6 +230,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         "maintenance/catalogue/de_rlp/official/selection.json": "declarations/de_rlp/catalogue.json",
         "maintenance/catalogue/dk_vanda/official/selection.json": "declarations/dk_vanda/catalogue.json",
         "maintenance/catalogue/ee_est/official/selection.json": "declarations/ee_est/catalogue.json",
+        "maintenance/catalogue/es_cedex/official/selection.json": "declarations/es_cedex/catalogue.json",
         "maintenance/catalogue/ie_opw/official/selection.json": "declarations/ie_opw/catalogue.json",
         "maintenance/catalogue/il_iwa/official/selection.json": "declarations/il_iwa/catalogue.json",
         "maintenance/catalogue/is_imo/official/selection.json": "declarations/is_imo/catalogue.json",
