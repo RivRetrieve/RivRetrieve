@@ -2,6 +2,7 @@
 
 BUILTIN_PROVIDER_IDS = (
     "ar_ina",
+    "ar_snih",
     "at_ehyd",
     "au_bom",
     "ba_fhmzbih",
@@ -13,7 +14,9 @@ BUILTIN_PROVIDER_IDS = (
     "cl_dga",
     "co_ideam",
     "cz_chmi",
+    "de_bayern",
     "de_pegelonline",
+    "de_rlp",
     "dk_vanda",
     "ee_est",
     "fi_syke",

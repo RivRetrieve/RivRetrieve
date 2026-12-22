@@ -174,9 +174,22 @@ def test_metadata_projection_preserves_source_values_nulls_units_and_datum():
                 "catchment-area": [12.5, 8.0],
                 "station-level": [None, 2.0],
                 "station_altitude_datum": ["Ordnance Datum", "Malin Head"],
+                "location": ["Bridge", "Weir"],
+                "measuring-authority-id": ["EA", "DFI"],
+                "measuring-authority-station-id": ["A1", "B2"],
+                "hydrometric-area": [39, 201],
+                "opened": ["1957", "1980-01-01"],
+                "closed": [None, "2020-06-30"],
+                "station-type": ["Crump weir", "Velocity area"],
+                "factors-affecting-runoff": ["N", "G,E"],
+                "benchmark": [True, False],
+                "nhmp": [False, True],
+                "feh-pooling": [True, False],
+                "feh-qmed": [True, True],
+                "live-data": [True, False],
             }
         ),
-        RetrievedAt(datetime(2026, 11, 6, tzinfo=UTC)),
+        RetrievedAt(datetime(2026, 12, 21, tzinfo=UTC)),
     )
     metadata, catalog = build_station_metadata_v4(
         "uk_nrfa", native, build_stations(native), STATION_CATALOGUE_ORIGINS["station_id"], STATION_METADATA_FIELDS
@@ -186,10 +199,15 @@ def test_metadata_projection_preserves_source_values_nulls_units_and_datum():
     assert metadata["elevation_datum"].to_list() == ["Ordnance Datum", "Malin Head"]
     assert metadata["drainage_area_km2"].to_list() == [12.5, 8.0]
     assert metadata["station_name"].to_list() == ["Example Gauge", "Closed Gauge"]
+    assert metadata["hydrometric-area"].to_list() == [39, 201]
+    assert metadata["opened"].to_list() == ["1957", "1980-01-01"]
+    assert metadata["benchmark"].to_list() == [True, False]
     by_field = {entry["source_field"]: entry for entry in catalog if entry["source_field"] is not None}
     assert by_field["station-level"]["dtype"] == "Float64"
     assert by_field["station-level"]["source_unit"] == "m"
     assert by_field["catchment-area"]["source_unit"] == "km²"
+    assert by_field["hydrometric-area"]["dtype"] == "Int64"
+    assert by_field["benchmark"]["dtype"] == "Boolean"
 
 
 def test_native_preparation_refuses_lossy_scalar_inference():
@@ -266,10 +284,23 @@ def test_publication_encodes_catalogue_only_descriptions_and_crs_support(tmp_pat
                 "catchment-area": [12.0],
                 "station-level": [3.0],
                 "station_altitude_datum": ["Ordnance Datum"],
+                "location": ["Bridge"],
+                "measuring-authority-id": ["EA"],
+                "measuring-authority-station-id": ["A1"],
+                "hydrometric-area": [39],
+                "opened": ["1957"],
+                "closed": pl.Series([None], dtype=pl.String),
+                "station-type": ["Crump weir"],
+                "factors-affecting-runoff": ["N"],
+                "benchmark": [True],
+                "nhmp": [False],
+                "feh-pooling": [True],
+                "feh-qmed": [True],
+                "live-data": [True],
                 "data-summary": [{"data-types": [{"data-type": "gdf", "first": "2000-01-01", "last": "2020-01-01"}]}],
             }
         ),
-        RetrievedAt(datetime(2026, 11, 6, tzinfo=UTC)),
+        RetrievedAt(datetime(2026, 12, 21, tzinfo=UTC)),
     )
     generated = build_catalogue(native, origins.STATION_CATALOGUE_ORIGINS)
 

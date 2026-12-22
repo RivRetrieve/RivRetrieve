@@ -73,12 +73,13 @@ NATIVE_STATION_SCHEMA = pl.Schema(
         "height": pl.Float64,
         "basin_name": pl.String,
         "subbasin_name": pl.String,
+        "macroarea_name": pl.String,
         "region_name": pl.String,
         "province_name": pl.String,
         "municipality_name": pl.String,
         "owner": pl.String,
         "maintainer": pl.String,
-        "river_gauge_datum_m": pl.Float64,
+        "river_gauge_datum": pl.Float64,
         "dballe_id": pl.String,
         "dballe_network": pl.String,
         "lon_e5": pl.Int64,
@@ -238,6 +239,7 @@ def _build_station_rows_and_associations(
 
         basin_obj = cast("dict[str, object] | None", rt_match.get("basin"))
         subbasin_obj = cast("dict[str, object] | None", rt_match.get("subbasin"))
+        macroarea_obj = cast("dict[str, object] | None", rt_match.get("macroarea"))
         region_obj = cast("dict[str, object] | None", rt_match.get("region"))
         province_obj = cast("dict[str, object] | None", rt_match.get("province"))
         muni_obj = cast("dict[str, object] | None", rt_match.get("municipality"))
@@ -287,6 +289,11 @@ def _build_station_rows_and_associations(
                 "subbasin_name": (
                     str(subbasin_obj["name"]) if isinstance(subbasin_obj, dict) and subbasin_obj.get("name") else None
                 ),
+                "macroarea_name": (
+                    str(macroarea_obj["name"])
+                    if isinstance(macroarea_obj, dict) and macroarea_obj.get("name")
+                    else None
+                ),
                 "region_name": (
                     str(region_obj["name"]) if isinstance(region_obj, dict) and region_obj.get("name") else None
                 ),
@@ -298,7 +305,7 @@ def _build_station_rows_and_associations(
                 ),
                 "owner": str(st["owner"]) if st.get("owner") is not None else None,
                 "maintainer": str(st["maintainer"]) if st.get("maintainer") is not None else None,
-                "river_gauge_datum_m": datum_m,
+                "river_gauge_datum": datum_m,
                 "dballe_id": dballe_id,
                 "dballe_network": dballe_network,
                 "lon_e5": lon_e5,
@@ -373,6 +380,7 @@ def _build_station_rows_and_associations(
             )
             basin_obj = cast("dict[str, object] | None", rv.get("basin"))
             subbasin_obj = cast("dict[str, object] | None", rv.get("subbasin"))
+            macroarea_obj = cast("dict[str, object] | None", rv.get("macroarea"))
             region_obj = cast("dict[str, object] | None", rv.get("region"))
             province_obj = cast("dict[str, object] | None", rv.get("province"))
             muni_obj = cast("dict[str, object] | None", rv.get("municipality"))
@@ -397,6 +405,11 @@ def _build_station_rows_and_associations(
                         if isinstance(subbasin_obj, dict) and subbasin_obj.get("name")
                         else None
                     ),
+                    "macroarea_name": (
+                        str(macroarea_obj["name"])
+                        if isinstance(macroarea_obj, dict) and macroarea_obj.get("name")
+                        else None
+                    ),
                     "region_name": (
                         str(region_obj["name"]) if isinstance(region_obj, dict) and region_obj.get("name") else None
                     ),
@@ -410,7 +423,7 @@ def _build_station_rows_and_associations(
                     ),
                     "owner": str(owner_obj["name"]) if isinstance(owner_obj, dict) and owner_obj.get("name") else None,
                     "maintainer": str(mgr_obj["name"]) if isinstance(mgr_obj, dict) and mgr_obj.get("name") else None,
-                    "river_gauge_datum_m": None,
+                    "river_gauge_datum": None,
                     "dballe_id": dballe_id,
                     "dballe_network": net,
                     "lon_e5": lon_e5,
@@ -763,8 +776,8 @@ def write_catalogue(
             "lon_e5": int(row["lon_e5"]),
             "lat_e5": int(row["lat_e5"]),
         }
-        if row["river_gauge_datum_m"] is not None:
-            entry["river_gauge_datum_m"] = float(row["river_gauge_datum_m"])
+        if row["river_gauge_datum"] is not None:
+            entry["river_gauge_datum_m"] = float(row["river_gauge_datum"])
         if row["portata_istantanea_network"] is not None:
             entry["portata_istantanea_network"] = row["portata_istantanea_network"]
         if row["water_temperature_dballe_id"] is not None:

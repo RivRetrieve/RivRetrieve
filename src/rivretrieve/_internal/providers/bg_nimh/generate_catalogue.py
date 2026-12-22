@@ -72,15 +72,15 @@ _HOMOGLYPH_TO_CYRILLIC = str.maketrans("oOcaATeEpPxX", "оОсаАТеЕрРхХ
 STATION_SOURCE_SCHEMA = pl.Schema(
     {
         "station_id": pl.String,
-        "legacy_station_id": pl.String,
-        "river_name": pl.String,
-        "station_name": pl.String,
-        "basin_district": pl.String,
-        "wfd_water_body_id": pl.String,
+        "стар № ХМС": pl.String,
+        "река": pl.String,
+        "пункт": pl.String,
+        "БАСЕЙН": pl.String,
+        "водно тяло": pl.String,
         "latitude": pl.Float64,
         "longitude": pl.Float64,
         "regime": pl.String,
-        "stage_measurement_frequency": pl.String,
+        "честота (воден стоеж)": pl.String,
         "is_canal": pl.Boolean,
     }
 )
@@ -192,14 +192,14 @@ def parse_registar_pdf(pdf_bytes: bytes) -> list[dict[str, object]]:
             operational.append(
                 {
                     "station_id": station_id,
-                    "legacy_station_id": legacy_id,
-                    "river_name": river_name,
-                    "station_name": station_name,
-                    "wfd_water_body_id": wfd,
+                    "стар № ХМС": legacy_id,
+                    "река": river_name,
+                    "пункт": station_name,
+                    "водно тяло": wfd,
                     "latitude": lat,
                     "longitude": lon,
                     "regime": "оперативна",
-                    "stage_measurement_frequency": freq,
+                    "честота (воден стоеж)": freq,
                     "is_canal": station_id in DIVERSION_CANAL_STATIONS,
                 }
             )
@@ -227,7 +227,7 @@ def parse_reki_const(csv_bytes: bytes) -> dict[str, dict[str, str]]:
         basin = normalize_cyrillic_homoglyphs((row.get("БАСЕЙН") or "").strip())
         if not basin:
             raise FatalContractError(f"Missing basin district for station {station_id} in rekiDataConstB.txt")
-        records[station_id] = {"basin_district": basin}
+        records[station_id] = {"БАСЕЙН": basin}
     if not records:
         raise FatalContractError("rekiDataConstB.txt contains no station rows")
     return records
@@ -256,7 +256,7 @@ def station_native_table(
     merged = [
         {
             **row,
-            "basin_district": reki_by_id[str(row["station_id"])]["basin_district"],
+            "БАСЕЙН": reki_by_id[str(row["station_id"])]["БАСЕЙН"],
         }
         for row in pdf_rows
     ]

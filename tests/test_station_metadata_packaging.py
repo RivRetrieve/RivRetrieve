@@ -81,6 +81,7 @@ for provider_id in provider_ids:
     frames.append(rr.metadata(selections[-1]))
     if provider_id in {
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "be_wal",
         "bg_nimh",
@@ -89,7 +90,9 @@ for provider_id in provider_ids:
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_bayern",
         "de_pegelonline",
+        "de_rlp",
         "ee_est",
         "fr_hubeau",
         "ie_opw",
@@ -237,6 +240,18 @@ assert it_piemonte_summary["drainage_area_km2"] == 3976.0
 assert it_piemonte_summary["elevation_m"] == 240.0
 it_piemonte_fallback = rr.find(provider="it_piemonte", station="PIE-004233-901")
 assert rr.metadata(it_piemonte_fallback).row(0, named=True)["drainage_area_km2"] == 213.0
+
+de_rlp_summary = rr.metadata(rr.find(provider="de_rlp", station="2718040300"), extra=True).row(0, named=True)
+assert de_rlp_summary["station_name"] == "Altenahr"
+assert de_rlp_summary["water_body_name"] == "Ahr"
+assert de_rlp_summary["drainage_area_km2"] is None
+assert de_rlp_summary["elevation_m"] == 160.522
+assert de_rlp_summary["elevation_datum"] == "DHHN2016"
+assert de_rlp_summary["pnp"] == "160,522(DHHN2016)"
+de_rlp_burgen = rr.metadata(rr.find(provider="de_rlp", station="2698070000"), extra=True).row(0, named=True)
+assert de_rlp_burgen["elevation_m"] == 88977.0
+assert de_rlp_burgen["elevation_datum"] == "DHHN2016"
+assert de_rlp_burgen["pnp"] == "88977(DHHN2016)"
 
 thames = rr.metadata(rr.find(provider="uk_nrfa", station="39001")).row(0, named=True)
 assert thames["elevation_m"] == 4.7

@@ -66,6 +66,17 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_monthly_min",
         "stage_weekly_mean",
     ],
+    "ar_snih": [
+        "discharge_annual_max_daily_mean",
+        "discharge_annual_min_daily_mean",
+        "discharge_daily_max_instantaneous",
+        "discharge_daily_mean",
+        "discharge_daily_min_instantaneous",
+        "discharge_monthly_mean",
+        "stage",
+        "stage_telemetry_raw",
+        "water_temperature",
+    ],
     "at_ehyd": [
         "owf_abfl_monatsmaxima",
         "owf_abfl_monatsminima",
@@ -235,12 +246,32 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_hourly_mean",
         "water_temperature_daily_mean",
     ],
+    "de_bayern": [
+        "discharge_daily_max",
+        "discharge_daily_mean",
+        "discharge_daily_min",
+        "discharge_subdaily",
+        "stage_daily_max",
+        "stage_daily_mean",
+        "stage_daily_min",
+        "stage_subdaily",
+        "temperature_daily_max",
+        "temperature_daily_mean",
+        "temperature_daily_min",
+        "temperature_subdaily",
+    ],
     "de_pegelonline": [
         "Q",
         "TRM",
         "TRM_WT",
         "W",
         "WT",
+    ],
+    "de_rlp": [
+        "P15_Q",
+        "P15_W",
+        "PTM_Q",
+        "PTM_W",
     ],
     "dk_vanda": [
         "discharge",
@@ -443,11 +474,14 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
 EXPECTED_PRODUCT_IDS = sorted(
     set(EXPECTED_PRODUCT_IDS)
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ar_ina"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["ar_snih"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["at_ehyd"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["be_wal"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["bg_nimh"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_bayern"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_bolzano"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_pegelonline"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_rlp"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ch_foen"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["co_ideam"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["pe_senamhi"])
@@ -491,6 +525,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
     result = rr.providers()
     assert result.get_column("provider_id").to_list() == [
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "au_bom",
         "ba_fhmzbih",
@@ -502,7 +537,9 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_bayern",
         "de_pegelonline",
+        "de_rlp",
         "dk_vanda",
         "ee_est",
         "fi_syke",

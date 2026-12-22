@@ -29,9 +29,23 @@ STATION_METADATA_NOTICE = (
     "unchanged. Processing and publication of this projection: RivRetrieve."
 )
 
+_METEO_LT_API_URL = "https://api.meteo.lt/"
+
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
-    StationMetadataField("name", "String", core_column="station_name"),
-    StationMetadataField("waterBody", "String", core_column="water_body_name"),
+    StationMetadataField(
+        "name",
+        "String",
+        core_column="station_name",
+        description="Hydrological station name in the Meteo.lt API.",
+        reference_url=_METEO_LT_API_URL,
+    ),
+    StationMetadataField(
+        "waterBody",
+        "String",
+        core_column="water_body_name",
+        description="Water-body name associated with the hydrological station in the Meteo.lt API.",
+        reference_url=_METEO_LT_API_URL,
+    ),
 )
 
 STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] = {

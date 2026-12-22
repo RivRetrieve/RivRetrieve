@@ -97,7 +97,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
 
     covered_providers = {pid for service in effective.services for pid in service.provider_ids}
     assert covered_providers == set(BUILTIN_PROVIDER_IDS)
-    assert len(covered_providers) == 32
+    assert len(covered_providers) == 35
 
     df = effective.to_polars()
     assert not df.is_empty()
@@ -1017,6 +1017,28 @@ def test_it_arpae_service_policy_declares_three_overridable_services() -> None:
     assert relaxed_by_id["it_arpae.eve_rest"].max_in_flight == 4
 
 
+def test_ar_snih_service_policy_uses_overridable_recommendation() -> None:
+    effective = rr.policy("ar_snih")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "ar_snih.portal"
+    assert svc.host_origins == ("https://snih.hidricosargentina.gob.ar",)
+    assert svc.operations == ("observations", "catalogue_capture")
+    assert svc.minimum_interval_seconds == 0.5
+    assert svc.max_in_flight == 2
+    assert svc.request_window_days is None
+    assert "no numeric rate limit" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "ar_snih",
+        policy=RequestPolicy(
+            services={"ar_snih.portal": ServicePolicyOverride(minimum_interval_seconds=0.25, max_in_flight=4)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.25
+    assert relaxed.services[0].max_in_flight == 4
+
+
 def test_it_piemonte_service_policy_declares_three_overridable_services() -> None:
     effective = rr.policy("it_piemonte")
     by_id = {svc.service_id: svc for svc in effective.services}
@@ -1062,6 +1084,29 @@ def test_bg_nimh_service_policy_uses_overridable_recommendation() -> None:
     )
     assert relaxed.services[0].minimum_interval_seconds == 0.5
     assert relaxed.services[0].max_in_flight == 4
+
+
+def test_de_rlp_service_policy_uses_overridable_recommendation() -> None:
+    effective = rr.policy("de_rlp")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "de_rlp.restdienste"
+    assert svc.host_origins == ("https://restdienste.rlp-umwelt.de",)
+    assert svc.operations == ("observations", "catalogue_capture")
+    assert svc.minimum_interval_seconds == 1.0
+    assert svc.max_in_flight == 1
+    assert svc.timeout_seconds == 60.0
+    assert svc.request_window_days is None
+    assert "no numeric rate limit" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "de_rlp",
+        policy=RequestPolicy(
+            services={"de_rlp.restdienste": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 2
 
 
 def test_it_bolzano_service_policy_uses_overridable_recommendation() -> None:

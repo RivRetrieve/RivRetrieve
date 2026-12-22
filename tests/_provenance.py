@@ -219,12 +219,15 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         "maintenance/catalogue/au_bom/official/catalogue.json": "maintenance/catalogue/au_bom/official/catalogue.json",
         "maintenance/catalogue/usgs_nwis/retention.json": "declarations/usgs_nwis/retention.json",
         "maintenance/catalogue/ar_ina/official/selection.json": "declarations/ar_ina/catalogue.json",
+        "maintenance/catalogue/ar_snih/official/selection.json": "declarations/ar_snih/catalogue.json",
         "maintenance/catalogue/at_ehyd/official/selection.json": "declarations/at_ehyd/catalogue.json",
         "maintenance/catalogue/be_wal/official/selection.json": "declarations/be_wal/catalogue.json",
         "maintenance/catalogue/bg_nimh/official/selection.json": "declarations/bg_nimh/catalogue.json",
         "maintenance/catalogue/ch_foen/official/selection.json": "declarations/ch_foen/official_catalogue.json",
         "maintenance/catalogue/cl_dga/official/selection.json": "declarations/cl_dga/catalogue.json",
         "maintenance/catalogue/co_ideam/official/selection.json": "declarations/co_ideam/catalogue.json",
+        "maintenance/catalogue/de_bayern/official/selection.json": "declarations/de_bayern/catalogue.json",
+        "maintenance/catalogue/de_rlp/official/selection.json": "declarations/de_rlp/catalogue.json",
         "maintenance/catalogue/dk_vanda/official/selection.json": "declarations/dk_vanda/catalogue.json",
         "maintenance/catalogue/ee_est/official/selection.json": "declarations/ee_est/catalogue.json",
         "maintenance/catalogue/ie_opw/official/selection.json": "declarations/ie_opw/catalogue.json",
@@ -370,12 +373,26 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             )
     default_impl = (catalogue_declaration.repository_path, catalogue_declaration.symbol)
     custom_metadata_impls = {
+        "ar_snih": ("src/rivretrieve/_internal/providers/ar_snih/station_metadata.py", "project_station_metadata"),
         "at_ehyd": ("src/rivretrieve/_internal/providers/at_ehyd/station_metadata.py", "project_station_metadata"),
         "ch_foen": (
             "src/rivretrieve/_internal/providers/ch_foen/station_metadata.py",
             "project_official_station_metadata",
         ),
+        "cl_dga": ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "project_station_metadata"),
         "fr_hubeau": ("src/rivretrieve/_internal/providers/fr_hubeau/station_metadata.py", "project_station_metadata"),
+        "fr_hydroportail": (
+            "src/rivretrieve/_internal/providers/fr_hydroportail/station_metadata.py",
+            "project_station_metadata",
+        ),
+        "it_bolzano": (
+            "src/rivretrieve/_internal/providers/it_bolzano/station_metadata.py",
+            "project_station_metadata",
+        ),
+        "it_piemonte": (
+            "src/rivretrieve/_internal/providers/it_piemonte/station_metadata.py",
+            "project_station_metadata",
+        ),
         "pe_senamhi": (
             "src/rivretrieve/_internal/providers/pe_senamhi/station_metadata.py",
             "project_station_metadata",

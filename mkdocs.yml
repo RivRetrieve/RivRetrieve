@@ -105,6 +105,7 @@ nav:
   - Station Map: map.md
   - Providers:
       - Argentina (INA): providers/ar_ina.md
+      - Argentina (SNIH): providers/ar_snih.md
       - Australia (BoM): providers/au_bom.md
       - Austria (eHYD): providers/at_ehyd.md
       - Belgium (Wallonia): providers/be_wal.md
@@ -120,7 +121,9 @@ nav:
       - Finland (Syke): providers/fi_syke.md
       - France (Hub'Eau): providers/fr_hubeau.md
       - France (HydroPortail): providers/fr_hydroportail.md
+      - Germany (Bavaria, LfU GKD Bayern): providers/de_bayern.md
       - Germany (PEGELONLINE): providers/de_pegelonline.md
+      - Germany (Rhineland-Palatinate, LfU RLP): providers/de_rlp.md
       - Ireland (OPW): providers/ie_opw.md
       - Italy (Emilia-Romagna, ARPAE): providers/it_arpae.md
       - Italy (South Tyrol, Bolzano): providers/it_bolzano.md

@@ -77,7 +77,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "907c64d73a56b091a3d9b0a85441e67ff987905d72747d0611c3b16bba088bf4",
+      "sha256": "cde9573b46a67afe18ae6a9b6f061efe96980f4dd479a54729650f65b7e9378b",
       "contentSize": "21780 B"
     },
     {
@@ -85,8 +85,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "07e2d5c48726d53891be45b7e123b1e049583d6c67f0d05d605c655720fa920f",
-      "contentSize": "2683 B"
+      "sha256": "230687b097549486ea0333eb5cca79c1e06dcb43f2e1c2b7083a7486669bc4b3",
+      "contentSize": "2855 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -101,31 +101,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "f0f3c0d1c3429e17df4c7bf19c2a7daab405f0eb7ce3c997c861bd95251b2956",
-      "contentSize": "2322 B"
+      "sha256": "42a5461bd54f5ccc67c1cebac70042974a360c422d880c2b9fb01fa893a60155",
+      "contentSize": "2427 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "a9245753a47754c174136293575f5961a0814d3846f5b966267060c1629e85ce",
-      "contentSize": "1365 B"
+      "sha256": "4da3b52b97ad0209ec1a1506e983e37ba10521f2c661658a5be17fad64e9c5b1",
+      "contentSize": "1362 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "76fb20a763f3443876de8de7e64ce129a11bf503963afae682f3d18133b5e597",
-      "contentSize": "1561 B"
+      "sha256": "c81a530e8ed1fbc178dba6faf2df7346a5d20c6d667c55864e51e75b3aaae175",
+      "contentSize": "1582 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "5f213eb1107408220d196959d8be5a9feb077aac0ddeb55f5ac6d3f15400dd32",
+      "sha256": "bb68d9bcb287b3332dc3b2f067ce39f44efb80bef2dd4d11569cf3c8b07f6c0e",
       "contentSize": "118 B"
     },
     {
@@ -157,16 +157,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "393cf67b7a2312ece2503a92fe9031383f812648e711fffbc225ac6d71aa2061",
-      "contentSize": "4133 B"
+      "sha256": "bdec5f4915bad7633084fb5cde6ba7c0a50aa28af37e3c4e63d1941409545790",
+      "contentSize": "6851 B"
     },
     {
       "@id": "metadata_fields.json",
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "9f576bc7aec526a727794ad47bf6e221849eb0ec136451596028163e79023586",
-      "contentSize": "725 B"
+      "sha256": "bfb292e81d18805ee0fe75bba9ed9129fefff19c3b29920b61f8674e56ef72ba",
+      "contentSize": "2231 B"
     }
   ],
   "recordSet": [
@@ -891,7 +891,7 @@
           },
           "subjectOf": {
             "@type": "sc:CreativeWork",
-            "identifier": "metadata.registar_xmc_nimh_2025.station_name",
+            "identifier": "metadata.registar_xmc_nimh_2025.пункт",
             "url": "provenance_facts.parquet",
             "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
             "description": "Select the exact name key in provenance_facts."
@@ -911,7 +911,7 @@
           },
           "subjectOf": {
             "@type": "sc:CreativeWork",
-            "identifier": "metadata.registar_xmc_nimh_2025.river_name",
+            "identifier": "metadata.registar_xmc_nimh_2025.река",
             "url": "provenance_facts.parquet",
             "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
             "description": "Select the exact name key in provenance_facts."
@@ -955,9 +955,89 @@
               "column": "elevation_datum"
             }
           }
+        },
+        {
+          "@id": "station_metadata/%D1%81%D1%82%D0%B0%D1%80%20%E2%84%96%20%D0%A5%D0%9C%D0%A1",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "стар № ХМС"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.registar_xmc_nimh_2025.стар № ХМС",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/%D0%B2%D0%BE%D0%B4%D0%BD%D0%BE%20%D1%82%D1%8F%D0%BB%D0%BE",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "водно тяло"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.registar_xmc_nimh_2025.водно тяло",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/%D1%87%D0%B5%D1%81%D1%82%D0%BE%D1%82%D0%B0%20%28%D0%B2%D0%BE%D0%B4%D0%B5%D0%BD%20%D1%81%D1%82%D0%BE%D0%B5%D0%B6%29",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "честота (воден стоеж)"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.registar_xmc_nimh_2025.честота (воден стоеж)",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/%D0%91%D0%90%D0%A1%D0%95%D0%99%D0%9D",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "БАСЕЙН"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.reki_data_const_b.БАСЕЙН",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
         }
       ],
-      "description": "Station metadata from Bulgaria's National Institute of Meteorology and Hydrology (НИМХ / NIMH), combining NIMH's 2025 Hydrometric Station Register (https://hydro.bg/bg/data/Registar_XMC_NIMH_2025.pdf) and NIMH Open Data static metadata (https://info.meteo.bg/openData/static/rekiDataConstB.txt), reused under NIMH Open Data Terms (Directive (EU) 2019/1024, Directive 2003/4/EC, and INSPIRE Directive 2007/2/EC). RivRetrieve selected the 68 operational ('оперативна') stations, normalized Latin/Cyrillic homoglyphs in register text, and projected station_name and water_body_name from the 2025 Hydrometric Register."
+      "description": "Station metadata from Bulgaria's National Institute of Meteorology and Hydrology (НИМХ / NIMH), combining NIMH's 2025 Hydrometric Station Register (https://hydro.bg/bg/data/Registar_XMC_NIMH_2025.pdf) and NIMH Open Data static metadata (https://info.meteo.bg/openData/static/rekiDataConstB.txt), reused under NIMH Open Data Terms (Directive (EU) 2019/1024, Directive 2003/4/EC, and INSPIRE Directive 2007/2/EC). RivRetrieve selected the 68 operational ('оперативна') stations, normalized Latin/Cyrillic homoglyphs in Cyrillic register text cells, and preserved verbatim Bulgarian column headers (пункт, река, стар № ХМС, водно тяло, честота (воден стоеж), and БАСЕЙН)."
     },
     {
       "@id": "provenance_facts",
@@ -1495,8 +1575,8 @@
     "@type": "sc:MediaObject",
     "identifier": "bg-nimh-native-parquet",
     "name": "Adopted retained input",
-    "sha256": "a640321f83f829a700be7b64a8ffebc7b484f416c527ffd93c49d255b349c816",
-    "contentSize": "8425 B",
+    "sha256": "5faafc0e8c81e321670814f367fcc804c29bdb14b95ceda3309afdf7de95618f",
+    "contentSize": "8460 B",
     "additionalProperty": [
       {
         "@type": "sc:PropertyValue",
@@ -1506,12 +1586,12 @@
       {
         "@type": "sc:PropertyValue",
         "name": "collection_id",
-        "value": "bg_nimh-catalogue-native-2026-11-30-v1"
+        "value": "bg_nimh-catalogue-native-2026-12-21-v1"
       },
       {
         "@type": "sc:PropertyValue",
         "name": "manifest_sha256",
-        "value": "1ed4ca63fb3fd9433eda802d641cdfe9351f4355c27a5c8fd69baa543b958b4b"
+        "value": "33a830fe9968e876baa57b3dca4970a23e4b560578d171cedff3b3af33a02812"
       },
       {
         "@type": "sc:PropertyValue",
