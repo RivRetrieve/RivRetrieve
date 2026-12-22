@@ -45,7 +45,6 @@ from rivretrieve._internal.catalogues.schemas import (
     StationCatalog,
     StationProductCatalog,
 )
-from rivretrieve._internal.catalogues.source_descriptions import generic_source_descriptions
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
@@ -59,72 +58,16 @@ from rivretrieve._internal.providers.es_aca.origins import (
     STATION_METADATA_NOTICE,
     build_acquisition_provenance,
 )
+from rivretrieve._internal.providers.es_aca.series import (
+    PRODUCT_SPECS,
+    catalogue_source_descriptions,
+    physical_facts,
+)
 
 _RESERVOIR_CODE_RE = re.compile(r"^E\d+$")
 _DRAINAGE_AREA_CONSTANT = "Superfície de conca drenada"
 _CATALONIA_LAT_BOUNDS = (40.5, 42.9)
 _CATALONIA_LON_BOUNDS = (0.1, 3.4)
-
-
-@dataclass(frozen=True, slots=True)
-class ProductSpec:
-    product_id: str
-    native_id: str
-    tipus_variable: str
-    observed_property: str
-    unit: str
-    avail_col: str
-    start_col: str
-    end_col: str
-    reason_prefix: str
-
-
-PRODUCT_SPECS: tuple[ProductSpec, ...] = (
-    ProductSpec(
-        product_id="daily_discharge",
-        native_id="hprm-xuw7:Cabal riu",
-        tipus_variable="Cabal riu",
-        observed_property="discharge",
-        unit="m3/s",
-        avail_col="daily_discharge_available",
-        start_col="daily_discharge_start",
-        end_col="daily_discharge_end",
-        reason_prefix="Empirical hprm-xuw7 daily census (Cabal riu)",
-    ),
-    ProductSpec(
-        product_id="daily_stage",
-        native_id="hprm-xuw7:Nivell riu",
-        tipus_variable="Nivell riu",
-        observed_property="stage",
-        unit="m",
-        avail_col="daily_stage_available",
-        start_col="daily_stage_start",
-        end_col="daily_stage_end",
-        reason_prefix="Empirical hprm-xuw7 daily census (Nivell riu)",
-    ),
-    ProductSpec(
-        product_id="5min_discharge",
-        native_id="mmzz-keb8+9evs-b5nk:Cabal riu",
-        tipus_variable="Cabal riu",
-        observed_property="discharge",
-        unit="m3/s",
-        avail_col="5min_discharge_available",
-        start_col="5min_discharge_start",
-        end_col="5min_discharge_end",
-        reason_prefix="Empirical mmzz-keb8/9evs-b5nk 5-min census (Cabal riu)",
-    ),
-    ProductSpec(
-        product_id="5min_stage",
-        native_id="mmzz-keb8+9evs-b5nk:Nivell riu",
-        tipus_variable="Nivell riu",
-        observed_property="stage",
-        unit="m",
-        avail_col="5min_stage_available",
-        start_col="5min_stage_start",
-        end_col="5min_stage_end",
-        reason_prefix="Empirical mmzz-keb8/9evs-b5nk 5-min census (Nivell riu)",
-    ),
-)
 
 NATIVE_SCHEMA = pl.Schema(
     {
@@ -448,8 +391,7 @@ def build_catalogue(
                 str(PROVIDER_ID),
                 spec.product_id,
                 spec.native_id,
-                observed_property=spec.observed_property,
-                unit=spec.unit,
+                physical_facts(spec.product_id),
             )
             for spec in PRODUCT_SPECS
         ],
@@ -476,14 +418,7 @@ def build_catalogue(
         "citation": terms.get("citation"),
     }
 
-    artifact = packaged_catalogue_artifact_from_components(
-        provider_info,
-        products,
-        stations,
-        station_products,
-        acquisition_provenance=provenance,
-    )
-    source_descriptions = generic_source_descriptions(artifact, None)
+    source_descriptions = catalogue_source_descriptions()
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -560,6 +495,31 @@ def _read_selection_and_originals(
             "wfs_capabilities",
             "wfs_describe_control_auto",
             "crs_witness_2bwe_vgpr",
+            "step3_hprm_daily_2018_05_14_16",
+            "step3_9evs_5min_EA089_2018_05_15",
+            "step3_9evs_5min_EA004_2018_05_15",
+            "step3_9evs_5min_EA052_2018_05_15",
+            "step3_hprm_codi_variable_census",
+            "step3_hprm_parallel_sample",
+            "step3_mmzz_2009_12_31_boundary",
+            "step3_9evs_2010_01_01_boundary",
+            "step3_mmzz_dst_2007_2008",
+            "step3_mmzz_EA052_2007_03_25_outage",
+            "step3_9evs_dst_2015_2018_2019",
+            "step3_mmzz_early_1996_1998",
+            "step3_9evs_month_hora_cadence",
+            "step3_hprm_exact_duplicates",
+            "step3_hprm_dup_conflict_check",
+            "step3_9evs_conflicting_duplicates",
+            "step3_null_valor_hprm",
+            "step3_null_valor_mmzz",
+            "step3_null_valor_9evs",
+            "step3_hprm_outliers_discharge",
+            "step3_hprm_outliers_stage",
+            "step3_hprm_negative_stage_rev1",
+            "step3_qualitat_dist_hprm",
+            "step3_qualitat_dist_mmzz",
+            "step3_qualitat_dist_9evs",
         }
     )
 
