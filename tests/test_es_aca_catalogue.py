@@ -8,6 +8,7 @@ from typing import Any
 import polars as pl
 import pytest
 
+import rivretrieve as rr
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionRecord,
     FactBinding,
@@ -552,3 +553,57 @@ def test_build_catalogue_reprojects_epsg25831_and_emits_v4_metadata_and_terms() 
     assert by_sid["EA072a"]["Superfície de conca drenada"] is None
     for withheld in ("OBJECTID", "VALOR_UTM_X", "VALOR_UTM_Y", "COD_UNIDAD_MEDIDA", "DESC_TIPO_CONSTANTE"):
         assert withheld not in meta_df.columns
+
+
+def test_packaged_es_aca_offline_discovery_metadata_and_policy() -> None:
+    selection = rr.find(provider="es_aca")
+    frame = rr.as_frame(selection)
+    assert frame["station_id"].n_unique() == 91
+    assert frame.height == 310
+    assert sorted(frame["product_id"].unique().to_list()) == [
+        "5min_discharge",
+        "5min_stage",
+        "daily_discharge",
+        "daily_stage",
+    ]
+    station_ids = set(frame["station_id"].unique().to_list())
+    assert {"EA005_C4005", "EA041", "EA111", "EA112", "EA072a"}.issubset(station_ids)
+    assert all(sid.startswith("EA") for sid in station_ids)
+    assert not any(sid in station_ids for sid in ("E01", "E06", "E07", "E12", "E13", "E14", "E16", "E18"))
+
+    core_meta = rr.metadata(selection)
+    assert core_meta.height == 91
+    assert core_meta["station_name"].null_count() == 0
+    assert core_meta["water_body_name"].null_count() == 91
+    assert core_meta["elevation_m"].null_count() == 91
+    assert core_meta["drainage_area_km2"].null_count() == 91
+
+    extra_meta = rr.metadata(selection, extra=True)
+    assert extra_meta.height == 91
+    for col in (
+        "DESC_CUENCA",
+        "DESC_SUBCUENCA",
+        "DESC_TERMINO_MUNICIPAL",
+        "DESC_TIPO_ESTACION",
+        "Superfície de conca drenada",
+    ):
+        assert col in extra_meta.columns
+    assert extra_meta["Superfície de conca drenada"].is_not_null().sum() == 90
+    ea072a = extra_meta.filter(pl.col("station_id") == "EA072a").to_dicts()[0]
+    assert ea072a["Superfície de conca drenada"] is None
+
+    fields = rr.metadata_fields("es_aca")
+    assert sorted(fields["column"].to_list()) == [
+        "DESC_CUENCA",
+        "DESC_ESTACION",
+        "DESC_SUBCUENCA",
+        "DESC_TERMINO_MUNICIPAL",
+        "DESC_TIPO_ESTACION",
+        "Superfície de conca drenada",
+    ]
+    station_name_row = fields.filter(pl.col("column") == "DESC_ESTACION").to_dicts()[0]
+    assert station_name_row["core_column"] == "station_name"
+
+    policy = rr.policy("es_aca")
+    service_ids = {svc.service_id for svc in policy.services}
+    assert service_ids == {"es_aca.socrata", "es_aca.sig_wfs"}

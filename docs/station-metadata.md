@@ -145,6 +145,7 @@ established. A dash means the provider declares no field for that role.
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | `oldStationNumber`, `operatorCvr`, `operatorName`, `operatorStationId`, `stationOwnerCvr`, `stationOwnerName`, `stationUid` |
 | [`ee_est`](providers/ee_est.md) | `nimi` | `veekogu_nimi` | `area` (km2) | — | `alg_kpv`, `ehak_tekst`, `kood`, `lopp_kpv`, `seisund`, `veekogu_kkr_kood`, `veekogu_tyyp_selg`, `veekogum_nimi`; `suudmest` (km) |
+| [`es_aca`](providers/es_aca.md) | `DESC_ESTACION` | — | — | — | `DESC_CUENCA`, `DESC_SUBCUENCA`, `DESC_TERMINO_MUNICIPAL`, `DESC_TIPO_ESTACION`, `Superfície de conca drenada` |
 | [`fi_syke`](providers/fi_syke.md) | `Nimi` | — | — | — | `JarviNimi`, `JarviNro`, `KuntaNimi`, `Nro`, `PaaVesalNimi`, `Tila_Id`, `VesalNimi` |
 | [`fr_hubeau`](providers/fr_hubeau.md) | `libelle_station` | `libelle_cours_eau`, `libelle_masse_eau` | `surface_bv` (km²) | `altitude_ref_alti_station` (m) | `altitude`, `altitude_site`, `code_bassin`, `code_commune`, `code_commune_station`, `code_cours_eau`, `code_departement`, `code_eu_bassin`, `code_eu_masse_eau`, `code_finalite_station`, `code_masse_eau`, `code_regime_station`, `code_region`, `code_sandre_reseau_station`, `code_site`, `code_sous_bassin`, `code_systeme_alti_site`, `code_troncon_hydro`, `date_fermeture_station`, `date_mise_en_service`, `date_mise_hors_service`, `date_ouverture_station`, `en_service`, `influence_locale_station`, `libelle_bassin`, `libelle_commune`, `libelle_departement`, `libelle_region`, `libelle_site`, `libelle_sous_bassin`, `nature_station`, `qualification_donnees_station`, `superficie_reelle`, `superficie_topo`, `type_entite_hydro`, `type_station` |
 | [`fr_hydroportail`](providers/fr_hydroportail.md) | `label` | — | — | — | `entityStatus`, `site_bookmarkCode`, `site_label` |
@@ -493,6 +494,20 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `lopp_kpv` | - | Yes | `Date` | - | `f_seirejaamad_hj` | End date of station operation in f_seirejaamad, when closed. | [Agency docs](https://keskkonnaandmed.envir.ee/) |
 | `seisund` | - | Yes | `String` | - | `f_seirejaamad_hj` | Operational status of the monitoring station in Estonian. | [Agency docs](https://keskkonnaandmed.envir.ee/) |
 | `area` | `drainage_area_km2` | No | `Float64` | `km2` | `estmodel_stations` | Not documented | - |
+
+</details>
+
+<details>
+<summary><code>es_aca</code> (6 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `DESC_ESTACION` | `station_name` | No | `String` | `aca_wfs_control_auto` | Official ACA automatic control-network station name. | [Agency docs](https://sig.gencat.cat/ows/AIGUA/wfs?SERVICE=WFS&REQUEST=DescribeFeatureType&VERSION=2.0.0&TYPENAMES=AIGUA:AIGUA_XARXES_CONTROL_AUTO) |
+| `DESC_CUENCA` | - | Yes | `String` | `aca_wfs_control_auto` | River basin name (conca) in ACA's automatic control network. | [Agency docs](https://sig.gencat.cat/ows/AIGUA/wfs?SERVICE=WFS&REQUEST=DescribeFeatureType&VERSION=2.0.0&TYPENAMES=AIGUA:AIGUA_XARXES_CONTROL_AUTO) |
+| `DESC_SUBCUENCA` | - | Yes | `String` | `aca_wfs_control_auto` | River sub-basin name (subconca) in ACA's automatic control network. | [Agency docs](https://sig.gencat.cat/ows/AIGUA/wfs?SERVICE=WFS&REQUEST=DescribeFeatureType&VERSION=2.0.0&TYPENAMES=AIGUA:AIGUA_XARXES_CONTROL_AUTO) |
+| `DESC_TERMINO_MUNICIPAL` | - | Yes | `String` | `aca_wfs_control_auto` | Municipality name (terme municipal) where the station is located. | [Agency docs](https://sig.gencat.cat/ows/AIGUA/wfs?SERVICE=WFS&REQUEST=DescribeFeatureType&VERSION=2.0.0&TYPENAMES=AIGUA:AIGUA_XARXES_CONTROL_AUTO) |
+| `DESC_TIPO_ESTACION` | - | Yes | `String` | `aca_wfs_control_auto` | ACA automatic control-network station type (Aforament, Aforament -riu, or Qualitat Superficials). | [Agency docs](https://sig.gencat.cat/ows/AIGUA/wfs?SERVICE=WFS&REQUEST=DescribeFeatureType&VERSION=2.0.0&TYPENAMES=AIGUA:AIGUA_XARXES_CONTROL_AUTO) |
+| `Superfície de conca drenada` | - | Yes | `Float64` | `aca_wfs_control_auto` | Not documented | - |
 
 </details>
 
