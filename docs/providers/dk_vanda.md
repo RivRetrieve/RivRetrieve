@@ -10,7 +10,7 @@
 | Read from | VandA's public API (`vandah.miljoeportal.dk`) |
 | Quantities | Discharge, water-level stage (a raw and a DVR90-corrected field) and water temperature |
 | Stations in the catalogue | 1,565. Availability depends on station and quantity |
-| Station metadata | Station name and drainage area. See [Fields by provider](../station-metadata.md#fields-by-provider) |
+| Station metadata | Station name, drainage area, plus owner, operator, and station-identifier extra fields. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit. Inspect with `rr.policy("dk_vanda")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms | Creative Commons CC0 1.0 (no attribution required). See [Terms and citation](#terms-and-citation) |
@@ -66,8 +66,9 @@ that distributes the data on the owners' behalf, not the measuring body itself.
 
 VandA's own station registry additionally lists a station owner and a field
 operator for each station (for example, station `25003918` lists Miljøstyrelsen
-as owner and DCE, Aarhus University as operator). RivRetrieve's catalogue does
-not currently surface these per-station fields.
+as owner and DCE, Aarhus University as operator). Pass `extra=True` to
+`rr.metadata(...)` to inspect these per-station owner, operator, CVR, and
+identifier fields verbatim alongside the core columns.
 
 Station coordinates are RivRetrieve's own reprojection of VandA's native
 coordinates (ETRS89 / UTM zone 32N, EPSG:25832) to EPSG:4326. VandA does not

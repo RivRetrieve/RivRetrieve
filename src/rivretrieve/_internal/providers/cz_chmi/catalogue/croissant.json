@@ -78,7 +78,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "3bc3d5bc225aaf54c2200f278fb2bd2dce2fcad21769ca016f9e8d3a15d1a153",
+      "sha256": "661034caf103a833d02267dad4c53d0bfa16514cd2d0b8b382d321a709b6e883",
       "contentSize": "10267 B"
     },
     {
@@ -86,8 +86,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "537b37b31aff94cc23f09f58b5896a87cada631fe3963bf66e1134f03ad5bce8",
-      "contentSize": "2761 B"
+      "sha256": "a0ba24fd9bd19a2057a090fe98e9ffb1ff873857003de64472425d5e78df9000",
+      "contentSize": "2775 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -102,31 +102,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "46e1d416e3cc80d6ffd3e870725683276425aa425dbfb1477484d8ed06565cf0",
-      "contentSize": "2228 B"
+      "sha256": "2f2504e38bc6af964303ec7995f9e9fefa654e7004518348dcb1661cb4c394d0",
+      "contentSize": "2253 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "fc1d35ff797fe1f6110d3d9a6d94908ad2ee2f09acff386c6d40af4e4f89a268",
-      "contentSize": "1406 B"
+      "sha256": "c4e7412f8acca1af321f6c2968eace3dc804e52b15abdd21eb1e55cc5cf1ff64",
+      "contentSize": "1417 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "c4a0addb7809967b1f93f254eed7ca7f2334d2fdfaf14291fef67193fd551e3a",
-      "contentSize": "1634 B"
+      "sha256": "e1cc2c4d0392b2f4a4a774e2cd1e987067e6158c5f957c3869064794de1e6de9",
+      "contentSize": "1649 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "3c2f9310b94c1b127e2a8d2eb02116e2ac436c02713040b2525ee57892e1bda7",
+      "sha256": "778bc733bf2a590e8e536c1c8fc163c9d066e548bfb51b5b5a53e9c3fe8e0182",
       "contentSize": "118 B"
     },
     {
@@ -158,16 +158,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "e374351887ac607242fc17653105c9991adbb5568134d6fb29c4aee8b370ef79",
-      "contentSize": "16921 B"
+      "sha256": "e4469b595a03fdd67d66c93b6fdfe8759ab8d7dca2a34f91b895def997ee87fd",
+      "contentSize": "21404 B"
     },
     {
       "@id": "metadata_fields.json",
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "e37d1b1cff9d63cc61f85bcfe9d64d92dd22b296692fa562e03844e352e490b7",
-      "contentSize": "955 B"
+      "sha256": "e3d5eacbe09843a060498937165f20c4893623fe5a3680f6d6612dccf4207aae",
+      "contentSize": "2174 B"
     }
   ],
   "recordSet": [
@@ -966,6 +966,46 @@
             "extract": {
               "column": "elevation_datum"
             }
+          }
+        },
+        {
+          "@id": "station_metadata/DBC",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "DBC"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.DBC",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
+          }
+        },
+        {
+          "@id": "station_metadata/HLGP4",
+          "@type": "cr:Field",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": {
+              "@id": "station_metadata.parquet"
+            },
+            "extract": {
+              "column": "HLGP4"
+            }
+          },
+          "subjectOf": {
+            "@type": "sc:CreativeWork",
+            "identifier": "metadata.HLGP4",
+            "url": "provenance_facts.parquet",
+            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
+            "description": "Select the exact name key in provenance_facts."
           }
         }
       ],

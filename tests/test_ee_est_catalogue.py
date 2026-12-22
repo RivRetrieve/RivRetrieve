@@ -110,6 +110,7 @@ def _provenance():
                     "source.station.estmodel_registry",
                     "source.station.drainage_area",
                     "source.station.drainage_area_unit",
+                    "source.station.suudmest_unit",
                     "source.station_product.associations",
                     "source.series.fields",
                     "source.series.hourly_fields",
@@ -181,6 +182,25 @@ def test_native_table_rejects_out_of_estonia_coordinates() -> None:
         )
 
 
+def test_native_table_rejects_malformed_metadata_scalars() -> None:
+    non_midnight = {**_sj_station("SJA8821000"), "alg_kpv": "2020-01-01T12:00:00"}
+    with pytest.raises(FatalContractError, match="non-date alg_kpv"):
+        station_native_table(
+            [_em_station("SJA8821000")],
+            [non_midnight],
+            active_fh_codes={41061},
+            retrieved_at=RetrievedAt(datetime(2026, 11, 23, tzinfo=UTC)),
+        )
+    bool_distance = {**_sj_station("SJA8821000"), "suudmest": True}
+    with pytest.raises(FatalContractError, match="invalid numeric suudmest"):
+        station_native_table(
+            [_em_station("SJA8821000")],
+            [bool_distance],
+            active_fh_codes={41061},
+            retrieved_at=RetrievedAt(datetime(2026, 11, 23, tzinfo=UTC)),
+        )
+
+
 def test_catalogue_projects_wgs84_and_covers_all_18_products() -> None:
     native = station_native_table(
         [_em_station("SJA8821000")],
@@ -222,7 +242,29 @@ def test_catalogue_projects_wgs84_and_covers_all_18_products() -> None:
     assert metadata["water_body_name"].null_count() == 0
     assert metadata["drainage_area_km2"].null_count() == 0
     assert metadata["elevation_m"].null_count() == metadata.height
-    assert {entry["core_column"] for entry in catalog} == {"station_name", "water_body_name", "drainage_area_km2"}
+    assert {entry["core_column"] for entry in catalog if entry["core_column"] is not None} == {
+        "station_name",
+        "water_body_name",
+        "drainage_area_km2",
+    }
+    by_field = {entry["source_field"]: entry for entry in catalog}
+    assert set(by_field) == {
+        "nimi",
+        "veekogu_nimi",
+        "kood",
+        "veekogu_kkr_kood",
+        "veekogu_tyyp_selg",
+        "veekogum_nimi",
+        "ehak_tekst",
+        "suudmest",
+        "alg_kpv",
+        "lopp_kpv",
+        "seisund",
+        "area",
+    }
+    assert by_field["suudmest"]["source_unit"] == "km"
+    assert by_field["alg_kpv"]["dtype"] == "Date"
+    assert by_field["lopp_kpv"]["dtype"] == "Date"
     prov = _provenance()
     assert prov.provider_id == "ee_est"
 

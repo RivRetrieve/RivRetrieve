@@ -34,9 +34,21 @@ from rivretrieve._internal.catalogue_origins import (
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
-# Name mappings require genuine-input validation and owner disclosure approval
-# before generated metadata can be packaged. Native presence is insufficient.
+STATION_METADATA_NOTICE = (
+    "Station metadata from Agencija za vodno područje rijeke Save (AVP Sava; "
+    "https://vodostaji.voda.ba/data/internet/layers/20/index.json; "
+    "https://vodostaji.voda.ba/data/html/impressum.html). "
+    "This metadata projection is excluded from RivRetrieve's MIT software licence and "
+    "remains subject to the publisher's terms and informational disclaimer; no open "
+    "licence is established. Curated station-and-basin discovery fields "
+    "(metadata_station_name, metadata_river_name, metadata_CATCHMENT_SIZE, "
+    "metadata_catchment_name, and metadata_site_no) remain verbatim from the retained "
+    "layer-20 snapshot."
+)
+
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
+    StationMetadataField("metadata_station_name", "String", core_column="station_name"),
+    StationMetadataField("metadata_river_name", "String", core_column="water_body_name"),
     StationMetadataField(
         "metadata_CATCHMENT_SIZE",
         "String",
@@ -44,6 +56,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_unit="km²",
         parse_rule=QuantityParseRule(inline_suffix="km²"),
     ),
+    StationMetadataField("metadata_catchment_name", "String"),
+    StationMetadataField("metadata_site_no", "String"),
 )
 
 STATION_CATALOGUE_ORIGINS = {
@@ -434,6 +448,7 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/ba_fhmzbih/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     ("src/rivretrieve/_internal/providers/ba_fhmzbih/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
     ("src/rivretrieve/_internal/providers/ba_fhmzbih/origins.py", "STATION_METADATA_FIELDS"),
+    ("src/rivretrieve/_internal/providers/ba_fhmzbih/origins.py", "STATION_METADATA_NOTICE"),
     ("src/rivretrieve/_internal/providers/ba_fhmzbih/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/assembly.py", "assemble"),
     ("src/rivretrieve/_internal/providers/ba_fhmzbih/config.py", "config"),

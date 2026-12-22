@@ -74,12 +74,19 @@ STATION_METADATA_NOTICE = (
     "under the Creative Commons Attribution Australia Licence unless otherwise noted; BoM's "
     "general copyright page separately prefers the attribution: 'Bureau of Meteorology, "
     "© Commonwealth of Australia. Licensed from the Commonwealth of Australia under a "
-    "Creative Commons Attribution 4.0 International licence.' Source names remain unchanged; "
-    "this metadata projection is produced by RivRetrieve."
+    "Creative Commons Attribution 4.0 International licence.' Source station metadata values "
+    "remain unchanged; this metadata projection is produced by RivRetrieve."
 )
 
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField("station_name", "String", core_column="station_name"),
+    StationMetadataField("station_longname", "String"),
+    StationMetadataField("station_georefsystem", "String"),
+    StationMetadataField("site_no", "String"),
+    StationMetadataField("DATA_OWNER", "String"),
+    StationMetadataField("DATA_OWNER_NAME", "String"),
+    StationMetadataField("WDTF_REGULATION", "String"),
+    StationMetadataField("REGULATION_NAME", "String"),
 )
 
 NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("station_lists",)

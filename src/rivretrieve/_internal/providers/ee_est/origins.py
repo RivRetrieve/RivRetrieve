@@ -59,11 +59,14 @@ STATION_CATALOGUE_ORIGINS = {
 
 STATION_METADATA_NOTICE = (
     "Station metadata from the Estonian Environment Agency (Keskkonnaagentuur) across its "
-    "keskkonnaandmed.envir.ee PostgREST registry (f_seirejaamad, seiretyyp=HJ: station name `nimi` "
-    "and water body name `veekogu_nimi`) and estmodel.envir.ee station list (catchment `area` in km2). "
-    "Elevation is withheld (`merepinnast` is null for all 60 stations in f_seirejaamad and absent in "
-    "EstModel). Published under CC BY 4.0 with mandatory attribution under Keskkonnaseire seadus § 13(4)."
+    "keskkonnaandmed.envir.ee PostgREST registry (f_seirejaamad, seiretyyp=HJ: curated station "
+    "identity, water-body, administrative, operational status, and river-mouth distance fields) "
+    "and estmodel.envir.ee station list (catchment `area` in km2). Elevation is absent "
+    "(`merepinnast` is null for all 60 stations in f_seirejaamad and absent in EstModel). "
+    "Published under CC BY 4.0 with mandatory attribution under Keskkonnaseire seadus § 13(4)."
 )
+
+_KA_OPENAPI_URL = "https://keskkonnaandmed.envir.ee/"
 
 STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
     StationMetadataField(
@@ -72,6 +75,8 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="station_name",
         source_scope="f_seirejaamad_hj",
         source_facts=("source.station.registry",),
+        description="Monitoring station name in the Keskkonnaandmed f_seirejaamad registry.",
+        reference_url=_KA_OPENAPI_URL,
     ),
     StationMetadataField(
         "veekogu_nimi",
@@ -79,6 +84,82 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="water_body_name",
         source_scope="f_seirejaamad_hj",
         source_facts=("source.station.registry",),
+        description="Water-body name recorded in the Keskkonnaandmed f_seirejaamad registry.",
+        reference_url=_KA_OPENAPI_URL,
+    ),
+    StationMetadataField(
+        "kood",
+        "String",
+        source_scope="f_seirejaamad_hj",
+        source_facts=("source.station.registry",),
+        description="Secondary or agency-specific station code (Muu kood) in f_seirejaamad.",
+        reference_url=_KA_OPENAPI_URL,
+    ),
+    StationMetadataField(
+        "veekogu_kkr_kood",
+        "String",
+        source_scope="f_seirejaamad_hj",
+        source_facts=("source.station.registry",),
+        description="Estonian Environmental Register (KKR) code of the associated water body.",
+        reference_url=_KA_OPENAPI_URL,
+    ),
+    StationMetadataField(
+        "veekogu_tyyp_selg",
+        "String",
+        source_scope="f_seirejaamad_hj",
+        source_facts=("source.station.registry",),
+        description="Water-body type description in Estonian (for example Jõgi, Oja, or Peakraav).",
+        reference_url=_KA_OPENAPI_URL,
+    ),
+    StationMetadataField(
+        "veekogum_nimi",
+        "String",
+        source_scope="f_seirejaamad_hj",
+        source_facts=("source.station.registry",),
+        description="Water-body management unit (veekogum) name.",
+        reference_url=_KA_OPENAPI_URL,
+    ),
+    StationMetadataField(
+        "ehak_tekst",
+        "String",
+        source_scope="f_seirejaamad_hj",
+        source_facts=("source.station.registry",),
+        description="Administrative location summary under Estonia's EHAK classification.",
+        reference_url=_KA_OPENAPI_URL,
+    ),
+    StationMetadataField(
+        "suudmest",
+        "Float64",
+        source_unit="km",
+        source_scope="f_seirejaamad_hj",
+        source_facts=("source.station.registry",),
+        support_facts=("source.station.suudmest_unit",),
+        description="Distance from the river mouth in kilometres.",
+        reference_url=_KA_OPENAPI_URL,
+    ),
+    StationMetadataField(
+        "alg_kpv",
+        "Date",
+        source_scope="f_seirejaamad_hj",
+        source_facts=("source.station.registry",),
+        description="Start date of station operation in f_seirejaamad.",
+        reference_url=_KA_OPENAPI_URL,
+    ),
+    StationMetadataField(
+        "lopp_kpv",
+        "Date",
+        source_scope="f_seirejaamad_hj",
+        source_facts=("source.station.registry",),
+        description="End date of station operation in f_seirejaamad, when closed.",
+        reference_url=_KA_OPENAPI_URL,
+    ),
+    StationMetadataField(
+        "seisund",
+        "String",
+        source_scope="f_seirejaamad_hj",
+        source_facts=("source.station.registry",),
+        description="Operational status of the monitoring station in Estonian.",
+        reference_url=_KA_OPENAPI_URL,
     ),
     StationMetadataField(
         "area",
@@ -112,6 +193,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     extra_required_facts=(
         "source.station.drainage_area",
         "source.station.drainage_area_unit",
+        "source.station.suudmest_unit",
         "source.provider.terms",
         "source.provider.attribution",
         "source.series.annotations",

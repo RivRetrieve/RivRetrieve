@@ -49,7 +49,14 @@ NATIVE_SCHEMA = pl.Schema(
         "jaam_kood": pl.Int64,
         "nimi": pl.String,
         "veekogu_nimi": pl.String,
+        "veekogu_kkr_kood": pl.String,
         "veekogu_tyyp_selg": pl.String,
+        "veekogum_nimi": pl.String,
+        "ehak_tekst": pl.String,
+        "suudmest": pl.Float64,
+        "alg_kpv": pl.Date,
+        "lopp_kpv": pl.Date,
+        "seisund": pl.String,
         "kesk_x": pl.Float64,
         "kesk_y": pl.Float64,
         "area": pl.Float64,
@@ -68,6 +75,37 @@ ASSOCIATION_SCHEMA = pl.Schema(
 )
 
 _EM_EXPECTED_UNITS = {"Q": "m³/s", "H": "m", "T": "°C"}
+
+
+def _parse_iso_midnight_date(value: object, *, field_name: str, code: str) -> date | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise FatalContractError(f"Station {code!r} has invalid {field_name}: {value!r}")
+    text = value.strip()
+    if text.endswith("T00:00:00"):
+        text = text.removesuffix("T00:00:00")
+    try:
+        return date.fromisoformat(text)
+    except ValueError as error:
+        raise FatalContractError(f"Station {code!r} has non-date {field_name}: {value!r}") from error
+
+
+def _optional_string(value: object, *, field_name: str, code: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise FatalContractError(f"Station {code!r} has non-string {field_name}: {value!r}")
+    stripped = value.strip()
+    return stripped if stripped else None
+
+
+def _optional_float(value: object, *, field_name: str, code: str) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise FatalContractError(f"Station {code!r} has invalid numeric {field_name}: {value!r}")
+    return float(value)
 
 
 def station_native_table(
@@ -151,7 +189,16 @@ def station_native_table(
                 "jaam_kood": jaam_kood,
                 "nimi": nimi,
                 "veekogu_nimi": veekogu,
+                "veekogu_kkr_kood": _optional_string(
+                    sj.get("veekogu_kkr_kood"), field_name="veekogu_kkr_kood", code=code
+                ),
                 "veekogu_tyyp_selg": wb_type,
+                "veekogum_nimi": _optional_string(sj.get("veekogum_nimi"), field_name="veekogum_nimi", code=code),
+                "ehak_tekst": _optional_string(sj.get("ehak_tekst"), field_name="ehak_tekst", code=code),
+                "suudmest": _optional_float(sj.get("suudmest"), field_name="suudmest", code=code),
+                "alg_kpv": _parse_iso_midnight_date(sj.get("alg_kpv"), field_name="alg_kpv", code=code),
+                "lopp_kpv": _parse_iso_midnight_date(sj.get("lopp_kpv"), field_name="lopp_kpv", code=code),
+                "seisund": _optional_string(sj.get("seisund"), field_name="seisund", code=code),
                 "kesk_x": float(x),
                 "kesk_y": float(y),
                 "area": float(area),
