@@ -624,3 +624,31 @@ def test_packaged_de_niwis_offline_discovery_format_v4_metadata_and_catalogue_on
     assert svc.minimum_interval_seconds == 0.5
     assert svc.max_in_flight == 2
     assert svc.request_window_days == 14_000
+
+
+def test_selected_supporting_inputs_maps_capture_receipts_and_requires_them() -> None:
+    from rivretrieve._internal.providers.de_niwis import generate_catalogue as gen
+
+    provenance = _packaged_provenance_for_unit_test()
+    first_body = provenance.source_records[0].evidence[0].recording.repository_path
+    receipt_path = first_body.removesuffix(".body") + ".receipt.json"
+    captures = [{"body": first_body, "receipt": receipt_path}]
+    supported = gen.selected_supporting_inputs(provenance, {"captures": captures})
+    assert list(supported) == [receipt_path]
+    assert len(supported[receipt_path]) >= 1
+
+    with pytest.raises(KeyError):
+        gen.selected_supporting_inputs(provenance, {"captures": [{"body": first_body}]})
+
+
+def _packaged_provenance_for_unit_test():
+    from rivretrieve._internal.acquisition_provenance import AcquisitionProvenance
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+
+    cat_dir = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/de_niwis/catalogue"
+    evidence = load_packaged_catalogue_artifact(cat_dir, on_issue="raise").acquisition_provenance
+    assert evidence is not None
+    result = reconstruct_provenance(evidence)
+    assert isinstance(result, AcquisitionProvenance)
+    return result

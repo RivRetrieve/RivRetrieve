@@ -545,7 +545,6 @@ def selected_supporting_inputs(
     return selected_supporting_inputs_from_captures(
         provenance,
         cast("list[dict[str, object]]", selection["captures"]),
-        require_receipt=False,
     )
 
 
