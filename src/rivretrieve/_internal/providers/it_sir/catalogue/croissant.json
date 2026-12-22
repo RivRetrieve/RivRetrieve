@@ -78,7 +78,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "7ff82d4a2c6508822befc3d6eabb79c42cfda5e1b81744eb742a97e9cae331cb",
+      "sha256": "028f3000b76ba5e90f0e5d0c6174657f7e4297a317778ec142aefe041c1a211e",
       "contentSize": "295142 B"
     },
     {
@@ -86,8 +86,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "afc0457867221b07e23506aac08a5224e5b63499e6ea6ff46c965f04b5b24ae4",
-      "contentSize": "2793 B"
+      "sha256": "08e18a173e157021bc47048f0daed64a3ed7bd49c4978c3d39337d3f1e015437",
+      "contentSize": "2786 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
@@ -102,31 +102,31 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "3ff23df7da01bdf911f9fe9d2403021727fcf1008e3a470277a1e8b0653064c8",
-      "contentSize": "2409 B"
+      "sha256": "1e603ace596b6b8a8bc970dc8c9cc3df3bb9e01bb1b63c4223378a54e2ddaf1c",
+      "contentSize": "2403 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "d20c544f48832a661cd190ad30a7fe59cbf593b06bd8515a3db954405300a121",
-      "contentSize": "1403 B"
+      "sha256": "57766ff326015341b421550abb55297cf77b0960f1bd80eb0f464fd0cff6885c",
+      "contentSize": "1400 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "4ab3b0d3dcf1cf5e1d3b00c2e11a9149c1f2ae822ad9f556da00e143fd6aae03",
-      "contentSize": "1631 B"
+      "sha256": "b1dc45b52e0460d79b3bcc3af3171e05c38cc409a35ec2a9373d6a9fb5cd1273",
+      "contentSize": "1626 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "4fe3f74e311d876ce6fd4ea4c8f1f0360295d83a36cb385e43cdf2d7bcf71d42",
+      "sha256": "16b1bf082fa450581fd99d02c332ca737d9abbd778b743a64f41c3887295ed13",
       "contentSize": "118 B"
     },
     {
@@ -158,16 +158,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_metadata.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "38485315174f901998bce44bc53eef12e98921c155d4802bbcdd502566ebd136",
-      "contentSize": "11369 B"
+      "sha256": "af26b078b5034a93ce06ac611821d918ce2bbe9965fe2ff88320035bf51db5ef",
+      "contentSize": "11041 B"
     },
     {
       "@id": "metadata_fields.json",
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "8131423b4af0b75b4fc072743b9ea352d3018505785944e7b079200d7ec2931d",
-      "contentSize": "4342 B"
+      "sha256": "674d29e1e5e3b4e4deb2a366b49f638155ddf362b21b9bb61617d795138f17b3",
+      "contentSize": "4155 B"
     }
   ],
   "recordSet": [
@@ -1032,26 +1032,6 @@
           }
         },
         {
-          "@id": "station_metadata/gc",
-          "@type": "cr:Field",
-          "dataType": "sc:Text",
-          "source": {
-            "fileObject": {
-              "@id": "station_metadata.parquet"
-            },
-            "extract": {
-              "column": "gc"
-            }
-          },
-          "subjectOf": {
-            "@type": "sc:CreativeWork",
-            "identifier": "metadata.sir_toscana_registry.gc",
-            "url": "provenance_facts.parquet",
-            "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
-            "description": "Select the exact name key in provenance_facts."
-          }
-        },
-        {
           "@id": "station_metadata/zona",
           "@type": "cr:Field",
           "dataType": "sc:Text",
@@ -1072,7 +1052,7 @@
           }
         }
       ],
-      "description": "Station metadata from Settore Idrologico e Geologico Regionale (SIR) — Regione Toscana (https://www.sir.toscana.it/), distributed under Creative Commons Attribuzione-CondividiAlloStessoModo 4.0 Internazionale (CC BY-SA 4.0; attribution example: 'Settore Idrologico e Geologico Regionale (SIR) - Regione Toscana. Dati distribuiti con licenza Creative Commons CC BY-SA 4.0.'). Covers 223 SIR-managed (REG-TOS + SIM-PI) river stations with published historical archives (hysto=1: 194 Automatiche SIR and 29 Tradizionali) from ajax_stations.php, enriched with GeoServer WFS geo:cf_idrometri (176 stations) and geo:cf_bacini_sottesi_2022 (157 exact station-ID matches). Partner-managed stations (41), hysto=0 stations without archive products (28), and non-river marine, harbour, Orbetello Lagoon, lake, and karst-cave stations (12 hysto=1 plus 4 WFS-only Orbetello Lagoon gauges) are excluded; 4 Arno river Sonde and 6 named-river flood-detention gauges (casse) are retained. Coordinates combine WFS EPSG:3003 reprojected to EPSG:4326 (176 stations) and AJAX WGS84 (47 stations), masking exact (43.0, 11.0) placeholder coordinates on 3 traditional stations (TOS10004750, TOS10005700, TOS10005710) to null with crs='unknown'. Station elevation (Quota staz. slm [m]) masks 61 missing-elevation sentinels (quota == 0.0) to null while preserving genuine negative coastal-plain elevations (e.g., -0.23 m at Bocca di Serchio); no vertical datum beyond generic 'slm' is stated. Drainage area joins geo:cf_bacini_sottesi_2022 strictly verbatim on id_stazion == station_id, leaving the upstream typo 'TO001004731' for TOS01004731 (Ponte di Scandicci) unmapped."
+      "description": "Station metadata from Settore Idrologico e Geologico Regionale (SIR) — Regione Toscana (https://www.sir.toscana.it/), distributed under Creative Commons Attribuzione-CondividiAlloStessoModo 4.0 Internazionale (CC BY-SA 4.0; attribution example: 'Settore Idrologico e Geologico Regionale (SIR) - Regione Toscana. Dati distribuiti con licenza Creative Commons CC BY-SA 4.0.'). Covers 223 SIR-managed (REG-TOS + SIM-PI) river stations with published historical archives (hysto=1: 194 Automatiche SIR and 29 Tradizionali) from ajax_stations.php, enriched with GeoServer WFS geo:cf_idrometri (176 stations) and geo:cf_bacini_sottesi_2022 (157 exact station-ID matches). Partner-managed stations (41), hysto=0 stations without archive products (28), and non-river marine, harbour, Orbetello Lagoon, lake, and karst-cave stations (12 hysto=1 plus 4 WFS-only Orbetello Lagoon gauges) are excluded; 4 Arno river Sonde and 6 named-river flood-detention gauges (casse) are retained. Coordinates combine WFS EPSG:3003 reprojected to EPSG:4326 (176 stations) and AJAX WGS84 (47 stations), masking exact (43.0, 11.0) placeholder coordinates on 3 traditional stations (TOS10004750, TOS10005700, TOS10005710) to null with crs='unknown'. Station elevation (Quota staz. slm [m]) preserves agency-published values verbatim, including 61 stations with 0.0 (including inland stations where 0.0 is an agency missing-elevation sentinel) and genuine negative coastal-plain elevations (e.g., -0.23 m at Bocca di Serchio); no vertical datum beyond generic 'slm' is stated. Drainage area joins geo:cf_bacini_sottesi_2022 strictly verbatim on id_stazion == station_id, leaving the upstream typo 'TO001004731' for TOS01004731 (Ponte di Scandicci) unmapped."
     },
     {
       "@id": "provenance_facts",
@@ -1610,8 +1590,8 @@
     "@type": "sc:MediaObject",
     "identifier": "it-sir-catalogue-native-parquet",
     "name": "Adopted retained input",
-    "sha256": "fb27cb39cb35d35b1b84832b24a4ab1c0a2d52eb3fe8500839a3b1ad8f31dbb7",
-    "contentSize": "19829 B",
+    "sha256": "bf4d1854314451c89519aa881d4b7044e2501b953a49dba44bd87b9ce17dc0c0",
+    "contentSize": "19026 B",
     "additionalProperty": [
       {
         "@type": "sc:PropertyValue",
@@ -1621,12 +1601,12 @@
       {
         "@type": "sc:PropertyValue",
         "name": "collection_id",
-        "value": "it_sir-catalogue-native-2026-12-21-v2"
+        "value": "it_sir-catalogue-native-2026-12-22-v1"
       },
       {
         "@type": "sc:PropertyValue",
         "name": "manifest_sha256",
-        "value": "2ef6d172b906a2069bba6d33a0dbc577072ecf64473e346415e4ca35df1cf611"
+        "value": "599e2b614ffe48a41e090943a45a409cfd1e57a2fcea9d182df1a749fa2c893a"
       },
       {
         "@type": "sc:PropertyValue",

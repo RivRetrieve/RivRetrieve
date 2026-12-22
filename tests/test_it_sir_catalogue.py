@@ -563,13 +563,17 @@ def test_packaged_it_sir_offline_discovery_metadata_and_policy() -> None:
     assert meta_core.height == 218
     assert meta_core["station_name"].null_count() == 0
     assert meta_core["water_body_name"].is_not_null().sum() == 214
-    assert meta_core["elevation_m"].is_not_null().sum() == 122
+    assert meta_core["elevation_m"].is_not_null().sum() == 183
+    assert (meta_core["elevation_m"] == 0.0).sum() == 61
     assert meta_core["drainage_area_km2"].is_not_null().sum() == 157
 
     meta_extra = rr.metadata(found, extra=True)
     assert meta_extra.height == 218
+    assert "gc" not in meta_extra.columns
     by_id = {row["station_id"]: row for row in meta_extra.to_dicts()}
     assert by_id["TOS02004369"]["elevation_m"] == pytest.approx(-0.23)
+    assert by_id["TOS01004731"]["elevation_m"] == 0.0
+    assert by_id["TOS10004860"]["elevation_m"] is None
     assert by_id["TOS01004731"]["drainage_area_km2"] is None
     assert by_id["TOS10005700"]["comune"] == "Monticiano"
     assert by_id["TOS10005700"]["provincia"] == "SI"
@@ -586,12 +590,9 @@ def test_packaged_it_sir_offline_discovery_metadata_and_policy() -> None:
         "zero_idrometrico",
         "comune",
         "provincia",
-        "gc",
         "zona",
     ]
-    gc_row = fields.filter(fields["column"] == "gc").to_dicts()[0]
-    assert gc_row["description"] is None
-    assert gc_row["reference_url"] is None
+    assert "gc" not in fields["column"].to_list()
 
     policy = rr.policy("it_sir")
     assert sorted(s.service_id for s in policy.services) == ["it_sir.geoserver", "it_sir.portal"]
