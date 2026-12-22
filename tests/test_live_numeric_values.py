@@ -440,6 +440,58 @@ def test_co_ideam_numeric_guards_reject_unrepresentable_cells(retained_evidence_
         assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
 
 
+@pytest.mark.parametrize("mutation", [*BAD, "boolean", "zero", "finite", "null"])
+@pytest.mark.recorded("maintenance/observations/se_smhi/retrieval")
+def test_se_smhi_numeric_guards_reject_unrepresentable_cells(retained_evidence_root: Path, mutation: str) -> None:
+    from rivretrieve._internal.providers.se_smhi.config import config as smhi_config
+    from rivretrieve._internal.providers.se_smhi.parse import parse as smhi_parse
+    from rivretrieve._internal.source_series import OutcomeStatus
+    from tests.test_se_smhi_retrieval_recorded import _capture
+
+    cfg = smhi_config()
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(1980, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2030, 1, 1)),
+    )
+    body, rcpt = _capture(retained_evidence_root, "access", "se-smhi-p1-s2357-ca-csv")
+    prod = ProductId("discharge_daily")
+    origin = SourceCallOrigin(
+        str(rcpt["request_url"]),
+        {},
+        int(str(rcpt["status"])),
+        datetime.fromisoformat(str(rcpt["acquired_at"]).replace("Z", "+00:00")),
+        "text/plain;charset=UTF-8",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    source = Payload(cfg.products[prod].coordinates, (("2357", prod),), win, body, origin, ())
+    baseline = smhi_parse(source, cfg)
+
+    lines = body.decode("utf-8-sig").splitlines(keepends=True)
+    header_idx = next(i for i, line in enumerate(lines) if line.startswith("Datum (svensk sommartid);"))
+    data_idx = header_idx + 1
+    parts = lines[data_idx].rstrip("\r\n").split(";")
+    token_map = {
+        **TOKENS,
+        "boolean": "true",
+        "null": "",
+    }
+    parts[1] = token_map[mutation]
+    lines[data_idx] = ";".join(parts) + "\n"
+    mutated_bytes = "".join(lines).encode("utf-8")
+
+    changed = smhi_parse(replace(source, content=mutated_bytes), cfg)
+    if mutation in (*BAD, "boolean", "null"):
+        assert [item.status for item in changed.outcomes] == [OutcomeStatus.FAILED], mutation
+        assert changed.outcomes[0].reason
+        assert changed.rows.is_empty()
+    else:
+        assert any(item.status is OutcomeStatus.SUCCESS for item in changed.outcomes)
+        assert changed.rows.height == baseline.rows.height
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
 @pytest.mark.parametrize("route_kind", ["archive", "recent"])
 @pytest.mark.parametrize("mutation", [*BAD, "boolean", "zero", "finite", "null"])
 @pytest.mark.recorded("maintenance/observations/ch_foen/official-retrieval")

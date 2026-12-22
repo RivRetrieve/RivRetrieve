@@ -97,7 +97,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
 
     covered_providers = {pid for service in effective.services for pid in service.provider_ids}
     assert covered_providers == set(BUILTIN_PROVIDER_IDS)
-    assert len(covered_providers) == 39
+    assert len(covered_providers) == 42
 
     df = effective.to_polars()
     assert not df.is_empty()
@@ -1186,3 +1186,56 @@ def test_it_bolzano_service_policy_uses_overridable_recommendation() -> None:
     )
     assert relaxed.services[0].minimum_interval_seconds == 0.5
     assert relaxed.services[0].max_in_flight == 4
+
+
+def test_it_sir_service_policy_uses_overridable_recommendation() -> None:
+    effective = rr.policy("it_sir")
+    by_id = {svc.service_id: svc for svc in effective.services}
+    assert set(by_id) == {"it_sir.portal", "it_sir.geoserver"}
+
+    portal = by_id["it_sir.portal"]
+    assert portal.host_origins == ("https://www.sir.toscana.it",)
+    assert portal.operations == ("observations", "catalogue_capture")
+    assert portal.minimum_interval_seconds == 1.25
+    assert portal.max_in_flight == 1
+    assert portal.request_window_days is None
+    assert "no numeric rate limit" in (portal.notes or "")
+
+    geoserver = by_id["it_sir.geoserver"]
+    assert geoserver.host_origins == ("https://geo.sir.toscana.it",)
+    assert geoserver.operations == ("catalogue_capture",)
+    assert geoserver.minimum_interval_seconds == 1.25
+    assert geoserver.max_in_flight == 1
+
+    relaxed = rr.policy(
+        "it_sir",
+        policy=RequestPolicy(
+            services={"it_sir.portal": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
+        ),
+    )
+    relaxed_portal = next(svc for svc in relaxed.services if svc.service_id == "it_sir.portal")
+    assert relaxed_portal.minimum_interval_seconds == 0.5
+    assert relaxed_portal.max_in_flight == 2
+
+
+def test_se_smhi_service_policy_uses_overridable_sequential_recommendation() -> None:
+    effective = rr.policy("se_smhi")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "se_smhi.hydroobs"
+    assert svc.host_origins == ("https://opendata-download-hydroobs.smhi.se",)
+    assert svc.operations == ("observations", "catalogue_capture")
+    assert svc.minimum_interval_seconds == 1.0
+    assert svc.max_in_flight == 1
+    assert svc.timeout_seconds == 60.0
+    assert svc.request_window_days is None
+    assert "no numeric rate limit" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "se_smhi",
+        policy=RequestPolicy(
+            services={"se_smhi.hydroobs": ServicePolicyOverride(minimum_interval_seconds=0.25, max_in_flight=2)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.25
+    assert relaxed.services[0].max_in_flight == 2

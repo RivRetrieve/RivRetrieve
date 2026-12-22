@@ -104,14 +104,17 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "de_pegelonline",
         "de_rlp",
         "ee_est",
+        "es_cedex",
         "ie_opw",
         "il_iwa",
         "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lv_lvgmc",
         "nl_rws",
+        "se_smhi",
     ],
 )
 def test_catalogue_fact_identity_includes_exact_facts_and_evidence(provider):

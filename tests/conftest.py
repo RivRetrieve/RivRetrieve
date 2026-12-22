@@ -591,9 +591,12 @@ def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt
             "cl_dga",
             "co_ideam",
             "de_rlp",
+            "es_cedex",
             "il_iwa",
             "is_imo",
+            "it_sir",
             "pe_senamhi",
+            "se_smhi",
             "si_arso",
             "uk_ea",
         }:

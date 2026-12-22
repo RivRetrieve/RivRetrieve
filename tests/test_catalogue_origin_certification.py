@@ -54,6 +54,7 @@ from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.cl_dga.origins import ChileUnsignedDmsConversion
 from rivretrieve._internal.providers.fr_hubeau.generate_catalogue import decode_availability
 from rivretrieve._internal.providers.fr_hubeau.origins import HydrometryCoordinateConversion
+from rivretrieve._internal.providers.it_sir.origins import SirMixedCoordinateConversion, SirMixedCrsConversion
 from rivretrieve._internal.providers.th_thaiwater.generate_catalogue import GraphAvailabilityEvidence
 
 ROOT = Path(__file__).parents[1]
@@ -167,9 +168,12 @@ def _adapter(
         "de_bayern",
         "de_niwis",
         "de_rlp",
+        "es_cedex",
         "il_iwa",
         "is_imo",
         "it_bolzano",
+        "it_sir",
+        "se_smhi",
         "uk_ea",
     }:
         sources = generator.read_catalogue_sources(
@@ -326,13 +330,16 @@ def _adapter(
         "de_niwis",
         "de_rlp",
         "ee_est",
+        "es_cedex",
         "ie_opw",
         "il_iwa",
         "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
         "uk_ea",
     ],
@@ -465,6 +472,7 @@ DECLARATIONS = {
         "de_rlp",
         "dk_vanda",
         "ee_est",
+        "es_cedex",
         "fi_syke",
         "fr_hydroportail",
         "ie_opw",
@@ -473,12 +481,14 @@ DECLARATIONS = {
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lt_lhmt",
         "lv_lvgmc",
         "nl_rws",
         "no_nve",
         "pe_senamhi",
         "pl_imgw",
+        "se_smhi",
         "si_arso",
         "th_thaiwater",
         "uk_ea",
@@ -523,6 +533,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "de_rlp",
             "dk_vanda",
             "ee_est",
+            "es_cedex",
             "fi_syke",
             "ie_opw",
             "il_iwa",
@@ -530,9 +541,11 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "it_arpae",
             "it_bolzano",
             "it_piemonte",
+            "it_sir",
             "lv_lvgmc",
             "nl_rws",
             "pe_senamhi",
+            "se_smhi",
             "si_arso",
             "uk_ea",
         }
@@ -585,6 +598,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "de_rlp",
             "dk_vanda",
             "ee_est",
+            "es_cedex",
             "fi_syke",
             "ie_opw",
             "il_iwa",
@@ -592,9 +606,11 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "it_arpae",
             "it_bolzano",
             "it_piemonte",
+            "it_sir",
             "lv_lvgmc",
             "nl_rws",
             "pe_senamhi",
+            "se_smhi",
             "si_arso",
             "uk_ea",
             "usgs_nwis",
@@ -712,6 +728,23 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         require_complete_pair=True,
         strict_numeric=True,
     )
+    es_cedex_proj = PyprojCrsConversion(
+        ConversionName("etrs89_utm30n_to_wgs84"),
+        source_crs="EPSG:25830",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("xetrs89"),
+        y_column=NativeColumn("yetrs89"),
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    es_cedex_crs = ConstantCrsConversion(
+        ConversionName("etrs89_utm30n_to_wgs84_crs"),
+        crs="EPSG:4326",
+        coordinate_columns=(NativeColumn("xetrs89"), NativeColumn("yetrs89")),
+        on_missing="unknown",
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
     il_iwa_proj = PyprojCrsConversion(
         ConversionName("itm_epsg2039_to_wgs84"),
         source_crs="EPSG:2039",
@@ -799,6 +832,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("latitude", FloatConversion()),
             "longitude": field("longitude", FloatConversion()),
             "crs": documented("https://geoservices.buergernetz.bz.it/services/meteo/v1/stations?coord_sys=EPSG:4326"),
+        },
+        (ProviderId("se_smhi"), "stations"): {
+            "provider_id": authored("se_smhi"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude", NullableFloatConversion()),
+            "longitude": field("longitude", NullableFloatConversion()),
+            "crs": documented("https://opendata-catalog.smhi.se/md/ba15aad9-1b42-4224-bec7-428e592bed14"),
         },
         (ProviderId("ca_eccc"), "stations"): {
             "provider_id": authored("ca_eccc"),
@@ -974,6 +1014,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("kesk_x", ee_est_proj),
             "crs": documented("https://keskkonnaandmed.envir.ee/f_seirejaamad"),
         },
+        (ProviderId("es_cedex"), "stations"): {
+            "provider_id": authored("es_cedex"),
+            "station_id": field("station_id"),
+            "latitude": field("yetrs89", es_cedex_proj),
+            "longitude": field("xetrs89", es_cedex_proj),
+            "crs": field("xetrs89", es_cedex_crs),
+        },
         (ProviderId("il_iwa"), "stations"): {
             "provider_id": authored("il_iwa"),
             "station_id": field("station_id"),
@@ -994,6 +1041,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("latitude"),
             "longitude": field("longitude"),
             "crs": documented("https://utility.arpa.piemonte.it/meteoidro/stazione_idrologica/"),
+        },
+        (ProviderId("it_sir"), "stations"): {
+            "provider_id": authored("it_sir"),
+            "station_id": field("station_id"),
+            "latitude": field("wfs_y_epsg3003", SirMixedCoordinateConversion()),
+            "longitude": field("wfs_x_epsg3003", SirMixedCoordinateConversion()),
+            "crs": field("wfs_x_epsg3003", SirMixedCrsConversion()),
         },
         (ProviderId("pl_imgw"), "stations"): {
             "provider_id": authored("pl_imgw"),
@@ -1151,6 +1205,7 @@ def test_receipt_discovery_schema_order_urls_and_statuses_fail_closed(retained_e
         "no_nve",
         "pl_imgw",
         "th_thaiwater",
+        "uk_ea",
     }
     assert [row["provider_id"] for row in receipts if row["capture_path"] is None] == ["za_dws"]
 
@@ -1215,6 +1270,13 @@ def test_receipt_discovery_schema_order_urls_and_statuses_fail_closed(retained_e
             ),
         ),
         pytest.param(
+            "uk_ea",
+            marks=pytest.mark.governing(
+                "tests/test_data/catalogue_origin_evidence_receipts.json",
+                "tests/test_data/uk_ea_crs_evidence_hydrology_reference.html",
+            ),
+        ),
+        pytest.param(
             "za_dws",
             marks=pytest.mark.governing(
                 "tests/test_data/catalogue_origin_evidence_receipts.json",
@@ -1254,7 +1316,9 @@ def test_receipt_provider_specific_url_bindings_and_attested_exceptions(retained
     assert rows["cz_chmi"]["evidence_url"] == rows["cz_chmi"]["requested_url"] == rows["cz_chmi"]["final_url"]
     assert rows["de_bayern"]["evidence_url"] == rows["de_bayern"]["requested_url"] == rows["de_bayern"]["final_url"]
     assert rows["de_niwis"]["evidence_url"] == rows["de_niwis"]["requested_url"] == rows["de_niwis"]["final_url"]
+    assert rows["ie_epa"]["evidence_url"] == rows["ie_epa"]["requested_url"] == rows["ie_epa"]["final_url"]
     assert rows["th_thaiwater"]["evidence_url"] == rows["th_thaiwater"]["final_url"]
+    assert rows["uk_ea"]["evidence_url"] == rows["uk_ea"]["requested_url"] == rows["uk_ea"]["final_url"]
     dws = rows["za_dws"]
     assert dws["evidence_url"] != dws["requested_url"] == dws["final_url"]
     assert "web.archive.org/web/20251122081546id_/" in str(dws["requested_url"])
@@ -1284,6 +1348,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("it_piemonte"), "stations"): (144, "EPSG:4326"),
     (ProviderId("lt_lhmt"), "stations"): (97, "EPSG:4326"),
     (ProviderId("lv_lvgmc"), "stations"): (74, "EPSG:4326"),
+    (ProviderId("se_smhi"), "stations"): (878, "EPSG:4326"),
     (ProviderId("uk_ea"), "stations"): (2_984, "unknown"),
     (ProviderId("uk_nrfa"), "stations"): (1_604, "EPSG:4326"),
     (ProviderId("no_nve"), "stations"): (4_902, "unknown"),
@@ -1377,6 +1442,11 @@ def _assert_reviewed_crs(
             for val in case_native.data.sort("station_id")["rechtswert"].to_list()
         ]
         assert stations.sort("station_id")["crs"].to_list() == expected_crs
+    elif adapter.provider_id == ProviderId("es_cedex"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "xetrs89"
+        assert stations.height == 1_508
+        assert stations["crs"].unique().to_list() == ["EPSG:4326"]
     elif adapter.provider_id == ProviderId("il_iwa"):
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "itm_x"
@@ -1398,6 +1468,17 @@ def _assert_reviewed_crs(
             "EPSG:4326" if val is not None else "unknown" for val in case_native.data.sort("sifra")["gky"].to_list()
         ]
         assert stations.sort("station_id")["crs"].to_list() == expected_crs
+    elif adapter.provider_id == ProviderId("it_sir"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "wfs_x_epsg3003"
+        assert stations.height == 223
+        assert stations.filter(pl.col("crs") == "EPSG:4326").height == 220
+        assert stations.filter(pl.col("crs") == "unknown").height == 3
+        assert sorted(stations.filter(pl.col("crs") == "unknown")["station_id"].to_list()) == [
+            "TOS10004750",
+            "TOS10005700",
+            "TOS10005710",
+        ]
     else:
         assert adapter.provider_id == ProviderId("usgs_nwis")
         assert isinstance(origin, Field)
@@ -1609,6 +1690,14 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "es_cedex",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/es_cedex/official",
+                "maintenance/catalogue/es_cedex/official/selection.json",
+                "maintenance/catalogue/es_cedex/station_metadata.json",
+            ),
+        ),
+        pytest.param(
             "ie_opw",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ie_opw/official",
@@ -1646,6 +1735,22 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
                 "maintenance/catalogue/it_piemonte/official",
                 "maintenance/catalogue/it_piemonte/official/selection.json",
                 "maintenance/catalogue/it_piemonte/station_metadata.json",
+            ),
+        ),
+        pytest.param(
+            "it_sir",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/it_sir/official",
+                "maintenance/catalogue/it_sir/official/selection.json",
+                "maintenance/catalogue/it_sir/station_metadata.json",
+            ),
+        ),
+        pytest.param(
+            "se_smhi",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/se_smhi/official",
+                "maintenance/catalogue/se_smhi/official/selection.json",
+                "maintenance/catalogue/se_smhi/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1876,6 +1981,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_rlp",
         "dk_vanda",
         "ee_est",
+        "es_cedex",
         "fi_syke",
         "ie_opw",
         "il_iwa",
@@ -1883,9 +1989,11 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lv_lvgmc",
         "nl_rws",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
         "uk_ea",
     }:
@@ -1909,15 +2017,18 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_rlp",
         "dk_vanda",
         "ee_est",
+        "es_cedex",
         "ie_opw",
         "il_iwa",
         "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lv_lvgmc",
         "nl_rws",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
         "uk_ea",
     }:
@@ -1987,6 +2098,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_rlp",
         "dk_vanda",
         "ee_est",
+        "es_cedex",
         "fi_syke",
         "ie_opw",
         "il_iwa",
@@ -1994,9 +2106,11 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lv_lvgmc",
         "nl_rws",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
         "uk_ea",
     }:
@@ -2037,6 +2151,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_rlp",
         "dk_vanda",
         "ee_est",
+        "es_cedex",
         "fi_syke",
         "fr_hubeau",
         "ie_opw",
@@ -2045,9 +2160,11 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lv_lvgmc",
         "nl_rws",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
         "uk_ea",
     }:
@@ -2064,13 +2181,16 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "de_niwis",
         "de_rlp",
         "ee_est",
+        "es_cedex",
         "ie_opw",
         "il_iwa",
         "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
         "uk_ea",
     }:

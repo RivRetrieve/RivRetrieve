@@ -95,6 +95,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "de_pegelonline": (3_820, 0, 0),
         "de_rlp": (552, 0, 0),
         "ee_est": (1_080, 0, 0),
+        "es_cedex": (3_016, 0, 0),
         # Native inventories acquired 2026-09-21; these are snapshot checks.
         "fr_hubeau": (20_297, 0, 0),
         "fr_hydroportail": (12_818, 0, 0),
@@ -103,11 +104,13 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "is_imo": (198, 187, 187),
         "it_arpae": (525, 496, 525),
         "it_piemonte": (1_334, 1_219, 1_219),
+        "it_sir": (370, 0, 0),
         "lt_lhmt": (194, 0, 0),
         "lv_lvgmc": (148, 0, 0),
         "nl_rws": (5_512, 0, 0),
         "no_nve": (44_118, 0, 0),
         "pl_imgw": (3_903, 0, 0),
+        "se_smhi": (2_012, 0, 0),
         "si_arso": (11_142, 4_038, 4_038),
         "th_thaiwater": (1_650, 0, 0),
         # Modern metadata UTC ranges do not establish calendar observation support.
@@ -143,6 +146,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "de_pegelonline",
         "de_rlp",
         "ee_est",
+        "es_cedex",
         "fr_hubeau",
         "fr_hydroportail",
         "ie_opw",
@@ -151,11 +155,13 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lt_lhmt",
         "lv_lvgmc",
         "nl_rws",
         "no_nve",
         "pl_imgw",
+        "se_smhi",
         "si_arso",
         "th_thaiwater",
         "usgs_nwis",
@@ -190,6 +196,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "CC-BY 4.0",
         "Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile.",
     )
+    expected_provider_terms["es_cedex"] = (
+        None,
+        "Fuente: «© Ministerio para la Transición Ecológica y el Reto Demográfico»",
+    )
     expected_provider_terms["ca_eccc"] = (
         "Use of any Information indicates your acceptance of the terms below. The Information Provider grants you a worldwide, royalty-free, perpetual, non-exclusive licence to use the Information, including for commercial purposes, subject to the terms below.",
         "For real-time data retrieved from the Wateroffice web site:“Extracted from the Environment and Climate Change Canada Real-time Hydrometric Data web site (https://wateroffice.ec.gc.ca/mainmenu/real_time_data_index_e.html) on [DATE]” For historical data retrieved from the Wateroffice web site:“Extracted from the Environment and Climate Change Canada Historical Hydrometric Data web site (https://wateroffice.ec.gc.ca/mainmenu/historical_data_index_e.html) on [DATE]” For historical data retrieved from the MDB file:“Extracted from Environment and Climate Change Canada’s HYDAT.mdb, released on [DATE]”",
@@ -220,6 +230,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "USGS-authored or produced data and information are considered to be in the U.S. Public Domain.",
         "Example of how to cite USGS Water Data for the Nation in general: U.S. Geological Survey, [2024], USGS Water Data for the Nation: U.S. Geological Survey National Water Information System database, accessed [April 8, 2024], at https://doi.org/10.5066/F7P55KJN.",
     )
+    expected_provider_terms["se_smhi"] = (
+        "Creative commons Erkännande 4.0 SE",
+        None,
+    )
     expected_provider_terms["si_arso"] = (
         "Podatki so dostopni pod Creative Commons - Attribution 4.0 International (CC BY 4.0) licenco. (https://creativecommons.org/licenses/by/4.0)",
         "Pri objavi, distribuciji ali uporabi podatkov v kakršnekoli namene je potrebno citirati vir podatkov: Agencije Republike Slovenije za okolje (ali skrajšano: ARSO).",
@@ -240,6 +254,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["it_piemonte"] = (
         "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
         "Fonte: Arpa Piemonte - www.arpa.piemonte.it",
+    )
+    expected_provider_terms["it_sir"] = (
+        "Creative Commons Attribuzione-CondividiAlloStessoModo 4.0 Internazionale (CC BY-SA 4.0)",
+        "Settore Idrologico e Geologico Regionale (SIR) - Regione Toscana. Dati distribuiti con licenza Creative Commons CC BY-SA 4.0.",
     )
     expected_provider_terms["nl_rws"] = (
         "Op de inhoud van deze website is de Creative Commons zero verklaring (CC0) van toepassing. Dit houdt in dat hergebruik van de inhoud van deze site is toegestaan, tenzij bij een bepaald onderdeel staat aangegeven dat een auteursrechtelijke uitzondering van toepassing is.",

@@ -41,6 +41,7 @@ SOURCE_FIELDS = {
     "de_rlp": ("station_id", {}),
     "dk_vanda": ("stationId", {"catchmentAreaKm2": "km2"}),
     "ee_est": ("kkr_kood", {"area": "km2"}),
+    "es_cedex": ("station_id", {"suprest": "km²", "suprcnc": "km²"}),
     "fi_syke": ("Paikka_Id", {}),
     "fr_hubeau": ("code_station", {"superficie_topo": None, "superficie_reelle": None}),
     "fr_hydroportail": ("bookmarkCode", {}),
@@ -50,6 +51,7 @@ SOURCE_FIELDS = {
     "it_arpae": ("station_id", {}),
     "it_bolzano": ("station_id", {}),
     "it_piemonte": ("station_id", {"superficie_bacino": "km2", "basin_surface": "km2"}),
+    "it_sir": ("station_id", {"sup_kmq": "km2"}),
     "lt_lhmt": ("code", {}),
     "lv_lvgmc": ("STATION_ID", {}),
     "nl_rws": ("Code", {}),
@@ -69,6 +71,7 @@ SOURCE_FIELDS = {
         },
     ),
     "pl_imgw": ("gauge_id", {"area": "square kilometre"}),
+    "se_smhi": ("station_id", {"catchmentSize": "km2"}),
     "si_arso": ("sifra", {"ZALEDJE - F (km2)": "km2", "F (km2)": "km2"}),
     "th_thaiwater": ("station.id", {}),
     "usgs_nwis": ("station_id", {"drainage_area": "sq mi", "contributing_drainage_area": "sq mi"}),
@@ -184,6 +187,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "dk_vanda"
                 else "maintenance/catalogue/ee_est/official"
                 if provider == "ee_est"
+                else "maintenance/catalogue/es_cedex/official/native.parquet"
+                if provider == "es_cedex"
                 else "maintenance/catalogue/fi_syke/official"
                 if provider == "fi_syke"
                 else "maintenance/catalogue/ie_opw/official"
@@ -198,10 +203,14 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "it_bolzano"
                 else "maintenance/catalogue/it_piemonte/official"
                 if provider == "it_piemonte"
+                else "maintenance/catalogue/it_sir/official/native.parquet"
+                if provider == "it_sir"
                 else "maintenance/catalogue/lv_lvgmc/official/native.parquet"
                 if provider == "lv_lvgmc"
                 else "maintenance/catalogue/nl_rws/official"
                 if provider == "nl_rws"
+                else "maintenance/catalogue/se_smhi/official/native.parquet"
+                if provider == "se_smhi"
                 else "maintenance/catalogue/si_arso/official/native.parquet"
                 if provider == "si_arso"
                 else "maintenance/catalogue/uk_ea/official/native.parquet"
@@ -246,6 +255,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "dk_vanda"
         else retained_evidence_root / "maintenance/catalogue/ee_est/official/native.parquet"
         if provider == "ee_est"
+        else retained_evidence_root / "maintenance/catalogue/es_cedex/official/native.parquet"
+        if provider == "es_cedex"
         else retained_evidence_root / "maintenance/catalogue/fi_syke/official/native.parquet"
         if provider == "fi_syke"
         else retained_evidence_root / "maintenance/catalogue/ie_opw/official/native.parquet"
@@ -260,10 +271,14 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "it_bolzano"
         else retained_evidence_root / "maintenance/catalogue/it_piemonte/official/native.parquet"
         if provider == "it_piemonte"
+        else retained_evidence_root / "maintenance/catalogue/it_sir/official/native.parquet"
+        if provider == "it_sir"
         else retained_evidence_root / "maintenance/catalogue/lv_lvgmc/official/native.parquet"
         if provider == "lv_lvgmc"
         else retained_evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet"
         if provider == "nl_rws"
+        else retained_evidence_root / "maintenance/catalogue/se_smhi/official/native.parquet"
+        if provider == "se_smhi"
         else retained_evidence_root / "maintenance/catalogue/si_arso/official/native.parquet"
         if provider == "si_arso"
         else retained_evidence_root / "maintenance/catalogue/uk_ea/official/native.parquet"
