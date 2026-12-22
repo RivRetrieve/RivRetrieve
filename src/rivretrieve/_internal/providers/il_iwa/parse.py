@@ -58,7 +58,6 @@ _HG_FROM_RE = re.compile(r"משנה\s+הידרולוגית\s+(\d{4})/(\d{4})\s+�
 
 _HY_RE = re.compile(r"^(\d{4})/(\d{4})$")
 
-# Column constants across the three CKAN packages
 LD_STATION_COL = "זיהוי תחנה הידרומטרית"
 LD_DATE_COL = "תאריך"
 LD_HY_COL = "שנה הידרולוגית"

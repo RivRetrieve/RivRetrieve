@@ -283,8 +283,9 @@ Publisher portal pages, datasets, and terms checked on 2026-12-17 through
 - [Israel National Open Data Portal (Water Authority)](https://data.gov.il/organization/water_authority): agency organisation page and dataset list.
 - CKAN dataset pages: [`hydro_station`](https://data.gov.il/dataset/hydro_station), [`level_discharge`](https://data.gov.il/dataset/level_discharge), [`hidrograph`](https://data.gov.il/dataset/hidrograph), and [`maxdischarge_yearlyvolume`](https://data.gov.il/dataset/maxdischarge_yearlyvolume).
 - [Data.Gov.il Terms of Use and Open Data License](https://data.gov.il/he/terms-of-use): Data.Gov.il Open Data License updated 30/08/2025.
-- Caravan extension Israel, Version 4 (Efrat Morin, Hebrew University of Jerusalem, DOI `10.5281/zenodo.7758516`): bounded hydrological cross-check against 10 randomly sampled matched gauges over `2019-10-01` to `2022-09-30` (10,905 aligned daily discharge pairs).
 
 The station counts describe the packaged catalogue. The examples were retrieved
 live on 2026-12-19. The [private verification archive](https://github.com/RivRetrieve/verification-evidence#readme)
-retains commands, source checks, exact output, and limitations.
+retains the captured inputs, the Caravan-IL hydrological cross-check (Caravan
+extension Israel, Version 4, DOI `10.5281/zenodo.7758516`), exact output,
+commands, and limitations.

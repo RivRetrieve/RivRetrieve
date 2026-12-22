@@ -41,6 +41,7 @@ SOURCE_FIELDS = {
     "fr_hubeau": ("code_station", {"superficie_topo": None, "superficie_reelle": None}),
     "fr_hydroportail": ("bookmarkCode", {}),
     "ie_opw": ("station_no", {"CATCHMENT_SIZE": "km²"}),
+    "il_iwa": ("station_id", {"שטח היקוות (קמ''ר)": "km2"}),
     "it_arpae": ("station_id", {}),
     "it_bolzano": ("station_id", {}),
     "it_piemonte": ("station_id", {"superficie_bacino": "km2", "basin_surface": "km2"}),
@@ -172,6 +173,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "fi_syke"
                 else "maintenance/catalogue/ie_opw/official"
                 if provider == "ie_opw"
+                else "maintenance/catalogue/il_iwa/official/native.parquet"
+                if provider == "il_iwa"
                 else "maintenance/catalogue/it_arpae/official"
                 if provider == "it_arpae"
                 else "maintenance/catalogue/it_bolzano/official"
@@ -218,6 +221,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "fi_syke"
         else retained_evidence_root / "maintenance/catalogue/ie_opw/official/native.parquet"
         if provider == "ie_opw"
+        else retained_evidence_root / "maintenance/catalogue/il_iwa/official/native.parquet"
+        if provider == "il_iwa"
         else retained_evidence_root / "maintenance/catalogue/it_arpae/official/native.parquet"
         if provider == "it_arpae"
         else retained_evidence_root / "maintenance/catalogue/it_bolzano/official/native.parquet"

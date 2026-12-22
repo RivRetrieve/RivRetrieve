@@ -93,6 +93,7 @@ for provider_id in provider_ids:
         "ee_est",
         "fr_hubeau",
         "ie_opw",
+        "il_iwa",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
@@ -222,6 +223,28 @@ assert ie_opw_summary["water_body_name"] == "DEELE"
 assert ie_opw_summary["CATCHMENT_SIZE"] == "113.00 km²"
 assert ie_opw_summary["drainage_area_km2"] == 113.0
 assert ie_opw_summary["elevation_m"] is None
+
+il_iwa_banyas = rr.metadata(rr.find(provider="il_iwa", station="30110"), extra=True).row(0, named=True)
+assert il_iwa_banyas["station_name"] == "בניאס-שמורת הטבע"
+assert il_iwa_banyas["water_body_name"] is None
+assert il_iwa_banyas["drainage_area_km2"] == 99999.0
+assert il_iwa_banyas["elevation_m"] is None
+assert il_iwa_banyas["crs"] == "EPSG:4326"
+assert il_iwa_banyas["תחום התנקזות של נחל ראשי"] == "חרמון"
+assert il_iwa_banyas["שם אנגלית"] == "BANYAS-THE NATURE RESERVE"
+il_iwa_haroa = rr.metadata(rr.find(provider="il_iwa", station="23103"), extra=True).row(0, named=True)
+assert il_iwa_haroa["station_name"] == "הרועה - הר הנגב 6"
+assert il_iwa_haroa["drainage_area_km2"] == 0.0
+assert il_iwa_haroa["elevation_m"] is None
+assert il_iwa_haroa["תחום התנקזות של נחל ראשי"] == "בשור"
+il_iwa_natuf = rr.metadata(rr.find(provider="il_iwa", station="17141"), extra=True).row(0, named=True)
+assert il_iwa_natuf["station_name"] == "נטוף - אתר גשר הכביש"
+assert il_iwa_natuf["latitude"] is None
+assert il_iwa_natuf["longitude"] is None
+assert il_iwa_natuf["crs"] == "unknown"
+assert il_iwa_natuf["drainage_area_km2"] is None
+assert il_iwa_natuf["תחום התנקזות של נחל ראשי"] == "ירקון"
+assert il_iwa_natuf["שטח משותף"] is None
 
 it_arpae_summary = rr.metadata(rr.find(provider="it_arpae", station="11255"), extra=True).row(0, named=True)
 assert it_arpae_summary["station_name"] == "Bobbio"

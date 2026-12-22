@@ -108,8 +108,6 @@ _CONFIG = ProviderConfig(
     cache=None,
 )
 
-# Native wall-clock/calendar dates with time_zone=SOURCE_SILENT; zero fetch padding avoids
-# spilling Oct 1 / Sep 30 requests into adjacent hydrological years and CKAN period resources.
 _SOURCE_FIXED_WINDOW = WindowDeclaration(
     granularity=WindowGranularity("none"),
     rendering=WindowRenderingVocabulary.NONE,

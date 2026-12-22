@@ -1,7 +1,7 @@
 """Official Israel Water Authority (``il_iwa``) series identities and physical facts contract.
 
 Kept free of network, filesystem, and runtime configuration I/O so offline
-catalogue generation, source certification, and future live parsing share one
+catalogue generation, source certification, and live parsing share one
 deterministic contract across the three admitted ``data.gov.il`` CKAN DataStore
 packages (``level_discharge``, ``hidrograph``, and ``maxdischarge_yearlyvolume``).
 """
@@ -31,7 +31,6 @@ if TYPE_CHECKING:
 PROVIDER_ID = "il_iwa"
 SOURCE_NAMESPACE = "il_iwa.data_gov_il"
 
-# Evidence handles bound in origins.py / declarations/il_iwa/catalogue.json.
 EV_CKAN_PACKAGES = "catalogue:il_iwa:source.product.ckan_packages"
 EV_SERIES_MEANING = "catalogue:il_iwa:source.product.series_meaning_witnesses"
 _PRODUCT_EVIDENCE: tuple[str, ...] = (EV_CKAN_PACKAGES, EV_SERIES_MEANING)
@@ -180,8 +179,6 @@ PRODUCT_SPECS: tuple[IlIwaProductSpec, ...] = (
 
 SPECS_BY_PRODUCT_ID: Mapping[str, IlIwaProductSpec] = {spec.product_id: spec for spec in PRODUCT_SPECS}
 
-# Explicit Hebrew source unit code definitions, including LD[1] (1960-1980) alternate spelling
-# "מטר קוב/שניה" used by future Step 4/5 multi-resource parsing.
 UNIT_CODE_DEFINITIONS: Mapping[str, SourceUnitCodeDefinition] = {
     "מ''ק/שניה": SourceUnitCodeDefinition(
         provider_id=PROVIDER_ID,
@@ -340,7 +337,7 @@ def source_series(
 def build_source_descriptions(
     station_products: tuple[tuple[str, str], ...],
 ) -> SourceDescriptions:
-    """Build compact station-grouped ``SourceDescriptions`` for packaged v3 catalogue publication."""
+    """Build compact station-grouped ``SourceDescriptions`` for packaged v4 catalogue publication."""
     from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 
     grouped: dict[str, list[str]] = {}

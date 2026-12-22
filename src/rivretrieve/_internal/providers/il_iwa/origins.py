@@ -104,7 +104,6 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_unit="km2",
         source_scope="hydro_station",
         source_facts=("source.station.hydro_station_registry",),
-        support_facts=("source.station.hydro_station_registry",),
     ),
     StationMetadataField(
         "תחום התנקזות של נחל ראשי",

@@ -288,8 +288,6 @@ def _step_chain(
             params=next_params,
             headers={"Accept": "application/json"},
         )
-        # Emit empty ParsedSeries on intermediate pages so page_interpreted=True while
-        # avoiding cross-page coverage="observations" observation_key overlaps.
         intermediates = {
             (need.station, need.product): empty_intermediate_parsed_series(need.station, need.product)
             for need in consumers
@@ -300,7 +298,6 @@ def _step_chain(
             cursor_key=(coords.resource_id, next_offset),
         )
 
-    # Terminal page: verify exact total completeness when CKAN did not estimate total.
     if (
         not state_obj.total_was_estimated
         and state_obj.expected_total is not None
@@ -319,7 +316,6 @@ def _step_chain(
             issues=tuple(_acquisition_issue(need.station, need.product, reason) for need in consumers),
         )
 
-    # Emit one consolidated ParsedSeries per consumer on the terminal page.
     consolidated: dict[tuple[str, ProductId], ParsedSeries] = {}
     for need in consumers:
         station_recs = state_obj.records_by_station.get(need.station, ())
@@ -511,7 +507,6 @@ class IlIwaRequestPlanner:
                 continue
 
             if package_name == "maxdischarge_yearlyvolume":
-                # Pack stations into conservative multi-station batches sharing Q + H in one call.
                 by_station: dict[str, list[ConsumerNeed]] = {}
                 route = resolved_needs[0][1][0]
                 prereq_ids = tuple(dict.fromkeys(acq_id for _, _, acq_id in resolved_needs if acq_id))
@@ -538,7 +533,6 @@ class IlIwaRequestPlanner:
                         )
                     )
             elif package_name == "level_discharge":
-                # Group by (overlapping period resource, bounded HY tuple) and pack multi-station batches.
                 ld_groups: dict[
                     tuple[IlIwaResourceRouteCoordinates, tuple[str, ...]],
                     tuple[list[ConsumerNeed], list[str]],
@@ -586,7 +580,6 @@ class IlIwaRequestPlanner:
                             )
                         )
             else:
-                # hidrograph: per-station chains sharing Q + H in one request, filtered by overlapping HYs.
                 hg_groups: dict[
                     tuple[str, IlIwaResourceRouteCoordinates, tuple[str, ...]],
                     tuple[list[ConsumerNeed], list[str]],
