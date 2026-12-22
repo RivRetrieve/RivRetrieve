@@ -483,7 +483,7 @@ revisions (compiled revisions below 12 and accumulated revisions below 11) are
 refused on access; run `clear_cache(provider)` for live caches or
 `download(provider)` for compiled stores to rebuild in the current format.
 
-Canada (`ca_eccc`), Chile (`cl_dga`) and Poland (`pl_imgw`) read compiled stores from bulk downloads.
+Canada (`ca_eccc`), Chile (`cl_dga`), Poland (`pl_imgw`) and Spain (`es_cedex`) read compiled stores from bulk downloads.
 Without a store, retrieval returns an empty result and an issue. Use
 `download(provider)` to authorize the national download, which can require substantial
 bandwidth and disk space. Both `bypass` and `reuse` read these stores; `refresh`

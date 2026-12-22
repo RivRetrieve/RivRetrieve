@@ -172,6 +172,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `de_rlp` | live | none | 138 | 501 | 51 | 0 |
 | `dk_vanda` | live | none | 1565 | 1733 | 2962 | 0 |
 | `ee_est` | live | none | 60 | 1032 | 0 | 48 |
+| `es_cedex` | bulk store | none | 1508 | 2832 | 0 | 184 |
 | `fi_syke` | live | none | 2543 | 2543 | 5086 | 0 |
 | `fr_hubeau` | live | none | 7347 | 15283 | 5014 | 0 |
 | `fr_hydroportail` | live | none | 6409 | 59 | 12759 | 0 |
@@ -181,6 +182,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `it_arpae` | live | none | 380 | 525 | 0 | 0 |
 | `it_bolzano` | live | none | 55 | 150 | 0 | 0 |
 | `it_piemonte` | live | none | 144 | 1334 | 0 | 0 |
+| `it_sir` | live | none | 223 | 6 | 364 | 0 |
 | `lt_lhmt` | live | none | 97 | 0 | 194 | 0 |
 | `lv_lvgmc` | live | none | 74 | 137 | 11 | 0 |
 | `nl_rws` | live | none | 689 | 911 | 4601 | 0 |
@@ -431,6 +433,8 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `ee_est` | `water_temperature_hourly_max` | `degC` |
 | `ee_est` | `water_temperature_hourly_mean` | `degC` |
 | `ee_est` | `water_temperature_hourly_min` | `degC` |
+| `es_cedex` | `altura` | `m` |
+| `es_cedex` | `caudal` | `m3/s` |
 | `fi_syke` | `discharge_reported` | `m3/s` |
 | `fi_syke` | `stage_reported` | `m` |
 | `fi_syke` | `water_temperature_reported` | `degC` |
@@ -502,6 +506,9 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `it_piemonte` | `stage_canal_daily` | `m` |
 | `it_piemonte` | `stage_daily` | `m` |
 | `it_piemonte` | `stage_hourly_realtime` | `m` |
+| `it_sir` | `discharge_daily` | `m3/s` |
+| `it_sir` | `stage_daily` | `m` |
+| `it_sir` | `stage_daily_historical` | `m` |
 | `lt_lhmt` | `discharge_daily_mean` | `m3/s` |
 | `lt_lhmt` | `stage_daily_mean` | `m` |
 | `lv_lvgmc` | `stage_hourly_mean` | `m` |

@@ -548,3 +548,57 @@ def test_resolve_operation_quota_wait_limit() -> None:
     assert resolve_operation_quota_wait_limit((p_finite_a, p_unbounded)) is None
     assert resolve_operation_quota_wait_limit((p_finite_a, p_finite_b), max_quota_wait=math.inf) is None
     assert resolve_operation_quota_wait_limit((p_unbounded,), max_quota_wait=12.0) == 12.0
+
+
+def test_publisher_service_policy_tls_ciphers_validation_and_propagation() -> None:
+    decl = PublisherServicePolicy(
+        service_id="sample.tls_compat",
+        host_origins=("https://ceh.cedex.es",),
+        operations=("catalogue_capture",),
+        recommendations=OperatingRecommendation(minimum_interval_seconds=0.5, max_in_flight=1),
+        tls_ciphers="DEFAULT:AES256-GCM-SHA384",
+    )
+    resolved = resolve_service_policy(decl, provider_ids=("es_cedex",))
+    assert resolved.tls_ciphers == "DEFAULT:AES256-GCM-SHA384"
+
+    default_resolved = resolve_service_policy(_sample_service_policy(), provider_ids=("sample_provider",))
+    assert default_resolved.tls_ciphers is None
+
+    # Caller policy objects must not expose tls_ciphers overrides
+    assert "tls_ciphers" not in {f.name for f in fields(ServicePolicyOverride)}
+    assert "tls_ciphers" not in {f.name for f in fields(RequestPolicy)}
+
+    for bad_ciphers in (
+        "",
+        "   ",
+        "DEFAULT :AES256-GCM-SHA384",
+        "DEFAULT\nAES256-GCM-SHA384",
+        "DEFAULT:Ñ",
+    ):
+        with pytest.raises(ValueError, match="non-empty ASCII cipher list"):
+            PublisherServicePolicy(
+                service_id="sample.bad_tls",
+                host_origins=("https://ceh.cedex.es",),
+                operations=("catalogue_capture",),
+                recommendations=OperatingRecommendation(minimum_interval_seconds=0.5, max_in_flight=1),
+                tls_ciphers=bad_ciphers,
+            )
+
+    for bad_seclevel in ("DEFAULT:@SECLEVEL=0", "DEFAULT:@SECLEVEL=1", "default:@seclevel=1"):
+        with pytest.raises(ValueError, match="@SECLEVEL=0/1"):
+            PublisherServicePolicy(
+                service_id="sample.bad_seclevel",
+                host_origins=("https://ceh.cedex.es",),
+                operations=("catalogue_capture",),
+                recommendations=OperatingRecommendation(minimum_interval_seconds=0.5, max_in_flight=1),
+                tls_ciphers=bad_seclevel,
+            )
+
+    with pytest.raises(ValueError, match="https"):
+        PublisherServicePolicy(
+            service_id="sample.http_only_tls",
+            host_origins=("http://plain.example",),
+            operations=("catalogue_capture",),
+            recommendations=OperatingRecommendation(minimum_interval_seconds=0.5, max_in_flight=1),
+            tls_ciphers="DEFAULT:AES256-GCM-SHA384",
+        )

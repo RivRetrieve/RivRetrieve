@@ -94,6 +94,7 @@ for provider_id in provider_ids:
         "de_pegelonline",
         "de_rlp",
         "ee_est",
+        "es_cedex",
         "fr_hubeau",
         "ie_opw",
         "il_iwa",
@@ -101,6 +102,7 @@ for provider_id in provider_ids:
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lt_lhmt",
         "lv_lvgmc",
         "no_nve",
@@ -224,6 +226,21 @@ assert ee_est_summary["water_body_name"] == "Ahja jõgi"
 assert ee_est_summary["drainage_area_km2"] == 896.51
 assert ee_est_summary["elevation_m"] is None
 
+es_cedex_summary = rr.metadata(rr.find(provider="es_cedex", station="1510"), extra=True).row(0, named=True)
+assert es_cedex_summary["station_name"] == "ESCABANAS"
+assert es_cedex_summary["water_body_name"] == "CEE"
+assert es_cedex_summary["drainage_area_km2"] == 5.0
+assert es_cedex_summary["elevation_m"] == 13.0
+assert es_cedex_summary["elevation_datum"] is None
+assert es_cedex_summary["gr_cuenca"] == "GALICIA COSTA"
+assert es_cedex_summary["suprcnc"] == 102.0
+es_cedex_zero = rr.metadata(rr.find(provider="es_cedex", station="1299"), extra=True).row(0, named=True)
+assert es_cedex_zero["station_name"] == "SANTIANES DE TORNIN"
+assert es_cedex_zero["drainage_area_km2"] == 463.0
+assert es_cedex_zero["elevation_m"] == 0.0
+assert es_cedex_zero["elevation_datum"] is None
+assert es_cedex_zero["observ1"] == "FALTA FIABILIDAD EN CURVA DE GASTO, NO SE PUBLICAN Q PARA TODAS LAS H"
+
 ie_opw_summary = rr.metadata(rr.find(provider="ie_opw", station="01041"), extra=True).row(0, named=True)
 assert ie_opw_summary["station_name"] == "Sandy Mills"
 assert ie_opw_summary["water_body_name"] == "DEELE"
@@ -292,6 +309,23 @@ de_rlp_burgen = rr.metadata(rr.find(provider="de_rlp", station="2698070000"), ex
 assert de_rlp_burgen["elevation_m"] == 88977.0
 assert de_rlp_burgen["elevation_datum"] == "DHHN2016"
 assert de_rlp_burgen["pnp"] == "88977(DHHN2016)"
+
+it_sir_auto = rr.metadata(rr.find(provider="it_sir", station="TOS01004659"), extra=True).row(0, named=True)
+assert it_sir_auto["station_name"] == "Nave di Rosano"
+assert it_sir_auto["water_body_name"] == "Arno"
+assert abs(it_sir_auto["drainage_area_km2"] - 4095.076777207081) < 1e-9
+assert it_sir_auto["elevation_m"] == 78.84
+assert it_sir_auto["elevation_datum"] is None
+assert it_sir_auto["zero_idrometrico"] == 72.27
+assert it_sir_auto["provincia"] == "FI"
+assert it_sir_auto["zona"] == "A3"
+it_sir_trad = rr.metadata(rr.find(provider="it_sir", station="TOS10004860"), extra=True).row(0, named=True)
+assert it_sir_trad["station_name"] == "Burgianico"
+assert it_sir_trad["water_body_name"] == "Brana"
+assert it_sir_trad["drainage_area_km2"] is None
+assert it_sir_trad["elevation_m"] is None
+assert it_sir_trad["zero_idrometrico"] is None
+assert it_sir_trad["provincia"] == "PT"
 
 thames = rr.metadata(rr.find(provider="uk_nrfa", station="39001")).row(0, named=True)
 assert thames["elevation_m"] == 4.7

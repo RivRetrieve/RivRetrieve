@@ -148,6 +148,7 @@ established. A dash means the provider declares no field for that role.
 | [`de_rlp`](providers/de_rlp.md) | `messstelle` | `gewaesser` | — | `pnp_value_m` (m) | `pnp` |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | `oldStationNumber`, `operatorCvr`, `operatorName`, `operatorStationId`, `stationOwnerCvr`, `stationOwnerName`, `stationUid` |
 | [`ee_est`](providers/ee_est.md) | `nimi` | `veekogu_nimi` | `area` (km2) | — | `alg_kpv`, `ehak_tekst`, `kood`, `lopp_kpv`, `seisund`, `veekogu_kkr_kood`, `veekogu_tyyp_selg`, `veekogum_nimi`; `suudmest` (km) |
+| [`es_cedex`](providers/es_cedex.md) | `lugar` | `corriente` | `suprest` (km²) | `alti` (m) | `altimax` (m); `cod_saih`, `comentario`, `gr_cuenca`, `munombre`, `observ1`, `prov_nombre`, `serv`; `suprcnc` (km²) |
 | [`fi_syke`](providers/fi_syke.md) | `Nimi` | — | — | — | `JarviNimi`, `JarviNro`, `KuntaNimi`, `Nro`, `PaaVesalNimi`, `Tila_Id`, `VesalNimi` |
 | [`fr_hubeau`](providers/fr_hubeau.md) | `libelle_station` | `libelle_cours_eau`, `libelle_masse_eau` | `surface_bv` (km²) | `altitude_ref_alti_station` (m) | `altitude`, `altitude_site`, `code_bassin`, `code_commune`, `code_commune_station`, `code_cours_eau`, `code_departement`, `code_eu_bassin`, `code_eu_masse_eau`, `code_finalite_station`, `code_masse_eau`, `code_regime_station`, `code_region`, `code_sandre_reseau_station`, `code_site`, `code_sous_bassin`, `code_systeme_alti_site`, `code_troncon_hydro`, `date_fermeture_station`, `date_mise_en_service`, `date_mise_hors_service`, `date_ouverture_station`, `en_service`, `influence_locale_station`, `libelle_bassin`, `libelle_commune`, `libelle_departement`, `libelle_region`, `libelle_site`, `libelle_sous_bassin`, `nature_station`, `qualification_donnees_station`, `superficie_reelle`, `superficie_topo`, `type_entite_hydro`, `type_station` |
 | [`fr_hydroportail`](providers/fr_hydroportail.md) | `label` | — | — | — | `entityStatus`, `site_bookmarkCode`, `site_label` |
@@ -157,6 +158,7 @@ established. A dash means the provider declares no field for that role.
 | [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) | `basin_name`, `macroarea_name`, `maintainer`, `municipality_name`, `owner`, `province_name`, `region_name`; `river_gauge_datum` (m) |
 | [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) | `NAME_D`, `NAME_DE`, `NAME_E`, `NAME_EN`, `NAME_L`, `NAME_LD` |
 | [`it_piemonte`](providers/it_piemonte.md) | `denominazione`, `name`, `stazione` | `corso_acqua`, `river` | `basin_surface`, `superficie_bacino` (km2) | `quota_stazione`, `quote` (m) | `area`, `bacino_idrografico`, `basin`, `codice_istat_comune`, `codice_stazione`, `comune`, `data_fine_dati`, `data_inizio_dati`, `date_start_publication`, `indirizzo_localita`, `locality`, `municipality`, `note`, `periodo`, `province`, `province_sign`, `region`, `sigla_prov`, `station_type`, `tipo_staz`; `zero_hydrometric`, `zero_idrometrico` (m) |
+| [`it_sir`](providers/it_sir.md) | `name` | `fiume` | `sup_kmq` (km2) | `quota` (m) | `comune`, `provincia`, `zona`; `zero_idrometrico` (m) |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — | — |
 | [`lv_lvgmc`](providers/lv_lvgmc.md) | `NAME` | — | — | — | `BEGIN_DATE` |
 | [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — | `Omschrijving` |
@@ -569,6 +571,27 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
+<summary><code>es_cedex</code> (13 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `lugar` | `station_name` | No | `String` | - | `cedex_estaf` | Gauging station location name in CEDEX estaf.csv (blank on station 5913). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `corriente` | `water_body_name` | No | `String` | - | `cedex_estaf` | Watercourse name joined from CEDEX basin lookup table cdr.csv via num_cuenca. | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `suprest` | `drainage_area_km2` | No | `Float64` | `km²` | `cedex_estaf` | Catchment area draining to the gauging station (Superficie cuenca estación, km²). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `alti` | `elevation_m` | No | `Float64` | `m` | `cedex_estaf` | Station elevation in metres (Altitud estación; vertical datum not published). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `gr_cuenca` | - | Yes | `String` | - | `cedex_estaf` | Spanish hydrographic demarcation name joined from basin gr_cuenca.csv. | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `munombre` | - | Yes | `String` | - | `cedex_estaf` | Municipality name joined from basin muni.csv via muni_id. | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `prov_nombre` | - | Yes | `String` | - | `cedex_estaf` | Province name joined from basin prov.csv via muni.csv. | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `serv` | - | Yes | `Int64` | - | `cedex_estaf` | Operational status flag in estaf.csv (1 = in service, 0 = historical/discontinued). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `cod_saih` | - | Yes | `String` | - | `cedex_estaf` | Co-located SAIH real-time telemetry station code when published in estaf.csv. | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `suprcnc` | - | Yes | `Float64` | `km²` | `cedex_estaf` | Total watercourse catchment area (Superficie cuenca río, km²), distinct from station area suprest. | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `altimax` | - | Yes | `Float64` | `m` | `cedex_estaf` | Maximum catchment elevation in metres (Altitud máxima cuenca; vertical datum not published). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `comentario` | - | Yes | `String` | - | `cedex_estaf` | Verbatim CEDEX station commentary (including 8 A 8 hydrological-day notices on 31 stations). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+| `observ1` | - | Yes | `String` | - | `cedex_estaf` | Verbatim CEDEX data-quality and revision alert (provisional years, modified records, rating-curve notes). | [Agency docs](https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf) |
+
+</details>
+
+<details>
 <summary><code>fi_syke</code> (8 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Summary | Source docs |
@@ -783,6 +806,22 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `flora.comune` | - | Yes | `String` | - | `flora` | Not documented | - |
 | `periodo` | - | Yes | `String` | - | `flora` | Not documented | - |
 | `source_scopes` | - | Yes | `List(String)` | - | - | Source scopes containing this station record. | - |
+
+</details>
+
+<details>
+<summary><code>it_sir</code> (8 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `name` | `station_name` | No | `String` | - | `sir_toscana_registry` | Official SIR hydrometric station name from the historical archive inventory. | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
+| `fiume` | `water_body_name` | No | `String` | - | `sir_toscana_registry` | Named river or stream (Fiume) at the gauge from SIR's historical archive inventory. | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
+| `quota` | `elevation_m` | No | `Float64` | `m` | `sir_toscana_registry` | Station elevation in metres above sea level (Quota staz. slm [m]) from SIR's archive inventory; published values are preserved verbatim, including 0.0 on 61 stations (including inland stations where 0.0 is an agency missing-elevation sentinel) and negative coastal-plain elevations. No specific vertical datum is stated beyond 'slm'. | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
+| `sup_kmq` | `drainage_area_km2` | No | `Float64` | `km2` | `sir_toscana_registry` | Sub-catchment drainage area in km² from SIR GeoServer WFS layer geo:cf_bacini_sottesi_2022 (strict verbatim station-ID join; upstream typo TO001004731 left unmapped). | [Agency docs](https://geo.sir.toscana.it/geoserver/geo/ows?service=WFS&version=1.0.0&request=DescribeFeatureType&typeName=geo:cf_bacini_sottesi_2022) |
+| `zero_idrometrico` | - | Yes | `Float64` | `m` | `sir_toscana_registry` | Stage gauge zero elevation in metres above sea level (Zero idr. slm [m]) from SIR GeoServer WFS layer geo:cf_idrometri. | [Agency docs](https://geo.sir.toscana.it/geoserver/geo/ows?service=WFS&version=1.0.0&request=DescribeFeatureType&typeName=geo:cf_idrometri) |
+| `comune` | - | Yes | `String` | - | `sir_toscana_registry` | Italian municipality (Comune) where the gauge is located. | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
+| `provincia` | - | Yes | `String` | - | `sir_toscana_registry` | Two-letter Italian province code (Provincia). | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
+| `zona` | - | Yes | `String` | - | `sir_toscana_registry` | Tuscany civil-protection alert zone code (Zone Allerta CFR, Del. 395/2015). | [Agency docs](https://dati.toscana.it/dataset/zone-allerta-395) |
 
 </details>
 
@@ -1301,6 +1340,10 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [Keskkonnaagentuur's terms](providers/ee_est.md#terms-and-citation) apply CC BY 4.0 and
   require source attribution under Section 13(4) of Estonia's Environmental Monitoring Act
   (*Keskkonnaseire seadus* § 13(4)).
+- [MITECO & CEDEX's terms](providers/es_cedex.md#terms-and-citation) authorize free
+  reuse with attribution (`Fuente: «© Ministerio para la Transición Ecológica y el Reto
+  Demográfico»`), carry informative/provisional data disclaimers, and leave an SPDX
+  licence identifier unestablished (`license` is `None`).
 - [NIMH's Open Data Terms](providers/bg_nimh.md#terms-and-citation) permit reuse
   under Directive (EU) 2019/1024, Directive 2003/4/EC, and INSPIRE Directive
   2007/2/EC with mandatory attribution to НИМХ / NIMH and a transformation
