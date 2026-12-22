@@ -212,7 +212,7 @@ column.
 | [`dk_vanda`](providers/dk_vanda.md) | `dk_vanda.vanda` | public | `observations` | 0.25 s | 2 | none | none |
 | [`ee_est`](providers/ee_est.md) | `ee_est.estmodel` | public | `observations` | 0.2 s | 4 | window 25 y | none |
 | [`ee_est`](providers/ee_est.md) | `ee_est.keskkonnaandmed` | public | `observations`, `lookup` | 0.25 s | 2 | page max 20,000 (publisher); window 365 d | none |
-| [`es_aca`](providers/es_aca.md) | `es_aca.socrata` | public | `catalogue_capture` | 1.15 s (publisher min 1 s) | 1 | none | none |
+| [`es_aca`](providers/es_aca.md) | `es_aca.socrata` | public | `observations`, `catalogue_capture` | 1.15 s (publisher min 1 s) | 1 | none | none |
 | [`es_aca`](providers/es_aca.md) | `es_aca.sig_wfs` | public | `catalogue_capture` | 1.15 s | 1 | none | none |
 | [`fi_syke`](providers/fi_syke.md) | `fi_syke.odata` | public | `observations` | 0.25 s | 2 | page 500 (correctness) | none |
 | [`fr_hubeau`](providers/fr_hubeau.md) | `fr_hubeau.api` | public | `observations` | 0.2 s | 4 | batch 50; page 2,500 (publisher max 20,000) | none |
