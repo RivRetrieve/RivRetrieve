@@ -223,7 +223,7 @@ Publisher pages checked on 2026-12-18 and 2026-12-19:
 - [Wasserportal RLP](https://wasserportal.rlp-umwelt.de/): publisher and state hydrological portal.
 - [REST-Dienste für Messwerte (draft)](https://wasserportal.rlp-umwelt.de/service/testseite-rest): REST v01 endpoints, `EPSG:25832` CRS, draft status, raw-data notice, and 500,000-row / 120 s caps.
 - [Wasserportal Lizenz & Quellenangaben](https://wasserportal.rlp-umwelt.de/service/lizenz-und-quellenangaben): `CC BY 4.0` grant and German attribution template.
-- [Wasserstand und Abfluss](https://wasserportal.rlp-umwelt.de/wasserwirtschaft/wasserstand-und-abfluss): hydrological definitions of stage (`cm` above *Pegelnullpunkt*) and discharge (`m³/s`).
+- [Wasserstand und Abfluss](https://wasserportal.rlp-umwelt.de/auskunftssysteme/wasserstand-und-abfluss): hydrological definitions of stage (`cm` above *Pegelnullpunkt*) and discharge (`m³/s`).
 - [Hochwasser-Vorhersagezentrale RLP](https://hochwasser.rlp.de/): secondary operational stage channel used for live cross-checks.
 
 The station count describes the packaged catalogue. The opening example was checked
