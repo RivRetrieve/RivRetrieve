@@ -51,7 +51,7 @@ against retained genuine responses, not adopted authority.
   Step 1):**
   - `https://analisi.transparenciacatalunya.cat/robots.txt` explicitly allows
     `/resource/` and `/api/views/` and declares `Crawl-delay: 1`.
-  - Use polite serial pacing (`>= 1.0–1.2 s` minimum interval,
+  - Use polite serial pacing (`>= 1.0 s`, e.g., `1.0–1.2 s` minimum interval,
     `User-Agent: RivRetrieve`) for Step 1 archive captures, and use
     `PublisherServicePolicy` (`>= 1.0 s` minimum interval, serial
     `max_in_flight=1`) as the working baseline unless Step 4 observes
@@ -102,8 +102,8 @@ against retained genuine responses, not adopted authority.
   `https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies`,
   `https://aca.gencat.cat/ca/inici` (documenting the footer link to
   `web.gencat.cat/ca/avis-legal`), and the Socrata view metadata JSONs so later
-  catalogue and provider declarations (`license=None` unless an explicit SPDX
-  identifier is later published on the dataset view, with verbatim Catalan
+  catalogue and provider declarations (`license=None` unless the publisher
+  later assigns a short licence identifier on the dataset view, with verbatim Catalan
   `terms` and `citation` statements) satisfy `verified_public_recording`
   `exact_text` parity verbatim in Catalan. Never put translations, paraphrases,
   or RivRetrieve-authored notes in `exact_text`.
@@ -119,14 +119,15 @@ discharge and stage purely through the official stateless Socrata Open Data API.
 ### In-scope v1 datasets
 1. **`hprm-xuw7` — Daily river discharge and stage (`2000-01-01` → present):**
    *Cabals dels rius a les conques internes de Catalunya* (updated daily;
-   probed through `2026-12-20`), covering `Cabal riu` (`m³/s`, `575,520` rows
-   across `96` stations before reservoir filtering) and `Nivell riu` (`m`,
-   `559,424` rows across `89` stations), with `nivell_qualitat` (`NQ_REV1`,
-   `NQ_REV0`, `NQ_MAN`, `NQ_CEDEX`, and `724` nulls). Live probes across
-   `2010`, `2020`, `2024`, May–June `2026`, and Dec `2026` confirmed clean
-   `m³/s` and `m` units matching ACA SDIM daily `Mitjana` to 3 decimals (e.g.,
-   `EA012` on `2024-05-14`: `hprm-xuw7` `0.275` vs. SDIM `0.275087854 m³/s`)
-   with no systemic 1000× unit bug.
+   probed through `2026-12-20`), covering `99` distinct stations total (`91`
+   `EA*` river gauges + `8` `E<digits>` reservoirs; `96` stations with
+   `Cabal riu` [`m³/s`, `575,520` rows] and `89` stations with `Nivell riu`
+   [`m`, `559,424` rows]), with `nivell_qualitat` (`NQ_REV1`, `NQ_REV0`,
+   `NQ_MAN`, `NQ_CEDEX`, and `724` nulls). Live probes across `2010`, `2020`,
+   `2024`, May–June `2026`, and Dec `2026` confirmed clean `m³/s` and `m`
+   units with no systemic 1000× unit bug (an exploratory `2026-12-22` check
+   against SDIM daily `Mitjana` at `EA012` also agreed to 3 decimals; exact
+   daily-mean semantics are formally verified in Step 3).
 2. **`mmzz-keb8` — Historical 5-minute river discharge and stage (`1996-01-01` →
    `2009-12-31`):** *Cabals dels rius a les conques internes de Catalunya
    1996-2009 (dades en temps de registre)*. Probed clean in `m³/s` and `m`
@@ -141,7 +142,9 @@ discharge and stage purely through the official stateless Socrata Open Data API.
 ### In-scope v1 station and variable universe
 - **River discharge (`Cabal riu`) and stage (`Nivell riu`) only** across all
   `EA*` ACA river gauging stations in `hprm-xuw7`, `mmzz-keb8`, and `9evs-b5nk`
-  (`91` `EA*` stations in `hprm-xuw7` as of `2026-12-22`).
+  (`91` `EA*` stations in `hprm-xuw7` as of `2026-12-22`; composite `EA*_*`
+  codes observed in the 5-minute archives such as `EA066_C4066`, `EA078_C4078`,
+  and `EA121_C4121_E09` are subject to Step 2/3 classification).
 - **Include the 3 ACA-operated Riu de Siurana river gauges** tagged
   `conca = "L'ebre"` (`EA041`, `EA111`, `EA112`): cross-checking against
   `origin/port/es-cedex` confirmed `es_cedex` (`#341`) has **0 gauges** in
@@ -166,22 +169,25 @@ discharge and stage purely through the official stateless Socrata Open Data API.
   Catalunya*):** officially deprecated in its dataset description and replaced
   by `hprm-xuw7`.
 - **ACA SDIM (`https://aplicacions.aca.gencat.cat/sdim21/`):** deferred to a
-  future follow-up. While live-reachable without CAPTCHA (5-step `JSESSIONID`
-  flow exporting `.xlsx` with pre-2000 daily history back toward ~1950 and ~7
-  extra historical station codes), it omits `nivell_qualitat`, requires
-  stateful form scraping and HTTP `202` split handling, and carries a portal
-  footer copyright notice (`© Agència Catalana de l'Aigua - Tots els drets
-  reservats`). Deferring SDIM keeps v1 cleanly on the official stateless Open
-  Data API.
-- **Reservoir stations (`E*`, `8` stations in `hprm-xuw7`:** `E01`, `E06`,
-  `E07`, `E12`, `E13`, `E14`, `E16`, `E18`, *Embassament de ...*): excluded as
-  non-river stations (along with any non-river reservoir, canal, or groundwater
-  datasets such as `gn9e-3qhr`, `vjx7-6kcp`, `6899-hrme`).
+  future follow-up. Exploratory leads from `#542` and `pySDIM` (not Step 1
+  retention targets) indicate SDIM exposes pre-2000 daily history back toward
+  ~1950 and ~7 additional historical station codes via a stateful 5-step
+  `JSESSIONID` `.xlsx` flow with HTTP `202` truncation splits and no
+  `nivell_qualitat` column, while the landing page carries a footer copyright
+  notice (`© Agència Catalana de l'Aigua - Tots els drets reservats`).
+  Deferring SDIM keeps v1 cleanly on the official stateless Open Data API.
+- **Reservoir stations (`E<digits>`, distinct from `EA*`; `8` stations in
+  `hprm-xuw7`:** `E01`, `E06`, `E07`, `E12`, `E13`, `E14`, `E16`, `E18`,
+  *Embassament de ...*): excluded as non-river stations (along with any
+  non-river reservoir, canal, or groundwater datasets such as `gn9e-3qhr`,
+  `vjx7-6kcp`, `6899-hrme`).
 - **River water temperature:** confirmed absent from the Catalan Open Data
-  Portal (`4baz-cjv2` is coastal beach bathing safety). SDIM's
-  `Temperatura de l'aigua` (`0001:0022`, `446` WFD monitoring points) belongs
-  to a separate periodic analytical water-quality network (*Resultats analítics
-  de qualitat de les masses d'aigua*) and is excluded from v1.
+  Portal (`4baz-cjv2` is coastal beach bathing safety). The SDIM landing page
+  separates its WFD analytical water-quality monitoring (*Resultats analítics*)
+  from river quantity controls, and exploratory `pySDIM` leads place
+  `Temperatura de l'aigua` (`0001:0022`) in that separate analytical quality
+  network, which is excluded from v1 (no SDIM quality-endpoint capture is
+  required in Step 1).
 
 ## Material unknowns carried forward to later Efforts
 
@@ -218,7 +224,7 @@ without touching provider code, packaged catalogues, or user docs in
 1. **Keep `#870` current:** Fetch the latest body of
    [#870](https://github.com/RivRetrieve/RivRetrieve/issues/870) immediately
    before editing and update only the `es_aca` line from `- [ ]` to `- [ ] 🚧`,
-   noting `*(in progress on port/es-aca, #1551)*`.
+   noting `*(in progress on port/es-aca, #542)*`.
 2. **Capture and archive verified Step 1 originals:** Acquire, manifest, and
    publish genuine Step 1 source bodies with receipts in
    `RivRetrieve/verification-evidence`, validated per the
@@ -235,10 +241,13 @@ without touching provider code, packaged catalogues, or user docs in
      admitted views (`hprm-xuw7`, `mmzz-keb8`, `9evs-b5nk`) and excluded views
      (`3yr3-vq6y`, `2bwe-vgpr`), plus a Socrata catalog search witness showing
      no river water-temperature dataset;
+   - lightweight `hprm-xuw7` SoQL summary-count witnesses (grouped counts and
+     date spans by `tipus_variable`/`unitat_mesura`, `nivell_qualitat`, and
+     distinct `codi_estacio`/`estacio` confirming the `EA*` vs. `E<digits>`
+     reservoir prefix separation);
    - small genuine observation samples across all three admitted views covering
      both `Cabal riu` (`m³/s`) and `Nivell riu` (`m`), including a Siurana
-     `conca = "L'ebre"` gauge (e.g., `EA111`) and an `hprm-xuw7` sample
-     containing `E*` reservoirs witnessing their clean prefix separation;
+     `conca = "L'ebre"` gauge (e.g., `EA111`);
    - empty-response boundary witness on `hprm-xuw7`
      (`codi_estacio='NONEXISTENT999'` → `HTTP 200 []`);
    - `3yr3-vq6y` exclusion witnesses demonstrating the per-station and per-date
@@ -249,7 +258,8 @@ without touching provider code, packaged catalogues, or user docs in
    - lightweight SDIM deferral witness (`aplicacions.aca.gencat.cat/robots.txt`
      `404` and `/sdim21/` landing page HTML showing the footer copyright line
      and dual-network description separating analytical water-quality monitoring
-     from river quantity series).
+     from river quantity series; do not scrape SDIM `.xlsx` or WFD quality
+     endpoints in Step 1).
    - If live station or row counts drift slightly on capture day under the same
      open terms, record the actual retained counts and note the delta against
      `2026-12-22`; pause and escalate to the maintainer only on a material
@@ -263,26 +273,28 @@ without touching provider code, packaged catalogues, or user docs in
    settled v1 scope and exclusions, verbatim Catalan licence/attribution
    excerpts verified byte-exact against retained `.body` files, dated live
    checks, reconciliation against `#542` and `es_cedex` `#341`, and material
-   unknowns carried forward). Later Efforts extend this same file rather than
+   unknowns carried forward, explaining which implementation or user claim each
+   material unknown affects). Later Efforts extend this same file rather than
    creating parallel records.
-4. **Public handoff:** Once the retained Step 1 originals and
+4. **Public handoff:** Once the retained Step 1 originals (Deliverable 2) and
    `research/es-aca-source-access.md` are published and merged in
-   `RivRetrieve/verification-evidence` and substantiate every claim above:
+   `RivRetrieve/verification-evidence` and substantiate every adopted Step 1
+   source, access, terms, and scope claim:
    - append a concise Program-level comment on
      [#542](https://github.com/RivRetrieve/RivRetrieve/issues/542) recording the
      settled v1 scope (`hprm-xuw7` daily 2000–present + `mmzz-keb8` 1996–2009
      and `9evs-b5nk` 2010–2019 5-min; all `EA*` river gauges including the 3
      non-overlapping Siurana gauges; excluding corrupted `3yr3-vq6y`, deprecated
-     `2bwe-vgpr`, `E*` reservoirs, water temperature, and deferring SDIM);
+     `2bwe-vgpr`, `E<digits>` reservoirs, water temperature, and deferring SDIM);
    - post a concise, safe public handoff summary on
      [#1551](https://github.com/RivRetrieve/RivRetrieve/issues/1551) (keeping
      private originals out of public issues and this repository), close `#1551`,
      and confirm `#870` stays `- [ ] 🚧` (not ticked until Step 8 merges into
      `main`).
 
-Step 1 is complete when the manifest-bound Step 1 originals and continuing
-private research record in `RivRetrieve/verification-evidence` substantiate
-every source, access, terms, and scope claim above, `#870` is current, `#542`
-carries the Program-level scope update, and the safe public handoff summary is
-posted and `#1551` is closed. Stop at the Step 1 handoff; do not begin
-Steps 2–7.
+Step 1 is complete when the manifest-bound Step 1 originals (Deliverable 2) and
+continuing private research record in `RivRetrieve/verification-evidence`
+substantiate every adopted Step 1 source, access, terms, and scope claim,
+`#870` is current, `#542` carries the Program-level scope update, and the safe
+public handoff summary is posted and `#1551` is closed. Stop at the Step 1
+handoff; do not begin Steps 2–7.
