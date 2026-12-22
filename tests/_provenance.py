@@ -227,6 +227,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         "maintenance/catalogue/co_ideam/official/selection.json": "declarations/co_ideam/catalogue.json",
         "maintenance/catalogue/dk_vanda/official/selection.json": "declarations/dk_vanda/catalogue.json",
         "maintenance/catalogue/ee_est/official/selection.json": "declarations/ee_est/catalogue.json",
+        "maintenance/catalogue/es_aca/official/selection.json": "declarations/es_aca/catalogue.json",
         "maintenance/catalogue/ie_opw/official/selection.json": "declarations/ie_opw/catalogue.json",
         "maintenance/catalogue/it_arpae/official/selection.json": "declarations/it_arpae/catalogue.json",
         "maintenance/catalogue/it_bolzano/official/selection.json": "declarations/it_bolzano/catalogue.json",
