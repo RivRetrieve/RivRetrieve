@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Callable
@@ -93,13 +94,22 @@ def test_public_discovery_policy_and_lazy_import_boundary() -> None:
             policy=RequestPolicy(services={"es_aca.socrata": ServicePolicyOverride(minimum_interval_seconds=0.5)}),
         )
 
-    # Fresh Python subprocess proves rr.find(provider="es_aca") never eagerly imports runtime stages.
-    script = """
+    # Fresh Python subprocess proves rr.find(provider="es_aca") never eagerly imports runtime stages
+    # from the checkout under test (even when invoked from a git worktree sharing a base .venv).
+    src_root = Path(__file__).resolve().parents[1] / "src"
+    env = os.environ.copy()
+    existing_pythonpath = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = f"{src_root}{os.pathsep}{existing_pythonpath}" if existing_pythonpath else str(src_root)
+    script = f"""
+from pathlib import Path
 import sys
 import rivretrieve as rr
 
+src_root = Path({str(src_root)!r}).resolve()
+assert Path(rr.__file__).resolve().is_relative_to(src_root), f"Imported wrong checkout: {{rr.__file__}}"
 sel = rr.find(provider="es_aca")
 assert rr.as_frame(sel).height == 310
+assert "rivretrieve._internal.providers.es_aca.declaration" in sys.modules
 for mod in (
     "rivretrieve._internal.providers.es_aca.config",
     "rivretrieve._internal.providers.es_aca.fetch",
@@ -107,10 +117,11 @@ for mod in (
     "rivretrieve._internal.providers.es_aca.series",
     "rivretrieve._internal.providers.es_aca.annotations",
 ):
-    assert mod not in sys.modules, f"Unexpected eager import: {mod}"
+    assert mod not in sys.modules, f"Unexpected eager import: {{mod}}"
 """
     proc = subprocess.run(
         [sys.executable, "-c", script],
+        env=env,
         capture_output=True,
         check=False,
         text=True,
@@ -216,7 +227,7 @@ def test_public_fetch_daily_joint_parallel_1n_duplicates_annotations_and_cache_r
     stub = _StubHttpClient(_handler)
     monkeypatch.setattr(discovery, "HttpClient", lambda *args, **kwargs: stub)
 
-    sel = rr.find(provider="es_aca", station=["EA089", "EA012"], frequency="P1D")
+    sel = rr.pick(rr.find(provider="es_aca", frequency="P1D"), station=["EA089", "EA012"])
     result = rr.fetch(sel, start="2018-05-15", end="2018-05-15", cache="reuse")
 
     # Both EA089 and EA012 request Q+H on the same daily window -> single batched Socrata HTTP request!
@@ -253,6 +264,12 @@ def test_public_fetch_daily_joint_parallel_1n_duplicates_annotations_and_cache_r
     cached = rr.fetch(sel, start="2018-05-15", end="2018-05-15", cache="reuse")
     assert len(offline_stub.requests) == 0
     assert cached.data.height == 6
+    cached_ann = cached.to_polars(annotations=True)
+    assert "nivell_qualitat" in cached_ann.columns
+    cached_ea012_ann = cached_ann.filter(
+        (pl.col("station_id") == "EA012") & (pl.col("product_id") == "daily_stage")
+    ).sort("value")
+    assert cached_ea012_ann["nivell_qualitat"].to_list() == [None, "NQ_REV1"]
 
 
 def test_public_fetch_5min_cross_epoch_stitching_and_partial_failure_isolation(
@@ -331,9 +348,14 @@ def test_public_fetch_5min_cross_epoch_stitching_and_partial_failure_isolation(
 
     assert len(epoch_stub.requests) == 2
     assert res_5min.data.height == 4
+    assert res_5min.data["time_zone"].unique().to_list() == ["unknown"]
+    assert set(res_5min.data["unit"].unique().to_list()) == {"m3/s", "m"}
     q_5min = res_5min.data.filter(pl.col("product_id") == "5min_discharge").sort("time")
     assert q_5min["time"].to_list() == [datetime(2009, 12, 31, 23, 55), datetime(2010, 1, 1, 0, 0)]
     assert q_5min["series_id"].n_unique() == 1
+    h_5min = res_5min.data.filter(pl.col("product_id") == "5min_stage").sort("time")
+    assert h_5min["time"].to_list() == [datetime(2009, 12, 31, 23, 55), datetime(2010, 1, 1, 0, 0)]
+    assert h_5min["series_id"].n_unique() == 1
     assert all(inv.completeness is InventoryCompleteness.COMPLETE for inv in res_5min.inventories)
 
     # 2. Multi-station partial failure isolation: EA004 fails HTTP 503 while EA089 succeeds independently.
@@ -361,10 +383,14 @@ def test_public_fetch_5min_cross_epoch_stitching_and_partial_failure_isolation(
 
     partial_stub = _StubHttpClient(_partial_handler)
     monkeypatch.setattr(discovery, "HttpClient", lambda *args, **kwargs: partial_stub)
-    sel_partial = rr.find(provider="es_aca", station=["EA004", "EA089"], quantity="discharge", frequency="PT5M")
+    sel_partial = rr.pick(
+        rr.find(provider="es_aca", quantity="discharge", frequency="PT5M"),
+        station=["EA004", "EA089"],
+    )
     res_partial = rr.fetch(sel_partial, start="2018-05-15", end="2018-05-15", cache="bypass", on_issue="ignore")
     assert res_partial.data["station_id"].to_list() == ["EA089"]
     assert res_partial.data["value"].to_list() == pytest.approx([8.5])
     by_station = {o.station_id: o.status for o in res_partial.outcomes}
     assert by_station["EA089"] is OutcomeStatus.SUCCESS
     assert by_station["EA004"] is OutcomeStatus.FAILED
+    assert any(issue.severity == "error" and issue.code == "source.request_failed" for issue in res_partial.issues)
