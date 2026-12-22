@@ -49,6 +49,7 @@ _PROVENANCE_PROVIDER_IDS = {
     "cl_dga",
     "co_ideam",
     "cz_chmi",
+    "de_bayern",
     "de_pegelonline",
     "dk_vanda",
     "ee_est",
@@ -129,6 +130,8 @@ for provider_id in provider_ids:
     assert {_CANONICAL_CATALOGUE_FILES!r} <= packaged_names, (provider_id, packaged_names)
     if provider_id in {_PROVENANCE_PROVIDER_IDS!r}:
         assert "provenance.json" in packaged_names
+    if provider_id == "de_bayern":
+        assert "station_codes.json" in packaged_names
     assert "source_series.json" not in packaged_names
     assert "native.parquet" not in packaged_names
     assert rivretrieve.describe(provider_id) == json.loads(catalogue.joinpath("croissant.json").read_text())

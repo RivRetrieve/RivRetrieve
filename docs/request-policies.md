@@ -160,7 +160,7 @@ Policy and quota failures use distinct codes and exceptions:
 
 ## Shared transport defaults
 
-Across all 34 built-in services, the following transport defaults are uniform
+Across all 35 built-in services, the following transport defaults are uniform
 and omitted from the per-service table below:
 
 - `timeout_seconds`: `60.0` s per HTTP attempt.
@@ -208,6 +208,7 @@ column.
 | [`cl_dga`](providers/cl_dga.md) | `cl_dga.mop_bulk` | public | `bulk_download` | 0.25 s | 2 | none | none |
 | [`co_ideam`](providers/co_ideam.md) | `co_ideam.s3_csv` | public | `observations` | 0.1 s | 4 | none | none |
 | [`cz_chmi`](providers/cz_chmi.md) | `cz_chmi.opendata` | public | `observations`, `catalogue_capture` | 0.1 s | 4 | none | none |
+| [`de_bayern`](providers/de_bayern.md) | `de_bayern.gkd` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `de_pegelonline.rest_v2` | public | `observations` | 0.25 s | 2 | none | none |
 | [`dk_vanda`](providers/dk_vanda.md) | `dk_vanda.vanda` | public | `observations` | 0.25 s | 2 | none | none |
 | [`ee_est`](providers/ee_est.md) | `ee_est.estmodel` | public | `observations` | 0.2 s | 4 | window 25 y | none |
