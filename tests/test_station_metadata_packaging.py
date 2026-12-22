@@ -106,6 +106,7 @@ for provider_id in provider_ids:
         "lt_lhmt",
         "lv_lvgmc",
         "no_nve",
+        "se_smhi",
         "uk_ea",
         "uk_nrfa",
         "usgs_nwis",

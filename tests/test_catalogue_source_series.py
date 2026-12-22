@@ -113,6 +113,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "it_sir",
         "lv_lvgmc",
         "nl_rws",
+        "se_smhi",
     ],
 )
 def test_catalogue_fact_identity_includes_exact_facts_and_evidence(provider):

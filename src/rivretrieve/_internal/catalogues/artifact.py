@@ -91,6 +91,7 @@ ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(
         "nl_rws",
         "no_nve",
         "pl_imgw",
+        "se_smhi",
         "si_arso",
         "th_thaiwater",
         "uk_ea",

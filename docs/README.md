@@ -49,6 +49,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [Poland: IMGW-PIB](providers/pl_imgw.md)
 - [Slovenia: ARSO](providers/si_arso.md)
 - [Spain: MITECO & CEDEX (Anuario de Aforos)](providers/es_cedex.md)
+- [Sweden: SMHI](providers/se_smhi.md)
 - [Switzerland: FOEN](providers/ch_foen.md)
 - [Thailand: ThaiWater](providers/th_thaiwater.md)
 - [United Kingdom (England): Environment Agency](providers/uk_ea.md)

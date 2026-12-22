@@ -308,6 +308,7 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
             ProviderId("no_nve"),
             ProviderId("pe_senamhi"),
             ProviderId("pl_imgw"),
+            ProviderId("se_smhi"),
             ProviderId("si_arso"),
             ProviderId("th_thaiwater"),
             ProviderId("uk_ea"),

@@ -175,6 +175,7 @@ def test_public_nve_failed_explicit_version_survives_physical_predicate(
         pytest.param("it_bolzano", marks=pytest.mark.recorded("maintenance/observations/it_bolzano/retrieval")),
         pytest.param("it_piemonte", marks=pytest.mark.recorded("maintenance/observations/it_piemonte/retrieval")),
         pytest.param("it_sir", marks=pytest.mark.recorded("maintenance/observations/it_sir/retrieval")),
+        pytest.param("se_smhi", marks=pytest.mark.recorded("maintenance/observations/se_smhi/retrieval")),
         pytest.param("uk_ea", marks=pytest.mark.recorded("maintenance/observations/uk_ea/retrieval")),
         pytest.param("uk_nrfa", marks=pytest.mark.recorded("maintenance/observations/uk_nrfa/retrieval")),
     ],
@@ -439,6 +440,18 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
             quantity="discharge",
         )
         start, end = "2023-08-27", "2023-08-29"
+    elif provider == "se_smhi":
+        from tests.test_se_smhi_retrieval_recorded import _envelope_from_capture
+
+        replay = ReplayTransport((_envelope_from_capture(retained_evidence_root, "access", "se-smhi-p1-s2357-ca-csv"),))
+        monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
+        selection = rr.find(
+            provider=provider,
+            station="2357",
+            quantity="discharge",
+            frequency="P1D",
+        )
+        start, end = "2024-01-01", "2024-01-10"
     elif provider == "ch_foen":
         from tests.test_partial_explicit_scope import _official_replay
 

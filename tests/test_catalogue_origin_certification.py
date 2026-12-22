@@ -172,6 +172,7 @@ def _adapter(
         "is_imo",
         "it_bolzano",
         "it_sir",
+        "se_smhi",
         "uk_ea",
     }:
         sources = generator.read_catalogue_sources(
@@ -336,6 +337,7 @@ def _adapter(
         "it_piemonte",
         "it_sir",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
         "uk_ea",
     ],
@@ -483,6 +485,7 @@ DECLARATIONS = {
         "no_nve",
         "pe_senamhi",
         "pl_imgw",
+        "se_smhi",
         "si_arso",
         "th_thaiwater",
         "uk_ea",
@@ -538,6 +541,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "lv_lvgmc",
             "nl_rws",
             "pe_senamhi",
+            "se_smhi",
             "si_arso",
             "uk_ea",
         }
@@ -601,6 +605,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "lv_lvgmc",
             "nl_rws",
             "pe_senamhi",
+            "se_smhi",
             "si_arso",
             "uk_ea",
             "usgs_nwis",
@@ -822,6 +827,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("latitude", FloatConversion()),
             "longitude": field("longitude", FloatConversion()),
             "crs": documented("https://geoservices.buergernetz.bz.it/services/meteo/v1/stations?coord_sys=EPSG:4326"),
+        },
+        (ProviderId("se_smhi"), "stations"): {
+            "provider_id": authored("se_smhi"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude", NullableFloatConversion()),
+            "longitude": field("longitude", NullableFloatConversion()),
+            "crs": documented("https://opendata-catalog.smhi.se/md/ba15aad9-1b42-4224-bec7-428e592bed14"),
         },
         (ProviderId("ca_eccc"), "stations"): {
             "provider_id": authored("ca_eccc"),
@@ -1317,6 +1329,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("it_piemonte"), "stations"): (144, "EPSG:4326"),
     (ProviderId("lt_lhmt"), "stations"): (97, "EPSG:4326"),
     (ProviderId("lv_lvgmc"), "stations"): (74, "EPSG:4326"),
+    (ProviderId("se_smhi"), "stations"): (878, "EPSG:4326"),
     (ProviderId("uk_ea"), "stations"): (2_984, "unknown"),
     (ProviderId("uk_nrfa"), "stations"): (1_604, "EPSG:4326"),
     (ProviderId("no_nve"), "stations"): (4_902, "unknown"),
@@ -1706,6 +1719,14 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "se_smhi",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/se_smhi/official",
+                "maintenance/catalogue/se_smhi/official/selection.json",
+                "maintenance/catalogue/se_smhi/station_metadata.json",
+            ),
+        ),
+        pytest.param(
             "de_pegelonline",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/de_pegelonline/official",
@@ -1944,6 +1965,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "lv_lvgmc",
         "nl_rws",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
         "uk_ea",
     }:
@@ -1977,6 +1999,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "lv_lvgmc",
         "nl_rws",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
         "uk_ea",
     }:
@@ -2057,6 +2080,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "lv_lvgmc",
         "nl_rws",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
         "uk_ea",
     }:
@@ -2108,6 +2132,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "lv_lvgmc",
         "nl_rws",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
         "uk_ea",
     }:
@@ -2132,6 +2157,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "it_piemonte",
         "it_sir",
         "pe_senamhi",
+        "se_smhi",
         "si_arso",
         "uk_ea",
     }:

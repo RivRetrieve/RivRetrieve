@@ -186,6 +186,7 @@ def test_complete_ordered_provenance_roundtrip(provider):
         "it_piemonte",
         "it_sir",
         "pe_senamhi",
+        "se_smhi",
     ],
 )
 def test_selected_metadata_publication_has_declared_source_lineage(provider: str):

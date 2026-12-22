@@ -109,6 +109,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "nl_rws": (5_512, 0, 0),
         "no_nve": (44_118, 0, 0),
         "pl_imgw": (3_903, 0, 0),
+        "se_smhi": (2_012, 0, 0),
         "si_arso": (11_142, 4_038, 4_038),
         "th_thaiwater": (1_650, 0, 0),
         # Modern metadata UTC ranges do not establish calendar observation support.
@@ -158,6 +159,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "nl_rws",
         "no_nve",
         "pl_imgw",
+        "se_smhi",
         "si_arso",
         "th_thaiwater",
         "usgs_nwis",
@@ -225,6 +227,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["usgs_nwis"] = (
         "USGS-authored or produced data and information are considered to be in the U.S. Public Domain.",
         "Example of how to cite USGS Water Data for the Nation in general: U.S. Geological Survey, [2024], USGS Water Data for the Nation: U.S. Geological Survey National Water Information System database, accessed [April 8, 2024], at https://doi.org/10.5066/F7P55KJN.",
+    )
+    expected_provider_terms["se_smhi"] = (
+        "Creative commons Erkännande 4.0 SE",
+        None,
     )
     expected_provider_terms["si_arso"] = (
         "Podatki so dostopni pod Creative Commons - Attribution 4.0 International (CC BY 4.0) licenco. (https://creativecommons.org/licenses/by/4.0)",

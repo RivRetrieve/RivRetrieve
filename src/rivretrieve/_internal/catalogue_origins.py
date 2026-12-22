@@ -555,6 +555,7 @@ ORIGIN_GATE_ENROLLED_PROVIDERS = frozenset(
         ProviderId("no_nve"),
         ProviderId("pe_senamhi"),
         ProviderId("pl_imgw"),
+        ProviderId("se_smhi"),
         ProviderId("si_arso"),
         ProviderId("th_thaiwater"),
         ProviderId("uk_ea"),

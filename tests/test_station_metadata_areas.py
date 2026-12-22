@@ -70,6 +70,7 @@ SOURCE_FIELDS = {
         },
     ),
     "pl_imgw": ("gauge_id", {"area": "square kilometre"}),
+    "se_smhi": ("station_id", {"catchmentSize": "km2"}),
     "si_arso": ("sifra", {"ZALEDJE - F (km2)": "km2", "F (km2)": "km2"}),
     "th_thaiwater": ("station.id", {}),
     "usgs_nwis": ("station_id", {"drainage_area": "sq mi", "contributing_drainage_area": "sq mi"}),
@@ -205,6 +206,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "lv_lvgmc"
                 else "maintenance/catalogue/nl_rws/official"
                 if provider == "nl_rws"
+                else "maintenance/catalogue/se_smhi/official/native.parquet"
+                if provider == "se_smhi"
                 else "maintenance/catalogue/si_arso/official/native.parquet"
                 if provider == "si_arso"
                 else "maintenance/catalogue/uk_ea/official/native.parquet"
@@ -269,6 +272,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "lv_lvgmc"
         else retained_evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet"
         if provider == "nl_rws"
+        else retained_evidence_root / "maintenance/catalogue/se_smhi/official/native.parquet"
+        if provider == "se_smhi"
         else retained_evidence_root / "maintenance/catalogue/si_arso/official/native.parquet"
         if provider == "si_arso"
         else retained_evidence_root / "maintenance/catalogue/uk_ea/official/native.parquet"

@@ -63,6 +63,7 @@ PROVIDER_COUNTRY = {
     "no_nve": "NOR",
     "pe_senamhi": "PER",
     "pl_imgw": "POL",
+    "se_smhi": "SWE",
     "si_arso": "SVN",
     "th_thaiwater": "THA",
     "uk_ea": "GBR",
@@ -74,7 +75,6 @@ PLANNED_COUNTRY = {
     "KOR": "South Korea",
     "PRT": "Portugal",
     "RWA": "Rwanda",
-    "SWE": "Sweden",
     "TWN": "Taiwan",
     "ZAF": "South Africa",
 }
