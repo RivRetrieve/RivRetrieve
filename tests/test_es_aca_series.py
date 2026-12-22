@@ -337,3 +337,40 @@ def test_parse_socrata_rows_empty_and_fail_closed_defects() -> None:
     # Non-mapping row
     with pytest.raises(UnsupportedSourceStructureError, match="mapping"):
         parse_socrata_rows(["not-a-dict"], station_id="EA089", product_id="daily_discharge")  # type: ignore[list-item]
+
+
+def test_parse_socrata_rows_accepts_clock_jittered_5min_hora_and_checks_descripcio_consistency() -> None:
+    jitter_rows = [
+        {
+            "dia": "2008-05-15T00:00:00.000",
+            "hora": "00:01",
+            "codi_estacio": "EA101",
+            "tipus_variable": "Cabal riu",
+            "codi_variable": "4440924",
+            "descripcio_variable": None,
+            "nivell_qualitat": "NQ_REV0",
+            "valor": "1.264",
+            "unitat_mesura": "m³/s",
+        },
+        {
+            "dia": "2008-05-15T00:00:00.000",
+            "hora": "00:07",
+            "codi_estacio": "EA101",
+            "tipus_variable": "Cabal riu",
+            "codi_variable": "4440924",
+            "descripcio_variable": "EA101_Cabal riu_BDX",
+            "nivell_qualitat": "NQ_REV0",
+            "valor": "1.250",
+            "unitat_mesura": "m³/s",
+        },
+    ]
+    parsed = parse_socrata_rows(jitter_rows, station_id="EA101", product_id="5min_discharge")
+    assert parsed.rows["time"].to_list() == [datetime(2008, 5, 15, 0, 1), datetime(2008, 5, 15, 0, 7)]
+    assert parsed.series[0].identity.description == "EA101_Cabal riu_BDX"
+
+    conflicting_desc = [
+        {**jitter_rows[1], "descripcio_variable": "EA101_Cabal riu_BDX"},
+        {**jitter_rows[1], "hora": "00:10", "descripcio_variable": "EA101_OTHER_DESC"},
+    ]
+    with pytest.raises(UnsupportedSourceStructureError, match="descripcio_variable"):
+        parse_socrata_rows(conflicting_desc, station_id="EA101", product_id="5min_discharge")
