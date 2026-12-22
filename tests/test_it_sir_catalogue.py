@@ -210,6 +210,14 @@ def _sample_provenance(tmp_path: Path):
             retrieved_at_start="2026-12-21T19:09:00+00:00",
         ),
         AcquisitionRecord(
+            acquisition_id="it-sir-series-docs",
+            method="http_request",
+            instant_type="retrieval",
+            description="SIR validation and archive docs",
+            requested_from=("https://www.sir.toscana.it/criteri-validazione",),
+            retrieved_at_start="2026-12-22T10:49:20+00:00",
+        ),
+        AcquisitionRecord(
             acquisition_id="it-sir-terms-licenze",
             method="http_request",
             instant_type="retrieval",
@@ -247,6 +255,15 @@ def _sample_provenance(tmp_path: Path):
             facts=("source.station_product.observation_witnesses",),
             source_id="it_sir",
             acquisition_id="it-sir-witnesses",
+        ),
+        FactBinding(
+            fact_group="series_docs",
+            facts=(
+                "source.series.validation_and_archive_docs",
+                "source.series.multistation_witnesses",
+            ),
+            source_id="it_sir",
+            acquisition_id="it-sir-series-docs",
         ),
         FactBinding(
             fact_group="terms",
@@ -329,9 +346,11 @@ def test_parse_census_products_and_csv_has_observations() -> None:
     nonempty_csv = b'"Stazione";"Carrara"\n"gg/mm/aaaa";"Portata [mc/s]";"Tipo Dato"\n01/01/2006;1,055;V\n'
     empty_csv = b'"Stazione";""\n"gg/mm/aaaa";"Livello [m]";"Tipo Dato"\n'
     missing_only_csv = b'"Stazione";"X"\n"gg/mm/aaaa";"Livello [m]";"Tipo Dato"\n01/01/2006;;@\n'
+    anomalous_at_only_csv = b'"Stazione";"X"\n"gg/mm/aaaa";"Livello [m]";"Tipo Dato"\n10/12/2008;0,00;@\n'
     assert csv_has_observations(nonempty_csv) is True
     assert csv_has_observations(empty_csv) is False
     assert csv_has_observations(missing_only_csv) is False
+    assert csv_has_observations(anomalous_at_only_csv) is False
 
 
 def test_station_native_table_and_build_catalogue_contracts(tmp_path: Path) -> None:
@@ -389,12 +408,21 @@ def test_station_native_table_and_build_catalogue_contracts(tmp_path: Path) -> N
     assert stations["TOS01004005"]["crs"] == "EPSG:4326"
     assert stations["TOS13000001"]["crs"] == "EPSG:4326"
 
-    # 3 products with Step 3 physical facts still 'unknown'
+    # 3 products with Step 3 physical facts established
     prods = {row["product_id"]: row for row in cat.products.to_dicts()}
     assert set(prods) == {"discharge_daily", "stage_daily", "stage_daily_historical"}
-    for row in prods.values():
-        assert row["frequency"] == "unknown"
-        assert row["statistic"] == "unknown"
+    assert prods["discharge_daily"]["frequency"] == "P1D"
+    assert prods["discharge_daily"]["statistic"] == "mean"
+    assert prods["discharge_daily"]["period_type"] == "calendar_day"
+    assert prods["discharge_daily"]["period_anchor"] == "unknown"
+    assert prods["stage_daily"]["frequency"] == "P1D"
+    assert prods["stage_daily"]["statistic"] == "mean"
+    assert prods["stage_daily"]["period_type"] == "calendar_day"
+    assert prods["stage_daily"]["period_anchor"] == "unknown"
+    assert prods["stage_daily_historical"]["frequency"] == "P1D"
+    assert prods["stage_daily_historical"]["statistic"] == "unknown"
+    assert prods["stage_daily_historical"]["period_type"] == "unknown"
+    assert prods["stage_daily_historical"]["period_anchor"] == "unknown"
 
     # Station-product availability: only witnessed pairs are 'available'; all others 'unknown'; null record dates
     sp = {(r["station_id"], r["product_id"]): r for r in cat.station_products.to_dicts()}
@@ -486,6 +514,22 @@ def test_packaged_it_sir_offline_discovery_metadata_and_policy() -> None:
         "stage_daily",
         "stage_daily_historical",
     ]
+
+    # Step 3 physical-predicate discovery checks
+    daily_mean = rr.as_frame(rr.find(provider="it_sir", frequency="P1D", statistic="mean"))
+    assert daily_mean.height == 322
+    assert sorted(daily_mean["product_id"].unique().to_list()) == ["discharge_daily", "stage_daily"]
+    assert daily_mean.filter(daily_mean["product_id"] == "discharge_daily").height == 119
+    assert daily_mean.filter(daily_mean["product_id"] == "stage_daily").height == 203
+
+    daily_stage = rr.as_frame(rr.find(provider="it_sir", quantity="stage", frequency="P1D"))
+    assert daily_stage.height == 251
+    assert sorted(daily_stage["product_id"].unique().to_list()) == ["stage_daily", "stage_daily_historical"]
+    assert daily_stage.filter(daily_stage["product_id"] == "stage_daily_historical").height == 48
+
+    daily_discharge = rr.as_frame(rr.find(provider="it_sir", quantity="discharge", frequency="P1D", statistic="mean"))
+    assert daily_discharge.height == 119
+    assert daily_discharge["product_id"].unique().to_list() == ["discharge_daily"]
 
     meta_core = rr.metadata(found)
     assert meta_core.height == 218
