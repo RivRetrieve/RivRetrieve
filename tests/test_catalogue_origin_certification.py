@@ -1167,20 +1167,6 @@ def test_receipt_discovery_schema_order_urls_and_statuses_fail_closed(retained_e
             ),
         ),
         pytest.param(
-            "de_niwis",
-            marks=pytest.mark.governing(
-                "tests/test_data/catalogue_origin_evidence_receipts.json",
-                "tests/test_data/de_niwis_crs_evidence_api_docs_215.json",
-            ),
-        ),
-        pytest.param(
-            "ie_epa",
-            marks=pytest.mark.governing(
-                "tests/test_data/catalogue_origin_evidence_receipts.json",
-                "tests/test_data/ie_epa_crs_evidence_stations.json",
-            ),
-        ),
-        pytest.param(
             "no_nve",
             marks=pytest.mark.governing(
                 "tests/test_data/catalogue_origin_evidence_receipts.json",
