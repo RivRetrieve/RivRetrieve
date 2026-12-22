@@ -158,6 +158,7 @@ established. A dash means the provider declares no field for that role.
 | [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) | `basin_name`, `macroarea_name`, `maintainer`, `municipality_name`, `owner`, `province_name`, `region_name`; `river_gauge_datum` (m) |
 | [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) | `NAME_D`, `NAME_DE`, `NAME_E`, `NAME_EN`, `NAME_L`, `NAME_LD` |
 | [`it_piemonte`](providers/it_piemonte.md) | `denominazione`, `name`, `stazione` | `corso_acqua`, `river` | `basin_surface`, `superficie_bacino` (km2) | `quota_stazione`, `quote` (m) | `area`, `bacino_idrografico`, `basin`, `codice_istat_comune`, `codice_stazione`, `comune`, `data_fine_dati`, `data_inizio_dati`, `date_start_publication`, `indirizzo_localita`, `locality`, `municipality`, `note`, `periodo`, `province`, `province_sign`, `region`, `sigla_prov`, `station_type`, `tipo_staz`; `zero_hydrometric`, `zero_idrometrico` (m) |
+| [`it_sir`](providers/it_sir.md) | `name` | `fiume` | `sup_kmq` (km2) | `quota` (m) | `comune`, `provincia`, `zona`; `zero_idrometrico` (m) |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — | — |
 | [`lv_lvgmc`](providers/lv_lvgmc.md) | `NAME` | — | — | — | `BEGIN_DATE` |
 | [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — | `Omschrijving` |
@@ -804,6 +805,22 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `flora.comune` | - | Yes | `String` | - | `flora` | Not documented | - |
 | `periodo` | - | Yes | `String` | - | `flora` | Not documented | - |
 | `source_scopes` | - | Yes | `List(String)` | - | - | Source scopes containing this station record. | - |
+
+</details>
+
+<details>
+<summary><code>it_sir</code> (8 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `name` | `station_name` | No | `String` | - | `sir_toscana_registry` | Official SIR hydrometric station name from the historical archive inventory. | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
+| `fiume` | `water_body_name` | No | `String` | - | `sir_toscana_registry` | Named river or stream (Fiume) at the gauge from SIR's historical archive inventory. | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
+| `quota` | `elevation_m` | No | `Float64` | `m` | `sir_toscana_registry` | Station elevation in metres above sea level (Quota staz. slm [m]) from SIR's archive inventory; published values are preserved verbatim, including 0.0 on 61 stations (including inland stations where 0.0 is an agency missing-elevation sentinel) and negative coastal-plain elevations. No specific vertical datum is stated beyond 'slm'. | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
+| `sup_kmq` | `drainage_area_km2` | No | `Float64` | `km2` | `sir_toscana_registry` | Sub-catchment drainage area in km² from SIR GeoServer WFS layer geo:cf_bacini_sottesi_2022 (strict verbatim station-ID join; upstream typo TO001004731 left unmapped). | [Agency docs](https://geo.sir.toscana.it/geoserver/geo/ows?service=WFS&version=1.0.0&request=DescribeFeatureType&typeName=geo:cf_bacini_sottesi_2022) |
+| `zero_idrometrico` | - | Yes | `Float64` | `m` | `sir_toscana_registry` | Stage gauge zero elevation in metres above sea level (Zero idr. slm [m]) from SIR GeoServer WFS layer geo:cf_idrometri. | [Agency docs](https://geo.sir.toscana.it/geoserver/geo/ows?service=WFS&version=1.0.0&request=DescribeFeatureType&typeName=geo:cf_idrometri) |
+| `comune` | - | Yes | `String` | - | `sir_toscana_registry` | Italian municipality (Comune) where the gauge is located. | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
+| `provincia` | - | Yes | `String` | - | `sir_toscana_registry` | Two-letter Italian province code (Provincia). | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
+| `zona` | - | Yes | `String` | - | `sir_toscana_registry` | Tuscany civil-protection alert zone code (Zone Allerta CFR, Del. 395/2015). | [Agency docs](https://dati.toscana.it/dataset/zone-allerta-395) |
 
 </details>
 

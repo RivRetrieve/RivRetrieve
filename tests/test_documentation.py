@@ -213,7 +213,7 @@ def test_service_policies_generator_surfaces_all_services_bounds_and_drift(tmp_p
     namespace = runpy.run_path(str(ROOT / "scripts/generate_reference.py"))
     table = namespace["render_service_policies_table"]()
     data_rows = [line for line in table.splitlines() if line.startswith("| [`")]
-    assert len(data_rows) == 47
+    assert len(data_rows) == 49
     for provider_id in BUILTIN_PROVIDER_IDS:
         assert f"[`{provider_id}`](providers/{provider_id}.md)" in table
 

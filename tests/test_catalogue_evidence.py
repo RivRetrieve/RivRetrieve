@@ -184,6 +184,7 @@ def test_complete_ordered_provenance_roundtrip(provider):
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "pe_senamhi",
     ],
 )
@@ -763,6 +764,7 @@ def _assert_metadata_source_extensions_and_restore_original(provenance):
             "it_arpae",
             "it_bolzano",
             "it_piemonte",
+            "it_sir",
             "lv_lvgmc",
             "nl_rws",
             "pe_senamhi",
@@ -805,6 +807,7 @@ def test_historical_projection_preserves_sources_and_validates_metadata(provider
             "it_arpae",
             "it_bolzano",
             "it_piemonte",
+            "it_sir",
             "lv_lvgmc",
             "nl_rws",
             "pe_senamhi",

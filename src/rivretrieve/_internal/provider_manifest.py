@@ -29,6 +29,7 @@ BUILTIN_PROVIDER_IDS = (
     "it_arpae",
     "it_bolzano",
     "it_piemonte",
+    "it_sir",
     "lt_lhmt",
     "lv_lvgmc",
     "nl_rws",

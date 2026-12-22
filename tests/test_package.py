@@ -103,6 +103,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "is_imo": (198, 187, 187),
         "it_arpae": (525, 496, 525),
         "it_piemonte": (1_334, 1_219, 1_219),
+        "it_sir": (370, 0, 0),
         "lt_lhmt": (194, 0, 0),
         "lv_lvgmc": (148, 0, 0),
         "nl_rws": (5_512, 0, 0),
@@ -151,6 +152,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lt_lhmt",
         "lv_lvgmc",
         "nl_rws",
@@ -244,6 +246,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["it_piemonte"] = (
         "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
         "Fonte: Arpa Piemonte - www.arpa.piemonte.it",
+    )
+    expected_provider_terms["it_sir"] = (
+        "Creative Commons Attribuzione-CondividiAlloStessoModo 4.0 Internazionale (CC BY-SA 4.0)",
+        "Settore Idrologico e Geologico Regionale (SIR) - Regione Toscana. Dati distribuiti con licenza Creative Commons CC BY-SA 4.0.",
     )
     expected_provider_terms["nl_rws"] = (
         "Op de inhoud van deze website is de Creative Commons zero verklaring (CC0) van toepassing. Dit houdt in dat hergebruik van de inhoud van deze site is toegestaan, tenzij bij een bepaald onderdeel staat aangegeven dat een auteursrechtelijke uitzondering van toepassing is.",

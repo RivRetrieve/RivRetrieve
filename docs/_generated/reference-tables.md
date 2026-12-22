@@ -182,6 +182,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `it_arpae` | live | none | 380 | 525 | 0 | 0 |
 | `it_bolzano` | live | none | 55 | 150 | 0 | 0 |
 | `it_piemonte` | live | none | 144 | 1334 | 0 | 0 |
+| `it_sir` | live | none | 223 | 6 | 364 | 0 |
 | `lt_lhmt` | live | none | 97 | 0 | 194 | 0 |
 | `lv_lvgmc` | live | none | 74 | 137 | 11 | 0 |
 | `nl_rws` | live | none | 689 | 911 | 4601 | 0 |
@@ -504,6 +505,9 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `it_piemonte` | `stage_canal_daily` | `m` |
 | `it_piemonte` | `stage_daily` | `m` |
 | `it_piemonte` | `stage_hourly_realtime` | `m` |
+| `it_sir` | `discharge_daily` | `m3/s` |
+| `it_sir` | `stage_daily` | `m` |
+| `it_sir` | `stage_daily_historical` | `m` |
 | `lt_lhmt` | `discharge_daily_mean` | `m3/s` |
 | `lt_lhmt` | `stage_daily_mean` | `m` |
 | `lv_lvgmc` | `stage_hourly_mean` | `m` |
