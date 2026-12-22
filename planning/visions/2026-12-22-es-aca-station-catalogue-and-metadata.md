@@ -70,7 +70,9 @@ only, with **zero live HTTP calls** during `generate_catalogue.py` execution:
        matching `91/91` `EA*` stations 1:1 with `0` multi-tuple conflicts);
      - small WGS84 coordinate-corroboration sample from deprecated `2bwe-vgpr`
        (`utm_x`, `utm_y`, `lat`, `long` confirming `0.00 m` `EPSG:25831`
-       ETRS89 parity vs. `~240 m` ED50 error);
+       ETRS89 parity vs. `~240 m` ED50 error; captured solely as a CRS witness
+       while `2bwe-vgpr` remains excluded from v1 products and availability per
+       Step 1);
      - empirical 5-minute station-product censuses across all `91` `EA*`
        stations on `mmzz-keb8` (`1996–2009`) and `9evs-b5nk` (`2010–2019`) via
        batched indexed `codi_estacio IN (...)` SoQL queries grouped by
@@ -129,8 +131,11 @@ only, with **zero live HTTP calls** during `generate_catalogue.py` execution:
     coordinate/casing drifts observed in `hprm-xuw7` on `EA056`, `EA058`, and
     `EA116`).
   - Reproject via shared `PyprojCrsConversion` (`EPSG:25831` → `EPSG:4326`)
-    and `ConstantCrsConversion("EPSG:4326", on_missing="unknown")` in
-    `origins.py`.
+    and `ConstantCrsConversion(ConversionName(...), crs="EPSG:4326",
+    coordinate_columns=(NativeColumn("VALOR_UTM_X"),
+    NativeColumn("VALOR_UTM_Y")), on_missing="unknown", ...)` (or equivalent
+    verified `EPSG:4326` CRS origin when all `91` stations have non-null
+    coordinates) in `origins.py`.
 - **Catalogue products (`4` unified products) and empirical availability:**
   - Expose `4` unified catalogue products:
     1. `daily_discharge` (`hprm-xuw7`, `Cabal riu`, `m³/s`)
@@ -140,8 +145,10 @@ only, with **zero live HTTP calls** during `generate_catalogue.py` execution:
     4. `5min_stage` (unifying `mmzz-keb8` `1996–2009` and `9evs-b5nk`
        `2010–2019` by date window, `Nivell riu`, `m`)
   - Keep temporal/statistic fields conservative (`unknown`) where not yet
-    formally proven in Step 3 (`#1553`), updating them in Step 3 once formal
-    series semantics are established.
+    formally proven in Step 3 (`#1553`), supplying a Step 2 `source_describer`
+    to `build_catalogue_metadata` (required whenever `products.parquet` is
+    non-empty before `config.py`/`series.py` exist) and updating them in
+    Step 3 once formal series semantics are established.
   - Populate `station_products.parquet` strictly from the verified empirical
     per-station availability across `hprm-xuw7` (Step 1
     `es-aca-hprm-summary-stations`) and the batched Step 2 censuses on
@@ -185,19 +192,25 @@ Publish directly in **Format v4** (`CATALOGUE_FORMAT_VERSION = 4`), declaring
     where ACA documents a field, or leave `description=None` when ACA publishes
     no explicit documentation rather than guessing.
 - **Explicitly `withheld_fields` (recorded in
-  `declarations/es_aca/station_metadata.json` with reasons):**
+  `declarations/es_aca/station_metadata.json` with reasons and disjoint
+  `(source_scope, field)` pairs — e.g., WFS fields under the WFS scope / `null`
+  and Socrata duplicates under a distinct Socrata scope):**
   - WFS fields: `OBJECTID` (internal GIS surrogate key), `VALOR_UTM_X` /
     `VALOR_UTM_Y` (redundant projected coordinates reprojected to `EPSG:4326`),
-    `DESC_TIPO_CONSTANTE` (constant-type discriminator pivoted to
-    `Superfície de conca drenada`), `COD_UNIDAD_MEDIDA` (always null across all
-    `529` features), and variable/observation-level fields
-    (`DESC_TIPO_VARIABLE`, `COD_VARIABLE`, `DESC_VARIABLE`,
-    `DESC_UNIDAD_MEDIDA`, `DATA_ULTIMA_DADA`).
+    `DESC_TIPO_CONSTANTE` and raw unpivoted `VALOR` (key-value constant pair
+    pivoted into `Superfície de conca drenada`; verify during capture that no
+    other `DESC_TIPO_CONSTANTE` values appear on `EA*` stations),
+    `COD_UNIDAD_MEDIDA` (always null across all `529` features), and
+    variable/observation-level fields (`DESC_TIPO_VARIABLE`, `COD_VARIABLE`,
+    `DESC_VARIABLE`, `DESC_UNIDAD_MEDIDA`, `DATA_ULTIMA_DADA`).
   - Redundant Socrata station-level duplicates superseded by canonical WFS
     columns (`estacio`, `conca`, `subconca`, `utm_x`, `utm_y`).
 - **`provider.json` provenance and `STATION_METADATA_NOTICE`:**
   - Leave `license=None` (Socrata view metadata uses `"SEE_TERMS_OF_USE"` with
-    no short licence identifier).
+    no short licence identifier), and set `provider.json["citation"]` verbatim
+    to the Catalan `kind="citation"` `SourceStatement` so
+    `(provider.json["license"], provider.json["citation"])` matches
+    `verified_catalogue_terms` identically.
   - Record verbatim Catalan `kind="terms"` and `kind="citation"`
     `SourceStatement` entries verified byte-exact against retained Step 1
     `bodies/es-aca-terms-avis-legal.html` and
@@ -219,23 +232,36 @@ Publish directly in **Format v4** (`CATALOGUE_FORMAT_VERSION = 4`), declaring
      standard catalogue origin and builder symbols.
    - Register `es_aca` as **`CatalogueOnly`** in
      `src/rivretrieve/_internal/provider_manifest.py` (with
-     `catalogue=Path(__file__).with_name("catalogue")` in `declaration.py`) and
-     enroll `es_aca` in:
+     `catalogue=Path(__file__).with_name("catalogue")` and `service_policies`
+     carrying the `PublisherServicePolicy` for `operations=("catalogue_capture",)`
+     honoring `Crawl-delay: 1` in `declaration.py`) and enroll `es_aca` in:
      - `ORIGIN_GATE_ENROLLED_PROVIDERS` in
        `src/rivretrieve/_internal/catalogue_origins.py`,
-     - `tests/test_internal_catalogue_origins.py`, and
-     - `tests/test_catalogue_origin_certification.py`.
+     - `tests/test_internal_catalogue_origins.py`,
+     - `tests/test_catalogue_origin_certification.py`, and
+     - repo-wide built-in provider contract registries/counts so `--logic-only`
+       passes cleanly (`tests/_provenance.py`, `tests/conftest.py`,
+       `tests/test_catalogue_descriptor.py`,
+       `tests/test_catalogue_lazy_pushdown.py`, `tests/test_documentation.py`,
+       `tests/test_frequency.py`, `tests/test_provider_service_policies.py`,
+       and `tests/test_reference_contracts.py`).
+   - Add a minimal Step 2 `CatalogueOnly` provider doc stub at
+     `docs/providers/es_aca.md` (with the required `Station metadata` and
+     `Request policy` summary rows) plus its `mkdocs.yml` nav entry, and
+     regenerate generated reference tables (`docs/station-metadata.md` via
+     `uv run python docs/scripts/metadata_fields.py --write`, and
+     `docs/request-policies.md` / `docs/_generated/reference-tables.md` via
+     `scripts/generate_reference.py`) so documentation and reference-contract
+     tests pass cleanly (full user documentation remains in Step 7 `#1557`).
    - Copy the verified, reviewed Format v4 catalogue products into
      `src/rivretrieve/_internal/providers/es_aca/catalogue/`.
-   - Regenerate `docs/station-metadata.md` via
-     `uv run python docs/scripts/metadata_fields.py --write` and verify clean
-     parity with `uv run python docs/scripts/metadata_fields.py --check`.
    - Add focused public tests covering `es_aca` offline catalogue generation,
      `EPSG:25831` → `EPSG:4326` conversion, `E<digits>` reservoir exclusion,
      `91` `EA*` station retention (including composite `EA*_*`, Siurana, and
-     `EA072a` null area), empirical 4-product discovery (`rr.find`,
-     `rr.stations(..., extra=True)`, `rr.metadata("es_aca")`,
-     `rr.metadata_fields("es_aca")`), and lazy-pushdown/origin contracts.
+     `EA072a` null area), empirical 4-product discovery
+     (`selection = rr.find(provider="es_aca")`, `rr.metadata(selection)`,
+     `rr.metadata(selection, extra=True)`, `rr.metadata_fields("es_aca")`),
+     and lazy-pushdown/origin contracts.
 2. **Verification gates (both repositories):**
    - Public (`RivRetrieve/RivRetrieve` on `port/es-aca`):
      - `uv run pytest --logic-only` (including
