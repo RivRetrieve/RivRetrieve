@@ -21,7 +21,7 @@ from rivretrieve._internal.acquisition_provenance import (
     verified_source_terms,
     verify_provenance_statement_recordings,
 )
-from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
+from rivretrieve._internal.catalogue_origins import Field, OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.inputs import (
     guard_catalogue_output_dir,
     read_original_recording,
@@ -402,9 +402,11 @@ def _build_products() -> ProductCatalog:
 
 
 def _build_stations(native_table: NativeTable, origin_declarations: OriginDeclarations) -> StationCatalog:
-    lat_decl = origin_declarations["latitude"]
-    lon_decl = origin_declarations["longitude"]
-    crs_decl = origin_declarations["crs"]
+    lat_decl = STATION_CATALOGUE_ORIGINS["latitude"]
+    lon_decl = STATION_CATALOGUE_ORIGINS["longitude"]
+    crs_decl = STATION_CATALOGUE_ORIGINS["crs"]
+    if not isinstance(lat_decl, Field) or not isinstance(lon_decl, Field) or not isinstance(crs_decl, Field):
+        raise FatalContractError("es_cedex station coordinate origins must be Field declarations")
     rows: list[dict[str, object]] = []
     for native_row in native_table.data.sort("station_id").iter_rows(named=True):
         rows.append(

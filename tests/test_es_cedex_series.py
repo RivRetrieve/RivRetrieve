@@ -120,7 +120,9 @@ def test_es_cedex_physical_facts_admission_and_source_descriptions() -> None:
         assert q_ef.state is EvidenceState.SOURCE_SILENT and q_ef.value is None
         assert h_ef.state is EvidenceState.SOURCE_SILENT and h_ef.value is None
 
-    assert q_facts.vertical_reference.state is EvidenceState.NOT_ESTABLISHED and q_facts.vertical_reference.value is None
+    assert (
+        q_facts.vertical_reference.state is EvidenceState.NOT_ESTABLISHED and q_facts.vertical_reference.value is None
+    )
     assert q_facts.vertical_datum.state is EvidenceState.NOT_ESTABLISHED and q_facts.vertical_datum.value is None
     assert h_facts.vertical_reference.state is EvidenceState.SOURCE_SILENT and h_facts.vertical_reference.value is None
     assert h_facts.vertical_datum.state is EvidenceState.SOURCE_SILENT and h_facts.vertical_datum.value is None

@@ -509,3 +509,27 @@ def test_generate_catalogue_numeric_parsers_reject_non_finite_and_non_ascii_digi
 
     with pytest.raises(FatalContractError):
         _parse_required_int("٢", "serv", "1080")
+
+
+def test_build_catalogue_enforces_tampered_coordinate_origins_independently() -> None:
+    from rivretrieve._internal.catalogue_origins import Withheld
+
+    avail, _ = parse_afliq_availability(_sample_afliq_csvs(), {"galicia-costa": {"1510", "5913"}})
+    native = station_native_table(
+        _sample_basin_csvs(),
+        avail,
+        retrieved_at=RetrievedAt(datetime(2026, 12, 20, 20, 8, 25, tzinfo=UTC)),
+    )
+    provenance = _sample_provenance()
+
+    withheld_crs = {**STATION_CATALOGUE_ORIGINS, "crs": Withheld()}
+    with pytest.raises(FatalContractError):
+        build_catalogue(native, withheld_crs, checked_on=date(2026, 12, 20), provenance=provenance)
+
+    unconverted_lat = {**STATION_CATALOGUE_ORIGINS, "latitude": Field(NativeColumn("yetrs89"))}
+    with pytest.raises(FatalContractError):
+        build_catalogue(native, unconverted_lat, checked_on=date(2026, 12, 20), provenance=provenance)
+
+    unconverted_lon = {**STATION_CATALOGUE_ORIGINS, "longitude": Field(NativeColumn("xetrs89"))}
+    with pytest.raises(FatalContractError):
+        build_catalogue(native, unconverted_lon, checked_on=date(2026, 12, 20), provenance=provenance)

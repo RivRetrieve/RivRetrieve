@@ -1000,12 +1000,17 @@ def test_http_client_mounts_host_scoped_tls_adapter_with_strict_verification() -
         assert ssl_ctx.minimum_version >= ssl.TLSVersion.TLSv1_2
         assert any(cipher["name"] == "AES256-GCM-SHA384" for cipher in ssl_ctx.get_ciphers())
         assert "ssl_context" not in default_adapter.poolmanager.connection_pool_kw
+
+        proxy_mgr = cedex_path_adapter.proxy_manager_for("http://proxy.invalid:8080")
+        assert proxy_mgr.connection_pool_kw["ssl_context"] is ssl_ctx
     finally:
         client.close()
 
     plain_client = HttpClient()
     try:
         plain_session = plain_client._session()
-        assert plain_session.get_adapter("https://ceh.cedex.es/foo") is plain_session.get_adapter("https://example.org/")
+        assert plain_session.get_adapter("https://ceh.cedex.es/foo") is plain_session.get_adapter(
+            "https://example.org/"
+        )
     finally:
         plain_client.close()

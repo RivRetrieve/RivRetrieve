@@ -196,10 +196,10 @@ and `latwgs84` columns. Packaged station metadata exposes `lugar` as station
 name, `corriente` as water-body name, `suprest` as station drainage area in
 square kilometres (`km²`), and `alti` as station elevation in metres (`m`,
 vertical datum unknown; source `0.0 m` values, such as station `1299`, are
-preserved verbatim without interpreting them as missing or coastal). Passing
-`extra=True` to `rr.metadata` additionally exposes `gr_cuenca`, `munombre`,
-`prov_nombre`, `serv`, `cod_saih`, `suprcnc` (`km²`), `altimax` (`m`),
-`comentario`, and `observ1`. See [Station metadata](../station-metadata.md)
+preserved verbatim without interpreting them as missing or coastal). Passing `extra=True` to `rr.metadata` additionally exposes `gr_cuenca`,
+`munombre`, `prov_nombre`, `serv`, `cod_saih`, `suprcnc` (`km²`), `altimax`
+(`m`), `comentario`, and `observ1`. Inspect field definitions offline with
+`rr.metadata_fields("es_cedex")`, or see [Station metadata](../station-metadata.md)
 and [Fields by provider](../station-metadata.md#fields-by-provider).
 
 ## Time, values, and series annotations

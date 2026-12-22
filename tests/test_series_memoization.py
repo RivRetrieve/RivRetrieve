@@ -138,6 +138,7 @@ def test_nl_rws_parse_resolves_each_series_once(monkeypatch) -> None:
 
 def test_provider_static_series_constructors_are_memoized_without_shared_mutable_state() -> None:
     from rivretrieve._internal.providers.ar_ina import series as ar_ina_series
+    from rivretrieve._internal.providers.ar_snih import series as ar_snih_series
     from rivretrieve._internal.providers.at_ehyd import series as at_ehyd_series
     from rivretrieve._internal.providers.au_bom import series as au_bom_series
     from rivretrieve._internal.providers.bg_nimh import series as bg_nimh_series
@@ -146,10 +147,13 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.ch_foen import official_series as ch_foen_series
     from rivretrieve._internal.providers.co_ideam import series as co_ideam_series
     from rivretrieve._internal.providers.de_pegelonline import series as de_pegelonline_series
+    from rivretrieve._internal.providers.de_rlp import series as de_rlp_series
     from rivretrieve._internal.providers.dk_vanda import series as dk_vanda_series
+    from rivretrieve._internal.providers.es_cedex import series as es_cedex_series
     from rivretrieve._internal.providers.it_arpae import series as it_arpae_series
     from rivretrieve._internal.providers.it_bolzano import series as it_bolzano_series
     from rivretrieve._internal.providers.it_piemonte import series as it_piemonte_series
+    from rivretrieve._internal.providers.lv_lvgmc import series as lv_lvgmc_series
     from rivretrieve._internal.providers.nl_rws import series as nl_rws_series
     from rivretrieve._internal.providers.no_nve import series as no_nve_series
     from rivretrieve._internal.providers.si_arso import series as si_arso_series
@@ -165,6 +169,9 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     au_first = au_bom_series.describe_series("410730", "12345", "discharge_daily_mean_24hr", "m3/s")
     au_second = au_bom_series.describe_series("410730", "12345", "discharge_daily_mean_24hr", "m3/s")
     assert au_first is au_second
+
+    snih_spec = ar_snih_series.PRODUCT_SPECS[0]
+    assert ar_snih_series.physical_facts(snih_spec) is ar_snih_series.physical_facts(snih_spec)
 
     bg_spec = bg_nimh_series.PRODUCT_SPECS[0]
     assert bg_nimh_series.physical_facts(bg_spec) is bg_nimh_series.physical_facts(bg_spec)
@@ -206,6 +213,11 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     de_b = de_pegelonline_series.source_series("s2", "Q", unit="m³/s", equidistance=15, origin="catalogue")
     assert de_a.facts[0] is de_b.facts[0]
 
+    rlp_spec = de_rlp_series.SPECS_BY_PRODUCT_ID["PTM_W"]
+    assert de_rlp_series.physical_facts(rlp_spec, pnp_datum="DHHN2016") is (
+        de_rlp_series.physical_facts(rlp_spec, pnp_datum="DHHN2016")
+    )
+
     assert dk_vanda_series.stage_identity("result") is dk_vanda_series.stage_identity("result")
     assert dk_vanda_series.stage_facts("result") is dk_vanda_series.stage_facts("result")
     dk_map_a = dk_vanda_series.series_mappings(27)
@@ -213,11 +225,18 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     assert dk_map_a is not dk_map_b
     assert dk_map_a["result"] is dk_map_b["result"]
 
+    assert es_cedex_series.physical_facts("caudal") is es_cedex_series.physical_facts("caudal")
+    assert es_cedex_series.physical_facts("altura") is es_cedex_series.physical_facts("altura")
+
     it_spec = next(iter(it_arpae_series.SPECS_BY_PRODUCT_ID.values()))
     assert it_arpae_series.product_physical_facts(it_spec) is it_arpae_series.product_physical_facts(it_spec)
 
     pie_spec = next(iter(it_piemonte_series.SPECS_BY_PRODUCT_ID.values()))
     assert it_piemonte_series.product_physical_facts(pie_spec) is it_piemonte_series.product_physical_facts(pie_spec)
+
+    lv_a = lv_lvgmc_series.source_series("HD073548", "stage_hourly_mean")
+    lv_b = lv_lvgmc_series.source_series("HD073052", "stage_hourly_mean")
+    assert lv_a.facts[0] is lv_b.facts[0]
 
     nl_def = nl_rws_series.PRODUCT_DEFINITIONS[0]
     assert nl_rws_series.build_physical_facts(nl_def, time_zone_offset="+01:00") is (

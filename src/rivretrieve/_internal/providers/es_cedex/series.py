@@ -250,9 +250,7 @@ def classify_afliq_row(row: Sequence[str]) -> ClassifiedAfliqRow:
     ``UnsupportedSourceStructureError``.
     """
     if len(row) != 4:
-        raise UnsupportedSourceStructureError(
-            f"es_cedex afliq.csv row must have exactly 4 columns, got {len(row)}"
-        )
+        raise UnsupportedSourceStructureError(f"es_cedex afliq.csv row must have exactly 4 columns, got {len(row)}")
     station_id = row[0].strip()
     if not station_id or not (station_id.isascii() and station_id.isdigit()):
         raise UnsupportedSourceStructureError(f"es_cedex afliq.csv invalid indroea value {row[0]!r}")

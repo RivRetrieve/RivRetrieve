@@ -937,3 +937,148 @@ def test_it_arpae_numeric_guards_reject_unrepresentable_cells(
         assert changed.rows.height == baseline.rows.height
         assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25, "null": None}[mutation]
         assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.recorded("maintenance/observations/is_imo/retrieval")
+@pytest.mark.parametrize("mutation", ("zero", "finite", "nan", "infinity", "negative_infinity"))
+def test_is_imo_numeric_guards_handle_binary_zarr_floats(
+    retained_evidence_root: Path,
+    mutation: str,
+) -> None:
+    """Verify binary IEEE-754 ``<f8`` Zarr handling for ``is_imo``.
+
+    Unlike textual CSV/JSON providers, ``is_imo`` decodes paired binary Zarr v2
+    chunks via ``parse_zarr_chunk`` (direct single-payload ``parse()`` raises
+    ``FatalContractError``): finite floats succeed, IEEE ``NaN`` becomes a valid
+    unmeasured slot in ``is_imo.quality``, and ``±Inf`` is rejected.
+    """
+    from array import array
+    from datetime import UTC
+
+    from rivretrieve._internal.issues import FatalContractError
+    from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
+    from rivretrieve._internal.providers.is_imo.config import IsImoZarrCoordinates
+    from rivretrieve._internal.providers.is_imo.config import config as is_imo_config
+    from rivretrieve._internal.providers.is_imo.parse import (
+        decode_data_chunk,
+        decode_time_chunk,
+        decode_zarr_array_meta,
+        parse_zarr_chunk,
+    )
+    from rivretrieve._internal.providers.is_imo.parse import parse as is_imo_parse
+    from rivretrieve._internal.source_series import OutcomeStatus, SeriesWindow, TimeAxis
+
+    ver_dir = retained_evidence_root / "maintenance/observations/is_imo/retrieval/verification_web"
+    prefix = "is-imo-ver-vhm10-v10-q-u-cmd-u-full-station"
+    t_meta = decode_zarr_array_meta(
+        (ver_dir / f"{prefix}-time-zarray.body").read_bytes(),
+        content_type="binary/octet-stream",
+        expected_dtype="<i8",
+        expected_ndim=1,
+    )
+    d_meta = decode_zarr_array_meta(
+        (ver_dir / f"{prefix}-data-zarray.body").read_bytes(),
+        content_type="binary/octet-stream",
+        expected_dtype="<f8",
+        expected_ndim=2,
+        expected_cols=2,
+    )
+    valid_rows = min(t_meta.chunks[0], t_meta.shape[0])
+    times = decode_time_chunk(
+        (ver_dir / f"{prefix}-time-0.body").read_bytes(),
+        chunk_rows=t_meta.chunks[0],
+        valid_rows=valid_rows,
+        content_type="binary/octet-stream",
+    )
+    data_values = decode_data_chunk(
+        (ver_dir / f"{prefix}-data-0-0.body").read_bytes(),
+        chunk_rows=d_meta.chunks[0],
+        valid_rows=valid_rows,
+        content_type="binary/octet-stream",
+    )
+    receipt = json.loads((ver_dir / f"{prefix}-data-0-0.receipt.json").read_text("utf-8"))
+    start_dt = datetime(1932, 9, 1, 0, 0)
+    end_dt = datetime(1932, 9, 5, 23, 59, 59)
+    win = _make_fetch_window(WindowEndpoint.from_datetime(start_dt), WindowEndpoint.from_datetime(end_dt))
+    origin = SourceCallOrigin(
+        str(receipt["url"]),
+        {},
+        int(receipt["status_code"]),
+        datetime.fromisoformat(str(receipt["acquired_at"]).replace("Z", "+00:00")),
+        "binary/octet-stream",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    payload = Payload(
+        SourceCoordinates(IsImoZarrCoordinates("Q_U_FULL_STATION", "vhm10")),
+        (("V10", ProductId("Q_U_FULL_STATION")),),
+        win,
+        b"",
+        origin,
+        (),
+    )
+    with pytest.raises(FatalContractError):
+        is_imo_parse(payload, is_imo_config())
+
+    req_start_epoch = int((start_dt.replace(tzinfo=UTC) - datetime(1970, 1, 1, tzinfo=UTC)).total_seconds())
+    req_end_epoch = int((end_dt.replace(tzinfo=UTC) - datetime(1970, 1, 1, tzinfo=UTC)).total_seconds())
+    series_window = SeriesWindow(start=start_dt, end=end_dt, axis=TimeAxis.NATIVE)
+
+    baseline = parse_zarr_chunk(
+        payload,
+        station_id="V10",
+        product_id=ProductId("Q_U_FULL_STATION"),
+        times=times,
+        data_values=data_values,
+        req_start_epoch=req_start_epoch,
+        req_end_epoch=req_end_epoch,
+        window=series_window,
+        emit_outcome=True,
+    )
+    assert baseline.rows.height == 5
+
+    mutated = array("d", data_values)
+    mutated[0] = {
+        "zero": 0.0,
+        "finite": 1.25,
+        "nan": float("nan"),
+        "infinity": float("inf"),
+        "negative_infinity": float("-inf"),
+    }[mutation]
+
+    if mutation in {"infinity", "negative_infinity"}:
+        with pytest.raises(UnsupportedSourceStructureError):
+            parse_zarr_chunk(
+                payload,
+                station_id="V10",
+                product_id=ProductId("Q_U_FULL_STATION"),
+                times=times,
+                data_values=mutated,
+                req_start_epoch=req_start_epoch,
+                req_end_epoch=req_end_epoch,
+                window=series_window,
+                emit_outcome=True,
+            )
+    else:
+        changed = parse_zarr_chunk(
+            payload,
+            station_id="V10",
+            product_id=ProductId("Q_U_FULL_STATION"),
+            times=times,
+            data_values=mutated,
+            req_start_epoch=req_start_epoch,
+            req_end_epoch=req_end_epoch,
+            window=series_window,
+            emit_outcome=True,
+        )
+        assert [item.status for item in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        if mutation == "nan":
+            assert changed.rows.height == baseline.rows.height - 1
+            assert changed.rows["value"].is_nan().sum() == 0
+            ann = changed.annotations.observation_tables["is_imo.quality"]
+            assert ann.rows.filter(~ann.rows["measured"]).height == 1
+            assert_frame_equal(changed.rows, baseline.rows.slice(1))
+        else:
+            assert changed.rows.height == baseline.rows.height
+            assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
+            assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
