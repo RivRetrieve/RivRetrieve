@@ -293,7 +293,11 @@ _CATALOGUE_SOURCE_FACTS = {
         "source.station.wfs_idrometri",
         "source.station.wfs_bacini",
     ),
-    "product": ("source.product.archive_legends",),
+    "product": (
+        "source.product.archive_legends",
+        "source.series.validation_and_archive_docs",
+        "source.series.multistation_witnesses",
+    ),
     "station_product": (
         "source.station.ajax_inventory",
         "source.station_product.census",
@@ -310,6 +314,8 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     extra_required_facts=(
         "source.station.crs_epsg4326",
         "source.station.zero_idrometrico_unit",
+        "source.series.validation_and_archive_docs",
+        "source.series.multistation_witnesses",
         "source.provider.license",
         "source.provider.citation",
         "source.provider.terms",
@@ -372,6 +378,9 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/it_sir/origins.py", "STATION_CATALOGUE_ORIGINS"),
     ("src/rivretrieve/_internal/providers/it_sir/origins.py", "STATION_METADATA_FIELDS"),
     ("src/rivretrieve/_internal/providers/it_sir/origins.py", "STATION_METADATA_NOTICE"),
+    ("src/rivretrieve/_internal/providers/it_sir/series.py", "product_facts"),
+    ("src/rivretrieve/_internal/providers/it_sir/series.py", "source_descriptions"),
+    ("src/rivretrieve/_internal/providers/it_sir/annotations.py", "IT_SIR_QUALITY_SCHEMA"),
     ("src/rivretrieve/_internal/providers/it_sir/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/providers/it_sir/generate_catalogue.py", "read_catalogue_sources"),
 )

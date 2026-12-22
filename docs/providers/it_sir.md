@@ -8,7 +8,7 @@
 | Country | Italy (Tuscany) |
 | Published by | Settore Idrologico e Geologico Regionale (SIR) — Regione Toscana |
 | Read from | Official SIR historical archive (`www.sir.toscana.it/open_layers/ajax_stations.php`, `archivio/`) and GeoServer OGC WFS (`geo.sir.toscana.it/geoserver/geo/ows`) |
-| Quantities | Discharge (`idro_p`, labelled daily mean in SIR archive legends), stage (`idro_l` and historical *Sez. B, Tab. 1* `idro_h12`); exact frequency/statistic facts are established in Step 3 |
+| Quantities | Daily mean discharge (`discharge_daily` / `idro_p`, `P1D`, `mean`, `mc/s` → `m3/s`), daily mean stage (`stage_daily` / `idro_l`, `P1D`, `mean`, `m`, gauge zero), and historical daily stage (`stage_daily_historical` / `idro_h12`, `P1D`, `m`, gauge zero; statistic and temporal support source-silent). River day boundary, time zone, and vertical datum remain source-silent; per-row `Tipo Dato` flags are declared in the `it_sir.quality` observation schema |
 | Stations in the catalogue | 223 river stations across 370 station-product pairs (catalogue-only stage; observation retrieval stages are planned in subsequent port steps) |
 | Station metadata | Station name, water body (`fiume`), elevation (`quota`, m above sea level with `0.0` sentinels masked), drainage area (`sup_kmq`, km²), plus `zero_idrometrico` (m), `comune`, `provincia`, `gc`, and `zona`. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |

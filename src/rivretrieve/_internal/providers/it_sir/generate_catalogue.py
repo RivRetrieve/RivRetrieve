@@ -46,11 +46,11 @@ from rivretrieve._internal.catalogues.schemas import (
     StationCatalog,
     StationProductCatalog,
 )
-from rivretrieve._internal.catalogues.source_descriptions import generic_source_descriptions
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.it_sir.annotations import MISSING_FLAG
 from rivretrieve._internal.providers.it_sir.origins import (
     PROVIDER_NAME,
     STATION_CATALOGUE_ORIGINS,
@@ -59,6 +59,12 @@ from rivretrieve._internal.providers.it_sir.origins import (
     SirMixedCoordinateConversion,
     SirMixedCrsConversion,
     build_acquisition_provenance,
+)
+from rivretrieve._internal.providers.it_sir.series import (
+    product_facts,
+)
+from rivretrieve._internal.providers.it_sir.series import (
+    source_descriptions as it_sir_source_descriptions,
 )
 
 __all__ = [
@@ -115,16 +121,14 @@ _CSV_ROW_RE = re.compile(r"^\d{2}/\d{2}/\d{4};")
 class ProductSpec:
     product_id: str
     native_id: str
-    observed_property: str
-    unit: str
     listed_col: str
     witnessed_col: str
 
 
 PRODUCT_SPECS: tuple[ProductSpec, ...] = (
-    ProductSpec("discharge_daily", "idro_p", "discharge", "m3/s", "listed_idro_p", "witnessed_idro_p"),
-    ProductSpec("stage_daily", "idro_l", "stage", "m", "listed_idro_l", "witnessed_idro_l"),
-    ProductSpec("stage_daily_historical", "idro_h12", "stage", "m", "listed_idro_h12", "witnessed_idro_h12"),
+    ProductSpec("discharge_daily", "idro_p", "listed_idro_p", "witnessed_idro_p"),
+    ProductSpec("stage_daily", "idro_l", "listed_idro_l", "witnessed_idro_l"),
+    ProductSpec("stage_daily_historical", "idro_h12", "listed_idro_h12", "witnessed_idro_h12"),
 )
 
 NATIVE_SOURCE_SCHEMA = pl.Schema(
@@ -185,7 +189,10 @@ def parse_census_products(stazione_full_bytes: bytes, legend_bytes: bytes | None
 
 
 def csv_has_observations(raw_bytes: bytes) -> bool:
-    """Return True iff a SIR archive CSV contains at least one non-empty observation value."""
+    """Return True iff a SIR archive CSV contains at least one measured observation row.
+
+    Rows flagged ``@`` (*dato mancante*) are excluded even when a numeric value string is present.
+    """
     text = raw_bytes.decode("utf-8", errors="replace")
     lines = text.splitlines()
     header_idx: int | None = None
@@ -199,8 +206,12 @@ def csv_has_observations(raw_bytes: bytes) -> bool:
         if not _CSV_ROW_RE.match(line):
             continue
         parts = line.split(";")
-        if len(parts) >= 2 and parts[1].strip():
-            return True
+        if len(parts) < 2 or not parts[1].strip():
+            continue
+        flag = parts[2].strip() if len(parts) >= 3 else ""
+        if flag == MISSING_FLAG:
+            continue
+        return True
     return False
 
 
@@ -453,8 +464,7 @@ def build_catalogue(
                 str(PROVIDER_ID),
                 spec.product_id,
                 spec.native_id,
-                observed_property=spec.observed_property,
-                unit=spec.unit,
+                product_facts(spec.product_id),
             )
             for spec in PRODUCT_SPECS
         ],
@@ -481,14 +491,7 @@ def build_catalogue(
         "citation": terms.get("citation"),
     }
 
-    artifact = packaged_catalogue_artifact_from_components(
-        provider_info,
-        products,
-        stations,
-        station_products,
-        acquisition_provenance=provenance,
-    )
-    source_descriptions = generic_source_descriptions(artifact, None)
+    source_descriptions = it_sir_source_descriptions()
     packaged_catalogue_artifact_from_components(
         provider_info,
         products,
@@ -555,6 +558,7 @@ def _read_selection_and_originals(
             "terms_licenze",
             "doc_strati_gis",
             "doc_consistenza_rete",
+            "doc_criteri_validazione",
             "monitoraggio_stazioni",
             "excl_idro_l_15_form",
             "wfs_describe_idrometri",
@@ -566,6 +570,14 @@ def _read_selection_and_originals(
             "legend_idro_h12",
             "witness_hysto0_full",
             "witness_hysto0_csv",
+            "series_doc_annali_idrologici",
+            "series_view_idro_h12",
+            "series_view_idro_p_legacy_a",
+            "series_view_idro_l_anomalous",
+            "series_witness_idro_p",
+            "series_witness_idro_l",
+            "series_witness_idro_h12",
+            "series_witness_idro_h12_empty",
         }
     )
 
