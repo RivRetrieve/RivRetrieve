@@ -114,6 +114,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
         ("ch_foen", "ch_foen.bafu_graphql", ServicePolicyOverride(page_size=10_001)),
         ("br_ana", "br_ana.hidroweb", ServicePolicyOverride(request_window_days=367)),
         ("ee_est", "ee_est.keskkonnaandmed", ServicePolicyOverride(page_size=20_001)),
+        ("es_aca", "es_aca.socrata", ServicePolicyOverride(minimum_interval_seconds=0.5)),
         ("fi_syke", "fi_syke.odata", ServicePolicyOverride(page_size=501)),
         ("fr_hubeau", "fr_hubeau.api", ServicePolicyOverride(page_size=20_001)),
         ("pe_senamhi", "pe_senamhi.api", ServicePolicyOverride(minimum_interval_seconds=0.5)),
