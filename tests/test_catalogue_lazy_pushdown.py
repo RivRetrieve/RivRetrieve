@@ -301,7 +301,7 @@ print(json.dumps({
     assert data["provider_submodules_after_ops"] == []
     assert data["audit_err"] == "ObservationStoreRefusedError"
     assert data["download_err"] == "BulkOperationsUnavailableError"
-    assert data["builtin_count"] == 37
+    assert data["builtin_count"] == 38
 
 
 def test_products_opens_only_products_parquet(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -614,7 +614,7 @@ def test_all_packaged_catalogues_v3_and_terms_parity() -> None:
     from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 
     provider_dirs = list(BUILTIN_PROVIDER_IDS)
-    assert len(provider_dirs) == 37
+    assert len(provider_dirs) == 38
 
     providers_traversable = files("rivretrieve._internal.providers")
     for pid in provider_dirs:

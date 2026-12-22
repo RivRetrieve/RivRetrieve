@@ -160,7 +160,7 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider in {"ar_snih", "bg_nimh", "cl_dga", "de_bayern", "de_rlp", "il_iwa", "it_bolzano", "uk_ea"}:
+    if provider in {"ar_snih", "bg_nimh", "cl_dga", "de_bayern", "de_rlp", "il_iwa", "is_imo", "it_bolzano", "uk_ea"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -316,6 +316,7 @@ def _adapter(
         "ee_est",
         "ie_opw",
         "il_iwa",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
@@ -455,6 +456,7 @@ DECLARATIONS = {
         "fr_hydroportail",
         "ie_opw",
         "il_iwa",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
@@ -510,6 +512,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "fi_syke",
             "ie_opw",
             "il_iwa",
+            "is_imo",
             "it_arpae",
             "it_bolzano",
             "it_piemonte",
@@ -570,6 +573,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "fi_syke",
             "ie_opw",
             "il_iwa",
+            "is_imo",
             "it_arpae",
             "it_bolzano",
             "it_piemonte",
@@ -873,6 +877,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("station_latitude", FloatConversion()),
             "longitude": field("station_longitude", FloatConversion()),
             "crs": documented("https://waterlevel.ie/geojson/"),
+        },
+        (ProviderId("is_imo"), "stations"): {
+            "provider_id": authored("is_imo"),
+            "station_id": field("station_no"),
+            "latitude": field("station_latitude"),
+            "longitude": field("station_longitude"),
+            "crs": documented("https://vedurstofa.wiskiweb.kisters.cloud/config/config.json"),
         },
         (ProviderId("uk_ea"), "stations"): {
             "provider_id": authored("uk_ea"),
@@ -1230,6 +1241,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("fr_hubeau"), "temperature/station"): (872, "EPSG:4326"),
     (ProviderId("fr_hydroportail"), "stations"): (6_409, "EPSG:4326"),
     (ProviderId("ie_opw"), "stations"): (385, "EPSG:4326"),
+    (ProviderId("is_imo"), "stations"): (67, "EPSG:4326"),
     (ProviderId("it_arpae"), "stations"): (380, "EPSG:4326"),
     (ProviderId("it_bolzano"), "stations"): (55, "EPSG:4326"),
     (ProviderId("it_piemonte"), "stations"): (144, "EPSG:4326"),
@@ -1560,6 +1572,14 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "is_imo",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/is_imo/official",
+                "maintenance/catalogue/is_imo/official/selection.json",
+                "maintenance/catalogue/is_imo/station_metadata.json",
+            ),
+        ),
+        pytest.param(
             "uk_ea",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/uk_ea/official",
@@ -1813,6 +1833,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fi_syke",
         "ie_opw",
         "il_iwa",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
@@ -1843,6 +1864,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "ie_opw",
         "il_iwa",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
@@ -1920,6 +1942,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fi_syke",
         "ie_opw",
         "il_iwa",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
@@ -1968,6 +1991,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "fr_hubeau",
         "ie_opw",
         "il_iwa",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
@@ -1991,6 +2015,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "ee_est",
         "ie_opw",
         "il_iwa",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
@@ -2123,7 +2148,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     }
     if adapter.provider_id == "usgs_nwis":
         expected_names.add("monitoring_locations.json")
-    elif adapter.provider_id in {"ar_snih", "de_bayern", "ee_est", "it_arpae", "it_piemonte"}:
+    elif adapter.provider_id in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}:
         expected_names.add("station_codes.json")
     expected_names.add("station_metadata.parquet")
     expected_names.add("metadata_fields.json")
@@ -2152,7 +2177,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     }
     if adapter.provider_id == "usgs_nwis":
         unchanged.add("monitoring_locations.json")
-    elif adapter.provider_id in {"ar_snih", "de_bayern", "ee_est", "it_arpae", "it_piemonte"}:
+    elif adapter.provider_id in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}:
         unchanged.add("station_codes.json")
     for name in unchanged:
         committed = (catalogue_dir / name).read_bytes()

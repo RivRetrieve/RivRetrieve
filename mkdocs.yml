@@ -124,6 +124,7 @@ nav:
       - Germany (Bavaria, LfU GKD Bayern): providers/de_bayern.md
       - Germany (PEGELONLINE): providers/de_pegelonline.md
       - Germany (Rhineland-Palatinate, LfU RLP): providers/de_rlp.md
+      - Iceland (IMO): providers/is_imo.md
       - Ireland (OPW): providers/ie_opw.md
       - Israel (Water Authority): providers/il_iwa.md
       - Italy (Emilia-Romagna, ARPAE): providers/it_arpae.md

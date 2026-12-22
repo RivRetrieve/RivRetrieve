@@ -179,6 +179,7 @@ def test_complete_ordered_provenance_roundtrip(provider):
         "bg_nimh",
         "co_ideam",
         "il_iwa",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",

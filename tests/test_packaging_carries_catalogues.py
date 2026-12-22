@@ -59,6 +59,7 @@ _PROVENANCE_PROVIDER_IDS = {
     "fr_hydroportail",
     "ie_opw",
     "il_iwa",
+    "is_imo",
     "it_arpae",
     "it_bolzano",
     "it_piemonte",
@@ -135,7 +136,7 @@ for provider_id in provider_ids:
     assert {_CANONICAL_CATALOGUE_FILES!r} <= packaged_names, (provider_id, packaged_names)
     if provider_id in {_PROVENANCE_PROVIDER_IDS!r}:
         assert "provenance.json" in packaged_names
-    if provider_id in {{"ar_snih", "de_bayern"}}:
+    if provider_id in {{"ar_snih", "de_bayern", "is_imo"}}:
         assert "station_codes.json" in packaged_names
     assert "source_series.json" not in packaged_names
     assert "native.parquet" not in packaged_names

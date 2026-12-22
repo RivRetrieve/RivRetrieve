@@ -51,6 +51,7 @@ PROVIDER_COUNTRY = {
     "fr_hydroportail": "FRA",
     "ie_opw": "IRL",
     "il_iwa": "ISR",
+    "is_imo": "ISL",
     "it_arpae": "ITA",
     "it_bolzano": "ITA",
     "it_piemonte": "ITA",
