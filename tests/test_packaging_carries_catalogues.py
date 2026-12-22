@@ -63,6 +63,7 @@ _PROVENANCE_PROVIDER_IDS = {
     "no_nve",
     "pe_senamhi",
     "pl_imgw",
+    "se_smhi",
     "th_thaiwater",
     "uk_nrfa",
     "usgs_nwis",
