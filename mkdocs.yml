@@ -105,6 +105,7 @@ nav:
   - Station Map: map.md
   - Providers:
       - Argentina (INA): providers/ar_ina.md
+      - Argentina (SNIH): providers/ar_snih.md
       - Australia (BoM): providers/au_bom.md
       - Austria (eHYD): providers/at_ehyd.md
       - Belgium (Wallonia): providers/be_wal.md
@@ -120,12 +121,15 @@ nav:
       - Finland (Syke): providers/fi_syke.md
       - France (Hub'Eau): providers/fr_hubeau.md
       - France (HydroPortail): providers/fr_hydroportail.md
+      - Germany (Bavaria, LfU GKD Bayern): providers/de_bayern.md
       - Germany (PEGELONLINE): providers/de_pegelonline.md
+      - Germany (Rhineland-Palatinate, LfU RLP): providers/de_rlp.md
       - Ireland (OPW): providers/ie_opw.md
       - Israel (Water Authority): providers/il_iwa.md
       - Italy (Emilia-Romagna, ARPAE): providers/it_arpae.md
       - Italy (South Tyrol, Bolzano): providers/it_bolzano.md
       - Italy (Piedmont, ARPA Piemonte): providers/it_piemonte.md
+      - Latvia (LVĢMC): providers/lv_lvgmc.md
       - Lithuania (LHMT): providers/lt_lhmt.md
       - Netherlands (Rijkswaterstaat): providers/nl_rws.md
       - Norway (NVE): providers/no_nve.md
@@ -134,6 +138,7 @@ nav:
       - Slovenia (ARSO): providers/si_arso.md
       - Switzerland (FOEN): providers/ch_foen.md
       - Thailand (ThaiWater): providers/th_thaiwater.md
+      - United Kingdom (England, Environment Agency): providers/uk_ea.md
       - United Kingdom (NRFA): providers/uk_nrfa.md
       - United States (USGS): providers/usgs_nwis.md
   - Worked Example: examples/camels-us.md

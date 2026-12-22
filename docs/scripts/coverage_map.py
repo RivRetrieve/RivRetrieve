@@ -29,6 +29,7 @@ from rivretrieve._internal.providers.registration import CatalogueOnly, load_man
 BOUNDARIES = "https://naturalearth.s3.amazonaws.com/50m_cultural/ne_50m_admin_0_countries.zip"
 PROVIDER_COUNTRY = {
     "ar_ina": "ARG",
+    "ar_snih": "ARG",
     "at_ehyd": "AUT",
     "au_bom": "AUS",
     "ba_fhmzbih": "BIH",
@@ -40,7 +41,9 @@ PROVIDER_COUNTRY = {
     "cl_dga": "CHL",
     "co_ideam": "COL",
     "cz_chmi": "CZE",
+    "de_bayern": "DEU",
     "de_pegelonline": "DEU",
+    "de_rlp": "DEU",
     "dk_vanda": "DNK",
     "ee_est": "EST",
     "fi_syke": "FIN",
@@ -52,12 +55,14 @@ PROVIDER_COUNTRY = {
     "it_bolzano": "ITA",
     "it_piemonte": "ITA",
     "lt_lhmt": "LTU",
+    "lv_lvgmc": "LVA",
     "nl_rws": "NLD",
     "no_nve": "NOR",
     "pe_senamhi": "PER",
     "pl_imgw": "POL",
     "si_arso": "SVN",
     "th_thaiwater": "THA",
+    "uk_ea": "GBR",
     "uk_nrfa": "GBR",
     "usgs_nwis": "USA",
 }
