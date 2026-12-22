@@ -298,6 +298,10 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "water_temperature_hourly_mean",
         "water_temperature_hourly_min",
     ],
+    "es_cedex": [
+        "altura",
+        "caudal",
+    ],
     "fi_syke": [
         "discharge_reported",
         "stage_reported",
@@ -511,6 +515,7 @@ EXPECTED_PRODUCT_IDS = sorted(
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["pe_senamhi"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["dk_vanda"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ee_est"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["es_cedex"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["fi_syke"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ie_opw"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["il_iwa"])
@@ -568,6 +573,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "de_rlp",
         "dk_vanda",
         "ee_est",
+        "es_cedex",
         "fi_syke",
         "fr_hubeau",
         "fr_hydroportail",

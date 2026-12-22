@@ -19,7 +19,7 @@ From floods to droughts: understanding and modelling rivers is a central environ
 RivRetrieve helps close this gap. It lets you find gauges, choose the physical observations you need, and retrieve them
 without learning a different Python interface for each agency. The map below shows countries where
 providers are already implemented and countries where data are coming soon. Currently, RivRetrieve retrieves observations
-from thirty-eight different providers in thirty-one countries.
+from thirty-nine different providers in thirty-two countries.
 
 ![Countries with implemented providers in solid green and countries coming soon in orange stripes; implemented providers are listed in the table below.](https://rivretrieve.github.io/assets/coverage-map.png)
 
@@ -70,6 +70,7 @@ for how to supply them.
 | Peru | Servicio Nacional de Meteorología e Hidrología del Perú (SENAMHI) | `pe_senamhi` | 270 | Open |
 | Poland | Institute of Meteorology and Water Management (IMGW) | `pl_imgw` | 1,301 | Bulk download |
 | Slovenia | Agencija Republike Slovenije za okolje (ARSO) | `si_arso` | 615 | Open |
+| Spain | MITECO & CEDEX (Anuario de Aforos) | `es_cedex` | 1,479 | Bulk download |
 | Switzerland | Federal Office for the Environment (FOEN) | `ch_foen` | 558 | Open |
 | Thailand | Hydro-Informatics Institute (HII), ThaiWater | `th_thaiwater` | 825 | Open |
 | United Kingdom | Environment Agency (England), Hydrology API | `uk_ea` | 2,984 | Open |
@@ -84,6 +85,8 @@ Israel's `il_iwa` catalogue retains 459 station identities; 248 have verified no
 SENAMHI retains 771 station identities; 270 have selectable series in this snapshot.
 Slovenia's `si_arso` catalogue retains 619 river and canal station identities; 615 have selectable series in this snapshot.
 See the [Slovenian provider guide](https://rivretrieve.github.io/providers/si_arso/) for network scope, coordinate transformations and sentinel drainage areas.
+Spain's `es_cedex` catalogue retains 1,508 river station identities; 1,479 have selectable series in this snapshot.
+See the [Spanish provider guide](https://rivretrieve.github.io/providers/es_cedex/) for network scope, edition coverage and limitations.
 A station can appear under both French services; their series remain separate.
 A federal-waterway station in Bavaria can appear under both `de_bayern` and `de_pegelonline` with separate station identifiers and series.
 
@@ -95,7 +98,7 @@ A federal-waterway station in Bavaria can appear under both `de_bayern` and `de_
 Afghanistan, Armenia, Benin, Burkina Faso, Cameroon, Chad,
 Greece, Guinea, Indonesia, Ivory Coast, Malaysia,
 Mali, Mexico, New Zealand, Niger, Nigeria, Portugal, Rwanda, South Africa,
-South Korea, Spain, Sri Lanka, Sweden and Taiwan.
+South Korea, Sri Lanka, Sweden and Taiwan.
 
 Some of these have a fetcher in the legacy
 [RivRetrieve-Python](https://github.com/kratzert/RivRetrieve-Python) that awaits porting; others
