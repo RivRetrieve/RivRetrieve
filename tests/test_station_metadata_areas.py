@@ -23,6 +23,7 @@ def _projected_column(entry: dict[str, object]) -> str:
 
 SOURCE_FIELDS = {
     "ar_ina": ("id", {}),
+    "ar_snih": ("station_id", {"Area": "km²"}),
     "at_ehyd": ("hzbnr", {"orogr.Einzugsgebiet [km²]": "km²"}),
     "au_bom": ("station_no", {}),
     "ba_fhmzbih": ("metadata_station_no", {"metadata_CATCHMENT_SIZE": "km²"}),
@@ -34,7 +35,9 @@ SOURCE_FIELDS = {
     "cl_dga": ("CODIGO ESTACION", {}),
     "co_ideam": ("Codigo", {}),
     "cz_chmi": ("objID", {"PLO_STA": "km²"}),
+    "de_bayern": ("station_id", {"Einzugsgebiet": "km2"}),
     "de_pegelonline": ("uuid", {}),
+    "de_rlp": ("station_id", {}),
     "dk_vanda": ("stationId", {"catchmentAreaKm2": "km2"}),
     "ee_est": ("kkr_kood", {"area": "km2"}),
     "fi_syke": ("Paikka_Id", {}),
@@ -66,6 +69,7 @@ SOURCE_FIELDS = {
     "si_arso": ("sifra", {"ZALEDJE - F (km2)": "km2", "F (km2)": "km2"}),
     "th_thaiwater": ("station.id", {}),
     "usgs_nwis": ("station_id", {"drainage_area": "sq mi", "contributing_drainage_area": "sq mi"}),
+    "uk_ea": ("notation", {"catchmentArea": "km2"}),
     "uk_nrfa": ("station_id", {"catchment-area": "km²"}),
 }
 
@@ -149,6 +153,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
             marks=pytest.mark.derived(
                 "maintenance/catalogue/ar_ina/official"
                 if provider == "ar_ina"
+                else "maintenance/catalogue/ar_snih/official/native.parquet"
+                if provider == "ar_snih"
                 else "maintenance/catalogue/at_ehyd/official"
                 if provider == "at_ehyd"
                 else "maintenance/catalogue/au_bom/official"
@@ -163,10 +169,12 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "cl_dga"
                 else "maintenance/catalogue/co_ideam/official/native.parquet"
                 if provider == "co_ideam"
+                else "maintenance/catalogue/de_bayern/official"
+                if provider == "de_bayern"
                 else "maintenance/catalogue/de_pegelonline/official/native.parquet"
                 if provider == "de_pegelonline"
-                else "maintenance/catalogue/lv_lvgmc/official/native.parquet"
-                if provider == "lv_lvgmc"
+                else "maintenance/catalogue/de_rlp/official/native.parquet"
+                if provider == "de_rlp"
                 else "maintenance/catalogue/dk_vanda/official"
                 if provider == "dk_vanda"
                 else "maintenance/catalogue/ee_est/official"
@@ -181,10 +189,14 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "it_bolzano"
                 else "maintenance/catalogue/it_piemonte/official"
                 if provider == "it_piemonte"
+                else "maintenance/catalogue/lv_lvgmc/official/native.parquet"
+                if provider == "lv_lvgmc"
                 else "maintenance/catalogue/nl_rws/official"
                 if provider == "nl_rws"
                 else "maintenance/catalogue/si_arso/official/native.parquet"
                 if provider == "si_arso"
+                else "maintenance/catalogue/uk_ea/official/native.parquet"
+                if provider == "uk_ea"
                 else f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"
             ),
         )
@@ -207,14 +219,18 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "usgs_nwis"
         else retained_evidence_root / "maintenance/catalogue/ar_ina/official/native.parquet"
         if provider == "ar_ina"
+        else retained_evidence_root / "maintenance/catalogue/ar_snih/official/native.parquet"
+        if provider == "ar_snih"
         else retained_evidence_root / "maintenance/catalogue/cl_dga/official/native.parquet"
         if provider == "cl_dga"
         else retained_evidence_root / "maintenance/catalogue/co_ideam/official/native.parquet"
         if provider == "co_ideam"
+        else retained_evidence_root / "maintenance/catalogue/de_bayern/official/native.parquet"
+        if provider == "de_bayern"
         else retained_evidence_root / "maintenance/catalogue/de_pegelonline/official/native.parquet"
         if provider == "de_pegelonline"
-        else retained_evidence_root / "maintenance/catalogue/lv_lvgmc/official/native.parquet"
-        if provider == "lv_lvgmc"
+        else retained_evidence_root / "maintenance/catalogue/de_rlp/official/native.parquet"
+        if provider == "de_rlp"
         else retained_evidence_root / "maintenance/catalogue/dk_vanda/official/native.parquet"
         if provider == "dk_vanda"
         else retained_evidence_root / "maintenance/catalogue/ee_est/official/native.parquet"
@@ -229,10 +245,14 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "it_bolzano"
         else retained_evidence_root / "maintenance/catalogue/it_piemonte/official/native.parquet"
         if provider == "it_piemonte"
+        else retained_evidence_root / "maintenance/catalogue/lv_lvgmc/official/native.parquet"
+        if provider == "lv_lvgmc"
         else retained_evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet"
         if provider == "nl_rws"
         else retained_evidence_root / "maintenance/catalogue/si_arso/official/native.parquet"
         if provider == "si_arso"
+        else retained_evidence_root / "maintenance/catalogue/uk_ea/official/native.parquet"
+        if provider == "uk_ea"
         else retained_evidence_root / "src/rivretrieve/_internal/providers" / provider / "catalogue/native.parquet"
     )
     native = pl.read_parquet(native_path)
@@ -288,6 +308,18 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
             assert by_source[field]["source_scope"] == "owf_stammdaten"
         native = native.filter(pl.col("in_owf"))
         projection = projection.filter(pl.col("source_scopes").list.contains("owf_stammdaten")).sort("station_id")
+    elif provider == "de_bayern":
+        wt_only = native.filter(pl.col("stammdaten_source") == "wt")["station_id"]
+        absent = projection.filter(pl.col("station_id").is_in(wt_only.implode()))
+        assert absent.height == 25
+        assert absent.filter(pl.col("source_scopes").list.contains("gkd_stammdaten_hydrometric")).is_empty()
+        for field in fields:
+            assert absent[_projected_column(by_source[field])].null_count() == 25
+            assert by_source[field]["source_scope"] == "gkd_stammdaten_hydrometric"
+        native = native.filter(pl.col("stammdaten_source") != "wt")
+        projection = projection.filter(pl.col("source_scopes").list.contains("gkd_stammdaten_hydrometric")).sort(
+            "station_id"
+        )
     elif provider == "si_arso":
         native_scoped = native.join(stations, left_on=identity, right_on="station_id", how="semi").sort(identity)
         no_meta = native_scoped.filter(~pl.col("in_spisek") & ~pl.col("in_q_stats"))[identity]

@@ -15,6 +15,7 @@
 Provider pages explain their agencies and source-specific conditions:
 
 - [Argentina: INA](providers/ar_ina.md)
+- [Argentina: SSRH (SNIH)](providers/ar_snih.md)
 - [Australia: Bureau of Meteorology (BoM)](providers/au_bom.md)
 - [Austria: eHYD](providers/at_ehyd.md)
 - [Belgium (Wallonia): SPW Hydrométrie](providers/be_wal.md)
@@ -30,7 +31,9 @@ Provider pages explain their agencies and source-specific conditions:
 - [Finland: Syke](providers/fi_syke.md)
 - [France: Hub'Eau (`fr_hubeau`)](providers/fr_hubeau.md)
 - [France: HydroPortail (`fr_hydroportail`)](providers/fr_hydroportail.md)
+- [Germany (Bavaria): LfU GKD Bayern](providers/de_bayern.md)
 - [Germany: PEGELONLINE](providers/de_pegelonline.md)
+- [Germany (Rhineland-Palatinate): LfU RLP Wasserportal](providers/de_rlp.md)
 - [Ireland: OPW](providers/ie_opw.md)
 - [Italy (Emilia-Romagna): ARPAE-SIMC](providers/it_arpae.md)
 - [Italy (South Tyrol): Provincia Autonoma di Bolzano](providers/it_bolzano.md)
@@ -44,6 +47,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [Slovenia: ARSO](providers/si_arso.md)
 - [Switzerland: FOEN](providers/ch_foen.md)
 - [Thailand: ThaiWater](providers/th_thaiwater.md)
+- [United Kingdom (England): Environment Agency](providers/uk_ea.md)
 - [United Kingdom: NRFA](providers/uk_nrfa.md)
 - [United States — USGS](providers/usgs_nwis.md)
 

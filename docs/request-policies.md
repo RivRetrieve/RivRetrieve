@@ -160,7 +160,7 @@ Policy and quota failures use distinct codes and exceptions:
 
 ## Shared transport defaults
 
-Across all 34 built-in services, the following transport defaults are uniform
+Across all 43 built-in services, the following transport defaults are uniform
 and omitted from the per-service table below:
 
 - `timeout_seconds`: `60.0` s per HTTP attempt.
@@ -196,6 +196,7 @@ column.
 | Provider | Service | Tier | Operations | Min interval | Concurrency | Batch / page / window | Quotas |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [`ar_ina`](providers/ar_ina.md) | `ar_ina.alerta5` | public | `observations`, `lookup` | 0.5 s | 2 | none | none |
+| [`ar_snih`](providers/ar_snih.md) | `ar_snih.portal` | public | `observations`, `catalogue_capture` | 0.5 s | 2 | none | none |
 | [`at_ehyd`](providers/at_ehyd.md) | `at_ehyd.ehyd` | public | `observations`, `lookup` | 0.5 s | 2 | none | none |
 | [`au_bom`](providers/au_bom.md) | `au_bom.kiwis` | public | `observations`, `lookup` | 0.25 s | 2 | batch 20 | none |
 | [`ba_fhmzbih`](providers/ba_fhmzbih.md) | `ba_fhmzbih.vodostaji` | public | `observations`, `lookup` | 0.25 s | 4 | none | none |
@@ -208,7 +209,9 @@ column.
 | [`cl_dga`](providers/cl_dga.md) | `cl_dga.mop_bulk` | public | `bulk_download` | 0.25 s | 2 | none | none |
 | [`co_ideam`](providers/co_ideam.md) | `co_ideam.s3_csv` | public | `observations` | 0.1 s | 4 | none | none |
 | [`cz_chmi`](providers/cz_chmi.md) | `cz_chmi.opendata` | public | `observations`, `catalogue_capture` | 0.1 s | 4 | none | none |
+| [`de_bayern`](providers/de_bayern.md) | `de_bayern.gkd` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `de_pegelonline.rest_v2` | public | `observations` | 0.25 s | 2 | none | none |
+| [`de_rlp`](providers/de_rlp.md) | `de_rlp.restdienste` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
 | [`dk_vanda`](providers/dk_vanda.md) | `dk_vanda.vanda` | public | `observations` | 0.25 s | 2 | none | none |
 | [`ee_est`](providers/ee_est.md) | `ee_est.estmodel` | public | `observations` | 0.2 s | 4 | window 25 y | none |
 | [`ee_est`](providers/ee_est.md) | `ee_est.keskkonnaandmed` | public | `observations`, `lookup` | 0.25 s | 2 | page max 20,000 (publisher); window 365 d | none |
@@ -232,6 +235,7 @@ column.
 | [`si_arso`](providers/si_arso.md) | `si_arso.hidarhiv` | public | `observations` | 0.25 s | 2 | none | none |
 | [`si_arso`](providers/si_arso.md) | `si_arso.amp` | public | `observations` | 0.25 s | 2 | none | none |
 | [`th_thaiwater`](providers/th_thaiwater.md) | `th_thaiwater.api_v3` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | window 365 d | none |
+| [`uk_ea`](providers/uk_ea.md) | `uk_ea.hydrology` | public | `observations`, `lookup`, `catalogue_capture` | 1 s | 1 | none | none |
 | [`uk_nrfa`](providers/uk_nrfa.md) | `uk_nrfa.ws` | public | `observations`, `lookup` | 0.25 s | 2 | none | none |
 | [`usgs_nwis`](providers/usgs_nwis.md) | `usgs_nwis.waterdata` | anonymous | `observations`, `catalogue_capture` | 0.5 s | 1 | batch 50; page 50,000 (publisher) | unpublished per IP (publisher) |
 | [`usgs_nwis`](providers/usgs_nwis.md) | `usgs_nwis.waterdata` | keyed | `observations`, `catalogue_capture` | 0.1 s | 4 | batch 50; page 50,000 (publisher) | 1,000 / h per account, header-guided (publisher) |
