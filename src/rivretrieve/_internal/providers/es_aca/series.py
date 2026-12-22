@@ -307,8 +307,8 @@ def _parse_hora(raw: object) -> tuple[int, int]:
         raise UnsupportedSourceStructureError(f"es_aca 5-minute Socrata row has malformed hora {raw!r}")
     hour = int(match.group(1))
     minute = int(match.group(2))
-    if not (0 <= hour <= 23 and 0 <= minute <= 59 and minute % 5 == 0):
-        raise UnsupportedSourceStructureError(f"es_aca 5-minute Socrata row has non-5-minute or invalid hora {raw!r}")
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        raise UnsupportedSourceStructureError(f"es_aca 5-minute Socrata row has out-of-range hora {raw!r}")
     return hour, minute
 
 
@@ -431,6 +431,18 @@ def parse_socrata_rows(
                 known_series=known_series,
             )
             series_by_code[codi_variable] = series
+        if descripcio_variable is not None:
+            existing_desc = series.identity.description
+            if existing_desc is None:
+                series = series.model_copy(
+                    update={"identity": series.identity.model_copy(update={"description": descripcio_variable})}
+                )
+                series_by_code[codi_variable] = series
+            elif existing_desc != descripcio_variable:
+                raise UnsupportedSourceStructureError(
+                    f"es_aca Socrata row has conflicting descripcio_variable for codi_variable {codi_variable!r}: "
+                    f"{existing_desc!r} != {descripcio_variable!r}"
+                )
 
         times.append(timestamp)
         values.append(numeric_value)
