@@ -47,7 +47,7 @@ Investigation of retained Step 1/Step 2 originals (`docs/criteri_validazione.htm
 
 ### 3.1 Series identities and `PhysicalFacts` (`series.py`)
 
-Keep `series.py` free of network, filesystem, and runtime I/O. Because `SeriesMapping` cannot represent `EvidenceState.SOURCE_SILENT` with evidence handles or `ObservationAnnotationTable.from_slot_rows`, implement standalone `@lru_cache` helpers (`product_identity`, `product_facts`, `source_series`, `source_descriptions` — matching `se_smhi/series.py` and `it_arpae/series.py`) shared with future Step 4/5 parsing via `reuse_known_series`.
+Keep `series.py` free of network, filesystem, and runtime I/O. Because `SeriesMapping` cannot represent `EvidenceState.SOURCE_SILENT` with evidence handles or `ObservationAnnotationTable.from_slot_rows`, implement standalone `@lru_cache` helpers (`product_identity`, `product_facts`, `source_series`, `source_descriptions` — matching `bg_nimh/series.py` and `it_arpae/series.py`) shared with future Step 4/5 parsing via `reuse_known_series`.
 
 - **Identity and coordinate contract:**
   - `products.parquet.native_id` remains `"idro_p"`, `"idro_l"`, `"idro_h12"`.
