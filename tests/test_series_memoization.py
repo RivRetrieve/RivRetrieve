@@ -150,6 +150,7 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.it_arpae import series as it_arpae_series
     from rivretrieve._internal.providers.it_bolzano import series as it_bolzano_series
     from rivretrieve._internal.providers.it_piemonte import series as it_piemonte_series
+    from rivretrieve._internal.providers.it_sir import series as it_sir_series
     from rivretrieve._internal.providers.nl_rws import series as nl_rws_series
     from rivretrieve._internal.providers.no_nve import series as no_nve_series
     from rivretrieve._internal.providers.si_arso import series as si_arso_series
@@ -218,6 +219,13 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
 
     pie_spec = next(iter(it_piemonte_series.SPECS_BY_PRODUCT_ID.values()))
     assert it_piemonte_series.product_physical_facts(pie_spec) is it_piemonte_series.product_physical_facts(pie_spec)
+
+    assert it_sir_series.product_facts("discharge_daily") is it_sir_series.product_facts("discharge_daily")
+    assert it_sir_series.product_identity("discharge_daily") is it_sir_series.product_identity("discharge_daily")
+    sir_a = it_sir_series.source_series("TOS01004005", "discharge_daily")
+    sir_b = it_sir_series.source_series("TOS01004411", "discharge_daily")
+    assert sir_a.facts[0] is sir_b.facts[0]
+    assert sir_a.identity is sir_b.identity
 
     nl_def = nl_rws_series.PRODUCT_DEFINITIONS[0]
     assert nl_rws_series.build_physical_facts(nl_def, time_zone_offset="+01:00") is (

@@ -10,7 +10,7 @@ import polars as pl
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
+from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
 from rivretrieve._internal.providers.it_sir.annotations import IT_SIR_QUALITY_SCHEMA, MISSING_FLAG
 from rivretrieve._internal.providers.it_sir.config import ItSirRouteCoordinates, validate_station_id
 from rivretrieve._internal.providers.it_sir.series import SERIES_SPECS_BY_PRODUCT, SeriesSpec, source_series
@@ -206,31 +206,6 @@ def _read_strict_three_column_body(data_bytes: bytes, *, station: str, spec: Ser
     return raw_df
 
 
-def _build_rows_frame(
-    *,
-    station: str,
-    product: ProductId,
-    definition: SourceSeries,
-    ts: pl.Series,
-    vals: pl.Series,
-) -> pl.DataFrame:
-    fact = definition.facts[0]
-    height = ts.len()
-    return pl.DataFrame(
-        {
-            "station_id": pl.repeat(station, height, dtype=pl.String, eager=True),
-            "product_id": pl.repeat(str(product), height, dtype=pl.String, eager=True),
-            "time": ts,
-            "value": vals,
-            "time_zone": pl.repeat(_TIME_ZONE, height, dtype=pl.String, eager=True),
-            "series_id": pl.repeat(definition.series_id, height, dtype=pl.String, eager=True),
-            "facts_id": pl.repeat(fact.facts_id, height, dtype=pl.String, eager=True),
-            "source_unit": pl.repeat(fact.source_unit.value, height, dtype=pl.String, eager=True),
-        },
-        schema=RowsSchema.polars_schema,
-    )
-
-
 def _build_slot_annotations(
     *,
     definition: SourceSeries,
@@ -398,12 +373,15 @@ def _parse_sir_csv(
     rows_df = (
         empty_rows
         if clipped_measured_df.is_empty()
-        else _build_rows_frame(
-            station=station,
-            product=product,
-            definition=definition,
-            ts=clipped_measured_df["time"],
-            vals=clipped_measured_df["value"],
+        else build_rows_frame(
+            station_id=station,
+            product_id=str(product),
+            times=clipped_measured_df["time"],
+            values=clipped_measured_df["value"],
+            time_zone=_TIME_ZONE,
+            series_id=definition.series_id,
+            facts_id=fact.facts_id,
+            source_unit=fact.source_unit.value,
         )
     )
     annotations = _build_slot_annotations(
