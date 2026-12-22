@@ -93,7 +93,15 @@ def test_station_lookup_advice_matches_the_catalogue(page: str) -> None:
         "Teddington Lock": "River Thames",
     }
 
+    assert "`Teddington` is on Carrant Brook, while the Thames gauge is `Teddington Lock`" in " ".join(page.split())
+
     numbers = stations.drop_nulls("nrfaStationID")
+    [lookup] = re.findall(r"```python\n(all_stations.*?)```", page, re.DOTALL)
+    namespace: dict[str, object] = {"rr": rr, "pl": pl}
+    exec(compile(lookup, "uk_ea.md:nrfa-lookup", "exec"), namespace)
+    assert namespace["felsted"]["station_id"].to_list() == [FELSTED]  # type: ignore[index]
+    assert "Felsted is `37020`" in page and "At Wellow (NRFA\n  number `53009`)" in page
+    assert "One number, `28007`, is given for\n  two EA stations" in page
     assert numbers.filter(pl.col("nrfaStationID") == "37020")["station_id"].to_list() == [FELSTED]
     assert numbers.filter(pl.col("nrfaStationID") == "53009")["station_name"].to_list() == ["Wellow"]
     assert numbers.filter(pl.col("nrfaStationID").is_duplicated())["nrfaStationID"].to_list() == ["28007", "28007"]
@@ -125,6 +133,8 @@ def test_product_tables_match_the_catalogue(page: str) -> None:
     assert documented == set(series.select(columns).unique().rows())
     assert len(documented) == 11
 
+    days = {"water day, `09:00+00:00`": "09:00+00:00", "not applicable": None, "unknown": None}
+    anchors = {"start of the water day": "start", "unknown": None}
     meaning = {}
     for products, support, day, anchor in _table(
         page, "| Product | Temporal support | Day | What the timestamp marks |"
@@ -133,8 +143,8 @@ def test_product_tables_match_the_catalogue(page: str) -> None:
             assert product not in meaning
             meaning[product] = (
                 support.strip("`"),
-                "09:00+00:00" if "`09:00+00:00`" in day else None,
-                "start" if anchor.startswith("start") else None,
+                days[day],
+                anchors[anchor],
             )
     facts = series.select("product_id", "temporal_support", "day_definition", "timestamp_anchor").unique().rows()
     assert meaning == {product: tuple(values) for product, *values in facts}
@@ -196,10 +206,15 @@ def test_missing_empty_unpublished_and_failed_appear_where_the_page_says(
     }
 
     documented = [
-        (outcome.strip("`"), re.findall(r"`(source\.\w+)`", issue))
-        for _, _, outcome, issue in _table(page, "| Result | Rows in `result.data` | Outcome | `result.issues` |")
+        (rows, outcome.strip("`"), issue)
+        for _, rows, outcome, issue in _table(page, "| Result | Rows in `result.data` | Outcome | `result.issues` |")
     ]
-    assert documented == [(status, [issue[1]] if issue else []) for _, status, issue in observed.values()]
+    assert documented == [
+        ("A row with a null `value` and `quality` `Missing`", "success", "None"),
+        ("None", "empty", "None"),
+        ("None", "no_match", "Warning `source.no_match`"),
+        ("None from that request", "failed", "An error, such as `source.request_failed`"),
+    ]
 
     nothing = rr.fetch(rr.pick(selection, quantity="discharge", statistic="mean"), start="2024-05-01", end="2024-05-03")
     assert nothing.to_polars(annotations=True).is_empty()

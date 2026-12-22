@@ -9,7 +9,7 @@
 | Published by | Environment Agency (EA) |
 | Read from | Hydrology API (`environment.data.gov.uk/hydrology`) |
 | Quantities | Discharge, river level (`stage`) and water temperature, as 15-minute and daily series |
-| Stations in the catalogue | 2,984 stations, whether active, suspended or closed (19 December 2026). A listed station does not have data for every product or period |
+| Stations in the catalogue | 2,984 stations, whether active, suspended or closed (19 December 2026). A listed station may not have data for every product or period |
 | Station metadata | Station name, water-body name and drainage area, plus opening and closing dates, status and other agency identifiers as extra fields; no elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | The EA asks bulk users to keep, ideally, one request in flight at a time and publishes no numeric rate. Inspect with `rr.policy("uk_ea")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
@@ -67,9 +67,15 @@ the name: `Teddington` is on Carrant Brook, while the Thames gauge is
 `Teddington Lock`. To search for part of a name, use
 `pl.col("station_name").str.contains("Teddington")`.
 
-If you know a gauge's National River Flow Archive (NRFA) number, search the
-`nrfaStationID` column of `rr.metadata(selection, extra=True)` instead. Felsted is
-`37020`. The EA gives an NRFA number for 850 of the 2,984 stations.
+If you know a gauge's National River Flow Archive (NRFA) number, search all stations
+for it in the extra field `nrfaStationID`. Felsted is `37020`:
+
+```python
+all_stations = rr.metadata(rr.find(provider="uk_ea"), extra=True)
+felsted = all_stations.filter(pl.col("nrfaStationID") == "37020")
+```
+
+The EA gives an NRFA number for 850 of the 2,984 stations.
 
 Each value is the mean over the 24 hours from 09:00 GMT on the date shown (see
 [Time](#time)). The empty tuple `()` means that retrieval reported no issues. This
@@ -165,8 +171,10 @@ Each product at a station is one EA measure, identified by its published web add
   Time, timestamps are one hour behind local clock time.
 - **Water day:** the EA calculates daily data "over a water day ... from 9am GMT one
   morning through to 8.59am GMT the following day". RivRetrieve records this as
-  `day_definition="09:00+00:00"` for daily discharge and river level. Daily water
-  temperature is stamped `00:00`, so its day is left unknown.
+  `day_definition="09:00+00:00"` for daily discharge and river level. Daily mean
+  water temperature is stamped `00:00`, not `09:00`, and the EA does not say whether
+  the water day covers temperature. The day is therefore left unknown for all three
+  daily temperature products.
 - **Timestamps as published:** RivRetrieve does not relabel readings. Daily mean
   discharge is stamped `09:00` on the day the water day starts.
 - **Request windows:** `start` and `end` select on these timestamps, including for
@@ -182,8 +190,8 @@ Do not compare levels between stations as heights above a common datum.
 
 Some stations publish several names or river names. The shared `station_name` or
 `water_body_name` is then empty, so a search on that column misses the station.
-`rr.metadata(selection, extra=True)` lists every published value in `label` and
-`riverName`. The EA's station listing gives no elevation. Use
+`rr.metadata(rr.find(provider="uk_ea"), extra=True)` lists every published value in
+`label` and `riverName`. The EA's station listing gives no elevation. Use
 `rr.metadata_fields("uk_ea")` for the meaning of each field.
 
 ### Reading annotations
@@ -255,13 +263,14 @@ as equivalent.
   of the measuring authorities, including the EA, Natural Resources Wales and the
   Scottish Environment Protection Agency.
 - **Period:** NRFA records generally end earlier than the EA's.
-- **Values:** daily flows from the two can differ for years at a time.
-- **Dates:** at gauge `53009`, daily flow in the CAMELS-GB v2 dataset, which is taken
-  from NRFA, is dated one day earlier than the EA's until the end of 1980. NRFA's
-  current data were not checked for this.
+- **Values:** daily flows from the two can differ for years at a time. This was seen
+  by comparing EA data with the CAMELS-GB v2 dataset, which takes its daily flow from
+  NRFA.
+- **Dates:** at gauge `53009`, CAMELS-GB v2 daily flow is dated one day earlier than
+  the EA's until the end of 1980. NRFA's current data were not checked for this.
 - **Matching stations:** the EA publishes the NRFA number as `nrfaStationID`,
-  available through `rr.metadata(selection, extra=True)`. One number, `28007`, is
-  given for two EA stations.
+  available through `rr.metadata(..., extra=True)`. One number, `28007`, is given for
+  two EA stations.
 
 ## Terms and citation
 
@@ -289,7 +298,8 @@ Publisher pages checked between 18 and 22 December 2026:
 - NRFA on [its role](https://nrfa.ceh.ac.uk/about-nrfa) and
   [gauged daily flow](https://nrfa.ceh.ac.uk/data/about-data/daily-flow-data/gauged-daily-flow-data).
 - [CAMELS-GB v2](https://doi.org/10.5285/9a46d428-958f-4ac1-86eb-94eee70c0955): daily
-  and hourly discharge and river level compared with `uk_ea` at ten gauges. It shares
+  and hourly discharge compared with `uk_ea` at ten gauges, and hourly river level at
+  eight. It shares
   source data with the EA and NRFA, so it does not test measurement accuracy.
 
 Station and series counts describe the packaged catalogue of 19 December 2026.
