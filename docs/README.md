@@ -35,6 +35,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [Italy (Emilia-Romagna): ARPAE-SIMC](providers/it_arpae.md)
 - [Italy (South Tyrol): Provincia Autonoma di Bolzano](providers/it_bolzano.md)
 - [Italy (Piedmont): ARPA Piemonte MeteoIdro](providers/it_piemonte.md)
+- [Italy (Tuscany): Regione Toscana SIR](providers/it_sir.md)
 - [Lithuania: LHMT](providers/lt_lhmt.md)
 - [Netherlands: Rijkswaterstaat](providers/nl_rws.md)
 - [Norway: NVE](providers/no_nve.md)
