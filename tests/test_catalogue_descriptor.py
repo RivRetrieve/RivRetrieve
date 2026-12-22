@@ -50,7 +50,7 @@ def _inputs(provider: str):
         ("monitoring_locations.json",)
         if provider == "usgs_nwis"
         else ("station_codes.json",)
-        if provider in {"ee_est", "is_imo", "it_arpae", "it_piemonte"}
+        if provider in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}
         else ()
     )
     fp = _fingerprint(directory, extra_files=extra_files)
@@ -97,7 +97,7 @@ def _inputs(provider: str):
         files["metadata_fields.json"] = (directory / "metadata_fields.json").read_bytes()
     if provider == "usgs_nwis":
         files["monitoring_locations.json"] = (directory / "monitoring_locations.json").read_bytes()
-    if provider in {"ee_est", "is_imo", "it_arpae", "it_piemonte"}:
+    if provider in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}:
         files["station_codes.json"] = (directory / "station_codes.json").read_bytes()
     if fp is not None and _fingerprint(directory, extra_files=extra_files) == fp:
         _INPUTS_CACHE[directory] = (fp, provenance, origins, files)
@@ -450,6 +450,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
             marks=pytest.mark.derived(
                 {
                     "ar_ina": "maintenance/catalogue/ar_ina/official",
+                    "ar_snih": "maintenance/catalogue/ar_snih/official/native.parquet",
                     "at_ehyd": "maintenance/catalogue/at_ehyd/official",
                     "au_bom": "maintenance/catalogue/au_bom/official",
                     "be_wal": "maintenance/catalogue/be_wal/official/native.parquet",
@@ -459,17 +460,22 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
                     "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
                     "cl_dga": "maintenance/catalogue/cl_dga/official/native.parquet",
                     "co_ideam": "maintenance/catalogue/co_ideam/official/native.parquet",
+                    "de_bayern": "maintenance/catalogue/de_bayern/official/native.parquet",
                     "de_pegelonline": "maintenance/catalogue/de_pegelonline/official/native.parquet",
+                    "de_rlp": "maintenance/catalogue/de_rlp/official/native.parquet",
                     "dk_vanda": "maintenance/catalogue/dk_vanda/official",
                     "ee_est": "maintenance/catalogue/ee_est/official/native.parquet",
                     "fi_syke": "maintenance/catalogue/fi_syke/official",
                     "ie_opw": "maintenance/catalogue/ie_opw/official/native.parquet",
+                    "il_iwa": "maintenance/catalogue/il_iwa/official/native.parquet",
                     "is_imo": "maintenance/catalogue/is_imo/official/native.parquet",
                     "it_arpae": "maintenance/catalogue/it_arpae/official/native.parquet",
                     "it_piemonte": "maintenance/catalogue/it_piemonte/official/native.parquet",
+                    "lv_lvgmc": "maintenance/catalogue/lv_lvgmc/official/native.parquet",
                     "nl_rws": "maintenance/catalogue/nl_rws/official/native.parquet",
                     "pe_senamhi": "maintenance/catalogue/pe_senamhi/official",
                     "si_arso": "maintenance/catalogue/si_arso/official/native.parquet",
+                    "uk_ea": "maintenance/catalogue/uk_ea/official/native.parquet",
                 }.get(provider, f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet")
             ),
         )
