@@ -19,7 +19,7 @@ From floods to droughts: understanding and modelling rivers is a central environ
 RivRetrieve helps close this gap. It lets you find gauges, choose the physical observations you need, and retrieve them
 without learning a different Python interface for each agency. The map below shows countries where
 providers are already implemented and countries where data are coming soon. Currently, RivRetrieve retrieves observations
-from thirty-one different providers in twenty-eight countries.
+from thirty-two different providers in twenty-eight countries.
 
 ![Countries with implemented providers in solid green and countries coming soon in orange stripes; implemented providers are listed in the table below.](https://rivretrieve.github.io/assets/coverage-map.png)
 
@@ -58,6 +58,7 @@ for how to supply them.
 | Italy | Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC) | `it_arpae` | 380 | Open |
 | Italy | Provincia Autonoma di Bolzano – Alto Adige (South Tyrol), Ufficio Idrologia e dighe | `it_bolzano` | 55 | Open |
 | Italy | Arpa Piemonte (MeteoIdro) | `it_piemonte` | 144 | Open |
+| Italy | Regione Toscana, Servizio Idrologico Regionale (SIR) | `it_sir` | 218 | Open |
 | Lithuania | Lithuanian Hydrometeorological Service (LHMT) | `lt_lhmt` | 97 | Open |
 | Netherlands | Rijkswaterstaat (Waterwebservices DDAPI 2.0) | `nl_rws` | 689 | Open |
 | Norway | Norwegian Water Resources and Energy Directorate (NVE) | `no_nve` | 3,804 | Credentials required |
@@ -73,6 +74,7 @@ Station counts show gauges with supported series in the packaged catalogues, not
 See the [Argentine provider guide](https://rivretrieve.github.io/providers/ar_ina/) for `ar_ina` network scope, stage references and limitations.
 Austria's `at_ehyd` catalogue retains 746 river station identities; 744 have selectable series in this snapshot.
 See the [Austrian provider guide](https://rivretrieve.github.io/providers/at_ehyd/) for catalogue coverage and limitations.
+Italy's `it_sir` catalogue retains 223 river station identities; 218 have selectable series in this snapshot.
 SENAMHI retains 771 station identities; 270 have selectable series in this snapshot.
 Slovenia's `si_arso` catalogue retains 619 river and canal station identities; 615 have selectable series in this snapshot.
 See the [Slovenian provider guide](https://rivretrieve.github.io/providers/si_arso/) for network scope, coordinate transformations and sentinel drainage areas.

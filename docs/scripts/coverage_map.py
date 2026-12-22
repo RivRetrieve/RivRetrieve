@@ -50,6 +50,7 @@ PROVIDER_COUNTRY = {
     "it_arpae": "ITA",
     "it_bolzano": "ITA",
     "it_piemonte": "ITA",
+    "it_sir": "ITA",
     "lt_lhmt": "LTU",
     "nl_rws": "NLD",
     "no_nve": "NOR",

@@ -223,7 +223,7 @@ column.
 | [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.meteoidro` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.rischi_naturali` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.webgis_flora` | public | `observations`, `catalogue_capture` | 0.5 s | 2 | none | none |
-| [`it_sir`](providers/it_sir.md) | `it_sir.portal` | public | `catalogue_capture` | 1.25 s | 1 | none | none |
+| [`it_sir`](providers/it_sir.md) | `it_sir.portal` | public | `observations`, `catalogue_capture` | 1.25 s | 1 | none | none |
 | [`it_sir`](providers/it_sir.md) | `it_sir.geoserver` | public | `catalogue_capture` | 1.25 s | 1 | none | none |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `lt_lhmt.meteo_lt` | public | `observations`, `catalogue_capture` | 0.35 s | 2 | none | 180 / min per IP, rolling (publisher); 20,000 / day per IP, rolling (publisher) |
 | [`nl_rws`](providers/nl_rws.md) | `nl_rws.ddapi20` | public | `observations` | 1 s | 1 | none | none |
