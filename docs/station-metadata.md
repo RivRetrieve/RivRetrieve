@@ -131,6 +131,7 @@ established. A dash means the provider declares no field for that role.
 | Provider | Station name | Water body | Drainage area | Elevation | Extra fields |
 |---|---|---|---|---|---|
 | [`ar_ina`](providers/ar_ina.md) | `nombre` | `rio` | — | — | `abreviatura`, `automatica`, `habilitar`, `id_externo`, `localidad`, `pais`, `propietario`, `provincia`, `tabla`, `tipo` |
+| [`ar_snih`](providers/ar_snih.md) | `Descripcion` | `Rio` | `Area` (km²) | `Cota` (m) | `AfluenteDe`, `Alta`, `Baja`, `Cuenca`, `Departamento`, `Descripcion`, `Lugar`, `MesHidrologico`, `Nombre`, `Poblado`, `Provincia`, `Red`, `Sistema`, `Subcuenca`, `Tipo`, `Transmision` |
 | [`at_ehyd`](providers/at_ehyd.md) | `messstelle`, `name` | `gewaesser`, `gewasser` | `orogr.Einzugsgebiet [km²]` (km²) | — | `aufgelassen`, `dienststelle`, `errichtet`, `hd`, `messstellenart` |
 | [`au_bom`](providers/au_bom.md) | `station_name` | — | — | — | `DATA_OWNER`, `DATA_OWNER_NAME`, `REGULATION_NAME`, `WDTF_REGULATION`, `site_no`, `station_georefsystem`, `station_longname` |
 | [`ba_fhmzbih`](providers/ba_fhmzbih.md) | `metadata_station_name` | `metadata_river_name` | `metadata_CATCHMENT_SIZE` (km²) | — | `metadata_catchment_name`, `metadata_site_no` |
@@ -201,6 +202,36 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `tipo` | - | Yes | `String` | Station type code. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
 | `automatica` | - | Yes | `Boolean` | Whether the station is automated. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
 | `habilitar` | - | Yes | `Boolean` | Whether the station is enabled. | [Agency docs](https://alerta.ina.gob.ar/a5/yaml/apidocs_v3_1.yml) |
+
+</details>
+
+<details>
+<summary><code>ar_snih</code> (22 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `snih_leer_estaciones.Descripcion` | `station_name` | No | `String` | - | `snih_leer_estaciones` | Station name published by SNIH. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Rio` | `water_body_name` | No | `String` | - | `snih_leer_estaciones` | Watercourse name published by SNIH (literal 'NA' on stations 12627 and 282338 is preserved verbatim). | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Area` | `drainage_area_km2` | No | `Float64` | `km²` | `snih_leer_estaciones` | Contributing catchment area in square kilometres per SNIH Publicaciones Hidrometeorológicas station sheets; agency values -999 (274 stations), 0 (97 stations), and outlier 10200000 km² (station 12622) are preserved verbatim. | [Agency docs](https://snih.hidricosargentina.gob.ar/Publicaciones/Datos/Metodo/Met_Est_Hid.pdf) |
+| `Cota` | `elevation_m` | No | `Float64` | `m` | `snih_leer_estaciones` | Station altitude in metres (ALTITUD msnm per SNIH station sheets; vertical datum unset because SistemaCota uses unlabelled numeric codes); agency values -999 (107 stations), -99 (station 13413), and 0 (39 stations) are preserved verbatim. | [Agency docs](https://snih.hidricosargentina.gob.ar/Publicaciones/Datos/Metodo/Met_Est_Hid.pdf) |
+| `Red` | - | Yes | `Int64` | - | `snih_leer_estaciones` | SNIH contributing hydrological network code, paired with snih_leer_lista_redes.Descripcion. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Provincia` | - | Yes | `Int64` | - | `snih_leer_estaciones` | SNIH Argentine province code (1 to 23), paired with snih_filtros_js_provincias.Nombre. | [Agency docs](https://snih.hidricosargentina.gob.ar/Script/Filtros.js) |
+| `Sistema` | - | Yes | `Int64` | - | `snih_leer_estaciones` | SNIH hydrological system code, paired with snih_leer_lista_sistemas.Descripcion. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Cuenca` | - | Yes | `Int64` | - | `snih_leer_estaciones` | SNIH hydrological basin code, paired with snih_leer_lista_cuencas.Nombre (-1 on 4 stations and 0 on 1 station are unset). | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Subcuenca` | - | Yes | `String` | - | `snih_leer_estaciones` | Sub-basin name published by SNIH (non-empty placeholders such as '--', '-', and 'S/D' preserved verbatim). | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `AfluenteDe` | - | Yes | `String` | - | `snih_leer_estaciones` | Receiving watercourse or tributary-of name published by SNIH. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Departamento` | - | Yes | `String` | - | `snih_leer_estaciones` | Argentine administrative department name published by SNIH. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Poblado` | - | Yes | `String` | - | `snih_leer_estaciones` | Nearest town or settlement name published by SNIH. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Lugar` | - | Yes | `String` | - | `snih_leer_estaciones` | Site or landmark location label published by SNIH and shown in map popups and QMM station sheets. | [Agency docs](https://snih.hidricosargentina.gob.ar/Script/Mapa.js) |
+| `MesHidrologico` | - | Yes | `Int64` | - | `snih_leer_estaciones` | Starting calendar month (1 to 12) of the station's hydrological year (año hidrológico), used to stamp annual discharge extrema (codes 105 and 106). | [Agency docs](https://snih.hidricosargentina.gob.ar/Publicaciones/Datos/Metodo/Met_Est_Hid.pdf) |
+| `Tipo` | - | Yes | `String` | - | `snih_leer_estaciones` | Station parameter-class letter codes as of the 2026-12-18 listing snapshot (informational only): H (Hidrométrico), M (Meteorológico), G (Geohidrométrico), A (Calidad de Agua), N (Nivométrico). | [Agency docs](https://snih.hidricosargentina.gob.ar/Script/MuestraDatos.js) |
+| `Transmision` | - | Yes | `String` | - | `snih_leer_estaciones` | Data transmission mode code as of the 2026-12-18 listing snapshot (informational only): T (telemetric), M (manual), A (automatic); M and A are grouped as conventional in the SNIH portal. | [Agency docs](https://snih.hidricosargentina.gob.ar/Script/Filtros.js) |
+| `Alta` | - | Yes | `Date` | - | `snih_leer_estaciones` | Station opening or registration calendar date parsed from SNIH /Date(<epoch_ms>)/ (2 stations carry 1901-01-01). | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `Baja` | - | Yes | `Date` | - | `snih_leer_estaciones` | Station deactivation calendar date as of the 2026-12-18 listing snapshot (informational only); 2200-12-31 is SNIH's open/active sentinel (585 active, 193 inactive from 1943-09-30 to 2023-06-07). | [Agency docs](https://snih.hidricosargentina.gob.ar/Script/Mapa.js) |
+| `snih_leer_lista_redes.Descripcion` | - | Yes | `String` | - | `snih_leer_lista_redes` | Official SNIH contributing network name from Filtros.aspx/leerListaRedes joined on Red == Codigo. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `snih_leer_lista_sistemas.Descripcion` | - | Yes | `String` | - | `snih_leer_lista_sistemas` | Official SNIH hydrological system name from Filtros.aspx/leerListaSistemas joined on Sistema == Codigo. | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `snih_leer_lista_cuencas.Nombre` | - | Yes | `String` | - | `snih_leer_lista_cuencas` | Official SNIH hydrological basin name from Filtros.aspx/leerListaCuencas joined on Cuenca == Codigo (null on 5 Sistema=20 stations with unset Cuenca codes -1 or 0). | [Agency docs](https://snih.hidricosargentina.gob.ar/Filtros.aspx) |
+| `snih_filtros_js_provincias.Nombre` | - | Yes | `String` | - | `snih_filtros_js_provincias` | Official Argentine province name from Script/Filtros.js listaProvincias joined on Provincia == Codigo. | [Agency docs](https://snih.hidricosargentina.gob.ar/Script/Filtros.js) |
 
 </details>
 

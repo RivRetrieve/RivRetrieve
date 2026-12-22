@@ -160,7 +160,7 @@ def _adapter(
             provenance=sources.provenance,
             **extra,
         )
-    if provider in {"bg_nimh", "cl_dga", "de_bayern", "it_bolzano"}:
+    if provider in {"ar_snih", "bg_nimh", "cl_dga", "de_bayern", "it_bolzano"}:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
             selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
@@ -305,6 +305,7 @@ def _adapter(
     "provider",
     [
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "be_wal",
         "bg_nimh",
@@ -430,6 +431,7 @@ DECLARATIONS = {
     ProviderId(provider): _stations_case(provider)
     for provider in (
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "au_bom",
         "ba_fhmzbih",
@@ -485,6 +487,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
         if provider
         in {
             "ar_ina",
+            "ar_snih",
             "at_ehyd",
             "au_bom",
             "be_wal",
@@ -540,6 +543,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
         if request.param
         in {
             "ar_ina",
+            "ar_snih",
             "at_ehyd",
             "au_bom",
             "be_wal",
@@ -706,6 +710,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
                 "?service=kisters&type=queryServices&datasource=0&format=json"
                 "&request=getStationList&returnfields=all&ca_sta=all"
             ),
+        },
+        (ProviderId("ar_snih"), "stations"): {
+            "provider_id": authored("ar_snih"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude", FloatConversion()),
+            "longitude": field("longitude", FloatConversion()),
+            "crs": documented("https://snih.hidricosargentina.gob.ar/Script/Mapa.js"),
         },
         (ProviderId("bg_nimh"), "stations"): {
             "provider_id": authored("bg_nimh"),
@@ -1125,6 +1136,7 @@ def test_receipt_provider_specific_url_bindings_and_attested_exceptions(retained
 
 EXPECTED_CRS_COUNTS = {
     (ProviderId("ar_ina"), "stations"): (829, "EPSG:4326"),
+    (ProviderId("ar_snih"), "stations"): (778, "EPSG:4326"),
     (ProviderId("at_ehyd"), "stations"): (746, "EPSG:4326"),
     (ProviderId("ba_fhmzbih"), "stations"): (60, "unknown"),
     (ProviderId("be_wal"), "stations"): (338, "EPSG:4326"),
@@ -1390,6 +1402,14 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
             ),
         ),
         pytest.param(
+            "ar_snih",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/ar_snih/official",
+                "maintenance/catalogue/ar_snih/official/selection.json",
+                "maintenance/catalogue/ar_snih/station_metadata.json",
+            ),
+        ),
+        pytest.param(
             "bg_nimh",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/bg_nimh/official",
@@ -1644,6 +1664,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     output = product_root / str(adapter.provider_id)
     if adapter.provider_id not in {
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "au_bom",
         "be_wal",
@@ -1671,6 +1692,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         *_, provenance, generated = read_catalogue_inputs(retained_evidence_root)
     elif adapter.provider_id in {
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "be_wal",
         "bg_nimh",
@@ -1741,6 +1763,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     arguments = ["--out", str(output), "--build-inputs", str(input_selection)]
     if adapter.provider_id not in {
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "au_bom",
         "be_wal",
@@ -1782,6 +1805,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         arguments.extend(("--evidence-root", str(retained_evidence_root)))
     if adapter.provider_id in {
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "au_bom",
         "be_wal",
@@ -1807,6 +1831,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         selected_receipt.write_text(catalogue_input_receipt.model_dump_json())
         arguments.extend(("--input-receipt", str(selected_receipt)))
     if adapter.provider_id in {
+        "ar_snih",
         "at_ehyd",
         "be_wal",
         "bg_nimh",
@@ -1945,7 +1970,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     }
     if adapter.provider_id == "usgs_nwis":
         expected_names.add("monitoring_locations.json")
-    elif adapter.provider_id in {"de_bayern", "ee_est", "it_arpae", "it_piemonte"}:
+    elif adapter.provider_id in {"ar_snih", "de_bayern", "ee_est", "it_arpae", "it_piemonte"}:
         expected_names.add("station_codes.json")
     expected_names.add("station_metadata.parquet")
     expected_names.add("metadata_fields.json")
@@ -1974,7 +1999,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     }
     if adapter.provider_id == "usgs_nwis":
         unchanged.add("monitoring_locations.json")
-    elif adapter.provider_id in {"de_bayern", "ee_est", "it_arpae", "it_piemonte"}:
+    elif adapter.provider_id in {"ar_snih", "de_bayern", "ee_est", "it_arpae", "it_piemonte"}:
         unchanged.add("station_codes.json")
     for name in unchanged:
         committed = (catalogue_dir / name).read_bytes()

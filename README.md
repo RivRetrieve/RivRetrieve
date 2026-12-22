@@ -19,7 +19,7 @@ From floods to droughts: understanding and modelling rivers is a central environ
 RivRetrieve helps close this gap. It lets you find gauges, choose the physical observations you need, and retrieve them
 without learning a different Python interface for each agency. The map below shows countries where
 providers are already implemented and countries where data are coming soon. Currently, RivRetrieve retrieves observations
-from thirty-two different providers in twenty-eight countries.
+from thirty-three different providers in twenty-eight countries.
 
 ![Countries with implemented providers in solid green and countries coming soon in orange stripes; implemented providers are listed in the table below.](https://rivretrieve.github.io/assets/coverage-map.png)
 
@@ -38,6 +38,7 @@ for how to supply them.
 | Country | Agency | Provider | Stations | Access |
 |---|---|---|---:|---|
 | Argentina | Instituto Nacional del Agua (INA), Alerta5 | `ar_ina` | 829 | Open |
+| Argentina | Subsecretaría de Recursos Hídricos (SSRH), SNIH | `ar_snih` | 778 | Open |
 | Australia | Bureau of Meteorology (BoM) | `au_bom` | 8,120 | Open |
 | Austria | Federal Ministry of Agriculture and Forestry, Climate and Environmental Protection, Regions and Water Management / Bundesministerium für Land- und Forstwirtschaft, Klima- und Umweltschutz, Regionen und Wasserwirtschaft (BMLUK), eHYD | `at_ehyd` | 744 | Open |
 | Belgium (Wallonia) | Service public de Wallonie (SPW), Hydrométrie | `be_wal` | 338 | Open |
@@ -71,7 +72,7 @@ for how to supply them.
 | United States | U.S. Geological Survey (USGS) | `usgs_nwis` | 29,370 | Open |
 
 Station counts show gauges with supported series in the packaged catalogues, not guaranteed current data availability.
-See the [Argentine provider guide](https://rivretrieve.github.io/providers/ar_ina/) for `ar_ina` network scope, stage references and limitations.
+See the Argentine provider guides for [`ar_ina`](https://rivretrieve.github.io/providers/ar_ina/) and [`ar_snih`](https://rivretrieve.github.io/providers/ar_snih/) network scope, stage references and limitations.
 Austria's `at_ehyd` catalogue retains 746 river station identities; 744 have selectable series in this snapshot.
 See the [Austrian provider guide](https://rivretrieve.github.io/providers/at_ehyd/) for catalogue coverage and limitations.
 SENAMHI retains 771 station identities; 270 have selectable series in this snapshot.

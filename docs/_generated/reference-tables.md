@@ -155,6 +155,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | Provider | Observation kind | Required credential variables | Stations | Available pairs | Unknown pairs | Unavailable pairs |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
 | `ar_ina` | live | none | 829 | 2611 | 8166 | 0 |
+| `ar_snih` | live | none | 778 | 3665 | 3337 | 0 |
 | `at_ehyd` | live | none | 746 | 4837 | 3369 | 0 |
 | `au_bom` | live | none | 8120 | 94412 | 51748 | 0 |
 | `ba_fhmzbih` | live | none | 60 | 132 | 48 | 0 |
@@ -206,6 +207,15 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `ar_ina` | `stage_monthly_mean` | `m` |
 | `ar_ina` | `stage_monthly_min` | `m` |
 | `ar_ina` | `stage_weekly_mean` | `m` |
+| `ar_snih` | `discharge_annual_max_daily_mean` | `m3/s` |
+| `ar_snih` | `discharge_annual_min_daily_mean` | `m3/s` |
+| `ar_snih` | `discharge_daily_max_instantaneous` | `m3/s` |
+| `ar_snih` | `discharge_daily_mean` | `m3/s` |
+| `ar_snih` | `discharge_daily_min_instantaneous` | `m3/s` |
+| `ar_snih` | `discharge_monthly_mean` | `m3/s` |
+| `ar_snih` | `stage` | `m` |
+| `ar_snih` | `stage_telemetry_raw` | `m` |
+| `ar_snih` | `water_temperature` | `degC` |
 | `at_ehyd` | `owf_abfl_monatsmaxima` | `m3/s` |
 | `at_ehyd` | `owf_abfl_monatsminima` | `m3/s` |
 | `at_ehyd` | `owf_abfl_tagesmittel` | `m3/s` |

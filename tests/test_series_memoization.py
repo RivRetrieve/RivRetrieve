@@ -138,6 +138,7 @@ def test_nl_rws_parse_resolves_each_series_once(monkeypatch) -> None:
 
 def test_provider_static_series_constructors_are_memoized_without_shared_mutable_state() -> None:
     from rivretrieve._internal.providers.ar_ina import series as ar_ina_series
+    from rivretrieve._internal.providers.ar_snih import series as ar_snih_series
     from rivretrieve._internal.providers.at_ehyd import series as at_ehyd_series
     from rivretrieve._internal.providers.au_bom import series as au_bom_series
     from rivretrieve._internal.providers.bg_nimh import series as bg_nimh_series
@@ -165,6 +166,9 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     au_first = au_bom_series.describe_series("410730", "12345", "discharge_daily_mean_24hr", "m3/s")
     au_second = au_bom_series.describe_series("410730", "12345", "discharge_daily_mean_24hr", "m3/s")
     assert au_first is au_second
+
+    snih_spec = ar_snih_series.PRODUCT_SPECS[0]
+    assert ar_snih_series.physical_facts(snih_spec) is ar_snih_series.physical_facts(snih_spec)
 
     bg_spec = bg_nimh_series.PRODUCT_SPECS[0]
     assert bg_nimh_series.physical_facts(bg_spec) is bg_nimh_series.physical_facts(bg_spec)

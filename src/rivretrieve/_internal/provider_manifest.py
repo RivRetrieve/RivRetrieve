@@ -2,6 +2,7 @@
 
 BUILTIN_PROVIDER_IDS = (
     "ar_ina",
+    "ar_snih",
     "at_ehyd",
     "au_bom",
     "ba_fhmzbih",

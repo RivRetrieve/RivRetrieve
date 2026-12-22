@@ -219,6 +219,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         "maintenance/catalogue/au_bom/official/catalogue.json": "maintenance/catalogue/au_bom/official/catalogue.json",
         "maintenance/catalogue/usgs_nwis/retention.json": "declarations/usgs_nwis/retention.json",
         "maintenance/catalogue/ar_ina/official/selection.json": "declarations/ar_ina/catalogue.json",
+        "maintenance/catalogue/ar_snih/official/selection.json": "declarations/ar_snih/catalogue.json",
         "maintenance/catalogue/at_ehyd/official/selection.json": "declarations/at_ehyd/catalogue.json",
         "maintenance/catalogue/be_wal/official/selection.json": "declarations/be_wal/catalogue.json",
         "maintenance/catalogue/bg_nimh/official/selection.json": "declarations/bg_nimh/catalogue.json",
@@ -370,6 +371,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             )
     default_impl = (catalogue_declaration.repository_path, catalogue_declaration.symbol)
     custom_metadata_impls = {
+        "ar_snih": ("src/rivretrieve/_internal/providers/ar_snih/station_metadata.py", "project_station_metadata"),
         "at_ehyd": ("src/rivretrieve/_internal/providers/at_ehyd/station_metadata.py", "project_station_metadata"),
         "ch_foen": (
             "src/rivretrieve/_internal/providers/ch_foen/station_metadata.py",

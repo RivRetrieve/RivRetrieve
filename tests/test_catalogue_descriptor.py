@@ -50,7 +50,7 @@ def _inputs(provider: str):
         ("monitoring_locations.json",)
         if provider == "usgs_nwis"
         else ("station_codes.json",)
-        if provider in {"de_bayern", "ee_est", "it_arpae", "it_piemonte"}
+        if provider in {"ar_snih", "de_bayern", "ee_est", "it_arpae", "it_piemonte"}
         else ()
     )
     fp = _fingerprint(directory, extra_files=extra_files)
@@ -97,7 +97,7 @@ def _inputs(provider: str):
         files["metadata_fields.json"] = (directory / "metadata_fields.json").read_bytes()
     if provider == "usgs_nwis":
         files["monitoring_locations.json"] = (directory / "monitoring_locations.json").read_bytes()
-    if provider in {"de_bayern", "ee_est", "it_arpae", "it_piemonte"}:
+    if provider in {"ar_snih", "de_bayern", "ee_est", "it_arpae", "it_piemonte"}:
         files["station_codes.json"] = (directory / "station_codes.json").read_bytes()
     if fp is not None and _fingerprint(directory, extra_files=extra_files) == fp:
         _INPUTS_CACHE[directory] = (fp, provenance, origins, files)
@@ -450,6 +450,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
             marks=pytest.mark.derived(
                 {
                     "ar_ina": "maintenance/catalogue/ar_ina/official",
+                    "ar_snih": "maintenance/catalogue/ar_snih/official/native.parquet",
                     "at_ehyd": "maintenance/catalogue/at_ehyd/official",
                     "au_bom": "maintenance/catalogue/au_bom/official",
                     "be_wal": "maintenance/catalogue/be_wal/official/native.parquet",

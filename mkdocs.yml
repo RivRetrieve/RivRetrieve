@@ -105,6 +105,7 @@ nav:
   - Station Map: map.md
   - Providers:
       - Argentina (INA): providers/ar_ina.md
+      - Argentina (SNIH): providers/ar_snih.md
       - Australia (BoM): providers/au_bom.md
       - Austria (eHYD): providers/at_ehyd.md
       - Belgium (Wallonia): providers/be_wal.md
