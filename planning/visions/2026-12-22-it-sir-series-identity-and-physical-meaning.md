@@ -15,7 +15,7 @@ Step 2 shipped `it_sir`'s Format v4 station catalogue (`223` river stations, `37
 
 Step 3 establishes the exact, evidence-backed physical meaning and observation-annotation contract for `it_sir`'s three in-scope products so that:
 1. Offline catalogue discovery (`rr.find(provider="it_sir", frequency="P1D", statistic="mean", ...)`) can accurately match established physical facts without over-claiming undocumented properties (such as river day boundaries, time zone, vertical datum, or `idro_h12`'s historical statistic).
-2. Packaged Format v4 catalogue tables (`products.parquet`, `physical_facts.parquet`, `source_series.parquet`, `series_claims.parquet`, `provenance.json`, `croissant.json`) carry real `SourceIdentity`, `PhysicalFacts`, and `SourceDescriptions` shared with future Step 4/5 parsing via `SeriesMapping` / `reuse_known_series`.
+2. Packaged Format v4 catalogue tables (`products.parquet`, `physical_facts.parquet`, `source_series.parquet`, `series_claims.parquet`, `provenance.json`, `croissant.json`) carry real `SourceIdentity`, `PhysicalFacts`, and `SourceDescriptions` defined by pure `@lru_cache` helpers in `series.py` and shared with future Step 4/5 parsing via `reuse_known_series`.
 3. SIR's per-row `Tipo Dato` quality flags and unmeasured source slots (`@`, legacy `A`, masked `value;@`, and blank `""`) have a declared `AnnotationSchema` (`it_sir.quality`) ready for Step 4/5 retrieval and parsing.
 
 ---
@@ -47,7 +47,12 @@ Investigation of retained Step 1/Step 2 originals (`docs/criteri_validazione.htm
 
 ### 3.1 Series identities and `PhysicalFacts` (`series.py`)
 
-Keep `series.py` free of network, filesystem, and runtime I/O. Define one `SourceSeries` per `(station_id, product_id)` (`variant=None`, namespace `it_sir.archivio.v1`, native coordinate `archivio/download.php?IDST={native_id}`), sharing supported mappings between catalogue publication and future Step 4/5 parsing via `SeriesMapping` and `reuse_known_series`:
+Keep `series.py` free of network, filesystem, and runtime I/O. Because `SeriesMapping` cannot represent `EvidenceState.SOURCE_SILENT` with evidence handles or `ObservationAnnotationTable.from_slot_rows`, implement standalone `@lru_cache` helpers (`product_identity`, `product_facts`, `source_series`, `source_descriptions` — matching `se_smhi/series.py` and `it_arpae/series.py`) shared with future Step 4/5 parsing via `reuse_known_series`.
+
+- **Identity and coordinate contract:**
+  - `products.parquet.native_id` remains `"idro_p"`, `"idro_l"`, `"idro_h12"`.
+  - `source_descriptions()` emits `3` product-scoped `SourceDescription` entries (`variant=None`) with `SourceIdentity(namespace="it_sir.archivio.v1", published_id=spec.native_id, ...)` and `native_coordinate=f"archivio/download.php?IDST={spec.native_id}"`.
+  - Concrete `SourceSeries.series_id` is `stable_id("it_sir", station_id, "it_sir.archivio.v1", spec.native_id)` — guaranteed distinct across all three products at the same station and consistent with `materialize_series`.
 
 | Field | `discharge_daily` (`idro_p`) | `stage_daily` (`idro_l`) | `stage_daily_historical` (`idro_h12`) |
 |---|---|---|---|
@@ -65,9 +70,10 @@ Keep `series.py` free of network, filesystem, and runtime I/O. Define one `Sourc
 | `clipping_axis` | `CALENDAR_DATE` | `CALENDAR_DATE` | `CALENDAR_DATE` |
 | `label_time` | `None` | `None` | `None` |
 
-- For `discharge_daily`, document `mc/s` as SIR's Italian cubic-metres-per-second unit code (`SourceUnitCodeDefinition` if used by `PhysicalFacts` validation for non-UCUM source unit strings, normalizing to `"m3/s"`).
+- For `discharge_daily`, attach `SourceUnitCodeDefinition(provider_id="it_sir", namespace="it_sir.archivio.v1", code="mc/s", unit="m3/s", evidence=(...))` (matching `it_arpae/series.py`) so SIR's Italian `"mc/s"` spelling is explicitly grounded in `physical_facts.parquet`.
 - `stage_daily_historical` (`idro_h12`) **must** keep `statistic=SOURCE_SILENT` and `temporal_support=SOURCE_SILENT` grounded in SIR's digital archive rather than inferring `"instantaneous"` / `12:00` from the `idro_h12` code name.
-- Every `KNOWN` and `SOURCE_SILENT` `EvidenceFact` must carry explicit catalogue provenance handles bound to retained SIR evidence (never invented URLs or unsupported assertions).
+- Every `KNOWN` and `SOURCE_SILENT` `EvidenceFact`, `SourceIdentity`, and `SourceUnitCodeDefinition` must carry explicit `catalogue:it_sir:<fact>` provenance handles bound to retained SIR evidence in `provenance.json` (never invented URLs or undeclared handles).
+- For Step 4/5 handoff: because `PhysicalFacts.time_zone` is `SOURCE_SILENT`, non-null row and annotation structural `time_zone` columns (`OBSERVATION_STRUCTURAL_SCHEMA`) will carry `"unknown"`.
 
 ### 3.2 Missing-value encoding, anomalous rows, and `AnnotationSchema` (`annotations.py`)
 
@@ -77,7 +83,7 @@ Keep `series.py` free of network, filesystem, and runtime I/O. Define one `Sourc
   1. **Measured rows:** Non-empty numeric value with `Tipo Dato != "@"` → admitted into `ObservationResult.data`; `tipo_dato` preserves the trimmed code verbatim, mapping blank `""` to `None`.
   2. **Standard & legacy empty rows (`;;@`, `;;A`, or any empty value):** Excluded from numeric `ObservationResult.data` and recorded as **unmeasured slots** carrying their verbatim `tipo_dato` code (or `None` if blank).
   3. **Anomalous `value;@` rows (e.g., `10/12/2008;0,00;@`, `09/01/2010;0,13;@`):** **`@` ("dato mancante") takes precedence** — excluded from numeric `ObservationResult.data` and recorded as an **unmeasured slot** carrying `tipo_dato="@"`.
-  4. **Annotation construction:** Use **`ObservationAnnotationTable.from_slot_rows`** so both measured rows and unmeasured slots (`@`, `A`, masked `value;@`) are preserved in `rr.annotations(result)` / `result.to_polars(annotations=True)` without altering `ObservationResult.data`.
+  4. **Annotation construction:** Use **`ObservationAnnotationTable.from_slot_rows`** so `result.to_polars(annotations=True)` attaches `tipo_dato` to measured rows (matching `ObservationResult.data` 1:1) while `rr.annotations(result, schema="it_sir.quality")` preserves both measured rows and unmeasured slots (`@`, `A`, masked `value;@`) without altering `ObservationResult.data`.
   5. **Structural failure handling:** Missing `"gg/mm/aaaa";...` header, unparseable calendar date, non-numeric non-empty value on a non-`@` row, or malformed row structure must fail loudly via `UnsupportedSourceStructureError` / `OutcomeStatus.FAILED` (`source.unsupported_structure`).
 
 ### 3.3 Bounded Step 3 evidence collection & catalogue refresh
@@ -90,7 +96,7 @@ Keep `series.py` free of network, filesystem, and runtime I/O. Define one `Sourc
   - **Merge the `verification-evidence` PR to `main` FIRST** so the refreshed packaged public catalogue pins the exact merged `verification-evidence` `main` SHA.
 - **Public (`RivRetrieve/RivRetrieve`, targeting `port/it-sir`):**
   - Add `src/rivretrieve/_internal/providers/it_sir/series.py` and `annotations.py`.
-  - Update `src/rivretrieve/_internal/providers/it_sir/origins.py` and `generate_catalogue.py` to wire Step 3 evidence facts and emit real `PhysicalFacts` / `SourceDescriptions` (replacing `generic_source_descriptions(artifact, None)` and Step 2 `"unknown"` product placeholders).
+  - Update `src/rivretrieve/_internal/providers/it_sir/origins.py` (including adding `series.py` and `annotations.py` entries to `CATALOGUE_BUILD_DECLARATIONS` and wiring Step 3 evidence facts) and `generate_catalogue.py` to emit real `PhysicalFacts` / `SourceDescriptions` (replacing `generic_source_descriptions(artifact, None)` and Step 2 `"unknown"` product placeholders) and align `csv_has_observations` with Section 3.2 rule 3 (excluding `@`-flagged rows even when a numeric string is present).
   - Add `tests/test_it_sir_series.py` and update `tests/test_it_sir_catalogue.py` (testing `rr.find(provider="it_sir", frequency="P1D", statistic="mean")` returns `discharge_daily` + `stage_daily` and excludes `stage_daily_historical`, while `rr.find(provider="it_sir", quantity="stage", frequency="P1D")` returns both `stage_daily` and `stage_daily_historical`).
   - Rebuild and commit the refreshed Format v4 `src/rivretrieve/_internal/providers/it_sir/catalogue/` pinned to the merged `verification-evidence` `main` SHA and a reachable public build commit SHA (preserve the build commit on merge into `port/it-sir` via regular merge commit, not squash-dropping the pinned build commit).
   - Sync generated docs (`docs/station-metadata.md`, `docs/request-policies.md`, `docs/_generated/reference-tables.md`) if affected and keep `docs/providers/it_sir.md` accurate for Step 3 without authoring Step 7 full user docs yet.
