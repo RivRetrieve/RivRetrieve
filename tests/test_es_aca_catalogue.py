@@ -605,7 +605,7 @@ def test_packaged_es_aca_offline_discovery_metadata_and_policy() -> None:
     assert daily_rows["statistic"].unique().to_list() == ["mean"]
     five_min_rows = frame.filter(pl.col("product_id").str.starts_with("5min_"))
     assert five_min_rows["frequency"].unique().to_list() == ["PT5M"]
-    assert five_min_rows["statistic"].unique().to_list() == ["unknown"]
+    assert five_min_rows["statistic"].unique().to_list() == [None]
     station_ids = set(frame["station_id"].unique().to_list())
     assert {"EA005_C4005", "EA041", "EA111", "EA112", "EA072a"}.issubset(station_ids)
     assert all(sid.startswith("EA") for sid in station_ids)
