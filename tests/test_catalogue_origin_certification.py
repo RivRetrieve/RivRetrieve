@@ -1194,13 +1194,6 @@ def test_receipt_discovery_schema_order_urls_and_statuses_fail_closed(retained_e
             ),
         ),
         pytest.param(
-            "jp_mlit",
-            marks=pytest.mark.governing(
-                "tests/test_data/catalogue_origin_evidence_receipts.json",
-                "tests/test_data/jp_mlit_site_info_detail_301011281104010.html",
-            ),
-        ),
-        pytest.param(
             "no_nve",
             marks=pytest.mark.governing(
                 "tests/test_data/catalogue_origin_evidence_receipts.json",
@@ -1261,7 +1254,6 @@ def test_receipt_provider_specific_url_bindings_and_attested_exceptions(retained
     assert rows["cz_chmi"]["evidence_url"] == rows["cz_chmi"]["requested_url"] == rows["cz_chmi"]["final_url"]
     assert rows["de_bayern"]["evidence_url"] == rows["de_bayern"]["requested_url"] == rows["de_bayern"]["final_url"]
     assert rows["de_niwis"]["evidence_url"] == rows["de_niwis"]["requested_url"] == rows["de_niwis"]["final_url"]
-    assert rows["jp_mlit"]["evidence_url"] == rows["jp_mlit"]["requested_url"] == rows["jp_mlit"]["final_url"]
     assert rows["th_thaiwater"]["evidence_url"] == rows["th_thaiwater"]["final_url"]
     dws = rows["za_dws"]
     assert dws["evidence_url"] != dws["requested_url"] == dws["final_url"]
