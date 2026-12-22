@@ -172,7 +172,13 @@ def test_recorded_stage_only_station_partial_availability(retained_evidence_root
     assert by_product == {stage_pid: OutcomeStatus.SUCCESS, temp_pid: OutcomeStatus.UNRESOLVED}
     assert res.canonical_rows.height == 24
     rows = res.canonical_rows.sort("time")
+    assert rows["series_id"].unique().to_list() == ["50a2a78b4804c6d416eb4bc8cdd30f4c318877904d6b6a218572f528e235b986"]
+    assert rows["facts_id"].unique().to_list() == [_STAGE_FACTS_ID]
+    assert rows["unit"].unique().to_list() == ["m"]
+    assert rows["time_zone"].unique().to_list() == ["+00:00"]
+    assert rows["time"][0] == datetime(2026, 12, 10, 0, 0)
     assert rows["value"][0] == pytest.approx(2.22)
+    assert rows["time"][-1] == datetime(2026, 12, 10, 23, 0)
     assert rows["value"][-1] == pytest.approx(2.21)
     temp_inv = [inv for inv in res.inventories if str(temp_pid) in inv.scope.product_ids]
     assert temp_inv and temp_inv[0].completeness is InventoryCompleteness.INCOMPLETE
