@@ -515,6 +515,22 @@ def test_packaged_it_sir_offline_discovery_metadata_and_policy() -> None:
         "stage_daily_historical",
     ]
 
+    # Step 3 physical-predicate discovery checks
+    daily_mean = rr.as_frame(rr.find(provider="it_sir", frequency="P1D", statistic="mean"))
+    assert daily_mean.height == 322
+    assert sorted(daily_mean["product_id"].unique().to_list()) == ["discharge_daily", "stage_daily"]
+    assert daily_mean.filter(daily_mean["product_id"] == "discharge_daily").height == 119
+    assert daily_mean.filter(daily_mean["product_id"] == "stage_daily").height == 203
+
+    daily_stage = rr.as_frame(rr.find(provider="it_sir", quantity="stage", frequency="P1D"))
+    assert daily_stage.height == 251
+    assert sorted(daily_stage["product_id"].unique().to_list()) == ["stage_daily", "stage_daily_historical"]
+    assert daily_stage.filter(daily_stage["product_id"] == "stage_daily_historical").height == 48
+
+    daily_discharge = rr.as_frame(rr.find(provider="it_sir", quantity="discharge", frequency="P1D", statistic="mean"))
+    assert daily_discharge.height == 119
+    assert daily_discharge["product_id"].unique().to_list() == ["discharge_daily"]
+
     meta_core = rr.metadata(found)
     assert meta_core.height == 218
     assert meta_core["station_name"].null_count() == 0
