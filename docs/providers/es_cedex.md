@@ -120,7 +120,11 @@ fixed publication schedule.
 ten `afliq.csv`) over HTTPS with no credentials, and compiles them into one
 local observation store. `ceh.cedex.es` negotiates a legacy TLSv1.2 static-RSA
 cipher (`AES256-GCM-SHA384`); RivRetrieve configures host-scoped TLS
-compatibility automatically for that host. RivRetrieve never starts this
+compatibility automatically for that host. During December 2026 checks,
+`ceh.cedex.es` also returned upstream DNSSEC validation failures (`SERVFAIL`)
+on some validating DNS resolvers. On networks using affected resolvers,
+`rr.download("es_cedex")` can fail with a DNS resolution error until CEDEX
+resolves its DNSSEC configuration. RivRetrieve never starts this
 download during `rr.fetch`. Without a compiled store, retrieval returns an
 empty result with a `bulk.store_missing` warning and an instruction to run
 `download`.

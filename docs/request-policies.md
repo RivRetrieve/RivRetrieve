@@ -160,7 +160,7 @@ Policy and quota failures use distinct codes and exceptions:
 
 ## Shared transport defaults
 
-Across all 45 built-in services, the following transport defaults are uniform
+Across all 46 built-in services, the following transport defaults are uniform
 and omitted from the per-service table below:
 
 - `timeout_seconds`: `60.0` s per HTTP attempt.
