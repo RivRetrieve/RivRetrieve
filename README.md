@@ -77,6 +77,7 @@ See the [Austrian provider guide](https://rivretrieve.github.io/providers/at_ehy
 SENAMHI retains 771 station identities; 270 have selectable series in this snapshot.
 Slovenia's `si_arso` catalogue retains 619 river and canal station identities; 615 have selectable series in this snapshot.
 See the [Slovenian provider guide](https://rivretrieve.github.io/providers/si_arso/) for network scope, coordinate transformations and sentinel drainage areas.
+Spain's `es_aca` covers Catalonia's internal river basins; see the [Catalonia (ACA) provider guide](https://rivretrieve.github.io/providers/es_aca/) for scope, series variants, and attribution terms.
 A station can appear under both French services; their series remain separate.
 
 </details>
