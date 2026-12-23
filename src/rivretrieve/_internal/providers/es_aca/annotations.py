@@ -6,9 +6,6 @@ from rivretrieve._internal.source_annotations import AnnotationField, Annotation
 
 ES_ACA_QUALITY_REFERENCE_URL = "https://analisi.transparenciacatalunya.cat/api/views/hprm-xuw7.json"
 
-# Official ACA NQ_ATOM validation codes published on Socrata Open Data Catalunya
-# views hprm-xuw7, mmzz-keb8, and 9evs-b5nk. Recorded neutrally as source
-# vocabulary only; never ranked or used to filter rows.
 ES_ACA_QUALITY_CODES: dict[str, str] = {
     "NQ_REV1": "Validated data (dades validades)",
     "NQ_CEDEX": "Manual data from the hydrological yearbook (dades manuals procedents de l'anuari d'aforaments)",

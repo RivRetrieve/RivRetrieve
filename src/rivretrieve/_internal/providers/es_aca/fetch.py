@@ -255,8 +255,6 @@ def _step_chain(
             pair = (need.station, need.product)
             pair_rows = partitioned.get(pair)
             if not pair_rows:
-                # Emit an empty unsettled ParsedSeries so page_interpreted=True on empty pages
-                # (preventing fallback re-parse while leaving zero-row consumers unsettled until finalize_chain).
                 interpretations[pair] = ParsedSeries(empty_rows_frame(), (), (), ())
                 continue
             known_tuple = tuple(state_obj.known_by_pair[pair].values())
@@ -438,14 +436,11 @@ class EsAcaRequestPlanner:
         if not needs:
             return ObservationPlan()
 
-        # Daily buckets keyed by rendered (start, stop) date pair -> station -> list[ConsumerNeed]
         daily_buckets: dict[tuple[str, str], dict[str, list[tuple[ConsumerNeed, FetchWindow]]]] = {}
-        # 5-minute per-station slices grouped by (station, view_id, sub_window)
         five_min_in_range: dict[
             tuple[str, Literal["mmzz-keb8", "9evs-b5nk"], FetchWindow],
             list[ConsumerNeed],
         ] = {}
-        # 5-minute out-of-range tails per (station, product, side) -> list[FetchWindow]
         five_min_tails: dict[tuple[str, ProductId, Literal["pre", "post"]], tuple[ConsumerNeed, list[FetchWindow]]] = {}
 
         for need in needs:
@@ -494,7 +489,6 @@ class EsAcaRequestPlanner:
         requests: list[PlannedObservationRequest] = []
         batch_selector = BatchSelector(max_items=DAILY_MAX_STATIONS, max_url_length=DAILY_MAX_URL_LENGTH)
 
-        # 1. Daily batched requests on hprm-xuw7 (<= 10 stations, grouped by exact requested tipus_variable subset)
         for (start_str, stop_str), station_map in daily_buckets.items():
             by_var_subset: dict[tuple[Literal["Cabal riu", "Nivell riu"], ...], list[str]] = {}
             for sid, items in station_map.items():
@@ -550,7 +544,6 @@ class EsAcaRequestPlanner:
                         )
                     )
 
-        # 2. Collapse 5-minute out-of-range tails per (station, view_id, merged_tail_window) for joint Q+H single probes
         collapsed_tail_requests: dict[
             tuple[str, Literal["mmzz-keb8", "9evs-b5nk"], FetchWindow],
             list[ConsumerNeed],
@@ -562,14 +555,12 @@ class EsAcaRequestPlanner:
             )
             collapsed_tail_requests.setdefault((station, view_id, merged_tail), []).append(need)
 
-        # 3. Emit all 5-minute single-station joint Q+H requests in chronological order per station
         all_five_min: list[tuple[str, Literal["mmzz-keb8", "9evs-b5nk"], FetchWindow, tuple[ConsumerNeed, ...]]] = []
         for (station, view_id, window), need_list in five_min_in_range.items():
             all_five_min.append((station, view_id, window, tuple(need_list)))
         for (station, view_id, window), need_list in collapsed_tail_requests.items():
             all_five_min.append((station, view_id, window, tuple(need_list)))
 
-        # Preserve station encounter order, sorting each station's disjoint windows chronologically.
         station_order: dict[str, int] = {}
         for station, _view_id, _window, _consumers in all_five_min:
             station_order.setdefault(station, len(station_order))

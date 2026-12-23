@@ -94,8 +94,6 @@ def test_public_discovery_policy_and_lazy_import_boundary() -> None:
             policy=RequestPolicy(services={"es_aca.socrata": ServicePolicyOverride(minimum_interval_seconds=0.5)}),
         )
 
-    # Fresh Python subprocess proves rr.find(provider="es_aca") never eagerly imports runtime stages
-    # from the checkout under test (even when invoked from a git worktree sharing a base .venv).
     src_root = Path(__file__).resolve().parents[1] / "src"
     env = os.environ.copy()
     existing_pythonpath = env.get("PYTHONPATH")
@@ -134,8 +132,6 @@ def test_public_fetch_daily_joint_parallel_1n_duplicates_annotations_and_cache_r
 ) -> None:
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
 
-    # EA089 daily Q+H plus EA012 parallel 1:N daily_stage (4140593 main channel vs 4140594 fish ladder)
-    # and verbatim duplicate preservation on EA089.
     def _handler(request: TransportRequest, _n: int) -> TransportResponse:
         assert request.url.endswith("/hprm-xuw7.json")
         where = str((request.params or {}).get("$where", ""))
@@ -230,23 +226,19 @@ def test_public_fetch_daily_joint_parallel_1n_duplicates_annotations_and_cache_r
     sel = rr.pick(rr.find(provider="es_aca", frequency="P1D"), station=["EA089", "EA012"])
     result = rr.fetch(sel, start="2018-05-15", end="2018-05-15", cache="reuse")
 
-    # Both EA089 and EA012 request Q+H on the same daily window -> single batched Socrata HTTP request!
     assert len(stub.requests) == 1
     assert result.data.height == 6
     assert result.data["time_zone"].unique().to_list() == ["unknown"]
     assert set(result.data["unit"].unique().to_list()) == {"m3/s", "m"}
 
-    # Verbatim duplicate preservation on EA089 daily_discharge (2 rows at identical timestamp)
     ea089_q = result.data.filter((pl.col("station_id") == "EA089") & (pl.col("product_id") == "daily_discharge"))
     assert ea089_q.height == 2
     assert ea089_q["value"].to_list() == pytest.approx([8.846, 8.846])
 
-    # Parallel 1:N separation on EA012 daily_stage (4140593 vs 4140594)
     series_df = rr.series(result)
     ea012_stage = series_df.filter((pl.col("station_id") == "EA012") & (pl.col("product_id") == "daily_stage"))
     assert set(ea012_stage["variant"].to_list()) == {"4140593", "4140594"}
 
-    # Declared es_aca.quality observation annotations exposed via rr.annotations() and result.to_polars()
     ann_catalog = rr.annotations(result)
     assert ann_catalog.select("schema", "scope", "name").rows() == [
         ("es_aca.quality", "observation", "nivell_qualitat")
@@ -258,7 +250,6 @@ def test_public_fetch_daily_joint_parallel_1n_duplicates_annotations_and_cache_r
     )
     assert ea012_ann["nivell_qualitat"].to_list() == [None, "NQ_REV1"]
 
-    # Second rr.fetch() with cache="reuse" reuses stored observations offline with 0 HTTP calls.
     offline_stub = _StubHttpClient(lambda req, _n: AssertionError(f"Expected cache hit without HTTP call: {req}"))
     monkeypatch.setattr(discovery, "HttpClient", lambda *args, **kwargs: offline_stub)
     cached = rr.fetch(sel, start="2018-05-15", end="2018-05-15", cache="reuse")
@@ -277,7 +268,6 @@ def test_public_fetch_5min_cross_epoch_stitching_and_partial_failure_isolation(
 ) -> None:
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
 
-    # 1. Cross-boundary 2009-12-31..2010-01-01 5min joint Q+H stitches mmzz-keb8 + 9evs-b5nk into continuous _BDX series.
     def _epoch_handler(request: TransportRequest, _n: int) -> TransportResponse:
         if request.url.endswith("/mmzz-keb8.json"):
             return _json_response(
@@ -358,7 +348,6 @@ def test_public_fetch_5min_cross_epoch_stitching_and_partial_failure_isolation(
     assert h_5min["series_id"].n_unique() == 1
     assert all(inv.completeness is InventoryCompleteness.COMPLETE for inv in res_5min.inventories)
 
-    # 2. Multi-station partial failure isolation: EA004 fails HTTP 503 while EA089 succeeds independently.
     def _partial_handler(request: TransportRequest, _n: int) -> TransportResponse | Exception:
         where = str((request.params or {}).get("$where", ""))
         if "EA004" in where:

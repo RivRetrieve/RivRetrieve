@@ -209,7 +209,6 @@ def test_parse_socrata_rows_5min_cross_view_continuity_and_reuse() -> None:
 
 
 def test_parse_socrata_rows_preserves_duplicates_conflicting_revisions_outliers_and_negatives_verbatim() -> None:
-    # Co-published NQ_REV0 + NQ_REV1 and same-quality differing values on 9evs-b5nk + exact duplicate
     raw_5min = [
         {
             "dia": "2018-10-28T00:00:00.000",
@@ -254,7 +253,6 @@ def test_parse_socrata_rows_preserves_duplicates_conflicting_revisions_outliers_
         "NQ_REV1",
     ]
 
-    # Extreme raw outliers and validated negative stages preserved verbatim
     raw_outliers = [
         {
             "dia": "2012-06-01T00:00:00.000",
@@ -298,16 +296,13 @@ def test_parse_socrata_rows_empty_and_fail_closed_defects() -> None:
         "unitat_mesura": "m³/s",
     }
 
-    # Null/missing/blank/non-finite valor
     for bad_val in (None, "", "   ", "NaN", "inf", "abc"):
         with pytest.raises(UnsupportedSourceStructureError, match="valor"):
             parse_socrata_rows([{**valid_daily, "valor": bad_val}], station_id="EA089", product_id="daily_discharge")
 
-    # Unexpected unitat_mesura
     with pytest.raises(UnsupportedSourceStructureError, match="unitat_mesura"):
         parse_socrata_rows([{**valid_daily, "unitat_mesura": "l/s"}], station_id="EA089", product_id="daily_discharge")
 
-    # Unexpected tipus_variable
     with pytest.raises(UnsupportedSourceStructureError, match="tipus_variable"):
         parse_socrata_rows(
             [{**valid_daily, "tipus_variable": "Nivell riu", "unitat_mesura": "m"}],
@@ -315,26 +310,21 @@ def test_parse_socrata_rows_empty_and_fail_closed_defects() -> None:
             product_id="daily_discharge",
         )
 
-    # Missing/blank codi_variable
     with pytest.raises(UnsupportedSourceStructureError, match="codi_variable"):
         parse_socrata_rows([{**valid_daily, "codi_variable": "  "}], station_id="EA089", product_id="daily_discharge")
 
-    # Mismatched codi_estacio
     with pytest.raises(UnsupportedSourceStructureError, match="codi_estacio"):
         parse_socrata_rows([{**valid_daily, "codi_estacio": "EA004"}], station_id="EA089", product_id="daily_discharge")
 
-    # Missing or invalid hora on 5-minute product
     with pytest.raises(UnsupportedSourceStructureError, match="hora"):
         parse_socrata_rows([valid_daily], station_id="EA089", product_id="5min_discharge")
 
     with pytest.raises(UnsupportedSourceStructureError, match="hora"):
         parse_socrata_rows([{**valid_daily, "hora": "25:00"}], station_id="EA089", product_id="5min_discharge")
 
-    # Invalid dia
     with pytest.raises(UnsupportedSourceStructureError, match="dia"):
         parse_socrata_rows([{**valid_daily, "dia": "not-a-date"}], station_id="EA089", product_id="daily_discharge")
 
-    # Non-mapping row
     with pytest.raises(UnsupportedSourceStructureError, match="mapping"):
         parse_socrata_rows(["not-a-dict"], station_id="EA089", product_id="daily_discharge")  # type: ignore[list-item]
 
@@ -391,19 +381,15 @@ def test_parse_socrata_rows_rejects_huge_integers_underscore_floats_and_non_asci
         "unitat_mesura": "m³/s",
     }
 
-    # Huge JSON integer exceeding IEEE-754 float range (OverflowError)
     with pytest.raises(UnsupportedSourceStructureError, match="valor"):
         parse_socrata_rows([{**valid_5min, "valor": 10**400}], station_id="EA089", product_id="5min_discharge")
 
-    # Python underscore numeric separator in string valor
     with pytest.raises(UnsupportedSourceStructureError, match="valor"):
         parse_socrata_rows([{**valid_5min, "valor": "1_000.5"}], station_id="EA089", product_id="5min_discharge")
 
-    # Non-ASCII digits in hora
     with pytest.raises(UnsupportedSourceStructureError, match="hora"):
         parse_socrata_rows([{**valid_5min, "hora": "١٢:٣٠"}], station_id="EA089", product_id="5min_discharge")
 
-    # >4300-digit JSON integer triggering int_max_str_digits ValueError in json.loads
     huge_json = f'[{{"valor": {"9" * 5000}}}]'.encode()
     with pytest.raises(UnsupportedSourceStructureError, match="JSON"):
         decode_socrata_rows_payload(huge_json)

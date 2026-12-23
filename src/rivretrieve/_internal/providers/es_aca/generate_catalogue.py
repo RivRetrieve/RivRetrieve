@@ -292,8 +292,8 @@ def station_native_table(
             variable = _require_nonblank_str(row.get("tipus_variable"), field="tipus_variable", code=code)
             if variable not in allowed_vars:
                 raise FatalContractError(f"es_aca {label} station {code!r} has unexpected tipus_variable {variable!r}")
-            unit = row.get("unitat_mesura")
-            if unit is not None and (not isinstance(unit, str) or unit.strip() != expected_units[variable]):
+            unit = _require_nonblank_str(row.get("unitat_mesura"), field="unitat_mesura", code=code)
+            if unit != expected_units[variable]:
                 raise FatalContractError(
                     f"es_aca {label} station {code!r} has unexpected unitat_mesura {unit!r} for {variable!r}"
                 )

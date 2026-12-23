@@ -84,7 +84,6 @@ def _product_semantics(spec: EsAcaProductSpec) -> Daily | UnknownTemporalSupport
     return UnknownTemporalSupport()
 
 
-# Daily hprm-xuw7 queries filter directly on calendar dates; 3650d (~10 yr) fits 10 stations x Q+H near 50k rows.
 _DAILY_WINDOW = WindowDeclaration(
     granularity=WindowGranularity("capped-span"),
     rendering=WindowRenderingVocabulary.DATE,
@@ -93,8 +92,6 @@ _DAILY_WINDOW = WindowDeclaration(
     fetch_padding=timedelta(0),
 )
 
-# 5-minute queries filter directly on calendar dates; 60d single-station Q+H is <= ~34,560 rows (< 50k page cap)
-# and zero fetch_padding avoids +/-2d bleed across 1996-01-01, 2009-12-31 | 2010-01-01, and 2019-12-31.
 _FIVE_MIN_WINDOW = WindowDeclaration(
     granularity=WindowGranularity("capped-span"),
     rendering=WindowRenderingVocabulary.DATE,

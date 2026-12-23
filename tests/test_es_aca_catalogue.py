@@ -82,7 +82,6 @@ def _wfs_feature(
 
 def _sample_inputs() -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     hprm_rows = [
-        # Reservoir stations MUST be excluded
         {
             "codi_estacio": "E01",
             "estacio": "Embassament de Darnius Boadella (Darnius)",
@@ -107,7 +106,6 @@ def _sample_inputs() -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[st
             "dmin": "2026-12-16T00:00:00.000",
             "dmax": "2026-12-20T00:00:00.000",
         },
-        # Standard Abrera river gauge (composite + both daily & 5-min across both periods)
         {
             "codi_estacio": "EA005_C4005",
             "estacio": "Aforament - Abrera",
@@ -132,7 +130,6 @@ def _sample_inputs() -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[st
             "dmin": "2000-01-02T00:00:00.000",
             "dmax": "2026-12-20T00:00:00.000",
         },
-        # Siurana gauge tagged L'ebre (daily stage only, zero 5-min)
         {
             "codi_estacio": "EA111",
             "estacio": "Aforament - Cornudella de Montsant (Toll del Forn)",
@@ -145,7 +142,6 @@ def _sample_inputs() -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[st
             "dmin": "2014-03-10T00:00:00.000",
             "dmax": "2026-12-20T00:00:00.000",
         },
-        # Retired EA072a with null catchment area and Qualitat Superficials type
         {
             "codi_estacio": "EA072a",
             "estacio": "Aforament - Sant Joan de les Abadesses (històrica)",
@@ -163,7 +159,6 @@ def _sample_inputs() -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[st
         "type": "FeatureCollection",
         "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::25831"}},
         "features": [
-            # Multi-variable WFS rows for EA005_C4005 must deduplicate cleanly
             _wfs_feature(
                 "EA005_C4005",
                 name="Aforament - Abrera",
@@ -402,7 +397,6 @@ def test_station_native_table_filters_reservoirs_and_reconciles_wfs_and_availabi
     assert native.data["COD_ESTACION_USR"].to_list() == ["EA005_C4005", "EA072a", "EA111"]
     rows = {r["COD_ESTACION_USR"]: r for r in native.data.to_dicts()}
 
-    # Composite Abrera gauge merges mmzz (1996-2009) + 9evs (2010-2019) for 5min_discharge
     abrera = rows["EA005_C4005"]
     assert abrera["DESC_ESTACION"] == "Aforament - Abrera"
     assert abrera["DESC_TERMINO_MUNICIPAL"] == "ABRERA"
@@ -417,7 +411,6 @@ def test_station_native_table_filters_reservoirs_and_reconciles_wfs_and_availabi
     assert abrera["5min_stage_start"] == date(2010, 1, 1)
     assert abrera["5min_stage_end"] == date(2019, 12, 31)
 
-    # Siurana gauge has daily stage only; 5-min is NOT inferred from daily
     siurana = rows["EA111"]
     assert siurana["DESC_CUENCA"] == "L'EBRE"
     assert siurana["daily_discharge_available"] is False
@@ -425,7 +418,6 @@ def test_station_native_table_filters_reservoirs_and_reconciles_wfs_and_availabi
     assert siurana["5min_discharge_available"] is False
     assert siurana["5min_stage_available"] is False
 
-    # Retired EA072a retains null catchment area and Qualitat Superficials type
     retired = rows["EA072a"]
     assert retired["DESC_TIPO_ESTACION"] == "Qualitat Superficials"
     assert retired["Superfície de conca drenada"] is None
@@ -495,6 +487,16 @@ def test_station_native_table_rejects_unexpected_constant_type_or_missing_wfs() 
             retrieved_at=RetrievedAt(datetime(2026, 12, 22, 12, 0, 0, tzinfo=UTC)),
         )
 
+    missing_unit = [{**mmzz_rows[0], "unitat_mesura": None}, *mmzz_rows[1:]]
+    with pytest.raises(FatalContractError, match="unitat_mesura"):
+        station_native_table(
+            hprm_rows,
+            wfs_geojson,
+            missing_unit,
+            nineevs_rows,
+            retrieved_at=RetrievedAt(datetime(2026, 12, 22, 12, 0, 0, tzinfo=UTC)),
+        )
+
 
 def test_build_catalogue_reprojects_epsg25831_and_emits_v4_metadata_and_terms() -> None:
     hprm_rows, wfs_geojson, mmzz_rows, nineevs_rows = _sample_inputs()
@@ -516,12 +518,10 @@ def test_build_catalogue_reprojects_epsg25831_and_emits_v4_metadata_and_terms() 
     assert catalogue.stations["station_id"].to_list() == ["EA005_C4005", "EA072a", "EA111"]
     assert catalogue.stations["crs"].unique().to_list() == ["EPSG:4326"]
 
-    # Independently verified EPSG:25831 -> EPSG:4326 coordinate for Abrera (409650, 4596023)
     abrera = catalogue.stations.filter(pl.col("station_id") == "EA005_C4005").to_dicts()[0]
     assert abrera["latitude"] == pytest.approx(41.51074567322688, abs=1e-6)
     assert abrera["longitude"] == pytest.approx(1.9173103834211498, abs=1e-6)
 
-    # Four unified products with verified Step 3 PhysicalFacts projection
     products = {r["product_id"]: r for r in catalogue.products.to_dicts()}
     assert set(products) == {"daily_discharge", "daily_stage", "5min_discharge", "5min_stage"}
     assert products["daily_discharge"]["observed_property"] == "discharge"
@@ -537,14 +537,12 @@ def test_build_catalogue_reprojects_epsg25831_and_emits_v4_metadata_and_terms() 
     assert products["5min_stage"]["period_type"] == "unknown"
     assert products["5min_stage"]["period_anchor"] == "unknown"
 
-    # Verified product-level SourceDescriptions (4 products, origin='catalogue')
     assert len(catalogue.source_descriptions.descriptions) == 4
     assert {d.product_id for d in catalogue.source_descriptions.descriptions} == set(products)
     assert all(
         d.identity.origin == "catalogue" and d.station_id is None for d in catalogue.source_descriptions.descriptions
     )
 
-    # Empirical station_products pairs only (7 empirically observed pairs in synthetic fixture)
     pairs = set(catalogue.station_products.select("station_id", "product_id").iter_rows())
     assert pairs == {
         ("EA005_C4005", "daily_discharge"),
@@ -557,12 +555,10 @@ def test_build_catalogue_reprojects_epsg25831_and_emits_v4_metadata_and_terms() 
     }
     assert catalogue.station_products["availability"].unique().to_list() == ["available"]
 
-    # Provider terms: license is None (SEE_TERMS_OF_USE), citation is verbatim Catalan clause
     assert catalogue.provider_info["license"] is None
     assert catalogue.provider_info["citation"] == _VERBATIM_CITATION
     assert catalogue.provider_info["bulk_observations"] == "none"
 
-    # Format v4 station_metadata projection: 1 core + 5 extras, no withheld columns
     meta_df, field_catalog = build_station_metadata_v4(
         PROVIDER_ID,
         native,

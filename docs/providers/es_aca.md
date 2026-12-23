@@ -1,4 +1,4 @@
-# Spain (Catalonia): Agència Catalana de l'Aigua (`es_aca`)
+# Spain (Catalonia): Agència Catalana de l'Aigua
 
 [Documentation index](../README.md) · [Usage](../usage.md)
 
@@ -13,7 +13,7 @@
 | Station metadata | Station name (`DESC_ESTACION`), plus extra WFS fields `DESC_CUENCA`, `DESC_SUBCUENCA`, `DESC_TERMINO_MUNICIPAL`, `DESC_TIPO_ESTACION`, and `Superfície de conca drenada` (unstated unit). Core `water_body_name`, `elevation_m`, and `drainage_area_km2` are null. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | `analisi.transparenciacatalunya.cat/robots.txt` declares `Crawl-delay: 1`. Inspect with `rr.policy("es_aca")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
-| Licence stated by publisher | Socrata views set `licenseId: "SEE_TERMS_OF_USE"` (no short licence identifier; `provider.license` is null). Reuse is governed by Generalitat de Catalunya *Avís legal* and *Llicència oberta d'ús d'informació - Catalunya* (Law 37/2007) with mandatory source attribution, last update date, and no sublicensing |
+| Licence stated by publisher | Socrata views set `licenseId: "SEE_TERMS_OF_USE"` (no short licence identifier; `result.provenance.license` is `None`). Reuse is governed by Generalitat de Catalunya *Avís legal* and *Llicència oberta d'ús d'informació - Catalunya* (Law 37/2007) with mandatory source attribution, last update date, and no sublicensing |
 | Agency documentation | [ACA](https://aca.gencat.cat/ca/inici), [Daily Socrata view (`hprm-xuw7`)](https://analisi.transparenciacatalunya.cat/d/hprm-xuw7), [5-minute Socrata view 1996-2009 (`mmzz-keb8`)](https://analisi.transparenciacatalunya.cat/d/mmzz-keb8), [5-minute Socrata view 2010-2019 (`9evs-b5nk`)](https://analisi.transparenciacatalunya.cat/d/9evs-b5nk), [Dades Obertes Llicències](https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies), [Avís legal](https://web.gencat.cat/ca/avis-legal), [ACA WFS DescribeFeatureType](https://sig.gencat.cat/ows/AIGUA/wfs?SERVICE=WFS&REQUEST=DescribeFeatureType&VERSION=2.0.0&TYPENAMES=AIGUA:AIGUA_XARXES_CONTROL_AUTO) |
 
 Retrieve six days of daily mean discharge at station `EA089`,
@@ -82,7 +82,7 @@ required.
 ACA-operated gauges on the Riu de Siurana (`EA041`, `EA111`, `EA112`, listed
 under `L'EBRE` / `Riu de Siurana` in ACA's network). Spain's inter-community
 river basins (such as the main Ebro basin managed by MITECO and CEDEX) are
-outside ACA's internal network and tracked separately under `es_cedex`.
+outside ACA's internal network and tracked separately under [`es_cedex`](es_cedex.md).
 
 Station identifiers (`station_id`) use ACA's `EA*` river-gauge codes (for
 example `EA089` or composite codes such as `EA066_C4066`). The packaged
@@ -163,7 +163,7 @@ without deduplicating, filtering, or ranking `nivell_qualitat`:
   to `E18`), groundwater and piezometer records, meteorological variables,
   river water temperature (absent from these Socrata views and held in ACA's
   separate analytical quality network in SDIM), and ACA's SDIM portal
-  (pre-2000 daily archive) are outside v1 scope.
+  (pre-2000 daily archive) are excluded.
 
 ### Station metadata caveats
 
@@ -199,24 +199,24 @@ to join `nivell_qualitat` onto observation rows; see
 
 - **Time zones and day boundaries:** Both daily and 5-minute observations carry
   `time_zone="unknown"` because ACA does not publish whether timestamps use UTC
-  or `Europe/Madrid` local time, nor the daily aggregation cut-off
-  (`day_definition="unknown"`).
+  or `Europe/Madrid` local time, nor the daily aggregation cut-off (leaving
+  `day_definition` unset in `rr.series(...)`).
 - **Clock-jittered 5-minute timestamps:** Some historical 5-minute records
   carry off-grid minute labels (for example `00:01` at `EA101` on `2008-05-15`);
   RivRetrieve preserves published timestamps verbatim without rounding.
 - **Archive reach:** Daily records (`hprm-xuw7`) run from `2000-01-01` to the
   present (updated daily). Historical 5-minute records run from `1996-01-01`
   through `2019-12-31` (`mmzz-keb8` and `9evs-b5nk`). 5-minute requests wholly
-  before `1996-01-01` or after `2019-12-31` return empty results (`NO_MATCH` on
-  fresh queries, or `EMPTY` for previously cached concrete series).
+  before `1996-01-01` or after `2019-12-31` return empty results (`"no_match"`
+  on fresh queries, or `"empty"` for previously cached concrete series).
 - **Missing observations, empty windows, and failures:** ACA encodes missing
-  observations by omitting rows across all three admitted views (zero rows
+  observations by omitting rows across all three views (zero rows
   carry `valor = null`). If ACA ever returns an unexpected `null`, blank, or
   non-finite `valor`, RivRetrieve fails closed with
   `source.unsupported_structure` instead of emitting a `null` float in
   `result.data` (whereas `nivell_qualitat` annotations may be `null`). Absent
-  rows, empty windows (`NO_MATCH` / `EMPTY`), and failed HTTP requests remain
-  distinct in `result.issues` and series outcomes.
+  rows, empty windows (`"no_match"` / `"empty"`), and failed HTTP requests
+  remain distinct in `result.issues` and series outcomes.
 - **Caching:** `cache="bypass"` (the default) queries ACA directly;
   `cache="reuse"` stores and serves completed windows locally; `cache="refresh"`
   re-downloads cached intervals. See [Usage](../usage.md).
@@ -250,8 +250,9 @@ distribution, and creation of derivative works are permitted, provided you cite
 the source, state the last update date of the information, avoid altering the
 content or distorting its meaning, and do not sublicense the data. Because the
 Socrata view metadata sets `licenseId: "SEE_TERMS_OF_USE"` without a short
-licence identifier, `provider.license` is `null` in RivRetrieve while
-`provider.citation` carries the verbatim Catalan attribution instruction.
+licence identifier, `result.provenance.license` is `None` (as is
+`rr.describe("es_aca")["license"]`), while `result.provenance.citation` carries
+the verbatim Catalan attribution instruction.
 
 **Suggested citation** (composed by RivRetrieve to follow Generalitat de
 Catalunya's attribution format, rather than a verbatim template issued by ACA):

@@ -150,7 +150,6 @@ def test_es_aca_recorded_public_all_routes_historical_reach_annotations_and_cach
     replay = ReplayTransport(tuple(_envelope_from_capture(retained_evidence_root, slug) for slug in _SLUGS))
     monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
 
-    # 1. Modern daily joint Q+H on hprm-xuw7 (EA089, 2018-05-15..2018-05-20) + annotations + cache="reuse"
     sel_ea089_daily = rr.find(provider="es_aca", station="EA089", frequency="P1D")
     daily = rr.fetch(sel_ea089_daily, start="2018-05-15", end="2018-05-20", cache="reuse", receipts=True)
     assert daily.data.height == 12
@@ -188,14 +187,12 @@ def test_es_aca_recorded_public_all_routes_historical_reach_annotations_and_cach
     daily_ann = daily.to_polars(annotations=True)
     assert daily_ann["nivell_qualitat"].unique().to_list() == ["NQ_REV1"]
 
-    # Cache round-trip reuses stored rows and annotations with zero replay calls.
     monkeypatch.setattr(discovery, "HttpClient", lambda: ReplayTransport(()))
     cached = rr.fetch(sel_ea089_daily, start="2018-05-15", end="2018-05-20", cache="reuse")
     assert cached.data.height == 12
     assert cached.to_polars(annotations=True)["nivell_qualitat"].unique().to_list() == ["NQ_REV1"]
     monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
 
-    # 2. Earliest daily historical reach (2000-01-01 at EA004)
     sel_ea004 = rr.find(provider="es_aca", station="EA004", frequency="P1D")
     daily_2000 = rr.fetch(sel_ea004, start="2000-01-01", end="2000-01-10", cache="bypass")
     assert daily_2000.data.height == 20
@@ -209,7 +206,6 @@ def test_es_aca_recorded_public_all_routes_historical_reach_annotations_and_cach
     )
     assert daily_2000.to_polars(annotations=True)["nivell_qualitat"].unique().to_list() == ["NQ_REV0"]
 
-    # 3. Parallel 1:N daily_stage at EA012 (4140593 main channel vs 4140594 fish ladder)
     sel_ea012 = rr.find(provider="es_aca", station="EA012", quantity="stage", frequency="P1D")
     stage_1n = rr.fetch(sel_ea012, start="2018-05-15", end="2018-05-16", cache="bypass")
     assert stage_1n.data.height == 4
@@ -230,7 +226,6 @@ def test_es_aca_recorded_public_all_routes_historical_reach_annotations_and_cach
         ((datetime(2018, 5, 15), 0.129), (datetime(2018, 5, 16), 0.128)),
     )
 
-    # 4. Cross-boundary 5-min joint Q+H (EA089, 2009-12-31..2010-01-01 across mmzz-keb8 + 9evs-b5nk)
     sel_ea089_5m = rr.find(provider="es_aca", station="EA089", frequency="PT5M")
     cross = rr.fetch(sel_ea089_5m, start="2009-12-31", end="2010-01-01", cache="bypass")
     assert cross.data.height == 1152
@@ -259,7 +254,6 @@ def test_es_aca_recorded_public_all_routes_historical_reach_annotations_and_cach
     )
     assert sorted(cross.to_polars(annotations=True)["nivell_qualitat"].unique().to_list()) == ["NQ_REV0", "NQ_REV1"]
 
-    # 5. Earliest 5-min historical reach (1996-01-01 at EA013 on mmzz-keb8)
     sel_ea013 = rr.find(provider="es_aca", station="EA013", frequency="PT5M")
     early_1996 = rr.fetch(sel_ea013, start="1996-01-01", end="1996-01-02", cache="bypass")
     assert early_1996.data.height == 1152
@@ -272,7 +266,6 @@ def test_es_aca_recorded_public_all_routes_historical_reach_annotations_and_cach
         ((datetime(1996, 1, 1, 0, 0), 0.136), (datetime(1996, 1, 2, 23, 55), 0.141)),
     )
 
-    # 6. EA101 clock-jittered 5-min discharge (288 readings/day starting 00:01)
     sel_ea101 = rr.find(provider="es_aca", station="EA101", quantity="discharge", frequency="PT5M")
     jitter = rr.fetch(sel_ea101, start="2008-05-15", end="2008-05-15", cache="bypass")
     assert jitter.data.height == 288
@@ -281,7 +274,6 @@ def test_es_aca_recorded_public_all_routes_historical_reach_annotations_and_cach
         ((datetime(2008, 5, 15, 0, 1), 1.285), (datetime(2008, 5, 15, 23, 55), 1.001)),
     )
 
-    # 7. EA026 co-published conflicting NQ_REV0/NQ_REV1 duplicates preserved verbatim
     sel_ea026 = rr.find(provider="es_aca", station="EA026", quantity="stage", frequency="PT5M")
     dups = rr.fetch(sel_ea026, start="2018-10-28", end="2018-10-28", cache="bypass")
     assert dups.data.height == 192
@@ -291,7 +283,6 @@ def test_es_aca_recorded_public_all_routes_historical_reach_annotations_and_cach
     assert at_1045["value"].to_list() == pytest.approx([0.181, 1.810])
     assert at_1045["nivell_qualitat"].to_list() == ["NQ_REV1", "NQ_REV0"]
 
-    # 8. Post-2019 collapsed out-of-range tail -> single-probe NO_MATCH
     sel_ea089_5m_q = rr.find(provider="es_aca", station="EA089", quantity="discharge", frequency="PT5M")
     tail = rr.fetch(sel_ea089_5m_q, start="2022-01-01", end="2023-12-31", cache="bypass", receipts=True)
     assert tail.data.height == 0

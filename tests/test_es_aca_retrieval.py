@@ -176,7 +176,6 @@ def test_planner_batches_daily_10_stations_joint_q_and_h() -> None:
     )
     plan = planner.plan_observations(needs, {}, cfg)
 
-    # 12 stations x 2 products on matching 10-year window -> 2 batched requests (10 stations + 2 stations)
     assert len(plan.requests) == 2
     assert len(plan.requests[0].consumers) == 20
     assert len(plan.requests[1].consumers) == 4
@@ -192,7 +191,6 @@ def test_planner_batches_daily_10_stations_joint_q_and_h() -> None:
         assert params["$limit"] == "50000"
         assert "Cabal riu" in params["$where"] and "Nivell riu" in params["$where"]
         assert req.pagination is not None
-    # Pagination specs must be value-equal across requests (no per-request closures)
     assert plan.requests[0].pagination == plan.requests[1].pagination
 
 
@@ -200,7 +198,6 @@ def test_planner_5min_epoch_split_and_single_probe_out_of_range_tails() -> None:
     planner = es_aca_fetch.EsAcaRequestPlanner()
     cfg = es_aca_config.config()
 
-    # 1. Cross-boundary 60-day span (2009-12-01..2010-01-29) splits into 2 exact disjoint sub-FetchWindows (joint Q+H)
     cross_needs = (
         _need("EA089", "5min_discharge", datetime(2009, 12, 1), datetime(2010, 1, 29, 23, 59, 59, 999999)),
         _need("EA089", "5min_stage", datetime(2009, 12, 1), datetime(2010, 1, 29, 23, 59, 59, 999999)),
@@ -217,7 +214,6 @@ def test_planner_5min_epoch_split_and_single_probe_out_of_range_tails() -> None:
     assert r_9evs.fetch_window.end == WindowEndpoint(2010, 1, 29, 23, 59, 59, 999999)
     assert r_mmzz.fetch_window.end < r_9evs.fetch_window.start
 
-    # 2. Multi-year post-2019 tail collapses ~31 60-day chunks into ONE single 9evs-b5nk probe with pagination
     tail_need = (_need("EA089", "5min_discharge", datetime(2020, 1, 1), datetime(2024, 12, 31, 23, 59, 59, 999999)),)
     tail_plan = planner.plan_observations(tail_need, {}, cfg)
     assert len(tail_plan.requests) == 1
@@ -227,7 +223,6 @@ def test_planner_5min_epoch_split_and_single_probe_out_of_range_tails() -> None:
     assert probe.fetch_window.end == WindowEndpoint(2024, 12, 31, 23, 59, 59, 999999)
     assert probe.pagination is not None
 
-    # 3. Pre-1996 tail collapses into ONE single mmzz-keb8 probe
     pre_need = (_need("EA089", "5min_discharge", datetime(1990, 1, 1), datetime(1995, 12, 31, 23, 59, 59, 999999)),)
     pre_plan = planner.plan_observations(pre_need, {}, cfg)
     assert len(pre_plan.requests) == 1
@@ -277,7 +272,6 @@ def test_keyset_pagination_3_pages_unseen_settlement_and_descripcio_continuity(m
             "unitat_mesura": "m³/s",
         },
     ]
-    # Page 2 has descripcio_variable=None for EA089 (must retain Page 1's non-empty description)
     page2 = [
         {
             ":id": "row-0003",
@@ -325,9 +319,8 @@ def test_keyset_pagination_3_pages_unseen_settlement_and_descripcio_continuity(m
     w3 = dict(transport.requests[2].params or {})["$where"]
     assert ":id >" not in w1
     assert w2 == f"({w1}) AND :id > 'row-0002'"
-    assert w3 == f"({w1}) AND :id > 'row-0004'"  # clean base $where, never nested!
+    assert w3 == f"({w1}) AND :id > 'row-0004'"
 
-    # EA089 succeeded with 5 rows and retained description; EA004 (known) -> EMPTY; EA052 (unknown) -> NO_MATCH
     ea089_rows = sum(
         ip.parsed.rows.height for ip in acq.interpretations if ip.context.station_products[0][0] == "EA089"
     )
@@ -381,7 +374,6 @@ def test_pagination_sanitizes_on_failure_malformed_page_quoted_id_and_cycle(monk
         },
     ]
 
-    # 1. Page 2 transport failure -> Page 1 sanitized, failed_requests populated
     def fail_page2(req: TransportRequest, n: int):
         if n == 1:
             return _json_response(req, good_page)
@@ -391,7 +383,6 @@ def test_pagination_sanitizes_on_failure_malformed_page_quoted_id_and_cycle(monk
     assert sum(ip.parsed.rows.height for ip in acq_fail.interpretations) == 0
     assert len(acq_fail.failed_requests) == 1
 
-    # 2. Malformed HTTP 200 JSON on Page 2 -> sanitized, single UNRESOLVED + source.unsupported_structure (no FAILED)
     def bad_json_page2(req: TransportRequest, n: int):
         if n == 1:
             return _json_response(req, good_page)
@@ -402,7 +393,6 @@ def test_pagination_sanitizes_on_failure_malformed_page_quoted_id_and_cycle(monk
     assert [o.status for o in acq_bad.outcomes] == [OutcomeStatus.UNRESOLVED]
     assert any(i.code == "source.unsupported_structure" for i in acq_bad.issues)
 
-    # 3. Single-quoted :id on full page -> fails closed with source.unsupported_structure
     quoted_page = [good_page[0], {**good_page[1], ":id": "row-bad'quote"}]
     acq_quoted = execute_planned_acquisition(
         planner, needs, cfg, _RecordingTransport(lambda req, _n: _json_response(req, quoted_page))
@@ -411,7 +401,6 @@ def test_pagination_sanitizes_on_failure_malformed_page_quoted_id_and_cycle(monk
     assert [o.status for o in acq_quoted.outcomes] == [OutcomeStatus.UNRESOLVED]
     assert any(i.code == "source.unsupported_structure" for i in acq_quoted.issues)
 
-    # 4. Repeating cursor :id -> on_cycle stops, sanitizes partial rows, emits UNRESOLVED + source.acquisition_incomplete
     acq_cycle = execute_planned_acquisition(
         planner, needs, cfg, _RecordingTransport(lambda req, _n: _json_response(req, good_page))
     )
@@ -436,7 +425,6 @@ def test_parse_group_and_parse_direct_contracts() -> None:
         query=UnknownOriginFact(),
         attempts=1,
     )
-    # Payload has co-published NQ_REV0/NQ_REV1 duplicates for 5min_stage, zero rows for 5min_discharge
     body = json.dumps(
         [
             {
@@ -497,7 +485,6 @@ def test_parse_group_and_parse_direct_contracts() -> None:
     assert disch_res.outcomes[0].status is OutcomeStatus.NO_MATCH
     assert disch_res.inventories[0].completeness is InventoryCompleteness.COMPLETE
 
-    # Unexpected station row in payload fails closed with OutcomeStatus.FAILED + source.unsupported_structure
     bad_payload = Payload(
         source_coordinates=cfg.products[ProductId("5min_stage")].coordinates,
         station_products=(("EA026", ProductId("5min_stage")),),
@@ -531,7 +518,6 @@ def test_parse_parallel_codi_variable_ea101_jitter_and_explicit_selector_no_matc
     planner = es_aca_fetch.EsAcaRequestPlanner()
     cfg = es_aca_config.config()
 
-    # 1. EA101 clock-jittered 5-min timestamps (:01, :07, :10) + parallel 1:N codi_variable separation
     ea101_need = _need("EA101", "5min_stage", datetime(2008, 5, 15, 0, 0), datetime(2008, 5, 15, 23, 59, 59, 999999))
     ea012_explicit = _need(
         "EA012",
@@ -580,7 +566,6 @@ def test_parse_parallel_codi_variable_ea101_jitter_and_explicit_selector_no_matc
             )
         return _json_response(req, [])
 
-    # Test EA101 with PAGE_SIZE=5 so single page terminates cleanly
     monkeypatch.setattr(es_aca_fetch, "PAGE_SIZE", 5)
     acq = execute_planned_acquisition(planner, (ea101_need, ea012_explicit), cfg, _RecordingTransport(_handler))
     ea101_series = [s for s in acq.series if s.station_id == "EA101"]
@@ -598,7 +583,6 @@ def test_parse_parallel_codi_variable_ea101_jitter_and_explicit_selector_no_matc
     assert ea012_outcomes[0].status is OutcomeStatus.NO_MATCH
     assert ea012_outcomes[0].requested_selector == RequestedSelector(kind="variant", value="9999999")
 
-    # 2. Cross-page descripcio_variable conflict -> sanitized UNRESOLVED + source.unsupported_structure
     monkeypatch.setattr(es_aca_fetch, "PAGE_SIZE", 1)
     conflict_need = (_need("EA089", "daily_discharge", datetime(2018, 5, 1), datetime(2018, 5, 5)),)
     conflict_pages = {
@@ -647,14 +631,12 @@ def test_planner_heterogeneous_daily_batching_avoids_cartesian_product_leakage()
         _need("EA003", "daily_stage", datetime(2020, 1, 1), datetime(2020, 1, 5)),
     )
     plan = planner.plan_observations(needs, {}, cfg)
-    # Must split into 3 non-Cartesian groups: {EA001: Q}, {EA002: H}, {EA003: Q+H}
     assert len(plan.requests) == 3
     by_where = {dict(req.request.params or {})["$where"]: req for req in plan.requests}
     assert any("EA001" in w and "Cabal riu" in w and "Nivell riu" not in w for w in by_where)
     assert any("EA002" in w and "Nivell riu" in w and "Cabal riu" not in w for w in by_where)
     assert any("EA003" in w and "Cabal riu" in w and "Nivell riu" in w for w in by_where)
 
-    # Combined in-range + multi-chunk out-of-range 5-min span splits into disjoint in-range + ONE tail probe
     combined = (_need("EA089", "5min_discharge", datetime(2019, 12, 1), datetime(2022, 12, 31, 23, 59, 59, 999999)),)
     combined_plan = planner.plan_observations(combined, {}, cfg)
     assert len(combined_plan.requests) == 2
@@ -672,7 +654,6 @@ def test_driver_drive_multipage_cache_reuse_subday_clipping_empty_pages_and_expl
     monkeypatch.setattr(es_aca_fetch, "PAGE_SIZE", 2)
     store = StoreRoot(tmp_path / "store")
 
-    # 1. Exact-multiple-of-PAGE_SIZE 2-page chain (Page 1 = 2 rows, Page 2 = []) through driver.drive() + cache="reuse"
     pages_daily = {
         1: [
             {
@@ -719,7 +700,6 @@ def test_driver_drive_multipage_cache_reuse_subday_clipping_empty_pages_and_expl
     assert all(inv.completeness is InventoryCompleteness.COMPLETE for inv in first.inventories)
     assert all(o.status is not OutcomeStatus.NO_MATCH for o in first.outcomes)
 
-    # Second call reuses cache with 0 network calls!
     t_offline = _RecordingTransport(lambda req, _n: (_ for _ in ()).throw(AssertionError(f"Unexpected call: {req}")))
     reused = drive(
         req_daily, _EsAcaStages(), provenance=_provenance(req_daily), transport=t_offline, cache="reuse", store=store
@@ -728,7 +708,6 @@ def test_driver_drive_multipage_cache_reuse_subday_clipping_empty_pages_and_expl
     assert reused.canonical_rows["value"].to_list() == pytest.approx([2.5, 3.1])
     assert [o.status for o in reused.outcomes] == [OutcomeStatus.SUCCESS]
 
-    # 2. Sub-day 5-minute window (12:00..13:00 when day has one row at 08:00) -> clipped EMPTY over 12:00..13:00
     monkeypatch.setattr(es_aca_fetch, "PAGE_SIZE", 10)
     t_subday = _RecordingTransport(
         lambda req, _n: _json_response(
@@ -764,7 +743,6 @@ def test_driver_drive_multipage_cache_reuse_subday_clipping_empty_pages_and_expl
     assert subday_res.outcomes[0].window.start == datetime(2018, 5, 2, 12, 0)
     assert subday_res.outcomes[0].window.end == datetime(2018, 5, 2, 13, 0)
 
-    # 3. Single-page empty HTTP 200 [] (out-of-range tail probe) -> exactly 1 NO_MATCH, no duplicate parse()
     t_empty = _RecordingTransport(lambda req, _n: _json_response(req, []))
     req_tail = ObservationRequest(
         provider_id=ProviderId("es_aca"),
@@ -781,7 +759,6 @@ def test_driver_drive_multipage_cache_reuse_subday_clipping_empty_pages_and_expl
     assert len([inv for inv in tail_res.inventories if all(e.startswith("source-call:") for e in inv.evidence)]) == 1
     assert all(inv.completeness is InventoryCompleteness.COMPLETE for inv in tail_res.inventories)
 
-    # 4. RestrictionKind.EXPLICIT mismatch when station returns another codi_variable -> clean NO_MATCH, no crash, unrestricted inventory
     t_explicit = _RecordingTransport(lambda req, _n: _json_response(req, [pages_daily[1][0]]))
     req_explicit = ObservationRequest(
         provider_id=ProviderId("es_aca"),
