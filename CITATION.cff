@@ -5,10 +5,9 @@ type: software
 authors:
   - given-names: Nicolas
     family-names: Lazaro
-    email: nicolas.lazaro@uzh.ch
-    affiliation: "Department of Geography, University of Zurich, Winterthurerstrasse 190, 8057 Zurich, Switzerland"
+    affiliation: "Department of Geography, University of Zurich, Zurich, Switzerland"
     orcid: "https://orcid.org/0009-0007-3303-7693"
-  - given-names: "Thiago V. M."
+  - given-names: Thiago
     family-names: "do Nascimento"
     affiliation: "Eawag: Swiss Federal Institute of Aquatic Science and Technology, Dübendorf, Switzerland"
     orcid: "https://orcid.org/0000-0001-6213-8310"
