@@ -361,6 +361,40 @@ def test_conflicting_requested_selector_outcomes_in_ledger_raise() -> None:
         ledger.apply_finite_selector_assessments(ProviderId("throwaway"), [(scope, window)])
 
 
+def test_conflicting_selector_and_non_selector_outcome_ids_in_ledger_raise() -> None:
+    ledger = _EvidenceLedger()
+    window = SeriesWindow(start=datetime(2026, 1, 2), end=datetime(2026, 1, 2, 23, 59, 59, 999999))
+    selector_outcome = RetrievalOutcome(
+        outcome_id="shared-conflict-id",
+        series_id=None,
+        station_id="station-1",
+        product_id="level",
+        window=window,
+        status=OutcomeStatus.NO_MATCH,
+        reason="no match",
+        requested_selector=RequestedSelector(kind="series_id", value="s1"),
+    )
+    concrete_outcome = RetrievalOutcome(
+        outcome_id="shared-conflict-id",
+        series_id="s1",
+        station_id="station-1",
+        product_id="level",
+        window=window,
+        status=OutcomeStatus.SUCCESS,
+        facts_ids=("s1:facts",),
+    )
+    ledger.record_outcomes((selector_outcome, concrete_outcome), fresh=True)
+    scope = SeriesScope(
+        provider_ids=("throwaway",),
+        station_ids=("station-1",),
+        product_ids=("level",),
+        restriction=RestrictionKind.EXPLICIT,
+        series_ids=("s1",),
+    )
+    with pytest.raises(FatalContractError, match="Conflicting acquisition outcome identities"):
+        ledger.apply_finite_selector_assessments(ProviderId("throwaway"), [(scope, window)])
+
+
 class _OutOfScopeAcquisitionOutcomeProvider:
     window_declarations = _LEVEL_WINDOW_DECLARATIONS
 

@@ -99,9 +99,8 @@ class _EvidenceLedger:
         provider_id: ProviderId,
         assessments: list[tuple[SeriesScope, SeriesWindow]],
     ) -> tuple[RetrievalOutcome, ...]:
-        stripped = _dedupe_outcomes(
-            tuple(item for item in (*self.outcomes, *self.fresh_outcomes) if item.requested_selector is not None)
-        )
+        recorded = _dedupe_outcomes((*self.outcomes, *self.fresh_outcomes))
+        stripped = tuple(item for item in recorded if item.requested_selector is not None)
         stripped_ids = {item.outcome_id for item in stripped}
         if stripped_ids:
             self.outcomes[:] = [item for item in self.outcomes if item.outcome_id not in stripped_ids]
