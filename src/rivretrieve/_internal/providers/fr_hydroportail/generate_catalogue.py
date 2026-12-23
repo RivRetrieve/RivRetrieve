@@ -26,7 +26,7 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
-from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
+from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, frames_equivalent, stamp_native_table
 from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
@@ -213,7 +213,7 @@ def build_catalogue(
     documents: tuple[EvidenceReference, ...],
     native_identity: NativeTableIdentity,
     *,
-    native_bytes: bytes | None = None,
+    native_bytes: bytes,
 ) -> GeneratedHydroportailCatalogue:
     from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
     from rivretrieve._internal.providers.fr_hydroportail.origins import (
@@ -223,10 +223,10 @@ def build_catalogue(
     pairs = project_availability(tuple(native.data["bookmarkCode"].to_list()), historical)
     stations = build_stations(native)
     enforce_catalogue_origins(PROVIDER_ID, origins, native, stations)
-    if native_bytes is not None and (
+    if (
         hashlib.sha256(native_bytes).hexdigest() != native_identity.sha256
         or len(native_bytes) != native_identity.byte_size
-        or not pl.read_parquet(BytesIO(native_bytes)).equals(native.data)
+        or not frames_equivalent(pl.read_parquet(BytesIO(native_bytes)), native.data)
     ):
         raise ValueError("native table differs from committed acquisition identity")
 

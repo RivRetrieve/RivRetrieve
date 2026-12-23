@@ -317,3 +317,25 @@ def test_build_catalogue_verifies_retained_parquet_bytes_without_reserializing(t
             identity,
             native_bytes=raw_bytes,
         )
+
+    wrong_dtype = NativeTable(loaded.data.with_columns(pl.col("x").cast(pl.Float32)))
+    with pytest.raises(ValueError, match="native table differs from committed acquisition identity"):
+        build_catalogue(
+            wrong_dtype,
+            STATION_CATALOGUE_ORIGINS,
+            historical,
+            receipt,
+            documents,
+            identity,
+            native_bytes=raw_bytes,
+        )
+
+    with pytest.raises(TypeError):
+        build_catalogue(  # type: ignore[missing-argument]
+            loaded,
+            STATION_CATALOGUE_ORIGINS,
+            historical,
+            receipt,
+            documents,
+            identity,
+        )
