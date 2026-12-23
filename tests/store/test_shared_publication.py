@@ -157,7 +157,7 @@ def test_staging_cleanup_preserves_initiating_failure(tmp_path, monkeypatch):
     assert audit_store(request.destination, request.provider_id).rows_checked == 1
 
 
-@pytest.mark.parametrize("provider", ["ca_eccc", "cl_dga", "pl_imgw"])
+@pytest.mark.parametrize("provider", ["ca_eccc", "cl_dga", "es_cedex", "pl_imgw"])
 def test_public_download_owns_transfer_compile_and_workspace(
     tmp_path, monkeypatch, stub_packaged_catalogue_artifact, provider
 ):
@@ -201,6 +201,11 @@ def test_public_download_owns_transfer_compile_and_workspace(
                 ",".join(MONTHLY_HEADER) + "\n" + ",".join((*station, "2020", "1", "1.5", "m3/s")) + "\n",
             )
         responses = {CL_DGA_DAILY_URL: daily_buf.getvalue(), CL_DGA_MONTHLY_URL: monthly_buf.getvalue()}
+        content = b""
+    elif provider == "es_cedex":
+        from tests.test_es_cedex_bulk import _sample_portal_payloads
+
+        responses = _sample_portal_payloads()
         content = b""
     else:
         source_bulk = import_module("rivretrieve._internal.providers.pl_imgw.bulk")

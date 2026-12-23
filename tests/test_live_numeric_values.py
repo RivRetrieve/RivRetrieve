@@ -440,6 +440,58 @@ def test_co_ideam_numeric_guards_reject_unrepresentable_cells(retained_evidence_
         assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
 
 
+@pytest.mark.parametrize("mutation", [*BAD, "boolean", "zero", "finite", "null"])
+@pytest.mark.recorded("maintenance/observations/se_smhi/retrieval")
+def test_se_smhi_numeric_guards_reject_unrepresentable_cells(retained_evidence_root: Path, mutation: str) -> None:
+    from rivretrieve._internal.providers.se_smhi.config import config as smhi_config
+    from rivretrieve._internal.providers.se_smhi.parse import parse as smhi_parse
+    from rivretrieve._internal.source_series import OutcomeStatus
+    from tests.test_se_smhi_retrieval_recorded import _capture
+
+    cfg = smhi_config()
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(1980, 1, 1)),
+        WindowEndpoint.from_datetime(datetime(2030, 1, 1)),
+    )
+    body, rcpt = _capture(retained_evidence_root, "access", "se-smhi-p1-s2357-ca-csv")
+    prod = ProductId("discharge_daily")
+    origin = SourceCallOrigin(
+        str(rcpt["request_url"]),
+        {},
+        int(str(rcpt["status"])),
+        datetime.fromisoformat(str(rcpt["acquired_at"]).replace("Z", "+00:00")),
+        "text/plain;charset=UTF-8",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    source = Payload(cfg.products[prod].coordinates, (("2357", prod),), win, body, origin, ())
+    baseline = smhi_parse(source, cfg)
+
+    lines = body.decode("utf-8-sig").splitlines(keepends=True)
+    header_idx = next(i for i, line in enumerate(lines) if line.startswith("Datum (svensk sommartid);"))
+    data_idx = header_idx + 1
+    parts = lines[data_idx].rstrip("\r\n").split(";")
+    token_map = {
+        **TOKENS,
+        "boolean": "true",
+        "null": "",
+    }
+    parts[1] = token_map[mutation]
+    lines[data_idx] = ";".join(parts) + "\n"
+    mutated_bytes = "".join(lines).encode("utf-8")
+
+    changed = smhi_parse(replace(source, content=mutated_bytes), cfg)
+    if mutation in (*BAD, "boolean", "null"):
+        assert [item.status for item in changed.outcomes] == [OutcomeStatus.FAILED], mutation
+        assert changed.outcomes[0].reason
+        assert changed.rows.is_empty()
+    else:
+        assert any(item.status is OutcomeStatus.SUCCESS for item in changed.outcomes)
+        assert changed.rows.height == baseline.rows.height
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
 @pytest.mark.parametrize("route_kind", ["archive", "recent"])
 @pytest.mark.parametrize("mutation", [*BAD, "boolean", "zero", "finite", "null"])
 @pytest.mark.recorded("maintenance/observations/ch_foen/official-retrieval")
@@ -936,4 +988,202 @@ def test_it_arpae_numeric_guards_reject_unrepresentable_cells(
         assert any(item.status is OutcomeStatus.SUCCESS for item in changed.outcomes)
         assert changed.rows.height == baseline.rows.height
         assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25, "null": None}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.recorded("maintenance/observations/is_imo/retrieval")
+@pytest.mark.parametrize("mutation", ("zero", "finite", "nan", "infinity", "negative_infinity"))
+def test_is_imo_numeric_guards_handle_binary_zarr_floats(
+    retained_evidence_root: Path,
+    mutation: str,
+) -> None:
+    """Verify binary IEEE-754 ``<f8`` Zarr handling for ``is_imo``.
+
+    Unlike textual CSV/JSON providers, ``is_imo`` decodes paired binary Zarr v2
+    chunks via ``parse_zarr_chunk`` (direct single-payload ``parse()`` raises
+    ``FatalContractError``): finite floats succeed, IEEE ``NaN`` becomes a valid
+    unmeasured slot in ``is_imo.quality``, and ``±Inf`` is rejected.
+    """
+    from array import array
+    from datetime import UTC
+
+    from rivretrieve._internal.issues import FatalContractError
+    from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
+    from rivretrieve._internal.providers.is_imo.config import IsImoZarrCoordinates
+    from rivretrieve._internal.providers.is_imo.config import config as is_imo_config
+    from rivretrieve._internal.providers.is_imo.parse import (
+        decode_data_chunk,
+        decode_time_chunk,
+        decode_zarr_array_meta,
+        parse_zarr_chunk,
+    )
+    from rivretrieve._internal.providers.is_imo.parse import parse as is_imo_parse
+    from rivretrieve._internal.source_series import OutcomeStatus, SeriesWindow, TimeAxis
+
+    ver_dir = retained_evidence_root / "maintenance/observations/is_imo/retrieval/verification_web"
+    prefix = "is-imo-ver-vhm10-v10-q-u-cmd-u-full-station"
+    t_meta = decode_zarr_array_meta(
+        (ver_dir / f"{prefix}-time-zarray.body").read_bytes(),
+        content_type="binary/octet-stream",
+        expected_dtype="<i8",
+        expected_ndim=1,
+    )
+    d_meta = decode_zarr_array_meta(
+        (ver_dir / f"{prefix}-data-zarray.body").read_bytes(),
+        content_type="binary/octet-stream",
+        expected_dtype="<f8",
+        expected_ndim=2,
+        expected_cols=2,
+    )
+    valid_rows = min(t_meta.chunks[0], t_meta.shape[0])
+    times = decode_time_chunk(
+        (ver_dir / f"{prefix}-time-0.body").read_bytes(),
+        chunk_rows=t_meta.chunks[0],
+        valid_rows=valid_rows,
+        content_type="binary/octet-stream",
+    )
+    data_values = decode_data_chunk(
+        (ver_dir / f"{prefix}-data-0-0.body").read_bytes(),
+        chunk_rows=d_meta.chunks[0],
+        valid_rows=valid_rows,
+        content_type="binary/octet-stream",
+    )
+    receipt = json.loads((ver_dir / f"{prefix}-data-0-0.receipt.json").read_text("utf-8"))
+    start_dt = datetime(1932, 9, 1, 0, 0)
+    end_dt = datetime(1932, 9, 5, 23, 59, 59)
+    win = _make_fetch_window(WindowEndpoint.from_datetime(start_dt), WindowEndpoint.from_datetime(end_dt))
+    origin = SourceCallOrigin(
+        str(receipt["url"]),
+        {},
+        int(receipt["status_code"]),
+        datetime.fromisoformat(str(receipt["acquired_at"]).replace("Z", "+00:00")),
+        "binary/octet-stream",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    payload = Payload(
+        SourceCoordinates(IsImoZarrCoordinates("Q_U_FULL_STATION", "vhm10")),
+        (("V10", ProductId("Q_U_FULL_STATION")),),
+        win,
+        b"",
+        origin,
+        (),
+    )
+    with pytest.raises(FatalContractError):
+        is_imo_parse(payload, is_imo_config())
+
+    req_start_epoch = int((start_dt.replace(tzinfo=UTC) - datetime(1970, 1, 1, tzinfo=UTC)).total_seconds())
+    req_end_epoch = int((end_dt.replace(tzinfo=UTC) - datetime(1970, 1, 1, tzinfo=UTC)).total_seconds())
+    series_window = SeriesWindow(start=start_dt, end=end_dt, axis=TimeAxis.NATIVE)
+
+    baseline = parse_zarr_chunk(
+        payload,
+        station_id="V10",
+        product_id=ProductId("Q_U_FULL_STATION"),
+        times=times,
+        data_values=data_values,
+        req_start_epoch=req_start_epoch,
+        req_end_epoch=req_end_epoch,
+        window=series_window,
+        emit_outcome=True,
+    )
+    assert baseline.rows.height == 5
+
+    mutated = array("d", data_values)
+    mutated[0] = {
+        "zero": 0.0,
+        "finite": 1.25,
+        "nan": float("nan"),
+        "infinity": float("inf"),
+        "negative_infinity": float("-inf"),
+    }[mutation]
+
+    if mutation in {"infinity", "negative_infinity"}:
+        with pytest.raises(UnsupportedSourceStructureError):
+            parse_zarr_chunk(
+                payload,
+                station_id="V10",
+                product_id=ProductId("Q_U_FULL_STATION"),
+                times=times,
+                data_values=mutated,
+                req_start_epoch=req_start_epoch,
+                req_end_epoch=req_end_epoch,
+                window=series_window,
+                emit_outcome=True,
+            )
+    else:
+        changed = parse_zarr_chunk(
+            payload,
+            station_id="V10",
+            product_id=ProductId("Q_U_FULL_STATION"),
+            times=times,
+            data_values=mutated,
+            req_start_epoch=req_start_epoch,
+            req_end_epoch=req_end_epoch,
+            window=series_window,
+            emit_outcome=True,
+        )
+        assert [item.status for item in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        if mutation == "nan":
+            assert changed.rows.height == baseline.rows.height - 1
+            assert changed.rows["value"].is_nan().sum() == 0
+            ann = changed.annotations.observation_tables["is_imo.quality"]
+            assert ann.rows.filter(~ann.rows["measured"]).height == 1
+            assert_frame_equal(changed.rows, baseline.rows.slice(1))
+        else:
+            assert changed.rows.height == baseline.rows.height
+            assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
+            assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize("mutation", (*BAD, "huge_5000_integer", "null", "boolean", "zero", "finite"))
+def test_es_aca_numeric_values_fail_closed_and_accept_finite_values(mutation: str) -> None:
+    from datetime import UTC
+
+    from rivretrieve._internal.providers.es_aca.config import EsAcaRequestCoordinates
+    from rivretrieve._internal.providers.es_aca.config import config as es_aca_config
+    from rivretrieve._internal.providers.es_aca.parse import parse as es_aca_parse
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    cfg = es_aca_config()
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2018, 5, 15, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2018, 5, 16, 23, 59, 59, 999999)),
+    )
+    origin = SourceCallOrigin(
+        "https://analisi.transparenciacatalunya.cat/resource/hprm-xuw7.json",
+        {},
+        200,
+        datetime(2026, 12, 22, 0, 0, tzinfo=UTC),
+        "application/json",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    coords = SourceCoordinates(EsAcaRequestCoordinates("hprm-xuw7", "daily", ("Cabal riu",)))
+
+    def _payload(raw_token: str) -> Payload:
+        body = (
+            '[{"dia":"2018-05-15T00:00:00.000","codi_estacio":"EA089","tipus_variable":"Cabal riu",'
+            '"codi_variable":"4343824","descripcio_variable":"EA089_Cabal riu","nivell_qualitat":"NQ_REV1",'
+            f'"valor":{raw_token},"unitat_mesura":"m³/s"}},'
+            '{"dia":"2018-05-16T00:00:00.000","codi_estacio":"EA089","tipus_variable":"Cabal riu",'
+            '"codi_variable":"4343824","descripcio_variable":"EA089_Cabal riu","nivell_qualitat":"NQ_REV1",'
+            '"valor":"6.653","unitat_mesura":"m³/s"}]'
+        ).encode()
+        return Payload(coords, (("EA089", ProductId("daily_discharge")),), win, body, origin, ())
+
+    baseline = es_aca_parse(_payload('"8.846"'), cfg)
+    assert baseline.rows.height == 2
+
+    token = {**TOKENS, "huge_5000_integer": "9" * 5000, "boolean": "true"}[mutation]
+    changed = es_aca_parse(_payload(token), cfg)
+
+    if mutation in (*BAD, "huge_5000_integer", "null", "boolean"):
+        assert changed.rows.height == 0
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.FAILED]
+        assert any(issue.code == "source.unsupported_structure" for issue in changed.issues)
+    else:
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 2
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
         assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))

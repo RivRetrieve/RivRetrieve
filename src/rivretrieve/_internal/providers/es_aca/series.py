@@ -1,7 +1,7 @@
 """Official Spain (Catalonia) ACA (``es_aca``) series identity, physical facts, and row parsing.
 
 Kept free of network, filesystem, and catalogue-builder I/O so offline catalogue
-generation, private source certification, and future Step 4–5 Socrata retrieval
+generation, private source certification, and live Socrata retrieval
 share one deterministic contract across the three admitted Generalitat de
 Catalunya Socrata views:
 
@@ -56,8 +56,8 @@ CATALOGUE_VIEWS_EVIDENCE = "catalogue:es_aca:source.product.socrata_views"
 CATALOGUE_SERIES_FACTS_EVIDENCE = "catalogue:es_aca:source.product.series_physical_meaning"
 CATALOGUE_SERIES_IDENTITY_EVIDENCE = "catalogue:es_aca:source.series.identity_and_quality"
 
-_ISO_DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T00:00:00(?:\.000)?)?$")
-_HORA_RE = re.compile(r"^(\d{2}):(\d{2})$")
+_ISO_DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T00:00:00(?:\.000)?)?$", re.ASCII)
+_HORA_RE = re.compile(r"^(\d{2}):(\d{2})$", re.ASCII)
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,14 +316,17 @@ def _parse_valor(raw: object) -> float:
     if raw is None or isinstance(raw, bool):
         raise UnsupportedSourceStructureError(f"es_aca Socrata row has null or boolean valor {raw!r}")
     if isinstance(raw, int | float):
-        value = float(raw)
+        try:
+            value = float(raw)
+        except OverflowError as exc:
+            raise UnsupportedSourceStructureError(f"es_aca Socrata row has out-of-range valor {raw!r}") from exc
     elif isinstance(raw, str):
         text = raw.strip()
-        if not text:
-            raise UnsupportedSourceStructureError("es_aca Socrata row has blank valor")
+        if not text or "_" in text:
+            raise UnsupportedSourceStructureError(f"es_aca Socrata row has invalid valor {raw!r}")
         try:
             value = float(text)
-        except ValueError as exc:
+        except (ValueError, OverflowError) as exc:
             raise UnsupportedSourceStructureError(f"es_aca Socrata row has non-numeric valor {raw!r}") from exc
     else:
         raise UnsupportedSourceStructureError(f"es_aca Socrata row has unexpected valor type {type(raw).__name__}")

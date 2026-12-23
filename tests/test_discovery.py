@@ -66,6 +66,17 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_monthly_min",
         "stage_weekly_mean",
     ],
+    "ar_snih": [
+        "discharge_annual_max_daily_mean",
+        "discharge_annual_min_daily_mean",
+        "discharge_daily_max_instantaneous",
+        "discharge_daily_mean",
+        "discharge_daily_min_instantaneous",
+        "discharge_monthly_mean",
+        "stage",
+        "stage_telemetry_raw",
+        "water_temperature",
+    ],
     "at_ehyd": [
         "owf_abfl_monatsmaxima",
         "owf_abfl_monatsminima",
@@ -235,12 +246,36 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_hourly_mean",
         "water_temperature_daily_mean",
     ],
+    "de_bayern": [
+        "discharge_daily_max",
+        "discharge_daily_mean",
+        "discharge_daily_min",
+        "discharge_subdaily",
+        "stage_daily_max",
+        "stage_daily_mean",
+        "stage_daily_min",
+        "stage_subdaily",
+        "temperature_daily_max",
+        "temperature_daily_mean",
+        "temperature_daily_min",
+        "temperature_subdaily",
+    ],
+    "de_niwis": [
+        "abfluss",
+        "wasserstand",
+    ],
     "de_pegelonline": [
         "Q",
         "TRM",
         "TRM_WT",
         "W",
         "WT",
+    ],
+    "de_rlp": [
+        "P15_Q",
+        "P15_W",
+        "PTM_Q",
+        "PTM_W",
     ],
     "dk_vanda": [
         "discharge",
@@ -273,6 +308,10 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "daily_discharge",
         "daily_stage",
     ],
+    "es_cedex": [
+        "altura",
+        "caudal",
+    ],
     "fi_syke": [
         "discharge_reported",
         "stage_reported",
@@ -298,6 +337,26 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "water_temperature_daily_mean",
         "water_temperature_daily_min",
         "water_temperature_instantaneous",
+    ],
+    "il_iwa": [
+        "hidrograph_event_discharge",
+        "hidrograph_event_stage",
+        "level_discharge_daily_discharge",
+        "maxdischarge_annual_peak_discharge",
+        "maxdischarge_annual_peak_stage",
+    ],
+    "is_imo": [
+        "Q_U_FULL_SITE",
+        "Q_U_FULL_STATION",
+        "TWATER_L",
+        "W_L_BR_S",
+        "W_L_LB_S",
+        "W_L_LB_S1",
+        "W_L_LB_S2",
+        "W_L_RD",
+        "W_L_SK",
+        "W_L_SK2",
+        "W_U_FULL_STATION",
     ],
     "it_arpae": [
         "discharge_daily_mean",
@@ -339,9 +398,18 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_daily",
         "stage_hourly_realtime",
     ],
+    "it_sir": [
+        "discharge_daily",
+        "stage_daily",
+        "stage_daily_historical",
+    ],
     "lt_lhmt": [
         "discharge_daily_mean",
         "stage_daily_mean",
+    ],
+    "lv_lvgmc": [
+        "stage_hourly_mean",
+        "water_temperature_hourly_mean",
     ],
     "nl_rws": [
         "discharge_m3s_gem24h",
@@ -386,6 +454,12 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "stage_daily",
         "water_temperature_daily",
     ],
+    "se_smhi": [
+        "discharge_15min",
+        "discharge_daily",
+        "discharge_monthly",
+        "water_temperature",
+    ],
     "si_arso": [
         "archive_discharge_daily",
         "archive_discharge_monthly_max",
@@ -409,6 +483,19 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
     "th_thaiwater": [
         "discharge_reported",
         "stage_reported",
+    ],
+    "uk_ea": [
+        "discharge_15min_instantaneous",
+        "discharge_daily_max",
+        "discharge_daily_mean",
+        "discharge_daily_min",
+        "stage_15min_instantaneous",
+        "stage_daily_max",
+        "stage_daily_min",
+        "water_temperature_15min_instantaneous",
+        "water_temperature_daily_max",
+        "water_temperature_daily_mean",
+        "water_temperature_daily_min",
     ],
     "uk_nrfa": [
         "amax-flow",
@@ -436,23 +523,33 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
 EXPECTED_PRODUCT_IDS = sorted(
     set(EXPECTED_PRODUCT_IDS)
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ar_ina"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["ar_snih"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["at_ehyd"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["be_wal"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["bg_nimh"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_bayern"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_bolzano"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_niwis"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_pegelonline"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["de_rlp"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ch_foen"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["co_ideam"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["pe_senamhi"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["dk_vanda"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ee_est"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["es_aca"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["es_cedex"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["fi_syke"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["ie_opw"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["il_iwa"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["is_imo"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_arpae"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_piemonte"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["it_sir"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["nl_rws"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["se_smhi"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["si_arso"])
+    | set(EXPECTED_PRODUCTS_BY_PROVIDER["uk_ea"])
     | set(EXPECTED_PRODUCTS_BY_PROVIDER["uk_nrfa"])
 )
 
@@ -484,6 +581,7 @@ def test_providers_empty_registry_returns_default_providers() -> None:
     result = rr.providers()
     assert result.get_column("provider_id").to_list() == [
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "au_bom",
         "ba_fhmzbih",
@@ -495,24 +593,34 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_bayern",
+        "de_niwis",
         "de_pegelonline",
+        "de_rlp",
         "dk_vanda",
         "ee_est",
         "es_aca",
+        "es_cedex",
         "fi_syke",
         "fr_hubeau",
         "fr_hydroportail",
         "ie_opw",
+        "il_iwa",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lt_lhmt",
+        "lv_lvgmc",
         "nl_rws",
         "no_nve",
         "pe_senamhi",
         "pl_imgw",
+        "se_smhi",
         "si_arso",
         "th_thaiwater",
+        "uk_ea",
         "uk_nrfa",
         "usgs_nwis",
     ]

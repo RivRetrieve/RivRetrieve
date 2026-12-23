@@ -164,14 +164,19 @@ def test_public_nve_failed_explicit_version_survives_physical_predicate(
         pytest.param("br_ana", marks=pytest.mark.recorded("tests/recordings/br_ana")),
         pytest.param("at_ehyd", marks=pytest.mark.recorded("maintenance/observations/at_ehyd/retrieval")),
         pytest.param("ar_ina", marks=pytest.mark.recorded("maintenance/observations/ar_ina/retrieval")),
+        pytest.param("ar_snih", marks=pytest.mark.recorded("maintenance/observations/ar_snih/retrieval")),
         pytest.param("be_wal", marks=pytest.mark.recorded("maintenance/observations/be_wal/retrieval")),
         pytest.param("bg_nimh", marks=pytest.mark.recorded("maintenance/observations/bg_nimh/retrieval")),
         pytest.param("co_ideam", marks=pytest.mark.recorded("maintenance/observations/co_ideam/retrieval")),
         pytest.param("ee_est", marks=pytest.mark.recorded("maintenance/observations/ee_est/retrieval")),
         pytest.param("ie_opw", marks=pytest.mark.recorded("maintenance/observations/ie_opw/retrieval")),
+        pytest.param("is_imo", marks=pytest.mark.recorded("maintenance/observations/is_imo/retrieval")),
         pytest.param("it_arpae", marks=pytest.mark.recorded("maintenance/observations/it_arpae/retrieval")),
         pytest.param("it_bolzano", marks=pytest.mark.recorded("maintenance/observations/it_bolzano/retrieval")),
         pytest.param("it_piemonte", marks=pytest.mark.recorded("maintenance/observations/it_piemonte/retrieval")),
+        pytest.param("it_sir", marks=pytest.mark.recorded("maintenance/observations/it_sir/retrieval")),
+        pytest.param("se_smhi", marks=pytest.mark.recorded("maintenance/observations/se_smhi/retrieval")),
+        pytest.param("uk_ea", marks=pytest.mark.recorded("maintenance/observations/uk_ea/retrieval")),
         pytest.param("uk_nrfa", marks=pytest.mark.recorded("maintenance/observations/uk_nrfa/retrieval")),
     ],
 )
@@ -250,6 +255,19 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
             statistic="mean",
         )
         start, end = "1929-01-01", "1929-01-10"
+    elif provider == "ar_snih":
+        from tests.test_ar_snih_recorded import _envelope_from_capture
+
+        replay = ReplayTransport((_envelope_from_capture(retained_evidence_root, "10604-qmd-20230101-10"),))
+        monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
+        selection = rr.find(
+            provider=provider,
+            station="10604",
+            quantity="discharge",
+            frequency="P1D",
+            statistic="mean",
+        )
+        start, end = "2023-01-01", "2023-01-10"
     elif provider == "bg_nimh":
         from tests.test_bg_nimh_recorded import _envelope_from_capture
 
@@ -324,6 +342,46 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
             statistic="mean",
         )
         start, end = "2025-07-01", "2025-07-10"
+    elif provider == "is_imo":
+        from rivretrieve._internal.transport import TransportResponse
+
+        ver_dir = retained_evidence_root / "maintenance/observations/is_imo/retrieval/verification_web"
+        routes: dict[str, tuple[bytes, str, datetime]] = {}
+        for rcpt_path in sorted(ver_dir.glob("is-imo-ver-vhm10-v10-q-u-cmd-u-full-station-*.receipt.json")):
+            rcpt = json.loads(rcpt_path.read_text("utf-8"))
+            body = (ver_dir / f"{rcpt['slug']}.body").read_bytes()
+            headers = rcpt["response_headers"]
+            ct = next(
+                (str(v) for k, v in headers.items() if str(k).lower() == "content-type"),
+                "binary/octet-stream",
+            )
+            routes[str(rcpt["url"])] = (
+                body,
+                ct,
+                datetime.fromisoformat(str(rcpt["acquired_at"]).replace("Z", "+00:00")).astimezone(UTC),
+            )
+
+        class _IsImoReplay:
+            def send(self, req):
+                body_b, ct_s, ts = routes[req.url]
+                return TransportResponse(
+                    content=body_b,
+                    status_code=200,
+                    retrieved_at=ts,
+                    content_type=ct_s,
+                    url=req.url,
+                    request_parameters={},
+                )
+
+            def close(self) -> None:
+                return None
+
+        monkeypatch.setattr(discovery, "HttpClient", _IsImoReplay)
+        selection = rr.pick(
+            rr.find(provider=provider, station="V10", quantity="discharge"),
+            variant="station",
+        )
+        start, end = "1932-09-01", "1932-09-10"
     elif provider == "it_arpae":
         from tests.test_it_arpae_recorded_public import _response_matching_request
 
@@ -362,6 +420,38 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
             variant="discharge_daily_mean",
         )
         start, end = "2020-01-01", "2020-12-31"
+    elif provider == "it_sir":
+        from tests.test_it_sir_retrieval_recorded import _envelope_from_capture
+
+        replay = ReplayTransport(
+            (
+                _envelope_from_capture(
+                    retained_evidence_root,
+                    "access",
+                    "samples/TOS01004005_idro_p.csv",
+                    "receipts/it-sir-csv-auto-TOS01004005-idro-p.receipt.json",
+                ),
+            )
+        )
+        monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
+        selection = rr.find(
+            provider=provider,
+            station="TOS01004005",
+            quantity="discharge",
+        )
+        start, end = "2023-08-27", "2023-08-29"
+    elif provider == "se_smhi":
+        from tests.test_se_smhi_retrieval_recorded import _envelope_from_capture
+
+        replay = ReplayTransport((_envelope_from_capture(retained_evidence_root, "access", "se-smhi-p1-s2357-ca-csv"),))
+        monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
+        selection = rr.find(
+            provider=provider,
+            station="2357",
+            quantity="discharge",
+            frequency="P1D",
+        )
+        start, end = "2024-01-01", "2024-01-10"
     elif provider == "ch_foen":
         from tests.test_partial_explicit_scope import _official_replay
 
@@ -371,6 +461,13 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
             variant="10MinMittel",
         )
         start, end = "2025-01-01T00:00:00", "2025-01-01T00:30:00"
+    elif provider == "uk_ea":
+        from tests.test_uk_ea_retrieval_evidence import FELSTED, _Replay
+
+        web = retained_evidence_root / "maintenance/observations/uk_ea/retrieval/retrieval_web"
+        monkeypatch.setattr(discovery, "HttpClient", lambda: _Replay(web))
+        selection = rr.find(provider="uk_ea", station=FELSTED, quantity="discharge", frequency="P1D", statistic="mean")
+        start, end = "2026-11-03", "2026-11-07T23:59:59"
     elif provider == "uk_nrfa":
         from rivretrieve._internal.transport import _SystemClock
         from tests.test_uk_nrfa_retrieval_evidence import _ExactReceiptReplay, _pair
