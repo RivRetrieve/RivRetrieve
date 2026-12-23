@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "RivRetrieve"
+title: "RivRetrieve: A Python package for downloading global river gauge data"
 message: "If you use RivRetrieve in your work, please cite it using the metadata from this file."
 type: software
 authors:
@@ -35,3 +35,7 @@ keywords:
   - water resources
   - open data
   - python
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25577404"
+    description: "Concept DOI (all versions of RivRetrieve)"
