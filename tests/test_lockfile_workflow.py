@@ -23,9 +23,11 @@ def _copy_project_files(destination: Path) -> Path:
 def test_lockfile_workflow_covers_all_prs_and_port_branches() -> None:
     workflow = yaml.load((ROOT / ".github/workflows/check-lockfile.yml").read_text(), Loader=yaml.BaseLoader)
     on_config = workflow["on"]
-    assert "pull_request" in on_config
-    assert on_config["pull_request"] in (None, "", {})
-    assert set(on_config["push"]["branches"]) >= {"main", "port/**"}
+    assert on_config["pull_request"] == {"paths-ignore": ["planning/**"]}
+    push_config = on_config["push"]
+    assert set(push_config["branches"]) >= {"main", "port/**"}
+    assert push_config["paths-ignore"] == ["planning/**"]
+    assert "paths" not in push_config
     assert "workflow_dispatch" in on_config
 
     job = workflow["jobs"]["check-lockfile"]

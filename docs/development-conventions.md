@@ -17,7 +17,8 @@ package sources on pull requests and pushes to `main` and `port/**`.
 `pytest --logic-only` against the locked environment, and also runs
 `pytest --logic-only` in a fresh environment resolved directly from
 `pyproject.toml` against public PyPI. It runs on pushes to `main`, a weekly
-schedule, and manual dispatch.
+schedule, and manual dispatch. Changes limited to `planning/**` do not trigger
+`.github/workflows/test.yml` or `.github/workflows/check-lockfile.yml`.
 
 ```sh
 uv sync --extra map
