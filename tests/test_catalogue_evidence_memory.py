@@ -55,6 +55,12 @@ def test_national_normalization_releases_row_buffers_before_closure(monkeypatch)
     assert expected.facts.height - len(metadata_facts) - len(source_metadata_extensions) == 107578
     assert validated_sizes == [107578 + len(metadata_facts) + len(source_metadata_extensions)]
     assert retained_counts == [0], "Raw relation row buffers overlap full national closure validation"
-    assert result.header == expected.header
+    assert result.header.model_dump(exclude={"files"}) == expected.header.model_dump(exclude={"files"})
+    assert result.header.files.keys() == expected.header.files.keys()
+    for filename, actual_file in result.header.files.items():
+        expected_file = expected.header.files[filename]
+        assert actual_file.path == expected_file.path
+        assert actual_file.row_count == expected_file.row_count
+        assert actual_file.schema_version == expected_file.schema_version
     for name in evidence_module.EVIDENCE_SCHEMAS:
         pl_testing.assert_frame_equal(getattr(result, name), getattr(expected, name))

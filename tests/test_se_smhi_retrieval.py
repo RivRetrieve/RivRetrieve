@@ -420,6 +420,77 @@ def test_parse_archive_edge_cases_prerecord_empty_postrecord_unresolved_header_o
         assert any(i.code == "source.unsupported_structure" for i in res_bad.issues)
 
 
+def test_parse_handles_varying_trailing_columns_and_rejects_truncated_rows() -> None:
+    from rivretrieve._internal.providers.se_smhi.config import config
+    from rivretrieve._internal.providers.se_smhi.parse import parse
+
+    cfg = config()
+    preamble = "\n".join(
+        [
+            "\ufeffStationsnamn;StationsId;Stationsnät;Stationens latitud;Stationens longitud",
+            "BARLINGBO;10434;SMHIs stationsnät;57.5608;18.4631",
+            "",
+            "Parameternamn;Enhet",
+            "Vattenföring (Dygn);m³/s",
+            "",
+            "Datum (svensk sommartid);Vattenföring (Dygn);Kvalitet;;",
+        ]
+    )
+
+    mixed_width_csv = (
+        preamble
+        + "\n"
+        + "\n".join(
+            [
+                "2025-11-01;1.25;G;;;Tidsperiod (fr.o.m.) = 2025-11-01",
+                "2025-11-02;1.50;Y;;;;extra-trailing-column",
+                "2025-11-03;1.75;O",
+                ";;;;;Orsaker till saknade data:",
+            ]
+        )
+        + "\n"
+    ).encode("utf-8")
+    res_mixed = parse(
+        _make_payload(
+            station="10434",
+            product="discharge_daily",
+            period="corrected-archive",
+            content=mixed_width_csv,
+            start=datetime(2025, 11, 1),
+            end=datetime(2025, 11, 3, 23, 59, 59, 999999),
+        ),
+        cfg,
+    )
+    assert res_mixed.issues == ()
+    assert res_mixed.rows["time"].to_list() == [
+        datetime(2025, 11, 1, 0, 0),
+        datetime(2025, 11, 2, 0, 0),
+        datetime(2025, 11, 3, 0, 0),
+    ]
+    assert res_mixed.rows["value"].to_list() == pytest.approx([1.25, 1.50, 1.75])
+    ann = res_mixed.annotations.observation_tables[SE_SMHI_QUALITY_SCHEMA.schema_id]
+    assert ann.rows["quality"].to_list() == ["G", "Y", "O"]
+
+    for truncated_body in (
+        "2025-11-01;1.25\n",
+        "2025-11-01;1.25;G;;;Tidsperiod (fr.o.m.) = 2025-11-01\n2025-11-02;1.50\n",
+    ):
+        res_trunc = parse(
+            _make_payload(
+                station="10434",
+                product="discharge_daily",
+                period="corrected-archive",
+                content=(preamble + "\n" + truncated_body).encode("utf-8"),
+                start=datetime(2025, 11, 1),
+                end=datetime(2025, 11, 3, 23, 59, 59, 999999),
+            ),
+            cfg,
+        )
+        assert res_trunc.rows.is_empty()
+        assert [o.status for o in res_trunc.outcomes] == [OutcomeStatus.FAILED]
+        assert any(i.code == "source.unsupported_structure" for i in res_trunc.issues)
+
+
 class _ScriptedSmhiTransport:
     """Deterministic fake Transport mapping SMHI URLs to scripted bytes/status responses."""
 

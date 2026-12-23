@@ -13,6 +13,11 @@ to `uv sync` and `uv run` on workstations configured with a local package mirror
 so `uv.lock` stays on public PyPI URLs. `.github/workflows/check-lockfile.yml`
 checks lockfile consistency against public PyPI and verifies public PyPI
 package sources on pull requests and pushes to `main` and `port/**`.
+`.github/workflows/test.yml` runs formatting, linting, type checking, and
+`pytest --logic-only` against the locked environment, and also runs
+`pytest --logic-only` in a fresh environment resolved directly from
+`pyproject.toml` against public PyPI. It runs on pushes to `main`, a weekly
+schedule, and manual dispatch.
 
 ```sh
 uv sync --extra map
@@ -76,8 +81,10 @@ or `uv version --bump patch` for compatible improvements and fixes. Review and
 commit `pyproject.toml` and `uv.lock` before releasing. GitHub release notes explain
 the changes and any adaptation needed for breaking changes.
 
-The `publish-pypi.yml` workflow builds with `uv build` and uploads with
-`uv publish --trusted-publishing always`. Each publishing job installs uv and uses
+The `publish-pypi.yml` workflow calls `.github/workflows/test.yml` to verify
+both the locked and freshly resolved environments, builds with `uv build`, and
+uploads with `uv publish --trusted-publishing always` only after both
+verification and build succeed. Each publishing job installs uv and uses
 short-lived GitHub OIDC credentials in its `pypi` or `testpypi` environment.
 TestPyPI uploads explicitly use `https://test.pypi.org/legacy/`.
 

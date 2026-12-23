@@ -1,0 +1,66 @@
+name: Test
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  locked:
+    name: Locked environment checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.13
+        run: uv python install 3.13
+
+      - name: Sync locked environment
+        run: uv sync --frozen --extra map
+
+      - name: Check formatting
+        run: uv run --frozen ruff format --check
+
+      - name: Check lint
+        run: uv run --frozen ruff check
+
+      - name: Type check
+        run: uv run --frozen ty check src
+
+      - name: Run source-independent tests
+        run: uv run --frozen pytest --logic-only -n auto --dist worksteal
+
+  fresh:
+    name: Fresh PyPI dependency resolution
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python 3.13
+        run: uv python install 3.13
+
+      - name: Create fresh environment from PyPI
+        run: |
+          uv venv --python 3.13 "${{ runner.temp }}/fresh-venv"
+          uv pip install --python "${{ runner.temp }}/fresh-venv/bin/python" --default-index https://pypi.org/simple -e ".[map]" --group dev
+
+      - name: Run source-independent tests
+        run: |
+          "${{ runner.temp }}/fresh-venv/bin/pytest" --logic-only -n auto --dist worksteal
