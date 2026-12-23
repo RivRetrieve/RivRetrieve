@@ -12,7 +12,7 @@ Make the all-provider run of `tests/test_catalogue_origin_certification.py` pass
 When `#1201` was opened on 2026-12-02, the whole-file run failed on 7 tests for four distinct reasons plus one archive-side mismatch. Most of those failures have since been resolved on `main` and `verification-evidence`, leaving **two real root-cause bugs** (plus one minor test coverage omission):
 
 1. **Five providers violate `NativeTableIdentity`'s contract by writing the current archive run's commit (`native_member.archive_revision`) as `native_table.revision`**, instead of the fixed producer `RivRetrieve` commit that built `native.parquet`. Today, `tests/test_catalogue_origin_certification.py` masks this with an explicit revision-overwriting carve-out.
-2. **Cross-platform `pyproj` floating-point rounding (`~1.4e-14°`, ~1 nanometer, 1–2 ULPs between Linux x86_64 and macOS arm64 `libm`/PROJ builds) fails bit-for-bit comparisons** in both `tests/_catalogue.py` (`assert_catalogue_file_equivalent(..., check_exact=True)` on `stations.parquet`) and two generators' native-table reconstruction parity checks (`fi_syke` and `it_bolzano`).
+2. **Cross-platform `pyproj` floating-point rounding (`~1.4e-14°`, ~1 nanometer, 1–2 ULPs between Linux x86_64 and macOS arm64 `libm`/PROJ builds) fails bit-for-bit comparisons** in both `tests/_catalogue.py` (`assert_catalogue_file_equivalent(..., check_exact=True)` on `stations.parquet`) and `fi_syke`'s native-table reconstruction parity check (`fi_syke/generate_catalogue.py:433`).
 
 Fixing both root causes restores contract uniformity across all 43 built-in providers, removes the provenance test carve-out, and prevents cross-platform certification failures across all `pyproj`-projected providers.
 
@@ -31,7 +31,7 @@ Verified at `RivRetrieve` `main` (`85f0a20c`) and `verification-evidence` `origi
 - **Contract (`src/rivretrieve/_internal/acquisition_provenance.py:869-875`):** `NativeTableIdentity` documents that for retained derived inputs (`location_kind="retained"`), `revision` *"identifies the producer rather than a repository commit containing the bytes. Archive membership remains in the adopted build inputs."* Archive source tests (e.g., `tests/source/test_ar_ina_catalogue.py:247`, `tests/source/test_swiss_metadata_baseline.py:68`) assert that `selection["native_revision"]` equals the producer `RivRetrieve` commit.
 - **38 of 43 built-in providers follow this contract:**
   - 26 read a fixed `selection["native_revision"]` from `maintenance/catalogue/<provider>/official/selection.json`.
-  - 12 use a fixed `NATIVE_TABLE_REVISION` / `HISTORICAL_NATIVE_TABLE_REVISION` constant in `origins.py` (or `--native-revision` for `fr_hydroportail`).
+  - 12 use other fixed, run-independent revision sources: 10 define `NATIVE_TABLE_REVISION` / `HISTORICAL_NATIVE_TABLE_REVISION` in `origins.py` (with `fr_hubeau`'s rebuild path using `native_capture.json` / `rebuild_catalogue.py --revision`), `fr_hydroportail` takes `--native-revision`, and `br_ana` reads `capture.native_table` from `tests/test_data/br_ana_inventory/capture.json`.
 - **5 holdout providers still set `NativeTableIdentity.revision = native_member.archive_revision`** (the current `verification-evidence` checkout commit passed by `verify.py`):
   - `au_bom` (`src/rivretrieve/_internal/providers/au_bom/generate_catalogue.py:409`) — already has `maintenance/catalogue/au_bom/official/catalogue.json` in `verification-evidence` (currently lacks `"native_revision"`). Committed native collection: `au_bom-catalogue-native-2026-12-21-v1`.
   - `fi_syke` (`src/rivretrieve/_internal/providers/fi_syke/generate_catalogue.py:440`) — already has `maintenance/catalogue/fi_syke/official/catalogue.json` in `verification-evidence` (currently lacks `"native_revision"`). Committed native collection: `fi_syke-catalogue-native-2026-12-21-v1`.
@@ -43,20 +43,19 @@ Verified at `RivRetrieve` `main` (`85f0a20c`) and `verification-evidence` `origi
 ### Remaining bug 2: cross-platform `pyproj` float ULP drift vs. bit-for-bit equality
 
 - **Test-side (`tests/_catalogue.py:62-82`):** `assert_catalogue_file_equivalent` compares all `.parquet` files with `assert_frame_equal(..., check_row_order=True, check_column_order=True, check_dtypes=True, check_exact=True)`.
-- **10 built-in providers write `pyproj`-reprojected coordinates into `stations.parquet`:**
+- **8 built-in providers execute `pyproj` during `build_catalogue()` when producing `stations.parquet`:**
   - 7 via `PyprojCrsConversion` in `origins.py`: `de_rlp`, `dk_vanda`, `ee_est`, `es_aca`, `es_cedex`, `il_iwa`, `si_arso`.
   - 1 via `SirMixedCoordinateConversion` (using `_pyproj_transformer`) in `origins.py`: `it_sir`.
-  - 2 via `pyproj.Transformer` during `native.parquet` construction, copied into `stations.parquet`: `fi_syke` (unrounded `EPSG:3067 -> EPSG:4258`) and `it_bolzano` (`round(float(lat/lon), 8)` from `EPSG:25832 -> EPSG:4326`).
-- **Generator-side native parity checks:**
-  - `src/rivretrieve/_internal/providers/fi_syke/generate_catalogue.py:433` recomputes unrounded `pyproj` `latitude_etrs89` and `longitude_etrs89` in `station_native_table()` and compares `if not native.data.equals(retained_native.data): raise FatalContractError(...)`. Across platforms, 1-ULP drift crashes `read_catalogue_sources()` before `build_catalogue()` runs.
-  - `src/rivretrieve/_internal/providers/it_bolzano/generate_catalogue.py:707` recomputes `pyproj`-derived `latitude` and `longitude` (rounded to 8 decimals) and compares `if not native.data.equals(reconstructed.data): raise FatalContractError(...)`.
+- **Generator-side native parity checks (`fi_syke` and `it_bolzano`):**
+  - `src/rivretrieve/_internal/providers/fi_syke/generate_catalogue.py:433` recomputes unrounded `pyproj` `latitude_etrs89` and `longitude_etrs89` in `station_native_table()` (`EPSG:3067 -> EPSG:4258`) and compares `if not native.data.equals(retained_native.data): raise FatalContractError(...)`. Across platforms, 1-ULP drift crashes `read_catalogue_sources()` before `build_catalogue()` runs. Additionally, line 455 currently returns the locally recomputed `native` rather than `retained_native` (unlike `it_bolzano`, `de_pegelonline`, `lv_lvgmc`, `ar_ina`, `be_wal`, and `si_arso`), which would also propagate 1-ULP drift into `fi_syke`'s `stations.parquet` relative to the SHA-256-attested retained `native.parquet`.
+  - `src/rivretrieve/_internal/providers/it_bolzano/generate_catalogue.py:291-292,707,732` rounds WFS `pyproj` coordinates to 8 decimal places (`round(float(lat/lon), 8)`) and returns `retained_native` (`line 732`). Because `build_catalogue()` never runs `pyproj`, `it_bolzano`'s `stations.parquet` copies persisted floats verbatim (`check_exact=True`), and on 8-decimal-rounded floats in `native.parquet` a `1e-12` tolerance is a mathematical no-op (rounded values either match exactly or differ by `>= 1e-8` at a `.xxxxxxxx5` midpoint).
   - All other `pyproj` providers (`de_rlp`, `dk_vanda`, `ee_est`, `es_aca`, `es_cedex`, `il_iwa`, `it_piemonte`, `it_sir`, `si_arso`) do not store `pyproj`-computed floats in `native.parquet`.
 - **`station_metadata.parquet`:** Audited across all 11 `pyproj`-using providers; none store `pyproj`-computed coordinate floats in `station_metadata.parquet`, so `station_metadata.parquet` must remain strictly `check_exact=True`.
 - `ee_est/catalogue/stations.parquet` stopped failing on macOS arm64 only because `#1263` rebuilt it on macOS arm64; the cross-platform bug remains live whenever certification runs on a different OS/CPU than the machine that last built any `pyproj` catalogue.
 
 ### Minor test hygiene omission
 
-- `dk_vanda` uses `selection.json` in `_adapter` (`tests/test_catalogue_origin_certification.py:142`) but is omitted from the parametrize list of `test_selected_source_adapter_passes_explicit_source_selection` (`tests/test_catalogue_origin_certification.py:320-348`).
+- `_adapter` handles 26 `selection.json` providers (`tests/test_catalogue_origin_certification.py:136-187`), whereas the parametrize list of `test_selected_source_adapter_passes_explicit_source_selection` (`tests/test_catalogue_origin_certification.py:320-348`) has 24—omitting `"dk_vanda"` (`line 142`) and `"cl_dga"` (`line 172`, which also reads `sources.metadata_field_catalog`).
 
 ## Settled decisions and requirements
 
@@ -65,7 +64,7 @@ Verified at `RivRetrieve` `main` (`85f0a20c`) and `verification-evidence` `origi
 - Determine each of the 5 providers' actual **producer `RivRetrieve` commit SHA** for its currently retained `native.parquet` from `verification-evidence` collection provenance, lineage, or intake history (do not guess or reuse an arbitrary archive commit).
 - **`au_bom` and `fi_syke`:**
   - In `verification-evidence`, add `"native_revision": "<40-hex-producer-sha>"` to `maintenance/catalogue/au_bom/official/catalogue.json` and `maintenance/catalogue/fi_syke/official/catalogue.json` (and update any archive declaration test that asserts exact top-level keys if needed).
-  - In `src/rivretrieve/_internal/providers/au_bom/generate_catalogue.py` and `src/rivretrieve/_internal/providers/fi_syke/generate_catalogue.py`, read and validate `selection["native_revision"]` (failing closed with `FatalContractError` if absent or malformed, consistent with `ar_ina`/`be_wal`/`si_arso` and `GitRevision`) and pass it to `NativeTableIdentity(..., revision=native_revision, ...)` instead of `native_member.archive_revision`.
+  - In `src/rivretrieve/_internal/providers/au_bom/generate_catalogue.py` and `src/rivretrieve/_internal/providers/fi_syke/generate_catalogue.py`, read `selection["native_revision"]`, explicitly validate that it is a 40-character lowercase hex `GitRevision` (`^[0-9a-f]{40}$`)—raising `FatalContractError` if absent or malformed rather than letting invalid strings fall through to `pydantic.ValidationError`—and pass it to `NativeTableIdentity(..., revision=native_revision, ...)` instead of `native_member.archive_revision`.
 - **`de_pegelonline`, `nl_rws`, and `lv_lvgmc`:**
   - Define a fixed `NATIVE_TABLE_REVISION` constant (40-hex producer `RivRetrieve` commit SHA) in Python for each provider and pass it to `NativeTableIdentity(..., revision=NATIVE_TABLE_REVISION, ...)` instead of `native_member.archive_revision`.
   - Keep `CATALOGUE_BUILD_DECLARATIONS` consistent if a new symbol or module reference is involved.
@@ -80,13 +79,15 @@ Verified at `RivRetrieve` `main` (`85f0a20c`) and `verification-evidence` `origi
 - **Never alter production coordinate precision:** Do not round `PyprojCrsConversion` or `_ertm_to_etrs89` outputs, and do not rebuild catalogues for providers outside the 5 `native_revision` holdouts.
 - **Test-side (`tests/_catalogue.py` and `tests/test_catalogue_origin_certification.py`):**
   - Support comparing specified float columns with a tight absolute tolerance (`abs_tol=1e-12`, ~0.1 μm on Earth — ~100× above 1–2 ULP `pyproj` rounding while still catching any datum/CRS/projection bug) while enforcing exact schema, column order, row order, dtypes, null/NaN positions, and bit-for-bit equality on every other column.
-  - Apply this tolerance in `test_native_composition_root_rebuilds_committed_artifacts_without_network` **only** to `stations.parquet`'s `("latitude", "longitude")` columns and **only** for providers whose `stations.parquet` coordinates come from `pyproj` (`de_rlp`, `dk_vanda`, `ee_est`, `es_aca`, `es_cedex`, `fi_syke`, `il_iwa`, `it_bolzano`, `it_sir`, `si_arso`).
-- **Generator-side (`fi_syke` and `it_bolzano`):**
-  - Replace bare `.equals()` in `fi_syke/generate_catalogue.py` (`latitude_etrs89`, `longitude_etrs89`) and `it_bolzano/generate_catalogue.py` (`latitude`, `longitude`) with an equivalent parity check that requires exact schema, column order, row order, dtypes, null/NaN positions, and exact values on all other columns, while allowing `abs_tol=1e-12` strictly on the `pyproj`-computed coordinate columns.
+  - Apply this tolerance in `test_native_composition_root_rebuilds_committed_artifacts_without_network` **only** to `stations.parquet`'s `("latitude", "longitude")` columns and **only** for providers whose `build_catalogue()` runs `pyproj` (`de_rlp`, `dk_vanda`, `ee_est`, `es_aca`, `es_cedex`, `il_iwa`, `it_sir`, `si_arso`—matching the `PyprojCrsConversion` / `SirMixedCoordinateConversion` origin declarations).
+- **Generator-side (`fi_syke`):**
+  - Replace bare `.equals()` in `fi_syke/generate_catalogue.py:433` with a parity check that requires exact schema, column order, row order, dtypes, null/NaN positions, and exact values on all non-projected columns, while allowing `abs_tol=1e-12` strictly on `latitude_etrs89` and `longitude_etrs89`.
+  - After that parity check succeeds, return `retained_native` from `fi_syke.read_catalogue_sources()` (matching `it_bolzano`, `de_pegelonline`, `lv_lvgmc`, `ar_ina`, `be_wal`, and `si_arso`) and update its docstring (`line 378`) to reflect the `pyproj` coordinate tolerance. Returning `retained_native` keeps `fi_syke`'s `stations.parquet` aligned with the SHA-256-attested retained `native.parquet` and bit-for-bit deterministic across platforms (`check_exact=True`).
+  - Leave `it_bolzano` exact (`check_exact=True` on `stations.parquet` and exact `.equals()` on its 8-decimal-rounded `native.parquet`, where `abs_tol=1e-12` is a no-op).
 
 ### 3. Minor test hygiene
 
-- Add `"dk_vanda"` to the `@pytest.mark.parametrize("provider", ...)` list of `test_selected_source_adapter_passes_explicit_source_selection` in `tests/test_catalogue_origin_certification.py`.
+- Add `"cl_dga"` and `"dk_vanda"` to the `@pytest.mark.parametrize("provider", ...)` list of `test_selected_source_adapter_passes_explicit_source_selection` in `tests/test_catalogue_origin_certification.py` (supplying `metadata_field_catalog=None` on its test `SimpleNamespace`), so all 26 `selection.json` providers are covered.
 
 ## Explicit exclusions and constraints
 
@@ -99,11 +100,11 @@ Verified at `RivRetrieve` `main` (`85f0a20c`) and `verification-evidence` `origi
 
 1. **Source-independent checks pass** (`uv run --frozen pytest --logic-only`, `uv run --frozen ruff check`, `uv run --frozen ruff format --check`, `uv run --frozen ty check src`), including unit tests proving:
    - The approximate-float-column frame comparison helper accepts `<= 1e-12°` differences on designated `pyproj` coordinate columns while failing on differences `> 1e-12°`, null vs. finite mismatches, NaN vs. finite mismatches, schema/dtype/order mismatches, and any difference (even 1 ULP) on non-designated columns or non-`pyproj` providers.
-   - `fi_syke` and `it_bolzano` native-table reconstruction parity accepts `<= 1e-12°` drift on their `pyproj` coordinate columns and still raises `FatalContractError` on drift beyond tolerance, null mismatches, or any non-coordinate column change.
+   - `fi_syke` native-table reconstruction parity accepts `<= 1e-12°` drift on `latitude_etrs89`/`longitude_etrs89`, returns `retained_native`, and still raises `FatalContractError` on drift beyond tolerance, null mismatches, or any non-coordinate column change.
    - `au_bom` and `fi_syke` read `selection["native_revision"]`, reject missing/invalid `native_revision` with `FatalContractError`, and produce identical `NativeTableIdentity.revision` regardless of `input_receipt`'s `archive_revision`.
    - `de_pegelonline`, `nl_rws`, and `lv_lvgmc` emit their fixed `NATIVE_TABLE_REVISION` regardless of `input_receipt`'s `archive_revision`.
-   - `test_selected_source_adapter_passes_explicit_source_selection` includes `dk_vanda` and passes.
-2. **All-provider controlled verification passes:** Running the private `verification-evidence` `verify.py` coordinator (`--catalogue-inputs`) against `tests/test_catalogue_origin_certification.py` passes for **all 43 built-in providers** with no provider exclusions and with the `rebuilt_native["revision"]` carve-out removed, at an archive commit strictly newer than the commits recorded in the committed catalogues.
+   - `test_selected_source_adapter_passes_explicit_source_selection` includes all 26 `selection.json` providers (including `cl_dga` and `dk_vanda`) and passes.
+2. **All-provider controlled verification passes:** Running the private `verification-evidence` `verify.py` coordinator (`--catalogue-inputs`) against `tests/test_catalogue_origin_certification.py` at the newly merged `verification-evidence` commit `A1` passes for **all 43 built-in providers** with no provider exclusions and with the `rebuilt_native["revision"]` carve-out removed—verifying the 5 republished catalogues against `A1` and all 38 untouched catalogues against an archive commit strictly newer than their committed `build_inputs` (complemented by the unit tests in criterion 1 proving the 5 holdout generators ignore `input_receipt`'s `archive_revision`).
 3. **Codebase audit confirms zero remaining `native_member.archive_revision` writes to `NativeTableIdentity`** across `src/rivretrieve/_internal/providers/`.
 
 ## Material risks and coordination notes
@@ -114,6 +115,6 @@ Verified at `RivRetrieve` `main` (`85f0a20c`) and `verification-evidence` `origi
 
 ## Open to implementation
 
-- Exact factoring and module placement of the approximate-float-column Polars frame comparison helper (e.g., a shared helper under `src/rivretrieve/_internal/catalogues/` reused by `fi_syke`, `it_bolzano`, and `tests/_catalogue.py`, or separate lightweight helpers).
-- Exact mechanism in `tests/test_catalogue_origin_certification.py` for identifying `pyproj`-coordinate providers (e.g., deriving `PyprojCrsConversion` / `SirMixedCoordinateConversion` from `DECLARATIONS` plus `fi_syke` and `it_bolzano`, verified by a unit test so future `PyprojCrsConversion` ports automatically enroll).
+- Exact factoring and module placement of the approximate-float-column Polars frame comparison helper (e.g., a shared helper under `src/rivretrieve/_internal/catalogues/` reused by `fi_syke` and `tests/_catalogue.py`, or separate lightweight helpers).
+- Exact mechanism in `tests/test_catalogue_origin_certification.py` for identifying `pyproj`-coordinate providers (e.g., deriving them automatically from `DECLARATIONS` via `PyprojCrsConversion` / `SirMixedCoordinateConversion`, so future `PyprojCrsConversion` ports automatically enroll).
 - Exact placement of `NATIVE_TABLE_REVISION` (`origins.py` vs. `generate_catalogue.py`) for `de_pegelonline`, `nl_rws`, and `lv_lvgmc`, consistent with existing provider conventions and `CATALOGUE_BUILD_DECLARATIONS`.
