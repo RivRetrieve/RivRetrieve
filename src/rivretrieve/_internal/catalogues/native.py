@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -13,6 +15,7 @@ from rivretrieve._internal.issues import FatalContractError
 type SourceRows = pl.DataFrame
 
 RETRIEVED_AT_DTYPE = pl.Datetime(time_unit="us", time_zone="UTC")
+PYPROJ_COORDINATE_ABS_TOL = 1e-12
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,3 +110,54 @@ def write_native_table(table: NativeTable, path: Path | str) -> None:
         table.data.write_parquet(output_path)
     except (OSError, pl.exceptions.PolarsError) as exc:
         raise FatalContractError(f"Unable to write native table: {output_path}") from exc
+
+
+def frames_equivalent(
+    left: pl.DataFrame,
+    right: pl.DataFrame,
+    *,
+    approx_float_columns: Collection[str] = (),
+    abs_tol: float = 0.0,
+) -> bool:
+    """Compare two DataFrames with exact parity except an optional absolute tolerance on named float columns."""
+    if isinstance(abs_tol, bool) or not isinstance(abs_tol, int | float) or not math.isfinite(abs_tol) or abs_tol < 0.0:
+        raise FatalContractError(f"abs_tol must be a finite non-negative float, got {abs_tol!r}")
+    if left.columns != right.columns or left.schema != right.schema or left.height != right.height:
+        return False
+    approx_set = frozenset(approx_float_columns)
+    if not approx_set:
+        return left.equals(right, null_equal=True)
+    for column in approx_set:
+        if column not in left.schema:
+            raise FatalContractError(f"Approximate comparison column {column!r} is absent from DataFrame schema")
+        if not left.schema[column].is_float():
+            raise FatalContractError(
+                f"Approximate comparison column {column!r} must have a floating-point dtype, got {left.schema[column]}"
+            )
+    exact_columns = [column for column in left.columns if column not in approx_set]
+    if exact_columns and not left.select(exact_columns).equals(right.select(exact_columns), null_equal=True):
+        return False
+    for column in approx_set:
+        left_series = left[column]
+        right_series = right[column]
+        if not left_series.is_null().equals(right_series.is_null()):
+            return False
+        left_nan = left_series.is_nan().fill_null(False)
+        right_nan = right_series.is_nan().fill_null(False)
+        if not left_nan.equals(right_nan):
+            return False
+        valid_mask = left_series.is_not_null() & ~left_nan
+        left_valid = left_series.filter(valid_mask)
+        right_valid = right_series.filter(valid_mask)
+        left_inf = left_valid.is_infinite()
+        right_inf = right_valid.is_infinite()
+        if not left_inf.equals(right_inf):
+            return False
+        if left_inf.any() and not left_valid.filter(left_inf).equals(right_valid.filter(right_inf)):
+            return False
+        finite_mask = ~left_inf
+        left_finite = left_valid.filter(finite_mask)
+        right_finite = right_valid.filter(finite_mask)
+        if not left_finite.is_empty() and not bool(((left_finite - right_finite).abs() <= abs_tol).all()):
+            return False
+    return True

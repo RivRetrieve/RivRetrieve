@@ -1183,7 +1183,7 @@ def read_catalogue_sources(
         expected_sha256=native_member.sha256,
         expected_byte_size=native_member.byte_size,
     )
-    native_rev = native_member.archive_revision
+    native_rev = origins.NATIVE_TABLE_REVISION
     native_sha = native_member.sha256
     native_size = native_member.byte_size
 

@@ -644,6 +644,22 @@ def test_read_catalogue_sources_and_main_cli_compose_offline(tmp_path: Path):
     assert sources.provenance.native_table is not None
     assert sources.provenance.native_table.location_kind == "retained"
 
+    from rivretrieve._internal.providers.de_pegelonline.origins import NATIVE_TABLE_REVISION
+
+    assert sources.provenance.native_table.revision == NATIVE_TABLE_REVISION
+
+    other_rev = "c" * 40
+    receipt_other_archive = receipt.model_copy(
+        update={
+            "archive_code_revision": other_rev,
+            "declaration_revision": other_rev,
+            "inputs": tuple(item.model_copy(update={"archive_revision": other_rev}) for item in receipt.inputs),
+        }
+    )
+    sources_other = generate_catalogue.read_catalogue_sources(evidence_root, input_receipt=receipt_other_archive)
+    assert sources_other.provenance.native_table is not None
+    assert sources_other.provenance.native_table.revision == NATIVE_TABLE_REVISION
+
     def _archive_member(r: RetainedInputReference) -> ArchiveMemberReference:
         return ArchiveMemberReference(
             archive_repository=r.archive_repository,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import lzma
+import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -29,6 +30,17 @@ if TYPE_CHECKING:
     from rivretrieve._internal.request_policy import PublisherServicePolicy
 
 _PUBLIC_REPOSITORY = "https://github.com/RivRetrieve/RivRetrieve"
+_GIT_REVISION_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def require_selection_native_revision(selection: Mapping[str, object], *, provider: str) -> str:
+    """Validate and return the 40-character lowercase hex native_revision from a catalogue selection."""
+    value = selection.get("native_revision")
+    if not isinstance(value, str) or _GIT_REVISION_RE.fullmatch(value) is None:
+        raise FatalContractError(
+            f"{provider} selection requires native_revision as a 40-character lowercase hexadecimal Git revision"
+        )
+    return value
 
 
 def _archive_identity(reference: ArchiveMemberReference) -> ArchiveMemberReference:

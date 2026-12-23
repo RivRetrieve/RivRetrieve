@@ -375,9 +375,13 @@ def read_catalogue_sources(
     against ``input_receipt`` before use -- matching ``au_bom``'s and ``ch_foen``'s
     own ``read_catalogue_sources`` shape. The native table and associations are
     independently recomputed from the 6 Paikka page captures
-    (``station_native_table``) and checked byte-for-byte (native table only;
-    associations have no independent retained identity) against the separately
-    retained ``native_table`` member.
+    (``station_native_table``) and checked against the separately retained
+    ``native_table`` member with exact schema, order, null/NaN, and value parity
+    on all non-projected columns and a ``1e-12`` degree absolute tolerance on the
+    ``pyproj``-computed ``latitude_etrs89`` and ``longitude_etrs89`` columns
+    (associations have no independent retained identity). The SHA-256-verified
+    retained native table is returned so downstream catalogue coordinates stay
+    bit-for-bit identical across platforms.
     """
     from rivretrieve._internal.acquisition_provenance import (
         AcquisitionRecord,
@@ -386,8 +390,15 @@ def read_catalogue_sources(
         RecordingReference,
         SourceStatement,
     )
-    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
-    from rivretrieve._internal.catalogues.native import read_native_table
+    from rivretrieve._internal.catalogues.inputs import (
+        require_selection_native_revision,
+        verify_retained_input_files,
+    )
+    from rivretrieve._internal.catalogues.native import (
+        PYPROJ_COORDINATE_ABS_TOL,
+        frames_equivalent,
+        read_native_table,
+    )
     from rivretrieve._internal.providers.fi_syke import origins
 
     if selection_path not in {item.consumer_path for item in input_receipt.declaration_inputs}:
@@ -422,6 +433,7 @@ def read_catalogue_sources(
     )
 
     native_path = selection["native_table"]
+    native_revision = require_selection_native_revision(selection, provider="fi_syke")
     native_member = selected.get(native_path)
     if native_member is None:
         raise FatalContractError("fi_syke native table is absent from selected inputs")
@@ -430,14 +442,19 @@ def read_catalogue_sources(
         expected_sha256=native_member.sha256,
         expected_byte_size=native_member.byte_size,
     )
-    if not native.data.equals(retained_native.data):
+    if not frames_equivalent(
+        native.data,
+        retained_native.data,
+        approx_float_columns=("latitude_etrs89", "longitude_etrs89"),
+        abs_tol=PYPROJ_COORDINATE_ABS_TOL,
+    ):
         raise FatalContractError("fi_syke recomputed native table differs from its separately retained identity")
 
     provenance = origins.build_acquisition_provenance(
         NativeTableIdentity(
             location_kind="retained",
             repository_path=native_path,
-            revision=native_member.archive_revision,
+            revision=native_revision,
             sha256=native_member.sha256,
             byte_size=native_member.byte_size,
         ),
@@ -447,7 +464,7 @@ def read_catalogue_sources(
         statements=tuple(SourceStatement.model_validate(item) for item in selection["statements"]),
     )
     verify_provenance_statement_recordings(provenance, evidence_root)
-    return CatalogueSources(native, associations, checked_on_date, provenance)
+    return CatalogueSources(retained_native, associations, checked_on_date, provenance)
 
 
 def main(argv: list[str] | None = None) -> int:

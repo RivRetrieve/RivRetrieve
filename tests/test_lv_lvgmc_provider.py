@@ -426,3 +426,73 @@ def test_packaged_station_metadata_v4_fields_and_values() -> None:
     ]
     assert fields["reference_url"].to_list() == [STATIONS_RESOURCE_URL, STATIONS_RESOURCE_URL]
     assert fields["description"].null_count() == 0
+
+
+def test_read_catalogue_sources_uses_fixed_native_table_revision(tmp_path: Path) -> None:
+    import hashlib
+
+    from rivretrieve._internal.acquisition_provenance import RetainedInputReceipt, RetainedInputReference
+    from rivretrieve._internal.catalogues.native import write_native_table
+    from rivretrieve._internal.providers.lv_lvgmc.generate_catalogue import (
+        ATTESTED_LICENSE_TEXT,
+        ATTESTED_STATIONS_RETRIEVED_AT,
+        read_catalogue_sources,
+    )
+    from rivretrieve._internal.providers.lv_lvgmc.origins import NATIVE_TABLE_REVISION
+
+    evidence_root = tmp_path / "evidence"
+    official = evidence_root / "maintenance/catalogue/lv_lvgmc/official"
+    official.mkdir(parents=True)
+
+    stations_csv = (
+        "\ufeffSTATION_ID,NAME,BEGIN_DATE,END_DATE,LATITUDE,LONGITUDE,GAUSS1,GAUSS2,GEOGR1,GEOGR2,ELEVATION\n"
+        "HD073548,Bramberģe,2000,3999,56,23, , ,23.5681,56.5836,1.26\n"
+    ).encode()
+    params_csv = (
+        "\ufeffABBREVIATION,EN_DESCRIPTION,LV_DESCRIPTION,SCALE,LOWER_LIMIT,UPPER_LIMIT,MEASUREMENT_UNIT\n"
+        "LIMEN,Water level,Līmenis,1,-300,2000,cm\n"
+        "WTEMD,Water temp,Temp,0.1,0,32,°C\n"
+    ).encode()
+    package_json = json.dumps({"result": {"license_id": ATTESTED_LICENSE_TEXT}}).encode("utf-8")
+    assoc_json = _ckan_bytes([{"STATION_ID": "HD073548", "ABBREVIATION": "LIMEN"}])
+
+    native = station_native_table(stations_csv, assoc_json, retrieved_at=RetrievedAt(ATTESTED_STATIONS_RETRIEVED_AT))
+    write_native_table(native, official / "native.parquet")
+    (official / "hidro_stacijas.csv").write_bytes(stations_csv)
+    (official / "hidro_parametri.csv").write_bytes(params_csv)
+    (official / "package_show.json").write_bytes(package_json)
+    (official / "archive_associations.json").write_bytes(assoc_json)
+
+    members = (
+        ("maintenance/catalogue/lv_lvgmc/official/native.parquet", "derived_input", "native"),
+        ("maintenance/catalogue/lv_lvgmc/official/hidro_stacijas.csv", "publisher_original", "stations"),
+        ("maintenance/catalogue/lv_lvgmc/official/hidro_parametri.csv", "publisher_original", "params"),
+        ("maintenance/catalogue/lv_lvgmc/official/package_show.json", "publisher_original", "package"),
+        ("maintenance/catalogue/lv_lvgmc/official/archive_associations.json", "response_recording", "assoc"),
+    )
+
+    for archive_rev in ("a" * 40, "b" * 40):
+        receipt = RetainedInputReceipt(
+            schema_version=3,
+            archive_code_revision=archive_rev,
+            code_revision="c" * 40,
+            declaration_revision=archive_rev,
+            inputs=tuple(
+                RetainedInputReference(
+                    consumer_path=rel,
+                    archive_repository="https://github.com/RivRetrieve/verification-evidence",
+                    archive_revision=archive_rev,
+                    collection_id="lv_lvgmc-catalogue-2026-12-18-v1",
+                    manifest_sha256="d" * 64,
+                    artifact_id=art_id,
+                    sha256=hashlib.sha256((evidence_root / rel).read_bytes()).hexdigest(),
+                    byte_size=(evidence_root / rel).stat().st_size,
+                    role=role,
+                )
+                for rel, role, art_id in members
+            ),
+            declaration_inputs=(),
+        )
+        sources = read_catalogue_sources(evidence_root, input_receipt=receipt)
+        assert sources.provenance.native_table is not None
+        assert sources.provenance.native_table.revision == NATIVE_TABLE_REVISION

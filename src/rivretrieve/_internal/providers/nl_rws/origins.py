@@ -71,6 +71,7 @@ CATALOGUE_BUILD_DECLARATIONS = (
     ("src/rivretrieve/_internal/providers/nl_rws/generate_catalogue.py", "describe_catalogue"),
 )
 
+NATIVE_TABLE_REVISION = "cc35ef296dc5801f673476b4fac764a87dd2b40f"
 NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("nl_rws_catalogus_2026_11_25",)
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {

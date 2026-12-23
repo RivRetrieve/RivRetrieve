@@ -120,6 +120,7 @@ _CATALOGUE_SOURCE_FACTS = {
     ),
 }
 
+NATIVE_TABLE_REVISION = "435273899cdbb703246e9fe1fff284cd43f615c3"
 NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("lv_lvgmc-stations-csv",)
 
 

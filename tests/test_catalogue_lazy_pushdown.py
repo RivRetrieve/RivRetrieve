@@ -825,6 +825,85 @@ def test_catalogue_certification_helpers_compare_parquet_frames_and_verify_own_c
         verify_croissant_distribution_digests(copied_dir)
 
 
+def test_assert_catalogue_file_equivalent_scopes_float_tolerance_to_designated_columns(tmp_path: Path) -> None:
+    import math
+
+    import polars as pl
+
+    from rivretrieve._internal.catalogues.native import PYPROJ_COORDINATE_ABS_TOL
+    from tests._catalogue import assert_catalogue_file_equivalent
+
+    committed = pl.DataFrame(
+        {
+            "provider_id": ["ee_est", "ee_est"],
+            "station_id": ["s1", "s2"],
+            "latitude": [59.123456789012, None],
+            "longitude": [24.987654321098, None],
+            "crs": ["EPSG:4326", "unknown"],
+            "other_float": [1.0, 2.0],
+        }
+    )
+    committed_path = tmp_path / "committed.parquet"
+    committed.write_parquet(committed_path)
+
+    within = committed.with_columns(
+        pl.when(pl.col("station_id") == "s1")
+        .then(pl.col("latitude") + 1.4e-14)
+        .otherwise(pl.col("latitude"))
+        .alias("latitude"),
+        pl.when(pl.col("station_id") == "s1")
+        .then(pl.col("longitude") - 1.4e-14)
+        .otherwise(pl.col("longitude"))
+        .alias("longitude"),
+    )
+    within_path = tmp_path / "within.parquet"
+    within.write_parquet(within_path)
+
+    assert_catalogue_file_equivalent(
+        "stations.parquet",
+        within_path,
+        committed_path,
+        approx_float_columns=("latitude", "longitude"),
+        abs_tol=PYPROJ_COORDINATE_ABS_TOL,
+    )
+    with pytest.raises(AssertionError):
+        assert_catalogue_file_equivalent("stations.parquet", within_path, committed_path)
+
+    beyond = committed.with_columns(
+        pl.when(pl.col("station_id") == "s1")
+        .then(pl.col("latitude") + 2e-12)
+        .otherwise(pl.col("latitude"))
+        .alias("latitude")
+    )
+    beyond_path = tmp_path / "beyond.parquet"
+    beyond.write_parquet(beyond_path)
+    with pytest.raises(AssertionError):
+        assert_catalogue_file_equivalent(
+            "stations.parquet",
+            beyond_path,
+            committed_path,
+            approx_float_columns=("latitude", "longitude"),
+            abs_tol=PYPROJ_COORDINATE_ABS_TOL,
+        )
+
+    other_ulp = committed.with_columns(
+        pl.when(pl.col("station_id") == "s1")
+        .then(math.nextafter(1.0, math.inf))
+        .otherwise(pl.col("other_float"))
+        .alias("other_float")
+    )
+    other_ulp_path = tmp_path / "other_ulp.parquet"
+    other_ulp.write_parquet(other_ulp_path)
+    with pytest.raises(AssertionError):
+        assert_catalogue_file_equivalent(
+            "stations.parquet",
+            other_ulp_path,
+            committed_path,
+            approx_float_columns=("latitude", "longitude"),
+            abs_tol=PYPROJ_COORDINATE_ABS_TOL,
+        )
+
+
 def _rewrite_zip_bundle(
     bundle_bytes: bytes,
     *,

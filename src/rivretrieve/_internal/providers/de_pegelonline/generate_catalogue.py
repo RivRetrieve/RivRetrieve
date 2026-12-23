@@ -626,7 +626,7 @@ def read_catalogue_sources(
         native_identity=NativeTableIdentity(
             location_kind="retained",
             repository_path=native_rel,
-            revision=native_member.archive_revision,
+            revision=origins.NATIVE_TABLE_REVISION,
             sha256=native_member.sha256,
             byte_size=native_member.byte_size,
         ),

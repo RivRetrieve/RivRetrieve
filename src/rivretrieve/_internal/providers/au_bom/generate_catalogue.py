@@ -345,7 +345,10 @@ def read_catalogue_sources(
         RecordingReference,
         SourceStatement,
     )
-    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
+    from rivretrieve._internal.catalogues.inputs import (
+        require_selection_native_revision,
+        verify_retained_input_files,
+    )
     from rivretrieve._internal.catalogues.native import read_native_table
     from rivretrieve._internal.providers.au_bom import origins
 
@@ -391,6 +394,7 @@ def read_catalogue_sources(
     native = river_gauge_native_table(all_stations, witnessed)
 
     native_path = selection["native_table"]
+    native_revision = require_selection_native_revision(selection, provider="au_bom")
     native_member = selected.get(native_path)
     if native_member is None:
         raise FatalContractError("au_bom native table is absent from selected inputs")
@@ -406,7 +410,7 @@ def read_catalogue_sources(
         NativeTableIdentity(
             location_kind="retained",
             repository_path=native_path,
-            revision=native_member.archive_revision,
+            revision=native_revision,
             sha256=native_member.sha256,
             byte_size=native_member.byte_size,
         ),
