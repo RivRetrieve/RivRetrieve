@@ -19,6 +19,7 @@ from rivretrieve._internal.source_series import (
     OutcomeStatus,
     RestrictionKind,
     RetrievalOutcome,
+    ScopeState,
     SeriesScope,
     SeriesWindow,
     stable_id,
@@ -211,10 +212,18 @@ def _inventory_recovery(
     later: list[RetrievalOutcome],
     inventories: tuple[InventorySnapshot, ...],
     diagnostic_scope: SeriesScope | None,
+    new_outcome_ids: frozenset[str],
+    new_inventory_ids: frozenset[str],
+    call_aliases: dict[str, set[str]],
 ) -> tuple[RequestedInterval, ...]:
     """Require acquired complete membership before recovering an unknown scope."""
-    recovered = []
+    recovered: list[RequestedInterval] = []
     later_ids = {"retrieval-outcome:" + new.outcome_id for new in later}
+    later_calls = _expand_call_references(
+        {call for new in later if new.status in _SUCCESS for call in new.calls},
+        call_aliases,
+    )
+    later_call_refs = {"source-call:" + call for call in later_calls}
     for inventory in inventories:
         scope = inventory.scope
         if (
@@ -222,24 +231,40 @@ def _inventory_recovery(
             or inventory.completeness is not InventoryCompleteness.COMPLETE
             or inventory.window is None
             or inventory.window.axis != item.window.axis
-            or (scope.predicates and (diagnostic_scope is None or scope.predicates != diagnostic_scope.predicates))
+            or scope.state is not ScopeState.ACTIVE
             or scope.station_ids != (item.station_id,)
             or scope.product_ids != (item.product_id,)
         ):
             continue
         if diagnostic_scope is not None:
-            if scope != diagnostic_scope:
-                continue
-        elif scope.restriction is not RestrictionKind.ALL:
-            selector = item.requested_selector
-            if selector is None or (
-                (scope.series_ids != (selector.value,) or scope.variants)
-                if selector.kind == "series_id"
-                else (scope.variants != (selector.value,) or scope.series_ids)
+            if (
+                scope.provider_ids != diagnostic_scope.provider_ids
+                or not set(scope.predicates).issubset(diagnostic_scope.predicates)
+                or (
+                    scope.restriction is not RestrictionKind.ALL
+                    and (
+                        scope.restriction != diagnostic_scope.restriction
+                        or scope.series_ids != diagnostic_scope.series_ids
+                        or scope.variants != diagnostic_scope.variants
+                    )
+                )
             ):
                 continue
+        else:
+            if scope.predicates:
+                continue
+            if scope.restriction is not RestrictionKind.ALL:
+                selector = item.requested_selector
+                if selector is None or (
+                    (scope.series_ids != (selector.value,) or scope.variants)
+                    if selector.kind == "series_id"
+                    else (scope.variants != (selector.value,) or scope.series_ids)
+                ):
+                    continue
         if (
             not later_ids.intersection(inventory.evidence)
+            and not later_call_refs.intersection(inventory.evidence)
+            and not (inventory.snapshot_id in new_inventory_ids and item.outcome_id not in new_outcome_ids)
             and not (
                 inventory.acquired_at is not None
                 and item.retrieved_at is not None
@@ -252,33 +277,42 @@ def _inventory_recovery(
             )
         ):
             continue
-        members = inventory.members
-        if item.series_id is not None:
-            if item.series_id not in members:
-                continue
-            members = (item.series_id,)
-        facts_by_member = dict(inventory.member_facts)
         interval = RequestedInterval(inventory.window.start, inventory.window.end, axis=inventory.window.axis)
-        if all(
-            member in facts_by_member
-            and all(
-                not remainder(
-                    interval,
-                    tuple(
-                        _interval(new)
-                        for new in later
-                        if new.series_id == member
-                        and fact in new.facts_ids
-                        and new.status in _SUCCESS
-                        and new.coverage == "interval"
-                        and new.window.axis == interval.axis
-                    ),
-                )
-                for fact in facts_by_member[member]
-            )
-            for member in members
-        ):
+        if item.series_id is not None:
+            if item.series_id not in inventory.members:
+                recovered.append(interval)
+                continue
+            members: tuple[str, ...] = (item.series_id,)
+        elif not inventory.members:
             recovered.append(interval)
+            continue
+        else:
+            members = inventory.members
+        facts_by_member = dict(inventory.member_facts)
+        remaining: tuple[RequestedInterval, ...] = (interval,)
+        for member in members:
+            member_facts = facts_by_member.get(member)
+            if not member_facts:
+                remaining = ()
+                break
+            for fact in member_facts:
+                covered = tuple(
+                    _interval(new)
+                    for new in later
+                    if new.series_id == member
+                    and fact in new.facts_ids
+                    and new.status in _SUCCESS
+                    and new.coverage == "interval"
+                    and new.window.axis == interval.axis
+                )
+                uncovered = remainder(interval, covered)
+                if uncovered:
+                    remaining = tuple(piece for current in remaining for piece in remainder(current, uncovered))
+                    if not remaining:
+                        break
+            if not remaining:
+                break
+        recovered.extend(remaining)
     return tuple(recovered)
 
 
@@ -339,7 +373,9 @@ def _diagnosis_parts(
     inventories: tuple[InventorySnapshot, ...],
     diagnostic_scope: SeriesScope | None,
     new_outcome_ids: frozenset[str],
+    new_inventory_ids: frozenset[str],
     recovered_inventory: tuple[RequestedInterval, ...],
+    call_aliases: dict[str, set[str]],
 ) -> tuple[RetrievalOutcome, ...]:
     pieces = []
     # Facts are independent replacement scopes. Unspecified facts cannot be
@@ -362,7 +398,15 @@ def _diagnosis_parts(
         )
         superseding += recovered_inventory
         if item.series_id is None or fact is None:
-            superseding += _inventory_recovery(item, later, inventories, diagnostic_scope)
+            superseding += _inventory_recovery(
+                item,
+                later,
+                inventories,
+                diagnostic_scope,
+                new_outcome_ids,
+                new_inventory_ids,
+                call_aliases,
+            )
         for interval in remainder(_interval(item), superseding):
             facts = (fact,) if fact is not None else ()
             if interval == _interval(item) and facts == item.facts_ids:
@@ -504,6 +548,7 @@ def compact_evidence(
                 prior = diagnostic_scopes.setdefault(item.outcome_id, scope)
                 if prior != scope:
                     raise FatalContractError("One diagnostic outcome has conflicting acquisition scopes")
+    aliases = _source_call_aliases(source_calls)
     later_by_route: dict[tuple[str, str], list[RetrievalOutcome]] = {}
     retained: list[RetrievalOutcome] = []
     fragments: dict[str, tuple[RetrievalOutcome, ...]] = {}
@@ -522,7 +567,9 @@ def compact_evidence(
                 inventories,
                 diagnostic_scopes.get(item.outcome_id),
                 new_outcome_ids,
+                new_inventory_ids,
                 inventory_recoveries[item.outcome_id],
+                aliases,
             )
         fragments[item.outcome_id] = parts
         retained.extend(reversed(parts))
@@ -598,7 +645,6 @@ def compact_evidence(
     references.update(reference.removeprefix("source-call:") for item in inventories for reference in item.evidence)
     # A referenced attempt also depends on its payload acquisition, including
     # credential prerequisites and earlier retry attempts from that acquisition.
-    aliases = _source_call_aliases(source_calls)
     active_references = _expand_call_references(active_references, aliases)
     references = source_call_support(source_calls, references)
 

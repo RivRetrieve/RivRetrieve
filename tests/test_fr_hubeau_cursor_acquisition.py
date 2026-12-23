@@ -115,14 +115,20 @@ def test_incomplete_cursor_refuses_rows_retains_bytes_and_retries_uncovered_wind
         unresolved = next(outcome for outcome in partial.outcomes if outcome.status is OutcomeStatus.UNRESOLVED)
         definition = next(item for item in partial.source_series if item.series_id == unresolved.series_id)
         assert unresolved.facts_ids == tuple(item.facts_id for item in definition.facts)
-        assert unresolved.window.start == datetime(1999, 12, 30)
-        assert unresolved.window.end == datetime(2000, 1, 4, 23, 59, 59, 999999)
+        assert unresolved.window.start == datetime(2000, 1, 1)
+        assert unresolved.window.end == datetime(2000, 1, 2, 23, 59, 59, 999999)
         assert len(unresolved.calls) == 2
         assert set(unresolved.calls).issubset({call["call_id"] for call in partial.provenance.calls_made})
     assert any(issue.severity == "error" for issue in partial.issues)
     complete = run()
     assert len(transport.requests) == 3
     assert complete.canonical_rows.height == 1
+    if late != "fail":
+        assert [outcome.status for outcome in complete.outcomes] == [OutcomeStatus.SUCCESS]
+        assert complete.issues == ()
+        recovered_manifest = StoreReader().status(store, ProviderId("fr_hubeau")).manifest
+        assert [outcome.status for outcome in recovered_manifest.outcomes] == [OutcomeStatus.SUCCESS]
+        assert recovered_manifest.issues == ()
 
 
 def test_incomplete_hubeau_cursor_links_actual_http_retry_attempts():

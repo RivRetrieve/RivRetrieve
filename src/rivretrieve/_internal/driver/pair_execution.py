@@ -96,6 +96,112 @@ from rivretrieve._internal.time_axis import TimeAxis, axis_time_expression
 from rivretrieve._internal.transport import Transport, TransportFailure, TransportFailureReason
 
 _REAL_EXECUTE_PLANNED_ACQUISITION = execute_planned_acquisition
+_FAILURE_OUTCOME_STATUSES = (OutcomeStatus.FAILED, OutcomeStatus.UNSUPPORTED, OutcomeStatus.UNRESOLVED)
+
+
+def _issue_matches_outcomes(issue: Issue, outcomes: tuple[RetrievalOutcome, ...]) -> bool:
+    if not outcomes:
+        return False
+    details = issue.details or {}
+    explicit = details.get("outcome_id")
+    if explicit is not None:
+        return any(item.outcome_id == explicit for item in outcomes)
+    return any(
+        item.reason == issue.message
+        and all(
+            details.get(key) is None or details[key] == getattr(item, key)
+            for key in ("station_id", "product_id", "series_id")
+        )
+        for item in outcomes
+    )
+
+
+def _clip_acquisition_failure_outcomes(
+    fetched: SourceAcquisition,
+    group: tuple[_PairRetrieval, ...],
+) -> tuple[SourceAcquisition, dict[str, str]]:
+    pair_intervals = {(item.station, str(item.product)): item.interval for item in group}
+    clipped_outcome_ids: dict[str, str] = {}
+    clipped_outcomes: list[RetrievalOutcome] = []
+    for outcome in fetched.outcomes:
+        if outcome.status in _FAILURE_OUTCOME_STATUSES and outcome.window.axis is TimeAxis.NATIVE:
+            pair_interval = pair_intervals.get((outcome.station_id, outcome.product_id))
+            if pair_interval is not None:
+                overlap_start = max(pair_interval.start, outcome.window.start)
+                overlap_end = min(pair_interval.end, outcome.window.end)
+                if overlap_start <= overlap_end and (
+                    overlap_start != outcome.window.start or overlap_end != outcome.window.end
+                ):
+                    clipped_window = SeriesWindow(start=overlap_start, end=overlap_end, axis=outcome.window.axis)
+                    clipped_id = stable_id(outcome.outcome_id, clipped_window.model_dump_json(), *outcome.facts_ids)
+                    clipped_outcome_ids[outcome.outcome_id] = clipped_id
+                    clipped_outcomes.append(
+                        outcome.model_copy(update={"window": clipped_window, "outcome_id": clipped_id})
+                    )
+                    continue
+        clipped_outcomes.append(outcome)
+    if not clipped_outcome_ids:
+        return fetched, {}
+
+    original_inventory_ids = tuple(snapshot.snapshot_id for snapshot in fetched.inventories)
+    updated_inventories = list(fetched.inventories)
+    remapped_inventory_ids: dict[str, str] = {}
+    current_inventory_map: dict[str, str] = {}
+    for idx, snapshot in enumerate(updated_inventories):
+        remapped_evidence = tuple(
+            "retrieval-outcome:"
+            + clipped_outcome_ids.get(
+                reference.removeprefix("retrieval-outcome:"), reference.removeprefix("retrieval-outcome:")
+            )
+            if reference.startswith("retrieval-outcome:")
+            else reference
+            for reference in snapshot.evidence
+        )
+        if remapped_evidence != snapshot.evidence:
+            new_id = stable_id(original_inventory_ids[idx], *remapped_evidence)
+            current_inventory_map[snapshot.snapshot_id] = new_id
+            remapped_inventory_ids[original_inventory_ids[idx]] = new_id
+            updated_inventories[idx] = snapshot.model_copy(
+                update={"snapshot_id": new_id, "evidence": remapped_evidence}
+            )
+
+    for _ in range(len(updated_inventories)):
+        if not current_inventory_map:
+            break
+        changed = False
+        for idx, snapshot in enumerate(updated_inventories):
+            remapped_evidence = tuple(
+                "source-inventory:"
+                + current_inventory_map.get(
+                    reference.removeprefix("source-inventory:"), reference.removeprefix("source-inventory:")
+                )
+                if reference.startswith("source-inventory:")
+                else reference
+                for reference in snapshot.evidence
+            )
+            if remapped_evidence != snapshot.evidence:
+                new_id = stable_id(original_inventory_ids[idx], *remapped_evidence)
+                current_inventory_map[snapshot.snapshot_id] = new_id
+                remapped_inventory_ids[original_inventory_ids[idx]] = new_id
+                updated_inventories[idx] = snapshot.model_copy(
+                    update={"snapshot_id": new_id, "evidence": remapped_evidence}
+                )
+                changed = True
+        if not changed:
+            break
+
+    remapped_issues = tuple(
+        _remap_issue_evidence(issue, clipped_outcome_ids, remapped_inventory_ids) for issue in fetched.issues
+    )
+    return (
+        replace(
+            fetched,
+            outcomes=tuple(clipped_outcomes),
+            inventories=tuple(updated_inventories),
+            issues=remapped_issues,
+        ),
+        remapped_inventory_ids,
+    )
 
 
 def _execute_group_acquisition(
@@ -313,6 +419,18 @@ def _record_group_acquisition(
         group_state.acquisition = fetched
         group_state.fetched_index = _index_source_acquisition(fetched)
         non_payload_calls.extend(auxiliary_calls)
+    if isinstance(fetched, SourceAcquisition) and fetched.outcomes:
+        clipped_fetched, clipped_inventory_ids = _clip_acquisition_failure_outcomes(fetched, group)
+        if clipped_fetched is not fetched:
+            fetched = clipped_fetched
+            group_state.acquisition = fetched
+            group_state.fetched_index = _index_source_acquisition(fetched)
+            group_state.remapped_fetched_inventory_ids.update(clipped_inventory_ids)
+    fetched_failure_outcomes = (
+        tuple(item for item in fetched.outcomes if item.status in _FAILURE_OUTCOME_STATUSES)
+        if isinstance(fetched, SourceAcquisition)
+        else ()
+    )
     fetched_issue_start = len(ledger.all_issues)
     ledger.all_issues.extend(
         issue.model_copy(
@@ -325,7 +443,11 @@ def _record_group_acquisition(
                 }
             }
         )
-        if issue.code in {"source.inventory_unresolved", "source.request_failed"}
+        if (issue.details or {}).get("inventory_scope") is None
+        and (
+            issue.code in {"source.inventory_unresolved", "source.request_failed"}
+            or _issue_matches_outcomes(issue, fetched_failure_outcomes)
+        )
         else issue
         for issue in fetched.issues
     )
@@ -673,7 +795,12 @@ def _process_pair_acquisition_events(
                 severity="warning",
                 code="source.inventory_unresolved",
                 message=reason,
-                details={"station_id": station, "product_id": str(product)},
+                details={
+                    "station_id": station,
+                    "product_id": str(product),
+                    "outcome_id": outcome.outcome_id,
+                    "inventory_scope": pair_scope.model_dump(mode="json"),
+                },
                 provider_id=request.provider_id,
             )
         )
@@ -1207,8 +1334,17 @@ def _admit_parsed_payloads(
         ledger.record_inventories(admitted_snapshots, fresh=True)
         pair_admitted_parsed_inventories.extend(admitted_snapshots)
         group_state.recorded_inventory_ids.update(item.snapshot_id for item in admitted_snapshots)
+        admitted_failure_outcomes = tuple(
+            item for item in ledger.fresh_outcomes[parsed_outcome_start:] if item.status in _FAILURE_OUTCOME_STATUSES
+        )
+        pair_scope_json = pair_scope.model_dump(mode="json")
         admitted_issues = tuple(
-            _remap_issue_evidence(issue, admitted_outcome_ids, snapshot_id_map) for issue in parsed.issues
+            remapped.model_copy(update={"details": {**(remapped.details or {}), "inventory_scope": pair_scope_json}})
+            if (remapped.details or {}).get("inventory_scope") is None
+            and _issue_matches_outcomes(remapped, admitted_failure_outcomes)
+            else remapped
+            for issue in parsed.issues
+            for remapped in (_remap_issue_evidence(issue, admitted_outcome_ids, snapshot_id_map),)
         )
         parsed_issue_start = len(ledger.all_issues)
         ledger.all_issues.extend(admitted_issues)
