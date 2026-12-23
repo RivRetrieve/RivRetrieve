@@ -1295,10 +1295,12 @@ def _admit_parsed_payloads(
             for reference in snapshot.evidence
             if reference.startswith("retrieval-outcome:")
         }
-        ledger.supporting_outcomes.extend(
-            item
-            for item in parsed.outcomes
-            if item.outcome_id not in admitted_outcome_ids and item.outcome_id in inventory_outcome_ids
+        ledger.record_supporting_outcomes(
+            tuple(
+                item
+                for item in parsed.outcomes
+                if item.outcome_id not in admitted_outcome_ids and item.outcome_id in inventory_outcome_ids
+            )
         )
         for original_snapshot, snapshot in zip(parsed.inventories, acquired_snapshots, strict=True):
             evidence = tuple(

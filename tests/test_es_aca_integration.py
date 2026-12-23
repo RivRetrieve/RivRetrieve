@@ -15,8 +15,12 @@ import pytest
 
 import rivretrieve as rr
 from rivretrieve._internal import discovery
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.es_aca.series import response_series
 from rivretrieve._internal.request_policy import PolicyViolationError, RequestPolicy, ServicePolicyOverride
-from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus
+from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus, RequestedSelector
+from rivretrieve._internal.store import StoreRoot
+from rivretrieve._internal.store.integrity import inspect_integrity
 from rivretrieve._internal.transport import (
     TransportFailure,
     TransportFailureReason,
@@ -429,3 +433,151 @@ def test_public_fetch_ignores_response_origin_catalogue_placeholders(
     assert [o.status for o in res_empty.outcomes] == [OutcomeStatus.NO_MATCH]
     assert res_empty.outcomes[0].series_id is None
     assert res_empty.source_series == ()
+
+
+@pytest.mark.parametrize("selector_kind", ["series_id", "variant"])
+@pytest.mark.parametrize("cache_mode", ["bypass", "reuse"])
+@pytest.mark.parametrize("receipts", [False, True])
+def test_public_fetch_picked_response_series_single_chunk_empty(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    selector_kind: str,
+    cache_mode: str,
+    receipts: bool,
+) -> None:
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(cache_dir))
+
+    concrete = response_series(
+        station_id="EA089",
+        product_id="daily_discharge",
+        codi_variable="4343824",
+        descripcio_variable="EA089_Cabal riu Tordera",
+    )
+    sel = rr.find(provider="es_aca", station="EA089", quantity="discharge", frequency="P1D", on_issue="ignore")
+    if selector_kind == "series_id":
+        picked = rr.pick(sel, station="EA089", series_id=[concrete.series_id], on_issue="ignore")
+        expected_selector = RequestedSelector(kind="series_id", value=concrete.series_id)
+    else:
+        picked = rr.pick(sel, station="EA089", variant=["4343824"], on_issue="ignore")
+        expected_selector = RequestedSelector(kind="variant", value="4343824")
+
+    stub = _StubHttpClient(lambda req, _n: _json_response(req, []))
+    monkeypatch.setattr(discovery, "HttpClient", lambda *args, **kwargs: stub)
+
+    res = rr.fetch(
+        picked,
+        start="1990-01-01",
+        end="1990-01-05",
+        cache=cache_mode,
+        receipts=receipts,
+        on_issue="ignore",
+    )
+
+    assert len(stub.requests) == 1
+    assert res.data.height == 0
+    assert len(res.outcomes) == 1
+    assert res.outcomes[0].status is OutcomeStatus.NO_MATCH
+    assert res.outcomes[0].requested_selector == expected_selector
+    assert res.supporting_outcomes == ()
+    warning_codes = [issue.code for issue in res.issues if issue.severity != "info"]
+    assert warning_codes == ["source.no_match"]
+    assert len(res.provenance.calls_made) == 1
+    if cache_mode == "reuse":
+        sealed = inspect_integrity(StoreRoot(cache_dir / "es_aca" / "store"), ProviderId("es_aca"))
+        assert len(sealed.store.manifest.outcomes) == 1
+        assert sealed.store.manifest.outcomes[0].status is OutcomeStatus.NO_MATCH
+        assert sealed.supporting_outcomes == ()
+
+
+@pytest.mark.parametrize("empty_first", [False, True])
+@pytest.mark.parametrize("cache_mode", ["bypass", "reuse"])
+@pytest.mark.parametrize("receipts", [False, True])
+def test_public_fetch_picked_response_series_multichunk_partial_empty(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    empty_first: bool,
+    cache_mode: str,
+    receipts: bool,
+) -> None:
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(cache_dir))
+
+    concrete = response_series(
+        station_id="EA089",
+        product_id="daily_discharge",
+        codi_variable="4343824",
+        descripcio_variable="EA089_Cabal riu Tordera",
+    )
+    early_row = {
+        ":id": "d-early",
+        "dia": "2015-06-01T00:00:00.000",
+        "codi_estacio": "EA089",
+        "tipus_variable": "Cabal riu",
+        "codi_variable": "4343824",
+        "descripcio_variable": "EA089_Cabal riu Tordera",
+        "nivell_qualitat": "NQ_REV1",
+        "valor": "3.250",
+        "unitat_mesura": "m³/s",
+    }
+    late_row = {
+        ":id": "d-late",
+        "dia": "2024-06-01T00:00:00.000",
+        "codi_estacio": "EA089",
+        "tipus_variable": "Cabal riu",
+        "codi_variable": "4343824",
+        "descripcio_variable": "EA089_Cabal riu Tordera",
+        "nivell_qualitat": "NQ_REV1",
+        "valor": "6.750",
+        "unitat_mesura": "m³/s",
+    }
+
+    def _handler(request: TransportRequest, _n: int) -> TransportResponse:
+        where = str((request.params or {}).get("$where", ""))
+        is_first_chunk = "2014-01-01" in where
+        if empty_first:
+            return _json_response(request, [] if is_first_chunk else [late_row])
+        return _json_response(request, [early_row] if is_first_chunk else [])
+
+    sel = rr.find(provider="es_aca", station="EA089", quantity="discharge", frequency="P1D", on_issue="ignore")
+    picked = rr.pick(sel, station="EA089", series_id=[concrete.series_id], on_issue="ignore")
+
+    stub = _StubHttpClient(_handler)
+    monkeypatch.setattr(discovery, "HttpClient", lambda *args, **kwargs: stub)
+
+    res = rr.fetch(
+        picked,
+        start="2014-01-01",
+        end="2025-12-31",
+        cache=cache_mode,
+        receipts=receipts,
+        on_issue="raise",
+    )
+
+    expected_value = 6.75 if empty_first else 3.25
+    assert len(stub.requests) == 2
+    assert res.data["value"].to_list() == pytest.approx([expected_value])
+    assert [o.status for o in res.outcomes] == [OutcomeStatus.SUCCESS]
+    assert res.outcomes[0].series_id == concrete.series_id
+    assert res.supporting_outcomes == ()
+    assert [issue for issue in res.issues if issue.severity != "info"] == []
+
+    if cache_mode == "reuse":
+        sealed = inspect_integrity(StoreRoot(cache_dir / "es_aca" / "store"), ProviderId("es_aca"))
+        assert [o.status for o in sealed.store.manifest.outcomes] == [OutcomeStatus.SUCCESS]
+        assert sealed.supporting_outcomes == ()
+        offline = _StubHttpClient(lambda req, _n: AssertionError(f"Unexpected HTTP call: {req}"))
+        monkeypatch.setattr(discovery, "HttpClient", lambda *args, **kwargs: offline)
+        warm = rr.fetch(
+            picked,
+            start="2014-01-01",
+            end="2025-12-31",
+            cache="reuse",
+            receipts=receipts,
+            on_issue="raise",
+        )
+        assert len(offline.requests) == 0
+        assert warm.data["value"].to_list() == pytest.approx([expected_value])
+        assert [o.status for o in warm.outcomes] == [OutcomeStatus.SUCCESS]
+        assert warm.supporting_outcomes == ()
+        assert [issue for issue in warm.issues if issue.severity != "info"] == []
