@@ -81,6 +81,7 @@ for provider_id in provider_ids:
     frames.append(rr.metadata(selections[-1]))
     if provider_id in {
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "be_wal",
         "bg_nimh",
@@ -89,16 +90,26 @@ for provider_id in provider_ids:
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_bayern",
+        "de_niwis",
         "de_pegelonline",
+        "de_rlp",
         "ee_est",
         "es_aca",
+        "es_cedex",
         "fr_hubeau",
         "ie_opw",
+        "il_iwa",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lt_lhmt",
+        "lv_lvgmc",
         "no_nve",
+        "se_smhi",
+        "uk_ea",
         "uk_nrfa",
         "usgs_nwis",
     }:
@@ -189,6 +200,26 @@ assert bg_nimh_summary["water_body_name"] == "Огоста"
 assert bg_nimh_summary["drainage_area_km2"] is None
 assert bg_nimh_summary["elevation_m"] is None
 
+de_niwis_rp = rr.metadata(rr.find(provider="de_niwis", station="DESM_DERP2375010200"), extra=True).row(0, named=True)
+assert de_niwis_rp["station_name"] == "Minfeld"
+assert de_niwis_rp["water_body_name"] == "Dierbach"
+assert de_niwis_rp["crs"] == "unknown"
+assert de_niwis_rp["drainage_area_km2"] == 312.0
+assert de_niwis_rp["elevation_m"] == 130.19
+assert de_niwis_rp["elevation_datum"] == "DHHN2016"
+assert de_niwis_rp["landcode"] == "DERP"
+assert de_niwis_rp["lizenz"] == "cc-by/4.0"
+
+de_niwis_mv = rr.metadata(rr.find(provider="de_niwis", station="DESM_DEMV04803.5"), extra=True).row(0, named=True)
+assert de_niwis_mv["station_name"] == "Klempenow_Straßenbrücke"
+assert de_niwis_mv["water_body_name"] == "Tollense"
+assert de_niwis_mv["crs"] == "unknown"
+assert de_niwis_mv["drainage_area_km2"] == 1409.0
+assert de_niwis_mv["elevation_m"] == 1.0
+assert de_niwis_mv["elevation_datum"] == "SNN76"
+assert de_niwis_mv["landcode"] == "DEMV"
+assert de_niwis_mv["lizenz"] == "cc by-sa 3.0"
+
 it_bolzano_active = rr.metadata(rr.find(provider="it_bolzano", station="89940PG"), extra=True).row(0, named=True)
 assert it_bolzano_active["station_name"] == "ADIGE A SALORNO"
 assert it_bolzano_active["ALT"] == 205.57
@@ -217,12 +248,63 @@ assert ee_est_summary["water_body_name"] == "Ahja jõgi"
 assert ee_est_summary["drainage_area_km2"] == 896.51
 assert ee_est_summary["elevation_m"] is None
 
+es_cedex_summary = rr.metadata(rr.find(provider="es_cedex", station="1510"), extra=True).row(0, named=True)
+assert es_cedex_summary["station_name"] == "ESCABANAS"
+assert es_cedex_summary["water_body_name"] == "CEE"
+assert es_cedex_summary["drainage_area_km2"] == 5.0
+assert es_cedex_summary["elevation_m"] == 13.0
+assert es_cedex_summary["elevation_datum"] is None
+assert es_cedex_summary["gr_cuenca"] == "GALICIA COSTA"
+assert es_cedex_summary["suprcnc"] == 102.0
+es_cedex_zero = rr.metadata(rr.find(provider="es_cedex", station="1299"), extra=True).row(0, named=True)
+assert es_cedex_zero["station_name"] == "SANTIANES DE TORNIN"
+assert es_cedex_zero["drainage_area_km2"] == 463.0
+assert es_cedex_zero["elevation_m"] == 0.0
+assert es_cedex_zero["elevation_datum"] is None
+assert es_cedex_zero["observ1"] == "FALTA FIABILIDAD EN CURVA DE GASTO, NO SE PUBLICAN Q PARA TODAS LAS H"
+
 ie_opw_summary = rr.metadata(rr.find(provider="ie_opw", station="01041"), extra=True).row(0, named=True)
 assert ie_opw_summary["station_name"] == "Sandy Mills"
 assert ie_opw_summary["water_body_name"] == "DEELE"
 assert ie_opw_summary["CATCHMENT_SIZE"] == "113.00 km²"
 assert ie_opw_summary["drainage_area_km2"] == 113.0
 assert ie_opw_summary["elevation_m"] is None
+
+il_iwa_banyas = rr.metadata(rr.find(provider="il_iwa", station="30110"), extra=True).row(0, named=True)
+assert il_iwa_banyas["station_name"] == "בניאס-שמורת הטבע"
+assert il_iwa_banyas["water_body_name"] is None
+assert il_iwa_banyas["drainage_area_km2"] == 99999.0
+assert il_iwa_banyas["elevation_m"] is None
+assert il_iwa_banyas["crs"] == "EPSG:4326"
+assert il_iwa_banyas["תחום התנקזות של נחל ראשי"] == "חרמון"
+assert il_iwa_banyas["שם אנגלית"] == "BANYAS-THE NATURE RESERVE"
+il_iwa_haroa = rr.metadata(rr.find(provider="il_iwa", station="23103"), extra=True).row(0, named=True)
+assert il_iwa_haroa["station_name"] == "הרועה - הר הנגב 6"
+assert il_iwa_haroa["drainage_area_km2"] == 0.0
+assert il_iwa_haroa["elevation_m"] is None
+assert il_iwa_haroa["תחום התנקזות של נחל ראשי"] == "בשור"
+il_iwa_natuf = rr.metadata(rr.find(provider="il_iwa", station="17141"), extra=True).row(0, named=True)
+assert il_iwa_natuf["station_name"] == "נטוף - אתר גשר הכביש"
+assert il_iwa_natuf["latitude"] is None
+assert il_iwa_natuf["longitude"] is None
+assert il_iwa_natuf["crs"] == "unknown"
+assert il_iwa_natuf["drainage_area_km2"] is None
+assert il_iwa_natuf["תחום התנקזות של נחל ראשי"] == "ירקון"
+assert il_iwa_natuf["שטח משותף"] is None
+
+is_imo_v10 = rr.metadata(rr.find(provider="is_imo", station="V10"), extra=True).row(0, named=True)
+assert is_imo_v10["station_name"] == "Svartá, Reykjafoss"
+assert is_imo_v10["water_body_name"] == "Svartá"
+assert is_imo_v10["drainage_area_km2"] is None
+assert is_imo_v10["elevation_m"] is None
+assert is_imo_v10["station_elevation"] == 40.0
+is_imo_v486 = rr.metadata(rr.find(provider="is_imo", station="V486"), extra=True).row(0, named=True)
+assert is_imo_v486["water_body_name"] == "---"
+assert is_imo_v486["elevation_m"] is None
+is_imo_v159 = rr.metadata(rr.find(provider="is_imo", station="V159"), extra=True).row(0, named=True)
+assert is_imo_v159["station_elevation"] == 0.0
+assert is_imo_v159["elevation_m"] is None
+assert is_imo_v159["elevation_datum"] is None
 
 it_arpae_summary = rr.metadata(rr.find(provider="it_arpae", station="11255"), extra=True).row(0, named=True)
 assert it_arpae_summary["station_name"] == "Bobbio"
@@ -237,6 +319,35 @@ assert it_piemonte_summary["drainage_area_km2"] == 3976.0
 assert it_piemonte_summary["elevation_m"] == 240.0
 it_piemonte_fallback = rr.find(provider="it_piemonte", station="PIE-004233-901")
 assert rr.metadata(it_piemonte_fallback).row(0, named=True)["drainage_area_km2"] == 213.0
+
+de_rlp_summary = rr.metadata(rr.find(provider="de_rlp", station="2718040300"), extra=True).row(0, named=True)
+assert de_rlp_summary["station_name"] == "Altenahr"
+assert de_rlp_summary["water_body_name"] == "Ahr"
+assert de_rlp_summary["drainage_area_km2"] is None
+assert de_rlp_summary["elevation_m"] == 160.522
+assert de_rlp_summary["elevation_datum"] == "DHHN2016"
+assert de_rlp_summary["pnp"] == "160,522(DHHN2016)"
+de_rlp_burgen = rr.metadata(rr.find(provider="de_rlp", station="2698070000"), extra=True).row(0, named=True)
+assert de_rlp_burgen["elevation_m"] == 88977.0
+assert de_rlp_burgen["elevation_datum"] == "DHHN2016"
+assert de_rlp_burgen["pnp"] == "88977(DHHN2016)"
+
+it_sir_auto = rr.metadata(rr.find(provider="it_sir", station="TOS01004659"), extra=True).row(0, named=True)
+assert it_sir_auto["station_name"] == "Nave di Rosano"
+assert it_sir_auto["water_body_name"] == "Arno"
+assert abs(it_sir_auto["drainage_area_km2"] - 4095.076777207081) < 1e-9
+assert it_sir_auto["elevation_m"] == 78.84
+assert it_sir_auto["elevation_datum"] is None
+assert it_sir_auto["zero_idrometrico"] == 72.27
+assert it_sir_auto["provincia"] == "FI"
+assert it_sir_auto["zona"] == "A3"
+it_sir_trad = rr.metadata(rr.find(provider="it_sir", station="TOS10004860"), extra=True).row(0, named=True)
+assert it_sir_trad["station_name"] == "Burgianico"
+assert it_sir_trad["water_body_name"] == "Brana"
+assert it_sir_trad["drainage_area_km2"] is None
+assert it_sir_trad["elevation_m"] is None
+assert it_sir_trad["zero_idrometrico"] is None
+assert it_sir_trad["provincia"] == "PT"
 
 thames = rr.metadata(rr.find(provider="uk_nrfa", station="39001")).row(0, named=True)
 assert thames["elevation_m"] == 4.7

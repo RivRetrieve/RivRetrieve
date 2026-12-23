@@ -155,6 +155,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | Provider | Observation kind | Required credential variables | Stations | Available pairs | Unknown pairs | Unavailable pairs |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
 | `ar_ina` | live | none | 829 | 2611 | 8166 | 0 |
+| `ar_snih` | live | none | 778 | 3665 | 3337 | 0 |
 | `at_ehyd` | live | none | 746 | 4837 | 3369 | 0 |
 | `au_bom` | live | none | 8120 | 94412 | 51748 | 0 |
 | `ba_fhmzbih` | live | none | 60 | 132 | 48 | 0 |
@@ -166,24 +167,34 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `cl_dga` | bulk store | none | 784 | 1568 | 0 | 0 |
 | `co_ideam` | live | none | 1372 | 19690 | 0 | 7750 |
 | `cz_chmi` | live | none | 831 | 0 | 4155 | 0 |
+| `de_bayern` | live | none | 593 | 4940 | 2176 | 0 |
+| `de_niwis` | live | none | 395 | 785 | 5 | 0 |
 | `de_pegelonline` | live | none | 764 | 1098 | 2722 | 0 |
+| `de_rlp` | live | none | 138 | 501 | 51 | 0 |
 | `dk_vanda` | live | none | 1565 | 1733 | 2962 | 0 |
 | `ee_est` | live | none | 60 | 1032 | 0 | 48 |
 | `es_aca` | live | none | 91 | 310 | 0 | 0 |
+| `es_cedex` | bulk store | none | 1508 | 2832 | 0 | 184 |
 | `fi_syke` | live | none | 2543 | 2543 | 5086 | 0 |
 | `fr_hubeau` | live | none | 7347 | 15283 | 5014 | 0 |
 | `fr_hydroportail` | live | none | 6409 | 59 | 12759 | 0 |
 | `ie_opw` | live | none | 385 | 3788 | 0 | 832 |
+| `il_iwa` | live | none | 459 | 1024 | 1271 | 0 |
+| `is_imo` | live | none | 67 | 187 | 0 | 11 |
 | `it_arpae` | live | none | 380 | 525 | 0 | 0 |
 | `it_bolzano` | live | none | 55 | 150 | 0 | 0 |
 | `it_piemonte` | live | none | 144 | 1334 | 0 | 0 |
+| `it_sir` | live | none | 223 | 6 | 364 | 0 |
 | `lt_lhmt` | live | none | 97 | 0 | 194 | 0 |
+| `lv_lvgmc` | live | none | 74 | 137 | 11 | 0 |
 | `nl_rws` | live | none | 689 | 911 | 4601 | 0 |
 | `no_nve` | live | `NVE_API_KEY` | 4902 | 14847 | 0 | 29271 |
 | `pe_senamhi` | live | none | 771 | 1170 | 10395 | 0 |
 | `pl_imgw` | bulk store | none | 1301 | 0 | 3903 | 0 |
+| `se_smhi` | live | none | 878 | 7 | 2005 | 0 |
 | `si_arso` | live | none | 619 | 5628 | 0 | 5514 |
 | `th_thaiwater` | live | none | 825 | 1096 | 554 | 0 |
+| `uk_ea` | live | none | 2984 | 0 | 12502 | 0 |
 | `uk_nrfa` | live | none | 1604 | 9052 | 0 | 0 |
 | `usgs_nwis` | live | none | 29625 | 63469 | 0 | 114281 |
 
@@ -206,6 +217,15 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `ar_ina` | `stage_monthly_mean` | `m` |
 | `ar_ina` | `stage_monthly_min` | `m` |
 | `ar_ina` | `stage_weekly_mean` | `m` |
+| `ar_snih` | `discharge_annual_max_daily_mean` | `m3/s` |
+| `ar_snih` | `discharge_annual_min_daily_mean` | `m3/s` |
+| `ar_snih` | `discharge_daily_max_instantaneous` | `m3/s` |
+| `ar_snih` | `discharge_daily_mean` | `m3/s` |
+| `ar_snih` | `discharge_daily_min_instantaneous` | `m3/s` |
+| `ar_snih` | `discharge_monthly_mean` | `m3/s` |
+| `ar_snih` | `stage` | `m` |
+| `ar_snih` | `stage_telemetry_raw` | `m` |
+| `ar_snih` | `water_temperature` | `degC` |
 | `at_ehyd` | `owf_abfl_monatsmaxima` | `m3/s` |
 | `at_ehyd` | `owf_abfl_monatsminima` | `m3/s` |
 | `at_ehyd` | `owf_abfl_tagesmittel` | `m3/s` |
@@ -373,11 +393,29 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `cz_chmi` | `stage_daily_mean` | `m` |
 | `cz_chmi` | `stage_hourly_mean` | `m` |
 | `cz_chmi` | `water_temperature_daily_mean` | `degC` |
+| `de_bayern` | `discharge_daily_max` | `m3/s` |
+| `de_bayern` | `discharge_daily_mean` | `m3/s` |
+| `de_bayern` | `discharge_daily_min` | `m3/s` |
+| `de_bayern` | `discharge_subdaily` | `m3/s` |
+| `de_bayern` | `stage_daily_max` | `m` |
+| `de_bayern` | `stage_daily_mean` | `m` |
+| `de_bayern` | `stage_daily_min` | `m` |
+| `de_bayern` | `stage_subdaily` | `m` |
+| `de_bayern` | `temperature_daily_max` | `degC` |
+| `de_bayern` | `temperature_daily_mean` | `degC` |
+| `de_bayern` | `temperature_daily_min` | `degC` |
+| `de_bayern` | `temperature_subdaily` | `degC` |
+| `de_niwis` | `abfluss` | `m3/s` |
+| `de_niwis` | `wasserstand` | `m` |
 | `de_pegelonline` | `Q` | `m3/s` |
 | `de_pegelonline` | `TRM` | `cm` |
 | `de_pegelonline` | `TRM_WT` | `degC` |
 | `de_pegelonline` | `W` | `unknown` |
 | `de_pegelonline` | `WT` | `degC` |
+| `de_rlp` | `P15_Q` | `m3/s` |
+| `de_rlp` | `P15_W` | `m` |
+| `de_rlp` | `PTM_Q` | `m3/s` |
+| `de_rlp` | `PTM_W` | `m` |
 | `dk_vanda` | `discharge` | `m3/s` |
 | `dk_vanda` | `stage` | `m` |
 | `dk_vanda` | `temperature` | `degC` |
@@ -403,6 +441,8 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `es_aca` | `5min_stage` | `m` |
 | `es_aca` | `daily_discharge` | `m3/s` |
 | `es_aca` | `daily_stage` | `m` |
+| `es_cedex` | `altura` | `m` |
+| `es_cedex` | `caudal` | `m3/s` |
 | `fi_syke` | `discharge_reported` | `m3/s` |
 | `fi_syke` | `stage_reported` | `m` |
 | `fi_syke` | `water_temperature_reported` | `degC` |
@@ -424,6 +464,22 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `ie_opw` | `water_temperature_daily_mean` | `degC` |
 | `ie_opw` | `water_temperature_daily_min` | `degC` |
 | `ie_opw` | `water_temperature_instantaneous` | `degC` |
+| `il_iwa` | `hidrograph_event_discharge` | `m3/s` |
+| `il_iwa` | `hidrograph_event_stage` | `m` |
+| `il_iwa` | `level_discharge_daily_discharge` | `m3/s` |
+| `il_iwa` | `maxdischarge_annual_peak_discharge` | `m3/s` |
+| `il_iwa` | `maxdischarge_annual_peak_stage` | `m` |
+| `is_imo` | `Q_U_FULL_SITE` | `m3/s` |
+| `is_imo` | `Q_U_FULL_STATION` | `m3/s` |
+| `is_imo` | `TWATER_L` | `degC` |
+| `is_imo` | `W_L_BR_S` | `m` |
+| `is_imo` | `W_L_LB_S` | `m` |
+| `is_imo` | `W_L_LB_S1` | `m` |
+| `is_imo` | `W_L_LB_S2` | `m` |
+| `is_imo` | `W_L_RD` | `m` |
+| `is_imo` | `W_L_SK` | `m` |
+| `is_imo` | `W_L_SK2` | `m` |
+| `is_imo` | `W_U_FULL_STATION` | `m` |
 | `it_arpae` | `discharge_daily_mean` | `m3/s` |
 | `it_arpae` | `discharge_daily_mean_realtime` | `m3/s` |
 | `it_arpae` | `discharge_subdaily_realtime` | `m3/s` |
@@ -458,8 +514,13 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `it_piemonte` | `stage_canal_daily` | `m` |
 | `it_piemonte` | `stage_daily` | `m` |
 | `it_piemonte` | `stage_hourly_realtime` | `m` |
+| `it_sir` | `discharge_daily` | `m3/s` |
+| `it_sir` | `stage_daily` | `m` |
+| `it_sir` | `stage_daily_historical` | `m` |
 | `lt_lhmt` | `discharge_daily_mean` | `m3/s` |
 | `lt_lhmt` | `stage_daily_mean` | `m` |
+| `lv_lvgmc` | `stage_hourly_mean` | `m` |
+| `lv_lvgmc` | `water_temperature_hourly_mean` | `degC` |
 | `nl_rws` | `discharge_m3s_gem24h` | `m3/s` |
 | `nl_rws` | `discharge_m3s_nvt` | `m3/s` |
 | `nl_rws` | `stage_nap_gem24h` | `m` |
@@ -495,6 +556,10 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `pl_imgw` | `discharge_daily` | `m3/s` |
 | `pl_imgw` | `stage_daily` | `m` |
 | `pl_imgw` | `water_temperature_daily` | `degC` |
+| `se_smhi` | `discharge_15min` | `m3/s` |
+| `se_smhi` | `discharge_daily` | `m3/s` |
+| `se_smhi` | `discharge_monthly` | `m3/s` |
+| `se_smhi` | `water_temperature` | `degC` |
 | `si_arso` | `archive_discharge_daily` | `m3/s` |
 | `si_arso` | `archive_discharge_monthly_max` | `m3/s` |
 | `si_arso` | `archive_discharge_monthly_min` | `m3/s` |
@@ -515,6 +580,17 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `si_arso` | `operational_temperature_hourly` | `degC` |
 | `th_thaiwater` | `discharge_reported` | `m3/s` |
 | `th_thaiwater` | `stage_reported` | `m` |
+| `uk_ea` | `discharge_15min_instantaneous` | `m3/s` |
+| `uk_ea` | `discharge_daily_max` | `m3/s` |
+| `uk_ea` | `discharge_daily_mean` | `m3/s` |
+| `uk_ea` | `discharge_daily_min` | `m3/s` |
+| `uk_ea` | `stage_15min_instantaneous` | `m` |
+| `uk_ea` | `stage_daily_max` | `m` |
+| `uk_ea` | `stage_daily_min` | `m` |
+| `uk_ea` | `water_temperature_15min_instantaneous` | `degC` |
+| `uk_ea` | `water_temperature_daily_max` | `degC` |
+| `uk_ea` | `water_temperature_daily_mean` | `degC` |
+| `uk_ea` | `water_temperature_daily_min` | `degC` |
 | `uk_nrfa` | `amax-flow` | `m3/s` |
 | `uk_nrfa` | `amax-stage` | `m` |
 | `uk_nrfa` | `gauging-flow` | `m3/s` |

@@ -590,9 +590,17 @@ def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt
             "ch_foen",
             "cl_dga",
             "co_ideam",
+            "de_niwis",
+            "de_rlp",
             "es_aca",
+            "es_cedex",
+            "il_iwa",
+            "is_imo",
+            "it_sir",
             "pe_senamhi",
+            "se_smhi",
             "si_arso",
+            "uk_ea",
         }:
             import json
 

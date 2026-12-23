@@ -78,6 +78,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     providers_root = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers"
     expected_station_products = {
         "ar_ina": (10_777, 0, 0),
+        "ar_snih": (7_002, 0, 0),
         "at_ehyd": (8_206, 0, 0),
         "ba_fhmzbih": (180, 0, 0),
         "be_wal": (20_956, 0, 0),
@@ -89,23 +90,33 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "cl_dga": (1_568, 0, 0),
         "co_ideam": (27_440, 0, 0),
         "cz_chmi": (4_155, 0, 0),
+        "de_bayern": (7_116, 0, 0),
+        "de_niwis": (790, 0, 0),
         "de_pegelonline": (3_820, 0, 0),
+        "de_rlp": (552, 0, 0),
         "ee_est": (1_080, 0, 0),
         "es_aca": (310, 310, 310),
+        "es_cedex": (3_016, 0, 0),
         # Native inventories acquired 2026-09-21; these are snapshot checks.
         "fr_hubeau": (20_297, 0, 0),
         "fr_hydroportail": (12_818, 0, 0),
         "ie_opw": (4_620, 0, 0),
+        "il_iwa": (2_295, 0, 0),
+        "is_imo": (198, 187, 187),
         "it_arpae": (525, 496, 525),
         "it_piemonte": (1_334, 1_219, 1_219),
+        "it_sir": (370, 0, 0),
         "lt_lhmt": (194, 0, 0),
+        "lv_lvgmc": (148, 0, 0),
         "nl_rws": (5_512, 0, 0),
         "no_nve": (44_118, 0, 0),
         "pl_imgw": (3_903, 0, 0),
+        "se_smhi": (2_012, 0, 0),
         "si_arso": (11_142, 4_038, 4_038),
         "th_thaiwater": (1_650, 0, 0),
         # Modern metadata UTC ranges do not establish calendar observation support.
         "usgs_nwis": (177_750, 0, 0),
+        "uk_ea": (12_502, 0, 0),
         "uk_nrfa": (9_052, 0, 0),
     }
     expected_station_product_columns = (
@@ -120,6 +131,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     )
     provider_ids = (
         "ar_ina",
+        "ar_snih",
         "at_ehyd",
         "ba_fhmzbih",
         "be_wal",
@@ -130,22 +142,32 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "cl_dga",
         "co_ideam",
         "cz_chmi",
+        "de_bayern",
+        "de_niwis",
         "de_pegelonline",
+        "de_rlp",
         "ee_est",
         "es_aca",
+        "es_cedex",
         "fr_hubeau",
         "fr_hydroportail",
         "ie_opw",
+        "il_iwa",
+        "is_imo",
         "it_arpae",
         "it_bolzano",
         "it_piemonte",
+        "it_sir",
         "lt_lhmt",
+        "lv_lvgmc",
         "nl_rws",
         "no_nve",
         "pl_imgw",
+        "se_smhi",
         "si_arso",
         "th_thaiwater",
         "usgs_nwis",
+        "uk_ea",
         "uk_nrfa",
     )
     expected_provider_terms: dict[str, tuple[str | None, str | None]] = dict.fromkeys(provider_ids, (None, None))
@@ -154,6 +176,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["be_wal"] = (
         None,
         "« Sources des données : Service public de Wallonie » ou « Sources des données : SPW »",
+    )
+    expected_provider_terms["ar_snih"] = (
+        None,
+        "Sin embargo, la utilización, reproducción, modificación o distribución de los conjuntos de datos supone siempre la obligación de reconocer, citar y/o enlazar a la entidad SIPH y/o a la/s otras redes que contribuyen al portal web, como fuente de los conjuntos de datos.",
     )
     expected_provider_terms["bg_nimh"] = (
         None,
@@ -176,6 +202,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         None,
         "Cal citar la font de la informació de la manera següent: Generalitat de Catalunya. Departament de [nom departament]. [organisme autònom, empresa pública], llevat dels casos en què hi hagi una llicència específica, on caldrà reconèixer-ne l'autoria i la titularitat dels drets d'explotació.",
     )
+    expected_provider_terms["es_cedex"] = (
+        None,
+        "Fuente: «© Ministerio para la Transición Ecológica y el Reto Demográfico»",
+    )
     expected_provider_terms["ca_eccc"] = (
         "Use of any Information indicates your acceptance of the terms below. The Information Provider grants you a worldwide, royalty-free, perpetual, non-exclusive licence to use the Information, including for commercial purposes, subject to the terms below.",
         "For real-time data retrieved from the Wateroffice web site:“Extracted from the Environment and Climate Change Canada Real-time Hydrometric Data web site (https://wateroffice.ec.gc.ca/mainmenu/real_time_data_index_e.html) on [DATE]” For historical data retrieved from the Wateroffice web site:“Extracted from the Environment and Climate Change Canada Historical Hydrometric Data web site (https://wateroffice.ec.gc.ca/mainmenu/historical_data_index_e.html) on [DATE]” For historical data retrieved from the MDB file:“Extracted from Environment and Climate Change Canada’s HYDAT.mdb, released on [DATE]”",
@@ -184,10 +214,15 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "Produkty Českého hydrometeorologického ústavu dostupné na těchto webových stránkách podléhají licenci Creative Commons 4.0 CC-BY.",
         "Dílo smíte sdílet a upravovat za podmínky uvedení původu (zdroje ČHMÚ).",
     )
+    expected_provider_terms["de_bayern"] = (
+        "Namensnennung 4.0 International (CC BY 4.0)",
+        "Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de",
+    )
     expected_provider_terms["de_pegelonline"] = (
         "Informationen, Produkte oder Dienste, die Sie von dieser Website erhalten, dürfen übernommen werden. Dies geschieht auf der Grundlage der Lizenz DL-DE->Zero-2.0",
         None,
     )
+    expected_provider_terms["de_rlp"] = ("CC BY 4.0", None)
     expected_provider_terms["fr_hubeau"] = (
         "La réutilisation des Jeux de données est régie par la licence ouverte Etalab, https://www.etalab.gouv.fr/licence-ouverte-open-licence. Les Jeux de données sont donc librement et gratuitement utilisables et réutilisables, y compris dans un but commercial.",
         "L'utilisateur de ces données doit néanmoins veiller à citer l'auteur des Jeux de données.",
@@ -196,9 +231,14 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "Per Meteo LT API teikiami duomenys (toliau – duomenys) yra viešai prieinami ir nemokami visuomeniniam naudojimui, platinimui ir tolimesniam apdorojimui, laikantis šių duomenų naudojimo sąlygų: 1) duomenys, jeigu nenustatyta kitaip, teikiami pagal Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0) tarptautinę duomenų naudojimo licenciją, būtina susipažinti su licencijos sąlygomis;",
         "5) publikuojant, pakartotinai atkartojant ar kitaip naudojant duomenis, būtina nurodyti, kad duomenų šaltinis yra Tarnyba. Nenurodant duomenų šaltinio, gali būti nutraukta prieiga prie duomenų.",
     )
+    expected_provider_terms["lv_lvgmc"] = ("CC0-1.0", None)
     expected_provider_terms["usgs_nwis"] = (
         "USGS-authored or produced data and information are considered to be in the U.S. Public Domain.",
         "Example of how to cite USGS Water Data for the Nation in general: U.S. Geological Survey, [2024], USGS Water Data for the Nation: U.S. Geological Survey National Water Information System database, accessed [April 8, 2024], at https://doi.org/10.5066/F7P55KJN.",
+    )
+    expected_provider_terms["se_smhi"] = (
+        "Creative commons Erkännande 4.0 SE",
+        None,
     )
     expected_provider_terms["si_arso"] = (
         "Podatki so dostopni pod Creative Commons - Attribution 4.0 International (CC BY 4.0) licenco. (https://creativecommons.org/licenses/by/4.0)",
@@ -208,6 +248,11 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "CC BY 4.0",
         "Contains Irish Public Sector Information licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence (source http://waterlevel.ie/hydro-data/ - provided by the Office of Public Works.)",
     )
+    expected_provider_terms["il_iwa"] = (None, "בשימוש במידע, עליך לציין את מקור המידע.")
+    expected_provider_terms["is_imo"] = (
+        "CC BY 4.0",
+        "When open data from the Icelandic Meteorological Office is used under this licence, the source of the information (the Icelandic Meteorological Office), the name of the dataset, and the licence terms must always be cited.",
+    )
     expected_provider_terms["it_arpae"] = (
         "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
         "citare la fonte, indicando “Arpae Emilia-Romagna” e l’indirizzo URL: https://www.arpae.it/, e segnalare se sono state apportate modifiche; fornire un link alla licenza (https://creativecommons.org/licenses/by/4.0/deed.it)",
@@ -215,6 +260,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["it_piemonte"] = (
         "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
         "Fonte: Arpa Piemonte - www.arpa.piemonte.it",
+    )
+    expected_provider_terms["it_sir"] = (
+        "Creative Commons Attribuzione-CondividiAlloStessoModo 4.0 Internazionale (CC BY-SA 4.0)",
+        "Settore Idrologico e Geologico Regionale (SIR) - Regione Toscana. Dati distribuiti con licenza Creative Commons CC BY-SA 4.0.",
     )
     expected_provider_terms["nl_rws"] = (
         "Op de inhoud van deze website is de Creative Commons zero verklaring (CC0) van toepassing. Dit houdt in dat hergebruik van de inhoud van deze site is toegestaan, tenzij bij een bepaald onderdeel staat aangegeven dat een auteursrechtelijke uitzondering van toepassing is.",
@@ -230,6 +279,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         None,
     )
     expected_provider_terms["cl_dga"] = (None, None)
+    expected_provider_terms["uk_ea"] = (
+        "OGL 3",
+        "© Environment Agency copyright and/or database right 2015. All rights reserved.",
+    )
     expected_provider_terms["uk_nrfa"] = (
         "Click-Through Licence for Access to UK National River Flow Archive Data "
         "Available from the UK Centre for Ecology & Hydrology",
