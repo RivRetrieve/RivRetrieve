@@ -1134,3 +1134,56 @@ def test_is_imo_numeric_guards_handle_binary_zarr_floats(
             assert changed.rows.height == baseline.rows.height
             assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
             assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize("mutation", (*BAD, "huge_5000_integer", "null", "boolean", "zero", "finite"))
+def test_es_aca_numeric_values_fail_closed_and_accept_finite_values(mutation: str) -> None:
+    from datetime import UTC
+
+    from rivretrieve._internal.providers.es_aca.config import EsAcaRequestCoordinates
+    from rivretrieve._internal.providers.es_aca.config import config as es_aca_config
+    from rivretrieve._internal.providers.es_aca.parse import parse as es_aca_parse
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    cfg = es_aca_config()
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2018, 5, 15, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2018, 5, 16, 23, 59, 59, 999999)),
+    )
+    origin = SourceCallOrigin(
+        "https://analisi.transparenciacatalunya.cat/resource/hprm-xuw7.json",
+        {},
+        200,
+        datetime(2026, 12, 22, 0, 0, tzinfo=UTC),
+        "application/json",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    coords = SourceCoordinates(EsAcaRequestCoordinates("hprm-xuw7", "daily", ("Cabal riu",)))
+
+    def _payload(raw_token: str) -> Payload:
+        body = (
+            '[{"dia":"2018-05-15T00:00:00.000","codi_estacio":"EA089","tipus_variable":"Cabal riu",'
+            '"codi_variable":"4343824","descripcio_variable":"EA089_Cabal riu","nivell_qualitat":"NQ_REV1",'
+            f'"valor":{raw_token},"unitat_mesura":"m³/s"}},'
+            '{"dia":"2018-05-16T00:00:00.000","codi_estacio":"EA089","tipus_variable":"Cabal riu",'
+            '"codi_variable":"4343824","descripcio_variable":"EA089_Cabal riu","nivell_qualitat":"NQ_REV1",'
+            '"valor":"6.653","unitat_mesura":"m³/s"}]'
+        ).encode()
+        return Payload(coords, (("EA089", ProductId("daily_discharge")),), win, body, origin, ())
+
+    baseline = es_aca_parse(_payload('"8.846"'), cfg)
+    assert baseline.rows.height == 2
+
+    token = {**TOKENS, "huge_5000_integer": "9" * 5000, "boolean": "true"}[mutation]
+    changed = es_aca_parse(_payload(token), cfg)
+
+    if mutation in (*BAD, "huge_5000_integer", "null", "boolean"):
+        assert changed.rows.height == 0
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.FAILED]
+        assert any(issue.code == "source.unsupported_structure" for issue in changed.issues)
+    else:
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 2
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))

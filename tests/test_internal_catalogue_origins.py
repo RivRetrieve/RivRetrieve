@@ -292,6 +292,7 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
             ProviderId("de_rlp"),
             ProviderId("dk_vanda"),
             ProviderId("ee_est"),
+            ProviderId("es_aca"),
             ProviderId("es_cedex"),
             ProviderId("fi_syke"),
             ProviderId("fr_hubeau"),

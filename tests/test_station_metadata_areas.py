@@ -41,6 +41,7 @@ SOURCE_FIELDS = {
     "de_rlp": ("station_id", {}),
     "dk_vanda": ("stationId", {"catchmentAreaKm2": "km2"}),
     "ee_est": ("kkr_kood", {"area": "km2"}),
+    "es_aca": ("COD_ESTACION_USR", {"Superfície de conca drenada": None}),
     "es_cedex": ("station_id", {"suprest": "km²", "suprcnc": "km²"}),
     "fi_syke": ("Paikka_Id", {}),
     "fr_hubeau": ("code_station", {"superficie_topo": None, "superficie_reelle": None}),
@@ -187,6 +188,8 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
                 if provider == "dk_vanda"
                 else "maintenance/catalogue/ee_est/official"
                 if provider == "ee_est"
+                else "maintenance/catalogue/es_aca/official"
+                if provider == "es_aca"
                 else "maintenance/catalogue/es_cedex/official/native.parquet"
                 if provider == "es_cedex"
                 else "maintenance/catalogue/fi_syke/official"
@@ -255,6 +258,8 @@ def test_projection_preserves_every_native_scalar(provider: str, retained_eviden
         if provider == "dk_vanda"
         else retained_evidence_root / "maintenance/catalogue/ee_est/official/native.parquet"
         if provider == "ee_est"
+        else retained_evidence_root / "maintenance/catalogue/es_aca/official/native.parquet"
+        if provider == "es_aca"
         else retained_evidence_root / "maintenance/catalogue/es_cedex/official/native.parquet"
         if provider == "es_cedex"
         else retained_evidence_root / "maintenance/catalogue/fi_syke/official/native.parquet"

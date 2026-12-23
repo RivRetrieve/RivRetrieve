@@ -56,6 +56,7 @@ _PROVENANCE_PROVIDER_IDS = {
     "de_rlp",
     "dk_vanda",
     "ee_est",
+    "es_aca",
     "es_cedex",
     "fr_hubeau",
     "fr_hydroportail",

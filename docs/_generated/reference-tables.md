@@ -173,6 +173,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `de_rlp` | live | none | 138 | 501 | 51 | 0 |
 | `dk_vanda` | live | none | 1565 | 1733 | 2962 | 0 |
 | `ee_est` | live | none | 60 | 1032 | 0 | 48 |
+| `es_aca` | live | none | 91 | 310 | 0 | 0 |
 | `es_cedex` | bulk store | none | 1508 | 2832 | 0 | 184 |
 | `fi_syke` | live | none | 2543 | 2543 | 5086 | 0 |
 | `fr_hubeau` | live | none | 7347 | 15283 | 5014 | 0 |
@@ -436,6 +437,10 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `ee_est` | `water_temperature_hourly_max` | `degC` |
 | `ee_est` | `water_temperature_hourly_mean` | `degC` |
 | `ee_est` | `water_temperature_hourly_min` | `degC` |
+| `es_aca` | `5min_discharge` | `m3/s` |
+| `es_aca` | `5min_stage` | `m` |
+| `es_aca` | `daily_discharge` | `m3/s` |
+| `es_aca` | `daily_stage` | `m` |
 | `es_cedex` | `altura` | `m` |
 | `es_cedex` | `caudal` | `m3/s` |
 | `fi_syke` | `discharge_reported` | `m3/s` |

@@ -95,6 +95,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "de_pegelonline": (3_820, 0, 0),
         "de_rlp": (552, 0, 0),
         "ee_est": (1_080, 0, 0),
+        "es_aca": (310, 310, 310),
         "es_cedex": (3_016, 0, 0),
         # Native inventories acquired 2026-09-21; these are snapshot checks.
         "fr_hubeau": (20_297, 0, 0),
@@ -146,6 +147,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "de_pegelonline",
         "de_rlp",
         "ee_est",
+        "es_aca",
         "es_cedex",
         "fr_hubeau",
         "fr_hydroportail",
@@ -195,6 +197,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
     expected_provider_terms["ee_est"] = (
         "CC-BY 4.0",
         "Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile.",
+    )
+    expected_provider_terms["es_aca"] = (
+        None,
+        "Cal citar la font de la informació de la manera següent: Generalitat de Catalunya. Departament de [nom departament]. [organisme autònom, empresa pública], llevat dels casos en què hi hagi una llicència específica, on caldrà reconèixer-ne l'autoria i la titularitat dels drets d'explotació.",
     )
     expected_provider_terms["es_cedex"] = (
         None,

@@ -592,6 +592,7 @@ def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt
             "co_ideam",
             "de_niwis",
             "de_rlp",
+            "es_aca",
             "es_cedex",
             "il_iwa",
             "is_imo",

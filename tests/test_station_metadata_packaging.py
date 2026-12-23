@@ -95,6 +95,7 @@ for provider_id in provider_ids:
         "de_pegelonline",
         "de_rlp",
         "ee_est",
+        "es_aca",
         "es_cedex",
         "fr_hubeau",
         "ie_opw",
@@ -246,6 +247,16 @@ assert ee_est_summary["station_name"] == "Ahja HJ"
 assert ee_est_summary["water_body_name"] == "Ahja jõgi"
 assert ee_est_summary["drainage_area_km2"] == 896.51
 assert ee_est_summary["elevation_m"] is None
+
+es_aca_summary = rr.metadata(rr.find(provider="es_aca", station="EA089"), extra=True).row(0, named=True)
+assert es_aca_summary["station_name"] == "Aforament - Qualitat - Fogars de la Selva (Can Simó)"
+assert es_aca_summary["water_body_name"] is None
+assert es_aca_summary["drainage_area_km2"] is None
+assert es_aca_summary["elevation_m"] is None
+assert es_aca_summary["DESC_CUENCA"] == "LA TORDERA"
+assert es_aca_summary["Superfície de conca drenada"] == 776.56
+es_aca_retired = rr.metadata(rr.find(provider="es_aca", station="EA072a"), extra=True).row(0, named=True)
+assert es_aca_retired["Superfície de conca drenada"] is None
 
 es_cedex_summary = rr.metadata(rr.find(provider="es_cedex", station="1510"), extra=True).row(0, named=True)
 assert es_cedex_summary["station_name"] == "ESCABANAS"

@@ -104,6 +104,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "de_pegelonline",
         "de_rlp",
         "ee_est",
+        "es_aca",
         "es_cedex",
         "ie_opw",
         "il_iwa",
