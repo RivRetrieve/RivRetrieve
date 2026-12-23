@@ -13,7 +13,7 @@ def test_ci_workflow_covers_locked_and_fresh_environments_with_expected_triggers
     workflow = yaml.load((ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     on_config = workflow["on"]
     assert on_config["push"]["branches"] == ["main"]
-    assert on_config["pull_request"]["branches"] == ["main"]
+    assert "pull_request" not in on_config
     assert isinstance(on_config["schedule"], list) and len(on_config["schedule"]) == 1
     cron = on_config["schedule"][0]["cron"]
     assert len(cron.split()) == 5

@@ -16,8 +16,8 @@ package sources on pull requests and pushes to `main` and `port/**`.
 `.github/workflows/test.yml` runs formatting, linting, type checking, and
 `pytest --logic-only` against the locked environment, and also runs
 `pytest --logic-only` in a fresh environment resolved directly from
-`pyproject.toml` against public PyPI. It runs on pushes to `main`, pull requests
-targeting `main`, a weekly schedule, and manual dispatch.
+`pyproject.toml` against public PyPI. It runs on pushes to `main`, a weekly
+schedule, and manual dispatch.
 
 ```sh
 uv sync --extra map
