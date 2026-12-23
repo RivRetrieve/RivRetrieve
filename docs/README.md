@@ -41,6 +41,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [Peru: SENAMHI](providers/pe_senamhi.md)
 - [Poland: IMGW-PIB](providers/pl_imgw.md)
 - [Slovenia: ARSO](providers/si_arso.md)
+- [Spain (Catalonia): Agència Catalana de l'Aigua (ACA)](providers/es_aca.md)
 - [Switzerland: FOEN](providers/ch_foen.md)
 - [Thailand: ThaiWater](providers/th_thaiwater.md)
 - [United Kingdom: NRFA](providers/uk_nrfa.md)
