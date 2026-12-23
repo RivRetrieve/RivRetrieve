@@ -789,7 +789,8 @@ def test_catalogue_certification_helpers_compare_parquet_frames_and_verify_own_c
     committed_parquet = committed_dir / "source_series.parquet"
     rebuilt_parquet = tmp_path / "source_series.parquet"
     frame = pl.read_parquet(committed_parquet)
-    frame.write_parquet(rebuilt_parquet)
+    assert frame.height > 1
+    frame.write_parquet(rebuilt_parquet, compression="uncompressed")
     assert rebuilt_parquet.read_bytes() != committed_parquet.read_bytes()
     assert_catalogue_file_equivalent("source_series.parquet", rebuilt_parquet, committed_parquet)
 
@@ -798,11 +799,10 @@ def test_catalogue_certification_helpers_compare_parquet_frames_and_verify_own_c
     with pytest.raises(AssertionError):
         assert_catalogue_file_equivalent("source_series.parquet", reordered_cols, committed_parquet)
 
-    if frame.height > 1:
-        reordered_rows = tmp_path / "reordered_rows.parquet"
-        frame.reverse().write_parquet(reordered_rows)
-        with pytest.raises(AssertionError):
-            assert_catalogue_file_equivalent("source_series.parquet", reordered_rows, committed_parquet)
+    reordered_rows = tmp_path / "reordered_rows.parquet"
+    frame.reverse().write_parquet(reordered_rows)
+    with pytest.raises(AssertionError):
+        assert_catalogue_file_equivalent("source_series.parquet", reordered_rows, committed_parquet)
 
     changed_value = tmp_path / "changed_value.parquet"
     first_col = frame.columns[0]
@@ -820,7 +820,7 @@ def test_catalogue_certification_helpers_compare_parquet_frames_and_verify_own_c
 
     copied_dir = tmp_path / "copied_catalogue"
     shutil.copytree(committed_dir, copied_dir)
-    frame.write_parquet(copied_dir / "source_series.parquet")
+    frame.write_parquet(copied_dir / "source_series.parquet", compression="uncompressed")
     with pytest.raises(AssertionError):
         verify_croissant_distribution_digests(copied_dir)
 
