@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -279,14 +279,19 @@ def _reconcile_acquired_inventories(
                 ):
                     reasons.append("A matching admitted member lacks successful coverage in this acquisition")
         reason = "; ".join(dict.fromkeys(reasons)) if reasons else None
+        linked_outcomes = tuple(
+            outcome
+            for outcome in scoped_outcomes
+            if not (outcome.status is OutcomeStatus.NO_MATCH and outcome.requested_selector is not None)
+        )
         evidence = (
             *snapshot.evidence,
             f"source-inventory:{snapshot.snapshot_id}",
-            *(f"retrieval-outcome:{outcome.outcome_id}" for outcome in scoped_outcomes),
+            *(f"retrieval-outcome:{outcome.outcome_id}" for outcome in linked_outcomes),
         )
         instants = tuple(
             instant
-            for instant in (snapshot.acquired_at, *(outcome.retrieved_at for outcome in scoped_outcomes))
+            for instant in (snapshot.acquired_at, *(outcome.retrieved_at for outcome in linked_outcomes))
             if instant is not None
         )
         reconciled.append(
@@ -895,19 +900,24 @@ def _project_returned_evidence(
     return evidence, tuple(item for key, item in definitions.items() if key in needed)
 
 
-def _finite_selector_assessments(
+def _dedupe_outcomes(items: Sequence[RetrievalOutcome]) -> tuple[RetrievalOutcome, ...]:
+    unique: dict[str, RetrievalOutcome] = {}
+    for item in items:
+        previous = unique.setdefault(item.outcome_id, item)
+        if previous != item:
+            raise FatalContractError("Conflicting acquisition outcome identities")
+    return tuple(unique.values())
+
+
+def _assess_finite_selectors(
     provider_id: ProviderId,
     assessments: list[tuple[SeriesScope, SeriesWindow]],
     definitions: dict[str, SourceSeries],
     inventories: list[InventorySnapshot],
     outcomes: list[RetrievalOutcome],
-    issues: list[Issue],
-) -> tuple[RetrievalOutcome, ...]:
-    """Account for each finite caller member without inventing a source identity."""
-    previous = {item.outcome_id for item in outcomes if item.requested_selector is not None}
-    outcomes[:] = [item for item in outcomes if item.requested_selector is None]
-    issues[:] = [item for item in issues if (item.details or {}).get("outcome_id") not in previous]
-    generated = []
+) -> tuple[tuple[RetrievalOutcome, ...], tuple[Issue, ...]]:
+    generated: list[RetrievalOutcome] = []
+    generated_issues: list[Issue] = []
     for scope, window in assessments:
         if scope.restriction is not RestrictionKind.EXPLICIT:
             continue
@@ -994,7 +1004,7 @@ def _finite_selector_assessments(
                 requested_selector=selector,
             )
             generated.append(outcome)
-            issues.append(
+            generated_issues.append(
                 Issue(
                     severity="warning",
                     code="source.no_match" if settled else "source.inventory_unresolved",
@@ -1009,8 +1019,25 @@ def _finite_selector_assessments(
                     provider_id=provider_id,
                 )
             )
+    return tuple(generated), tuple(generated_issues)
+
+
+def _finite_selector_assessments(
+    provider_id: ProviderId,
+    assessments: list[tuple[SeriesScope, SeriesWindow]],
+    definitions: dict[str, SourceSeries],
+    inventories: list[InventorySnapshot],
+    outcomes: list[RetrievalOutcome],
+    issues: list[Issue],
+) -> tuple[RetrievalOutcome, ...]:
+    """Account for each finite caller member without inventing a source identity."""
+    previous = {item.outcome_id for item in outcomes if item.requested_selector is not None}
+    outcomes[:] = [item for item in outcomes if item.requested_selector is None]
+    issues[:] = [item for item in issues if (item.details or {}).get("outcome_id") not in previous]
+    generated, generated_issues = _assess_finite_selectors(provider_id, assessments, definitions, inventories, outcomes)
     outcomes.extend(generated)
-    return tuple(generated)
+    issues.extend(generated_issues)
+    return generated
 
 
 def _result_metadata(
@@ -1020,7 +1047,12 @@ def _result_metadata(
     outcomes: list[RetrievalOutcome],
     *,
     requested_pairs: frozenset[tuple[str, ProductId]] | None = None,
-) -> tuple[tuple[SourceSeries, ...], tuple[InventorySnapshot, ...], tuple[RetrievalOutcome, ...]]:
+) -> tuple[
+    tuple[SourceSeries, ...],
+    tuple[InventorySnapshot, ...],
+    tuple[RetrievalOutcome, ...],
+    tuple[RetrievalOutcome, ...],
+]:
     selected_ids = {
         item.series_id
         for item in definitions.values()
@@ -1034,9 +1066,9 @@ def _result_metadata(
         if identity_scope.matches(item)
         and (requested_pairs is None or (item.station_id, ProductId(item.product_id)) in requested_pairs)
     }
-    retained_outcomes = tuple(
-        item
-        for item in outcomes
+    retained_outcomes: list[RetrievalOutcome] = []
+    excluded_outcomes: list[RetrievalOutcome] = []
+    for item in _dedupe_outcomes(outcomes):
         if (
             (
                 item.series_id is None
@@ -1044,10 +1076,13 @@ def _result_metadata(
             )
             or item.series_id in selected_ids
             or (item.status not in (OutcomeStatus.SUCCESS, OutcomeStatus.EMPTY) and item.series_id in requested_ids)
-        )
-    )
+        ):
+            retained_outcomes.append(item)
+        else:
+            excluded_outcomes.append(item)
     return (
         tuple(definitions.values()),
         tuple({item.snapshot_id: item for item in inventories}.values()),
-        tuple({item.outcome_id: item for item in retained_outcomes}.values()),
+        tuple(retained_outcomes),
+        tuple(excluded_outcomes),
     )

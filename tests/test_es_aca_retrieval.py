@@ -31,6 +31,7 @@ from rivretrieve._internal.engine import (
     ZoneValue,
     _make_fetch_window,
 )
+from rivretrieve._internal.observations import ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.es_aca import config as es_aca_config
 from rivretrieve._internal.providers.es_aca import fetch as es_aca_fetch
@@ -58,6 +59,7 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 from rivretrieve._internal.store import StoreRoot
+from rivretrieve._internal.store.integrity import inspect_integrity
 from rivretrieve._internal.transport import (
     HttpMethod,
     ReplaySafety,
@@ -866,3 +868,169 @@ def test_concrete_known_series_and_settlement_exclude_response_origin_placeholde
     assert settled_obs == (concrete,)
     assert [o.status for o in outcomes_obs] == [OutcomeStatus.SUCCESS]
     assert outcomes_obs[0].series_id == concrete.series_id
+
+
+@pytest.mark.parametrize("selector_kind", ["series_id", "variant"])
+@pytest.mark.parametrize("cache_mode", ["bypass", "reuse"])
+@pytest.mark.parametrize("receipt_mode", [ReceiptMode.OMIT, ReceiptMode.INCLUDE])
+def test_driver_drive_es_aca_single_chunk_empty_explicit_selector(
+    tmp_path: Path,
+    selector_kind: str,
+    cache_mode: str,
+    receipt_mode: ReceiptMode,
+) -> None:
+    concrete = response_series(
+        station_id="EA089",
+        product_id="daily_discharge",
+        codi_variable="4343824",
+        descripcio_variable="EA089_Cabal riu Tordera",
+    )
+    selector_value = concrete.series_id if selector_kind == "series_id" else "4343824"
+    scope = SeriesScope(
+        provider_ids=(ProviderId("es_aca"),),
+        station_ids=("EA089",),
+        product_ids=("daily_discharge",),
+        restriction=RestrictionKind.EXPLICIT,
+        series_ids=(concrete.series_id,) if selector_kind == "series_id" else (),
+        variants=("4343824",) if selector_kind == "variant" else (),
+    )
+    req = ObservationRequest(
+        provider_id=ProviderId("es_aca"),
+        stations=("EA089",),
+        products=(ProductId("daily_discharge"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(1990, 1, 1)),
+            WindowEndpoint.from_datetime(datetime(1990, 1, 5)),
+        ),
+        scope=scope,
+    )
+    transport = _RecordingTransport(lambda r, _n: _json_response(r, []))
+    store = StoreRoot(tmp_path / "store")
+
+    res = drive(
+        req,
+        _EsAcaStages(),
+        provenance=_provenance(req),
+        receipts=receipt_mode,
+        transport=transport,
+        cache=cache_mode,
+        store=store,
+    )
+
+    assert len(transport.requests) == 1
+    assert res.canonical_rows.height == 0
+    assert len(res.outcomes) == 1
+    assert res.outcomes[0].status is OutcomeStatus.NO_MATCH
+    assert res.outcomes[0].requested_selector == RequestedSelector(kind=selector_kind, value=selector_value)
+    assert res.supporting_outcomes == ()
+    assert [issue.code for issue in res.issues] == ["source.no_match"]
+    assert len(res.provenance.calls_made) == 1
+    if cache_mode == "reuse":
+        sealed = inspect_integrity(store, ProviderId("es_aca"))
+        assert len(sealed.store.manifest.outcomes) == 1
+        assert sealed.store.manifest.outcomes[0].status is OutcomeStatus.NO_MATCH
+        assert sealed.supporting_outcomes == ()
+
+
+@pytest.mark.parametrize("empty_first", [False, True])
+@pytest.mark.parametrize("cache_mode", ["bypass", "reuse"])
+@pytest.mark.parametrize("receipt_mode", [ReceiptMode.OMIT, ReceiptMode.INCLUDE])
+def test_driver_drive_es_aca_multichunk_partial_empty_explicit_series_id(
+    tmp_path: Path,
+    empty_first: bool,
+    cache_mode: str,
+    receipt_mode: ReceiptMode,
+) -> None:
+    concrete = response_series(
+        station_id="EA089",
+        product_id="daily_discharge",
+        codi_variable="4343824",
+        descripcio_variable="EA089_Cabal riu Tordera",
+    )
+    early_row = {
+        ":id": "d-early",
+        "dia": "2015-06-01T00:00:00.000",
+        "codi_estacio": "EA089",
+        "tipus_variable": "Cabal riu",
+        "codi_variable": "4343824",
+        "descripcio_variable": "EA089_Cabal riu Tordera",
+        "nivell_qualitat": "NQ_REV1",
+        "valor": "2.400",
+        "unitat_mesura": "m³/s",
+    }
+    late_row = {
+        ":id": "d-late",
+        "dia": "2024-06-01T00:00:00.000",
+        "codi_estacio": "EA089",
+        "tipus_variable": "Cabal riu",
+        "codi_variable": "4343824",
+        "descripcio_variable": "EA089_Cabal riu Tordera",
+        "nivell_qualitat": "NQ_REV1",
+        "valor": "4.800",
+        "unitat_mesura": "m³/s",
+    }
+
+    def _handler(request: TransportRequest, _n: int) -> TransportResponse:
+        where = str((request.params or {}).get("$where", ""))
+        is_first_chunk = "2014-01-01" in where
+        if empty_first:
+            return _json_response(request, [] if is_first_chunk else [late_row])
+        return _json_response(request, [early_row] if is_first_chunk else [])
+
+    scope = SeriesScope(
+        provider_ids=(ProviderId("es_aca"),),
+        station_ids=("EA089",),
+        product_ids=("daily_discharge",),
+        restriction=RestrictionKind.EXPLICIT,
+        series_ids=(concrete.series_id,),
+    )
+    req = ObservationRequest(
+        provider_id=ProviderId("es_aca"),
+        stations=("EA089",),
+        products=(ProductId("daily_discharge"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2014, 1, 1)),
+            WindowEndpoint.from_datetime(datetime(2025, 12, 31)),
+        ),
+        scope=scope,
+    )
+    transport = _RecordingTransport(_handler)
+    store = StoreRoot(tmp_path / "store")
+
+    res = drive(
+        req,
+        _EsAcaStages(),
+        provenance=_provenance(req),
+        receipts=receipt_mode,
+        transport=transport,
+        cache=cache_mode,
+        store=store,
+    )
+
+    expected_value = 4.8 if empty_first else 2.4
+    assert len(transport.requests) == 2
+    assert res.canonical_rows["value"].to_list() == pytest.approx([expected_value])
+    assert [o.status for o in res.outcomes] == [OutcomeStatus.SUCCESS]
+    assert res.outcomes[0].series_id == concrete.series_id
+    assert res.supporting_outcomes == ()
+    assert res.issues == ()
+
+    if cache_mode == "reuse":
+        sealed = inspect_integrity(store, ProviderId("es_aca"))
+        assert [o.status for o in sealed.store.manifest.outcomes] == [OutcomeStatus.SUCCESS]
+        assert sealed.supporting_outcomes == ()
+        offline = _RecordingTransport(lambda r, _n: (_ for _ in ()).throw(AssertionError(f"Unexpected call: {r}")))
+        warm = drive(
+            req,
+            _EsAcaStages(),
+            provenance=_provenance(req),
+            receipts=receipt_mode,
+            transport=offline,
+            cache="reuse",
+            store=store,
+        )
+        assert len(offline.requests) == 0
+        assert warm.canonical_rows["value"].to_list() == pytest.approx([expected_value])
+        assert [o.status for o in warm.outcomes] == [OutcomeStatus.SUCCESS]
+        assert warm.supporting_outcomes == ()
+        assert warm.issues == ()

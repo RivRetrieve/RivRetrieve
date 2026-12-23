@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from rivretrieve._internal.driver.reuse import _snapshot_matches
+from rivretrieve._internal.driver.reuse import _assess_finite_selectors, _dedupe_outcomes, _snapshot_matches
 from rivretrieve._internal.driver.windows import _merge_definitions
-from rivretrieve._internal.issues import Issue
+from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.source_series import (
     InventorySnapshot,
@@ -88,6 +88,56 @@ class _EvidenceLedger:
             self.outcomes_by_pair.setdefault((item.station_id, item.product_id), []).append(item)
         if fresh:
             self.fresh_outcomes.extend(items)
+
+    def record_supporting_outcomes(self, items: Sequence[RetrievalOutcome]) -> None:
+        if not items:
+            return
+        self.supporting_outcomes[:] = _dedupe_outcomes((*self.supporting_outcomes, *items))
+
+    def apply_finite_selector_assessments(
+        self,
+        provider_id: ProviderId,
+        assessments: list[tuple[SeriesScope, SeriesWindow]],
+    ) -> tuple[RetrievalOutcome, ...]:
+        recorded = _dedupe_outcomes((*self.outcomes, *self.fresh_outcomes))
+        stripped = tuple(item for item in recorded if item.requested_selector is not None)
+        stripped_ids = {item.outcome_id for item in stripped}
+        if stripped_ids:
+            self.outcomes[:] = [item for item in self.outcomes if item.outcome_id not in stripped_ids]
+            self.fresh_outcomes[:] = [item for item in self.fresh_outcomes if item.outcome_id not in stripped_ids]
+            for pair_key, pair_outcomes in list(self.outcomes_by_pair.items()):
+                remaining = [item for item in pair_outcomes if item.outcome_id not in stripped_ids]
+                if remaining:
+                    self.outcomes_by_pair[pair_key] = remaining
+                else:
+                    del self.outcomes_by_pair[pair_key]
+            self.all_issues[:] = [
+                item for item in self.all_issues if (item.details or {}).get("outcome_id") not in stripped_ids
+            ]
+        generated, generated_issues = _assess_finite_selectors(
+            provider_id, assessments, self.definitions, self.inventories, self.outcomes
+        )
+        self.record_outcomes(generated, fresh=True)
+        self.all_issues.extend(generated_issues)
+        if stripped:
+            active_by_id = {item.outcome_id: item for item in _dedupe_outcomes(self.outcomes)}
+            for item in stripped:
+                active = active_by_id.get(item.outcome_id)
+                if active is not None and active != item:
+                    raise FatalContractError("Conflicting acquisition outcome identities")
+            inventory_outcome_ids = {
+                reference.removeprefix("retrieval-outcome:")
+                for snapshot in self.inventories
+                for reference in snapshot.evidence
+                if reference.startswith("retrieval-outcome:")
+            }
+            demoted = tuple(
+                item
+                for item in stripped
+                if item.outcome_id in inventory_outcome_ids and item.outcome_id not in active_by_id
+            )
+            self.record_supporting_outcomes(demoted)
+        return generated
 
     def _index_inventory_snapshot(self, item: InventorySnapshot, *, prepend: bool = False) -> None:
         if len(item.scope.station_ids) == 1 and len(item.scope.product_ids) == 1:

@@ -50,6 +50,7 @@ from rivretrieve._internal.driver.provenance import (
     _unique_calls,
 )
 from rivretrieve._internal.driver.reuse import (
+    _dedupe_outcomes,
     _finite_selector_assessments,
     _overlaps,
     _project_returned_evidence,
@@ -477,16 +478,7 @@ def drive(
         )
         del group_state
 
-    ledger.fresh_outcomes.extend(
-        _finite_selector_assessments(
-            request.provider_id,
-            planned.finite_assessments,
-            ledger.definitions,
-            ledger.inventories,
-            ledger.outcomes,
-            ledger.all_issues,
-        )
-    )
+    ledger.apply_finite_selector_assessments(request.provider_id, planned.finite_assessments)
     if cache == "bypass":
         _combine_bypass_contributions(bypass_pending, ledger.fresh_outcomes, ledger.outcomes)
         bypass_pending.clear()
@@ -518,7 +510,7 @@ def drive(
         ledger=ledger,
         receipt_entries=receipt_entries,
     )
-    _, retained_inventories, retained_outcomes = _result_metadata(
+    _, retained_inventories, retained_outcomes, excluded_outcomes = _result_metadata(
         scope, ledger.definitions, ledger.inventories, ledger.outcomes, requested_pairs=requested_pairs
     )
     series_defs = tuple(ledger.definitions.values())
@@ -577,7 +569,7 @@ def drive(
         + converted.issues,
         acquired_calls,
         held=held_evidence,
-        supporting_outcomes=tuple(ledger.supporting_outcomes),
+        supporting_outcomes=_dedupe_outcomes((*ledger.supporting_outcomes, *excluded_outcomes)),
     )
     # Current invocation attempts are evidence even when padding establishes no
     # admitted outcome. Only held acquisition history is request-projected.
