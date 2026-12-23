@@ -250,9 +250,10 @@ distribution, and creation of derivative works are permitted, provided you cite
 the source, state the last update date of the information, avoid altering the
 content or distorting its meaning, and do not sublicense the data. Because the
 Socrata view metadata sets `licenseId: "SEE_TERMS_OF_USE"` without a short
-licence identifier, `result.provenance.license` is `None` (as is
-`rr.describe("es_aca")["license"]`), while `result.provenance.citation` carries
-the verbatim Catalan attribution instruction.
+licence identifier, `result.provenance.license` is `None` (and
+`rr.describe("es_aca")` omits a top-level `license` key), while
+`result.provenance.citation` and `rr.describe("es_aca")["citation"]` carry the
+verbatim Catalan attribution instruction.
 
 **Suggested citation** (composed by RivRetrieve to follow Generalitat de
 Catalunya's attribution format, rather than a verbatim template issued by ACA):
