@@ -749,18 +749,80 @@ def test_catalogue_content_without_build_identity_strips_format_and_provenance_d
     doc = json.loads(raw)
     rebuilt = json.loads(raw)
     for dist in rebuilt["distribution"]:
-        if dist["@id"] in {"provenance.json", "format.json"}:
+        if dist["@id"] in {"provenance.json", "format.json"} or dist["@id"].endswith(".parquet"):
             dist["sha256"] = "0" * 64
             dist["contentSize"] = "999 B"
     assert catalogue_content_without_build_identity("croissant.json", json.dumps(doc).encode()) == (
         catalogue_content_without_build_identity("croissant.json", json.dumps(rebuilt).encode())
     )
-    for dist in rebuilt["distribution"]:
-        if dist["@id"] == "source_series.parquet":
+
+    changed_provider = json.loads(raw)
+    for dist in changed_provider["distribution"]:
+        if dist["@id"] == "provider.json":
             dist["sha256"] = "f" * 64
     assert catalogue_content_without_build_identity("croissant.json", json.dumps(doc).encode()) != (
-        catalogue_content_without_build_identity("croissant.json", json.dumps(rebuilt).encode())
+        catalogue_content_without_build_identity("croissant.json", json.dumps(changed_provider).encode())
     )
+
+    for field, mutated_value in (
+        ("@id", "renamed_source_series.parquet"),
+        ("contentUrl", "other_source_series.parquet"),
+        ("encodingFormat", "application/json"),
+    ):
+        changed_parquet_meta = json.loads(raw)
+        for dist in changed_parquet_meta["distribution"]:
+            if dist["@id"] == "source_series.parquet":
+                dist[field] = mutated_value
+        assert catalogue_content_without_build_identity("croissant.json", json.dumps(doc).encode()) != (
+            catalogue_content_without_build_identity("croissant.json", json.dumps(changed_parquet_meta).encode())
+        )
+
+
+def test_catalogue_certification_helpers_compare_parquet_frames_and_verify_own_croissant_digests(
+    tmp_path: Path,
+) -> None:
+    import polars as pl
+
+    from tests._catalogue import assert_catalogue_file_equivalent, verify_croissant_distribution_digests
+
+    committed_dir = Path(str(files("rivretrieve._internal.providers").joinpath("ar_ina", "catalogue")))
+    committed_parquet = committed_dir / "source_series.parquet"
+    rebuilt_parquet = tmp_path / "source_series.parquet"
+    frame = pl.read_parquet(committed_parquet)
+    frame.write_parquet(rebuilt_parquet)
+    assert rebuilt_parquet.read_bytes() != committed_parquet.read_bytes()
+    assert_catalogue_file_equivalent("source_series.parquet", rebuilt_parquet, committed_parquet)
+
+    reordered_cols = tmp_path / "reordered_cols.parquet"
+    frame.select(list(reversed(frame.columns))).write_parquet(reordered_cols)
+    with pytest.raises(AssertionError):
+        assert_catalogue_file_equivalent("source_series.parquet", reordered_cols, committed_parquet)
+
+    if frame.height > 1:
+        reordered_rows = tmp_path / "reordered_rows.parquet"
+        frame.reverse().write_parquet(reordered_rows)
+        with pytest.raises(AssertionError):
+            assert_catalogue_file_equivalent("source_series.parquet", reordered_rows, committed_parquet)
+
+    changed_value = tmp_path / "changed_value.parquet"
+    first_col = frame.columns[0]
+    frame.with_columns(pl.lit("mutated-value").alias(first_col)).write_parquet(changed_value)
+    with pytest.raises(AssertionError):
+        assert_catalogue_file_equivalent("source_series.parquet", changed_value, committed_parquet)
+
+    changed_dtype = tmp_path / "changed_dtype.parquet"
+    pl.DataFrame({"val": pl.Series([1.0], dtype=pl.Float64)}).write_parquet(tmp_path / "f64.parquet")
+    pl.DataFrame({"val": pl.Series([1.0], dtype=pl.Float32)}).write_parquet(changed_dtype)
+    with pytest.raises(AssertionError):
+        assert_catalogue_file_equivalent("val.parquet", changed_dtype, tmp_path / "f64.parquet")
+
+    verify_croissant_distribution_digests(committed_dir)
+
+    copied_dir = tmp_path / "copied_catalogue"
+    shutil.copytree(committed_dir, copied_dir)
+    frame.write_parquet(copied_dir / "source_series.parquet")
+    with pytest.raises(AssertionError):
+        verify_croissant_distribution_digests(copied_dir)
 
 
 def _rewrite_zip_bundle(

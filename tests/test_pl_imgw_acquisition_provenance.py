@@ -555,12 +555,10 @@ def test_committed_poland_private_statement_is_redacted_forwarded_evidence() -> 
 def test_packaged_poland_provenance_propagates_with_source_series_context(packaged_catalogue_inputs) -> None:
     from hashlib import sha256
 
-    from rivretrieve._internal.catalogues.evidence_encoding import encode_catalogue_evidence
-
     artifact = packaged_catalogue_inputs.load(declaration.catalogue)
     assert artifact.acquisition_provenance is not None
     assert len(artifact.acquisition_provenance.header.source_records) == 2
-    expected_sha = sha256(encode_catalogue_evidence(artifact.acquisition_provenance)["provenance.json"]).hexdigest()
+    expected_sha = sha256((declaration.catalogue / "provenance.json").read_bytes()).hexdigest()
     result = CatalogueReader(artifact, ProviderId("pl_imgw")).read_stations(on_issue="raise")
     selection = rr.find(provider="pl_imgw", station="149180010", quantity="discharge", frequency="P1D")
     assert result.provenance.catalogue_provenance_sha256 == expected_sha

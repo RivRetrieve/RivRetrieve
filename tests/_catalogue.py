@@ -1,9 +1,14 @@
 """test catalogue access : ProviderDeclaration → CatalogueReader."""
 
+import hashlib
 import json
+from collections.abc import Callable
 from functools import lru_cache
 from importlib import import_module
 from pathlib import Path
+
+import polars as pl
+from polars.testing import assert_frame_equal
 
 from rivretrieve._internal.catalogue_reader import CatalogueReader
 from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
@@ -48,10 +53,46 @@ def catalogue_content_without_build_identity(name: str, content: bytes) -> objec
             transformation.pop("declaration", None)
     else:
         for distribution in document["distribution"]:
-            if distribution["@id"] in {"provenance.json", "format.json"}:
+            if distribution["@id"] in {"provenance.json", "format.json"} or distribution["@id"].endswith(".parquet"):
                 distribution.pop("sha256", None)
                 distribution.pop("contentSize", None)
     return document
+
+
+def assert_catalogue_file_equivalent(
+    name: str,
+    rebuilt_path: Path,
+    committed_path: Path,
+    *,
+    normalize_json: Callable[[bytes], object] | None = None,
+) -> None:
+    """Compare a rebuilt catalogue file to its committed counterpart."""
+    if name.endswith(".parquet"):
+        assert_frame_equal(
+            pl.read_parquet(rebuilt_path),
+            pl.read_parquet(committed_path),
+            check_row_order=True,
+            check_column_order=True,
+            check_dtypes=True,
+            check_exact=True,
+        )
+    elif name.endswith(".json") and normalize_json is not None:
+        assert normalize_json(rebuilt_path.read_bytes()) == normalize_json(committed_path.read_bytes())
+    else:
+        assert rebuilt_path.read_bytes() == committed_path.read_bytes()
+
+
+def verify_croissant_distribution_digests(catalogue_dir: Path) -> None:
+    """Verify every distribution entry in croissant.json matches its on-disk file digest and size."""
+    document = json.loads((catalogue_dir / "croissant.json").read_bytes())
+    distribution = document["distribution"]
+    assert isinstance(distribution, list) and distribution
+    for entry in distribution:
+        target = catalogue_dir / entry["contentUrl"]
+        assert target.is_file() and not target.is_symlink()
+        raw = target.read_bytes()
+        assert entry["sha256"] == hashlib.sha256(raw).hexdigest()
+        assert entry["contentSize"] == f"{len(raw)} B"
 
 
 def catalogue_recording_paths(provider_id: str) -> tuple[str, ...]:

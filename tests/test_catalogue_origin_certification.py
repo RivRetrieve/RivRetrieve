@@ -2324,18 +2324,18 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     expected_names.add("station_metadata.parquet")
     expected_names.add("metadata_fields.json")
     assert rebuilt_names == expected_names
-    from polars.testing import assert_frame_equal
-
     from rivretrieve._internal.acquisition_provenance import verify_provenance_statement_recordings
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
     from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
-    from tests._catalogue import catalogue_content_without_build_identity
+    from tests._catalogue import (
+        assert_catalogue_file_equivalent,
+        catalogue_content_without_build_identity,
+        verify_croissant_distribution_digests,
+    )
 
     rebuilt_evidence = load_packaged_catalogue_artifact(output, on_issue="raise").acquisition_provenance
     assert rebuilt_evidence is not None
     verify_provenance_statement_recordings(reconstruct_provenance(rebuilt_evidence), retained_evidence_root)
-    # Build revisions deliberately change provenance, format provenance_sha256, and descriptor byte identities.
-    # Physical/catalogue claims and original acquisition identities must not change.
     unchanged = {
         "provider.json",
         "products.parquet",
@@ -2351,12 +2351,12 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     elif adapter.provider_id in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}:
         unchanged.add("station_codes.json")
     for name in unchanged:
-        committed = (catalogue_dir / name).read_bytes()
-        rebuilt = (output / name).read_bytes()
-        if name.endswith(".json"):
-            assert _normalized_built_at(rebuilt) == _normalized_built_at(committed)
-        else:
-            assert rebuilt == committed
+        assert_catalogue_file_equivalent(
+            name,
+            output / name,
+            catalogue_dir / name,
+            normalize_json=_normalized_built_at,
+        )
 
     def claims(path: Path):
         evidence = load_packaged_catalogue_artifact(path, on_issue="raise").acquisition_provenance
@@ -2389,10 +2389,12 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     ):
         rebuilt_native["revision"] = committed_native["revision"]
     assert rebuilt_claims == committed_claims
-    assert_frame_equal(
-        pl.read_parquet(output / "station_metadata.parquet"),
-        pl.read_parquet(catalogue_dir / "station_metadata.parquet"),
+    assert_catalogue_file_equivalent(
+        "station_metadata.parquet",
+        output / "station_metadata.parquet",
+        catalogue_dir / "station_metadata.parquet",
     )
+    verify_croissant_distribution_digests(output)
     assert catalogue_content_without_build_identity(
         "croissant.json", (output / "croissant.json").read_bytes()
     ) == catalogue_content_without_build_identity("croissant.json", (catalogue_dir / "croissant.json").read_bytes())
