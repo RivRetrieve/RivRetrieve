@@ -47,6 +47,7 @@ from rivretrieve._internal.selection import _pick as _selection_pick
 from rivretrieve._internal.selection import _station_frame as _selection_station_frame
 from rivretrieve._internal.selection import _station_keys as _selection_station_keys
 from rivretrieve._internal.source_annotations import (
+    CANONICAL_OBSERVATION_SORT_PREFIX,
     AnnotationBundle,
     AnnotationSelection,
     with_annotations,
@@ -2238,12 +2239,7 @@ def _fetch_provider_series(
 
 
 _CANONICAL_OBSERVATION_SORT_COLUMNS: tuple[str, ...] = (
-    "station_id",
-    "product_id",
-    "series_id",
-    "facts_id",
-    "time",
-    "time_zone",
+    *CANONICAL_OBSERVATION_SORT_PREFIX,
     "value",
 )
 

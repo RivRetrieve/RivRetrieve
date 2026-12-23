@@ -38,6 +38,15 @@ CANONICAL_OBSERVATION_COLUMNS: tuple[str, ...] = (
     "source_unit",
 )
 
+CANONICAL_OBSERVATION_SORT_PREFIX: tuple[str, ...] = (
+    "station_id",
+    "product_id",
+    "series_id",
+    "time",
+    "time_zone",
+    "facts_id",
+)
+
 OBSERVATION_STRUCTURAL_SCHEMA: dict[str, pl.DataType] = {
     "series_id": pl.String(),
     "facts_id": pl.String(),
@@ -589,12 +598,7 @@ class ObservationAnnotationTable:
             return True
         return self.rows.select(
             pl.struct(
-                "station_id",
-                "product_id",
-                "series_id",
-                "facts_id",
-                "time",
-                "time_zone",
+                *CANONICAL_OBSERVATION_SORT_PREFIX,
                 (~pl.col("measured")).alias("_unmeasured"),
                 pl.Series("_measurement_index", self.measurement_indices, dtype=pl.Int64).fill_null(-1),
             ).alias("_sort_key")
@@ -708,12 +712,7 @@ def _sort_observation_annotation_rows(
     mi_series = pl.Series("_rr_mi", combined_indices, dtype=pl.Int64)
     is_sorted = combined_rows.select(
         pl.struct(
-            "station_id",
-            "product_id",
-            "series_id",
-            "facts_id",
-            "time",
-            "time_zone",
+            *CANONICAL_OBSERVATION_SORT_PREFIX,
             (~pl.col("measured")).alias("_rr_unmeasured"),
             mi_series.fill_null(-1).alias("_rr_mi_key"),
         ).alias("_rr_key")
@@ -726,24 +725,14 @@ def _sort_observation_annotation_rows(
         )
     order = (
         combined_rows.select(
-            "station_id",
-            "product_id",
-            "series_id",
-            "facts_id",
-            "time",
-            "time_zone",
+            *CANONICAL_OBSERVATION_SORT_PREFIX,
             (~pl.col("measured")).alias("_rr_unmeasured"),
         )
         .with_columns(mi_series.fill_null(-1).alias("_rr_mi_key"))
         .with_row_index("_rr_pos")
         .sort(
             [
-                "station_id",
-                "product_id",
-                "series_id",
-                "facts_id",
-                "time",
-                "time_zone",
+                *CANONICAL_OBSERVATION_SORT_PREFIX,
                 "_rr_unmeasured",
                 "_rr_mi_key",
             ],

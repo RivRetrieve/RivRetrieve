@@ -799,6 +799,214 @@ def test_shared_observation_order_is_identical_across_provider_parse_orders(prov
     ]
 
 
+def test_canonical_observation_order_sorts_multi_facts_series_chronologically() -> None:
+    from rivretrieve._internal.observations import (
+        ObservationProvenance,
+        ObservationResult,
+        ReceiptAuthorship,
+        ReceiptEntry,
+    )
+    from rivretrieve._internal.source_series import SeriesScope
+
+    series_id = stable_id("il_iwa", "2105", "test-route", "discharge_daily_mean")
+    early_facts = PhysicalFacts(
+        facts_id="facts-z-early",
+        quantity=known("discharge", "test-fixture"),
+        source_unit=known("m3/s_early", "test-fixture"),
+        normalized_unit="m3/s",
+    )
+    late_facts = PhysicalFacts(
+        facts_id="facts-a-late",
+        quantity=known("discharge", "test-fixture"),
+        source_unit=known("m3/s_late", "test-fixture"),
+        normalized_unit="m3/s",
+    )
+    series_def = SourceSeries(
+        series_id=series_id,
+        provider_id="il_iwa",
+        station_id="2105",
+        product_id="discharge_daily_mean",
+        identity=SourceIdentity(
+            namespace="test-route",
+            published_id="2105-daily",
+            origin="mapping",
+            evidence=("test-fixture",),
+        ),
+        facts=(early_facts, late_facts),
+    )
+    legacy_rows = [
+        {
+            "time": datetime(1980, 10, 1),
+            "time_zone": "+02:00",
+            "station_id": "2105",
+            "product_id": "discharge_daily_mean",
+            "value": 20.0,
+            "unit": "m3/s",
+            "series_id": series_id,
+            "facts_id": late_facts.facts_id,
+            "quantity": "discharge",
+            "source_unit": "m3/s_late",
+        },
+        {
+            "time": datetime(2024, 9, 30),
+            "time_zone": "+02:00",
+            "station_id": "2105",
+            "product_id": "discharge_daily_mean",
+            "value": 30.0,
+            "unit": "m3/s",
+            "series_id": series_id,
+            "facts_id": late_facts.facts_id,
+            "quantity": "discharge",
+            "source_unit": "m3/s_late",
+        },
+        {
+            "time": datetime(1966, 10, 1),
+            "time_zone": "+02:00",
+            "station_id": "2105",
+            "product_id": "discharge_daily_mean",
+            "value": 10.0,
+            "unit": "m3/s",
+            "series_id": series_id,
+            "facts_id": early_facts.facts_id,
+            "quantity": "discharge",
+            "source_unit": "m3/s_early",
+        },
+        {
+            "time": datetime(1980, 9, 30),
+            "time_zone": "+02:00",
+            "station_id": "2105",
+            "product_id": "discharge_daily_mean",
+            "value": 15.0,
+            "unit": "m3/s",
+            "series_id": series_id,
+            "facts_id": early_facts.facts_id,
+            "quantity": "discharge",
+            "source_unit": "m3/s_early",
+        },
+    ]
+    legacy_frame = pl.DataFrame(legacy_rows, schema=ObservationDataSchema.polars_schema)
+
+    assert discovery._is_canonical_observation_order(legacy_frame) is False
+
+    ordered = discovery._canonical_observation_order(legacy_frame)
+    expected_sequence = [
+        (datetime(1966, 10, 1), "facts-z-early", 10.0, "m3/s_early"),
+        (datetime(1980, 9, 30), "facts-z-early", 15.0, "m3/s_early"),
+        (datetime(1980, 10, 1), "facts-a-late", 20.0, "m3/s_late"),
+        (datetime(2024, 9, 30), "facts-a-late", 30.0, "m3/s_late"),
+    ]
+    assert ordered.select("time", "facts_id", "value", "source_unit").rows() == expected_sequence
+    assert discovery._is_canonical_observation_order(ordered) is True
+
+    origin = SourceCallOrigin(
+        url="https://example.invalid/il_iwa",
+        request_parameters={"station": "2105"},
+        status_code=200,
+        retrieved_at=datetime(2026, 1, 1, tzinfo=UTC),
+        content_type="application/json",
+        source_path=UnknownOriginFact(),
+        query=UnknownOriginFact(),
+    )
+    result = ObservationResult(
+        data=legacy_frame,
+        provenance=ObservationProvenance(
+            source="live",
+            provider_id=ProviderId("il_iwa"),
+            request={"start": "1966-10-01T00:00:00", "end": "2024-09-30T23:59:59"},
+        ),
+        receipts=Receipts(
+            provider_id=ProviderId("il_iwa"),
+            entries=(ReceiptEntry(content=b"{}", origin=origin, authorship=ReceiptAuthorship.PUBLISHER_PAYLOAD),),
+        ),
+        source_series=(series_def,),
+        scope=SeriesScope(provider_ids=("il_iwa",)),
+    )
+    finalized = discovery._finalize_provider_result(result, (series_def,))
+    assert finalized.data.select("time", "facts_id", "value", "source_unit").rows() == expected_sequence
+    assert discovery._is_canonical_observation_order(finalized.data) is True
+    assert rr.series(finalized)["facts_id"].to_list() == ["facts-a-late", "facts-z-early"]
+
+
+def test_canonical_observation_order_tie_breaks_by_time_zone_facts_id_value_and_preserves_duplicates() -> None:
+    series_id = stable_id("usgs_nwis", "01010000", "test-route", "flow")
+    same_time = datetime(2026, 1, 1, 12, 0)
+    rows = [
+        {
+            "time": same_time,
+            "time_zone": "+02:00",
+            "station_id": "01010000",
+            "product_id": "flow",
+            "value": 1.0,
+            "unit": "m3/s",
+            "series_id": series_id,
+            "facts_id": "facts-a",
+            "quantity": "discharge",
+            "source_unit": "tz-plus-02",
+        },
+        {
+            "time": same_time,
+            "time_zone": "+00:00",
+            "station_id": "01010000",
+            "product_id": "flow",
+            "value": 1.0,
+            "unit": "m3/s",
+            "series_id": series_id,
+            "facts_id": "facts-z",
+            "quantity": "discharge",
+            "source_unit": "facts-z-low-val",
+        },
+        {
+            "time": same_time,
+            "time_zone": "+00:00",
+            "station_id": "01010000",
+            "product_id": "flow",
+            "value": 5.0,
+            "unit": "m3/s",
+            "series_id": series_id,
+            "facts_id": "facts-a",
+            "quantity": "discharge",
+            "source_unit": "facts-a-high-val",
+        },
+        {
+            "time": same_time,
+            "time_zone": "+00:00",
+            "station_id": "01010000",
+            "product_id": "flow",
+            "value": 2.0,
+            "unit": "m3/s",
+            "series_id": series_id,
+            "facts_id": "facts-a",
+            "quantity": "discharge",
+            "source_unit": "dup-first",
+        },
+        {
+            "time": same_time,
+            "time_zone": "+00:00",
+            "station_id": "01010000",
+            "product_id": "flow",
+            "value": 2.0,
+            "unit": "m3/s",
+            "series_id": series_id,
+            "facts_id": "facts-a",
+            "quantity": "discharge",
+            "source_unit": "dup-second",
+        },
+    ]
+    frame = pl.DataFrame(rows, schema=ObservationDataSchema.polars_schema)
+
+    assert discovery._is_canonical_observation_order(frame) is False
+
+    ordered = discovery._canonical_observation_order(frame)
+    assert ordered.select("time_zone", "facts_id", "value", "source_unit").rows() == [
+        ("+00:00", "facts-a", 2.0, "dup-first"),
+        ("+00:00", "facts-a", 2.0, "dup-second"),
+        ("+00:00", "facts-a", 5.0, "facts-a-high-val"),
+        ("+00:00", "facts-z", 1.0, "facts-z-low-val"),
+        ("+02:00", "facts-a", 1.0, "tz-plus-02"),
+    ]
+    assert discovery._is_canonical_observation_order(ordered) is True
+
+
 def test_fetch_defaults_end_to_the_callers_local_calendar_day(
     monkeypatch,
     recording_stages: _RegisteredRecorders,

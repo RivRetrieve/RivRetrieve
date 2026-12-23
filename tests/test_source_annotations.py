@@ -2185,3 +2185,377 @@ def test_observation_annotation_from_rows_and_slots_accept_polars_series_measure
             rows=table.rows,
             measurement_indices=pl.Series("_mi", ["0", None, "1"], dtype=pl.String),
         )
+
+
+def _multi_facts_series_fixture() -> tuple[SourceSeries, PhysicalFacts, PhysicalFacts, AnnotationSchema]:
+    early_facts = PhysicalFacts(
+        facts_id="provider_a/facts/z_early",
+        quantity=known("discharge", "test-fixture"),
+        source_unit=known("m3/s_early", "test-fixture"),
+        normalized_unit="m3/s",
+        frequency=known("P1D", "test-fixture"),
+    )
+    late_facts = PhysicalFacts(
+        facts_id="provider_a/facts/a_late",
+        quantity=known("discharge", "test-fixture"),
+        source_unit=known("m3/s_late", "test-fixture"),
+        normalized_unit="m3/s",
+        frequency=known("P1D", "test-fixture"),
+    )
+    series_def = SourceSeries(
+        series_id="provider_a/s1/discharge_daily_mean",
+        provider_id="provider_a",
+        station_id="s1",
+        product_id="discharge_daily_mean",
+        identity=SourceIdentity(
+            namespace="provider_a.series",
+            published_id="s1-discharge_daily_mean",
+            origin="mapping",
+            evidence=("test-fixture",),
+        ),
+        facts=(early_facts, late_facts),
+    )
+    obs_schema = AnnotationSchema(
+        schema_id="provider_a.obs",
+        provider_id="provider_a",
+        scope=AnnotationScope.OBSERVATION,
+        fields=(AnnotationField(name="tag", dtype="String", description="Observation tag."),),
+    )
+    return series_def, early_facts, late_facts, obs_schema
+
+
+def test_multi_facts_series_observations_and_annotations_sort_chronologically() -> None:
+    series_def, early_facts, late_facts, obs_schema = _multi_facts_series_fixture()
+
+    legacy_obs_frame = pl.DataFrame(
+        [
+            {
+                "time": datetime(1980, 10, 1),
+                "time_zone": "+00:00",
+                "station_id": "s1",
+                "product_id": "discharge_daily_mean",
+                "value": 20.0,
+                "unit": "m3/s",
+                "series_id": series_def.series_id,
+                "facts_id": late_facts.facts_id,
+                "quantity": "discharge",
+                "source_unit": "m3/s_late",
+            },
+            {
+                "time": datetime(2024, 9, 30),
+                "time_zone": "+00:00",
+                "station_id": "s1",
+                "product_id": "discharge_daily_mean",
+                "value": 30.0,
+                "unit": "m3/s",
+                "series_id": series_def.series_id,
+                "facts_id": late_facts.facts_id,
+                "quantity": "discharge",
+                "source_unit": "m3/s_late",
+            },
+            {
+                "time": datetime(1966, 10, 1),
+                "time_zone": "+00:00",
+                "station_id": "s1",
+                "product_id": "discharge_daily_mean",
+                "value": 10.0,
+                "unit": "m3/s",
+                "series_id": series_def.series_id,
+                "facts_id": early_facts.facts_id,
+                "quantity": "discharge",
+                "source_unit": "m3/s_early",
+            },
+            {
+                "time": datetime(1980, 10, 1),
+                "time_zone": "+00:00",
+                "station_id": "s1",
+                "product_id": "discharge_daily_mean",
+                "value": 15.0,
+                "unit": "m3/s",
+                "series_id": series_def.series_id,
+                "facts_id": early_facts.facts_id,
+                "quantity": "discharge",
+                "source_unit": "m3/s_early",
+            },
+        ],
+        schema=ObservationDataSchema.polars_schema,
+    )
+    ann_schema_map = {**OBSERVATION_STRUCTURAL_SCHEMA, **obs_schema.polars_schema()}
+    late_ann_rows = pl.DataFrame(
+        {
+            "series_id": [series_def.series_id] * 4,
+            "facts_id": [late_facts.facts_id] * 4,
+            "station_id": ["s1"] * 4,
+            "product_id": ["discharge_daily_mean"] * 4,
+            "time": [
+                datetime(1980, 10, 1),
+                datetime(1980, 10, 1),
+                datetime(2000, 1, 1),
+                datetime(2024, 9, 30),
+            ],
+            "time_zone": ["+00:00"] * 4,
+            "measured": [True, False, False, True],
+            "tag": ["late-1980", "unm-late-1980", "unm-late-2000", "late-2024"],
+        },
+        schema=ann_schema_map,
+    )
+    early_ann_rows = pl.DataFrame(
+        {
+            "series_id": [series_def.series_id] * 3,
+            "facts_id": [early_facts.facts_id] * 3,
+            "station_id": ["s1"] * 3,
+            "product_id": ["discharge_daily_mean"] * 3,
+            "time": [
+                datetime(1966, 10, 1),
+                datetime(1970, 1, 1),
+                datetime(1980, 10, 1),
+            ],
+            "time_zone": ["+00:00"] * 3,
+            "measured": [True, False, True],
+            "tag": ["early-1966", "unm-early-1970", "early-overlap-1980"],
+        },
+        schema=ann_schema_map,
+    )
+    legacy_ann_table = ObservationAnnotationTable.from_rows(
+        schema=obs_schema,
+        rows=pl.concat([late_ann_rows, early_ann_rows]),
+        measurement_indices=(0, None, None, 1, 2, None, 3),
+    )
+    assert legacy_ann_table.is_canonically_ordered() is False
+
+    legacy_result = with_annotations(
+        _empty_result(provider_id="provider_a").model_copy(
+            update={"data": legacy_obs_frame, "source_series": (series_def,)}
+        ),
+        AnnotationBundle(observation_tables={"provider_a.obs": legacy_ann_table}),
+    )
+
+    finalized = _finalize_provider_result(legacy_result, (series_def,))
+    expected_obs = [
+        (datetime(1966, 10, 1), early_facts.facts_id, 10.0),
+        (datetime(1980, 10, 1), late_facts.facts_id, 20.0),
+        (datetime(1980, 10, 1), early_facts.facts_id, 15.0),
+        (datetime(2024, 9, 30), late_facts.facts_id, 30.0),
+    ]
+    assert finalized.data.select("time", "facts_id", "value").rows() == expected_obs
+    assert finalized.to_polars(annotations="tag").select("time", "facts_id", "value", "tag").rows() == [
+        (datetime(1966, 10, 1), early_facts.facts_id, 10.0, "early-1966"),
+        (datetime(1980, 10, 1), late_facts.facts_id, 20.0, "late-1980"),
+        (datetime(1980, 10, 1), early_facts.facts_id, 15.0, "early-overlap-1980"),
+        (datetime(2024, 9, 30), late_facts.facts_id, 30.0, "late-2024"),
+    ]
+    expected_annotations = [
+        (datetime(1966, 10, 1), early_facts.facts_id, True, "early-1966"),
+        (datetime(1970, 1, 1), early_facts.facts_id, False, "unm-early-1970"),
+        (datetime(1980, 10, 1), late_facts.facts_id, True, "late-1980"),
+        (datetime(1980, 10, 1), late_facts.facts_id, False, "unm-late-1980"),
+        (datetime(1980, 10, 1), early_facts.facts_id, True, "early-overlap-1980"),
+        (datetime(2000, 1, 1), late_facts.facts_id, False, "unm-late-2000"),
+        (datetime(2024, 9, 30), late_facts.facts_id, True, "late-2024"),
+    ]
+    assert (
+        rr.annotations(finalized, schema="provider_a.obs").select("time", "facts_id", "measured", "tag").rows()
+        == expected_annotations
+    )
+    assert finalized._annotations.observation_tables["provider_a.obs"].is_canonically_ordered() is True
+
+    late_bundle = AnnotationBundle(
+        observation_tables={
+            "provider_a.obs": ObservationAnnotationTable.from_rows(
+                schema=obs_schema,
+                rows=late_ann_rows,
+                measurement_indices=(0, None, None, 1),
+            )
+        }
+    )
+    early_bundle = AnnotationBundle(
+        observation_tables={
+            "provider_a.obs": ObservationAnnotationTable.from_rows(
+                schema=obs_schema,
+                rows=early_ann_rows,
+                measurement_indices=(0, None, 1),
+            )
+        }
+    )
+    merged_bundle = AnnotationBundle.merge_sorted(
+        (late_bundle, early_bundle),
+        row_offsets=(0, 2),
+        old_to_new={0: 1, 1: 3, 2: 0, 3: 2},
+    )
+    merged_table = merged_bundle.observation_tables["provider_a.obs"]
+    assert merged_table.rows.select("time", "facts_id", "measured", "tag").rows() == expected_annotations
+    assert merged_table.measurement_indices == (0, None, 1, None, 2, None, 3)
+    assert merged_table.is_canonically_ordered() is True
+
+
+def test_finalize_provider_result_multi_facts_fast_path_and_legacy_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from rivretrieve._internal import discovery, observations, source_annotations
+
+    series_def, early_facts, late_facts, obs_schema = _multi_facts_series_fixture()
+    ann_schema_map = {**OBSERVATION_STRUCTURAL_SCHEMA, **obs_schema.polars_schema()}
+
+    canonical_obs = pl.DataFrame(
+        [
+            {
+                "time": datetime(1966, 10, 1),
+                "time_zone": "+00:00",
+                "station_id": "s1",
+                "product_id": "discharge_daily_mean",
+                "value": 10.0,
+                "unit": "m3/s",
+                "series_id": series_def.series_id,
+                "facts_id": early_facts.facts_id,
+                "quantity": "discharge",
+                "source_unit": "m3/s_early",
+            },
+            {
+                "time": datetime(1980, 10, 1),
+                "time_zone": "+00:00",
+                "station_id": "s1",
+                "product_id": "discharge_daily_mean",
+                "value": 20.0,
+                "unit": "m3/s",
+                "series_id": series_def.series_id,
+                "facts_id": late_facts.facts_id,
+                "quantity": "discharge",
+                "source_unit": "m3/s_late",
+            },
+        ],
+        schema=ObservationDataSchema.polars_schema,
+    )
+    canonical_ann = ObservationAnnotationTable.from_rows(
+        schema=obs_schema,
+        rows=pl.DataFrame(
+            {
+                "series_id": [series_def.series_id] * 3,
+                "facts_id": [early_facts.facts_id, early_facts.facts_id, late_facts.facts_id],
+                "station_id": ["s1"] * 3,
+                "product_id": ["discharge_daily_mean"] * 3,
+                "time": [datetime(1966, 10, 1), datetime(1970, 1, 1), datetime(1980, 10, 1)],
+                "time_zone": ["+00:00"] * 3,
+                "measured": [True, False, True],
+                "tag": ["early-1966", "unm-early-1970", "late-1980"],
+            },
+            schema=ann_schema_map,
+        ),
+        measurement_indices=(0, None, 1),
+    )
+    assert canonical_ann.is_canonically_ordered() is True
+
+    canonical_result = with_annotations(
+        _empty_result(provider_id="provider_a").model_copy(
+            update={"data": canonical_obs, "source_series": (series_def,)}
+        ),
+        AnnotationBundle(observation_tables={"provider_a.obs": canonical_ann}),
+    )
+
+    legacy_obs = canonical_obs.reverse()
+    legacy_ann = ObservationAnnotationTable.from_rows(
+        schema=obs_schema,
+        rows=pl.DataFrame(
+            {
+                "series_id": [series_def.series_id] * 3,
+                "facts_id": [late_facts.facts_id, early_facts.facts_id, early_facts.facts_id],
+                "station_id": ["s1"] * 3,
+                "product_id": ["discharge_daily_mean"] * 3,
+                "time": [datetime(1980, 10, 1), datetime(1966, 10, 1), datetime(1970, 1, 1)],
+                "time_zone": ["+00:00"] * 3,
+                "measured": [True, True, False],
+                "tag": ["late-1980", "early-1966", "unm-early-1970"],
+            },
+            schema=ann_schema_map,
+        ),
+        measurement_indices=(0, 1, None),
+    )
+    assert legacy_ann.is_canonically_ordered() is False
+
+    legacy_result = with_annotations(
+        _empty_result(provider_id="provider_a").model_copy(update={"data": legacy_obs, "source_series": (series_def,)}),
+        AnnotationBundle(observation_tables={"provider_a.obs": legacy_ann}),
+    )
+
+    calls: list[str] = []
+    orig_validate_data = observations.validate_observation_data
+    orig_zone_value = observations.ZoneValue
+    orig_validate_bundle = source_annotations.validate_bundle_for_result
+    orig_with_annotations = discovery.with_annotations
+    orig_merge_sorted = AnnotationBundle.merge_sorted
+
+    monkeypatch.setattr(
+        observations,
+        "validate_observation_data",
+        lambda data: (calls.append("validate_observation_data"), orig_validate_data(data))[1],
+    )
+    monkeypatch.setattr(
+        observations,
+        "ZoneValue",
+        lambda value: (calls.append("ZoneValue"), orig_zone_value(value))[1],
+    )
+    monkeypatch.setattr(
+        source_annotations,
+        "validate_bundle_for_result",
+        lambda *a, **k: (calls.append("validate_bundle"), orig_validate_bundle(*a, **k))[1],
+    )
+    monkeypatch.setattr(
+        discovery,
+        "with_annotations",
+        lambda res, bundle: (calls.append("with_annotations"), orig_with_annotations(res, bundle))[1],
+    )
+
+    @classmethod
+    def spy_merge_sorted(cls, *args: object, **kwargs: object) -> AnnotationBundle:
+        calls.append("merge_sorted")
+        return orig_merge_sorted.__func__(cls, *args, **kwargs)
+
+    monkeypatch.setattr(AnnotationBundle, "merge_sorted", spy_merge_sorted)
+
+    fast_merged = _finalize_provider_result(canonical_result, (series_def,))
+    assert calls == []
+    assert fast_merged.data is canonical_result.data
+    assert fast_merged._annotations is canonical_result._annotations
+
+    calls.clear()
+    resorted = _finalize_provider_result(legacy_result, (series_def,))
+    assert calls == ["merge_sorted"]
+    assert resorted.data.select("time", "facts_id", "value").rows() == [
+        (datetime(1966, 10, 1), early_facts.facts_id, 10.0),
+        (datetime(1980, 10, 1), late_facts.facts_id, 20.0),
+    ]
+    assert resorted.to_polars(annotations="tag").select("time", "facts_id", "tag").rows() == [
+        (datetime(1966, 10, 1), early_facts.facts_id, "early-1966"),
+        (datetime(1980, 10, 1), late_facts.facts_id, "late-1980"),
+    ]
+    assert rr.annotations(resorted, schema="provider_a.obs")["tag"].to_list() == [
+        "early-1966",
+        "unm-early-1970",
+        "late-1980",
+    ]
+
+    canonical_obs_legacy_ann = ObservationAnnotationTable.from_rows(
+        schema=obs_schema,
+        rows=legacy_ann.rows,
+        measurement_indices=(1, 0, None),
+    )
+    assert canonical_obs_legacy_ann.is_canonically_ordered() is False
+    mixed_result = with_annotations(
+        _empty_result(provider_id="provider_a").model_copy(
+            update={"data": canonical_obs, "source_series": (series_def,)}
+        ),
+        AnnotationBundle(observation_tables={"provider_a.obs": canonical_obs_legacy_ann}),
+    )
+    calls.clear()
+    mixed_merged = _finalize_provider_result(mixed_result, (series_def,))
+    assert calls == []
+    assert mixed_merged.data is canonical_obs
+    assert mixed_merged._annotations is not mixed_result._annotations
+    assert mixed_merged.to_polars(annotations="tag").select("time", "facts_id", "tag").rows() == [
+        (datetime(1966, 10, 1), early_facts.facts_id, "early-1966"),
+        (datetime(1980, 10, 1), late_facts.facts_id, "late-1980"),
+    ]
+    assert rr.annotations(mixed_merged, schema="provider_a.obs")["tag"].to_list() == [
+        "early-1966",
+        "unm-early-1970",
+        "late-1980",
+    ]
