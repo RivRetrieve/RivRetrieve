@@ -12,7 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_ci_workflow_covers_locked_and_fresh_environments_with_expected_triggers() -> None:
     workflow = yaml.load((ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     on_config = workflow["on"]
-    assert on_config["push"]["branches"] == ["main"]
+    push_config = on_config["push"]
+    assert push_config["branches"] == ["main"]
+    assert push_config["paths-ignore"] == ["planning/**"]
+    assert "paths" not in push_config
     assert "pull_request" not in on_config
     assert isinstance(on_config["schedule"], list) and len(on_config["schedule"]) == 1
     cron = on_config["schedule"][0]["cron"]

@@ -2,10 +2,14 @@ name: Check Lockfile
 
 on:
   pull_request:
+    paths-ignore:
+      - "planning/**"
   push:
     branches:
       - main
       - "port/**"
+    paths-ignore:
+      - "planning/**"
   workflow_dispatch:
 
 permissions:

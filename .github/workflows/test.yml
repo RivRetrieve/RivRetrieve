@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - "planning/**"
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
