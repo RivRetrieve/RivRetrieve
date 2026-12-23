@@ -122,6 +122,7 @@ nav:
       - France (Hub'Eau): providers/fr_hubeau.md
       - France (HydroPortail): providers/fr_hydroportail.md
       - Germany (Bavaria, LfU GKD Bayern): providers/de_bayern.md
+      - Germany (BfG / LAWA NIWIS): providers/de_niwis.md
       - Germany (PEGELONLINE): providers/de_pegelonline.md
       - Germany (Rhineland-Palatinate, LfU RLP): providers/de_rlp.md
       - Iceland (IMO): providers/is_imo.md

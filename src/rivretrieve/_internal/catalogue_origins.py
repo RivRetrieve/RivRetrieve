@@ -534,6 +534,7 @@ ORIGIN_GATE_ENROLLED_PROVIDERS = frozenset(
         ProviderId("co_ideam"),
         ProviderId("cz_chmi"),
         ProviderId("de_bayern"),
+        ProviderId("de_niwis"),
         ProviderId("de_pegelonline"),
         ProviderId("de_rlp"),
         ProviderId("dk_vanda"),

@@ -160,7 +160,7 @@ Policy and quota failures use distinct codes and exceptions:
 
 ## Shared transport defaults
 
-Across all 49 built-in services, the following transport defaults are uniform
+Across all 50 built-in services, the following transport defaults are uniform
 and omitted from the per-service table below:
 
 - `timeout_seconds`: `60.0` s per HTTP attempt.
@@ -211,6 +211,7 @@ column.
 | [`co_ideam`](providers/co_ideam.md) | `co_ideam.s3_csv` | public | `observations` | 0.1 s | 4 | none | none |
 | [`cz_chmi`](providers/cz_chmi.md) | `cz_chmi.opendata` | public | `observations`, `catalogue_capture` | 0.1 s | 4 | none | none |
 | [`de_bayern`](providers/de_bayern.md) | `de_bayern.gkd` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
+| [`de_niwis`](providers/de_niwis.md) | `de_niwis.api` | public | `observations`, `catalogue_capture` | 0.5 s | 2 | window 14,000 d (correctness max 14,999 d) | none |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `de_pegelonline.rest_v2` | public | `observations` | 0.25 s | 2 | none | none |
 | [`de_rlp`](providers/de_rlp.md) | `de_rlp.restdienste` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
 | [`dk_vanda`](providers/dk_vanda.md) | `dk_vanda.vanda` | public | `observations` | 0.25 s | 2 | none | none |

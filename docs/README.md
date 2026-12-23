@@ -32,6 +32,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [France: Hub'Eau (`fr_hubeau`)](providers/fr_hubeau.md)
 - [France: HydroPortail (`fr_hydroportail`)](providers/fr_hydroportail.md)
 - [Germany (Bavaria): LfU GKD Bayern](providers/de_bayern.md)
+- [Germany (Nationwide): BfG / LAWA NIWIS](providers/de_niwis.md)
 - [Germany: PEGELONLINE](providers/de_pegelonline.md)
 - [Germany (Rhineland-Palatinate): LfU RLP Wasserportal](providers/de_rlp.md)
 - [Iceland: IMO (Veðurstofa Íslands)](providers/is_imo.md)

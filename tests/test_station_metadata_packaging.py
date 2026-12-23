@@ -91,6 +91,7 @@ for provider_id in provider_ids:
         "co_ideam",
         "cz_chmi",
         "de_bayern",
+        "de_niwis",
         "de_pegelonline",
         "de_rlp",
         "ee_est",
@@ -197,6 +198,26 @@ assert bg_nimh_summary["station_name"] == "с.Бутан"
 assert bg_nimh_summary["water_body_name"] == "Огоста"
 assert bg_nimh_summary["drainage_area_km2"] is None
 assert bg_nimh_summary["elevation_m"] is None
+
+de_niwis_rp = rr.metadata(rr.find(provider="de_niwis", station="DESM_DERP2375010200"), extra=True).row(0, named=True)
+assert de_niwis_rp["station_name"] == "Minfeld"
+assert de_niwis_rp["water_body_name"] == "Dierbach"
+assert de_niwis_rp["crs"] == "unknown"
+assert de_niwis_rp["drainage_area_km2"] == 312.0
+assert de_niwis_rp["elevation_m"] == 130.19
+assert de_niwis_rp["elevation_datum"] == "DHHN2016"
+assert de_niwis_rp["landcode"] == "DERP"
+assert de_niwis_rp["lizenz"] == "cc-by/4.0"
+
+de_niwis_mv = rr.metadata(rr.find(provider="de_niwis", station="DESM_DEMV04803.5"), extra=True).row(0, named=True)
+assert de_niwis_mv["station_name"] == "Klempenow_Straßenbrücke"
+assert de_niwis_mv["water_body_name"] == "Tollense"
+assert de_niwis_mv["crs"] == "unknown"
+assert de_niwis_mv["drainage_area_km2"] == 1409.0
+assert de_niwis_mv["elevation_m"] == 1.0
+assert de_niwis_mv["elevation_datum"] == "SNN76"
+assert de_niwis_mv["landcode"] == "DEMV"
+assert de_niwis_mv["lizenz"] == "cc by-sa 3.0"
 
 it_bolzano_active = rr.metadata(rr.find(provider="it_bolzano", station="89940PG"), extra=True).row(0, named=True)
 assert it_bolzano_active["station_name"] == "ADIGE A SALORNO"

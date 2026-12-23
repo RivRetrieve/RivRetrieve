@@ -72,6 +72,7 @@ ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(
         "co_ideam",
         "cz_chmi",
         "de_bayern",
+        "de_niwis",
         "de_pegelonline",
         "de_rlp",
         "ee_est",

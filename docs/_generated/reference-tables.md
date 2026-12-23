@@ -168,6 +168,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `co_ideam` | live | none | 1372 | 19690 | 0 | 7750 |
 | `cz_chmi` | live | none | 831 | 0 | 4155 | 0 |
 | `de_bayern` | live | none | 593 | 4940 | 2176 | 0 |
+| `de_niwis` | live | none | 395 | 785 | 5 | 0 |
 | `de_pegelonline` | live | none | 764 | 1098 | 2722 | 0 |
 | `de_rlp` | live | none | 138 | 501 | 51 | 0 |
 | `dk_vanda` | live | none | 1565 | 1733 | 2962 | 0 |
@@ -403,6 +404,8 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `de_bayern` | `temperature_daily_mean` | `degC` |
 | `de_bayern` | `temperature_daily_min` | `degC` |
 | `de_bayern` | `temperature_subdaily` | `degC` |
+| `de_niwis` | `abfluss` | `m3/s` |
+| `de_niwis` | `wasserstand` | `m` |
 | `de_pegelonline` | `Q` | `m3/s` |
 | `de_pegelonline` | `TRM` | `cm` |
 | `de_pegelonline` | `TRM_WT` | `degC` |

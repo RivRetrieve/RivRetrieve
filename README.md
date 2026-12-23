@@ -19,7 +19,7 @@ From floods to droughts: understanding and modelling rivers is a central environ
 RivRetrieve helps close this gap. It lets you find gauges, choose the physical observations you need, and retrieve them
 without learning a different Python interface for each agency. The map below shows countries where
 providers are already implemented and countries where data are coming soon. Currently, RivRetrieve retrieves observations
-from forty-one different providers in thirty-three countries.
+from forty-two different providers in thirty-three countries.
 
 ![Countries with implemented providers in solid green and countries coming soon in orange stripes; implemented providers are listed in the table below.](https://rivretrieve.github.io/assets/coverage-map.png)
 
@@ -55,6 +55,7 @@ for how to supply them.
 | France | Hub'Eau | `fr_hubeau` | 7,347 | Open |
 | France | HydroPortail | `fr_hydroportail` | 6,409 | Open |
 | Germany | Bayerisches Landesamt für Umwelt (LfU), Gewässerkundlicher Dienst Bayern (GKD Bayern) | `de_bayern` | 593 | Open |
+| Germany | Bundesanstalt für Gewässerkunde (BfG) / LAWA NIWIS | `de_niwis` | 395 | Open |
 | Germany | Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV) / Generaldirektion Wasserstraßen und Schifffahrt (GDWS), PEGELONLINE | `de_pegelonline` | 764 | Open |
 | Germany | Landesamt für Umwelt Rheinland-Pfalz (LfU RLP), Wasserportal RLP | `de_rlp` | 138 | Open |
 | Iceland | Icelandic Meteorological Office (Veðurstofa Íslands, IMO) | `is_imo` | 67 | Open |
@@ -89,6 +90,7 @@ See the [Tuscany provider guide](https://rivretrieve.github.io/providers/it_sir/
 SENAMHI retains 771 station identities; 270 have selectable series in this snapshot.
 Slovenia's `si_arso` catalogue retains 619 river and canal station identities; 615 have selectable series in this snapshot.
 See the [Slovenian provider guide](https://rivretrieve.github.io/providers/si_arso/) for network scope, coordinate transformations and sentinel drainage areas.
+See the [German NIWIS provider guide](https://rivretrieve.github.io/providers/de_niwis/) for per-station licensing (including `cc by-sa 3.0` on 10 gauges) and overlap with `de_pegelonline`, `de_bayern`, and `de_rlp`.
 Spain's `es_cedex` catalogue retains 1,508 river station identities; 1,479 have selectable series in this snapshot.
 See the [Spanish provider guide](https://rivretrieve.github.io/providers/es_cedex/) for network scope, edition coverage and limitations.
 A station can appear under both French services; their series remain separate.

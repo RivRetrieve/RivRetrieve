@@ -969,7 +969,7 @@ def test_cross_provider_packaged_catalogues_canonical_and_round_trip() -> None:
     from rivretrieve._internal.frequency import Frequency
 
     providers = rr.providers()["provider_id"].to_list()
-    assert len(providers) == 41
+    assert len(providers) == 42
     aliases = {
         "PT5M": "PT300S",
         "PT10M": "PT600S",

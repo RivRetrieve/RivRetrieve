@@ -166,6 +166,7 @@ def _adapter(
         "bg_nimh",
         "cl_dga",
         "de_bayern",
+        "de_niwis",
         "de_rlp",
         "es_cedex",
         "il_iwa",
@@ -326,6 +327,7 @@ def _adapter(
         "ch_foen",
         "co_ideam",
         "de_bayern",
+        "de_niwis",
         "de_rlp",
         "ee_est",
         "es_cedex",
@@ -465,6 +467,7 @@ DECLARATIONS = {
         "co_ideam",
         "cz_chmi",
         "de_bayern",
+        "de_niwis",
         "de_pegelonline",
         "de_rlp",
         "dk_vanda",
@@ -525,6 +528,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "cl_dga",
             "co_ideam",
             "de_bayern",
+            "de_niwis",
             "de_pegelonline",
             "de_rlp",
             "dk_vanda",
@@ -589,6 +593,7 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "cl_dga",
             "co_ideam",
             "de_bayern",
+            "de_niwis",
             "de_pegelonline",
             "de_rlp",
             "dk_vanda",
@@ -884,6 +889,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("longitude", FloatConversion()),
             "crs": unpublished("https://www.gkd.bayern.de/de/fluesse/abfluss"),
         },
+        (ProviderId("de_niwis"), "stations"): {
+            "provider_id": authored("de_niwis"),
+            "station_id": field("station_id"),
+            "latitude": field("breite", NullableFloatConversion()),
+            "longitude": field("laenge", NullableFloatConversion()),
+            "crs": unpublished("https://niwis-online.de/api/redaktion/215"),
+        },
         (ProviderId("de_pegelonline"), "stations"): {
             "provider_id": authored("de_pegelonline"),
             "station_id": field("uuid"),
@@ -1155,7 +1167,6 @@ def test_receipt_discovery_schema_order_urls_and_statuses_fail_closed(retained_e
         )
     }
     in_progress_port_evidence = {
-        ("de_niwis", "stations", "crs", "https://niwis-online.de/api/redaktion/215"),
         ("ie_epa", "stations", "crs", "https://epawebapp.epa.ie/Hydronet/output/internet/stations/stations.json"),
     }
     assert (
@@ -1228,6 +1239,13 @@ def test_receipt_discovery_schema_order_urls_and_statuses_fail_closed(retained_e
             marks=pytest.mark.governing(
                 "tests/test_data/catalogue_origin_evidence_receipts.json",
                 "tests/test_data/de_bayern_crs_evidence_fluesse_abfluss.html",
+            ),
+        ),
+        pytest.param(
+            "de_niwis",
+            marks=pytest.mark.governing(
+                "tests/test_data/catalogue_origin_evidence_receipts.json",
+                "tests/test_data/de_niwis_crs_evidence_api_docs_215.json",
             ),
         ),
         pytest.param(
@@ -1316,6 +1334,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("ca_eccc"), "stations"): (8_057, "EPSG:4326"),
     (ProviderId("cz_chmi"), "stations"): (831, "unknown"),
     (ProviderId("de_bayern"), "stations"): (593, "unknown"),
+    (ProviderId("de_niwis"), "stations"): (395, "unknown"),
     (ProviderId("dk_vanda"), "stations"): (1_565, "EPSG:4326"),
     (ProviderId("ee_est"), "stations"): (60, "EPSG:4326"),
     # Native publication inventories acquired 2026-09-21.
@@ -1628,6 +1647,14 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
                 "maintenance/catalogue/bg_nimh/official",
                 "maintenance/catalogue/bg_nimh/official/selection.json",
                 "maintenance/catalogue/bg_nimh/station_metadata.json",
+            ),
+        ),
+        pytest.param(
+            "de_niwis",
+            marks=pytest.mark.governing(
+                "maintenance/catalogue/de_niwis/official",
+                "maintenance/catalogue/de_niwis/official/selection.json",
+                "maintenance/catalogue/de_niwis/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1949,6 +1976,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "cl_dga",
         "co_ideam",
         "de_bayern",
+        "de_niwis",
         "de_pegelonline",
         "de_rlp",
         "dk_vanda",
@@ -1984,6 +2012,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "cl_dga",
         "co_ideam",
         "de_bayern",
+        "de_niwis",
         "de_pegelonline",
         "de_rlp",
         "dk_vanda",
@@ -2064,6 +2093,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "cl_dga",
         "co_ideam",
         "de_bayern",
+        "de_niwis",
         "de_pegelonline",
         "de_rlp",
         "dk_vanda",
@@ -2094,6 +2124,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "cl_dga",
         "cz_chmi",
         "de_bayern",
+        "de_niwis",
         "de_pegelonline",
         "fi_syke",
         "lt_lhmt",
@@ -2115,6 +2146,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "cl_dga",
         "co_ideam",
         "de_bayern",
+        "de_niwis",
         "de_pegelonline",
         "de_rlp",
         "dk_vanda",
@@ -2146,6 +2178,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "bg_nimh",
         "co_ideam",
         "de_bayern",
+        "de_niwis",
         "de_rlp",
         "ee_est",
         "es_cedex",

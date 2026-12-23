@@ -144,6 +144,7 @@ established. A dash means the provider declares no field for that role.
 | [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud`, `Area_Hidrografica`, `Area_Operativa`, `Categoria`, `Departamento`, `Entidad`, `Estado`, `Fecha_instalacion`, `Fecha_suspension`, `Municipio`, `Red`, `Subred`, `Subzona_Hidrografica`, `Tecnologia`, `Zona_Hidrografica` |
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | `DBC`, `HLGP4` |
 | [`de_bayern`](providers/de_bayern.md) | `n` | `g` | `Einzugsgebiet` (km2) | `gauge_zero_m` (m) | `Beobachtet seit`, `Betreiber`, `Gemeinde`, `Landkreis`; `Flusskilometer` (km); `Geländehöhe`, `Pegelnullpunktshöhe` (m) |
+| [`de_niwis`](providers/de_niwis.md) | `name` | `gewaesser` | `ezgGroesse` (km²) | `hoehePnp` (m) | `bemerkung`, `betreiber`, `gkz`, `institution`, `lageGewaesser`, `landcode`, `lizenz` |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
 | [`de_rlp`](providers/de_rlp.md) | `messstelle` | `gewaesser` | — | `pnp_value_m` (m) | `pnp` |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | `oldStationNumber`, `operatorCvr`, `operatorName`, `operatorStationId`, `stationOwnerCvr`, `stationOwnerName`, `stationUid` |
@@ -500,6 +501,26 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `Beobachtet seit` | - | Yes | `String` | - | - | `gkd_stammdaten_wassertemperatur` | Year observations began as published on the water-temperature-only Stammdaten sheet (German: Beobachtet seit; null when blank). | [Agency docs](https://www.gkd.bayern.de/de/fluesse/wassertemperatur) |
 | `gauge_zero_unit` | `elevation_datum` | No | `String` | - | - | `gkd_stammdaten_hydrometric` | Not documented | - |
 | `source_scopes` | - | Yes | `List(String)` | - | - | - | Source scopes containing this station record. | - |
+
+</details>
+
+<details>
+<summary><code>de_niwis</code> (12 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Datum | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `name` | `station_name` | No | `String` | - | - | `niwis_stammdaten` | Station name from NIWIS /api/daten/stammdaten. | [Agency docs](https://niwis-online.de/api/redaktion/215) |
+| `gewaesser` | `water_body_name` | No | `String` | - | - | `niwis_stammdaten` | Water body name (German: Gewässer) from NIWIS /api/daten/stammdaten. | [Agency docs](https://niwis-online.de/api/redaktion/215) |
+| `ezgGroesse` | `drainage_area_km2` | No | `Float64` | `km²` | - | `niwis_stammdaten` | Catchment area in square kilometres (German: EZG-Größe [km²]). | [Agency docs](https://niwis-online.de/api/redaktion/203) |
+| `hoehePnp` | `elevation_m` | No | `Float64` | `m` | from `hoehensystem` | `niwis_stammdaten` | Gauge-zero altitude (Pegelnullpunkt) in metres above the station's verbatim hoehensystem vertical datum, not ground elevation. | [Agency docs](https://niwis-online.de/api/redaktion/203) |
+| `landcode` | - | Yes | `String` | - | - | `niwis_stammdaten` | German jurisdiction code (Bundesland or federal WSV): DEXX for federal waterways plus 14 state codes (such as DEBY, DENW, and DETH). | [Agency docs](https://niwis-online.de/api/redaktion/seitenlink/DATENQUELLEN_UND_LIZENZEN) |
+| `lizenz` | - | Yes | `String` | - | - | `niwis_stammdaten` | Per-station open licence string published by NIWIS (dl-zero-de/2.0, dl-by-de/2.0, dl-de/by-2-0, cc-by/4.0, or ShareAlike cc by-sa 3.0 on 10 gauges). | [Agency docs](https://niwis-online.de/api/redaktion/seitenlink/DATENQUELLEN_UND_LIZENZEN) |
+| `institution` | - | Yes | `String` | - | - | `niwis_stammdaten` | Originating federal or state water authority name (German: Institution), used for source attribution. | [Agency docs](https://niwis-online.de/api/redaktion/seitenlink/DATENQUELLEN_UND_LIZENZEN) |
+| `betreiber` | - | Yes | `String` | - | - | `niwis_stammdaten` | Operating agency or regional office responsible for the gauge (German: Betreiber). | [Agency docs](https://niwis-online.de/api/redaktion/203) |
+| `gkz` | - | Yes | `Int64` | - | - | `niwis_stammdaten` | Not documented | - |
+| `lageGewaesser` | - | Yes | `String` | - | - | `niwis_stammdaten` | Not documented | - |
+| `bemerkung` | - | Yes | `String` | - | - | `niwis_stammdaten` | Agency remarks on gauge regulation, hydrometric conditions, or site changes (German: Bemerkungen); preserves '0' verbatim on 16 DENW (LANUV NRW) stations. | [Agency docs](https://niwis-online.de/api/redaktion/215) |
+| `hoehensystem` | `elevation_datum` | No | `String` | - | - | `niwis_stammdaten` | Not documented | - |
 
 </details>
 

@@ -432,6 +432,8 @@ def test_manifest_declarations_define_every_observation_product_obligation() -> 
         (ProviderId("de_bayern"), ProductId("temperature_daily_mean")),
         (ProviderId("de_bayern"), ProductId("temperature_daily_min")),
         (ProviderId("de_bayern"), ProductId("temperature_subdaily")),
+        (ProviderId("de_niwis"), ProductId("abfluss")),
+        (ProviderId("de_niwis"), ProductId("wasserstand")),
         (ProviderId("de_pegelonline"), ProductId("Q")),
         (ProviderId("de_pegelonline"), ProductId("TRM")),
         (ProviderId("de_pegelonline"), ProductId("TRM_WT")),

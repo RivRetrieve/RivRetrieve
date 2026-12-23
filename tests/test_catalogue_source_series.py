@@ -100,6 +100,7 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
         "usgs_nwis",
         "co_ideam",
         "de_bayern",
+        "de_niwis",
         "de_pegelonline",
         "de_rlp",
         "ee_est",

@@ -51,6 +51,7 @@ _PROVENANCE_PROVIDER_IDS = {
     "co_ideam",
     "cz_chmi",
     "de_bayern",
+    "de_niwis",
     "de_pegelonline",
     "de_rlp",
     "dk_vanda",
