@@ -284,7 +284,10 @@ and the shared catalogue publication helpers:
   `describe_mapped_products`, `build_source_descriptions`, or
   `generic_source_descriptions` in
   [`source_descriptions.py`](../../src/rivretrieve/_internal/catalogues/source_descriptions.py)
-  suffice.
+  suffice. For dynamic 1:N providers whose concrete series identities appear only in
+  observation responses, declare product-level offline catalogue placeholders in
+  `source_series.parquet` with `identity.origin = "response"` and `published_id = None`
+  instead of `origin = "catalogue"`.
 
 The [Denmark VandA catalogue builder](../../src/rivretrieve/_internal/providers/dk_vanda/generate_catalogue.py)
 and [origins module](../../src/rivretrieve/_internal/providers/dk_vanda/origins.py)
@@ -321,9 +324,17 @@ hand-rolling `_fact_signature` or ad-hoc series-reuse helpers.
 [`SeriesMapping`](../../src/rivretrieve/_internal/provider_series.py) shares supported
 mappings between catalogue publication and parsing, provides value-memoized
 `physical_facts()` and `identity()`, supports opt-in `variant`, and carries an opt-in
-observation annotation channel (`MappedAnnotationColumns`, `MappedNativeSeries`). Dynamic
-1:N providers that establish response-specific identities remain explicit parsers built
-from standalone composable helpers.
+observation annotation channel (`MappedAnnotationColumns`, `MappedNativeSeries`). Dynamic 1:N providers that establish response-specific identities remain explicit
+parsers built from standalone composable helpers.
+
+For response-discovered 1:N providers, product-level offline catalogue placeholders in
+`source_series.parquet` must declare `identity.origin = "response"` with
+`published_id = None`, because concrete series identifiers are established only when
+parsing responses. When filtering `known_series` at runtime to select concrete
+response-discovered series for settlement, require both `identity.origin == "response"`
+and `identity.published_id is not None` (skip any entry where
+`identity.origin != "response"` or `identity.published_id is None`) so response-origin
+catalogue placeholders are never treated as concrete series or emitted as empty outcomes.
 
 When a response is malformed or structurally unexpected, raise
 `UnsupportedSourceStructureError`

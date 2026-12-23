@@ -383,3 +383,49 @@ def test_public_fetch_5min_cross_epoch_stitching_and_partial_failure_isolation(
     assert by_station["EA089"] is OutcomeStatus.SUCCESS
     assert by_station["EA004"] is OutcomeStatus.FAILED
     assert any(issue.severity == "error" and issue.code == "source.request_failed" for issue in res_partial.issues)
+
+
+def test_public_fetch_ignores_response_origin_catalogue_placeholders(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
+
+    sel = rr.find(provider="es_aca", station="EA089", quantity="discharge", frequency="P1D")
+    assert len(sel.series) == 1
+    placeholder = sel.series[0]
+    assert placeholder.identity.origin == "response"
+    assert placeholder.identity.published_id is None
+
+    obs_stub = _StubHttpClient(
+        lambda req, _n: _json_response(
+            req,
+            [
+                {
+                    ":id": "d-1",
+                    "dia": "2018-05-15T00:00:00.000",
+                    "codi_estacio": "EA089",
+                    "tipus_variable": "Cabal riu",
+                    "codi_variable": "4343824",
+                    "descripcio_variable": "EA089_Cabal riu Tordera",
+                    "nivell_qualitat": "NQ_REV1",
+                    "valor": "8.846",
+                    "unitat_mesura": "m³/s",
+                }
+            ],
+        )
+    )
+    monkeypatch.setattr(discovery, "HttpClient", lambda *args, **kwargs: obs_stub)
+    res_obs = rr.fetch(sel, start="2018-05-15", end="2018-05-15", cache="bypass")
+    assert res_obs.data.height == 1
+    assert [o.status for o in res_obs.outcomes] == [OutcomeStatus.SUCCESS]
+    assert len(res_obs.source_series) == 1
+    assert res_obs.source_series[0].identity.published_id == "4343824"
+    assert placeholder.series_id not in {s.series_id for s in res_obs.source_series}
+
+    empty_stub = _StubHttpClient(lambda req, _n: _json_response(req, []))
+    monkeypatch.setattr(discovery, "HttpClient", lambda *args, **kwargs: empty_stub)
+    res_empty = rr.fetch(sel, start="1999-01-01", end="1999-01-05", cache="bypass")
+    assert res_empty.data.height == 0
+    assert [o.status for o in res_empty.outcomes] == [OutcomeStatus.NO_MATCH]
+    assert res_empty.outcomes[0].series_id is None
+    assert res_empty.source_series == ()

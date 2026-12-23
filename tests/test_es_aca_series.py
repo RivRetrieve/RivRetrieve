@@ -114,7 +114,8 @@ def test_physical_facts_and_product_projection_conservatism() -> None:
         assert desc.station_id is None
         assert desc.station_ids == ()
         assert desc.variant is None
-        assert desc.identity.origin == "catalogue"
+        assert desc.identity.origin == "response"
+        assert desc.identity.published_id is None
         assert desc.identity.namespace == expected_ns[desc.product_id]
         assert CATALOGUE_VIEWS_EVIDENCE in desc.identity.evidence
         assert CATALOGUE_SERIES_FACTS_EVIDENCE in desc.facts[0].frequency.evidence
@@ -393,3 +394,26 @@ def test_parse_socrata_rows_rejects_huge_integers_underscore_floats_and_non_asci
     huge_json = f'[{{"valor": {"9" * 5000}}}]'.encode()
     with pytest.raises(UnsupportedSourceStructureError, match="JSON"):
         decode_socrata_rows_payload(huge_json)
+
+
+def test_catalogue_source_descriptions_declares_response_origin_and_matches_packaged_artifact() -> None:
+    from rivretrieve._internal.catalogues.source_descriptions import content_identified_descriptions
+    from tests._catalogue import catalogue_reader
+
+    artifact = catalogue_reader("es_aca").artifact
+    described = catalogue_source_descriptions()
+    assert len(described.descriptions) == len(PRODUCT_SPECS) == 4
+    for item in described.descriptions:
+        assert item.identity.origin == "response"
+        assert item.identity.published_id is None
+    assert content_identified_descriptions(described) == artifact.source_descriptions
+
+
+def test_find_es_aca_exposes_response_origin_placeholders() -> None:
+    import rivretrieve as rr
+
+    selection = rr.find(provider="es_aca", station="EA089")
+    assert len(selection.series) == 4
+    for series in selection.series:
+        assert series.identity.origin == "response"
+        assert series.identity.published_id is None

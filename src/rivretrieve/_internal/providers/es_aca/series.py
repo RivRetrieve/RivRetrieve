@@ -233,7 +233,7 @@ def catalogue_source_descriptions() -> SourceDescriptions:
                 namespace=spec.namespace,
                 published_id=None,
                 description=spec.catalogue_description,
-                origin="catalogue",
+                origin="response",
                 evidence=(CATALOGUE_VIEWS_EVIDENCE, CATALOGUE_SERIES_IDENTITY_EVIDENCE),
             ),
             variant=None,

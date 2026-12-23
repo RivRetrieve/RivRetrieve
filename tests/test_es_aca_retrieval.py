@@ -35,7 +35,13 @@ from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.es_aca import config as es_aca_config
 from rivretrieve._internal.providers.es_aca import fetch as es_aca_fetch
 from rivretrieve._internal.providers.es_aca import parse as es_aca_parse
-from rivretrieve._internal.providers.es_aca.series import response_series
+from rivretrieve._internal.providers.es_aca.series import (
+    CATALOGUE_SERIES_IDENTITY_EVIDENCE,
+    CATALOGUE_VIEWS_EVIDENCE,
+    DAILY_NAMESPACE,
+    physical_facts,
+    response_series,
+)
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     execute_planned_acquisition,
@@ -47,6 +53,9 @@ from rivretrieve._internal.source_series import (
     RestrictionKind,
     SeriesScope,
     SeriesWindow,
+    SourceIdentity,
+    SourceSeries,
+    stable_id,
 )
 from rivretrieve._internal.store import StoreRoot
 from rivretrieve._internal.transport import (
@@ -787,3 +796,73 @@ def test_driver_drive_multipage_cache_reuse_subday_clipping_empty_pages_and_expl
     assert raw_explicit_invs[0].scope.restriction is RestrictionKind.ALL
     assert len(raw_explicit_invs[0].members) == 1
     assert all(inv.completeness is InventoryCompleteness.COMPLETE for inv in explicit_res.inventories)
+
+
+def test_concrete_known_series_and_settlement_exclude_response_origin_placeholders() -> None:
+    facts = physical_facts("daily_discharge")
+    response_placeholder = SourceSeries(
+        series_id=stable_id("es_aca", "EA089", "daily_discharge", DAILY_NAMESPACE, "placeholder"),
+        provider_id="es_aca",
+        station_id="EA089",
+        product_id="daily_discharge",
+        identity=SourceIdentity(
+            namespace=DAILY_NAMESPACE,
+            published_id=None,
+            description="ACA daily mean river discharge (Cabal riu) from Socrata view hprm-xuw7",
+            origin="response",
+            evidence=(CATALOGUE_VIEWS_EVIDENCE, CATALOGUE_SERIES_IDENTITY_EVIDENCE),
+        ),
+        variant=None,
+        facts=(facts,),
+    )
+    catalogue_placeholder = response_placeholder.model_copy(
+        update={
+            "series_id": stable_id("es_aca", "EA089", "daily_discharge", DAILY_NAMESPACE, "catalogue-placeholder"),
+            "identity": response_placeholder.identity.model_copy(update={"origin": "catalogue"}),
+        }
+    )
+    concrete = response_series(
+        station_id="EA089",
+        product_id="daily_discharge",
+        codi_variable="4343824",
+        descripcio_variable="EA089_Cabal riu Tordera",
+    )
+
+    selected = es_aca_parse.concrete_known_series(
+        (response_placeholder, catalogue_placeholder, concrete),
+        station="EA089",
+        product=ProductId("daily_discharge"),
+        scope=None,
+    )
+    assert selected == (concrete,)
+
+    window = SeriesWindow(start=datetime(2018, 5, 1), end=datetime(2018, 5, 5))
+    settled_empty, _, outcomes_empty = es_aca_parse.build_consumer_settlement(
+        station="EA089",
+        product=ProductId("daily_discharge"),
+        window=window,
+        scope=None,
+        observed_series=(),
+        known_series=(response_placeholder,),
+        acquisition_id="acq-empty",
+        calls=("acq-empty",),
+        retrieved_at=datetime(2026, 12, 22, 18, 0, 0, tzinfo=UTC),
+    )
+    assert settled_empty == ()
+    assert [o.status for o in outcomes_empty] == [OutcomeStatus.NO_MATCH]
+    assert outcomes_empty[0].series_id is None
+
+    settled_obs, _, outcomes_obs = es_aca_parse.build_consumer_settlement(
+        station="EA089",
+        product=ProductId("daily_discharge"),
+        window=window,
+        scope=None,
+        observed_series=(concrete,),
+        known_series=(response_placeholder,),
+        acquisition_id="acq-obs",
+        calls=("acq-obs",),
+        retrieved_at=datetime(2026, 12, 22, 18, 0, 0, tzinfo=UTC),
+    )
+    assert settled_obs == (concrete,)
+    assert [o.status for o in outcomes_obs] == [OutcomeStatus.SUCCESS]
+    assert outcomes_obs[0].series_id == concrete.series_id

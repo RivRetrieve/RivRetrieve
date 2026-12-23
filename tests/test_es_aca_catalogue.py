@@ -540,7 +540,8 @@ def test_build_catalogue_reprojects_epsg25831_and_emits_v4_metadata_and_terms() 
     assert len(catalogue.source_descriptions.descriptions) == 4
     assert {d.product_id for d in catalogue.source_descriptions.descriptions} == set(products)
     assert all(
-        d.identity.origin == "catalogue" and d.station_id is None for d in catalogue.source_descriptions.descriptions
+        d.identity.origin == "response" and d.identity.published_id is None and d.station_id is None
+        for d in catalogue.source_descriptions.descriptions
     )
 
     pairs = set(catalogue.station_products.select("station_id", "product_id").iter_rows())
@@ -590,6 +591,8 @@ def test_packaged_es_aca_offline_discovery_metadata_and_policy() -> None:
     frame = rr.as_frame(selection)
     assert frame["station_id"].n_unique() == 91
     assert frame.height == 310
+    assert len(selection.series) == 310
+    assert all(s.identity.origin == "response" and s.identity.published_id is None for s in selection.series)
     assert sorted(frame["product_id"].unique().to_list()) == [
         "5min_discharge",
         "5min_stage",
