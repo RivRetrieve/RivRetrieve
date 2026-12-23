@@ -296,7 +296,12 @@ def _adapter(
             )
         )
         build = partial(
-            build, historical=historical, receipt=receipt, documents=tuple(documents), native_identity=identity
+            build,
+            historical=historical,
+            receipt=receipt,
+            documents=tuple(documents),
+            native_identity=identity,
+            native_bytes=material,
         )
     if provider == "th_thaiwater":
         build = partial(

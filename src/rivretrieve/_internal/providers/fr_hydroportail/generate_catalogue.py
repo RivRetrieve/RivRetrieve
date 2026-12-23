@@ -212,6 +212,8 @@ def build_catalogue(
     receipt: dict,
     documents: tuple[EvidenceReference, ...],
     native_identity: NativeTableIdentity,
+    *,
+    native_bytes: bytes | None = None,
 ) -> GeneratedHydroportailCatalogue:
     from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
     from rivretrieve._internal.providers.fr_hydroportail.origins import (
@@ -221,10 +223,11 @@ def build_catalogue(
     pairs = project_availability(tuple(native.data["bookmarkCode"].to_list()), historical)
     stations = build_stations(native)
     enforce_catalogue_origins(PROVIDER_ID, origins, native, stations)
-    buffer = BytesIO()
-    native.data.write_parquet(buffer)
-    material = buffer.getvalue()
-    if hashlib.sha256(material).hexdigest() != native_identity.sha256 or len(material) != native_identity.byte_size:
+    if native_bytes is not None and (
+        hashlib.sha256(native_bytes).hexdigest() != native_identity.sha256
+        or len(native_bytes) != native_identity.byte_size
+        or not pl.read_parquet(BytesIO(native_bytes)).equals(native.data)
+    ):
         raise ValueError("native table differs from committed acquisition identity")
 
     products = build_products()
@@ -347,12 +350,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.build_inputs is None:
         parser.error("--out requires --build-inputs")
     build_inputs = CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes())
-    native = read_native_table(args.native)
-    captured, receipt = read_inventory(
-        args.evidence / "national-tests.body", args.evidence / "national-tests.receipt.json"
-    )
-    if not native.data.equals(captured.data):
-        raise ValueError("retained native table differs from captured publisher inventory")
     material = args.native.read_bytes()
     identity = NativeTableIdentity(
         repository_path=args.native.resolve().relative_to(args.evidence_root.resolve()).as_posix(),
@@ -360,6 +357,16 @@ def main(argv: list[str] | None = None) -> int:
         sha256=hashlib.sha256(material).hexdigest(),
         byte_size=len(material),
     )
+    native = read_native_table(
+        args.native,
+        expected_sha256=identity.sha256,
+        expected_byte_size=identity.byte_size,
+    )
+    captured, receipt = read_inventory(
+        args.evidence / "national-tests.body", args.evidence / "national-tests.receipt.json"
+    )
+    if not native.data.equals(captured.data):
+        raise ValueError("retained native table differs from captured publisher inventory")
     historical = decode_availability(lzma.decompress(args.availability_ledger.read_bytes()))
     documents = []
     for name, description in (
@@ -385,7 +392,15 @@ def main(argv: list[str] | None = None) -> int:
                 ),
             )
         )
-    catalogue = build_catalogue(native, STATION_CATALOGUE_ORIGINS, historical, receipt, tuple(documents), identity)
+    catalogue = build_catalogue(
+        native,
+        STATION_CATALOGUE_ORIGINS,
+        historical,
+        receipt,
+        tuple(documents),
+        identity,
+        native_bytes=material,
+    )
     verify_provenance_recordings(catalogue.acquisition_provenance, args.evidence_root)
     write_catalogue(catalogue, args.out, build_inputs=build_inputs, native_table=native)
     return 0

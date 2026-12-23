@@ -205,3 +205,115 @@ def test_catalogue_availability_witnesses_remain_raw_scoped(
             # Catalogue membership does not establish bounded observation coverage.
             assert all(inventory.window is None for inventory in selected.inventories)
             assert all(inventory.completeness == "incomplete" for inventory in selected.inventories)
+
+
+def test_build_catalogue_verifies_retained_parquet_bytes_without_reserializing(tmp_path: Path) -> None:
+    import hashlib
+    from io import BytesIO
+
+    import polars as pl
+
+    from rivretrieve._internal.acquisition_provenance import (
+        EvidenceReference,
+        NativeTableIdentity,
+        RecordingReference,
+    )
+    from rivretrieve._internal.catalogues.native import NativeTable, read_native_table
+    from rivretrieve._internal.providers.fr_hubeau.generate_catalogue import (
+        AvailabilitySummary,
+        FranceAvailability,
+        MaterialIdentity,
+    )
+    from rivretrieve._internal.providers.fr_hydroportail.generate_catalogue import build_catalogue
+    from rivretrieve._internal.providers.fr_hydroportail.origins import STATION_CATALOGUE_ORIGINS
+
+    native = decode(station_body())
+    parquet_path = tmp_path / "native.parquet"
+    native.data.write_parquet(parquet_path, compression="uncompressed")
+    raw_bytes = parquet_path.read_bytes()
+
+    reencoded = BytesIO()
+    native.data.write_parquet(reencoded)
+    assert raw_bytes != reencoded.getvalue()
+
+    loaded = read_native_table(parquet_path)
+    identity = NativeTableIdentity(
+        repository_path="src/rivretrieve/_internal/providers/fr_hydroportail/catalogue/native.parquet",
+        revision="eb2b4fcb3a38875329225b7dbe5f949216c01599",
+        sha256=hashlib.sha256(raw_bytes).hexdigest(),
+        byte_size=len(raw_bytes),
+    )
+    historical = FranceAvailability(
+        native_table=MaterialIdentity(
+            filename="native.parquet",
+            sha256="0" * 64,
+            byte_count=1,
+        ),
+        pairs=(),
+        research_head="0" * 40,
+        schema_version=1,
+        scope="test",
+        summary=AvailabilitySummary(available=0, by_status={}, pairs=0, stations=0, unknown=0),
+    )
+    receipt = {
+        "url": "https://hydro.eaufrance.fr/rechercher/ajax/entites-hydrometriques",
+        "params": {"hydro_entities_search[test]": "1"},
+        "retrieved_at": "2026-09-21T09:12:38.642307+00:00",
+        "content_type": "application/json",
+        "bytes": 123,
+        "sha256": "1" * 64,
+    }
+    documents = tuple(
+        EvidenceReference(
+            evidence_id=name,
+            description=description,
+            recording=RecordingReference(
+                recording_id=name,
+                repository_path=f"maintenance/catalogue/fr_hydroportail/evidence/{name}.body",
+                source_url=f"https://hydro.eaufrance.fr/{name}",
+                retrieved_at=datetime(2026, 9, 21, tzinfo=UTC),
+                media_type="text/javascript" if name.endswith(".js") else "text/html",
+                sha256="2" * 64,
+            ),
+        )
+        for name, description in (
+            ("about", "About HydroPortail"),
+            ("legal", "HydroPortail legal notice"),
+            ("chunk-8529.fdb00780.js", "GeoJSON coordinate semantics"),
+        )
+    )
+
+    generated = build_catalogue(
+        loaded,
+        STATION_CATALOGUE_ORIGINS,
+        historical,
+        receipt,
+        documents,
+        identity,
+        native_bytes=raw_bytes,
+    )
+    assert generated.stations.height == 1
+    assert generated.acquisition_provenance.native_table == identity
+
+    with pytest.raises(ValueError, match="native table differs from committed acquisition identity"):
+        build_catalogue(
+            loaded,
+            STATION_CATALOGUE_ORIGINS,
+            historical,
+            receipt,
+            documents,
+            identity,
+            native_bytes=raw_bytes + b"tampered",
+        )
+
+    mutated = NativeTable(loaded.data.with_columns(pl.lit("OTHER").alias("label")))
+    with pytest.raises(ValueError, match="native table differs from committed acquisition identity"):
+        build_catalogue(
+            mutated,
+            STATION_CATALOGUE_ORIGINS,
+            historical,
+            receipt,
+            documents,
+            identity,
+            native_bytes=raw_bytes,
+        )
