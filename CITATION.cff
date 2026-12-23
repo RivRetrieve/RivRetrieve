@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+title: "RivRetrieve"
+message: "If you use RivRetrieve in your work, please cite it using the metadata from this file."
+type: software
+authors:
+  - given-names: Nicolas
+    family-names: Lazaro
+    affiliation: "Department of Geography, University of Zurich, Zurich, Switzerland"
+    orcid: "https://orcid.org/0009-0007-3303-7693"
+  - given-names: Thiago
+    family-names: "do Nascimento"
+    affiliation: "Eawag: Swiss Federal Institute of Aquatic Science and Technology, Dübendorf, Switzerland"
+    orcid: "https://orcid.org/0000-0001-6213-8310"
+  - given-names: Simon
+    family-names: Moulds
+    affiliation: "School of Geosciences, University of Edinburgh, Edinburgh, UK"
+    orcid: "https://orcid.org/0000-0002-7297-482X"
+  - given-names: Frederik
+    family-names: Kratzert
+    affiliation: "Google Research, Vienna, Austria"
+    orcid: "https://orcid.org/0000-0002-8897-7689"
+repository-code: "https://github.com/RivRetrieve/RivRetrieve"
+url: "https://rivretrieve.github.io/"
+license: MIT
+abstract: >-
+  RivRetrieve is an open-source Python package for finding and downloading river
+  observations (discharge, stage, and water temperature) directly from national
+  and regional agencies around the world through one consistent interface.
+  The MIT license applies to RivRetrieve's code; packaged station catalogues
+  and provider data remain subject to the original providers' terms.
+keywords:
+  - hydrology
+  - streamflow
+  - river discharge
+  - water resources
+  - open data
+  - python
