@@ -8,7 +8,7 @@ Execute Steps 1 and 2 of the `0.3.0` release and Zenodo archiving workflow clean
 
 1. **Step 1 — Merge PR `#1608`** (`chore: add CITATION.cff and exclude planning/ and .claude/ from release archives`) into `main` so citation metadata and GitHub/Zenodo archive exclusions are present in the tagged `v0.3.0` source tarball.
 2. **Step 2 — Cut and publish `0.3.0`**: open and merge a clean-cut `release: prepare version 0.3.0` PR (`pyproject.toml` + `uv.lock` only) after full local and CI verification, then publish the full (non-prerelease, non-draft) GitHub Release **`RivRetrieve 0.3.0`** on tag **`v0.3.0`**. Publishing immediately triggers:
-   - `.github/workflows/publish-pypi.yml`: `test` (locked + fresh PyPI) → `build` → `publish-pypi` (irreversible PyPI upload) → `deploy-docs` (live `RivRetrieve.github.io` update including Station Explorer and coverage map);
+   - `.github/workflows/publish-pypi.yml`: (`test` (locked + fresh PyPI) + `build` in parallel) → `publish-pypi` (irreversible PyPI upload) → `deploy-docs` (live `RivRetrieve.github.io` update including Station Explorer and coverage map);
    - **Zenodo's GitHub webhook**: archives the `v0.3.0` release tarball (applying `.gitattributes` and reading `CITATION.cff`) and mints the Concept + Version DOIs (~2–5 min).
 3. **Post-release handoff (Step 3, out of scope here):** Once `v0.3.0` is published and the release workflow succeeds, report completion so Frederik can share **Can manage** access on the minted Zenodo record and drop the Concept DOI for the follow-up citation/README PR.
 
@@ -16,7 +16,7 @@ The maintainer explicitly approved PR `#1608` as-is, confirmed Zenodo is enabled
 
 ## Repository and External Facts at Authoring Time
 
-Inspected at `origin/main` (`472db86b`, version `0.2.1`) on 2026-12-23:
+Inspected at `origin/main` (`d9bc8eb7`, version `0.2.1`) on 2026-12-23:
 
 - **Zenodo prerequisite confirmed:** Frederik Kratzert (repository admin) confirmed on 2026-12-23 (15:54 CET) that he granted Zenodo OAuth access and switched the Zenodo **Account → GitHub** toggle **ON** for `RivRetrieve/RivRetrieve`. (`gh api repos/RivRetrieve/RivRetrieve/hooks` returns `404` for non-admin accounts and is not expected to be readable from a `push`-only token.)
 - **PR `#1608` (`chore/add-citation-cff` → `main`):**
@@ -26,8 +26,8 @@ Inspected at `origin/main` (`472db86b`, version `0.2.1`) on 2026-12-23:
 - **Version & build configuration:**
   - `pyproject.toml` (`line 3`, `version = "0.2.1"`) and `uv.lock` are the only package version files requiring updates (`0.2.1` → `0.3.0`).
   - `docs/scripts/metadata_fields.py --check`, `scripts/generate_reference.py --check`, `uv lock --check --default-index https://pypi.org/simple`, and `scripts/check_lockfile_sources.py` all pass on `origin/main`.
-  - All `main` CI workflows (`Test` locked + fresh PyPI, `Check Documentation`, `Check Lockfile`) are green on `201ce84e` (`472db86b` is a planning-only vision commit).
-- **Concurrent PR note:** PR `#1621` (`deps: raise pypdf floor to >=7.2.0 and upgrade to 7.4.2`, implementing `planning/visions/2026-12-23-remediate-pypdf-dependabot-alert-and-defer-pillow-alert.md`) is open concurrently. Always fetch fresh `origin/main` before branching for `0.3.0`; if `#1621` has already merged into `main` when `0.3.0` is cut, include it accurately in the `v0.3.0` release notes (e.g., under dependency/upgrade notes). Do not block `0.3.0` on `#1621` or merge `#1621` yourself unless separately authorized.
+  - `main` CI workflows (`Test` locked + fresh PyPI, `Check Documentation`, `Check Lockfile`) are green on `201ce84e`; PR `#1621` (`d9bc8eb7`, `deps: raise pypdf floor to >=7.2.0 and upgrade to 7.4.2`) just merged onto `main` with `Check Lockfile` and `Check Documentation` green (`Test` running at authoring time).
+- **Security & dependency floor update (`#1621`):** Raised the `pypdf` runtime floor from `>=6.19.0` to `>=7.2.0` (locked `7.4.2`) to remediate Dependabot alert 98 (`GHSA-vxwm-8m4v-3m2w`). Include this accurately in the `v0.3.0` release notes (e.g., under dependency/upgrade notes). Always fetch fresh `origin/main` before branching for `0.3.0` and reflect any additional commits in `v0.2.1..HEAD` accurately.
 - **User-facing changes since `v0.2.1` (`v0.2.1..origin/main`):**
   - **14 new providers** (29 → **43** built-in providers across 28 → **33** countries; new countries: Iceland, Israel, Latvia, Spain, Sweden):
     - `ar_snih` — Argentina, Subsecretaría de Recursos Hídricos (SSRH) SNIH (discharge, stage, water temperature; 778 stations)
@@ -49,8 +49,8 @@ Inspected at `origin/main` (`472db86b`, version `0.2.1`) on 2026-12-23:
     - New public helpers: `rr.metadata_by_provider(selection, *, extra=True)` and `rr.metadata_fields(target=None)`.
     - `MultiProviderSelectionError` generalized to single-provider operations beyond `fetch()`.
     - Internal packaged catalogue format bumped `CATALOGUE_FORMAT_VERSION = 3 → 4` across all 43 providers (transparent to end users of packaged catalogues).
-  - **Breaking dependency floor — Polars 2.x & minimum versions** (`#1606`):
-    - Requires `polars>=2.1.0` (locked `2.2.0`), plus explicit lower bounds on `pandas>=3.0.3`, `pydantic>=2.12.5`, `requests>=2.34.2`, and `folium>=0.20.0`.
+  - **Breaking dependency floors — Polars 2.x, `pypdf` security floor, & minimum versions** (`#1606`, `#1621`):
+    - Requires `polars>=2.1.0` (locked `2.2.0`), `pypdf>=7.2.0` (locked `7.4.2`, addressing `GHSA-vxwm-8m4v-3m2w`), plus explicit lower bounds on `pandas>=3.0.3`, `pydantic>=2.12.5`, `requests>=2.34.2`, and `folium>=0.20.0`.
   - **Reliability & engine fixes:**
     - Chronological canonical observation ordering: observations and observation-grain annotations now sort by `time` and `time_zone` before `facts_id` within each series (`#1613`).
     - Cached failure recovery: retire superseded cached failures across padded windows and broader scopes (`#1614`).
@@ -65,13 +65,13 @@ Inspected at `origin/main` (`472db86b`, version `0.2.1`) on 2026-12-23:
    - Verify `#1608` is still clean/mergeable with checks green, merge it into `main`, and verify `main` CI (`Test`, `Check Lockfile`) passes on the merged commit.
 2. **Step 2a — Prepare and locally verify `release: prepare version 0.3.0`:**
    - Branch from freshly fetched `origin/main` (strictly *after* `#1608` is merged).
-   - Bump `version = "0.2.1"` to `version = "0.3.0"` in `pyproject.toml` and refresh `uv.lock` (preserving public PyPI URLs `https://pypi.org/simple` and `https://files.pythonhosted.org/`). Keep the diff limited strictly to `pyproject.toml` and `uv.lock`.
+   - Bump `version = "0.2.1"` to `version = "0.3.0"` in `pyproject.toml` and refresh `uv.lock` without unrelated dependency churn (e.g., `uv lock --offline` and checking `git diff uv.lock` so only `rivretrieve`'s version line changes, preserving public PyPI URLs `https://pypi.org/simple` and `https://files.pythonhosted.org/`). Keep the diff limited strictly to `pyproject.toml` and `uv.lock`.
    - Run all local release verification gates (listed under *Externally Observable Evidence of Success*).
 3. **Step 2b — Open, verify, and merge `release: prepare version 0.3.0`:**
    - Open PR `release: prepare version 0.3.0` against `main` (following `github-writing` conventions, referencing the local verification summary).
    - Confirm `Check Lockfile` passes on the PR, merge it to `main`, and wait for `main` CI (`Test` locked + fresh, `Check Documentation`, `Check Lockfile`) to finish green on the merged `0.3.0` commit before tagging/releasing.
 4. **Step 2c — Publish GitHub Release `RivRetrieve 0.3.0` (`v0.3.0`):**
-   - Publish a **full** GitHub Release targeting the verified `main` commit:
+   - Publish a **full** GitHub Release explicitly pinned to the verified `main` commit SHA (e.g., `--target <verified-main-sha>` so no concurrent push slips into the tag):
      - Tag: `v0.3.0`
      - Title: `RivRetrieve 0.3.0`
      - `prerelease`: **false** (unchecked)
@@ -80,8 +80,8 @@ Inspected at `origin/main` (`472db86b`, version `0.2.1`) on 2026-12-23:
      - Short opening summary (14 new providers → 43 providers in 33 countries; station metadata v4 redesign; Polars 2.x; reliability fixes).
      - **New providers** Markdown table (provider, country, agency, quantities, stations).
      - **Station metadata redesign** (`rr.metadata(..., extra=False)`, fixed 10-column core schema, `rr.metadata_by_provider(...)`, `rr.metadata_fields(...)`, `MultiProviderSelectionError`).
-     - **Reliability & fixes** (chronological canonical ordering, superseded cached-failure retirement, `se_smhi` Polars 2.x CSV parsing, `es_aca` response-origin/placeholder fix, catalogue origin certification, plus `pypdf` security floor if `#1621` landed on `main` before the cut).
-     - **Upgrade notes** (breaking removal of `rr.metadata(..., view=...)`, `polars>=2.1.0` and updated dependency floors, and explicit note that existing observation caches and format-6 bundles do not require rebuilding).
+     - **Reliability & fixes** (chronological canonical ordering, superseded cached-failure retirement, `se_smhi` Polars 2.x CSV parsing, `es_aca` response-origin/placeholder fix, catalogue origin certification, and `pypdf>=7.2.0` security floor update).
+     - **Upgrade notes** (breaking removal of `rr.metadata(..., view=...)`, `polars>=2.1.0` / `pypdf>=7.2.0` and updated dependency floors, and explicit note that existing observation caches and format-6 bundles do not require rebuilding).
      - Full changelog compare link (`https://github.com/RivRetrieve/RivRetrieve/compare/v0.2.1...v0.3.0`).
    - Monitor the triggered `.github/workflows/publish-pypi.yml` run until all jobs (`test`, `build`, `publish-pypi`, `deploy-docs`) complete green.
 
@@ -105,7 +105,7 @@ Inspected at `origin/main` (`472db86b`, version `0.2.1`) on 2026-12-23:
    - `uv run --frozen ruff format --check`
    - `uv run --frozen ruff check`
    - `uv run --frozen ty check src`
-   - `uv run --frozen pytest --logic-only`
+   - `uv run --frozen --extra map pytest --logic-only` (matching `.github/workflows/test.yml` so optional `folium` tests also run locally)
    - `uv run --frozen python scripts/generate_reference.py --check`
    - `uv run --frozen python docs/scripts/metadata_fields.py --check`
    - `uv lock --check --default-index https://pypi.org/simple`
