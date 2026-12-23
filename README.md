@@ -3,6 +3,7 @@
 [![PyPI version](https://img.shields.io/pypi/v/rivretrieve)](https://pypi.org/project/rivretrieve/)
 [![Python ≥3.13](https://img.shields.io/badge/python-%E2%89%A53.13-blue)](https://pypi.org/project/rivretrieve/)
 [![Documentation](https://img.shields.io/badge/docs-online-blue)](https://rivretrieve.github.io/)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25577404.svg)](https://doi.org/10.5281/zenodo.25577404)
 
 RivRetrieve is an open-source Python package for finding and downloading river observations
 (discharge, stage and water temperature) directly from national and regional agencies around
@@ -308,6 +309,26 @@ RivRetrieve's code, not to provider data, including packaged catalogues, station
 and downloaded observations. Follow each provider's attribution, citation and reuse
 conditions. See [station metadata rights](https://rivretrieve.github.io/station-metadata/#data-rights) and
 the [provider pages](https://rivretrieve.github.io/#river-data-and-where-to-find-them).
+
+## Citation
+
+If you use RivRetrieve in your work, please cite it using the Zenodo DOI
+([10.5281/zenodo.25577404](https://doi.org/10.5281/zenodo.25577404)) or GitHub's
+**Cite this repository** button (backed by
+[`CITATION.cff`](https://github.com/RivRetrieve/RivRetrieve/blob/main/CITATION.cff)).
+This Concept DOI always resolves to the latest release; for exact reproducibility,
+you can cite the version-specific DOI listed on Zenodo. Remember to also cite the
+original data providers according to their terms.
+
+```bibtex
+@software{lazaro_rivretrieve,
+  author    = {Lazaro, Nicolas and do Nascimento, Thiago and Moulds, Simon and Kratzert, Frederik},
+  title     = {{RivRetrieve}: A {Python} package for downloading global river gauge data},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.25577404},
+  url       = {https://doi.org/10.5281/zenodo.25577404}
+}
+```
 
 ## Background
 
