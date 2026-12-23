@@ -232,3 +232,207 @@ def test_station_native_table_preserves_curated_owner_and_regulation_metadata() 
     assert rows["410731"]["DATA_OWNER_NAME"] is None
     assert rows["410731"]["WDTF_REGULATION"] is None
     assert rows["410731"]["REGULATION_NAME"] is None
+
+
+def test_read_catalogue_sources_uses_selection_native_revision_and_rejects_invalid(tmp_path) -> None:
+    import hashlib
+    import json
+
+    from rivretrieve._internal.acquisition_provenance import (
+        AuthoredDeclarationInput,
+        CodeReference,
+        RetainedInputReceipt,
+        RetainedInputReference,
+    )
+    from rivretrieve._internal.catalogues.native import write_native_table
+    from rivretrieve._internal.providers.au_bom.generate_catalogue import (
+        PRODUCT_DEFINITIONS,
+        read_catalogue_sources,
+    )
+
+    evidence_root = tmp_path / "evidence"
+    web_dir = evidence_root / "maintenance/catalogue/au_bom/official/web"
+    web_dir.mkdir(parents=True)
+
+    station_doc = _station_doc([["410730", "Cotter R.", "Cotter River at Gingera", "-35.588", "148.822", "WGS84"]])
+    empty_doc = _station_doc([])
+    ts_doc = [["ts_id", "station_no"], ["1573010", "410730"]]
+    empty_ts = [["ts_id", "station_no"]]
+    license_text = "BoM open license"
+    citation_text = "BoM citation text"
+
+    bodies: dict[str, bytes] = {
+        "station_list_discharge": json.dumps(station_doc).encode("utf-8"),
+        "station_list_stage": json.dumps(empty_doc).encode("utf-8"),
+        "station_list_temperature": json.dumps(empty_doc).encode("utf-8"),
+        "terms_page": f"{license_text}\n{citation_text}".encode(),
+    }
+    for index, definition in enumerate(PRODUCT_DEFINITIONS):
+        bodies[definition.timeseries_list_kind] = json.dumps(ts_doc if index == 0 else empty_ts).encode("utf-8")
+
+    all_stations, _ = station_native_table(
+        {
+            "station_list_discharge": station_doc,
+            "station_list_stage": empty_doc,
+            "station_list_temperature": empty_doc,
+        },
+        retrieved_at=RetrievedAt(datetime(2026, 11, 2, tzinfo=UTC)),
+    )
+    native = river_gauge_native_table(all_stations, {"410730"})
+    native_rel = "maintenance/catalogue/au_bom/official/native.parquet"
+    write_native_table(native, evidence_root / native_rel)
+    native_bytes = (evidence_root / native_rel).read_bytes()
+
+    captures: list[dict[str, object]] = []
+    recording_ids: list[str] = []
+    body_files: list[tuple[str, bytes, str, str]] = [(native_rel, native_bytes, "derived_input", "native")]
+    for kind, raw in bodies.items():
+        rel = f"maintenance/catalogue/au_bom/official/web/{kind}.body"
+        (evidence_root / rel).write_bytes(raw)
+        rec_id = f"rec-{kind}"
+        recording_ids.append(rec_id)
+        body_files.append((rel, raw, "publisher_original", rec_id))
+        captures.append(
+            {
+                "kind": kind,
+                "body": rel,
+                "recording": {
+                    "recording_id": rec_id,
+                    "repository_path": rel,
+                    "source_url": f"https://www.bom.gov.au/{kind}",
+                    "retrieved_at": "2026-11-02T00:00:00+00:00",
+                    "media_type": "text/plain; charset=utf-8" if kind == "terms_page" else "application/json",
+                    "sha256": hashlib.sha256(raw).hexdigest(),
+                },
+            }
+        )
+
+    selection_rel = "maintenance/catalogue/au_bom/official/catalogue.json"
+    pinned_revision = "1" * 40
+
+    def _write_selection_and_receipt(*, native_revision_value: object, include_key: bool, archive_rev: str):
+        selection: dict[str, object] = {
+            "schema_version": 1,
+            "checked_on": "2026-11-02",
+            "native_table": native_rel,
+            "captures": captures,
+            "publication_acquisitions": [
+                {
+                    "acquisition_id": "station_lists",
+                    "method": "http_request",
+                    "instant_type": "retrieval",
+                    "description": "Synthetic BoM station and series lists",
+                    "requested_from": ["https://www.bom.gov.au/station_list_discharge"],
+                    "retrieved_at_start": "2026-11-02T00:00:00+00:00",
+                    "recording_ids": [rec_id for rec_id in recording_ids if rec_id != "rec-terms_page"],
+                },
+                {
+                    "acquisition_id": "terms_page",
+                    "method": "http_request",
+                    "instant_type": "retrieval",
+                    "description": "Synthetic BoM terms page",
+                    "requested_from": ["https://www.bom.gov.au/terms_page"],
+                    "retrieved_at_start": "2026-11-02T00:00:00+00:00",
+                    "recording_ids": ["rec-terms_page"],
+                },
+            ],
+            "source_bindings": [
+                {
+                    "fact_group": "station_and_product_facts",
+                    "facts": [
+                        "source.station.station_list",
+                        "source.station.georefsystem_documented",
+                        "source.product.timeseries_list_units",
+                        "source.product.parameter_type_list",
+                        "source.station_product.timeseries_list_witnessed",
+                    ],
+                    "source_id": "au_bom",
+                    "acquisition_id": "station_lists",
+                },
+                {
+                    "fact_group": "terms_facts",
+                    "facts": [
+                        "source.provider.license",
+                        "source.provider.citation",
+                    ],
+                    "source_id": "au_bom",
+                    "acquisition_id": "terms_page",
+                },
+            ],
+            "statements": [
+                {
+                    "kind": "license",
+                    "exact_text": license_text,
+                    "recording_id": "rec-terms_page",
+                    "fact": "source.provider.license",
+                },
+                {
+                    "kind": "citation",
+                    "exact_text": citation_text,
+                    "recording_id": "rec-terms_page",
+                    "fact": "source.provider.citation",
+                },
+            ],
+        }
+        if include_key:
+            selection["native_revision"] = native_revision_value
+        sel_bytes = json.dumps(selection).encode("utf-8")
+        (evidence_root / selection_rel).write_bytes(sel_bytes)
+        return RetainedInputReceipt(
+            schema_version=3,
+            archive_code_revision=archive_rev,
+            code_revision="c" * 40,
+            declaration_revision=archive_rev,
+            inputs=tuple(
+                RetainedInputReference(
+                    consumer_path=rel,
+                    archive_repository="https://github.com/RivRetrieve/verification-evidence",
+                    archive_revision=archive_rev,
+                    collection_id="au_bom-test-collection",
+                    manifest_sha256="d" * 64,
+                    artifact_id=art_id,
+                    sha256=hashlib.sha256(raw).hexdigest(),
+                    byte_size=len(raw),
+                    role=role,
+                )
+                for rel, raw, role, art_id in body_files
+            ),
+            declaration_inputs=(
+                AuthoredDeclarationInput(
+                    consumer_path=selection_rel,
+                    declaration=CodeReference(
+                        repository="https://github.com/RivRetrieve/verification-evidence",
+                        revision=archive_rev,
+                        repository_path=selection_rel,
+                        symbol=None,
+                    ),
+                    sha256=hashlib.sha256(sel_bytes).hexdigest(),
+                    byte_size=len(sel_bytes),
+                ),
+            ),
+        )
+
+    receipt_a = _write_selection_and_receipt(
+        native_revision_value=pinned_revision, include_key=True, archive_rev="a" * 40
+    )
+    sources_a = read_catalogue_sources(evidence_root, input_receipt=receipt_a)
+    assert sources_a.provenance.native_table is not None
+    assert sources_a.provenance.native_table.revision == pinned_revision
+
+    receipt_b = _write_selection_and_receipt(
+        native_revision_value=pinned_revision, include_key=True, archive_rev="b" * 40
+    )
+    sources_b = read_catalogue_sources(evidence_root, input_receipt=receipt_b)
+    assert sources_b.provenance.native_table is not None
+    assert sources_b.provenance.native_table.revision == pinned_revision
+
+    receipt_missing = _write_selection_and_receipt(native_revision_value=None, include_key=False, archive_rev="a" * 40)
+    with pytest.raises(FatalContractError, match="native_revision"):
+        read_catalogue_sources(evidence_root, input_receipt=receipt_missing)
+
+    for bad_revision in (None, 123, "", "abc", "A" * 40, "g" * 40, "1" * 39, "1" * 41):
+        receipt_bad = _write_selection_and_receipt(
+            native_revision_value=bad_revision, include_key=True, archive_rev="a" * 40
+        )
+        with pytest.raises(FatalContractError, match="native_revision"):
+            read_catalogue_sources(evidence_root, input_receipt=receipt_bad)

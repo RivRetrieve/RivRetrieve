@@ -156,6 +156,7 @@ _SERIES_EVIDENCE_FACTS = (
     "source.station.timeseries_equidistance",
 )
 
+NATIVE_TABLE_REVISION = "39076af9e49b1733496918d22ead37a874873d08"
 NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("de_pegelonline-stations-catalogue",)
 
 

@@ -741,9 +741,23 @@ def test_read_catalogue_sources_uses_actual_hashes_sizes_and_per_file_times(tmp_
     native_ref = sources.provenance.native_table
     assert native_ref is not None
     expected_native_bytes = (evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet").read_bytes()
-    assert native_ref.revision == "e" * 40
+    from rivretrieve._internal.providers.nl_rws.origins import NATIVE_TABLE_REVISION
+
+    assert native_ref.revision == NATIVE_TABLE_REVISION
     assert native_ref.sha256 == hashlib.sha256(expected_native_bytes).hexdigest()
     assert native_ref.byte_size == len(expected_native_bytes)
+
+    other_rev = "f" * 40
+    receipt_other_archive = receipt.model_copy(
+        update={
+            "archive_code_revision": other_rev,
+            "declaration_revision": other_rev,
+            "inputs": tuple(item.model_copy(update={"archive_revision": other_rev}) for item in receipt.inputs),
+        }
+    )
+    sources_other = generate_catalogue.read_catalogue_sources(evidence_root, input_receipt=receipt_other_archive)
+    assert sources_other.provenance.native_table is not None
+    assert sources_other.provenance.native_table.revision == NATIVE_TABLE_REVISION
 
     recordings = {ev.recording.recording_id: ev.recording for ev in sources.provenance.source_records[0].evidence}
     cat_rec = recordings["nl_rws_catalogus_extended"]

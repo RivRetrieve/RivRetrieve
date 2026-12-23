@@ -47,7 +47,12 @@ from rivretrieve._internal.catalogue_origins import (
     StructMemberConversion,
     Withheld,
 )
-from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, read_native_table
+from rivretrieve._internal.catalogues.native import (
+    PYPROJ_COORDINATE_ABS_TOL,
+    NativeTable,
+    RetrievedAt,
+    read_native_table,
+)
 from rivretrieve._internal.catalogues.schemas import STATION_CATALOG_SCHEMA, StationCatalog
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
@@ -291,7 +296,12 @@ def _adapter(
             )
         )
         build = partial(
-            build, historical=historical, receipt=receipt, documents=tuple(documents), native_identity=identity
+            build,
+            historical=historical,
+            receipt=receipt,
+            documents=tuple(documents),
+            native_identity=identity,
+            native_bytes=material,
         )
     if provider == "th_thaiwater":
         build = partial(
@@ -326,10 +336,12 @@ def _adapter(
         "be_wal",
         "bg_nimh",
         "ch_foen",
+        "cl_dga",
         "co_ideam",
         "de_bayern",
         "de_niwis",
         "de_rlp",
+        "dk_vanda",
         "ee_est",
         "es_aca",
         "es_cedex",
@@ -353,7 +365,13 @@ def test_selected_source_adapter_passes_explicit_source_selection(monkeypatch, t
         assert evidence_root == tmp_path
         assert selection_path == f"maintenance/catalogue/{provider}/official/selection.json"
         assert input_receipt is receipt
-        return SimpleNamespace(associations=(), checked_on=None, provenance=None, station_metadata=None)
+        return SimpleNamespace(
+            associations=(),
+            checked_on=None,
+            provenance=None,
+            station_metadata=None,
+            metadata_field_catalog=None,
+        )
 
     receipt = object()
     generator = SimpleNamespace(
@@ -514,6 +532,25 @@ DECLARATIONS[ProviderId("fr_hubeau")] = (
 
 
 CASES = [(provider, case) for provider, cases in DECLARATIONS.items() for case in cases]
+_PYPROJ_COORDINATE_PROVIDERS = frozenset(
+    provider
+    for provider, cases in DECLARATIONS.items()
+    if any(
+        isinstance(origin, Field) and isinstance(origin.conversion, (PyprojCrsConversion, SirMixedCoordinateConversion))
+        for case in cases
+        for origin in case.declarations.values()
+    )
+)
+
+
+def test_pyproj_coordinate_provider_scope_matches_build_catalogue_conversions() -> None:
+    assert (
+        frozenset(
+            ProviderId(provider)
+            for provider in ("de_rlp", "dk_vanda", "ee_est", "es_aca", "es_cedex", "il_iwa", "it_sir", "si_arso")
+        )
+        == _PYPROJ_COORDINATE_PROVIDERS
+    )
 
 
 def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDecorator:
@@ -2384,11 +2421,14 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     elif adapter.provider_id in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}:
         unchanged.add("station_codes.json")
     for name in unchanged:
+        use_pyproj_tol = name == "stations.parquet" and adapter.provider_id in _PYPROJ_COORDINATE_PROVIDERS
         assert_catalogue_file_equivalent(
             name,
             output / name,
             catalogue_dir / name,
             normalize_json=_normalized_built_at,
+            approx_float_columns=("latitude", "longitude") if use_pyproj_tol else (),
+            abs_tol=PYPROJ_COORDINATE_ABS_TOL if use_pyproj_tol else 0.0,
         )
 
     def claims(path: Path):
@@ -2410,17 +2450,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
 
     rebuilt_claims = claims(output)
     committed_claims = claims(catalogue_dir)
-    rebuilt_native = rebuilt_claims.get("native_table")
-    committed_native = committed_claims.get("native_table")
-    if (
-        catalogue_input_receipt is not None
-        and isinstance(rebuilt_native, dict)
-        and isinstance(committed_native, dict)
-        and rebuilt_native.get("location_kind") == "retained"
-        and committed_native.get("location_kind") == "retained"
-        and rebuilt_native.get("revision") == catalogue_input_receipt.archive_code_revision
-    ):
-        rebuilt_native["revision"] = committed_native["revision"]
     assert rebuilt_claims == committed_claims
     assert_catalogue_file_equivalent(
         "station_metadata.parquet",
