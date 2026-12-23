@@ -5,10 +5,10 @@ description = "A Python package for downloading global river gauge data"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "polars",
-    "pandas",
-    "pydantic",
-    "requests",
+    "polars>=2.1.0",
+    "pandas>=3.0.3",
+    "pydantic>=2.12.5",
+    "requests>=2.34.2",
     "pyarrow>=24.0.0",
     "platformdirs>=4.10.0",
     "openpyxl>=3.1.5",
@@ -25,7 +25,7 @@ rivretrieve-rerecord = "rivretrieve._internal.recordings:main"
 
 [project.optional-dependencies]
 map = [
-    "folium",
+    "folium>=0.20.0",
 ]
 
 [build-system]

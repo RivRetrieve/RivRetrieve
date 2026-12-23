@@ -1155,7 +1155,6 @@ def test_observation_result_carries_shared_acquisition_provenance(
 ) -> None:
     from hashlib import sha256
 
-    from rivretrieve._internal.catalogues.evidence_encoding import encode_catalogue_evidence
     from tests._catalogue import catalogue_path
 
     original = load_packaged_catalogue_artifact(catalogue_path("lt_lhmt")).acquisition_provenance
@@ -1180,7 +1179,7 @@ def test_observation_result_carries_shared_acquisition_provenance(
         on_issue="ignore",
     )
 
-    expected_sha = sha256(encode_catalogue_evidence(shared)["provenance.json"]).hexdigest()
+    expected_sha = sha256((shared.header.model_dump_json() + "\n").encode()).hexdigest()
     assert result.provenance.catalogue_provenance_sha256 == expected_sha
     assert result.data.columns == [
         "time",

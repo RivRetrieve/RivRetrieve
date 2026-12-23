@@ -203,6 +203,7 @@ def _read_observation_columns(data_bytes: bytes, *, station: str, spec: SeriesSp
             columns=[0, 1, 2],
             new_columns=["time_raw", "value_raw", "quality"],
             schema_overrides={"time_raw": pl.String, "value_raw": pl.String, "quality": pl.String},
+            extra_columns="ignore",
             null_values=[],
             truncate_ragged_lines=True,
             quote_char=None,
