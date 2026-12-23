@@ -302,7 +302,11 @@ def _step_chain(
         cursor_key: Hashable | None = None
         if len(raw_rows) >= state_obj.page_limit:
             raw_last_id = raw_rows[-1].get(":id")
-            if not isinstance(raw_last_id, str) or not raw_last_id or "'" in raw_last_id:
+            if (
+                not isinstance(raw_last_id, str)
+                or not raw_last_id.strip()
+                or any(ch in raw_last_id for ch in ("'", "\r", "\n"))
+            ):
                 raise UnsupportedSourceStructureError(
                     f"es_aca Socrata full page has missing or unsafe :id cursor {raw_last_id!r}"
                 )

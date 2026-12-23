@@ -374,3 +374,36 @@ def test_parse_socrata_rows_accepts_clock_jittered_5min_hora_and_checks_descripc
     ]
     with pytest.raises(UnsupportedSourceStructureError, match="descripcio_variable"):
         parse_socrata_rows(conflicting_desc, station_id="EA101", product_id="5min_discharge")
+
+
+def test_parse_socrata_rows_rejects_huge_integers_underscore_floats_and_non_ascii_digits() -> None:
+    from rivretrieve._internal.providers.es_aca.parse import decode_socrata_rows_payload
+
+    valid_5min = {
+        "dia": "2018-05-15T00:00:00.000",
+        "hora": "00:00",
+        "codi_estacio": "EA089",
+        "tipus_variable": "Cabal riu",
+        "codi_variable": "4652806",
+        "descripcio_variable": "EA089_Cabal riu_BDX",
+        "nivell_qualitat": "NQ_REV1",
+        "valor": "1.25",
+        "unitat_mesura": "m³/s",
+    }
+
+    # Huge JSON integer exceeding IEEE-754 float range (OverflowError)
+    with pytest.raises(UnsupportedSourceStructureError, match="valor"):
+        parse_socrata_rows([{**valid_5min, "valor": 10**400}], station_id="EA089", product_id="5min_discharge")
+
+    # Python underscore numeric separator in string valor
+    with pytest.raises(UnsupportedSourceStructureError, match="valor"):
+        parse_socrata_rows([{**valid_5min, "valor": "1_000.5"}], station_id="EA089", product_id="5min_discharge")
+
+    # Non-ASCII digits in hora
+    with pytest.raises(UnsupportedSourceStructureError, match="hora"):
+        parse_socrata_rows([{**valid_5min, "hora": "١٢:٣٠"}], station_id="EA089", product_id="5min_discharge")
+
+    # >4300-digit JSON integer triggering int_max_str_digits ValueError in json.loads
+    huge_json = f'[{{"valor": {"9" * 5000}}}]'.encode()
+    with pytest.raises(UnsupportedSourceStructureError, match="JSON"):
+        decode_socrata_rows_payload(huge_json)

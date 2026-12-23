@@ -72,7 +72,7 @@ for how to supply them.
 | Peru | Servicio Nacional de Meteorología e Hidrología del Perú (SENAMHI) | `pe_senamhi` | 270 | Open |
 | Poland | Institute of Meteorology and Water Management (IMGW) | `pl_imgw` | 1,301 | Bulk download |
 | Slovenia | Agencija Republike Slovenije za okolje (ARSO) | `si_arso` | 615 | Open |
-| Spain (Catalonia) | Agència Catalana de l'Aigua (ACA) | `es_aca` | 91 | Open |
+| Spain | Agència Catalana de l'Aigua (ACA), Catalonia | `es_aca` | 91 | Open |
 | Spain | MITECO & CEDEX (Anuario de Aforos) | `es_cedex` | 1,479 | Bulk download |
 | Sweden | Swedish Meteorological and Hydrological Institute (SMHI) | `se_smhi` | 878 | Open |
 | Switzerland | Federal Office for the Environment (FOEN) | `ch_foen` | 558 | Open |

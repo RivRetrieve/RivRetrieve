@@ -59,7 +59,7 @@ def decode_socrata_rows_payload(content: bytes) -> list[Mapping[str, object]]:
     """Decode one Socrata SODA 2.1 JSON array response body strictly."""
     try:
         decoded = json.loads(content.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise UnsupportedSourceStructureError(f"es_aca Socrata payload is not valid UTF-8 JSON: {exc}") from exc
     if not isinstance(decoded, list):
         raise UnsupportedSourceStructureError(
