@@ -111,7 +111,7 @@ def concrete_known_series(
     for item in known_series:
         if item.station_id != station or item.product_id != product_str:
             continue
-        if item.identity.origin != "response" and item.identity.published_id is None:
+        if item.identity.origin != "response" or item.identity.published_id is None:
             continue
         if scope is not None and not scope.matches(item):
             continue
