@@ -168,12 +168,16 @@ class _EvidenceLedger:
             reason=reason,
         )
         self.record_outcome(outcome, fresh=True)
+        details: dict[str, object] = {"station_id": station, "product_id": str(product)}
+        if not settled:
+            details["outcome_id"] = outcome.outcome_id
+            details["inventory_scope"] = pair_scope.model_dump(mode="json")
         self.all_issues.append(
             Issue(
                 severity="warning",
                 code="source.no_match" if settled else "source.inventory_unresolved",
                 message=reason,
-                details={"station_id": station, "product_id": str(product)},
+                details=details,
                 provider_id=provider_id,
             )
         )

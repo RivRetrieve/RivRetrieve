@@ -187,7 +187,7 @@ def test_snapshot_does_not_establish_failure_interval_recovery():
 
 
 def test_unknown_facts_require_complete_inventory_for_the_recorded_failure_scope():
-    from rivretrieve._internal.source_series import PhysicalPredicate, RestrictionKind
+    from rivretrieve._internal.source_series import PhysicalPredicate, RestrictionKind, ScopeState
 
     failed = _outcome("fail", status=OutcomeStatus.FAILED, facts=())
     recovered = _outcome("new")
@@ -218,8 +218,240 @@ def test_unknown_facts_require_complete_inventory_for_the_recorded_failure_scope
     current = compact_evidence((_cover(recovered),), (failed, recovered), (inventory,), (issue,), ())
     assert current.outcomes == (recovered,)
     assert current.issues == ()
-    narrower = inventory.model_copy(update={"scope": scope.model_copy(update={"predicates": ()})})
+    narrower = inventory.model_copy(
+        update={
+            "scope": scope.model_copy(
+                update={
+                    "predicates": (
+                        PhysicalPredicate(field="quantity", value="discharge"),
+                        PhysicalPredicate(field="frequency", value="P1D"),
+                    )
+                }
+            )
+        }
+    )
     assert compact_evidence((_cover(recovered),), (failed, recovered), (narrower,), (issue,), ()).outcomes[0] == failed
+    broader_predicates = inventory.model_copy(update={"scope": scope.model_copy(update={"predicates": ()})})
+    recovered_broader_pred = compact_evidence(
+        (_cover(recovered),), (failed, recovered), (broader_predicates,), (issue,), ()
+    )
+    assert recovered_broader_pred.outcomes == (recovered,)
+    assert recovered_broader_pred.issues == ()
+    broader_all = inventory.model_copy(update={"scope": SeriesScope(station_ids=("a",), product_ids=("q",))})
+    recovered_broader_all = compact_evidence((_cover(recovered),), (failed, recovered), (broader_all,), (issue,), ())
+    assert recovered_broader_all.outcomes == (recovered,)
+    assert recovered_broader_all.issues == ()
+    empty_state = inventory.model_copy(update={"scope": scope.model_copy(update={"state": ScopeState.EMPTY})})
+    assert (
+        compact_evidence((_cover(recovered),), (failed, recovered), (empty_state,), (issue,), ()).outcomes[0] == failed
+    )
+    all_scope = SeriesScope(station_ids=("a",), product_ids=("q",))
+    all_issue = _issue(failed).model_copy(
+        update={"details": {"outcome_id": failed.outcome_id, "inventory_scope": all_scope.model_dump(mode="json")}}
+    )
+    explicit_inventory = inventory.model_copy(update={"scope": scope.model_copy(update={"predicates": ()})})
+    assert (
+        compact_evidence((_cover(recovered),), (failed, recovered), (explicit_inventory,), (all_issue,), ()).outcomes[0]
+        == failed
+    )
+
+
+def test_padded_complete_inventory_recovers_covered_subinterval_and_partial_remainder():
+    scope = SeriesScope(station_ids=("a",), product_ids=("q",))
+    padded_window = SeriesWindow(start=datetime(2020, 1, 3), end=datetime(2020, 1, 12))
+    failed = _outcome(
+        "fail-req",
+        status=OutcomeStatus.FAILED,
+        start=datetime(2020, 1, 5),
+        end=datetime(2020, 1, 10),
+        facts=(),
+    )
+    recovered = _outcome("rec-req", start=datetime(2020, 1, 5), end=datetime(2020, 1, 10))
+    padded_inventory = InventorySnapshot(
+        snapshot_id="padded",
+        scope=scope,
+        members=("s",),
+        member_facts=(("s", ("f",)),),
+        completeness=InventoryCompleteness.COMPLETE,
+        access="daily",
+        origin="response",
+        evidence=("source-call:rec-req",),
+        window=padded_window,
+        acquired_at=recovered.retrieved_at,
+    )
+    issue = _issue(failed).model_copy(
+        update={"details": {"outcome_id": failed.outcome_id, "inventory_scope": scope.model_dump(mode="json")}}
+    )
+    full = compact_evidence(
+        (_cover(recovered),),
+        (failed, recovered),
+        (padded_inventory,),
+        (issue,),
+        ({"call_id": "fail-req"}, {"call_id": "rec-req"}),
+    )
+    assert full.outcomes == (recovered,)
+    assert full.issues == ()
+    assert full.source_calls == ({"call_id": "rec-req"},)
+
+    wide_failed = _outcome("fail-wide", status=OutcomeStatus.FAILED, facts=(), series=None)
+    partial_rec = _outcome("rec-mid", start=datetime(2020, 1, 10), end=datetime(2020, 1, 20))
+    wide_inventory = padded_inventory.model_copy(
+        update={
+            "snapshot_id": "wide-inv",
+            "window": SeriesWindow(start=datetime(2019, 12, 30), end=datetime(2020, 2, 2)),
+            "evidence": ("source-call:rec-mid",),
+        }
+    )
+    wide_issue = _issue(wide_failed).model_copy(
+        update={"details": {"outcome_id": wide_failed.outcome_id, "inventory_scope": scope.model_dump(mode="json")}}
+    )
+    partial = compact_evidence(
+        (_cover(partial_rec),),
+        (wide_failed, partial_rec),
+        (wide_inventory,),
+        (wide_issue,),
+        ({"call_id": "fail-wide"}, {"call_id": "rec-mid"}),
+    )
+    remaining = tuple(item for item in partial.outcomes if item.status == OutcomeStatus.FAILED)
+    assert tuple((item.window.start, item.window.end) for item in remaining) == (
+        (_START, datetime(2020, 1, 10) - timedelta(microseconds=1)),
+        (datetime(2020, 1, 20) + timedelta(microseconds=1), _END),
+    )
+    assert all(item.retrieved_at == wide_failed.retrieved_at for item in remaining)
+    assert all(item.reason == wide_failed.reason for item in remaining)
+    assert all(item.calls == wide_failed.calls for item in remaining)
+
+
+def test_multi_member_and_multi_fact_inventory_recovers_only_full_intersection():
+    scope = SeriesScope(station_ids=("a",), product_ids=("q",))
+    failed = _outcome("fail-all", status=OutcomeStatus.FAILED, facts=(), series=None)
+    issue = _issue(failed).model_copy(
+        update={"details": {"outcome_id": failed.outcome_id, "inventory_scope": scope.model_dump(mode="json")}}
+    )
+    s1_f1 = _outcome("s1-f1", series="s1", facts=("f1",), start=_START, end=datetime(2020, 1, 20))
+    s2_f2a = _outcome("s2-f2a", series="s2", facts=("f2a",), start=datetime(2020, 1, 5), end=datetime(2020, 1, 25))
+    s2_f2b_1 = _outcome("s2-f2b-1", series="s2", facts=("f2b",), start=datetime(2020, 1, 5), end=datetime(2020, 1, 15))
+    s2_f2b_2 = _outcome(
+        "s2-f2b-2",
+        series="s2",
+        facts=("f2b",),
+        start=datetime(2020, 1, 15) + timedelta(microseconds=1),
+        end=datetime(2020, 1, 25),
+    )
+    inventory = InventorySnapshot(
+        snapshot_id="multi",
+        scope=scope,
+        members=("s1", "s2"),
+        member_facts=(("s1", ("f1",)), ("s2", ("f2a", "f2b"))),
+        completeness=InventoryCompleteness.COMPLETE,
+        access="daily",
+        origin="response",
+        evidence=("source-call:s1-f1",),
+        window=SeriesWindow(start=_START, end=_END),
+        acquired_at=s1_f1.retrieved_at,
+    )
+    successes = (s1_f1, s2_f2a, s2_f2b_1, s2_f2b_2)
+    current = compact_evidence(
+        tuple(_cover(item) for item in successes),
+        (failed, *successes),
+        (inventory,),
+        (issue,),
+        tuple({"call_id": item.outcome_id} for item in (failed, *successes)),
+    )
+    remaining = tuple(item for item in current.outcomes if item.status == OutcomeStatus.FAILED)
+    assert tuple((item.window.start, item.window.end) for item in remaining) == (
+        (_START, datetime(2020, 1, 5) - timedelta(microseconds=1)),
+        (datetime(2020, 1, 20) + timedelta(microseconds=1), _END),
+    )
+
+    missing_member_facts = inventory.model_copy(
+        update={"snapshot_id": "missing-facts", "member_facts": (("s1", ("f1",)),)}
+    )
+    unrecovered = compact_evidence(
+        tuple(_cover(item) for item in successes),
+        (failed, *successes),
+        (missing_member_facts,),
+        (issue,),
+        tuple({"call_id": item.outcome_id} for item in (failed, *successes)),
+    )
+    assert unrecovered.outcomes[0] == failed
+
+
+def test_unknown_retrieved_at_recovers_via_shared_source_call_or_new_empty_inventory_but_not_stale_inventory():
+    scope = SeriesScope(station_ids=("a",), product_ids=("q",))
+    failed = _outcome("fail-none", status=OutcomeStatus.FAILED, facts=()).model_copy(update={"retrieved_at": None})
+    recovered = _outcome("rec-none").model_copy(update={"retrieved_at": None})
+    issue = _issue(failed).model_copy(
+        update={"details": {"outcome_id": failed.outcome_id, "inventory_scope": scope.model_dump(mode="json")}}
+    )
+    stale_inventory = InventorySnapshot(
+        snapshot_id="stale",
+        scope=scope,
+        members=("s",),
+        member_facts=(("s", ("f",)),),
+        completeness=InventoryCompleteness.COMPLETE,
+        access="daily",
+        origin="response",
+        evidence=("source-call:older-call",),
+        window=recovered.window,
+        acquired_at=None,
+    )
+    retained = compact_evidence(
+        (_cover(recovered),),
+        (failed, recovered),
+        (stale_inventory,),
+        (issue,),
+        ({"call_id": "older-call"}, {"call_id": "fail-none"}, {"call_id": "rec-none"}),
+    )
+    assert retained.outcomes[0] == failed
+
+    linked_inventory = stale_inventory.model_copy(
+        update={"snapshot_id": "linked", "evidence": ("source-call:rec-none",)}
+    )
+    resolved = compact_evidence(
+        (_cover(recovered),),
+        (failed, recovered),
+        (linked_inventory,),
+        (issue,),
+        ({"call_id": "fail-none"}, {"call_id": "rec-none"}),
+    )
+    assert resolved.outcomes == (recovered,)
+    assert resolved.issues == ()
+
+    empty_inventory = InventorySnapshot(
+        snapshot_id="new-empty",
+        scope=scope,
+        members=(),
+        completeness=InventoryCompleteness.COMPLETE,
+        access="measure",
+        origin="response",
+        evidence=("source-call:empty-call",),
+        window=SeriesWindow(start=datetime(2019, 12, 30), end=datetime(2020, 2, 2)),
+        acquired_at=None,
+    )
+    absent = compact_evidence(
+        (),
+        (failed,),
+        (empty_inventory,),
+        (issue,),
+        ({"call_id": "fail-none"}, {"call_id": "empty-call"}),
+        new_inventory_ids=frozenset({"new-empty"}),
+    )
+    assert absent.outcomes == ()
+    assert absent.issues == ()
+    assert absent.source_calls == ({"call_id": "empty-call"},)
+
+    sibling = compact_evidence(
+        (),
+        (failed,),
+        (empty_inventory,),
+        (issue,),
+        ({"call_id": "fail-none"}, {"call_id": "empty-call"}),
+        new_outcome_ids=frozenset({failed.outcome_id}),
+        new_inventory_ids=frozenset({"new-empty"}),
+    )
+    assert sibling.outcomes == (failed,)
+    assert sibling.issues == (issue,)
 
 
 def test_inventory_dependencies_keep_support_without_reactivating_old_failure():
@@ -1148,3 +1380,313 @@ def test_request_projection_retains_directed_support_without_activating_its_diag
     assert projected.supporting_outcomes == ()
     assert projected.issues == ()
     assert projected.source_calls == calls[:-1]
+
+
+def test_public_uk_ea_cached_http_failure_recovers_cleanly(tmp_path, monkeypatch):
+    import json
+
+    import rivretrieve as rr
+    from rivretrieve._internal import discovery
+    from rivretrieve._internal.transport import SenderResponse
+    from tests.test_uk_ea_public import _NOT_FOUND, FELSTED, _inside, _json, _readings, _row, _Source
+
+    state = {"readings_status": 400, "measure_status": 200}
+    rows = [_row("2024-05-02T09:00:00", 2.5)]
+
+    def measure(identity):
+        if state["measure_status"] == 400:
+            return SenderResponse(b"bad request", 400, "text/plain")
+        if state["measure_status"] == 404:
+            return _json(_NOT_FOUND, 404)
+        return _json({"items": [{"@id": identity}]})
+
+    def readings(identity, params):
+        if state["readings_status"] == 400:
+            return SenderResponse(b"bad request", 400, "text/plain")
+        return _readings(identity, _inside(rows, params))
+
+    source = _Source(readings, measure)
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(discovery, "HttpClient", lambda: source)
+    selection = rr.find(provider="uk_ea", station=FELSTED, quantity="discharge", frequency="P1D", statistic="mean")
+
+    failed = rr.fetch(selection, start="2024-05-01", end="2024-05-03", cache="reuse", on_issue="ignore")
+    assert [item.status for item in failed.outcomes] == [OutcomeStatus.FAILED]
+    assert [issue.code for issue in failed.issues] == ["source.request_failed"]
+
+    state["readings_status"] = 200
+    recovered = rr.fetch(selection, start="2024-05-01", end="2024-05-03", cache="reuse", on_issue="raise")
+    assert recovered.data["value"].to_list() == [2.5]
+    assert [item.status for item in recovered.outcomes] == [OutcomeStatus.SUCCESS]
+    assert recovered.issues == ()
+
+    source.measures.clear()
+    source.windows.clear()
+    reused = rr.fetch(selection, start="2024-05-01", end="2024-05-03", cache="reuse", on_issue="raise")
+    assert source.measures == []
+    assert source.windows == []
+    assert reused.data["value"].to_list() == [2.5]
+    assert [item.status for item in reused.outcomes] == [OutcomeStatus.SUCCESS]
+    assert reused.issues == ()
+
+    refreshed = rr.fetch(selection, start="2024-05-01", end="2024-05-03", cache="refresh", on_issue="raise")
+    assert refreshed.data["value"].to_list() == [2.5]
+    assert [item.status for item in refreshed.outcomes] == [OutcomeStatus.SUCCESS]
+    assert refreshed.issues == ()
+
+    document = json.loads((tmp_path / "uk_ea/store/manifest.json").read_text())
+    assert [item["status"] for item in document["outcomes"]] == ["success"]
+    assert document["issues"] == []
+    assert not any(call.get("status_code") == 400 for call in document["source_calls"])
+
+    absence_dir = tmp_path / "absence"
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(absence_dir))
+    state["measure_status"] = 400
+    failed_measure = rr.fetch(selection, start="2024-05-01", end="2024-05-03", cache="reuse", on_issue="ignore")
+    assert [item.status for item in failed_measure.outcomes] == [OutcomeStatus.FAILED]
+    assert [issue.code for issue in failed_measure.issues] == ["source.request_failed"]
+
+    state["measure_status"] = 404
+    absent = rr.fetch(selection, start="2024-05-01", end="2024-05-03", cache="reuse", on_issue="ignore")
+    assert [item.status for item in absent.outcomes] == [OutcomeStatus.NO_MATCH]
+    assert [issue.code for issue in absent.issues] == ["source.no_match"]
+    absence_manifest = json.loads((absence_dir / "uk_ea/store/manifest.json").read_text())
+    assert [item["status"] for item in absence_manifest["outcomes"]] == ["no_match"]
+    assert not any(issue["code"] == "source.request_failed" for issue in absence_manifest["issues"])
+    assert not any(call.get("status_code") == 400 for call in absence_manifest["source_calls"])
+
+
+def test_public_uk_nrfa_cached_http_failure_recovers_cleanly(tmp_path, monkeypatch):
+    import json
+
+    import rivretrieve as rr
+    from rivretrieve._internal.transport import SenderResponse
+    from tests.test_uk_nrfa_public import _install_mock_env, _ts_payload
+
+    state = {"fail": True}
+
+    def handler(request):
+        if state["fail"]:
+            return SenderResponse(b"bad request", 400, "text/plain")
+        return SenderResponse(_ts_payload("gdf", ["2020-01-02", 12.5]), 200, "application/json")
+
+    _, transport = _install_mock_env(monkeypatch, tmp_path, handler)
+    selection = rr.pick(rr.find(provider="uk_nrfa", station="39001"), variant="gdf")
+
+    failed = rr.fetch(selection, start="2020-01-01", end="2020-01-05", cache="reuse", on_issue="ignore")
+    assert [item.status for item in failed.outcomes] == [OutcomeStatus.FAILED]
+    assert [issue.code for issue in failed.issues] == ["source.request_failed"]
+
+    state["fail"] = False
+    recovered = rr.fetch(selection, start="2020-01-01", end="2020-01-05", cache="reuse", on_issue="raise")
+    assert recovered.data["value"].to_list() == [12.5]
+    assert [item.status for item in recovered.outcomes] == [OutcomeStatus.SUCCESS]
+    assert recovered.issues == ()
+
+    transport.calls.clear()
+    reused = rr.fetch(selection, start="2020-01-01", end="2020-01-05", cache="reuse", on_issue="raise")
+    assert transport.calls == []
+    assert reused.data["value"].to_list() == [12.5]
+    assert [item.status for item in reused.outcomes] == [OutcomeStatus.SUCCESS]
+    assert reused.issues == ()
+
+    refreshed = rr.fetch(selection, start="2020-01-01", end="2020-01-05", cache="refresh", on_issue="raise")
+    assert refreshed.data["value"].to_list() == [12.5]
+    assert [item.status for item in refreshed.outcomes] == [OutcomeStatus.SUCCESS]
+    assert refreshed.issues == ()
+
+    document = json.loads((tmp_path / "uk_nrfa/store/manifest.json").read_text())
+    assert [item["status"] for item in document["outcomes"]] == ["success"]
+    assert document["issues"] == []
+    assert not any(call.get("status_code") == 400 for call in document["source_calls"])
+
+
+@pytest.mark.parametrize("provider", ["uk_ea", "uk_nrfa"])
+@pytest.mark.parametrize("selection_kind", ["filtered", "explicit"])
+def test_public_malformed_body_recovery_across_filtered_and_explicit_selections(
+    tmp_path, monkeypatch, provider, selection_kind
+):
+    import json
+
+    import rivretrieve as rr
+    from rivretrieve._internal import discovery
+    from rivretrieve._internal.transport import SenderResponse
+
+    state = {"malformed": True}
+    if provider == "uk_ea":
+        from tests.test_uk_ea_public import FELSTED, _inside, _readings, _row, _Source
+
+        rows = [_row("2024-05-02T09:00:00", 3.25)]
+
+        def readings(identity, params):
+            if state["malformed"]:
+                return SenderResponse(b"<html>bad</html>", 200, "text/html")
+            return _readings(identity, _inside(rows, params))
+
+        source = _Source(readings)
+        monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
+        monkeypatch.setattr(discovery, "HttpClient", lambda: source)
+        filtered = rr.find(provider="uk_ea", station=FELSTED, quantity="discharge", frequency="P1D", statistic="mean")
+        selection = (
+            filtered if selection_kind == "filtered" else rr.pick(filtered, series_id=filtered.series[0].series_id)
+        )
+        start, end = "2024-05-01", "2024-05-03"
+        expected_values = [3.25]
+    else:
+        from tests.test_uk_nrfa_public import _install_mock_env, _ts_payload
+
+        def handler(request):
+            product = str((request.params or {})["data-type"])
+            if state["malformed"]:
+                return SenderResponse(b"", 200, "application/json")
+            value = 10.5 if product == "gdf" else 11.2
+            return SenderResponse(_ts_payload(product, ["2020-01-02", value]), 200, "application/json")
+
+        _install_mock_env(monkeypatch, tmp_path, handler)
+        filtered = rr.find(provider="uk_nrfa", station="39001", quantity="discharge", frequency="P1D", statistic="mean")
+        if selection_kind == "filtered":
+            selection = filtered
+            expected_values = [10.5, 11.2]
+        else:
+            gdf_id = next(item.series_id for item in filtered.series if item.product_id == "gdf")
+            selection = rr.pick(filtered, series_id=gdf_id)
+            expected_values = [10.5]
+        start, end = "2020-01-01", "2020-01-05"
+
+    failed = rr.fetch(selection, start=start, end=end, cache="reuse", on_issue="ignore")
+    assert any(item.status is OutcomeStatus.FAILED for item in failed.outcomes)
+    assert any(issue.code == "source.unsupported_structure" for issue in failed.issues)
+
+    state["malformed"] = False
+    recovered = rr.fetch(selection, start=start, end=end, cache="reuse", on_issue="raise")
+    assert sorted(recovered.data["value"].to_list()) == expected_values
+    assert all(item.status is OutcomeStatus.SUCCESS for item in recovered.outcomes)
+    assert recovered.issues == ()
+
+    reused = rr.fetch(selection, start=start, end=end, cache="reuse", on_issue="raise")
+    assert sorted(reused.data["value"].to_list()) == expected_values
+    assert all(item.status is OutcomeStatus.SUCCESS for item in reused.outcomes)
+    assert reused.issues == ()
+
+    document = json.loads((tmp_path / f"{provider}/store/manifest.json").read_text())
+    assert all(item["status"] == "success" for item in document["outcomes"])
+    assert len(document["outcomes"]) == len(expected_values)
+    assert document["issues"] == []
+    if provider == "uk_ea":
+        assert not any(call.get("content_type") == "text/html" for call in document["source_calls"])
+        assert len(document["source_calls"]) == 2
+    else:
+        assert len(document["source_calls"]) == len(expected_values)
+
+
+def test_public_uk_ea_limit_reached_recovery_leaves_no_padding_fragments(tmp_path, monkeypatch):
+    import json
+
+    import rivretrieve as rr
+    from rivretrieve._internal import discovery
+    from tests.test_uk_ea_public import STATION, _inside, _readings, _row, _Source
+
+    crowded = [_row("2024-05-02T09:00:00", 1.0), _row("2024-05-02T09:00:00", 2.0)]
+    clean = [_row("2024-05-02T09:00:00", 1.5)]
+    state = {"crowded": True}
+
+    def readings(identity, params):
+        rows = _inside(crowded if state["crowded"] else clean, params)
+        limit = 2 if state["crowded"] else 100
+        return _readings(identity, rows[:limit], limit=limit)
+
+    source = _Source(readings)
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(discovery, "HttpClient", lambda: source)
+    selection = rr.find(provider="uk_ea", station=STATION, quantity="discharge", frequency="PT15M")
+
+    failed = rr.fetch(selection, start="2024-05-01", end="2024-05-03T23:59:59", cache="reuse", on_issue="ignore")
+    assert any(item.status is OutcomeStatus.FAILED for item in failed.outcomes)
+    assert any(issue.code == "source.acquisition_incomplete" for issue in failed.issues)
+
+    state["crowded"] = False
+    recovered = rr.fetch(selection, start="2024-05-01", end="2024-05-03T23:59:59", cache="reuse", on_issue="raise")
+    assert recovered.data["value"].to_list() == [1.5]
+    assert [item.status for item in recovered.outcomes] == [OutcomeStatus.SUCCESS]
+    assert recovered.issues == ()
+
+    document = json.loads((tmp_path / "uk_ea/store/manifest.json").read_text())
+    assert [item["status"] for item in document["outcomes"]] == ["success"]
+    assert document["issues"] == []
+
+
+@pytest.mark.parametrize("provider", ["uk_ea", "uk_nrfa"])
+def test_public_broader_scope_fetch_retires_narrower_cached_failure(tmp_path, monkeypatch, provider):
+    import rivretrieve as rr
+    from rivretrieve._internal import discovery
+    from rivretrieve._internal.transport import SenderResponse
+
+    state = {"fail": True}
+    if provider == "uk_ea":
+        from tests.test_uk_ea_public import FELSTED, _inside, _readings, _row, _Source
+
+        rows = [_row("2024-05-02T09:00:00", 4.5)]
+
+        def readings(identity, params):
+            if state["fail"]:
+                return SenderResponse(b"bad request", 400, "text/plain")
+            return _readings(identity, _inside(rows, params))
+
+        source = _Source(readings)
+        monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
+        monkeypatch.setattr(discovery, "HttpClient", lambda: source)
+        narrow = rr.find(provider="uk_ea", station=FELSTED, quantity="discharge", frequency="P1D", statistic="mean")
+        broad = rr.find(provider="uk_ea", station=FELSTED)
+        start, end = "2024-05-01", "2024-05-03"
+        expected_values = [4.5]
+
+        def clear_calls():
+            source.measures.clear()
+            source.windows.clear()
+
+        def call_count():
+            return len(source.measures) + len(source.windows)
+    else:
+        from tests.test_uk_nrfa_public import (
+            _INFO_URL,
+            _SAMPLE_STREAMS,
+            _install_mock_env,
+            _station_info_payload,
+            _ts_payload,
+        )
+
+        def handler(request):
+            if state["fail"]:
+                return SenderResponse(b"bad request", 400, "text/plain")
+            if request.url == _INFO_URL:
+                return SenderResponse(
+                    _station_info_payload(39001, excluded_years=[], rejected_periods=[]), 200, "application/json"
+                )
+            product = str((request.params or {})["data-type"])
+            return SenderResponse(_ts_payload(product, _SAMPLE_STREAMS[product]), 200, "application/json")
+
+        _, transport = _install_mock_env(monkeypatch, tmp_path, handler)
+        narrow = rr.find(provider="uk_nrfa", station="39001", quantity="discharge", frequency="P1D", statistic="mean")
+        broad = rr.find(provider="uk_nrfa", station="39001")
+        start, end = "2020-01-01", "2020-01-05"
+        expected_values = [10.5, 11.2]
+
+        def clear_calls():
+            transport.calls.clear()
+
+        def call_count():
+            return len(transport.calls)
+
+    failed = rr.fetch(narrow, start=start, end=end, cache="reuse", on_issue="ignore")
+    assert all(item.status is OutcomeStatus.FAILED for item in failed.outcomes)
+    assert all(issue.code == "source.request_failed" for issue in failed.issues)
+
+    state["fail"] = False
+    rr.fetch(broad, start=start, end=end, cache="reuse", on_issue="raise")
+
+    clear_calls()
+    reused = rr.fetch(narrow, start=start, end=end, cache="reuse", on_issue="raise")
+    assert call_count() == 0
+    assert sorted(reused.data["value"].to_list()) == expected_values
+    assert all(item.status is OutcomeStatus.SUCCESS for item in reused.outcomes)
+    assert reused.issues == ()
