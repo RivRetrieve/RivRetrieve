@@ -161,10 +161,10 @@ def _run_child(
 
 
 def _catalogue_disk_bytes(repo_root: Path) -> dict[str, int]:
+    from rivretrieve._internal.provider_discovery import discover_provider_ids
+
     providers_dir = repo_root / "src" / "rivretrieve" / "_internal" / "providers"
-    manifest_text = (repo_root / "src" / "rivretrieve" / "_internal" / "provider_manifest.py").read_text(
-        encoding="utf-8"
-    )
+    builtin_ids = set(discover_provider_ids(providers_dir))
     builtin_total = 0
     all_total = 0
     builtin_count = 0
@@ -176,7 +176,7 @@ def _catalogue_disk_bytes(repo_root: Path) -> dict[str, int]:
         dir_bytes = sum(f.stat().st_size for f in cat_dir.iterdir() if f.is_file())
         all_total += dir_bytes
         all_count += 1
-        if f'"{pid}"' in manifest_text or f"'{pid}'" in manifest_text:
+        if pid in builtin_ids:
             builtin_total += dir_bytes
             builtin_count += 1
     return {

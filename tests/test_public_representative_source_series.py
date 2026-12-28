@@ -100,7 +100,7 @@ def test_public_ana_physical_daily_scope_returns_both_consistencies_and_narrows(
 
 
 def test_public_explicit_swiss_variant_does_not_diagnose_unrequested_sibling(monkeypatch, tmp_path):
-    from tests.test_partial_explicit_scope import _official_replay
+    from tests.test_ch_foen_official_public import _official_replay
 
     monkeypatch.chdir(tmp_path)
     _official_replay(monkeypatch, variants=("10MinMittel", "Unrequested"))
@@ -453,7 +453,7 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
         )
         start, end = "2024-01-01", "2024-01-10"
     elif provider == "ch_foen":
-        from tests.test_partial_explicit_scope import _official_replay
+        from tests.test_ch_foen_official_public import _official_replay
 
         _official_replay(monkeypatch)
         selection = rr.pick(

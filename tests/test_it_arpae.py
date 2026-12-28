@@ -1542,3 +1542,21 @@ def test_eve_daily_cache_reuse_serves_without_network(monkeypatch, tmp_path):
     assert cached.data.height == 2
     assert cached.provenance.served_intervals
     assert stub.calls == 1
+
+
+def test_it_arpae_rt_data_declares_date_window_rendering() -> None:
+    from rivretrieve._internal import engine, window_planning
+    from rivretrieve._internal.providers.it_arpae.config import window_declarations as arpae_windows
+
+    decls = arpae_windows().products
+    rt_decl = decls[ProductId("water_temperature_subdaily_realtime")]
+    assert rt_decl.granularity == engine.WindowGranularity("date")
+    assert rt_decl.rendering is engine.WindowRenderingVocabulary.DATE
+    assert rt_decl.stop_convention is engine.StopConvention.INCLUSIVE
+    windows = window_planning.plan_windows(
+        _fetch_window(datetime(2026, 11, 20), datetime(2026, 11, 25, 23, 59, 59)),
+        rt_decl,
+    )
+    assert tuple((w.start, w.stop) for w in windows) == (("2026-11-20", "2026-11-25"),)
+    portata_decl = decls[ProductId("discharge_subdaily_realtime")]
+    assert portata_decl.granularity == engine.WindowGranularity("none")

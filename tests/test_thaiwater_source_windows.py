@@ -10,7 +10,12 @@ from polars.testing import assert_frame_equal
 
 import rivretrieve as rr
 from rivretrieve._internal import discovery
-from rivretrieve._internal.boundary_probes import (
+from rivretrieve._internal.coverage import RequestedInterval
+from rivretrieve._internal.observations import ReceiptAuthorship
+from rivretrieve._internal.primitives import CacheMode, ProductId, ProviderId
+from rivretrieve._internal.recordings import ReplayTransport, read_recording
+from rivretrieve._internal.transport import TransportRequest, TransportResponse
+from tests._boundary_probes import (
     FIRST_WALL_CLOCK_TIME,
     LAST_WALL_CLOCK_TIME,
     READING_COUNT,
@@ -18,11 +23,6 @@ from rivretrieve._internal.boundary_probes import (
     WallClockExpectation,
     run_boundary_probes,
 )
-from rivretrieve._internal.coverage import RequestedInterval
-from rivretrieve._internal.observations import ReceiptAuthorship
-from rivretrieve._internal.primitives import CacheMode, ProductId, ProviderId
-from rivretrieve._internal.recordings import ReplayTransport, read_recording
-from rivretrieve._internal.transport import TransportRequest, TransportResponse
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 

@@ -9,14 +9,6 @@ from urllib.parse import parse_qs, urlsplit  # noqa: TID251 - URL parsing for re
 
 import pytest
 
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    LiveBoundaryProbe,
-    WallClockExpectation,
-    run_manifest_boundary_probes,
-)
 from rivretrieve._internal.driver import drive
 from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
 from rivretrieve._internal.observations import ObservationProvenance
@@ -26,6 +18,14 @@ from rivretrieve._internal.providers.ar_ina.series import source_series
 from rivretrieve._internal.providers.registration import LiveStages, load_manifest
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
 from rivretrieve._internal.transport import TRANSPORT_POLICY, HttpMethod
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    LiveBoundaryProbe,
+    WallClockExpectation,
+    run_manifest_boundary_probes,
+)
 
 assert isinstance(declaration.observations, LiveStages)
 _STAGES = declaration.observations.stages

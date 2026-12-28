@@ -343,9 +343,10 @@ def test_mapped_products_preserve_exact_optional_physical_facts(provider):
     from importlib import import_module
 
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+    from rivretrieve._internal.providers.plugin import load_provider_plugin
 
-    declaration = import_module(f"rivretrieve._internal.providers.{provider}.declaration").declaration
-    products = load_packaged_catalogue_artifact(declaration.catalogue).products
+    plugin = load_provider_plugin(provider)
+    products = load_packaged_catalogue_artifact(plugin.catalogue).products
     mappings = import_module(f"rivretrieve._internal.providers.{provider}.config").SERIES_MAPPINGS
     for row in products.iter_rows(named=True):
         facts = mappings[row["product_id"]].physical_facts()

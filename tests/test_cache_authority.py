@@ -6,18 +6,18 @@ import pytest
 
 from rivretrieve._internal.coverage import CoverageInterval, RequestedInterval
 from rivretrieve._internal.issues import Issue
+from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
     InventorySnapshot,
     OutcomeStatus,
+    RestrictionKind,
     RetrievalOutcome,
     SeriesScope,
     SeriesWindow,
 )
 from rivretrieve._internal.store.authority import compact_evidence, compact_inventories
 from rivretrieve._internal.time_axis import TimeAxis
-
-pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
 _START = datetime(2020, 1, 1)
 _END = datetime(2020, 1, 31)
@@ -534,35 +534,114 @@ def test_empty_complete_inventory_can_resolve_identity_unknown_failure():
     assert current.inventories == (inventory,)
 
 
-def test_public_repeated_usgs_refresh_retains_only_current_acquisitions(tmp_path, monkeypatch):
+def test_public_repeated_utc_refresh_retains_only_current_acquisitions(synthetic_provider):
     import json
-    from dataclasses import replace
 
     import rivretrieve as rr
-    from rivretrieve._internal import discovery
-    from tests.test_usgs_continuous_cache_axis import STATION, _Spans
+    from tests._synthetic import (
+        SyntheticObservationRow,
+        http_failure,
+        json_response,
+        live_hydro_spec,
+        synthetic_json_document,
+        synthetic_series_payload,
+    )
 
-    selected = rr.find(provider="usgs_nwis", station=STATION, quantity="discharge")
+    spec = live_hydro_spec(
+        "zz_auth_utc",
+        license_text="Open synthetic test license",
+        citation_text="Synthetic test citation",
+    )
+    stamp = datetime(2026, 9, 20, tzinfo=UTC)
+    state = {"failed_first": False, "failed_second": False, "value": 10.0, "calls": 0}
+
+    class _UtcSpanTransport:
+        def __init__(self, series_published_id: str) -> None:
+            self._pub = series_published_id
+
+        def send(self, request):
+            index = state["calls"] % 2
+            state["calls"] += 1
+            if (state["failed_first"] and index == 0) or (state["failed_second"] and index == 1):
+                raise http_failure(request, status_code=503)
+            params = dict(request.params or {})
+            begin = datetime.fromisoformat(str(params["start"]).removesuffix("Z"))
+            end = datetime.fromisoformat(str(params["end"]).removesuffix("Z"))
+            if index == 0:
+                obs_time = end + timedelta(hours=3)
+                tz = "+03:00"
+            else:
+                obs_time = begin - timedelta(hours=5)
+                tz = "-05:00"
+            doc = synthetic_json_document(
+                [
+                    synthetic_series_payload(
+                        station_id="S1",
+                        product_id="discharge_instantaneous",
+                        published_id=self._pub,
+                        variant=self._pub,
+                        observations=[
+                            SyntheticObservationRow(time=obs_time, value=state["value"] + index, time_zone=tz)
+                        ],
+                    )
+                ]
+            )
+            return json_response(doc, request, retrieved_at=stamp)
+
+    from dataclasses import replace
+
+    from rivretrieve._internal.request_planning import ObservationPlan
+    from tests._synthetic import SyntheticRequestPlanner, build_live_stages
+
+    class _PreservingPlanner(SyntheticRequestPlanner):
+        def plan_observations(self, needs, lookups, config):
+            plan = super().plan_observations(needs, lookups, config)
+            by_pair = {(n.station, n.product): n for n in needs}
+            requests = []
+            for req in plan.requests:
+                updated = []
+                for consumer in req.consumers:
+                    orig = by_pair.get((consumer.station, consumer.product))
+                    if (
+                        orig is not None
+                        and orig.scope.restriction is RestrictionKind.EXPLICIT
+                        and len(orig.scope.series_ids) == 1
+                        and not orig.scope.variants
+                    ):
+                        updated.append(
+                            replace(
+                                consumer,
+                                scope=orig.scope.model_copy(
+                                    update={
+                                        "station_ids": (consumer.station,),
+                                        "product_ids": (str(consumer.product),),
+                                    }
+                                ),
+                            )
+                        )
+                    else:
+                        updated.append(consumer)
+                requests.append(replace(req, consumers=tuple(updated)))
+            return ObservationPlan(requests=tuple(requests), finalize=plan.finalize)
+
+    base_stages = build_live_stages(spec)
+    stages = replace(
+        base_stages,
+        request_planner=_PreservingPlanner(spec, service_id=f"{spec.provider_id}.api"),
+    )
+    mounted = synthetic_provider.mount_live(spec, stages=stages)
+    selected = rr.find(provider=str(mounted.provider_id), station="S1", quantity="discharge")
     continuous = next(item for item in selected.series if item.product_id == "discharge_instantaneous")
     selected = rr.pick(selected, series_id=continuous.series_id)
-    transport = _Spans(continuous.identity.published_id)
-    send = transport.send
-    stamp = datetime(2026, 9, 20, tzinfo=UTC)
+    synthetic_provider.bind_transport(_UtcSpanTransport(str(continuous.identity.published_id)))
 
-    def stamped(request):
-        return replace(send(request), retrieved_at=stamp)
-
-    monkeypatch.setattr(transport, "send", stamped)
-    monkeypatch.setattr(discovery, "HttpClient", lambda: transport)
-    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
-    # With two-day padding, Jan 5 starts on Jan 3; the 365-day boundary
-    # falls on Jan 3 of the next non-leap year, keeping both offset rows there.
+    manifest_path = mounted.store_root / "manifest.json"
     counts = []
     for day in range(20, 24):
         stamp = datetime(2026, 9, day, tzinfo=UTC)
-        transport.value = day
+        state["value"] = float(day)
         rr.fetch(selected, start="2002-01-05", end="2003-02-01", cache="refresh", on_issue="raise")
-        document = json.loads((tmp_path / "usgs_nwis/store/manifest.json").read_text())
+        document = json.loads(manifest_path.read_text())
         counts.append(
             (
                 len(document["outcomes"]),
@@ -575,13 +654,13 @@ def test_public_repeated_usgs_refresh_retains_only_current_acquisitions(tmp_path
     assert counts[-1][0] == 2
     assert counts[-1][2:] == (2, 0)
     assert all(call.get("call_id") or call.get("acquisition_id") for call in document["source_calls"])
-    transport.failed_first = transport.failed_second = True
+    state["failed_first"] = state["failed_second"] = True
     failure_counts = []
     for day in range(24, 27):
         stamp = datetime(2026, 9, day, tzinfo=UTC)
         partial = rr.fetch(selected, start="2002-01-05", end="2003-02-01", cache="refresh", on_issue="ignore")
         assert partial.data.height == 2
-        document = json.loads((tmp_path / "usgs_nwis/store/manifest.json").read_text())
+        document = json.loads(manifest_path.read_text())
         failure_counts.append(
             (
                 len(document["outcomes"]),
@@ -595,10 +674,10 @@ def test_public_repeated_usgs_refresh_retains_only_current_acquisitions(tmp_path
     assert failure_counts[-1][2:] == (4, 2)
     supporting = [item for item in document["outcomes"] if item["status"] == "success"]
     assert {item["retrieved_at"] for item in supporting} == {"2026-09-23T00:00:00Z"}
-    transport.failed_first = transport.failed_second = False
+    state["failed_first"] = state["failed_second"] = False
     stamp = datetime(2026, 9, 27, tzinfo=UTC)
     rr.fetch(selected, start="2002-01-05", end="2003-02-01", cache="refresh", on_issue="raise")
-    document = json.loads((tmp_path / "usgs_nwis/store/manifest.json").read_text())
+    document = json.loads(manifest_path.read_text())
     assert len(document["outcomes"]) == len(document["source_calls"]) == 2
     assert document["issues"] == []
 
@@ -632,73 +711,319 @@ def test_inventory_only_call_dependency_keeps_metadata_acquisition_without_outco
 
 
 @pytest.mark.parametrize("with_observations", [False, True])
-def test_public_repeated_nve_metadata_origins_have_bounded_explicit_dependencies(
-    tmp_path, monkeypatch, with_observations
+def test_public_repeated_metadata_origins_have_bounded_explicit_dependencies(
+    with_observations,
+    synthetic_provider,
 ):
     import json
+    from dataclasses import replace
 
     import rivretrieve as rr
-    from rivretrieve._internal import discovery
-    from rivretrieve._internal.transport import TransportResponse
+    from rivretrieve._internal.engine import SourceCallOrigin, UnknownOriginFact
+    from rivretrieve._internal.request_planning import (
+        LookupFailureOutcome,
+        LookupFailureResult,
+        ObservationPlan,
+        PlannedLookup,
+        ResolvedLookup,
+    )
+    from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
+    from rivretrieve._internal.source_series import RestrictionKind, stable_id
+    from rivretrieve._internal.transport import (
+        HttpMethod,
+        TransportFailure,
+        TransportFailureReason,
+        TransportRequest,
+    )
+    from tests._synthetic import (
+        SyntheticCatalogueSpec,
+        SyntheticObservationRow,
+        SyntheticRequestPlanner,
+        SyntheticSeriesSpec,
+        SyntheticStationSpec,
+        build_live_stages,
+        daily_discharge_product,
+        json_response,
+        synthetic_json_document,
+        synthetic_series_payload,
+    )
 
-    selected = rr.find(provider="no_nve", station="1.200.0", quantity="discharge", frequency="P1D", statistic="mean")
-    versions = sorted({int(item.identity.published_id) for item in selected.series})
+    provider_id = "zz_meta_deps"
+    versions = ("1", "2")
+    product = daily_discharge_product(
+        source_unit="m3/s",
+        time_zone="+00:00",
+        namespace=f"{provider_id}.version",
+        published_id="1",
+    )
+    spec = SyntheticCatalogueSpec(
+        provider_id=provider_id,
+        name="Synthetic Metadata Agency",
+        license_text="Open synthetic test license",
+        citation_text="Synthetic test citation",
+        stations=(SyntheticStationSpec(station_id="S1", station_name="Alpha"),),
+        products=(product,),
+        series=tuple(
+            SyntheticSeriesSpec(
+                station_id="S1",
+                product_id="discharge_daily_mean",
+                published_id=version,
+                variant=version,
+                namespace=f"{provider_id}.version",
+                origin="catalogue",
+            )
+            for version in versions
+        ),
+    )
+    ann_schema = AnnotationSchema(
+        schema_id=f"{provider_id}.observations",
+        provider_id=provider_id,
+        scope=AnnotationScope.OBSERVATION,
+        fields=(
+            AnnotationField(name="quality", dtype="Int64", description="Quality code."),
+            AnnotationField(name="correction", dtype="Int64", description="Correction flag."),
+        ),
+    )
+
+    class _MetadataPlanner(SyntheticRequestPlanner):
+        def plan_lookups(self, needs, config):
+            product_spec = self._spec.product_by_id("discharge_daily_mean")
+            lookups = []
+            for need in needs:
+                scope = SeriesScope(
+                    provider_ids=(provider_id,),
+                    station_ids=(need.station,),
+                    product_ids=(str(need.product),),
+                )
+                requested_window = SeriesWindow(
+                    start=datetime.fromisoformat(need.fetch_window.start.isoformat()),
+                    end=datetime.fromisoformat(need.fetch_window.end.isoformat()),
+                )
+
+                def _on_response(response, consumers, acquisition_id, cfg, _scope=scope, _window=requested_window):
+                    del consumers, cfg
+                    definitions = tuple(
+                        entry.source_series(provider_id, product_spec).model_copy(
+                            update={
+                                "identity": entry.identity(provider_id, product_spec).model_copy(
+                                    update={"origin": "response"}
+                                )
+                            }
+                        )
+                        for entry in self._spec.resolved_series()
+                    )
+                    snapshot = InventorySnapshot(
+                        snapshot_id=stable_id(provider_id, "series-census", acquisition_id),
+                        scope=_scope,
+                        members=tuple(item.series_id for item in definitions),
+                        member_facts=tuple(
+                            (item.series_id, tuple(f.facts_id for f in item.facts)) for item in definitions
+                        ),
+                        completeness=InventoryCompleteness.COMPLETE,
+                        access="Synthetic Series census",
+                        origin="response",
+                        acquired_at=response.retrieved_at,
+                        window=_window,
+                        evidence=(f"source-call:{acquisition_id}",),
+                    )
+                    return ResolvedLookup(
+                        value=versions,
+                        acquisition_id=acquisition_id,
+                        series=definitions,
+                        inventories=(snapshot,),
+                    )
+
+                def _on_failure(
+                    failure,
+                    request,
+                    consumers,
+                    call_id,
+                    acquisition_id,
+                    _need=need,
+                    _scope=scope,
+                    _window=requested_window,
+                ):
+                    del consumers, call_id
+                    unknown = UnknownOriginFact()
+                    status = getattr(failure, "status_code", None)
+                    origin = SourceCallOrigin(
+                        request.url,
+                        dict(request.params or {}),
+                        status if status is not None else unknown,
+                        unknown,
+                        unknown,
+                        unknown,
+                        unknown,
+                        acquisition_id=acquisition_id,
+                    )
+                    return LookupFailureOutcome(
+                        inventories=(
+                            InventorySnapshot(
+                                snapshot_id=stable_id(provider_id, "series-census-fail", acquisition_id),
+                                scope=_scope,
+                                members=(),
+                                completeness=InventoryCompleteness.INCOMPLETE,
+                                access="Synthetic Series census",
+                                origin="response",
+                                acquired_at=None,
+                                window=_window,
+                                evidence=(f"source-call:{acquisition_id}",),
+                                reason="Series metadata lookup failed",
+                            ),
+                        ),
+                        outcomes=(
+                            RetrievalOutcome(
+                                outcome_id=stable_id(provider_id, "series-census-fail", acquisition_id),
+                                series_id=None,
+                                station_id=_need.station,
+                                product_id=str(_need.product),
+                                window=_window,
+                                status=OutcomeStatus.UNRESOLVED,
+                                reason="Series metadata lookup failed",
+                                calls=(acquisition_id,),
+                            ),
+                        ),
+                        issues=(
+                            Issue(
+                                severity="warning",
+                                code="source.inventory_unresolved",
+                                message="Series metadata lookup failed",
+                                provider_id=ProviderId(provider_id),
+                                details={
+                                    "station_id": _need.station,
+                                    "product_id": str(_need.product),
+                                },
+                            ),
+                        ),
+                        calls=(origin,),
+                    )
+
+                lookups.append(
+                    PlannedLookup(
+                        key=("series", need.station, need.product),
+                        consumers=(need,),
+                        request=TransportRequest(
+                            HttpMethod.GET,
+                            "https://example.test/Series",
+                            {"station_id": need.station, "product_id": str(need.product)},
+                        ),
+                        source_coordinates=config.products[need.product].coordinates,
+                        fetch_window=need.fetch_window,
+                        service_id=self._service_id,
+                        on_response=_on_response,
+                        on_failure=_on_failure,
+                    )
+                )
+            return tuple(lookups)
+
+        def plan_observations(self, needs, lookups, config):
+            expanded = []
+            lookup_failed = False
+            for need in needs:
+                lookup = lookups.get((("series", need.station, need.product), need.station, need.product))
+                if isinstance(lookup, LookupFailureResult):
+                    lookup_failed = True
+                    target_versions = versions
+                    known_series = need.known_series
+                else:
+                    assert isinstance(lookup, ResolvedLookup)
+                    target_versions = tuple(lookup.value)
+                    known_series = lookup.series
+                for version in target_versions:
+                    expanded.append(
+                        replace(
+                            need,
+                            scope=need.scope.model_copy(
+                                update={
+                                    "restriction": RestrictionKind.EXPLICIT,
+                                    "variants": (version,),
+                                    "series_ids": (),
+                                }
+                            ),
+                            known_series=known_series,
+                        )
+                    )
+            plan = super().plan_observations(tuple(expanded), lookups, config)
+            if not lookup_failed:
+                return plan
+
+            def _finalize(acquired):
+                return replace(
+                    acquired,
+                    inventories=tuple(
+                        item.model_copy(
+                            update={
+                                "completeness": InventoryCompleteness.INCOMPLETE,
+                                "reason": "Series metadata lookup failed",
+                            }
+                        )
+                        for item in acquired.inventories
+                    ),
+                )
+
+            return ObservationPlan(requests=plan.requests, finalize=_finalize)
+
     stamp = datetime(2026, 9, 20, tzinfo=UTC)
     requests = []
     metadata_failed = False
 
-    class AuthoredHydAPI:
+    class _Transport:
         def send(self, request):
             requests.append(request)
             if request.url.endswith("/Series"):
                 if metadata_failed:
-                    from rivretrieve._internal.transport import TransportFailure, TransportFailureReason
-
                     raise TransportFailure(request, TransportFailureReason.RETRY_EXHAUSTED, 3, status_code=503)
-                entries = [
-                    {
-                        "stationId": "1.200.0",
-                        "parameter": 1001,
-                        "versionNo": version,
-                        "unit": "m³/s",
-                        "resolutionList": [{"resTime": 1440, "method": "Mean"}],
-                    }
-                    for version in versions
+                return json_response({"versions": list(versions)}, request, retrieved_at=stamp)
+            assert request.url.endswith("/Observations")
+            variant = str((request.params or {})["variant"])
+            observations = (
+                [
+                    SyntheticObservationRow(
+                        time=datetime(2025, 7, 10),
+                        value=float(stamp.day),
+                        time_zone="+00:00",
+                        annotations={"quality": stamp.day, "correction": 1},
+                    )
                 ]
-                body = {"data": entries, "itemCount": len(entries)}
-            else:
-                assert request.url.endswith("/Observations")
-                observations = (
-                    [{"time": "2025-07-10T00:00:00Z", "value": float(stamp.day), "quality": stamp.day, "correction": 1}]
-                    if with_observations
-                    else []
-                )
-                body = {
-                    "data": [
-                        {
-                            "stationId": "1.200.0",
-                            "parameter": 1001,
-                            "serieVersionNo": int(request.params["VersionNumber"]),
-                            "unit": "m³/s",
-                            "method": "Mean",
-                            "observationCount": len(observations),
-                            "observations": observations,
-                        }
-                    ]
-                }
-            return TransportResponse(
-                json.dumps(body).encode(), 200, stamp, "application/json", request.url, request.params
+                if with_observations
+                else []
             )
+            doc = synthetic_json_document(
+                [
+                    synthetic_series_payload(
+                        station_id="S1",
+                        product_id="discharge_daily_mean",
+                        published_id=variant,
+                        variant=variant,
+                        observations=observations,
+                    )
+                ]
+            )
+            return json_response(doc, request, retrieved_at=stamp)
 
-    monkeypatch.setenv("NVE_API_KEY", "authored-not-a-real-credential")
-    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
-    monkeypatch.setattr(discovery, "HttpClient", AuthoredHydAPI)
+    base = build_live_stages(spec, base_url="https://example.test/Observations", annotation_schema=ann_schema)
+    stages = replace(
+        base,
+        request_planner=_MetadataPlanner(
+            spec, service_id=f"{provider_id}.api", base_url="https://example.test/Observations"
+        ),
+    )
+    mounted = synthetic_provider.mount_live(spec, stages=stages, transport=_Transport())
+    selected = rr.find(
+        provider=str(mounted.provider_id),
+        station="S1",
+        quantity="discharge",
+        frequency="P1D",
+        statistic="mean",
+    )
+    manifest_path = mounted.store_root / "manifest.json"
     counts = []
+    metadata_id = ""
     for day in range(20, 24):
         stamp = datetime(2026, 9, day, tzinfo=UTC)
         result = rr.fetch(selected, start="2025-07-10", end="2025-07-10", cache="refresh", on_issue="raise")
         assert result.data.height == (len(versions) if with_observations else 0)
-        document = json.loads((tmp_path / "no_nve/store/manifest.json").read_text())
+        document = json.loads(manifest_path.read_text())
         counts.append(
             (
                 len(document["inventories"]),
@@ -719,9 +1044,9 @@ def test_public_repeated_nve_metadata_origins_have_bounded_explicit_dependencies
         if with_observations:
             assert result.issues == ()
             assert document["issues"] == []
-            assert rr.annotations(result, schema="no_nve.observations").select("quality", "correction").rows() == [
-                (day, 1)
-            ] * len(versions)
+            assert rr.annotations(result, schema=f"{provider_id}.observations").select(
+                "quality", "correction"
+            ).rows() == [(day, 1)] * len(versions)
 
     assert counts == [counts[0]] * 4
     assert len(requests) == 4 * (len(versions) + 1)
@@ -733,7 +1058,7 @@ def test_public_repeated_nve_metadata_origins_have_bounded_explicit_dependencies
         stamp = datetime(2026, 9, day, tzinfo=UTC)
         result = rr.fetch(selected, start="2025-07-10", end="2025-07-10", cache="refresh", on_issue="ignore")
         assert any(issue.code == "source.inventory_unresolved" for issue in result.issues)
-        document = json.loads((tmp_path / "no_nve/store/manifest.json").read_text())
+        document = json.loads(manifest_path.read_text())
         metadata_calls = [call for call in document["source_calls"] if call["url"].endswith("/Series")]
         failed_metadata = [call for call in metadata_calls if call["retrieved_at"].get("status") == "unknown"]
         assert len(failed_metadata) == 1
@@ -741,8 +1066,6 @@ def test_public_repeated_nve_metadata_origins_have_bounded_explicit_dependencies
         current_id = failed_metadata[0]["call_id"]
         assert not set(failed_ids).intersection(call["call_id"] for call in metadata_calls)
         failed_ids.append(current_id)
-        # A still-retained complete inventory can cite the last successful census.
-        # Every retained origin must have an explicit inventory dependency.
         inventory_calls = {
             reference.removeprefix("source-call:")
             for item in document["inventories"]
@@ -765,7 +1088,7 @@ def test_public_repeated_nve_metadata_origins_have_bounded_explicit_dependencies
     stamp = datetime(2026, 9, 27, tzinfo=UTC)
     recovered = rr.fetch(selected, start="2025-07-10", end="2025-07-10", cache="refresh", on_issue="raise")
     assert not any(issue.code == "source.inventory_unresolved" for issue in recovered.issues)
-    document = json.loads((tmp_path / "no_nve/store/manifest.json").read_text())
+    document = json.loads(manifest_path.read_text())
     assert not set(failed_ids).intersection(call.get("call_id") for call in document["source_calls"])
 
 
@@ -1382,33 +1705,329 @@ def test_request_projection_retains_directed_support_without_activating_its_diag
     assert projected.source_calls == calls[:-1]
 
 
-def test_public_uk_ea_cached_http_failure_recovers_cleanly(tmp_path, monkeypatch):
+def _build_recovery_stages(spec, *, with_lookup: bool):
+    import json
+    from dataclasses import replace
+
+    from rivretrieve._internal.engine import RowsSchema, SourceCallOrigin, UnknownOriginFact
+    from rivretrieve._internal.primitives import ProviderId
+    from rivretrieve._internal.request_planning import (
+        FailedSourceRequest,
+        LookupFailureOutcome,
+        LookupFailureResult,
+        ObservationPlan,
+        PlannedLookup,
+        ResolvedLookup,
+        failure_targets_for_consumers,
+    )
+    from rivretrieve._internal.source_series import ParsedSeries, stable_id
+    from rivretrieve._internal.transport import HttpMethod, TransportRequest
+    from tests._synthetic import SyntheticRequestPlanner, build_live_stages
+
+    base = build_live_stages(spec)
+
+    class _RecoveryPlanner(SyntheticRequestPlanner):
+        def plan_lookups(self, needs, config):
+            if not with_lookup:
+                return ()
+            lookups = []
+            for need in needs:
+                scope = SeriesScope(
+                    provider_ids=(spec.provider_id,),
+                    station_ids=(need.station,),
+                    product_ids=(str(need.product),),
+                )
+                req_window = SeriesWindow(
+                    start=datetime.fromisoformat(need.fetch_window.start.isoformat()),
+                    end=datetime.fromisoformat(need.fetch_window.end.isoformat()),
+                )
+
+                def _on_response(response, consumers, acquisition_id, cfg):
+                    del response, consumers, cfg
+                    return ResolvedLookup(value="present", acquisition_id=acquisition_id)
+
+                def _on_failure(
+                    failure,
+                    request,
+                    consumers,
+                    call_id,
+                    acquisition_id,
+                    _need=need,
+                    _scope=scope,
+                    _window=req_window,
+                ):
+                    del call_id
+                    status = getattr(failure, "status_code", None)
+                    if status == 404:
+                        unknown = UnknownOriginFact()
+                        resp = getattr(failure, "response", None)
+                        retrieved_at = resp.retrieved_at if resp is not None else unknown
+                        origin = SourceCallOrigin(
+                            request.url,
+                            dict(request.params or {}),
+                            404,
+                            retrieved_at,
+                            unknown,
+                            unknown,
+                            unknown,
+                            acquisition_id=acquisition_id,
+                        )
+                        snapshot = InventorySnapshot(
+                            snapshot_id=stable_id(spec.provider_id, _need.station, str(_need.product), acquisition_id),
+                            scope=_scope,
+                            members=(),
+                            completeness=InventoryCompleteness.COMPLETE,
+                            access="measure",
+                            origin="response",
+                            acquired_at=resp.retrieved_at if resp is not None else None,
+                            window=_window,
+                            evidence=(f"source-call:{acquisition_id}",),
+                        )
+                        outcome = RetrievalOutcome(
+                            outcome_id=stable_id(acquisition_id, _need.station, str(_need.product), "no_match"),
+                            series_id=None,
+                            station_id=_need.station,
+                            product_id=str(_need.product),
+                            window=_window,
+                            status=OutcomeStatus.NO_MATCH,
+                            reason="Measure not found",
+                            calls=(acquisition_id,),
+                            retrieved_at=resp.retrieved_at if resp is not None else None,
+                        )
+                        issue = Issue(
+                            severity="info",
+                            code="source.no_match",
+                            message="Measure not found",
+                            provider_id=ProviderId(spec.provider_id),
+                            details={"station_id": _need.station, "product_id": str(_need.product)},
+                        )
+                        return LookupFailureOutcome(
+                            inventories=(snapshot,),
+                            outcomes=(outcome,),
+                            issues=(issue,),
+                            calls=(origin,),
+                        )
+                    return tuple(
+                        FailedSourceRequest(
+                            stable_id(acquisition_id, target.station_id, target.product_id, target.series_id),
+                            target,
+                            _window,
+                            request,
+                            failure,
+                            call_id=acquisition_id,
+                        )
+                        for target in failure_targets_for_consumers(consumers)
+                    )
+
+                lookups.append(
+                    PlannedLookup(
+                        key=("measure", need.station, need.product),
+                        consumers=(need,),
+                        request=TransportRequest(
+                            HttpMethod.GET,
+                            "https://example.test/measure",
+                            {"station_id": need.station, "product_id": str(need.product)},
+                        ),
+                        source_coordinates=config.products[need.product].coordinates,
+                        fetch_window=need.fetch_window,
+                        service_id=self._service_id,
+                        on_response=_on_response,
+                        on_failure=_on_failure,
+                    )
+                )
+            return tuple(lookups)
+
+        def plan_observations(self, needs, lookups, config):
+            prereq_by_pair: dict[tuple[str, object], tuple[str, ...]] = {}
+            if with_lookup:
+                present = []
+                for need in needs:
+                    lookup = lookups.get((("measure", need.station, need.product), need.station, need.product))
+                    if isinstance(lookup, LookupFailureResult):
+                        continue
+                    if isinstance(lookup, ResolvedLookup):
+                        if lookup.value == "absent":
+                            continue
+                        prereq_by_pair[(need.station, need.product)] = (lookup.acquisition_id,)
+                    present.append(need)
+                if not present:
+                    return ObservationPlan()
+                active_needs = tuple(present)
+            else:
+                active_needs = needs
+            plan = super().plan_observations(active_needs, lookups, config)
+            by_pair = {(n.station, n.product): n for n in active_needs}
+            requests = []
+            for req in plan.requests:
+                updated = []
+                prereqs: list[str] = list(req.prerequisite_acquisition_ids)
+                for consumer in req.consumers:
+                    for pid in prereq_by_pair.get((consumer.station, consumer.product), ()):
+                        if pid not in prereqs:
+                            prereqs.append(pid)
+                    orig = by_pair.get((consumer.station, consumer.product))
+                    if (
+                        orig is not None
+                        and orig.scope.restriction is RestrictionKind.EXPLICIT
+                        and len(orig.scope.series_ids) == 1
+                        and not orig.scope.variants
+                    ):
+                        updated.append(
+                            replace(
+                                consumer,
+                                scope=orig.scope.model_copy(
+                                    update={
+                                        "station_ids": (consumer.station,),
+                                        "product_ids": (str(consumer.product),),
+                                    }
+                                ),
+                            )
+                        )
+                    else:
+                        updated.append(consumer)
+                requests.append(replace(req, consumers=tuple(updated), prerequisite_acquisition_ids=tuple(prereqs)))
+            return ObservationPlan(requests=tuple(requests), finalize=plan.finalize)
+
+    def _tolerant_parse(payload, config):
+        import polars as pl
+
+        station, product = payload.station_products[0]
+        window = SeriesWindow(
+            start=datetime.fromisoformat(payload.fetch_window.start.isoformat()),
+            end=datetime.fromisoformat(payload.fetch_window.end.isoformat()),
+            axis=payload.acquisition_axis,
+        )
+        retrieved_at = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
+        explicit_series = (
+            payload.known_series[0]
+            if payload.scope is not None
+            and payload.scope.restriction is RestrictionKind.EXPLICIT
+            and len(payload.known_series) == 1
+            else None
+        )
+        try:
+            doc = json.loads(payload.content.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            outcome = RetrievalOutcome(
+                outcome_id=stable_id(payload.acquisition_id, station, str(product), "malformed"),
+                series_id=explicit_series.series_id if explicit_series is not None else None,
+                station_id=station,
+                product_id=str(product),
+                window=window,
+                status=OutcomeStatus.FAILED,
+                reason="Malformed publisher response body",
+                calls=(payload.acquisition_id,),
+                retrieved_at=retrieved_at,
+            )
+            issue = Issue(
+                severity="error",
+                code="source.unsupported_structure",
+                message="Malformed publisher response body",
+                provider_id=ProviderId(spec.provider_id),
+                details={"station_id": station, "product_id": str(product)},
+            )
+            return ParsedSeries(
+                rows=pl.DataFrame(schema=RowsSchema.polars_schema),
+                series=(explicit_series,) if explicit_series is not None else (),
+                inventories=(),
+                outcomes=(outcome,),
+                issues=(issue,),
+            )
+        if isinstance(doc, dict) and doc.get("truncated"):
+            outcome = RetrievalOutcome(
+                outcome_id=stable_id(payload.acquisition_id, station, str(product), "truncated"),
+                series_id=None,
+                station_id=station,
+                product_id=str(product),
+                window=window,
+                status=OutcomeStatus.FAILED,
+                reason="Publisher row limit reached",
+                calls=(payload.acquisition_id,),
+                retrieved_at=retrieved_at,
+            )
+            issue = Issue(
+                severity="error",
+                code="source.acquisition_incomplete",
+                message="Publisher row limit reached",
+                provider_id=ProviderId(spec.provider_id),
+                details={"station_id": station, "product_id": str(product)},
+            )
+            return ParsedSeries(
+                rows=pl.DataFrame(schema=RowsSchema.polars_schema),
+                series=(),
+                inventories=(),
+                outcomes=(outcome,),
+                issues=(issue,),
+            )
+        return base.parse(payload, config)
+
+    return replace(
+        base,
+        request_planner=_RecoveryPlanner(spec, service_id=f"{spec.provider_id}.api"),
+        parse=_tolerant_parse,
+    )
+
+
+def test_public_lookup_provider_cached_http_failure_recovers_cleanly(tmp_path, monkeypatch, synthetic_provider):
     import json
 
     import rivretrieve as rr
-    from rivretrieve._internal import discovery
-    from rivretrieve._internal.transport import SenderResponse
-    from tests.test_uk_ea_public import _NOT_FOUND, FELSTED, _inside, _json, _readings, _row, _Source
+    from tests._synthetic import (
+        ScriptedTransport,
+        SyntheticCatalogueSpec,
+        SyntheticObservationRow,
+        SyntheticStationSpec,
+        daily_discharge_product,
+        http_failure,
+        json_response,
+        synthetic_json_document,
+        synthetic_series_payload,
+    )
 
+    spec = SyntheticCatalogueSpec(
+        provider_id="zz_lookup_rec",
+        name="Synthetic Lookup Recovery Agency",
+        license_text="Open synthetic test license",
+        citation_text="Synthetic test citation",
+        stations=(SyntheticStationSpec(station_id="S1", station_name="Alpha"),),
+        products=(daily_discharge_product(source_unit="m3/s", time_zone="+00:00", published_id="Q"),),
+    )
     state = {"readings_status": 400, "measure_status": 200}
-    rows = [_row("2024-05-02T09:00:00", 2.5)]
 
-    def measure(identity):
-        if state["measure_status"] == 400:
-            return SenderResponse(b"bad request", 400, "text/plain")
-        if state["measure_status"] == 404:
-            return _json(_NOT_FOUND, 404)
-        return _json({"items": [{"@id": identity}]})
-
-    def readings(identity, params):
+    def _handle(request):
+        if request.url.endswith("/measure"):
+            if state["measure_status"] == 400:
+                return http_failure(request, status_code=400)
+            if state["measure_status"] == 404:
+                return json_response({"error": "not found"}, request, status_code=404)
+            return json_response({"items": [{"id": "Q"}]}, request, status_code=200)
         if state["readings_status"] == 400:
-            return SenderResponse(b"bad request", 400, "text/plain")
-        return _readings(identity, _inside(rows, params))
+            return http_failure(request, status_code=400)
+        return synthetic_json_document(
+            [
+                synthetic_series_payload(
+                    station_id="S1",
+                    product_id="discharge_daily_mean",
+                    published_id="Q",
+                    variant="Q",
+                    observations=[SyntheticObservationRow(time=datetime(2024, 5, 2), value=2.5, time_zone="+00:00")],
+                )
+            ]
+        )
 
-    source = _Source(readings, measure)
-    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
-    monkeypatch.setattr(discovery, "HttpClient", lambda: source)
-    selection = rr.find(provider="uk_ea", station=FELSTED, quantity="discharge", frequency="P1D", statistic="mean")
+    transport = ScriptedTransport(_handle)
+    mounted = synthetic_provider.mount_live(
+        spec,
+        stages=_build_recovery_stages(spec, with_lookup=True),
+        transport=transport,
+    )
+    selection = rr.find(
+        provider=str(mounted.provider_id),
+        station="S1",
+        quantity="discharge",
+        frequency="P1D",
+        statistic="mean",
+    )
 
     failed = rr.fetch(selection, start="2024-05-01", end="2024-05-03", cache="reuse", on_issue="ignore")
     assert [item.status for item in failed.outcomes] == [OutcomeStatus.FAILED]
@@ -1420,11 +2039,9 @@ def test_public_uk_ea_cached_http_failure_recovers_cleanly(tmp_path, monkeypatch
     assert [item.status for item in recovered.outcomes] == [OutcomeStatus.SUCCESS]
     assert recovered.issues == ()
 
-    source.measures.clear()
-    source.windows.clear()
+    transport.calls.clear()
     reused = rr.fetch(selection, start="2024-05-01", end="2024-05-03", cache="reuse", on_issue="raise")
-    assert source.measures == []
-    assert source.windows == []
+    assert transport.calls == []
     assert reused.data["value"].to_list() == [2.5]
     assert [item.status for item in reused.outcomes] == [OutcomeStatus.SUCCESS]
     assert reused.issues == ()
@@ -1434,7 +2051,7 @@ def test_public_uk_ea_cached_http_failure_recovers_cleanly(tmp_path, monkeypatch
     assert [item.status for item in refreshed.outcomes] == [OutcomeStatus.SUCCESS]
     assert refreshed.issues == ()
 
-    document = json.loads((tmp_path / "uk_ea/store/manifest.json").read_text())
+    document = json.loads((mounted.store_root / "manifest.json").read_text())
     assert [item["status"] for item in document["outcomes"]] == ["success"]
     assert document["issues"] == []
     assert not any(call.get("status_code") == 400 for call in document["source_calls"])
@@ -1450,28 +2067,61 @@ def test_public_uk_ea_cached_http_failure_recovers_cleanly(tmp_path, monkeypatch
     absent = rr.fetch(selection, start="2024-05-01", end="2024-05-03", cache="reuse", on_issue="ignore")
     assert [item.status for item in absent.outcomes] == [OutcomeStatus.NO_MATCH]
     assert [issue.code for issue in absent.issues] == ["source.no_match"]
-    absence_manifest = json.loads((absence_dir / "uk_ea/store/manifest.json").read_text())
+    absence_manifest = json.loads((absence_dir / f"{spec.provider_id}/store/manifest.json").read_text())
     assert [item["status"] for item in absence_manifest["outcomes"]] == ["no_match"]
     assert not any(issue["code"] == "source.request_failed" for issue in absence_manifest["issues"])
     assert not any(call.get("status_code") == 400 for call in absence_manifest["source_calls"])
 
 
-def test_public_uk_nrfa_cached_http_failure_recovers_cleanly(tmp_path, monkeypatch):
+def test_public_direct_provider_cached_http_failure_recovers_cleanly(synthetic_provider):
     import json
 
     import rivretrieve as rr
-    from rivretrieve._internal.transport import SenderResponse
-    from tests.test_uk_nrfa_public import _install_mock_env, _ts_payload
+    from tests._synthetic import (
+        ScriptedTransport,
+        SyntheticCatalogueSpec,
+        SyntheticObservationRow,
+        SyntheticStationSpec,
+        daily_discharge_product,
+        http_failure,
+        synthetic_json_document,
+        synthetic_series_payload,
+    )
 
+    spec = SyntheticCatalogueSpec(
+        provider_id="zz_direct_rec",
+        name="Synthetic Direct Recovery Agency",
+        license_text="Open synthetic test license",
+        citation_text="Synthetic test citation",
+        stations=(SyntheticStationSpec(station_id="S1", station_name="Alpha"),),
+        products=(
+            daily_discharge_product(product_id="gdf", source_unit="m3/s", time_zone="+00:00", published_id="gdf"),
+        ),
+    )
     state = {"fail": True}
 
-    def handler(request):
+    def _handle(request):
         if state["fail"]:
-            return SenderResponse(b"bad request", 400, "text/plain")
-        return SenderResponse(_ts_payload("gdf", ["2020-01-02", 12.5]), 200, "application/json")
+            return http_failure(request, status_code=400)
+        return synthetic_json_document(
+            [
+                synthetic_series_payload(
+                    station_id="S1",
+                    product_id="gdf",
+                    published_id="gdf",
+                    variant="gdf",
+                    observations=[SyntheticObservationRow(time=datetime(2020, 1, 2), value=12.5, time_zone="+00:00")],
+                )
+            ]
+        )
 
-    _, transport = _install_mock_env(monkeypatch, tmp_path, handler)
-    selection = rr.pick(rr.find(provider="uk_nrfa", station="39001"), variant="gdf")
+    transport = ScriptedTransport(_handle)
+    mounted = synthetic_provider.mount_live(
+        spec,
+        stages=_build_recovery_stages(spec, with_lookup=False),
+        transport=transport,
+    )
+    selection = rr.pick(rr.find(provider=str(mounted.provider_id), station="S1"), variant="gdf")
 
     failed = rr.fetch(selection, start="2020-01-01", end="2020-01-05", cache="reuse", on_issue="ignore")
     assert [item.status for item in failed.outcomes] == [OutcomeStatus.FAILED]
@@ -1495,55 +2145,126 @@ def test_public_uk_nrfa_cached_http_failure_recovers_cleanly(tmp_path, monkeypat
     assert [item.status for item in refreshed.outcomes] == [OutcomeStatus.SUCCESS]
     assert refreshed.issues == ()
 
-    document = json.loads((tmp_path / "uk_nrfa/store/manifest.json").read_text())
+    document = json.loads((mounted.store_root / "manifest.json").read_text())
     assert [item["status"] for item in document["outcomes"]] == ["success"]
     assert document["issues"] == []
     assert not any(call.get("status_code") == 400 for call in document["source_calls"])
 
 
-@pytest.mark.parametrize("provider", ["uk_ea", "uk_nrfa"])
+@pytest.mark.parametrize("provider_mode", ["with_lookup", "direct"])
 @pytest.mark.parametrize("selection_kind", ["filtered", "explicit"])
 def test_public_malformed_body_recovery_across_filtered_and_explicit_selections(
-    tmp_path, monkeypatch, provider, selection_kind
+    provider_mode, selection_kind, synthetic_provider
 ):
     import json
 
     import rivretrieve as rr
-    from rivretrieve._internal import discovery
-    from rivretrieve._internal.transport import SenderResponse
+    from tests._synthetic import (
+        ScriptedTransport,
+        SyntheticCatalogueSpec,
+        SyntheticObservationRow,
+        SyntheticStationSpec,
+        daily_discharge_product,
+        json_response,
+        synthetic_json_document,
+        synthetic_series_payload,
+    )
 
     state = {"malformed": True}
-    if provider == "uk_ea":
-        from tests.test_uk_ea_public import FELSTED, _inside, _readings, _row, _Source
+    if provider_mode == "with_lookup":
+        spec = SyntheticCatalogueSpec(
+            provider_id="zz_malformed_lookup",
+            name="Synthetic Malformed Lookup Agency",
+            license_text="Open synthetic test license",
+            citation_text="Synthetic test citation",
+            stations=(SyntheticStationSpec(station_id="S1", station_name="Alpha"),),
+            products=(daily_discharge_product(source_unit="m3/s", time_zone="+00:00", published_id="Q"),),
+        )
 
-        rows = [_row("2024-05-02T09:00:00", 3.25)]
-
-        def readings(identity, params):
+        def _handle(request):
+            if request.url.endswith("/measure"):
+                return json_response({"items": [{"id": "Q"}]}, request, status_code=200)
             if state["malformed"]:
-                return SenderResponse(b"<html>bad</html>", 200, "text/html")
-            return _readings(identity, _inside(rows, params))
+                return json_response(b"<html>bad</html>", request, status_code=200, content_type="text/html")
+            return synthetic_json_document(
+                [
+                    synthetic_series_payload(
+                        station_id="S1",
+                        product_id="discharge_daily_mean",
+                        published_id="Q",
+                        variant="Q",
+                        observations=[
+                            SyntheticObservationRow(time=datetime(2024, 5, 2), value=3.25, time_zone="+00:00")
+                        ],
+                    )
+                ]
+            )
 
-        source = _Source(readings)
-        monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
-        monkeypatch.setattr(discovery, "HttpClient", lambda: source)
-        filtered = rr.find(provider="uk_ea", station=FELSTED, quantity="discharge", frequency="P1D", statistic="mean")
+        mounted = synthetic_provider.mount_live(
+            spec,
+            stages=_build_recovery_stages(spec, with_lookup=True),
+            transport=ScriptedTransport(_handle),
+        )
+        filtered = rr.find(
+            provider=str(mounted.provider_id), station="S1", quantity="discharge", frequency="P1D", statistic="mean"
+        )
         selection = (
             filtered if selection_kind == "filtered" else rr.pick(filtered, series_id=filtered.series[0].series_id)
         )
         start, end = "2024-05-01", "2024-05-03"
         expected_values = [3.25]
     else:
-        from tests.test_uk_nrfa_public import _install_mock_env, _ts_payload
+        spec = SyntheticCatalogueSpec(
+            provider_id="zz_malformed_direct",
+            name="Synthetic Malformed Direct Agency",
+            license_text="Open synthetic test license",
+            citation_text="Synthetic test citation",
+            stations=(SyntheticStationSpec(station_id="S1", station_name="Alpha"),),
+            products=(
+                daily_discharge_product(
+                    product_id="gdf",
+                    source_unit="m3/s",
+                    time_zone="+00:00",
+                    published_id="gdf",
+                    native_coordinate="gdf",
+                ),
+                daily_discharge_product(
+                    product_id="ndf",
+                    source_unit="m3/s",
+                    time_zone="+00:00",
+                    published_id="ndf",
+                    native_coordinate="ndf",
+                ),
+            ),
+        )
 
-        def handler(request):
-            product = str((request.params or {})["data-type"])
+        def _handle(request):
+            product = str((request.params or {})["product_id"])
             if state["malformed"]:
-                return SenderResponse(b"", 200, "application/json")
+                return json_response(b"", request, status_code=200, content_type="application/json")
             value = 10.5 if product == "gdf" else 11.2
-            return SenderResponse(_ts_payload(product, ["2020-01-02", value]), 200, "application/json")
+            return synthetic_json_document(
+                [
+                    synthetic_series_payload(
+                        station_id="S1",
+                        product_id=product,
+                        published_id=product,
+                        variant=product,
+                        observations=[
+                            SyntheticObservationRow(time=datetime(2020, 1, 2), value=value, time_zone="+00:00")
+                        ],
+                    )
+                ]
+            )
 
-        _install_mock_env(monkeypatch, tmp_path, handler)
-        filtered = rr.find(provider="uk_nrfa", station="39001", quantity="discharge", frequency="P1D", statistic="mean")
+        mounted = synthetic_provider.mount_live(
+            spec,
+            stages=_build_recovery_stages(spec, with_lookup=False),
+            transport=ScriptedTransport(_handle),
+        )
+        filtered = rr.find(
+            provider=str(mounted.provider_id), station="S1", quantity="discharge", frequency="P1D", statistic="mean"
+        )
         if selection_kind == "filtered":
             selection = filtered
             expected_values = [10.5, 11.2]
@@ -1568,37 +2289,71 @@ def test_public_malformed_body_recovery_across_filtered_and_explicit_selections(
     assert all(item.status is OutcomeStatus.SUCCESS for item in reused.outcomes)
     assert reused.issues == ()
 
-    document = json.loads((tmp_path / f"{provider}/store/manifest.json").read_text())
+    document = json.loads((mounted.store_root / "manifest.json").read_text())
     assert all(item["status"] == "success" for item in document["outcomes"])
     assert len(document["outcomes"]) == len(expected_values)
     assert document["issues"] == []
-    if provider == "uk_ea":
+    if provider_mode == "with_lookup":
         assert not any(call.get("content_type") == "text/html" for call in document["source_calls"])
         assert len(document["source_calls"]) == 2
     else:
         assert len(document["source_calls"]) == len(expected_values)
 
 
-def test_public_uk_ea_limit_reached_recovery_leaves_no_padding_fragments(tmp_path, monkeypatch):
+def test_public_limit_reached_recovery_leaves_no_padding_fragments(synthetic_provider):
     import json
 
     import rivretrieve as rr
-    from rivretrieve._internal import discovery
-    from tests.test_uk_ea_public import STATION, _inside, _readings, _row, _Source
+    from tests._synthetic import (
+        ScriptedTransport,
+        SyntheticCatalogueSpec,
+        SyntheticObservationRow,
+        SyntheticStationSpec,
+        instantaneous_discharge_product,
+        json_response,
+        synthetic_json_document,
+        synthetic_series_payload,
+    )
 
-    crowded = [_row("2024-05-02T09:00:00", 1.0), _row("2024-05-02T09:00:00", 2.0)]
-    clean = [_row("2024-05-02T09:00:00", 1.5)]
+    spec = SyntheticCatalogueSpec(
+        provider_id="zz_limit_rec",
+        name="Synthetic Limit Recovery Agency",
+        license_text="Open synthetic test license",
+        citation_text="Synthetic test citation",
+        stations=(SyntheticStationSpec(station_id="S1", station_name="Alpha"),),
+        products=(
+            instantaneous_discharge_product(
+                product_id="discharge_15min", source_unit="m3/s", time_zone="+00:00", published_id="Q15"
+            ),
+        ),
+    )
     state = {"crowded": True}
 
-    def readings(identity, params):
-        rows = _inside(crowded if state["crowded"] else clean, params)
-        limit = 2 if state["crowded"] else 100
-        return _readings(identity, rows[:limit], limit=limit)
+    def _handle(request):
+        if request.url.endswith("/measure"):
+            return json_response({"items": [{"id": "Q15"}]}, request, status_code=200)
+        if state["crowded"]:
+            return {"truncated": True, "series": []}
+        return synthetic_json_document(
+            [
+                synthetic_series_payload(
+                    station_id="S1",
+                    product_id="discharge_15min",
+                    published_id="Q15",
+                    variant="Q15",
+                    observations=[
+                        SyntheticObservationRow(time=datetime(2024, 5, 2, 9, 0), value=1.5, time_zone="+00:00")
+                    ],
+                )
+            ]
+        )
 
-    source = _Source(readings)
-    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
-    monkeypatch.setattr(discovery, "HttpClient", lambda: source)
-    selection = rr.find(provider="uk_ea", station=STATION, quantity="discharge", frequency="PT15M")
+    mounted = synthetic_provider.mount_live(
+        spec,
+        stages=_build_recovery_stages(spec, with_lookup=True),
+        transport=ScriptedTransport(_handle),
+    )
+    selection = rr.find(provider=str(mounted.provider_id), station="S1", quantity="discharge")
 
     failed = rr.fetch(selection, start="2024-05-01", end="2024-05-03T23:59:59", cache="reuse", on_issue="ignore")
     assert any(item.status is OutcomeStatus.FAILED for item in failed.outcomes)
@@ -1610,72 +2365,130 @@ def test_public_uk_ea_limit_reached_recovery_leaves_no_padding_fragments(tmp_pat
     assert [item.status for item in recovered.outcomes] == [OutcomeStatus.SUCCESS]
     assert recovered.issues == ()
 
-    document = json.loads((tmp_path / "uk_ea/store/manifest.json").read_text())
+    document = json.loads((mounted.store_root / "manifest.json").read_text())
     assert [item["status"] for item in document["outcomes"]] == ["success"]
     assert document["issues"] == []
 
 
-@pytest.mark.parametrize("provider", ["uk_ea", "uk_nrfa"])
-def test_public_broader_scope_fetch_retires_narrower_cached_failure(tmp_path, monkeypatch, provider):
+@pytest.mark.parametrize("provider_mode", ["with_lookup", "direct"])
+def test_public_broader_scope_fetch_retires_narrower_cached_failure(provider_mode, synthetic_provider):
     import rivretrieve as rr
-    from rivretrieve._internal import discovery
-    from rivretrieve._internal.transport import SenderResponse
+    from tests._synthetic import (
+        ScriptedTransport,
+        SyntheticCatalogueSpec,
+        SyntheticObservationRow,
+        SyntheticStationSpec,
+        daily_discharge_product,
+        daily_stage_product,
+        http_failure,
+        json_response,
+        synthetic_json_document,
+        synthetic_series_payload,
+    )
 
     state = {"fail": True}
-    if provider == "uk_ea":
-        from tests.test_uk_ea_public import FELSTED, _inside, _readings, _row, _Source
-
-        rows = [_row("2024-05-02T09:00:00", 4.5)]
-
-        def readings(identity, params):
-            if state["fail"]:
-                return SenderResponse(b"bad request", 400, "text/plain")
-            return _readings(identity, _inside(rows, params))
-
-        source = _Source(readings)
-        monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
-        monkeypatch.setattr(discovery, "HttpClient", lambda: source)
-        narrow = rr.find(provider="uk_ea", station=FELSTED, quantity="discharge", frequency="P1D", statistic="mean")
-        broad = rr.find(provider="uk_ea", station=FELSTED)
-        start, end = "2024-05-01", "2024-05-03"
-        expected_values = [4.5]
-
-        def clear_calls():
-            source.measures.clear()
-            source.windows.clear()
-
-        def call_count():
-            return len(source.measures) + len(source.windows)
-    else:
-        from tests.test_uk_nrfa_public import (
-            _INFO_URL,
-            _SAMPLE_STREAMS,
-            _install_mock_env,
-            _station_info_payload,
-            _ts_payload,
+    if provider_mode == "with_lookup":
+        spec = SyntheticCatalogueSpec(
+            provider_id="zz_broad_lookup",
+            name="Synthetic Broad Lookup Agency",
+            license_text="Open synthetic test license",
+            citation_text="Synthetic test citation",
+            stations=(SyntheticStationSpec(station_id="S1", station_name="Alpha"),),
+            products=(
+                daily_discharge_product(source_unit="m3/s", time_zone="+00:00", published_id="Q"),
+                daily_stage_product(source_unit="m", time_zone="+00:00", published_id="H"),
+            ),
         )
 
-        def handler(request):
+        def _handle(request):
+            if request.url.endswith("/measure"):
+                return json_response({"items": [{"id": "ok"}]}, request, status_code=200)
             if state["fail"]:
-                return SenderResponse(b"bad request", 400, "text/plain")
-            if request.url == _INFO_URL:
-                return SenderResponse(
-                    _station_info_payload(39001, excluded_years=[], rejected_periods=[]), 200, "application/json"
-                )
-            product = str((request.params or {})["data-type"])
-            return SenderResponse(_ts_payload(product, _SAMPLE_STREAMS[product]), 200, "application/json")
+                return http_failure(request, status_code=400)
+            product = str((request.params or {})["product_id"])
+            val = 4.5 if product == "discharge_daily_mean" else 1.2
+            pub = "Q" if product == "discharge_daily_mean" else "H"
+            return synthetic_json_document(
+                [
+                    synthetic_series_payload(
+                        station_id="S1",
+                        product_id=product,
+                        published_id=pub,
+                        variant=pub,
+                        observations=[
+                            SyntheticObservationRow(time=datetime(2024, 5, 2), value=val, time_zone="+00:00")
+                        ],
+                    )
+                ]
+            )
 
-        _, transport = _install_mock_env(monkeypatch, tmp_path, handler)
-        narrow = rr.find(provider="uk_nrfa", station="39001", quantity="discharge", frequency="P1D", statistic="mean")
-        broad = rr.find(provider="uk_nrfa", station="39001")
+        transport = ScriptedTransport(_handle)
+        mounted = synthetic_provider.mount_live(
+            spec,
+            stages=_build_recovery_stages(spec, with_lookup=True),
+            transport=transport,
+        )
+        start, end = "2024-05-01", "2024-05-03"
+        expected_values = [4.5]
+    else:
+        spec = SyntheticCatalogueSpec(
+            provider_id="zz_broad_direct",
+            name="Synthetic Broad Direct Agency",
+            license_text="Open synthetic test license",
+            citation_text="Synthetic test citation",
+            stations=(SyntheticStationSpec(station_id="S1", station_name="Alpha"),),
+            products=(
+                daily_discharge_product(
+                    product_id="gdf",
+                    source_unit="m3/s",
+                    time_zone="+00:00",
+                    published_id="gdf",
+                    native_coordinate="gdf",
+                ),
+                daily_discharge_product(
+                    product_id="ndf",
+                    source_unit="m3/s",
+                    time_zone="+00:00",
+                    published_id="ndf",
+                    native_coordinate="ndf",
+                ),
+                daily_stage_product(source_unit="m", time_zone="+00:00", published_id="H"),
+            ),
+        )
+
+        def _handle(request):
+            if state["fail"]:
+                return http_failure(request, status_code=400)
+            product = str((request.params or {})["product_id"])
+            val = 10.5 if product == "gdf" else 11.2 if product == "ndf" else 2.1
+            pub = "H" if product == "stage_daily_mean" else product
+            return synthetic_json_document(
+                [
+                    synthetic_series_payload(
+                        station_id="S1",
+                        product_id=product,
+                        published_id=pub,
+                        variant=pub,
+                        observations=[
+                            SyntheticObservationRow(time=datetime(2020, 1, 2), value=val, time_zone="+00:00")
+                        ],
+                    )
+                ]
+            )
+
+        transport = ScriptedTransport(_handle)
+        mounted = synthetic_provider.mount_live(
+            spec,
+            stages=_build_recovery_stages(spec, with_lookup=False),
+            transport=transport,
+        )
         start, end = "2020-01-01", "2020-01-05"
         expected_values = [10.5, 11.2]
 
-        def clear_calls():
-            transport.calls.clear()
-
-        def call_count():
-            return len(transport.calls)
+    narrow = rr.find(
+        provider=str(mounted.provider_id), station="S1", quantity="discharge", frequency="P1D", statistic="mean"
+    )
+    broad = rr.find(provider=str(mounted.provider_id), station="S1")
 
     failed = rr.fetch(narrow, start=start, end=end, cache="reuse", on_issue="ignore")
     assert all(item.status is OutcomeStatus.FAILED for item in failed.outcomes)
@@ -1684,9 +2497,9 @@ def test_public_broader_scope_fetch_retires_narrower_cached_failure(tmp_path, mo
     state["fail"] = False
     rr.fetch(broad, start=start, end=end, cache="reuse", on_issue="raise")
 
-    clear_calls()
+    transport.calls.clear()
     reused = rr.fetch(narrow, start=start, end=end, cache="reuse", on_issue="raise")
-    assert call_count() == 0
+    assert len(transport.calls) == 0
     assert sorted(reused.data["value"].to_list()) == expected_values
     assert all(item.status is OutcomeStatus.SUCCESS for item in reused.outcomes)
     assert reused.issues == ()

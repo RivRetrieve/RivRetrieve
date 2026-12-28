@@ -796,9 +796,14 @@ def test_n_year_chunk_year_rendering_covers_whole_calendar_years_and_leap_years(
 
 
 def test_iso_instant_fixed_offset_and_millisecond_precision_rendering() -> None:
-    from rivretrieve._internal.providers.nl_rws.config import window_declarations as nl_windows
-
-    decl = next(iter(nl_windows().products.values()))
+    decl = engine.WindowDeclaration(
+        engine.WindowGranularity("capped-span"),
+        engine.WindowRenderingVocabulary.ISO_INSTANT,
+        engine.StopConvention.INCLUSIVE,
+        size=90,
+        render_zone="+01:00",
+        millisecond_precision=True,
+    )
     windows = window_planning.plan_windows(
         _fetch(datetime(2025, 7, 1, 0, 0, 0), datetime(2025, 7, 2, 23, 59, 59, 999999)),
         decl,
@@ -809,10 +814,15 @@ def test_iso_instant_fixed_offset_and_millisecond_precision_rendering() -> None:
 
 
 def test_iso_instant_iana_zone_dst_fold_and_spring_forward_gap_rendering() -> None:
-    from rivretrieve._internal.primitives import ProductId
-    from rivretrieve._internal.providers.de_pegelonline.config import window_declarations as de_windows
+    from datetime import timedelta
 
-    decl = de_windows().products[ProductId("W")]
+    decl = engine.WindowDeclaration(
+        engine.WindowGranularity("iso-instant"),
+        engine.WindowRenderingVocabulary.ISO_INSTANT,
+        engine.StopConvention.INCLUSIVE,
+        fetch_padding=timedelta(0),
+        render_zone="Europe/Berlin",
+    )
     fallback = window_planning.plan_windows(
         _fetch(datetime(2025, 10, 26, 2, 30, 0), datetime(2025, 10, 26, 2, 30, 0)),
         decl,
@@ -824,21 +834,3 @@ def test_iso_instant_iana_zone_dst_fold_and_spring_forward_gap_rendering() -> No
         decl,
     )
     assert _pairs(spring_gap) == (("2025-03-30T03:00:00+02:00", "2025-03-30T03:15:00+02:00"),)
-
-
-def test_it_arpae_rt_data_declares_date_window_rendering() -> None:
-    from rivretrieve._internal.primitives import ProductId
-    from rivretrieve._internal.providers.it_arpae.config import window_declarations as arpae_windows
-
-    decls = arpae_windows().products
-    rt_decl = decls[ProductId("water_temperature_subdaily_realtime")]
-    assert rt_decl.granularity == engine.WindowGranularity("date")
-    assert rt_decl.rendering is engine.WindowRenderingVocabulary.DATE
-    assert rt_decl.stop_convention is engine.StopConvention.INCLUSIVE
-    windows = window_planning.plan_windows(
-        _fetch(datetime(2026, 11, 20), datetime(2026, 11, 25, 23, 59, 59)),
-        rt_decl,
-    )
-    assert _pairs(windows) == (("2026-11-20", "2026-11-25"),)
-    portata_decl = decls[ProductId("discharge_subdaily_realtime")]
-    assert portata_decl.granularity == engine.WindowGranularity("none")

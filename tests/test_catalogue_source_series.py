@@ -5,6 +5,7 @@ import pytest
 
 from rivretrieve._internal.catalogues.artifact import CorruptCatalogArtifactError, load_packaged_catalogue_artifact
 from rivretrieve._internal.catalogues.source_series import catalogue_series
+from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from rivretrieve._internal.source_series import InventoryCompleteness, SeriesScope, admission
 
 
@@ -86,36 +87,16 @@ def test_scoped_materialization_constructs_only_selected_coordinates(monkeypatch
 @pytest.mark.parametrize(
     "provider",
     [
-        "ar_ina",
-        "ar_snih",
-        "at_ehyd",
-        "be_wal",
-        "bg_nimh",
-        "no_nve",
-        "br_ana",
-        "ch_foen",
-        "ca_eccc",
-        "pl_imgw",
-        "uk_nrfa",
-        "usgs_nwis",
-        "co_ideam",
-        "de_bayern",
-        "de_niwis",
-        "de_pegelonline",
-        "de_rlp",
-        "ee_est",
-        "es_aca",
-        "es_cedex",
-        "ie_opw",
-        "il_iwa",
-        "is_imo",
-        "it_arpae",
-        "it_bolzano",
-        "it_piemonte",
-        "it_sir",
-        "lv_lvgmc",
-        "nl_rws",
-        "se_smhi",
+        pytest.param(
+            provider,
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="au_bom catalogue_series.py uses product_id instead of stable_id for facts_id",
+            ),
+        )
+        if provider == "au_bom"
+        else provider
+        for provider in BUILTIN_PROVIDER_IDS
     ],
 )
 def test_catalogue_fact_identity_includes_exact_facts_and_evidence(provider):

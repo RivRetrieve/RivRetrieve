@@ -7,8 +7,10 @@ import polars as pl
 import pytest
 from rdflib import Graph, Literal, Namespace
 
+from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
 from rivretrieve._internal.catalogues.evidence_graph import CanonicalPair, FactSelection, resolve_evidence
 from rivretrieve._internal.issues import FatalContractError
+from tests._synthetic import SyntheticProviderFixture, catalogue_only_spec, live_hydro_spec
 from tests.test_catalogue_descriptor import _deny_network, _inputs, _path
 
 SC = Namespace("https://schema.org/")
@@ -89,8 +91,10 @@ def test_actual_pair_closure_retains_exact_identity_status_reason_and_acquisitio
             resolve_evidence(evidence, selection, wrong)
 
 
-def test_undeclared_fact_is_not_guessed():
-    evidence, _, _ = _inputs("pl_imgw")
+def test_undeclared_fact_is_not_guessed(synthetic_provider: SyntheticProviderFixture):
+    cat_dir = synthetic_provider.catalogue_dir(catalogue_only_spec("zz_undeclared"))
+    evidence = load_packaged_catalogue_artifact(cat_dir, on_issue="raise").acquisition_provenance
+    assert evidence is not None
     with pytest.raises(FatalContractError, match="undeclared exact fact"):
         resolve_evidence(evidence, FactSelection(names=("station.latitude-guess",)))
 
@@ -104,8 +108,17 @@ def test_brazil_adopted_product_fact_resolves_to_documented_source_material():
     assert "89e2929cb436241b4aae2bbb04c4077edd55379886f39c9a32eb7fec0c8faba3" in str(nodes)
 
 
-def test_source_terms_are_once_and_explicitly_linked_from_every_selected_acquisition():
-    evidence, _, _ = _inputs("usgs_nwis")
+def test_source_terms_are_once_and_explicitly_linked_from_every_selected_acquisition(
+    synthetic_provider: SyntheticProviderFixture,
+):
+    spec = live_hydro_spec(
+        "zz_terms_graph",
+        license_text="Synthetic Open Licence 1.0",
+        citation_text="Synthetic Agency (2026) Hydrology Dataset",
+    )
+    cat_dir = synthetic_provider.catalogue_dir(spec)
+    evidence = load_packaged_catalogue_artifact(cat_dir, on_issue="raise").acquisition_provenance
+    assert evidence is not None
     result = resolve_evidence(
         evidence, FactSelection(names=("station.station_id", "provider.license", "provider.citation"))
     )

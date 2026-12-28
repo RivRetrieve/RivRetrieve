@@ -12,14 +12,6 @@ import pytest
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    LiveBoundaryProbe,
-    WallClockExpectation,
-    run_manifest_boundary_probes,
-)
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.be_wal.annotations import BE_WAL_QUALITY_SCHEMA
 from rivretrieve._internal.providers.be_wal.series import PRODUCT_SPECS
@@ -28,6 +20,14 @@ from rivretrieve._internal.recordings import ReplayTransport
 from rivretrieve._internal.selection import _Selection
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import TransportRequest, TransportResponse
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    LiveBoundaryProbe,
+    WallClockExpectation,
+    run_manifest_boundary_probes,
+)
 from tests.test_be_wal_retrieval_recorded import _RECORDING_SLUGS, _envelope_from_capture
 
 _SCOPE = "maintenance/observations/be_wal/retrieval"

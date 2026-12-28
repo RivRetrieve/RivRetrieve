@@ -308,3 +308,147 @@ def test_pure_url_parsing_does_not_grant_provider_network_access(tmp_path, state
     module = tmp_path / "provider.py"
     module.write_text(statement)
     assert _direct_http_imports(module) == expected
+
+
+_PROVIDER_SPECIFIC_TEST_PREFIXES = (
+    "test_usgs_",
+    "test_thaiwater_",
+    "test_poland_",
+    "test_french_",
+    "test_ba_fr_",
+    "test_chmi_",
+    "test_hubeau_",
+)
+
+_SCOPED_MULTI_PROVIDER_INTERNAL_IMPORT_FILES = frozenset(
+    {
+        "tests/benchmarks/live_parsing.py",
+        "tests/store/test_bulk_numeric_representability.py",
+        "tests/store/test_bulk_public_recovery.py",
+        "tests/store/test_compilation_resources.py",
+        "tests/store/test_preparation_work.py",
+        "tests/store/test_receipts_store_excerpt.py",
+        "tests/store/test_shared_publication.py",
+        "tests/store/test_two_sources_one_reader.py",
+        "tests/store/test_unknown_source_vintage.py",
+        "tests/test_catalogue_build_plugin.py",
+        "tests/test_catalogue_descriptor.py",
+        "tests/test_catalogue_evidence.py",
+        "tests/test_catalogue_evidence_memory.py",
+        "tests/test_catalogue_fixture_isolation.py",
+        "tests/test_catalogue_origin_certification.py",
+        "tests/test_control_providers_request_planning.py",
+        "tests/test_deferred_provider_acquisition_gate.py",
+        "tests/test_fourteenth_provider.py",
+        "tests/test_internal_catalogue_origins.py",
+        "tests/test_live_columnar_parsing_regressions.py",
+        "tests/test_live_numeric_values.py",
+        "tests/test_mapped_provider_fidelity.py",
+        "tests/test_provider_interpretation_adoption.py",
+        "tests/test_provider_row_withholding.py",
+        "tests/test_provider_semantic_lineage.py",
+        "tests/test_provider_series_parse.py",
+        "tests/test_provider_service_policies.py",
+        "tests/test_published_temporal_unknowns.py",
+        "tests/test_representative_source_series.py",
+        "tests/test_series_memoization.py",
+        "tests/test_shared_product_decoding.py",
+        "tests/test_shared_source_request_planning.py",
+        "tests/test_source_field_boundaries.py",
+        "tests/test_source_series_bulk.py",
+        "tests/test_station_metadata.py",
+        "tests/test_verified_absence_annotations.py",
+        "tests/test_wave3_station_metadata.py",
+    }
+)
+
+
+def _direct_builtin_provider_imports(path: Path, provider_ids: frozenset[str]) -> set[str]:
+    found: set[str] = set()
+    for node in ast.walk(_tree(path)):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                if (
+                    len(parts) >= 4
+                    and parts[:3] == ["rivretrieve", "_internal", "providers"]
+                    and parts[3] in provider_ids
+                ):
+                    found.add(parts[3])
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            parts = node.module.split(".")
+            if len(parts) >= 4 and parts[:3] == ["rivretrieve", "_internal", "providers"] and parts[3] in provider_ids:
+                found.add(parts[3])
+            elif parts == ["rivretrieve", "_internal", "providers"]:
+                for alias in node.names:
+                    if alias.name in provider_ids:
+                        found.add(alias.name)
+    return found
+
+
+def _is_provider_specific_test_file(path: Path, provider_ids: frozenset[str]) -> bool:
+    name = path.name
+    if any(name.startswith(f"test_{pid}") for pid in provider_ids):
+        return True
+    return name.startswith(_PROVIDER_SPECIFIC_TEST_PREFIXES)
+
+
+def test_src_contains_no_test_only_harnesses() -> None:
+    src_root = ROOT / "src" / "rivretrieve"
+    assert not (src_root / "_internal" / "boundary_probes.py").exists()
+    violations: list[str] = []
+    for path in sorted(src_root.rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        if "boundary_probes" in path.name:
+            violations.append(f"{rel}:filename")
+        for node in ast.walk(_tree(path)):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".")[0]
+                    if top == "pytest" or "boundary_probes" in alias.name:
+                        violations.append(f"{rel}:{node.lineno}:{alias.name}")
+            elif isinstance(node, ast.ImportFrom) and node.module is not None:
+                top = node.module.split(".")[0]
+                if top == "pytest" or "boundary_probes" in node.module:
+                    violations.append(f"{rel}:{node.lineno}:{node.module}")
+    assert violations == []
+
+
+def test_shared_tests_do_not_import_builtin_provider_internals() -> None:
+    provider_ids = frozenset(BUILTIN_PROVIDER_IDS)
+    tests_root = ROOT / "tests"
+    unexpected: dict[str, list[str]] = {}
+    observed_scoped: set[str] = set()
+    for path in sorted(tests_root.rglob("*.py")):
+        if _is_provider_specific_test_file(path, provider_ids):
+            continue
+        imported = _direct_builtin_provider_imports(path, provider_ids)
+        if not imported:
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        if rel in _SCOPED_MULTI_PROVIDER_INTERNAL_IMPORT_FILES:
+            observed_scoped.add(rel)
+        else:
+            unexpected[rel] = sorted(imported)
+    stale_allowlist = sorted(_SCOPED_MULTI_PROVIDER_INTERNAL_IMPORT_FILES - observed_scoped)
+    assert unexpected == {}
+    assert stale_allowlist == []
+
+
+@pytest.mark.parametrize(
+    ("statement", "expected"),
+    [
+        ("from rivretrieve._internal.providers.usgs_nwis.config import config", {"usgs_nwis"}),
+        ("import rivretrieve._internal.providers.ca_eccc.bulk", {"ca_eccc"}),
+        ("from rivretrieve._internal.providers import lt_lhmt", {"lt_lhmt"}),
+        ("from rivretrieve._internal.providers.plugin import ProviderPlugin", set()),
+    ],
+)
+def test_shared_test_import_guard_detects_direct_provider_imports(
+    tmp_path: Path,
+    statement: str,
+    expected: set[str],
+) -> None:
+    module = tmp_path / "test_sample.py"
+    module.write_text(statement, encoding="utf-8")
+    assert _direct_builtin_provider_imports(module, frozenset(BUILTIN_PROVIDER_IDS)) == expected

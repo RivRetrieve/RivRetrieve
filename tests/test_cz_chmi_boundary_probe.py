@@ -5,14 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    BoundaryProbe,
-    WallClockExpectation,
-    run_boundary_probes,
-)
 from rivretrieve._internal.driver import drive
 from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
 from rivretrieve._internal.observations import ObservationProvenance
@@ -20,6 +12,14 @@ from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.cz_chmi.declaration import declaration
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    BoundaryProbe,
+    WallClockExpectation,
+    run_boundary_probes,
+)
 
 assert isinstance(declaration.observations, LiveStages)
 _STAGES = declaration.observations.stages

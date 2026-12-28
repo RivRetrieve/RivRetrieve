@@ -24,7 +24,107 @@ from rivretrieve._internal.store import (
     validate_store,
 )
 from rivretrieve._internal.store.integrity import audit_store
+from tests._synthetic import (
+    SyntheticProviderFixture,
+    bulk_stage_spec,
+    compile_synthetic_store,
+    default_bulk_stage_rows,
+)
 from tests.store.certification_support import COLUMNS, artifact_and_request, complete, rows
+
+
+def test_synthetic_public_download_owns_transfer_compile_and_workspace(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    from datetime import date
+    from types import SimpleNamespace
+
+    import rivretrieve as rr
+    from rivretrieve._internal import bulk
+    from rivretrieve._internal.providers.registration import DownloadedBulkArtifact
+
+    provider = "zz_bulk_pub"
+    spec = bulk_stage_spec(provider, station_id="B1")
+    sample_rows = default_bulk_stage_rows("B1")
+    checked: list[str] = []
+    fail_compile = False
+    compile_failure = ValueError("synthetic compile refusal")
+
+    class Client:
+        def send(self, request):
+            assert lifecycle.inspect_lifecycle(Path(mounted.store_root)).ownership is lifecycle.Ownership.ACTIVE
+            with pytest.raises(lifecycle.StoreLifecycleError, match="active"):
+                lifecycle.clear_store(Path(mounted.store_root))
+            checked.append("transfer")
+            return SimpleNamespace(status_code=200, content=b"synthetic-archive")
+
+    def download_request(request):
+        request.transfer("https://example.test/archive.bin", request.destination)
+        return (DownloadedBulkArtifact(request.destination, "https://example.test/archive.bin", date(2026, 1, 1)),)
+
+    def compile_request(request):
+        assert request.transaction is not None
+        assert all(item.path.parent == request.transaction.workspace for item in request.publisher_artifacts)
+        assert request.transaction.workspace.stat().st_dev == Path(mounted.store_root).parent.stat().st_dev
+        assert lifecycle.inspect_lifecycle(Path(mounted.store_root)).ownership is lifecycle.Ownership.ACTIVE
+        checked.append("compile")
+        if fail_compile:
+            raise compile_failure
+        artifact = request.publisher_artifacts[0]
+        return compile_synthetic_store(
+            request.destination,
+            spec,
+            sample_rows,
+            publisher_url=artifact.url,
+            publisher_bytes=artifact.path.read_bytes(),
+            source_vintage=artifact.source_vintage,
+            built_at=request.built_at,
+            compiler_version=request.compiler_version,
+        )
+
+    mounted = synthetic_provider.mount_bulk(
+        spec,
+        download=download_request,
+        compile=compile_request,
+    )
+    root = mounted.store_root
+
+    result = bulk._download(provider, free_space_probe=lambda _: 10**12, client_factory=Client, today=date(2026, 9, 22))
+    assert "transfer" in checked and "compile" in checked
+    assert audit_store(result.root, result.manifest.provider_id).rows_checked > 0
+    assert lifecycle.inspect_lifecycle(Path(root)).ownership is lifecycle.Ownership.IDLE
+    assert not tuple(Path(root).parent.glob(".store.workspace-*"))
+    assert rr.cache_status(provider).root == Path(root)
+
+    fail_compile = True
+    with pytest.raises(lifecycle.StoreTransactionError) as caught:
+        bulk._download(provider, free_space_probe=lambda _: 10**12, client_factory=Client, today=date(2026, 9, 22))
+    assert caught.value.original is compile_failure
+    assert type(caught.value.original) is ValueError
+    assert str(caught.value.original) == "synthetic compile refusal"
+    assert caught.value.__cause__ is compile_failure
+    assert caught.value.cleanup_errors == ()
+    assert caught.value.generation_id is None
+    assert caught.value.committed_path == Path(root)
+    assert caught.value.transaction_id
+    assert any(path.name.startswith(".store.workspace-") for path in caught.value.residue_paths)
+    state = rr.cache_status(provider)
+    assert state.generation_id is not None
+    assert state.source_vintage == result.manifest.source_vintage
+    assert state.interrupted_paths
+    saved = {
+        path: path.read_bytes() for path in Path(root).parent.glob(".store.workspace-*/publisher-artifact.download*")
+    }
+    assert saved
+    before_retry = list(checked)
+    with pytest.raises(lifecycle.StoreLifecycleError, match="requires explicit recovery"):
+        bulk._download(provider, free_space_probe=lambda _: 10**12, client_factory=Client, today=date(2026, 9, 22))
+    assert checked == before_retry
+    assert {path: path.read_bytes() for path in saved} == saved
+    lifecycle.recover_store(Path(root), lambda path: audit_store(path, result.manifest.provider_id))
+    assert rr.cache_status(provider).generation_id == state.generation_id
+    assert rr.cache_status(provider).source_vintage == result.manifest.source_vintage
+    assert all(not path.exists() for path in saved)
 
 
 def _certify(request, artifact, streaming, value=2.0):

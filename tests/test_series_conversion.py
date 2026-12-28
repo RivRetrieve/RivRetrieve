@@ -6,8 +6,12 @@ import pytest
 from rivretrieve._internal.conversion import convert
 from rivretrieve._internal.engine import RequestedWindow, RowsSchema, WindowEndpoint
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.usgs_nwis.config import config
 from rivretrieve._internal.source_series import PhysicalFacts, SourceIdentity, SourceSeries, known
+from tests._synthetic import build_live_provider_config, live_hydro_spec
+
+
+def _config():
+    return build_live_provider_config(live_hydro_spec("zz_conv"))
 
 
 @pytest.mark.parametrize("normalized_unit", ["m", "m3/s"])
@@ -20,8 +24,8 @@ def test_conversion_refuses_dimensionally_incompatible_series_facts(normalized_u
     )
     series = SourceSeries(
         series_id="series",
-        provider_id="usgs_nwis",
-        station_id="07374000",
+        provider_id="zz_conv",
+        station_id="S1",
         product_id="discharge_daily_mean",
         identity=SourceIdentity(namespace="methodID", published_id="1", origin="response", evidence=("test response",)),
         facts=(facts,),
@@ -29,7 +33,7 @@ def test_conversion_refuses_dimensionally_incompatible_series_facts(normalized_u
     rows = pl.DataFrame(
         [
             {
-                "station_id": "07374000",
+                "station_id": "S1",
                 "product_id": "discharge_daily_mean",
                 "time": datetime(2023, 1, 1),
                 "value": 1.0,
@@ -45,15 +49,15 @@ def test_conversion_refuses_dimensionally_incompatible_series_facts(normalized_u
         WindowEndpoint.from_datetime(datetime(2023, 1, 1)), WindowEndpoint.from_datetime(datetime(2023, 1, 2))
     )
     with pytest.raises(FatalContractError, match="admitted"):
-        convert(rows, config(), window, series=(series,))
+        convert(rows, _config(), window, series=(series,))
 
 
 def test_conversion_refuses_conflicting_fact_identity_across_series():
     def definition(sid, unit):
         return SourceSeries(
             series_id=sid,
-            provider_id="usgs_nwis",
-            station_id="07374000",
+            provider_id="zz_conv",
+            station_id="S1",
             product_id="discharge_daily_mean",
             identity=SourceIdentity(namespace="methodID", published_id=sid, origin="response", evidence=("source",)),
             facts=(
@@ -70,7 +74,7 @@ def test_conversion_refuses_conflicting_fact_identity_across_series():
     rows = pl.DataFrame(
         [
             {
-                "station_id": "07374000",
+                "station_id": "S1",
                 "product_id": "discharge_daily_mean",
                 "time": datetime(2023, 1, 1),
                 "value": 1.0,
@@ -86,7 +90,7 @@ def test_conversion_refuses_conflicting_fact_identity_across_series():
         WindowEndpoint.from_datetime(datetime(2023, 1, 1)), WindowEndpoint.from_datetime(datetime(2023, 1, 2))
     )
     with pytest.raises(FatalContractError, match="fact.*identity|facts.*identity"):
-        convert(rows, config(), window, series=definitions)
+        convert(rows, _config(), window, series=definitions)
 
 
 def test_active_explicit_scope_cannot_omit_its_identity_restriction():
@@ -129,31 +133,29 @@ def test_validate_series_rows_checks_zero_row_invalid_definition_and_cross_serie
     )
     series_a = SourceSeries(
         series_id="series-a",
-        provider_id="usgs_nwis",
-        station_id="07374000",
+        provider_id="zz_conv",
+        station_id="S1",
         product_id="discharge_daily_mean",
         identity=SourceIdentity(namespace="methodID", published_id="a", origin="response", evidence=("source",)),
         facts=(facts_a,),
     )
     series_b = SourceSeries(
         series_id="series-b",
-        provider_id="usgs_nwis",
-        station_id="07374000",
+        provider_id="zz_conv",
+        station_id="S1",
         product_id="discharge_daily_mean",
         identity=SourceIdentity(namespace="methodID", published_id="b", origin="response", evidence=("source",)),
         facts=(facts_b,),
     )
-    # Invalid model_copy definition with 0 rows must still raise FatalContractError
     invalid_zero_row = series_a.model_copy(update={"facts": ()})
     empty_rows = pl.DataFrame(schema=RowsSchema.polars_schema)
     with pytest.raises(FatalContractError, match="Native series requires valid admitted physical facts"):
         validate_series_rows(empty_rows, (invalid_zero_row,))
 
-    # Cross-series facts_id mismatch must raise even though facts-b exists on series-b
     cross_rows = pl.DataFrame(
         [
             {
-                "station_id": "07374000",
+                "station_id": "S1",
                 "product_id": "discharge_daily_mean",
                 "time": datetime(2023, 1, 1),
                 "value": 1.0,
@@ -205,8 +207,8 @@ def test_convert_mid_series_fact_unit_change_duplicate_timestamps_and_work_count
     )
     series = SourceSeries(
         series_id="s-mixed",
-        provider_id="usgs_nwis",
-        station_id="07374000",
+        provider_id="zz_conv",
+        station_id="S1",
         product_id="discharge_daily_mean",
         identity=SourceIdentity(namespace="methodID", published_id="1", origin="response", evidence=("source",)),
         facts=(facts_cfs, facts_cms),
@@ -216,15 +218,15 @@ def test_convert_mid_series_fact_unit_change_duplicate_timestamps_and_work_count
     times = [
         *[datetime(2023, 1, 1, 12, 0) for _ in range(2)],
         *[datetime(2023, 1, 1, 12, 0) for _ in range(n_each - 2)],
-        datetime(2023, 1, 1, 0, 0),  # out of instant window [10:00..14:00], inside daily calendar window!
-        *[datetime(2023, 1, 2, 0, 0) for _ in range(n_each)],  # outside 2023-01-01
+        datetime(2023, 1, 1, 0, 0),
+        *[datetime(2023, 1, 2, 0, 0) for _ in range(n_each)],
     ]
     facts_ids = [*["seg-cfs"] * n_each, *["seg-cms"] * (n_each + 1)]
     src_units = [*["ft3/s"] * n_each, *["m3/s"] * (n_each + 1)]
     values: list[float | None] = [100.0, None, *[50.0] * (n_each - 2), 7.5, *[9.0] * n_each]
     rows = pl.DataFrame(
         {
-            "station_id": ["07374000"] * len(times),
+            "station_id": ["S1"] * len(times),
             "product_id": ["discharge_daily_mean"] * len(times),
             "time": times,
             "value": values,
@@ -236,18 +238,16 @@ def test_convert_mid_series_fact_unit_change_duplicate_timestamps_and_work_count
         schema=RowsSchema.polars_schema,
     )
     ann_schema = AnnotationSchema(
-        schema_id="usgs_nwis.qc",
-        provider_id="usgs_nwis",
+        schema_id="zz_conv.qc",
+        provider_id="zz_conv",
         scope=AnnotationScope.OBSERVATION,
         fields=(AnnotationField(name="flag", dtype="String", description="Quality flag."),),
     )
-    # Attach flag only on 2nd duplicate timestamp (index 1, null value), plus the kept daily row (index 40)
-    # and two unmeasured rows (one inside seg-cms calendar window on Jan 1, one outside on Jan 2).
     ann_rows = pl.DataFrame(
         {
             "series_id": ["s-mixed"] * 4,
             "facts_id": ["seg-cfs", "seg-cms", "seg-cms", "seg-cms"],
-            "station_id": ["07374000"] * 4,
+            "station_id": ["S1"] * 4,
             "product_id": ["discharge_daily_mean"] * 4,
             "time": [
                 datetime(2023, 1, 1, 12, 0),
@@ -272,7 +272,7 @@ def test_convert_mid_series_fact_unit_change_duplicate_timestamps_and_work_count
     )
     bundle = AnnotationBundle(
         observation_tables={
-            "usgs_nwis.qc": ObservationAnnotationTable.from_rows(
+            "zz_conv.qc": ObservationAnnotationTable.from_rows(
                 schema=ann_schema, rows=ann_rows, measurement_indices=(1, n_each, None, None)
             )
         }
@@ -309,9 +309,8 @@ def test_convert_mid_series_fact_unit_change_duplicate_timestamps_and_work_count
         WindowEndpoint.from_datetime(datetime(2023, 1, 1, 10, 0)),
         WindowEndpoint.from_datetime(datetime(2023, 1, 1, 14, 0)),
     )
-    converted, filtered_ann = convert_with_annotations(rows, bundle, config(), window, series=(series,))
+    converted, filtered_ann = convert_with_annotations(rows, bundle, _config(), window, series=(series,))
 
-    # Kept: n_each instant rows (first 100.0, second None, rest 50.0) + 1 daily row (7.5 m3/s)
     assert converted.value.height == n_each + 1
     assert converted.value["value"][0] == pytest.approx(100.0 * 0.028316846592)
     assert converted.value["value"][1] is None
@@ -320,7 +319,7 @@ def test_convert_mid_series_fact_unit_change_duplicate_timestamps_and_work_count
     assert converted.value["value"][n_each] == pytest.approx(7.5)
     assert converted.value["source_unit"][n_each] == "m3/s"
 
-    out_table = filtered_ann.observation_tables["usgs_nwis.qc"]
+    out_table = filtered_ann.observation_tables["zz_conv.qc"]
     assert out_table.rows["flag"].to_list() == ["second-dup-null", "kept-daily", "unm-jan1"]
     assert out_table.measurement_indices == (1, n_each, None)
 
@@ -345,8 +344,8 @@ def test_shared_preparation_scopes_allowed_facts_per_call():
 
     series_a = SourceSeries(
         series_id="series-a",
-        provider_id="usgs_nwis",
-        station_id="07374000",
+        provider_id="zz_conv",
+        station_id="S1",
         product_id="discharge_daily_mean",
         identity=SourceIdentity(namespace="methodID", published_id="1", origin="response", evidence=("source",)),
         facts=(
@@ -360,8 +359,8 @@ def test_shared_preparation_scopes_allowed_facts_per_call():
     )
     series_b = SourceSeries(
         series_id="series-b",
-        provider_id="usgs_nwis",
-        station_id="07374000",
+        provider_id="zz_conv",
+        station_id="S1",
         product_id="discharge_daily_mean",
         identity=SourceIdentity(namespace="methodID", published_id="2", origin="response", evidence=("source",)),
         facts=(
@@ -378,10 +377,9 @@ def test_shared_preparation_scopes_allowed_facts_per_call():
         WindowEndpoint.from_datetime(datetime(2023, 1, 2)),
     )
     prep = WindowFactPreparation.for_request(window, ())
-    # Prime prep with series_a via an initial call
     rows_a = pl.DataFrame(
         {
-            "station_id": ["07374000"],
+            "station_id": ["S1"],
             "product_id": ["discharge_daily_mean"],
             "time": [datetime(2023, 1, 1)],
             "value": [1.0],
@@ -392,18 +390,18 @@ def test_shared_preparation_scopes_allowed_facts_per_call():
         },
         schema=RowsSchema.polars_schema,
     )
-    convert_with_annotations(rows_a, AnnotationBundle.empty(), config(), window, series=(series_a,), preparation=prep)
+    convert_with_annotations(rows_a, AnnotationBundle.empty(), _config(), window, series=(series_a,), preparation=prep)
     assert "facts-a" in prep.intervals
 
     ann_schema = AnnotationSchema(
-        schema_id="usgs_nwis.qc",
-        provider_id="usgs_nwis",
+        schema_id="zz_conv.qc",
+        provider_id="zz_conv",
         scope=AnnotationScope.OBSERVATION,
         fields=(AnnotationField(name="flag", dtype="String", description="Quality flag."),),
     )
     rows_b = pl.DataFrame(
         {
-            "station_id": ["07374000"],
+            "station_id": ["S1"],
             "product_id": ["discharge_daily_mean"],
             "time": [datetime(2023, 1, 1)],
             "value": [2.0],
@@ -418,7 +416,7 @@ def test_shared_preparation_scopes_allowed_facts_per_call():
         {
             "series_id": ["series-a", "series-b"],
             "facts_id": ["facts-a", "facts-b"],
-            "station_id": ["07374000", "07374000"],
+            "station_id": ["S1", "S1"],
             "product_id": ["discharge_daily_mean", "discharge_daily_mean"],
             "time": [datetime(2023, 1, 1), datetime(2023, 1, 1)],
             "time_zone": ["+00:00", "+00:00"],
@@ -438,20 +436,20 @@ def test_shared_preparation_scopes_allowed_facts_per_call():
     )
     bundle = AnnotationBundle(
         observation_tables={
-            "usgs_nwis.qc": ObservationAnnotationTable.from_rows(
+            "zz_conv.qc": ObservationAnnotationTable.from_rows(
                 schema=ann_schema, rows=ann_df, measurement_indices=(None, None)
             )
         }
     )
-    _, conv_ann = convert_with_annotations(rows_b, bundle, config(), window, series=(series_b,), preparation=prep)
-    assert conv_ann.observation_tables["usgs_nwis.qc"].rows["flag"].to_list() == ["from-b"]
+    _, conv_ann = convert_with_annotations(rows_b, bundle, _config(), window, series=(series_b,), preparation=prep)
+    assert conv_ann.observation_tables["zz_conv.qc"].rows["flag"].to_list() == ["from-b"]
 
     meas_plus_a = pl.concat([rows_a, rows_b])
     ann_meas = pl.DataFrame(
         {
             "series_id": ["series-a", "series-b", "series-a", "series-b"],
             "facts_id": ["facts-a", "facts-b", "facts-a", "facts-b"],
-            "station_id": ["07374000"] * 4,
+            "station_id": ["S1"] * 4,
             "product_id": ["discharge_daily_mean"] * 4,
             "time": [datetime(2023, 1, 1)] * 4,
             "time_zone": ["+00:00"] * 4,
@@ -473,7 +471,7 @@ def test_shared_preparation_scopes_allowed_facts_per_call():
         meas_plus_a,
         AnnotationBundle(
             observation_tables={
-                "usgs_nwis.qc": ObservationAnnotationTable.from_rows(
+                "zz_conv.qc": ObservationAnnotationTable.from_rows(
                     schema=ann_schema, rows=ann_meas, measurement_indices=(0, 1, None, None)
                 )
             }
@@ -482,5 +480,5 @@ def test_shared_preparation_scopes_allowed_facts_per_call():
         series=(series_b,),
         preparation=prep,
     )
-    assert filtered.observation_tables["usgs_nwis.qc"].rows["flag"].to_list() == ["m-b", "u-b"]
+    assert filtered.observation_tables["zz_conv.qc"].rows["flag"].to_list() == ["m-b", "u-b"]
     assert not hasattr(prep, "series")

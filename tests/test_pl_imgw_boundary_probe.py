@@ -7,14 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    StoreBoundaryProbe,
-    WallClockExpectation,
-    run_manifest_boundary_probes,
-)
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.pl_imgw.bulk import ImgwCompileRequest, compile_imgw, decode_imgw_batches
 from rivretrieve._internal.providers.pl_imgw.declaration import declaration
@@ -23,6 +15,14 @@ from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.store import StoreQuery, StoreRoot, validate_store
 from rivretrieve._internal.store.validation import StoreManifest
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    StoreBoundaryProbe,
+    WallClockExpectation,
+    run_manifest_boundary_probes,
+)
 
 _RECORDING = Path("tests/test_data") / "pl_imgw_codz_2022_01.recording.json"
 _URL = "https://danepubliczne.imgw.pl/data/dane_pomiarowo_obserwacyjne/dane_hydrologiczne/dobowe/2022/codz_2022_01.zip"

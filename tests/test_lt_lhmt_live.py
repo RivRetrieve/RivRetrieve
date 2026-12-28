@@ -6,14 +6,6 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    LiveBoundaryProbe,
-    WallClockExpectation,
-    run_manifest_boundary_probes,
-)
 from rivretrieve._internal.driver import drive
 from rivretrieve._internal.engine import (
     FetchWindow,
@@ -28,6 +20,14 @@ from rivretrieve._internal.providers.lt_lhmt.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages, load_manifest
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.window_planning import plan_windows
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    LiveBoundaryProbe,
+    WallClockExpectation,
+    run_manifest_boundary_probes,
+)
 
 _PROVIDER = ProviderId("lt_lhmt")
 _PRODUCTS = (ProductId("discharge_daily_mean"), ProductId("stage_daily_mean"))

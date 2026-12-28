@@ -13,14 +13,6 @@ import polars as pl
 import polars.testing as pl_testing
 import pytest
 
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    BoundaryProbeHarness,
-    LiveBoundaryProbe,
-    WallClockExpectation,
-)
 from rivretrieve._internal.driver import drive
 from rivretrieve._internal.engine import (
     ObservationRequest,
@@ -34,6 +26,14 @@ from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner
 from rivretrieve._internal.providers.br_ana.parse import parse
 from rivretrieve._internal.recordings import ReplayTransport, UnmatchedRequestError, read_recording
 from rivretrieve._internal.store import StoreRoot
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    BoundaryProbeHarness,
+    LiveBoundaryProbe,
+    WallClockExpectation,
+)
 
 _PRODUCTS = tuple(
     product

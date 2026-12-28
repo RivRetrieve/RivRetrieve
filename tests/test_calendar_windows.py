@@ -20,19 +20,51 @@ from rivretrieve._internal.engine import (
     ZoneValue,
 )
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.ch_foen.official_series import source_series
+from rivretrieve._internal.source_series import (
+    EvidenceFact,
+    PhysicalFacts,
+    SourceIdentity,
+    SourceSeries,
+    known,
+    stable_id,
+)
+
+_PERIOD_SPECS = {
+    "1day": ("P1D", "calendar_day"),
+    "1month": ("P1M", "calendar_month"),
+    "1year": ("P1Y", "calendar_year"),
+}
 
 
-def _definition(period="1month", station="synthetic", name="synthetic"):
-    return source_series(
-        station,
-        f"data_{period}_mean",
-        "Q",
-        name,
-        units=("m3/s",),
-        evidence="synthetic units",
-        temporal_evidence="synthetic calendar",
-        origin="response",
+def _definition(period="1month", station="synthetic", name="synthetic", *, unresolved: bool = False):
+    frequency, support = _PERIOD_SPECS[period]
+    fact = PhysicalFacts(
+        facts_id="unidentified",
+        quantity=known("discharge", "synthetic units"),
+        source_unit=known("m3/s", "synthetic units"),
+        normalized_unit="m3/s",
+        frequency=EvidenceFact() if unresolved else known(frequency, "synthetic calendar"),
+        statistic=EvidenceFact() if unresolved else known("mean", "synthetic calendar"),
+        temporal_support=EvidenceFact() if unresolved else known(support, "synthetic calendar"),
+        timestamp_anchor=EvidenceFact() if unresolved else known("start", "synthetic calendar"),
+        day_definition=EvidenceFact() if unresolved else known("UTC+01:00", "synthetic calendar"),
+        time_zone=known("UTC", "synthetic calendar"),
+    )
+    fact = fact.model_copy(update={"facts_id": stable_id(fact.model_dump_json(exclude={"facts_id"}))})
+    product_id = f"discharge_{period}_mean"
+    return SourceSeries(
+        series_id=stable_id("zz_calendar", station, product_id, name),
+        provider_id="zz_calendar",
+        station_id=station,
+        product_id=product_id,
+        identity=SourceIdentity(
+            namespace="zz_calendar.series",
+            published_id=name,
+            origin="response",
+            evidence=("synthetic calendar",),
+        ),
+        variant=name,
+        facts=(fact,),
     )
 
 
@@ -97,7 +129,7 @@ def test_adjacent_month_and_unknown_support_use_distinct_coordinates():
     rows = _rows(definition, ["2025-02-28T23:00"])
     march = _window("2025-03-01", "2025-03-01T23:59:59.999999")
     assert convert(rows, _config(definition), march, series=(definition,)).value.height == 1
-    unknown = _definition("1day", "7008", "MonatsMittel_Orbe_flex")
+    unknown = _definition("1day", "S-unknown", "unresolved_calendar", unresolved=True)
     unknown_rows = _rows(unknown, ["2025-02-28T23:00"])
     assert convert(unknown_rows, _config(unknown), march, series=(unknown,)).value.is_empty()
     feb = _window("2025-02-01", "2025-02-28T23:59:59.999999")

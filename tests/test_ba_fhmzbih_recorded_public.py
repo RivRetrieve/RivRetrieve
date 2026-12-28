@@ -12,7 +12,9 @@ import pytest
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-from rivretrieve._internal.boundary_probes import (
+from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.recordings import ReplayTransport, read_recording
+from tests._boundary_probes import (
     FIRST_WALL_CLOCK_TIME,
     LAST_WALL_CLOCK_TIME,
     READING_COUNT,
@@ -20,8 +22,6 @@ from rivretrieve._internal.boundary_probes import (
     WallClockExpectation,
     run_boundary_probes,
 )
-from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.recordings import ReplayTransport, read_recording
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 

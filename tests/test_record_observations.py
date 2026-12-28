@@ -3,75 +3,227 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from rivretrieve._internal import record_observations as recorder
+from rivretrieve._internal.authentication import ExchangeSpec
 from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.providers.registration import (
+    CredentialExchangeBinding,
+    CredentialHeaderBinding,
+    DeclaredProvider,
+    LiveStages,
+    ProviderDeclaration,
+)
 from rivretrieve._internal.record_observations import credential_value, record_observations
 from rivretrieve._internal.recordings import RecordingTransport, read_recording
-from rivretrieve._internal.transport import AuthenticatedTransport, CredentialHeader, HttpClient
+from rivretrieve._internal.request_planning import ObservationPlan, PlannedLookup, ResolvedLookup
+from rivretrieve._internal.source_series import RestrictionKind
+from rivretrieve._internal.transport import (
+    AuthenticatedTransport,
+    CredentialHeader,
+    HttpClient,
+    HttpMethod,
+    TransportRequest,
+)
+from tests._synthetic import (
+    SyntheticCatalogueSpec,
+    SyntheticRequestPlanner,
+    SyntheticSeriesSpec,
+    SyntheticStationSpec,
+    build_live_stages,
+    daily_stage_product,
+    default_service_policy,
+    synthetic_json_document,
+    synthetic_series_payload,
+)
 
 _SECRET = "SENTINEL-NOT-A-REAL-KEY"
-_ORIGIN = "https://hydapi.nve.no"
-_EMPTY_SERIES = (
-    b'{"currentLink":"https://hydapi.nve.no/api/v1/Observations","apiVersion":"1.0",'
-    b'"license":"https://data.norge.no/nlod/en","createdAt":"2026-09-03T00:00:00Z","queryTime":"00:00:00.001",'
-    b'"itemCount":1,"data":[{"stationId":"1.200.0","stationName":"Lierelv","parameter":1000,'
-    b'"parameterName":"Vannstand","parameterNameEng":"Stage","serieVersionNo":1,"method":"Mean","unit":"m",'
-    b'"observationCount":0,"observations":[]}]}'
-)
+_ORIGIN = "https://api.example.test"
+_PROVIDER_ID = "zz_rec"
+_EMPTY_SERIES = json.dumps(
+    synthetic_json_document(
+        [
+            synthetic_series_payload(
+                station_id="S1",
+                product_id="stage_daily_mean",
+                published_id="1",
+                variant="1",
+                observations=(),
+            )
+        ]
+    ),
+    separators=(",", ":"),
+).encode("utf-8")
+_SERIES_METADATA = json.dumps({"itemCount": 1, "data": [{"station_id": "S1", "version": "1"}]}).encode("utf-8")
 
 
 class _RecordingClock:
-    def __init__(self):
+    def __init__(self) -> None:
         self.elapsed = 0.0
 
-    def monotonic(self):
+    def monotonic(self) -> float:
         return self.elapsed
 
-    def utcnow(self):
+    def utcnow(self) -> datetime:
         return datetime(2026, 9, 25, tzinfo=UTC) + timedelta(seconds=self.elapsed)
 
-    def sleep(self, seconds):
+    def sleep(self, seconds: float) -> None:
         assert seconds >= 0
         self.elapsed += seconds
 
 
-def _client(sender):
-    # Keep real pacing/retry orchestration, but advance a coherent virtual clock.
+def _client(sender) -> HttpClient:
     clock = _RecordingClock()
     return HttpClient(sender=sender, clock=clock, sleeper=clock.sleep)
 
 
-def _nve_source_response(request, retained_evidence_root: Path, observation_body=_EMPTY_SERIES):
-    """Match metadata to exact publisher bytes and observations to an authored empty control."""
-    metadata = read_recording(retained_evidence_root / "tests/test_data/no_nve_series_1.200.0_1000.recording.json")
-    if request.url == metadata.request.url:
-        assert dict(request.params) == dict(metadata.request.parameters)
-        return metadata.content, metadata.status_code, metadata.content_type
+def _recorder_spec() -> SyntheticCatalogueSpec:
+    product = daily_stage_product(
+        source_unit="m",
+        time_zone="+00:00",
+        namespace=f"{_PROVIDER_ID}.version",
+        published_id="1",
+    )
+    return SyntheticCatalogueSpec(
+        provider_id=_PROVIDER_ID,
+        name="Synthetic Recorder Agency",
+        stations=(SyntheticStationSpec(station_id="S1", station_name="Alpha"),),
+        products=(product,),
+        series=(
+            SyntheticSeriesSpec(
+                station_id="S1",
+                product_id="stage_daily_mean",
+                published_id="1",
+                variant="1",
+                namespace=f"{_PROVIDER_ID}.version",
+                origin="catalogue",
+            ),
+        ),
+    )
+
+
+class _LookupAndVersionPlanner(SyntheticRequestPlanner):
+    def __init__(self, spec: SyntheticCatalogueSpec) -> None:
+        super().__init__(spec, service_id=f"{spec.provider_id}.api", base_url=f"{_ORIGIN}/api/v1/Observations")
+
+    def plan_lookups(self, needs, config):
+        lookups: list[PlannedLookup] = []
+        for need in needs:
+            if need.scope.restriction is RestrictionKind.EXPLICIT:
+                continue
+
+            def _on_response(response, consumers, acquisition_id, cfg):
+                del consumers, cfg
+                versions: list[str] = []
+                if response.status_code == 200:
+                    try:
+                        parsed = json.loads(response.content.decode("utf-8"))
+                    except (ValueError, UnicodeDecodeError):
+                        parsed = {}
+                    for entry in parsed.get("data", ()) if isinstance(parsed, dict) else ():
+                        if isinstance(entry, dict) and isinstance(entry.get("version"), str):
+                            versions.append(entry["version"])
+                return ResolvedLookup(value=tuple(versions), acquisition_id=acquisition_id)
+
+            lookups.append(
+                PlannedLookup(
+                    key=("series", need.station, need.product),
+                    consumers=(need,),
+                    request=TransportRequest(
+                        HttpMethod.GET,
+                        f"{_ORIGIN}/api/v1/Series",
+                        {"station_id": need.station, "product_id": str(need.product)},
+                    ),
+                    source_coordinates=config.products[need.product].coordinates,
+                    fetch_window=need.fetch_window,
+                    service_id=self._service_id,
+                    on_response=_on_response,
+                )
+            )
+        return tuple(lookups)
+
+    def plan_observations(self, needs, lookups, config):
+        expanded = []
+        for need in needs:
+            if need.scope.restriction is RestrictionKind.EXPLICIT:
+                expanded.append(need)
+                continue
+            lookup = lookups.get((("series", need.station, need.product), need.station, need.product))
+            discovered = tuple(lookup.value) if isinstance(lookup, ResolvedLookup) else ()
+            known = tuple(item.variant for item in need.known_series if item.variant is not None)
+            versions = tuple(dict.fromkeys((*discovered, *known)))
+            for version in versions:
+                expanded.append(
+                    replace(
+                        need,
+                        scope=need.scope.model_copy(
+                            update={
+                                "restriction": RestrictionKind.EXPLICIT,
+                                "variants": (version,),
+                                "series_ids": (),
+                            }
+                        ),
+                    )
+                )
+        if not expanded:
+            return ObservationPlan()
+        return super().plan_observations(tuple(expanded), lookups, config)
+
+
+def _install_declared_provider(
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider,
+    *,
+    required_credentials: tuple[str, ...] = (),
+    credential_headers: tuple[CredentialHeaderBinding, ...] = (),
+    credential_exchange: CredentialExchangeBinding | None = None,
+) -> ProviderDeclaration:
+    spec = _recorder_spec()
+    cat_dir = synthetic_provider.catalogue_dir(spec)
+    base_stages = build_live_stages(spec, base_url=f"{_ORIGIN}/api/v1/Observations")
+    stages = replace(base_stages, request_planner=_LookupAndVersionPlanner(spec))
+    declared = ProviderDeclaration(
+        catalogue=cat_dir,
+        observations=LiveStages(stages_loader=lambda: stages),
+        required_credentials=required_credentials,
+        credential_headers=credential_headers,
+        credential_exchange=credential_exchange,
+        service_policies=(default_service_policy(f"{_PROVIDER_ID}.api", origin=_ORIGIN),),
+    )
+    monkeypatch.setattr(recorder, "load_manifest", lambda _: (DeclaredProvider(_PROVIDER_ID, declared),))
+    return declared
+
+
+def _source_response(request: TransportRequest, observation_body: bytes = _EMPTY_SERIES):
+    if request.url == f"{_ORIGIN}/api/v1/Series":
+        assert dict(request.params or {}) == {"station_id": "S1", "product_id": "stage_daily_mean"}
+        return _SERIES_METADATA, 200, "application/json; charset=utf-8"
     assert request.url == f"{_ORIGIN}/api/v1/Observations"
-    assert dict(request.params) == {
-        "StationId": "1.200.0",
-        "Parameter": "1000",
-        "ResolutionTime": "1440",
-        "VersionNumber": 1,
-        "ReferenceTime": "1900-01-01T00:00:00Z/1900-01-07T23:59:59.999999Z",
+    assert dict(request.params or {}) == {
+        "station_id": "S1",
+        "product_id": "stage_daily_mean",
+        "start": "1900-01-01",
+        "end": "1900-01-07",
+        "variant": "1",
     }
     return observation_body, 200, "application/json; charset=utf-8"
 
 
 def test_credential_value_prefers_environment_then_env_file(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text('OTHER=1\nNVE_API_KEY="from-file"\n', encoding="utf-8")
+    env_file.write_text('OTHER=1\nSYNTH_API_KEY="from-file"\n', encoding="utf-8")
 
-    assert credential_value("NVE_API_KEY", {"NVE_API_KEY": "from-env"}, env_file) == "from-env"
-    assert credential_value("NVE_API_KEY", {}, env_file) == "from-file"
-    with pytest.raises(FatalContractError, match="NVE_API_KEY"):
-        credential_value("NVE_API_KEY", {"NVE_API_KEY": "  "}, env_file)
-    with pytest.raises(FatalContractError, match="NVE_API_KEY"):
-        credential_value("NVE_API_KEY", {}, tmp_path / "absent")
+    assert credential_value("SYNTH_API_KEY", {"SYNTH_API_KEY": "from-env"}, env_file) == "from-env"
+    assert credential_value("SYNTH_API_KEY", {}, env_file) == "from-file"
+    with pytest.raises(FatalContractError, match="SYNTH_API_KEY"):
+        credential_value("SYNTH_API_KEY", {"SYNTH_API_KEY": "  "}, env_file)
+    with pytest.raises(FatalContractError, match="SYNTH_API_KEY"):
+        credential_value("SYNTH_API_KEY", {}, tmp_path / "absent")
 
 
 def test_recording_transport_reports_the_wrapped_credential_scope() -> None:
@@ -82,24 +234,27 @@ def test_recording_transport_reports_the_wrapped_credential_scope() -> None:
     assert RecordingTransport(HttpClient()).can_authenticate(f"{_ORIGIN}/api/v1/Observations") is False
 
 
-@pytest.mark.recorded("tests/test_data/no_nve_series_1.200.0_1000.recording.json")
 def test_credentialed_recording_keeps_the_header_name_and_never_the_value(
-    tmp_path: Path, retained_evidence_root: Path
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider,
 ) -> None:
+    _install_declared_provider(monkeypatch, synthetic_provider)
     seen_headers: list[dict[str, str]] = []
 
     def sender(request, timeout_seconds):
+        del timeout_seconds
         seen_headers.append(dict(request.headers))
-        return _nve_source_response(request, retained_evidence_root)
+        return _source_response(request)
 
     written = record_observations(
-        "no_nve",
-        ("1.200.0",),
+        _PROVIDER_ID,
+        ("S1",),
         ("stage_daily_mean",),
         "1900-01-03T00:00:00",
         "1900-01-05T00:00:00",
         tmp_path,
-        "no_nve_probe",
+        "synth_probe",
         credentials=(CredentialHeader("X-API-Key", _SECRET, (_ORIGIN,)),),
         transport=_client(sender),
     )
@@ -114,31 +269,18 @@ def test_credentialed_recording_keeps_the_header_name_and_never_the_value(
         assert "X-API-Key" not in document["request"]["ordinary_headers"]
     metadata, observation = map(read_recording, written)
     assert metadata.request.url == f"{_ORIGIN}/api/v1/Series"
-    assert (
-        metadata.content
-        == read_recording(retained_evidence_root / "tests/test_data/no_nve_series_1.200.0_1000.recording.json").content
-    )
+    assert metadata.content == _SERIES_METADATA
     assert observation.content == _EMPTY_SERIES
-    assert observation.request.parameters["VersionNumber"] == 1
-    assert observation.request.parameters["ReferenceTime"] == "1900-01-01T00:00:00Z/1900-01-07T23:59:59.999999Z"
+    assert observation.request.parameters["variant"] == "1"
+    assert observation.request.parameters["start"] == "1900-01-01"
+    assert observation.request.parameters["end"] == "1900-01-07"
 
 
-@pytest.mark.recorded(
-    "tests/test_data/no_nve_1.200.0_1000_1440_1900-01-01_1900-01-07.recording.json",
-    "tests/test_data/no_nve_series_1.200.0_1000.recording.json",
-)
-def test_recording_main_resolves_declared_exchange_below_recorder(tmp_path, monkeypatch, retained_evidence_root: Path):
-    from dataclasses import replace
-
-    from rivretrieve._internal import record_observations as recorder
-    from rivretrieve._internal.authentication import ExchangeSpec
-    from rivretrieve._internal.providers.no_nve.declaration import declaration
-    from rivretrieve._internal.providers.registration import (
-        CredentialExchangeBinding,
-        CredentialHeaderBinding,
-        DeclaredProvider,
-    )
-
+def test_recording_main_resolves_declared_exchange_below_recorder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider,
+) -> None:
     spec = ExchangeSpec(
         "https://auth.example.test/token",
         ("token",),
@@ -147,10 +289,10 @@ def test_recording_main_resolves_declared_exchange_below_recorder(tmp_path, monk
         3300,
         _ORIGIN,
     )
-    declared = replace(
-        declaration,
+    _install_declared_provider(
+        monkeypatch,
+        synthetic_provider,
         required_credentials=("TEST_IDENTIFIER", "TEST_PASSWORD"),
-        credential_headers=(),
         credential_exchange=CredentialExchangeBinding(
             spec,
             (
@@ -159,32 +301,30 @@ def test_recording_main_resolves_declared_exchange_below_recorder(tmp_path, monk
             ),
         ),
     )
-    monkeypatch.setattr(recorder, "load_manifest", lambda _: (DeclaredProvider("no_nve", declared),))
     monkeypatch.setenv("TEST_IDENTIFIER", "TEST-IDENTIFIER-SENTINEL")
     monkeypatch.setenv("TEST_PASSWORD", "TEST-PASSWORD-SENTINEL")
     token = "TEST-TOKEN-SENTINEL"
-    seen = []
-    payload = read_recording(
-        retained_evidence_root / "tests/test_data/no_nve_1.200.0_1000_1440_1900-01-01_1900-01-07.recording.json"
-    ).content
+    seen: list[TransportRequest] = []
+    payload = _EMPTY_SERIES
 
     def sender(request, timeout_seconds):
+        del timeout_seconds
         seen.append(request)
         if request.url == spec.exchange_url:
             assert dict(request.headers)["identifier"] == "TEST-IDENTIFIER-SENTINEL"
             assert dict(request.headers)["password"] == "TEST-PASSWORD-SENTINEL"
             return json.dumps({"token": token}).encode(), 200, "application/json"
         assert dict(request.headers)["Authorization"] == f"Bearer {token}"
-        return _nve_source_response(request, retained_evidence_root, payload)
+        return _source_response(request, payload)
 
     monkeypatch.setattr(recorder, "HttpClient", lambda: _client(sender))
     assert (
         recorder.main(
             [
                 "--provider",
-                "no_nve",
+                _PROVIDER_ID,
                 "--station",
-                "1.200.0",
+                "S1",
                 "--product",
                 "stage_daily_mean",
                 "--start",
@@ -217,37 +357,40 @@ def test_recording_main_resolves_declared_exchange_below_recorder(tmp_path, monk
 
 
 @pytest.mark.parametrize("mode", ["direct", "exchange"])
-def test_recording_main_preflights_declared_credentials(tmp_path, monkeypatch, mode):
-    from dataclasses import replace
-
-    from rivretrieve._internal import record_observations as recorder
-    from rivretrieve._internal.authentication import ExchangeSpec
-    from rivretrieve._internal.providers.no_nve.declaration import declaration
-    from rivretrieve._internal.providers.registration import (
-        CredentialExchangeBinding,
-        CredentialHeaderBinding,
-        DeclaredProvider,
-    )
-
+def test_recording_main_preflights_declared_credentials(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    synthetic_provider,
+) -> None:
     binding = CredentialHeaderBinding("TEST_MISSING", "X-Token", (_ORIGIN,))
-    declared = replace(declaration, required_credentials=("TEST_MISSING",), credential_headers=(binding,))
     if mode == "exchange":
         spec = ExchangeSpec(f"{_ORIGIN}/token", ("token",), "Bearer", 3600, 3300, _ORIGIN)
-        declared = replace(
-            declared, credential_headers=(), credential_exchange=CredentialExchangeBinding(spec, (binding,))
+        _install_declared_provider(
+            monkeypatch,
+            synthetic_provider,
+            required_credentials=("TEST_MISSING",),
+            credential_exchange=CredentialExchangeBinding(spec, (binding,)),
         )
-    monkeypatch.setattr(recorder, "load_manifest", lambda _: (DeclaredProvider("no_nve", declared),))
+    else:
+        _install_declared_provider(
+            monkeypatch,
+            synthetic_provider,
+            required_credentials=("TEST_MISSING",),
+            credential_headers=(binding,),
+        )
     monkeypatch.delenv("TEST_MISSING", raising=False)
     monkeypatch.setattr(
         recorder, "HttpClient", lambda: pytest.fail("transport constructed before credential preflight")
     )
+    out_dir = tmp_path / "recordings"
     with pytest.raises(FatalContractError, match="TEST_MISSING"):
         recorder.main(
             [
                 "--provider",
-                "no_nve",
+                _PROVIDER_ID,
                 "--station",
-                "1.200.0",
+                "S1",
                 "--product",
                 "stage_daily_mean",
                 "--start",
@@ -255,65 +398,49 @@ def test_recording_main_preflights_declared_credentials(tmp_path, monkeypatch, m
                 "--end",
                 "1900-01-05",
                 "--out-dir",
-                str(tmp_path),
+                str(out_dir),
                 "--name",
                 "missing",
             ]
         )
-    assert not tuple(tmp_path.iterdir())
+    assert not out_dir.exists()
 
 
-@pytest.mark.parametrize("stations", [("1.200.0",), ("0.protocol", "1.200.0")])
-@pytest.mark.recorded("tests/test_data/no_nve_1.200.0_1000_1440_1900-01-01_1900-01-07.recording.json")
+@pytest.mark.parametrize("stations", [("S1",), ("S-unknown", "S1")])
 def test_recording_main_reports_rejected_exchange_and_preserves_safe_partial_recordings(
-    retained_evidence_root: Path,
-    tmp_path,
-    monkeypatch,
-    capsys,
-    stations,
-):
-    from dataclasses import replace
-
-    from rivretrieve._internal import record_observations as recorder
-    from rivretrieve._internal.authentication import ExchangeSpec
-    from rivretrieve._internal.providers.no_nve.declaration import declaration
-    from rivretrieve._internal.providers.registration import (
-        CredentialExchangeBinding,
-        CredentialHeaderBinding,
-        DeclaredProvider,
-    )
-
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stations: tuple[str, ...],
+    synthetic_provider,
+) -> None:
     spec = ExchangeSpec(f"{_ORIGIN}/token", ("token",), "Bearer", 3600, 3300, _ORIGIN)
-    declared = replace(
-        declaration,
+    _install_declared_provider(
+        monkeypatch,
+        synthetic_provider,
         required_credentials=("TEST_PASSWORD",),
-        credential_headers=(),
         credential_exchange=CredentialExchangeBinding(
             spec, (CredentialHeaderBinding("TEST_PASSWORD", "Password", (_ORIGIN,)),)
         ),
     )
-    monkeypatch.setattr(recorder, "load_manifest", lambda _: (DeclaredProvider("no_nve", declared),))
     monkeypatch.setenv("TEST_PASSWORD", "REJECTED-PASSWORD-SENTINEL")
-    calls = []
-    payload = read_recording(
-        retained_evidence_root / "tests/test_data/no_nve_1.200.0_1000_1440_1900-01-01_1900-01-07.recording.json"
-    ).content
+    calls: list[str] = []
 
     def sender(request, timeout_seconds):
+        del timeout_seconds
         calls.append(request.url)
         if len(calls) == 1:
             return b"REJECTED-PASSWORD-SENTINEL", 401, "text/plain"
         if request.url == spec.exchange_url:
             return b'{"token":"ACQUIRED-TOKEN-SENTINEL"}', 200, "application/json"
-        return payload, 200, "application/json"
+        return _EMPTY_SERIES, 200, "application/json"
 
     monkeypatch.setattr(recorder, "HttpClient", lambda: _client(sender))
     args = [
         "--provider",
-        "no_nve",
+        _PROVIDER_ID,
         "--product",
         "stage_daily_mean",
-        # The protocol-only station is deliberately outside catalogue inventory.
         "--variant",
         "1",
         "--start",
@@ -341,30 +468,34 @@ def test_recording_main_reports_rejected_exchange_and_preserves_safe_partial_rec
     assert "no source exchange was issued" not in captured.out
 
 
-@pytest.mark.recorded("tests/test_data/no_nve_12.210.0_1003_1440_2025-07-08_2025-07-14.recording.json")
 def test_recording_main_retains_not_found_response_without_error_exit(
-    tmp_path, monkeypatch, retained_evidence_root: Path
-):
-    from rivretrieve._internal import record_observations as recorder
-
-    monkeypatch.setenv("NVE_API_KEY", _SECRET)
-    recording = read_recording(
-        retained_evidence_root / "tests/test_data/no_nve_12.210.0_1003_1440_2025-07-08_2025-07-14.recording.json"
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider,
+) -> None:
+    _install_declared_provider(
+        monkeypatch,
+        synthetic_provider,
+        required_credentials=("SYNTH_API_KEY",),
+        credential_headers=(CredentialHeaderBinding("SYNTH_API_KEY", "X-API-Key", (_ORIGIN,)),),
     )
+    monkeypatch.setenv("SYNTH_API_KEY", _SECRET)
+    not_found_body = b'{"error":"not found"}'
 
     def sender(request, timeout_seconds):
-        return recording.content, recording.status_code, recording.content_type
+        del request, timeout_seconds
+        return not_found_body, 404, "application/json"
 
     monkeypatch.setattr(recorder, "HttpClient", lambda: _client(sender))
     assert (
         recorder.main(
             [
                 "--provider",
-                "no_nve",
+                _PROVIDER_ID,
                 "--station",
-                "12.210.0",
+                "S1",
                 "--product",
-                "water_temperature_daily_mean",
+                "stage_daily_mean",
                 "--variant",
                 "1",
                 "--start",
@@ -382,29 +513,32 @@ def test_recording_main_retains_not_found_response_without_error_exit(
     (written,) = tuple(tmp_path.glob("*.recording.json"))
     retained = read_recording(written)
     assert retained.status_code == 404
-    assert retained.content == recording.content
+    assert retained.content == not_found_body
     assert _SECRET not in written.read_text()
 
 
 @pytest.mark.parametrize("current_inventory", ["published", "empty"])
-@pytest.mark.recorded("tests/test_data/no_nve_series_1.200.0_1000.recording.json")
 def test_recorder_routes_catalogue_owned_versions_through_real_provider_fetch(
-    tmp_path, current_inventory, retained_evidence_root: Path
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    current_inventory: str,
+    synthetic_provider,
+) -> None:
     """The recorder must compose source inventory before the versioned fetch stage."""
-    sent = []
+    _install_declared_provider(monkeypatch, synthetic_provider)
+    sent: list[TransportRequest] = []
 
     def sender(request, timeout_seconds):
+        del timeout_seconds
         sent.append(request)
-        response = _nve_source_response(request, retained_evidence_root)
+        response = _source_response(request)
         if request.url.endswith("/Series") and current_inventory == "empty":
-            # Authored current absence cannot erase an acquired historical version.
             return b'{"itemCount":0,"data":[]}', 200, "application/json"
         return response
 
     paths = record_observations(
-        "no_nve",
-        ("1.200.0",),
+        _PROVIDER_ID,
+        ("S1",),
         ("stage_daily_mean",),
         "1900-01-03T00:00:00",
         "1900-01-05T00:00:00",
@@ -413,26 +547,32 @@ def test_recorder_routes_catalogue_owned_versions_through_real_provider_fetch(
         transport=_client(sender),
     )
     assert [request.url for request in sent] == [f"{_ORIGIN}/api/v1/Series", f"{_ORIGIN}/api/v1/Observations"]
-    assert sent[1].params["VersionNumber"] == 1
+    assert (sent[1].params or {})["variant"] == "1"
     assert len(paths) == 2
     captured = read_recording(paths[1])
-    assert read_recording(paths[0]).request.parameters == {"StationId": "1.200.0", "Parameter": 1000}
-    assert captured.request.parameters["VersionNumber"] == 1
+    assert read_recording(paths[0]).request.parameters == {"station_id": "S1", "product_id": "stage_daily_mean"}
+    assert captured.request.parameters["variant"] == "1"
     assert captured.content == _EMPTY_SERIES
     assert captured.status_code == 200
 
 
-def test_recorder_explicit_unknown_version_is_sent_without_catalogue_fallback(tmp_path):
-    sent = []
+def test_recorder_explicit_unknown_version_is_sent_without_catalogue_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider,
+) -> None:
+    _install_declared_provider(monkeypatch, synthetic_provider)
+    sent: list[TransportRequest] = []
     body = b"source reports no such version"
 
     def sender(request, timeout_seconds):
+        del timeout_seconds
         sent.append(request)
         return body, 404, "text/plain"
 
     (written,) = record_observations(
-        "no_nve",
-        ("1.200.0",),
+        _PROVIDER_ID,
+        ("S1",),
         ("stage_daily_mean",),
         "1900-01-03",
         "1900-01-05",
@@ -442,9 +582,9 @@ def test_recorder_explicit_unknown_version_is_sent_without_catalogue_fallback(tm
         variants=("99999",),
     )
     assert len(sent) == 1
-    assert sent[0].params["VersionNumber"] == 99999
+    assert (sent[0].params or {})["variant"] == "99999"
     captured = read_recording(written)
-    assert captured.request.parameters["VersionNumber"] == 99999
+    assert captured.request.parameters["variant"] == "99999"
     assert captured.status_code == 404
     assert captured.content == body
 
@@ -457,19 +597,27 @@ def test_recorder_explicit_unknown_version_is_sent_without_catalogue_fallback(tm
         (b"source reports no such station", 404),
     ],
 )
-def test_recorder_without_established_or_explicit_version_never_invents_default(tmp_path, body, status):
+def test_recorder_without_established_or_explicit_version_never_invents_default(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    body: bytes,
+    status: int,
+    synthetic_provider,
+) -> None:
     """Authored absent/malformed inventory controls permit discovery, never a preferred version."""
-    sent = []
+    _install_declared_provider(monkeypatch, synthetic_provider)
+    sent: list[TransportRequest] = []
 
     def inventory_only(request, timeout_seconds):
+        del timeout_seconds
         sent.append(request)
         assert request.url == f"{_ORIGIN}/api/v1/Series"
-        assert dict(request.params) == {"StationId": "0.protocol", "Parameter": 1000}
+        assert dict(request.params or {}) == {"station_id": "S-unknown", "product_id": "stage_daily_mean"}
         return body, status, "application/json" if status == 200 else "text/plain"
 
     (written,) = record_observations(
-        "no_nve",
-        ("0.protocol",),
+        _PROVIDER_ID,
+        ("S-unknown",),
         ("stage_daily_mean",),
         "1900-01-03",
         "1900-01-05",
@@ -482,4 +630,4 @@ def test_recorder_without_established_or_explicit_version_never_invents_default(
     captured = read_recording(written)
     assert captured.content == body
     assert captured.status_code == status
-    assert "VersionNumber" not in captured.request.parameters
+    assert "variant" not in captured.request.parameters

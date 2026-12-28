@@ -12,7 +12,13 @@ import pytest
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-from rivretrieve._internal.boundary_probes import (
+from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.providers.es_aca.series import PRODUCT_SPECS, physical_facts, response_series
+from rivretrieve._internal.providers.registration import load_manifest
+from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
+from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus
+from rivretrieve._internal.transport import TRANSPORT_POLICY, HttpMethod
+from tests._boundary_probes import (
     FIRST_WALL_CLOCK_TIME,
     LAST_WALL_CLOCK_TIME,
     READING_COUNT,
@@ -20,12 +26,6 @@ from rivretrieve._internal.boundary_probes import (
     WallClockExpectation,
     run_manifest_boundary_probes,
 )
-from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.es_aca.series import PRODUCT_SPECS, physical_facts, response_series
-from rivretrieve._internal.providers.registration import load_manifest
-from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
-from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus
-from rivretrieve._internal.transport import TRANSPORT_POLICY, HttpMethod
 
 _SCOPE = "maintenance/observations/es_aca/retrieval"
 _RETRIEVAL_WEB = Path(_SCOPE) / "web"

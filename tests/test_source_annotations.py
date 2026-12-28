@@ -229,12 +229,12 @@ def test_annotation_field_and_schema_validation_enforces_plain_types_and_clean_m
 
 
 def test_observation_and_series_annotations_catalog_direct_tables_and_projections() -> None:
-    daily = _series_def("usgs_nwis", "01646500", "discharge_daily_mean")
-    cont = _series_def("usgs_nwis", "01646500", "discharge_instantaneous")
+    daily = _series_def("provider_a", "01646500", "discharge_daily_mean")
+    cont = _series_def("provider_a", "01646500", "discharge_instantaneous")
 
     daily_schema = AnnotationSchema(
-        schema_id="usgs_nwis.daily",
-        provider_id="usgs_nwis",
+        schema_id="provider_a.daily",
+        provider_id="provider_a",
         scope=AnnotationScope.OBSERVATION,
         fields=(
             AnnotationField(
@@ -252,8 +252,8 @@ def test_observation_and_series_annotations_catalog_direct_tables_and_projection
         ),
     )
     cont_schema = AnnotationSchema(
-        schema_id="usgs_nwis.continuous",
-        provider_id="usgs_nwis",
+        schema_id="provider_a.continuous",
+        provider_id="provider_a",
         scope=AnnotationScope.OBSERVATION,
         fields=(
             AnnotationField(
@@ -271,8 +271,8 @@ def test_observation_and_series_annotations_catalog_direct_tables_and_projection
         ),
     )
     series_schema = AnnotationSchema(
-        schema_id="usgs_nwis.series_notes",
-        provider_id="usgs_nwis",
+        schema_id="provider_a.series_notes",
+        provider_id="provider_a",
         scope=AnnotationScope.SERIES,
         fields=(
             AnnotationField(
@@ -367,20 +367,17 @@ def test_observation_and_series_annotations_catalog_direct_tables_and_projection
     )
 
     bundle = AnnotationBundle(
-        observation_tables={"usgs_nwis.daily": daily_table, "usgs_nwis.continuous": cont_table},
-        series_tables={"usgs_nwis.series_notes": series_table},
+        observation_tables={"provider_a.daily": daily_table, "provider_a.continuous": cont_table},
+        series_tables={"provider_a.series_notes": series_table},
     )
-    result = _make_result(obs_rows, (daily, cont), provider_id="usgs_nwis", bundle=bundle)
+    result = _make_result(obs_rows, (daily, cont), provider_id="provider_a", bundle=bundle)
 
-    # ObservationResult model schema stays unchanged
     assert "_annotations" not in ObservationResult.model_fields
 
-    # Default projection stays canonical 10 columns
     pl_testing.assert_frame_equal(result.to_polars(), result.data)
     assert result.to_polars().columns == ObservationDataSchema.polars_schema.names()
     assert result.to_pandas().columns.tolist() == ObservationDataSchema.polars_schema.names()
 
-    # Catalog frame shows both observation and series schemas
     catalog = rr.annotations(result)
     assert catalog.columns == [
         "scope",
@@ -392,22 +389,21 @@ def test_observation_and_series_annotations_catalog_direct_tables_and_projection
         "description",
         "reference_url",
     ]
-    assert catalog.filter(pl.col("schema") == "usgs_nwis.daily").select("row_count", "unmeasured_count").rows() == [
+    assert catalog.filter(pl.col("schema") == "provider_a.daily").select("row_count", "unmeasured_count").rows() == [
         (2, 1),
         (2, 1),
     ]
-    assert catalog.filter(pl.col("schema") == "usgs_nwis.continuous").select(
+    assert catalog.filter(pl.col("schema") == "provider_a.continuous").select(
         "row_count", "unmeasured_count"
     ).rows() == [
         (1, 0),
         (1, 0),
     ]
-    assert catalog.filter(pl.col("schema") == "usgs_nwis.series_notes").select("scope", "row_count").rows() == [
+    assert catalog.filter(pl.col("schema") == "provider_a.series_notes").select("scope", "row_count").rows() == [
         ("series", 1)
     ]
 
-    # Direct schema table has no cross-route null padding and retains measured=False slot
-    direct_daily = rr.annotations(result, schema="usgs_nwis.daily")
+    direct_daily = rr.annotations(result, schema="provider_a.daily")
     assert direct_daily.columns == [
         "series_id",
         "facts_id",
@@ -423,12 +419,12 @@ def test_observation_and_series_annotations_catalog_direct_tables_and_projection
     assert direct_daily["measured"].to_list() == [True, False]
     assert direct_daily["qualifier"].to_list() == [["A"], ["Ice"]]
 
-    direct_series = rr.annotations(result, schema="usgs_nwis.series_notes")
+    direct_series = rr.annotations(result, schema="provider_a.series_notes")
     assert direct_series.columns == ["series_id", "datum_note"]
     assert direct_series["datum_note"].to_list() == ["NGVD29 note"]
 
     with pytest.raises(ValueError, match="Unknown annotation schema"):
-        rr.annotations(result, schema="usgs_nwis.missing")
+        rr.annotations(result, schema="provider_a.missing")
 
     # Project all observation annotations via compatible merge
     annotated_all = result.to_polars(annotations=True)

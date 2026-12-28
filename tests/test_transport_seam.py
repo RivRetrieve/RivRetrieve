@@ -1,83 +1,93 @@
 """Transport seam : EngineRequest × PlannedAcquisitionProvider × Transport → assembled observations."""
 
-from datetime import datetime
+from dataclasses import replace
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from rivretrieve._internal.driver import drive
 from rivretrieve._internal.engine import (
-    ObservationRequest,
     ProductWindowDeclarations,
-    RequestedWindow,
     StopConvention,
     WindowDeclaration,
-    WindowEndpoint,
 )
-from rivretrieve._internal.observations import ObservationProvenance
-from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.registration import LiveStages
-from rivretrieve._internal.providers.usgs_nwis.declaration import declaration
-from tests.usgs_modern_recordings import ModernReplay, body
-
-assert isinstance(declaration.observations, LiveStages)
-usgs_nwis = declaration.observations.stages
+from rivretrieve._internal.primitives import ProductId
+from tests._synthetic import (
+    ScriptedTransport,
+    SyntheticObservationRow,
+    SyntheticProviderFixture,
+    live_hydro_spec,
+    synthetic_json_document,
+    synthetic_series_payload,
+)
 
 _PRODUCT = ProductId("discharge_daily_mean")
 
 
-class _ExclusiveStopUsgs:
-    config = usgs_nwis.config
-    request_planner = usgs_nwis.request_planner
-    parse = staticmethod(usgs_nwis.parse)
-    window_declarations = ProductWindowDeclarations(
-        products={
-            **usgs_nwis.window_declarations.products,
-            _PRODUCT: WindowDeclaration(
-                granularity=usgs_nwis.window_declarations.products[_PRODUCT].granularity,
-                rendering=usgs_nwis.window_declarations.products[_PRODUCT].rendering,
-                stop_convention=StopConvention.EXCLUSIVE,
-                size=usgs_nwis.window_declarations.products[_PRODUCT].size,
-            ),
-        }
+def test_stop_convention_flip_misses_exact_recording(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    native_values = [100.0 + offset * 25.0 for offset in range(7)]
+    rows = [
+        SyntheticObservationRow(
+            time=datetime(2024, 1, 1) + timedelta(days=offset),
+            value=value,
+            time_zone="unknown",
+        )
+        for offset, value in enumerate(native_values)
+    ]
+
+    def _exact_window_handler(request):
+        params = dict(request.params or {})
+        rendered_span = f"{params.get('start')}/{params.get('end')}"
+        if rendered_span != "2023-12-30/2024-01-09":
+            raise AssertionError(f"No exact synthetic window match for {rendered_span}")
+        return synthetic_json_document(
+            [
+                synthetic_series_payload(
+                    station_id="S1",
+                    product_id="discharge_daily_mean",
+                    published_id="ts-s1-daily",
+                    variant="ts-s1-daily",
+                    observations=rows,
+                )
+            ]
+        )
+
+    transport = ScriptedTransport(_exact_window_handler)
+    mounted = synthetic_provider.mount_live(live_hydro_spec(source_unit="ft3/s"), transport=transport)
+    baseline = mounted.drive(
+        start=datetime(2024, 1, 1),
+        end=datetime(2024, 1, 7, 23, 59, 59, 999999),
+        cache="bypass",
     )
-
-
-def _request() -> ObservationRequest:
-    return ObservationRequest(
-        provider_id=ProviderId("usgs_nwis"),
-        stations=("07374000",),
-        products=(_PRODUCT,),
-        window=RequestedWindow(
-            start=WindowEndpoint.from_datetime(datetime(2024, 1, 1)),
-            end=WindowEndpoint.from_datetime(datetime(2024, 1, 7, 23, 59, 59, 999999)),
-        ),
-    )
-
-
-def _provenance() -> ObservationProvenance:
-    return ObservationProvenance(source="recording", provider_id=ProviderId("usgs_nwis"))
-
-
-@pytest.mark.recorded("tests/test_data/usgs_modern_skip_geometry")
-def test_stop_convention_flip_misses_exact_recording(retained_evidence_root: Path) -> None:
-    import json
-
-    request = _request()
-    replay = ModernReplay("daily-07374000-discharge-mean", evidence_root=retained_evidence_root)
-    baseline = drive(request, usgs_nwis, provenance=_provenance(), transport=replay)
     assert baseline.canonical_rows.height == 7
     assert set(baseline.canonical_rows["time_zone"]) == {"unknown"}
-    expected = [
-        float(feature["properties"]["value"]) * 0.028316846592
-        for feature in json.loads(body("daily-07374000-discharge-mean", evidence_root=retained_evidence_root))[
-            "features"
-        ]
-        if "2024-01-01" <= feature["properties"]["time"] <= "2024-01-07"
-    ]
+    expected = [value * 0.028316846592 for value in native_values]
     assert baseline.canonical_rows["value"].to_list() == expected
-    with pytest.raises(AssertionError, match="No exact modern recording") as exc_info:
-        drive(request, _ExclusiveStopUsgs, provenance=_provenance(), transport=replay)
+
+    base_decl = mounted.stages.window_declarations.products[_PRODUCT]
+    exclusive_stages = replace(
+        mounted.stages,
+        window_declarations=ProductWindowDeclarations(
+            products={
+                **mounted.stages.window_declarations.products,
+                _PRODUCT: WindowDeclaration(
+                    granularity=base_decl.granularity,
+                    rendering=base_decl.rendering,
+                    stop_convention=StopConvention.EXCLUSIVE,
+                    size=base_decl.size,
+                ),
+            }
+        ),
+    )
+    with pytest.raises(AssertionError, match="No exact synthetic window match") as exc_info:
+        mounted.drive(
+            start=datetime(2024, 1, 1),
+            end=datetime(2024, 1, 7, 23, 59, 59, 999999),
+            cache="bypass",
+            stages=exclusive_stages,
+        )
     assert "2023-12-30/2024-01-10" in str(exc_info.value)
 
 

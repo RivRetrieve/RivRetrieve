@@ -14,14 +14,6 @@ import pytest
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    LiveBoundaryProbe,
-    WallClockExpectation,
-    run_manifest_boundary_probes,
-)
 from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.co_ideam.declaration import declaration
@@ -38,6 +30,14 @@ from rivretrieve._internal.transport import (
     TransportFailureReason,
     TransportRequest,
     TransportResponse,
+)
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    LiveBoundaryProbe,
+    WallClockExpectation,
+    run_manifest_boundary_probes,
 )
 
 _SCOPE = "maintenance/observations/co_ideam/retrieval"

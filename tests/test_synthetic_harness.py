@@ -120,3 +120,23 @@ def test_synthetic_live_provider_supports_offset_timestamps_and_annotations(
     assert ann_catalog["schema"].to_list() == [schema.schema_id]
     ann_frame = rr.annotations(result, schema=schema.schema_id)
     assert ann_frame["approval_status"].to_list() == ["Approved"]
+
+
+def test_synthetic_catalogue_fingerprint_supports_explicit_metadata_fields(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
+
+    spec = SyntheticCatalogueSpec(
+        provider_id="zz_meta_fields",
+        stations=(SyntheticStationSpec(station_id="S1", station_name="Meta Gauge", extra_metadata={"area_km2": 42.5}),),
+        products=(instantaneous_discharge_product(source_unit="m3/s"),),
+        metadata_fields=(
+            StationMetadataField("station_label", "String", core_column="station_name"),
+            StationMetadataField("area_km2", "Float64", core_column="drainage_area_km2", source_unit="km2"),
+        ),
+    )
+    synthetic_provider.mount_catalogue_only(spec)
+    meta = rr.metadata(rr.find(provider="zz_meta_fields"))
+    assert meta["station_name"].to_list() == ["Meta Gauge"]
+    assert meta["drainage_area_km2"].to_list() == [42.5]

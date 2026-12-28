@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 
 import rivretrieve as rr
-from rivretrieve._internal import discovery
 from rivretrieve._internal.driver.reuse import _reusable_snapshot
 from rivretrieve._internal.issues import Issue
 from rivretrieve._internal.primitives import ProviderId
@@ -21,10 +20,15 @@ from rivretrieve._internal.source_series import (
 )
 from rivretrieve._internal.store import StoreReader, StoreRoot
 from rivretrieve._internal.store.accumulation import StoreUpdate, accumulate
+from tests._synthetic import (
+    ScriptedTransport,
+    SyntheticObservationRow,
+    SyntheticProviderFixture,
+    live_hydro_spec,
+    synthetic_json_document,
+    synthetic_series_payload,
+)
 from tests.test_source_series_store import _definition, _success, _update
-from tests.usgs_modern_recordings import ModernReplay
-
-pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
 
 def test_newest_complete_inventory_with_uncovered_late_member_prevents_older_snapshot_reuse(tmp_path: Path) -> None:
@@ -60,28 +64,39 @@ def test_newest_complete_inventory_with_uncovered_late_member_prevents_older_sna
 
 @pytest.mark.parametrize("policy", ["raise", "ignore"])
 @pytest.mark.parametrize("contamination", ["issue", "provenance"])
-@pytest.mark.recorded("tests/test_data/usgs_modern_skip_geometry")
 def test_public_healthy_subset_reuse_excludes_unrelated_stored_failure_and_source_call(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, policy: str, contamination: str, retained_evidence_root: Path
+    policy: str,
+    contamination: str,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
-    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
-    replay = ModernReplay("daily-07374000-docs-2023", evidence_root=retained_evidence_root)
-    calls = []
-
-    class CountedReplay:
-        def send(self, request):
-            calls.append(request)
-            return replay.send(request)
-
-    monkeypatch.setattr(discovery, "HttpClient", lambda: CountedReplay())
+    transport = ScriptedTransport(
+        lambda _req: synthetic_json_document(
+            [
+                synthetic_series_payload(
+                    station_id="S1",
+                    product_id="discharge_daily_mean",
+                    published_id="ts-s1-daily",
+                    variant="ts-s1-daily",
+                    observations=[
+                        SyntheticObservationRow(time=datetime(2023, 1, 1), value=100.0, time_zone="unknown"),
+                    ],
+                )
+            ]
+        )
+    )
+    mounted = synthetic_provider.mount_live(live_hydro_spec(), transport=transport)
     selection = rr.find(
-        provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean"
+        provider=str(mounted.provider_id),
+        station="S1",
+        quantity="discharge",
+        frequency="P1D",
+        statistic="mean",
     )
     first = rr.fetch(selection, start="2023-01-01", end="2023-01-01", cache="reuse", on_issue="ignore")
-    store = StoreRoot(next(tmp_path.rglob("manifest.json")).parent)
-    manifest = StoreReader().status(store, ProviderId("usgs_nwis")).manifest
+    store = mounted.store_root
+    manifest = StoreReader().status(store, mounted.provider_id).manifest
     assert manifest is not None
-    healthy = next(item for item in manifest.series if item.station_id == "07374000")
+    healthy = next(item for item in manifest.series if item.station_id == "S1")
     failing = healthy.model_copy(
         update={
             "series_id": stable_id("unrelated controlled failure"),
@@ -105,7 +120,7 @@ def test_public_healthy_subset_reuse_excludes_unrelated_stored_failure_and_sourc
         severity="error",
         code="source_failure",
         message=failure.reason,
-        provider_id=ProviderId("usgs_nwis"),
+        provider_id=mounted.provider_id,
         details={"series_id": failing.series_id, "station_id": failing.station_id, "product_id": failing.product_id},
     )
     source_call = {
@@ -116,15 +131,15 @@ def test_public_healthy_subset_reuse_excludes_unrelated_stored_failure_and_sourc
     }
     accumulate(
         store,
-        ProviderId("usgs_nwis"),
+        mounted.provider_id,
         StoreUpdate((failing,), (), (failure,), (), (issue,) if contamination == "issue" else (), (source_call,)),
     )
     result = rr.fetch(selection, start="2023-01-01", end="2023-01-01", cache="reuse", on_issue=policy)
-    assert len(calls) == 1, "healthy recorded series must remain a local reuse"
+    assert len(transport.calls) == 1, "healthy recorded series must remain a local reuse"
     assert issue not in result.issues
     assert source_call not in result.provenance.calls_made
     assert result.provenance.calls_made == first.provenance.calls_made
-    retained = StoreReader().status(store, ProviderId("usgs_nwis")).manifest
+    retained = StoreReader().status(store, mounted.provider_id).manifest
     assert retained is not None and source_call in retained.source_calls
     if contamination == "issue":
         assert issue in retained.issues

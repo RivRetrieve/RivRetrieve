@@ -532,28 +532,74 @@ def test_mlit_legacy_call_requires_clear_cache_without_relabeling_history(tmp_pa
     seal_store(store, _PROVIDER)
 
 
-@pytest.mark.usefixtures("reuse_packaged_catalogues")
+def _synthetic_utc_span_transport(series_published_id: str):
+    from tests._synthetic import (
+        DEFAULT_RETRIEVED_AT,
+        SyntheticObservationRow,
+        json_response,
+        synthetic_json_document,
+        synthetic_series_payload,
+    )
+
+    class _SyntheticUtcSpans:
+        def __init__(self) -> None:
+            self.calls: list[object] = []
+            self.value = 10.0
+
+        def send(self, request):
+            index = len(self.calls) % 2
+            self.calls.append(request)
+            params = dict(request.params or {})
+            begin = datetime.fromisoformat(str(params["start"]).removesuffix("Z"))
+            end = datetime.fromisoformat(str(params["end"]).removesuffix("Z"))
+            if index == 0:
+                stamp = end + timedelta(hours=3)
+                tz = "+03:00"
+            else:
+                stamp = begin - timedelta(hours=5)
+                tz = "-05:00"
+            body = synthetic_json_document(
+                [
+                    synthetic_series_payload(
+                        station_id="S1",
+                        product_id="discharge_instantaneous",
+                        published_id=series_published_id,
+                        variant=series_published_id,
+                        observations=[
+                            SyntheticObservationRow(time=stamp, value=self.value + index, time_zone=tz),
+                        ],
+                    )
+                ]
+            )
+            return json_response(body, request, retrieved_at=DEFAULT_RETRIEVED_AT)
+
+    return _SyntheticUtcSpans()
+
+
 def test_copied_native_cache_audit_reuse_selective_subsequent_read_and_update(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider,
 ) -> None:
     import rivretrieve as rr
     import rivretrieve._internal.discovery as discovery
     import rivretrieve._internal.store.integrity as integrity
     import rivretrieve._internal.store.validation as validation
-    from tests.test_usgs_continuous_cache_axis import STATION, _Spans
+    from tests._synthetic import forbidden_transport, live_hydro_spec
 
+    spec = live_hydro_spec("zz_copied_cache")
+    mounted = synthetic_provider.mount_live(spec)
+    provider_name = str(mounted.provider_id)
     origin_cache = tmp_path / "origin"
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(origin_cache))
 
-    selected = rr.find(provider="usgs_nwis", station=STATION, quantity="discharge")
+    selected = rr.find(provider=provider_name, station="S1", quantity="discharge")
     continuous = next(item for item in selected.series if item.product_id == "discharge_instantaneous")
     selected = rr.pick(selected, series_id=continuous.series_id)
 
-    transport = _Spans(continuous.identity.published_id)
-    monkeypatch.setattr(discovery, "HttpClient", lambda: transport)
+    transport = _synthetic_utc_span_transport(str(continuous.identity.published_id))
+    synthetic_provider.bind_transport(transport)
 
-    # With two-day padding, Jan 5 starts on Jan 3; the 365-day boundary
-    # falls on Jan 3 of the next non-leap year, keeping both offset rows there.
     early = rr.fetch(
         selected,
         start="1997-01-05",
@@ -579,28 +625,22 @@ def test_copied_native_cache_audit_reuse_selective_subsequent_read_and_update(
         on_issue="raise",
     )
     assert len(transport.calls) == 4
-    origin_store = origin_cache / "usgs_nwis" / "store"
-    original_sealed = integrity.inspect_integrity(StoreRoot(origin_store), ProviderId("usgs_nwis"))
+    origin_store = origin_cache / provider_name / "store"
+    original_sealed = integrity.inspect_integrity(StoreRoot(origin_store), mounted.provider_id)
 
-    class DeniedHttp:
-        def send(self, request):
-            pytest.fail(f"source HTTP must not be called: {request}")
-
-    # Copy 1: Public audit on a freshly copied cache with changed filesystem identities.
     audit_cache_dir = tmp_path / "copied_for_audit"
-    shutil.copytree(origin_store, audit_cache_dir / "usgs_nwis" / "store")
+    shutil.copytree(origin_store, audit_cache_dir / provider_name / "store")
     for name, item in original_sealed.files.items():
-        assert (audit_cache_dir / "usgs_nwis" / "store" / name).stat().st_ino != item.inode
+        assert (audit_cache_dir / provider_name / "store" / name).stat().st_ino != item.inode
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(audit_cache_dir))
-    monkeypatch.setattr(discovery, "HttpClient", DeniedHttp)
-    audited = rr.audit_cache("usgs_nwis")
+    synthetic_provider.bind_transport(forbidden_transport("source HTTP must not be called"))
+    audited = rr.audit_cache(provider_name)
     assert audited.generation_id == original_sealed.generation_id
     assert audited.partitions_checked == 2
     assert audited.rows_checked == 4
 
-    # Copy 2: Ordinary reuse on a freshly copied cache with source HTTP denied and no prior restore call.
     reuse_cache_dir = tmp_path / "copied_for_reuse"
-    relocated_store = reuse_cache_dir / "usgs_nwis" / "store"
+    relocated_store = reuse_cache_dir / provider_name / "store"
     shutil.copytree(origin_store, relocated_store)
     for name, item in original_sealed.files.items():
         assert (relocated_store / name).stat().st_ino != item.inode
@@ -620,9 +660,8 @@ def test_copied_native_cache_audit_reuse_selective_subsequent_read_and_update(
     assert reused.outcomes == expected_reuse.outcomes
     assert reused.source_series == expected_reuse.source_series
     assert reused.inventories == expected_reuse.inventories
-    assert rr.cache_status("usgs_nwis").generation_id == original_sealed.generation_id
+    assert rr.cache_status(provider_name).generation_id == original_sealed.generation_id
 
-    # Subsequent read uses the normal selective path and does not open or hash unselected year=1998.
     real_digest, real_open = integrity._digest, validation._open_parquet
 
     def guard_1998(operation):
@@ -645,11 +684,10 @@ def test_copied_native_cache_audit_reuse_selective_subsequent_read_and_update(
         )
     assert_frame_equal(second_reuse.data, expected_reuse.data)
 
-    # Subsequent update on the restored cache hardlink-reuses untouched year=1998 and preserves its provenance.
     inode_1998 = next((relocated_store / "product=discharge_instantaneous/year=1998").glob("*.parquet")).stat().st_ino
-    transport.value = 25
+    transport.value = 25.0
     with monkeypatch.context() as patch:
-        patch.setattr(discovery, "HttpClient", lambda: transport)
+        patch.setattr(discovery, "HttpClient", lambda *args, **kwargs: transport)
         patch.setattr(integrity, "_digest", guard_1998(real_digest))
         patch.setattr(validation, "_open_parquet", guard_1998(real_open))
         refreshed = rr.fetch(
@@ -676,10 +714,9 @@ def test_copied_native_cache_audit_reuse_selective_subsequent_read_and_update(
     )
     assert_frame_equal(reused_early.data, early.data)
     assert reused_early.provenance.served_intervals[0].retrieved_at == early.provenance.retrieved_at
-    assert rr.audit_cache("usgs_nwis").partitions_checked == len(original_sealed.store.partition_files)
+    assert rr.audit_cache(provider_name).partitions_checked == len(original_sealed.store.partition_files)
 
 
-@pytest.mark.usefixtures("reuse_packaged_catalogues")
 @pytest.mark.parametrize(
     "defect,match",
     [
@@ -690,33 +727,39 @@ def test_copied_native_cache_audit_reuse_selective_subsequent_read_and_update(
     ],
 )
 def test_copied_native_cache_verifies_unselected_partitions_before_acceptance(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, defect: str, match: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    defect: str,
+    match: str,
+    synthetic_provider,
 ) -> None:
     import rivretrieve as rr
-    import rivretrieve._internal.discovery as discovery
+    from tests._synthetic import forbidden_transport, live_hydro_spec
     from tests.store.test_integrity import _resign
-    from tests.test_usgs_continuous_cache_axis import STATION, _Spans
 
+    spec = live_hydro_spec("zz_copied_verify")
+    mounted = synthetic_provider.mount_live(spec)
+    provider_name = str(mounted.provider_id)
     origin_cache = tmp_path / "origin"
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(origin_cache))
 
-    selected = rr.find(provider="usgs_nwis", station=STATION, quantity="discharge")
+    selected = rr.find(provider=provider_name, station="S1", quantity="discharge")
     continuous = next(item for item in selected.series if item.product_id == "discharge_instantaneous")
     selected = rr.pick(selected, series_id=continuous.series_id)
 
-    transport = _Spans(continuous.identity.published_id)
-    monkeypatch.setattr(discovery, "HttpClient", lambda: transport)
+    transport = _synthetic_utc_span_transport(str(continuous.identity.published_id))
+    synthetic_provider.bind_transport(transport)
     rr.fetch(selected, start="1998-01-05", end="1999-02-01", cache="reuse", on_issue="raise")
     rr.fetch(selected, start="2002-01-05", end="2003-02-01", cache="reuse", on_issue="raise")
 
-    origin_store = origin_cache / "usgs_nwis" / "store"
+    origin_store = origin_cache / provider_name / "store"
     if defect == "semantic_unselected_partition":
         part_1999 = next((origin_store / "product=discharge_instantaneous/year=1999").glob("*.parquet"))
         pl.read_parquet(part_1999).with_columns(pl.lit("missing-fact").alias("facts_id")).write_parquet(part_1999)
         _resign(origin_store)
 
     copied_cache = tmp_path / "copied"
-    relocated_store = copied_cache / "usgs_nwis" / "store"
+    relocated_store = copied_cache / provider_name / "store"
     shutil.copytree(origin_store, relocated_store)
     part_1999 = next((relocated_store / "product=discharge_instantaneous/year=1999").glob("*.parquet"))
     if defect == "corrupt_unselected_partition":
@@ -728,15 +771,10 @@ def test_copied_native_cache_verifies_unselected_partitions_before_acceptance(
     elif defect == "extra_unselected_file":
         (part_1999.parent / "extra.parquet").write_bytes(b"extra")
 
-    class DeniedHttp:
-        def send(self, request):
-            pytest.fail(f"must not fall back to source HTTP: {request}")
-
     before_seal = (relocated_store / "integrity.json").read_bytes()
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(copied_cache))
-    monkeypatch.setattr(discovery, "HttpClient", DeniedHttp)
+    synthetic_provider.bind_transport(forbidden_transport("must not fall back to source HTTP"))
     with pytest.raises(ObservationStoreRefusedError, match=match):
-        # Request only 2002..2003; unselected 1999 partition must still be verified before acceptance.
         rr.fetch(selected, start="2002-01-05", end="2003-02-01", cache="reuse", on_issue="raise")
     assert (relocated_store / "integrity.json").read_bytes() == before_seal
 

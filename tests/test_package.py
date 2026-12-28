@@ -15,6 +15,7 @@ from rivretrieve._internal.catalogues.schemas import (
     STATION_PRODUCT_CATALOG_SCHEMA,
 )
 from rivretrieve._internal.observations import ReceiptMode
+from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 
 
 def test_version() -> None:
@@ -80,6 +81,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "ar_ina": (10_777, 0, 0),
         "ar_snih": (7_002, 0, 0),
         "at_ehyd": (8_206, 0, 0),
+        "au_bom": (146_160, 0, 0),
         "ba_fhmzbih": (180, 0, 0),
         "be_wal": (20_956, 0, 0),
         "bg_nimh": (136, 0, 0),
@@ -94,9 +96,11 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "de_niwis": (790, 0, 0),
         "de_pegelonline": (3_820, 0, 0),
         "de_rlp": (552, 0, 0),
+        "dk_vanda": (4_695, 0, 0),
         "ee_est": (1_080, 0, 0),
         "es_aca": (310, 310, 310),
         "es_cedex": (3_016, 0, 0),
+        "fi_syke": (7_629, 0, 0),
         # Native inventories acquired 2026-09-21; these are snapshot checks.
         "fr_hubeau": (20_297, 0, 0),
         "fr_hydroportail": (12_818, 0, 0),
@@ -110,6 +114,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "lv_lvgmc": (148, 0, 0),
         "nl_rws": (5_512, 0, 0),
         "no_nve": (44_118, 0, 0),
+        "pe_senamhi": (11_565, 0, 0),
         "pl_imgw": (3_903, 0, 0),
         "se_smhi": (2_012, 0, 0),
         "si_arso": (11_142, 4_038, 4_038),
@@ -129,166 +134,146 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "published_record_end_date",
         "last_catalogue_check",
     )
-    provider_ids = (
-        "ar_ina",
-        "ar_snih",
-        "at_ehyd",
-        "ba_fhmzbih",
-        "be_wal",
-        "bg_nimh",
-        "br_ana",
-        "ca_eccc",
-        "ch_foen",
-        "cl_dga",
-        "co_ideam",
-        "cz_chmi",
-        "de_bayern",
-        "de_niwis",
-        "de_pegelonline",
-        "de_rlp",
-        "ee_est",
-        "es_aca",
-        "es_cedex",
-        "fr_hubeau",
-        "fr_hydroportail",
-        "ie_opw",
-        "il_iwa",
-        "is_imo",
-        "it_arpae",
-        "it_bolzano",
-        "it_piemonte",
-        "it_sir",
-        "lt_lhmt",
-        "lv_lvgmc",
-        "nl_rws",
-        "no_nve",
-        "pl_imgw",
-        "se_smhi",
-        "si_arso",
-        "th_thaiwater",
-        "usgs_nwis",
-        "uk_ea",
-        "uk_nrfa",
-    )
-    expected_provider_terms: dict[str, tuple[str | None, str | None]] = dict.fromkeys(provider_ids, (None, None))
-    expected_provider_terms["ar_ina"] = ("Creative Commons Atribución 4.0 Internacional", None)
-    expected_provider_terms["at_ehyd"] = ("CC BY 4.0", "Datenquelle: ehyd.gv.at")
-    expected_provider_terms["be_wal"] = (
-        None,
-        "« Sources des données : Service public de Wallonie » ou « Sources des données : SPW »",
-    )
-    expected_provider_terms["ar_snih"] = (
-        None,
-        "Sin embargo, la utilización, reproducción, modificación o distribución de los conjuntos de datos supone siempre la obligación de reconocer, citar y/o enlazar a la entidad SIPH y/o a la/s otras redes que contribuyen al portal web, como fuente de los conjuntos de datos.",
-    )
-    expected_provider_terms["bg_nimh"] = (
-        None,
-        "При всяко публикуване, разпространение или интегриране на данните — независимо от формата и целта — потребителят е длъжен ясно и видимо да посочи НИМХ като източник на първичните данни, включително когато данните са обработени, агрегирани или комбинирани с други източници.",
-    )
-    expected_provider_terms["it_bolzano"] = (
-        "Creative Commons CC0 1.0 Universale - Public Domain Dedication (CC0 1.0)",
-        None,
-    )
-    expected_provider_terms["ch_foen"] = ("Freie Nutzung. Quellenangabe ist Pflicht.", None)
-    expected_provider_terms["co_ideam"] = (
-        "Creative Commons Attribution | Share Alike 4.0 International",
-        "Instituto de Hidrología, Meteorología y Estudios Ambientales - IDEAM, Bogotá D.C.",
-    )
-    expected_provider_terms["ee_est"] = (
-        "CC-BY 4.0",
-        "Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile.",
-    )
-    expected_provider_terms["es_aca"] = (
-        None,
-        "Cal citar la font de la informació de la manera següent: Generalitat de Catalunya. Departament de [nom departament]. [organisme autònom, empresa pública], llevat dels casos en què hi hagi una llicència específica, on caldrà reconèixer-ne l'autoria i la titularitat dels drets d'explotació.",
-    )
-    expected_provider_terms["es_cedex"] = (
-        None,
-        "Fuente: «© Ministerio para la Transición Ecológica y el Reto Demográfico»",
-    )
-    expected_provider_terms["ca_eccc"] = (
-        "Use of any Information indicates your acceptance of the terms below. The Information Provider grants you a worldwide, royalty-free, perpetual, non-exclusive licence to use the Information, including for commercial purposes, subject to the terms below.",
-        "For real-time data retrieved from the Wateroffice web site:“Extracted from the Environment and Climate Change Canada Real-time Hydrometric Data web site (https://wateroffice.ec.gc.ca/mainmenu/real_time_data_index_e.html) on [DATE]” For historical data retrieved from the Wateroffice web site:“Extracted from the Environment and Climate Change Canada Historical Hydrometric Data web site (https://wateroffice.ec.gc.ca/mainmenu/historical_data_index_e.html) on [DATE]” For historical data retrieved from the MDB file:“Extracted from Environment and Climate Change Canada’s HYDAT.mdb, released on [DATE]”",
-    )
-    expected_provider_terms["cz_chmi"] = (
-        "Produkty Českého hydrometeorologického ústavu dostupné na těchto webových stránkách podléhají licenci Creative Commons 4.0 CC-BY.",
-        "Dílo smíte sdílet a upravovat za podmínky uvedení původu (zdroje ČHMÚ).",
-    )
-    expected_provider_terms["de_bayern"] = (
-        "Namensnennung 4.0 International (CC BY 4.0)",
-        "Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de",
-    )
-    expected_provider_terms["de_pegelonline"] = (
-        "Informationen, Produkte oder Dienste, die Sie von dieser Website erhalten, dürfen übernommen werden. Dies geschieht auf der Grundlage der Lizenz DL-DE->Zero-2.0",
-        None,
-    )
-    expected_provider_terms["de_rlp"] = ("CC BY 4.0", None)
-    expected_provider_terms["fr_hubeau"] = (
-        "La réutilisation des Jeux de données est régie par la licence ouverte Etalab, https://www.etalab.gouv.fr/licence-ouverte-open-licence. Les Jeux de données sont donc librement et gratuitement utilisables et réutilisables, y compris dans un but commercial.",
-        "L'utilisateur de ces données doit néanmoins veiller à citer l'auteur des Jeux de données.",
-    )
-    expected_provider_terms["lt_lhmt"] = (
-        "Per Meteo LT API teikiami duomenys (toliau – duomenys) yra viešai prieinami ir nemokami visuomeniniam naudojimui, platinimui ir tolimesniam apdorojimui, laikantis šių duomenų naudojimo sąlygų: 1) duomenys, jeigu nenustatyta kitaip, teikiami pagal Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0) tarptautinę duomenų naudojimo licenciją, būtina susipažinti su licencijos sąlygomis;",
-        "5) publikuojant, pakartotinai atkartojant ar kitaip naudojant duomenis, būtina nurodyti, kad duomenų šaltinis yra Tarnyba. Nenurodant duomenų šaltinio, gali būti nutraukta prieiga prie duomenų.",
-    )
-    expected_provider_terms["lv_lvgmc"] = ("CC0-1.0", None)
-    expected_provider_terms["usgs_nwis"] = (
-        "USGS-authored or produced data and information are considered to be in the U.S. Public Domain.",
-        "Example of how to cite USGS Water Data for the Nation in general: U.S. Geological Survey, [2024], USGS Water Data for the Nation: U.S. Geological Survey National Water Information System database, accessed [April 8, 2024], at https://doi.org/10.5066/F7P55KJN.",
-    )
-    expected_provider_terms["se_smhi"] = (
-        "Creative commons Erkännande 4.0 SE",
-        None,
-    )
-    expected_provider_terms["si_arso"] = (
-        "Podatki so dostopni pod Creative Commons - Attribution 4.0 International (CC BY 4.0) licenco. (https://creativecommons.org/licenses/by/4.0)",
-        "Pri objavi, distribuciji ali uporabi podatkov v kakršnekoli namene je potrebno citirati vir podatkov: Agencije Republike Slovenije za okolje (ali skrajšano: ARSO).",
-    )
-    expected_provider_terms["ie_opw"] = (
-        "CC BY 4.0",
-        "Contains Irish Public Sector Information licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence (source http://waterlevel.ie/hydro-data/ - provided by the Office of Public Works.)",
-    )
-    expected_provider_terms["il_iwa"] = (None, "בשימוש במידע, עליך לציין את מקור המידע.")
-    expected_provider_terms["is_imo"] = (
-        "CC BY 4.0",
-        "When open data from the Icelandic Meteorological Office is used under this licence, the source of the information (the Icelandic Meteorological Office), the name of the dataset, and the licence terms must always be cited.",
-    )
-    expected_provider_terms["it_arpae"] = (
-        "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
-        "citare la fonte, indicando “Arpae Emilia-Romagna” e l’indirizzo URL: https://www.arpae.it/, e segnalare se sono state apportate modifiche; fornire un link alla licenza (https://creativecommons.org/licenses/by/4.0/deed.it)",
-    )
-    expected_provider_terms["it_piemonte"] = (
-        "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
-        "Fonte: Arpa Piemonte - www.arpa.piemonte.it",
-    )
-    expected_provider_terms["it_sir"] = (
-        "Creative Commons Attribuzione-CondividiAlloStessoModo 4.0 Internazionale (CC BY-SA 4.0)",
-        "Settore Idrologico e Geologico Regionale (SIR) - Regione Toscana. Dati distribuiti con licenza Creative Commons CC BY-SA 4.0.",
-    )
-    expected_provider_terms["nl_rws"] = (
-        "Op de inhoud van deze website is de Creative Commons zero verklaring (CC0) van toepassing. Dit houdt in dat hergebruik van de inhoud van deze site is toegestaan, tenzij bij een bepaald onderdeel staat aangegeven dat een auteursrechtelijke uitzondering van toepassing is.",
-        None,
-    )
-    expected_provider_terms["no_nve"] = (
-        "The data provided by the API is licensed under the Norwegian License for Open Government Data (NLOD) "
-        "which is compatible with CC Navngivelse 3.0 Norge (CC BY 3.0).",
-        "When using data from this service, if possible, please refer to this service as origin of data.",
-    )
-    expected_provider_terms["br_ana"] = (
-        "Os dados abertos são disponibilizados livremente para a utilização de toda a sociedade, sem restrição de licenças, patentes ou mecanismos de controle.",
-        None,
-    )
-    expected_provider_terms["cl_dga"] = (None, None)
-    expected_provider_terms["uk_ea"] = (
-        "OGL 3",
-        "© Environment Agency copyright and/or database right 2015. All rights reserved.",
-    )
-    expected_provider_terms["uk_nrfa"] = (
-        "Click-Through Licence for Access to UK National River Flow Archive Data "
-        "Available from the UK Centre for Ecology & Hydrology",
-        "Data from the UK National River Flow Archive",
-    )
-    for provider_id in provider_ids:
+    expected_provider_terms: dict[str, tuple[str | None, str | None]] = {
+        "ar_ina": ("Creative Commons Atribución 4.0 Internacional", None),
+        "ar_snih": (
+            None,
+            "Sin embargo, la utilización, reproducción, modificación o distribución de los conjuntos de datos supone siempre la obligación de reconocer, citar y/o enlazar a la entidad SIPH y/o a la/s otras redes que contribuyen al portal web, como fuente de los conjuntos de datos.",
+        ),
+        "at_ehyd": ("CC BY 4.0", "Datenquelle: ehyd.gv.at"),
+        "au_bom": (
+            "Unless otherwise noted, all material on this page is licensed under the Creative Commons Attribution Australia Licence",
+            "Bureau of Meteorology, © Commonwealth of Australia. Licensed from the Commonwealth of Australia under a Creative Commons Attribution 4.0 International licence.",
+        ),
+        "ba_fhmzbih": (None, None),
+        "be_wal": (
+            None,
+            "« Sources des données : Service public de Wallonie » ou « Sources des données : SPW »",
+        ),
+        "bg_nimh": (
+            None,
+            "При всяко публикуване, разпространение или интегриране на данните — независимо от формата и целта — потребителят е длъжен ясно и видимо да посочи НИМХ като източник на първичните данни, включително когато данните са обработени, агрегирани или комбинирани с други източници.",
+        ),
+        "br_ana": (
+            "Os dados abertos são disponibilizados livremente para a utilização de toda a sociedade, sem restrição de licenças, patentes ou mecanismos de controle.",
+            None,
+        ),
+        "ca_eccc": (
+            "Use of any Information indicates your acceptance of the terms below. The Information Provider grants you a worldwide, royalty-free, perpetual, non-exclusive licence to use the Information, including for commercial purposes, subject to the terms below.",
+            "For real-time data retrieved from the Wateroffice web site:“Extracted from the Environment and Climate Change Canada Real-time Hydrometric Data web site (https://wateroffice.ec.gc.ca/mainmenu/real_time_data_index_e.html) on [DATE]” For historical data retrieved from the Wateroffice web site:“Extracted from the Environment and Climate Change Canada Historical Hydrometric Data web site (https://wateroffice.ec.gc.ca/mainmenu/historical_data_index_e.html) on [DATE]” For historical data retrieved from the MDB file:“Extracted from Environment and Climate Change Canada’s HYDAT.mdb, released on [DATE]”",
+        ),
+        "ch_foen": ("Freie Nutzung. Quellenangabe ist Pflicht.", None),
+        "cl_dga": (None, None),
+        "co_ideam": (
+            "Creative Commons Attribution | Share Alike 4.0 International",
+            "Instituto de Hidrología, Meteorología y Estudios Ambientales - IDEAM, Bogotá D.C.",
+        ),
+        "cz_chmi": (
+            "Produkty Českého hydrometeorologického ústavu dostupné na těchto webových stránkách podléhají licenci Creative Commons 4.0 CC-BY.",
+            "Dílo smíte sdílet a upravovat za podmínky uvedení původu (zdroje ČHMÚ).",
+        ),
+        "de_bayern": (
+            "Namensnennung 4.0 International (CC BY 4.0)",
+            "Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de",
+        ),
+        "de_niwis": (None, None),
+        "de_pegelonline": (
+            "Informationen, Produkte oder Dienste, die Sie von dieser Website erhalten, dürfen übernommen werden. Dies geschieht auf der Grundlage der Lizenz DL-DE->Zero-2.0",
+            None,
+        ),
+        "de_rlp": ("CC BY 4.0", None),
+        "dk_vanda": (
+            "http://publications.europa.eu/resource/authority/licence/CC0",
+            "Danmarks Miljøportal",
+        ),
+        "ee_est": (
+            "CC-BY 4.0",
+            "Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile.",
+        ),
+        "es_aca": (
+            None,
+            "Cal citar la font de la informació de la manera següent: Generalitat de Catalunya. Departament de [nom departament]. [organisme autònom, empresa pública], llevat dels casos en què hi hagi una llicència específica, on caldrà reconèixer-ne l'autoria i la titularitat dels drets d'explotació.",
+        ),
+        "es_cedex": (
+            None,
+            "Fuente: «© Ministerio para la Transición Ecológica y el Reto Demográfico»",
+        ),
+        "fi_syke": (
+            "Open data distributed by the Finnish Environment Institute (Syke) is licenced under Creative Commons Attribution 4.0 International licence. The data covered by the license can be freely used in any way, provided that the source of the data is mentioned: the name of the licensor and the name of the data.",
+            "Example: Groundwater bodies / Source: Finnish Environment Institute (Syke). The detailed source information for each individual dataset can be found on each dataset’s metadata description.",
+        ),
+        "fr_hubeau": (
+            "La réutilisation des Jeux de données est régie par la licence ouverte Etalab, https://www.etalab.gouv.fr/licence-ouverte-open-licence. Les Jeux de données sont donc librement et gratuitement utilisables et réutilisables, y compris dans un but commercial.",
+            "L'utilisateur de ces données doit néanmoins veiller à citer l'auteur des Jeux de données.",
+        ),
+        "fr_hydroportail": (None, None),
+        "ie_opw": (
+            "CC BY 4.0",
+            "Contains Irish Public Sector Information licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence (source http://waterlevel.ie/hydro-data/ - provided by the Office of Public Works.)",
+        ),
+        "il_iwa": (None, "בשימוש במידע, עליך לציין את מקור המידע."),
+        "is_imo": (
+            "CC BY 4.0",
+            "When open data from the Icelandic Meteorological Office is used under this licence, the source of the information (the Icelandic Meteorological Office), the name of the dataset, and the licence terms must always be cited.",
+        ),
+        "it_arpae": (
+            "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
+            "citare la fonte, indicando “Arpae Emilia-Romagna” e l’indirizzo URL: https://www.arpae.it/, e segnalare se sono state apportate modifiche; fornire un link alla licenza (https://creativecommons.org/licenses/by/4.0/deed.it)",
+        ),
+        "it_bolzano": (
+            "Creative Commons CC0 1.0 Universale - Public Domain Dedication (CC0 1.0)",
+            None,
+        ),
+        "it_piemonte": (
+            "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
+            "Fonte: Arpa Piemonte - www.arpa.piemonte.it",
+        ),
+        "it_sir": (
+            "Creative Commons Attribuzione-CondividiAlloStessoModo 4.0 Internazionale (CC BY-SA 4.0)",
+            "Settore Idrologico e Geologico Regionale (SIR) - Regione Toscana. Dati distribuiti con licenza Creative Commons CC BY-SA 4.0.",
+        ),
+        "lt_lhmt": (
+            "Per Meteo LT API teikiami duomenys (toliau – duomenys) yra viešai prieinami ir nemokami visuomeniniam naudojimui, platinimui ir tolimesniam apdorojimui, laikantis šių duomenų naudojimo sąlygų: 1) duomenys, jeigu nenustatyta kitaip, teikiami pagal Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0) tarptautinę duomenų naudojimo licenciją, būtina susipažinti su licencijos sąlygomis;",
+            "5) publikuojant, pakartotinai atkartojant ar kitaip naudojant duomenis, būtina nurodyti, kad duomenų šaltinis yra Tarnyba. Nenurodant duomenų šaltinio, gali būti nutraukta prieiga prie duomenų.",
+        ),
+        "lv_lvgmc": ("CC0-1.0", None),
+        "nl_rws": (
+            "Op de inhoud van deze website is de Creative Commons zero verklaring (CC0) van toepassing. Dit houdt in dat hergebruik van de inhoud van deze site is toegestaan, tenzij bij een bepaald onderdeel staat aangegeven dat een auteursrechtelijke uitzondering van toepassing is.",
+            None,
+        ),
+        "no_nve": (
+            "The data provided by the API is licensed under the Norwegian License for Open Government Data (NLOD) "
+            "which is compatible with CC Navngivelse 3.0 Norge (CC BY 3.0).",
+            "When using data from this service, if possible, please refer to this service as origin of data.",
+        ),
+        "pe_senamhi": (None, None),
+        "pl_imgw": (None, None),
+        "se_smhi": (
+            "Creative commons Erkännande 4.0 SE",
+            None,
+        ),
+        "si_arso": (
+            "Podatki so dostopni pod Creative Commons - Attribution 4.0 International (CC BY 4.0) licenco. (https://creativecommons.org/licenses/by/4.0)",
+            "Pri objavi, distribuciji ali uporabi podatkov v kakršnekoli namene je potrebno citirati vir podatkov: Agencije Republike Slovenije za okolje (ali skrajšano: ARSO).",
+        ),
+        "th_thaiwater": (None, None),
+        "uk_ea": (
+            "OGL 3",
+            "© Environment Agency copyright and/or database right 2015. All rights reserved.",
+        ),
+        "uk_nrfa": (
+            "Click-Through Licence for Access to UK National River Flow Archive Data "
+            "Available from the UK Centre for Ecology & Hydrology",
+            "Data from the UK National River Flow Archive",
+        ),
+        "usgs_nwis": (
+            "USGS-authored or produced data and information are considered to be in the U.S. Public Domain.",
+            "Example of how to cite USGS Water Data for the Nation in general: U.S. Geological Survey, [2024], USGS Water Data for the Nation: U.S. Geological Survey National Water Information System database, accessed [April 8, 2024], at https://doi.org/10.5066/F7P55KJN.",
+        ),
+    }
+    assert set(expected_station_products) == set(BUILTIN_PROVIDER_IDS)
+    assert set(expected_provider_terms) == set(BUILTIN_PROVIDER_IDS)
+    for provider_id in BUILTIN_PROVIDER_IDS:
         catalogue_path = providers_root / provider_id / "catalogue"
         raw_provider_info = json.loads((catalogue_path / "provider.json").read_text())
         assert set(raw_provider_info) == set(PROVIDER_INFO_CATALOG_SCHEMA.polars_schema)

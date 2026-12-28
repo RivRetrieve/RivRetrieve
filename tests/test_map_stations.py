@@ -7,10 +7,35 @@ import polars.testing as pl_testing
 import pytest
 
 import rivretrieve as rr
+from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
 from rivretrieve._internal.issues import FatalContractError, IssuePolicyError, MissingOptionalDependencyError
 from rivretrieve._internal.station_map import StationMap
+from tests._synthetic import (
+    SyntheticCatalogueSpec,
+    SyntheticProviderFixture,
+    SyntheticStationSpec,
+    daily_discharge_product,
+    instantaneous_discharge_product,
+)
 
-pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
+
+def _map_spec(provider_id: str = "zz_map") -> SyntheticCatalogueSpec:
+    return SyntheticCatalogueSpec(
+        provider_id=provider_id,
+        stations=(
+            SyntheticStationSpec(
+                station_id="01646500",
+                station_name="Alpha",
+                latitude=38.949777777777776,
+                longitude=-77.12763888888888,
+                crs="EPSG:4326",
+            ),
+        ),
+        products=(
+            daily_discharge_product(source_unit="m3/s"),
+            instantaneous_discharge_product(source_unit="m3/s"),
+        ),
+    )
 
 
 class FakeMap:
@@ -55,14 +80,18 @@ def test_map_rejects_non_rivretrieve_selection() -> None:
         rr.map(object())  # type: ignore[arg-type]
 
 
-def test_map_missing_backend_raises_fatal_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_map_missing_backend_raises_fatal_contract(
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
     def import_without_folium(name: str) -> Any:
         if name == "folium":
             raise ModuleNotFoundError("No module named 'folium'")
         raise AssertionError(f"unexpected import: {name}")
 
     monkeypatch.setattr("rivretrieve._internal.station_map.import_module", import_without_folium)
-    selection = rr.find(provider="ch_foen", station="2016")
+    synthetic_provider.mount_catalogue_only(_map_spec())
+    selection = rr.find(provider="zz_map", station="01646500")
 
     with pytest.raises(MissingOptionalDependencyError) as exc_info:
         rr.map(selection)
@@ -79,10 +108,14 @@ def test_map_missing_backend_raises_fatal_contract(monkeypatch: pytest.MonkeyPat
     assert not any(isinstance(exc, IssuePolicyError) for exc in chain)
 
 
-def test_map_empty_selection_has_no_markers(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_map_empty_selection_has_no_markers(
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
     monkeypatch.setattr("rivretrieve._internal.station_map._load_folium", lambda: FakeFolium)
+    synthetic_provider.mount_catalogue_only(_map_spec())
     selection = rr.find(
-        provider="usgs_nwis",
+        provider="zz_map",
         station="01646500",
         quantity="stage",
         frequency="P1D",
@@ -98,32 +131,38 @@ def test_map_empty_selection_has_no_markers(monkeypatch: pytest.MonkeyPatch) -> 
     assert station_map.markers == []
 
 
-def test_map_ch_foen_selection_deduplicates_established_geometry_without_mutation(
+def test_map_selection_deduplicates_established_geometry_without_mutation(
     monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     monkeypatch.setattr("rivretrieve._internal.station_map._load_folium", lambda: FakeFolium)
-    selection = rr.find(provider="ch_foen", station="2018")
+    mounted = synthetic_provider.mount_catalogue_only(_map_spec())
+    selection = rr.find(provider="zz_map", station="01646500")
     before = rr.as_frame(selection)
-    from tests._catalogue import catalogue_reader
-
-    stations_before = catalogue_reader("ch_foen").artifact.stations
+    stations_before = load_packaged_catalogue_artifact(mounted.catalogue_dir, on_issue="raise").stations
     assert before.height > 1
-    assert before["station_id"].unique().to_list() == ["2018"]
+    assert before["station_id"].unique().to_list() == ["01646500"]
     station_map = rr.map(selection)
     assert isinstance(station_map, FakeMap)
     assert len(station_map.markers) == 1
     assert station_map.markers[0].popup.endswith("<br>crs: EPSG:4326")
     assert station_map.markers[0].icon.color == "blue"
     pl_testing.assert_frame_equal(rr.as_frame(selection), before, check_exact=True)
-    pl_testing.assert_frame_equal(catalogue_reader("ch_foen").artifact.stations, stations_before, check_exact=True)
+    pl_testing.assert_frame_equal(
+        load_packaged_catalogue_artifact(mounted.catalogue_dir, on_issue="raise").stations,
+        stations_before,
+        check_exact=True,
+    )
 
 
 def test_map_established_crs_uses_distinct_marker_colour_and_exact_popup(
     monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     monkeypatch.setattr("rivretrieve._internal.station_map._load_folium", lambda: FakeFolium)
+    synthetic_provider.mount_catalogue_only(_map_spec())
     selection = rr.find(
-        provider="usgs_nwis",
+        provider="zz_map",
         station="01646500",
         quantity="discharge",
         frequency="P1D",
@@ -136,9 +175,9 @@ def test_map_established_crs_uses_distinct_marker_colour_and_exact_popup(
     assert len(station_map.markers) == 1
     marker = station_map.markers[0]
     assert marker.location == [38.949777777777776, -77.12763888888888]
-    assert marker.tooltip == "usgs_nwis (01646500)"
+    assert marker.tooltip == "zz_map (01646500)"
     assert marker.popup == (
-        "<strong>usgs_nwis</strong><br>Station: 01646500"
+        "<strong>zz_map</strong><br>Station: 01646500"
         "<br>Latitude: 38.949777777777776<br>Longitude: -77.12763888888888"
         "<br>crs: EPSG:4326"
     )
@@ -146,16 +185,19 @@ def test_map_established_crs_uses_distinct_marker_colour_and_exact_popup(
     assert marker.icon.color != "orange"
 
 
-def test_station_map_real_backend_returns_folium_map_for_selected_station() -> None:
+def test_station_map_real_backend_returns_folium_map_for_selected_station(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
     folium = pytest.importorskip("folium")
 
-    selection = rr.find(provider="ch_foen", station="2016")
+    synthetic_provider.mount_catalogue_only(_map_spec())
+    selection = rr.find(provider="zz_map", station="01646500")
     station_map = rr.map(selection)
 
     assert isinstance(station_map, folium.Map)
     html = station_map.get_root().render()
-    assert "ch_foen" in html
-    assert "2016" in html
+    assert "zz_map" in html
+    assert "01646500" in html
 
 
 def test_station_map_real_backend_renders_five_column_station_frame() -> None:
@@ -165,7 +207,7 @@ def test_station_map_real_backend_renders_five_column_station_frame() -> None:
 
     assert isinstance(station_map, folium.Map)
     html = station_map.get_root().render()
-    assert "stub_provider" in html
+    assert "zz_map" in html
     assert "nullable-1" in html
 
 
@@ -174,12 +216,12 @@ def test_map_omits_unknown_coordinate_pairs_without_mutating_stations(monkeypatc
     monkeypatch.setattr("rivretrieve._internal.station_map._load_folium", lambda: FakeFolium)
     stations = _five_column_station_frame().clear()
     rows = [
-        ("stub_provider", "unknown", None, None, "unknown"),
-        ("stub_provider", "latitude-only", 80.0, None, "unknown"),
-        ("stub_provider", "longitude-only", None, 90.0, "unknown"),
+        ("zz_map", "unknown", None, None, "unknown"),
+        ("zz_map", "latitude-only", 80.0, None, "unknown"),
+        ("zz_map", "longitude-only", None, 90.0, "unknown"),
     ]
     if include_located:
-        rows.append(("stub_provider", "located", 47.0, 8.0, "unknown"))
+        rows.append(("zz_map", "located", 47.0, 8.0, "unknown"))
     stations = pl.DataFrame(rows, schema=stations.schema, orient="row")
     before = stations.clone()
 
@@ -194,7 +236,7 @@ def _five_column_station_frame() -> pl.DataFrame:
     return pl.DataFrame(
         [
             {
-                "provider_id": "stub_provider",
+                "provider_id": "zz_map",
                 "station_id": "nullable-1",
                 "latitude": 47.0,
                 "longitude": 8.0,

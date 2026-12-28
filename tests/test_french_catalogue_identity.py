@@ -1,10 +1,9 @@
 """Superseded combined catalogues cannot acquire HubEau-only meaning."""
 
-from pathlib import Path
-
 import pytest
 
 from rivretrieve._internal.catalogues import artifact
+from tests._synthetic import SyntheticProviderFixture, catalogue_only_spec
 
 
 @pytest.mark.derived(
@@ -24,10 +23,10 @@ def test_combined_catalogue_refused_before_observation_metadata(retained_evidenc
     assert {file.name: file.read_bytes() for file in path.iterdir()} == before
 
 
-def test_other_provider_catalogue_keeps_existing_format():
-    path = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/usgs_nwis/catalogue"
+def test_other_provider_catalogue_keeps_existing_format(synthetic_provider: SyntheticProviderFixture):
+    path = synthetic_provider.catalogue_dir(catalogue_only_spec("zz_other"))
     loaded = artifact.load_packaged_catalogue_artifact(path)
-    assert loaded.provider_info["provider_id"] == "usgs_nwis"
+    assert loaded.provider_info["provider_id"] == "zz_other"
 
 
 @pytest.mark.derived(

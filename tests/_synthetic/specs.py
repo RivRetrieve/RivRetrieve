@@ -316,7 +316,7 @@ class SyntheticCatalogueSpec:
                 for item in self.resolved_series()
             ),
             tuple(
-                (f.source_field, f.dtype, f.core_column, f.unit, f.datum_field, f.source_facts)
+                (f.source_field, f.dtype, f.core_column, f.source_unit, f.datum_field, f.source_facts)
                 for f in (self.metadata_fields or ())
             ),
             tuple(sorted((k, v.hex()) for k, v in (self.extra_files or {}).items())),

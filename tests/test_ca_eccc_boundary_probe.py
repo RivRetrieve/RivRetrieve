@@ -13,14 +13,6 @@ from urllib.parse import urlsplit
 import polars as pl
 import pytest
 
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    StoreBoundaryProbe,
-    WallClockExpectation,
-    run_manifest_boundary_probes,
-)
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.ca_eccc.bulk import HydatCompileRequest, compile_hydat
 from rivretrieve._internal.providers.ca_eccc.declaration import declaration
@@ -29,6 +21,14 @@ from rivretrieve._internal.recordings import ReplayTransport, UnmatchedRequestEr
 from rivretrieve._internal.store import StoreQuery, StoreRoot, read_store
 from rivretrieve._internal.store.validation import StoreManifest
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    StoreBoundaryProbe,
+    WallClockExpectation,
+    run_manifest_boundary_probes,
+)
 
 _PRODUCTS = tuple(ProductId(value) for value in ("discharge_daily_mean", "stage_daily_mean"))
 _DERIVED_SHA256 = "e495f496c829df145add21a5e9aae321abfff3096734933a6287ae3f559e6cb2"

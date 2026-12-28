@@ -17,6 +17,48 @@ from rivretrieve._internal.providers.ca_eccc.config import config
 from rivretrieve._internal.registry import ProviderRegistry
 from rivretrieve._internal.store import StoreRoot
 from tests._catalogue import catalogue_path
+from tests._synthetic import (
+    SyntheticProviderFixture,
+    bulk_stage_spec,
+    default_bulk_stage_rows,
+)
+
+
+def test_synthetic_bulk_fetch_retains_a_faithful_store_excerpt(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    spec = bulk_stage_spec("zz_bulk_excerpt", station_id="B1")
+    rows = default_bulk_stage_rows("B1")
+    mounted = synthetic_provider.mount_bulk(
+        spec,
+        rows=rows,
+        precompile=True,
+        source_vintage=date(2024, 6, 1),
+    )
+
+    result = mounted.handle.observations(
+        stations="B1",
+        products="discharge_daily_mean",
+        start="2020-01-01",
+        end="2020-01-01",
+        on_issue="ignore",
+        receipts=ReceiptMode.INCLUDE,
+    )
+
+    assert len(result.receipts.entries) == 1
+    receipt = result.receipts.entries[0]
+    assert isinstance(receipt, StoreExcerptReceipt)
+    assert receipt.authorship is ReceiptAuthorship.STORE_EXCERPT
+    assert receipt.authorship.value == "store_excerpt"
+    assert receipt.store_path == mounted.store_root
+    assert receipt.origin.source_path == str(mounted.store_root)
+    assert receipt.executed_query.stations == ("B1",)
+    assert receipt.executed_query.products == ("discharge_daily_mean",)
+    assert receipt.format_version == 12
+    assert receipt.source_vintage == date(2024, 6, 1)
+    excerpt = pl.read_parquet(BytesIO(receipt.content))
+    assert excerpt["value"].to_list() == [18.2]
+    assert excerpt["raw_value"].to_list() == [18.2]
 
 
 def _hydat(path: Path) -> None:

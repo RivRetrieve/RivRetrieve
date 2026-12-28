@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
@@ -10,17 +11,23 @@ import polars as pl
 import pytest
 
 import rivretrieve as rr
-from rivretrieve._internal import discovery
 from rivretrieve._internal.conversion import convert
 from rivretrieve._internal.engine import Unit
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.source_series import EvidenceFact, PhysicalFacts, admission, known
+from rivretrieve._internal.source_series import EvidenceFact, OutcomeStatus, PhysicalFacts, admission, known
 from rivretrieve._internal.store import ObservationStoreRefusedError, StoreRoot
 from rivretrieve._internal.store.accumulation import StoreUpdate, accumulate
+from tests._synthetic import (
+    ScriptedTransport,
+    SyntheticObservationRow,
+    SyntheticProviderFixture,
+    live_hydro_spec,
+    synthetic_json_document,
+    synthetic_series_payload,
+)
 from tests.test_internal_conversion import _config, _product, _window
 from tests.test_source_series_store import _definition, _query, _success
-from tests.usgs_modern_recordings import ModernReplay
 
 
 @pytest.mark.parametrize(
@@ -79,14 +86,37 @@ def test_accumulation_rejects_copied_internal_normalization_contradiction(tmp_pa
     assert not store.exists()
 
 
-@pytest.mark.recorded("tests/test_data/usgs_modern_skip_geometry")
-def test_public_recorded_bundle_import_refuses_scale_changed_facts(monkeypatch, tmp_path, retained_evidence_root: Path):
-    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
-    monkeypatch.setattr(
-        discovery, "HttpClient", lambda: ModernReplay("daily-07374000-docs-2023", evidence_root=retained_evidence_root)
+def _single_day_cfs_transport() -> ScriptedTransport:
+    return ScriptedTransport(
+        lambda _req: synthetic_json_document(
+            [
+                synthetic_series_payload(
+                    station_id="S1",
+                    product_id="discharge_daily_mean",
+                    published_id="ts-s1-daily",
+                    variant="ts-s1-daily",
+                    observations=[
+                        SyntheticObservationRow(time=datetime(2023, 1, 1), value=100.0, time_zone="unknown"),
+                    ],
+                )
+            ]
+        )
+    )
+
+
+def test_public_recorded_bundle_import_refuses_scale_changed_facts(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    mounted = synthetic_provider.mount_live(
+        live_hydro_spec(source_unit="ft3/s"),
+        transport=_single_day_cfs_transport(),
     )
     selection = rr.find(
-        provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean"
+        provider=str(mounted.provider_id),
+        station="S1",
+        quantity="discharge",
+        frequency="P1D",
+        statistic="mean",
     )
     result = rr.fetch(selection, start="2023-01-01", end="2023-01-01", receipts=True, cache="reuse")
     output = BytesIO()
@@ -97,7 +127,7 @@ def test_public_recorded_bundle_import_refuses_scale_changed_facts(monkeypatch, 
                 manifest = json.loads(body)
                 for definition in manifest["series"]:
                     for fact in definition["facts"]:
-                        if fact["source_unit"]["value"] == "ft^3/s":
+                        if fact["source_unit"]["value"] == "ft3/s":
                             fact["normalized_unit"] = "m3/s"
                 body = json.dumps(manifest).encode()
             target.writestr(name, body)
@@ -107,26 +137,13 @@ def test_public_recorded_bundle_import_refuses_scale_changed_facts(monkeypatch, 
 
 @pytest.mark.parametrize("policy", ["raise", "warn", "ignore"])
 @pytest.mark.parametrize("answer_rows", ["nonempty", "empty", "unsupported_empty"])
-@pytest.mark.recorded("tests/test_data/usgs_modern_skip_geometry")
 def test_public_recorded_conversion_rejects_internal_scale_change_under_every_policy(
-    monkeypatch, tmp_path, policy, answer_rows, retained_evidence_root: Path
-):
-    from rivretrieve._internal.providers.usgs_nwis.declaration import declaration
-    from tests.usgs_modern_recordings import ModernReplay
-
-    stages = declaration.observations.stages
-    original_fetch = stages.fetch
-    original = stages.parse
-    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
-    monkeypatch.setattr(
-        discovery, "HttpClient", lambda: ModernReplay("daily-07374000-docs-2023", evidence_root=retained_evidence_root)
-    )
-
-    def fetch_without_interpretations(*args, **kwargs):
-        return replace(original_fetch(*args, **kwargs), interpretations=())
-
-    def corrupt_parse(payload, config):
-        parsed = original(payload, config)
+    policy: str,
+    answer_rows: str,
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    def corrupt_parse(parsed, payload, config):
+        del payload, config
         definitions = tuple(
             item.model_copy(
                 update={"facts": tuple(fact.model_copy(update={"normalized_unit": "m3/s"}) for fact in item.facts)}
@@ -134,8 +151,6 @@ def test_public_recorded_conversion_rejects_internal_scale_change_under_every_po
             for item in parsed.series
         )
         if answer_rows in ("empty", "unsupported_empty"):
-            from rivretrieve._internal.source_series import OutcomeStatus
-
             return replace(
                 parsed,
                 series=definitions,
@@ -154,24 +169,17 @@ def test_public_recorded_conversion_rejects_internal_scale_change_under_every_po
             )
         return replace(parsed, series=definitions)
 
-    monkeypatch.setattr(stages, "fetch", staticmethod(fetch_without_interpretations))
-    monkeypatch.setattr(stages, "parse", staticmethod(corrupt_parse))
-    # Compose only the recorded provider; unrelated catalogue regeneration must
-    # not intercept this real public parse-to-result contract regression.
-    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
-    from rivretrieve._internal.registry import ProviderRegistry
-
-    registry = ProviderRegistry()
-    registry.register(
-        "usgs_nwis",
-        load_packaged_catalogue_artifact(declaration.catalogue, on_issue="raise"),
-        engine_provider_module=stages,
+    mounted = synthetic_provider.mount_live(
+        live_hydro_spec(source_unit="ft3/s"),
+        transport=_single_day_cfs_transport(),
+        parse_hook=corrupt_parse,
     )
-    monkeypatch.setattr(discovery, "_registry", registry)
-    monkeypatch.setattr(discovery, "_provider_lookup", registry.get)
-    monkeypatch.setattr(discovery, "_ensure_default_providers_registered", lambda: None)
     selection = rr.find(
-        provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean"
+        provider=str(mounted.provider_id),
+        station="S1",
+        quantity="discharge",
+        frequency="P1D",
+        statistic="mean",
     )
     with pytest.raises(FatalContractError, match="admitted|normaliz") as raised:
         result = rr.fetch(selection, start="2023-01-01", end="2023-01-01", cache="bypass", on_issue=policy)
