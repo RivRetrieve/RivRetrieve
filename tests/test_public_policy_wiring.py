@@ -392,7 +392,7 @@ def test_record_observations_threads_max_quota_wait_cli_and_api(
     monkeypatch.setattr(
         record_observations,
         "record_observations",
-        lambda provider_id, stations, products, start, end, out_dir, name, credentials=(), transport=None, *, variants=(), max_quota_wait=None, policy=None, wait_budget=None: (
+        lambda provider_id, stations, products, start, end, out_dir, name, credentials=(), transport=None, *, variants=(), max_quota_wait=None, policy=None, wait_budget=None, credential_names=None: (
             captured_args.append((max_quota_wait, policy, wait_budget)) or ()
         ),
     )

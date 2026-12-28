@@ -640,7 +640,8 @@ def test_packaged_catalogue_discovery_and_metadata_contracts() -> None:
     providers = rr.providers()
     assert "is_imo" in providers["provider_id"].to_list()
     provider_row = providers.filter(pl.col("provider_id") == "is_imo").row(0, named=True)
-    assert provider_row["credentials"] == []
+    assert provider_row["required_credentials"] == []
+    assert provider_row["optional_credentials"] == []
 
     descriptor = rr.describe("is_imo")
     assert descriptor["license"] == LICENSE_TEXT

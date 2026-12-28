@@ -24,7 +24,12 @@ def test_ee_est_offline_discovery_stations_products_metadata_and_predicates(
 
     providers = rr.providers()
     row = providers.filter(pl.col("provider_id") == "ee_est").row(0, named=True)
-    assert row == {"provider_id": "ee_est", "credentials": [], "access": "open"}
+    assert row == {
+        "provider_id": "ee_est",
+        "required_credentials": [],
+        "optional_credentials": [],
+        "access": "open",
+    }
 
     products = set(rr.products("ee_est"))
     assert products == {

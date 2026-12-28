@@ -154,6 +154,7 @@ def build_catalogue(output_path: Path) -> None:
                 "retrieval": not isinstance(declaration.observations, CatalogueOnly),
                 "bulk": isinstance(declaration.observations, BulkStore),
                 "credentials": list(declaration.required_credentials),
+                "optional_credentials": list(declaration.optional_credentials),
             }
         )
         import rivretrieve as rr

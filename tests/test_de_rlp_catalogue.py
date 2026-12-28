@@ -369,7 +369,8 @@ def test_packaged_de_rlp_catalogue_discovery_metadata_and_policy() -> None:
     assert providers.height == 1
     assert providers.row(0, named=True) == {
         "provider_id": "de_rlp",
-        "credentials": [],
+        "required_credentials": [],
+        "optional_credentials": [],
         "access": "open",
     }
 

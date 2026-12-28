@@ -343,15 +343,23 @@ affected requests stop early and raise or record a bounded failure according to
 ## Supplied credentials
 
 Norway (`no_nve`) requires `NVE_API_KEY`; Brazil (`br_ana`) requires
-`ANA_IDENTIFICADOR` and `ANA_SENHA`. Set values in the process environment or a
-working-directory `.env` file. Environment values take precedence; a blank value
-counts as missing. Keep secrets out of scripts and version control.
-[.env.example](../.env.example) lists the required names.
+`ANA_IDENTIFICADOR` and `ANA_SENHA`. Some open providers also accept optional
+credentials for higher rate limits while working anonymously without them:
+`usgs_nwis` accepts an optional `USGS_API_KEY`. Set values in the process
+environment or a working-directory `.env` file. Environment values take
+precedence; a blank value counts as missing. Keep secrets out of scripts and
+version control. [.env.example](../.env.example) lists all declared required and
+optional variable names.
 
-`providers()` reports required variable names and whether they are present; it does
-not establish that an agency accepts them. Required credentials are checked even
-for cache reads. Mixed-provider requests check all selected providers before any
-retrieval starts.
+`providers()` returns `provider_id`, `required_credentials`,
+`optional_credentials`, and `access` without contacting any agency. For
+required-credential providers, `access` is `"ready"` or
+`"missing <variable names>"`; for open providers without credentials, it is
+`"open"`; for optional-only providers such as `usgs_nwis`, it is
+`"open (anonymous)"` when unset or blank and `"open (keyed)"` when set locally.
+Local presence does not establish that an agency accepts a credential. Required
+credentials are checked even for cache reads, and mixed-provider requests check
+all selected providers before any retrieval starts.
 
 ## Request policies and rate limits
 

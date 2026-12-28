@@ -183,7 +183,66 @@ def test_documentation_requires_generated_coverage_map(tmp_path, monkeypatch):
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
 def test_generated_reference_is_current():
     namespace = runpy.run_path(str(ROOT / "scripts/generate_reference.py"))
-    assert (ROOT / "docs/_generated/reference-tables.md").read_text() == namespace["render_tables"]()
+    rendered = namespace["render_tables"]()
+    assert (ROOT / "docs/_generated/reference-tables.md").read_text() == rendered
+    usgs_rows = [line for line in rendered.splitlines() if line.startswith("| `usgs_nwis` | live |")]
+    assert len(usgs_rows) == 1
+    assert "`USGS_API_KEY` (optional)" in usgs_rows[0]
+
+
+def test_service_policies_generator_handles_optional_credentials_without_anonymous_recommendations(monkeypatch):
+    import importlib.util
+    from types import SimpleNamespace
+
+    from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
+
+    spec = importlib.util.spec_from_file_location("generate_reference_mod", ROOT / "scripts/generate_reference.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    opt_only_service = PublisherServicePolicy(
+        service_id="zz_opt.api",
+        host_origins=("https://opt.example.test",),
+        operations=("observations",),
+        recommendations=OperatingRecommendation(0.5, 2),
+    )
+    mixed_service = PublisherServicePolicy(
+        service_id="zz_mixed.api",
+        host_origins=("https://mixed.example.test",),
+        operations=("observations",),
+        recommendations=OperatingRecommendation(0.5, 2),
+        anonymous_recommendations=OperatingRecommendation(1.0, 1),
+    )
+    synthetic = (
+        SimpleNamespace(
+            provider_id="zz_opt",
+            declaration=SimpleNamespace(
+                required_credentials=(),
+                optional_credentials=("ZZ_OPT_KEY",),
+                service_policies=(opt_only_service,),
+            ),
+        ),
+        SimpleNamespace(
+            provider_id="zz_mixed",
+            declaration=SimpleNamespace(
+                required_credentials=("ZZ_REQ_KEY",),
+                optional_credentials=("ZZ_OPT_KEY",),
+                service_policies=(mixed_service,),
+            ),
+        ),
+    )
+    monkeypatch.setattr(mod, "load_manifest", lambda _: synthetic)
+    table = mod.render_service_policies_table()
+    rows = [line for line in table.splitlines() if line.startswith("| [`")]
+    tiers_by_service = {}
+    for row in rows:
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+        tiers_by_service.setdefault(cells[1].strip("`"), []).append(cells[2])
+    assert tiers_by_service == {
+        "zz_opt.api": ["anonymous", "keyed"],
+        "zz_mixed.api": ["keyed"],
+    }
 
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")

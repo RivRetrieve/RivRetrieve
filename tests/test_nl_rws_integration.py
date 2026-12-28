@@ -113,7 +113,8 @@ def test_public_discovery_exposes_nl_rws_catalogue_and_descriptor() -> None:
     providers = rr.providers()
     row = providers.filter(providers["provider_id"] == "nl_rws")
     assert row.height == 1
-    assert row["credentials"].to_list() == [[]]
+    assert row["required_credentials"].to_list() == [[]]
+    assert row["optional_credentials"].to_list() == [[]]
     assert row["access"].to_list() == ["open"]
 
     products = rr.products(provider="nl_rws")

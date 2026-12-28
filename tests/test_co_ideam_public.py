@@ -66,7 +66,12 @@ def test_public_all_20_products_units_provenance_and_predicate_selection(
 
     providers_df = rr.providers()
     ideam_row = providers_df.filter(pl.col("provider_id") == "co_ideam").row(0, named=True)
-    assert ideam_row == {"provider_id": "co_ideam", "credentials": [], "access": "open"}
+    assert ideam_row == {
+        "provider_id": "co_ideam",
+        "required_credentials": [],
+        "optional_credentials": [],
+        "access": "open",
+    }
     assert len(rr.products("co_ideam")) == 20
 
     url_to_body: dict[str, bytes] = {}

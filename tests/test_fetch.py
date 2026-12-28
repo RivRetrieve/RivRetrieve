@@ -1156,13 +1156,19 @@ def test_providers_declares_credentials_without_exposing_values(
     result = rr.providers()
 
     assert isinstance(result, pl.DataFrame)
-    assert result.columns == ["provider_id", "credentials", "access"]
+    assert result.columns == ["provider_id", "required_credentials", "optional_credentials", "access"]
     keyed = result.filter(pl.col("provider_id") == "zz_keyed").row(0, named=True)
-    assert keyed == {"provider_id": "zz_keyed", "credentials": ["SYNTH_KEY"], "access": "ready"}
+    assert keyed == {
+        "provider_id": "zz_keyed",
+        "required_credentials": ["SYNTH_KEY"],
+        "optional_credentials": [],
+        "access": "ready",
+    }
     dual = result.filter(pl.col("provider_id") == "zz_dual").row(0, named=True)
     assert dual == {
         "provider_id": "zz_dual",
-        "credentials": ["SYNTH_USER", "SYNTH_PASS"],
+        "required_credentials": ["SYNTH_USER", "SYNTH_PASS"],
+        "optional_credentials": [],
         "access": "missing SYNTH_USER, SYNTH_PASS",
     }
     assert "secret-sentinel" not in str(result)

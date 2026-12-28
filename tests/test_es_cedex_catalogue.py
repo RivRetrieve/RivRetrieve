@@ -340,7 +340,8 @@ def test_packaged_catalogue_discovery_metadata_policy_and_observation_refusal(
     providers = rr.providers()
     row = providers.filter(pl.col("provider_id") == "es_cedex").row(0, named=True)
     assert row["access"] == "open"
-    assert row["credentials"] == []
+    assert row["required_credentials"] == []
+    assert row["optional_credentials"] == []
     assert sorted(rr.products("es_cedex")) == ["altura", "caudal"]
 
     sel = rr.find(provider="es_cedex")

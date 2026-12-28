@@ -91,13 +91,14 @@ def render_tables() -> str:
         (
             "\n## Shipped software capabilities\n",
             "The table uses the built-in manifest and declarations, not source probes. "
-            "Credential names are requirements, not a readiness or successful-access test. "
+            "Credential names list declared required and optional environment variables; "
+            "this table is not a readiness or successful-access test. "
             "Bulk retrieval needs explicit `download()` consent before a store exists.\n",
             "Counts describe packaged inventory accounting only. They do not establish "
             "countrywide completeness, continuous history or present-day source access. "
             "Pair counts describe access routes, not concrete source-series counts or admission. "
             "See the [provider handoff](index.md#river-data-and-where-to-find-them) for ownership and coverage qualifications.\n",
-            "| Provider | Observation kind | Required credential variables | Stations | Available pairs | Unknown pairs | Unavailable pairs |\n"
+            "| Provider | Observation kind | Credential variables | Stations | Available pairs | Unknown pairs | Unavailable pairs |\n"
             "| --- | --- | --- | ---: | ---: | ---: | ---: |",
         )
     )
@@ -113,7 +114,11 @@ def render_tables() -> str:
             label = "catalogue-only"
         else:
             raise TypeError(f"Unrecognized provider kind: {type(kind)}")
-        credentials = ", ".join(f"`{name}`" for name in declaration.required_credentials) or "none"
+        credential_items = [
+            *(f"`{name}`" for name in declaration.required_credentials),
+            *(f"`{name}` (optional)" for name in declaration.optional_credentials),
+        ]
+        credentials = ", ".join(credential_items) or "none"
         stations = pl.read_parquet(declaration.catalogue / "stations.parquet").height
         pairs = pl.read_parquet(declaration.catalogue / "station_products.parquet")
         counts = [
@@ -245,10 +250,10 @@ def render_service_policies_table() -> str:
     for declared in load_manifest(BUILTIN_PROVIDER_IDS):
         provider_id = declared.provider_id
         for service in declared.declaration.service_policies:
-            if service.anonymous_recommendations is not None:
-                tiers: tuple[AuthTier, ...] = (AuthTier.ANONYMOUS, AuthTier.KEYED)
-            elif declared.declaration.required_credentials:
-                tiers = (AuthTier.KEYED,)
+            if declared.declaration.required_credentials:
+                tiers: tuple[AuthTier, ...] = (AuthTier.KEYED,)
+            elif declared.declaration.optional_credentials or service.anonymous_recommendations is not None:
+                tiers = (AuthTier.ANONYMOUS, AuthTier.KEYED)
             else:
                 tiers = (AuthTier.PUBLIC,)
 

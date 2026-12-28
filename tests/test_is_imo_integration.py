@@ -78,7 +78,8 @@ def test_is_imo_discovery_providers_products_lazy_import_and_parse_contract() ->
 
     providers = rr.providers()
     row = providers.filter(pl.col("provider_id") == "is_imo").row(0, named=True)
-    assert row["credentials"] == []
+    assert row["required_credentials"] == []
+    assert row["optional_credentials"] == []
     assert row["access"] == "open"
 
     products = rr.products("is_imo")

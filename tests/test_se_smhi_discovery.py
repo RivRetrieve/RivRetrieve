@@ -47,7 +47,12 @@ def test_discovery_metadata_and_predicates_remain_offline(
 
     providers_df = rr.providers()
     smhi_row = providers_df.filter(pl.col("provider_id") == "se_smhi").row(0, named=True)
-    assert smhi_row == {"provider_id": "se_smhi", "credentials": [], "access": "open"}
+    assert smhi_row == {
+        "provider_id": "se_smhi",
+        "required_credentials": [],
+        "optional_credentials": [],
+        "access": "open",
+    }
 
     assert set(rr.products("se_smhi")) == {
         "discharge_daily",

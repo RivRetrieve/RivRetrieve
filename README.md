@@ -30,7 +30,8 @@ RivRetrieve focuses on time series of discharge, stage and water temperature.
 It leaves source quality judgements and study suitability to the reader. Think of RivRetrieve as
 a bridge between the original provider and the user.
 
-Some providers require credentials. See the [usage guide](https://rivretrieve.github.io/usage/#supplied-credentials)
+Some providers require credentials, and some open providers accept an optional API key
+for higher rate limits. See the [usage guide](https://rivretrieve.github.io/usage/#supplied-credentials)
 for how to supply them.
 
 <details>
@@ -80,7 +81,7 @@ for how to supply them.
 | Thailand | Hydro-Informatics Institute (HII), ThaiWater | `th_thaiwater` | 825 | Open |
 | United Kingdom | Environment Agency (England), Hydrology API | `uk_ea` | 2,984 | Open |
 | United Kingdom | UK National River Flow Archive (UK Centre for Ecology & Hydrology) | `uk_nrfa` | 1,604 | Open |
-| United States | U.S. Geological Survey (USGS) | `usgs_nwis` | 29,370 | Open |
+| United States | U.S. Geological Survey (USGS) | `usgs_nwis` | 29,370 | Open (optional API key) |
 
 Station counts show gauges with supported series in the packaged catalogues, not guaranteed current data availability.
 See the Argentine provider guides for [`ar_ina`](https://rivretrieve.github.io/providers/ar_ina/) and [`ar_snih`](https://rivretrieve.github.io/providers/ar_snih/) network scope, stage references and limitations.

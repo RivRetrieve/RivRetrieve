@@ -264,7 +264,10 @@ or partial result.
 
 Personal credentials are not required for modest public requests. An optional
 `USGS_API_KEY` can be supplied through the environment or working-directory
-`.env` file; RivRetrieve sends it only to `api.waterdata.usgs.gov`. Anonymous
+`.env` file; RivRetrieve sends it only to `api.waterdata.usgs.gov`.
+`rr.providers()` reports `open (anonymous)` when `USGS_API_KEY` is unset or
+blank and `open (keyed)` when it is present locally; it does not authenticate
+with USGS or prove that the key is accepted. Anonymous
 requests under `usgs_nwis.waterdata` run under a conservative operating pace, while
 keyed requests declare USGS's 1,000 requests/hour `ACCOUNT` allowance; callers with
 agency-granted higher keyed limits can declare an explicit `AccountQuotaAllowance`

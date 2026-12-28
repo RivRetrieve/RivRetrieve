@@ -19,8 +19,12 @@ The identifiers and names come from the
 ## Download the data
 
 Install RivRetrieve and matplotlib with `uv add rivretrieve matplotlib`. Run the
-Python blocks below in order in the same session. Retrieval needs network access but
-no credentials. Keep gauge identifiers as strings so their leading zeros survive.
+Python blocks below in order in the same session. Retrieval needs network access and
+no required credentials; for larger multi-gauge downloads, you can set an optional
+`USGS_API_KEY` for higher rate limits (see
+[Supplied credentials](../usage.md#supplied-credentials) and the
+[USGS provider page](../providers/usgs_nwis.md)). Keep gauge identifiers as strings
+so their leading zeros survive.
 
 `find` filters the packaged catalogue, `pick` keeps our three gauges and `fetch`
 downloads the days from `start` to `end`, both included. Leave `end` out to get

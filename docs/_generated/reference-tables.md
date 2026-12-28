@@ -148,11 +148,11 @@ Returned by `annotations(value)` when `schema` is omitted. `unmeasured_count` co
 
 ## Shipped software capabilities
 
-The table uses the built-in manifest and declarations, not source probes. Credential names are requirements, not a readiness or successful-access test. Bulk retrieval needs explicit `download()` consent before a store exists.
+The table uses the built-in manifest and declarations, not source probes. Credential names list declared required and optional environment variables; this table is not a readiness or successful-access test. Bulk retrieval needs explicit `download()` consent before a store exists.
 
 Counts describe packaged inventory accounting only. They do not establish countrywide completeness, continuous history or present-day source access. Pair counts describe access routes, not concrete source-series counts or admission. See the [provider handoff](index.md#river-data-and-where-to-find-them) for ownership and coverage qualifications.
 
-| Provider | Observation kind | Required credential variables | Stations | Available pairs | Unknown pairs | Unavailable pairs |
+| Provider | Observation kind | Credential variables | Stations | Available pairs | Unknown pairs | Unavailable pairs |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
 | `ar_ina` | live | none | 829 | 2611 | 8166 | 0 |
 | `ar_snih` | live | none | 778 | 3665 | 3337 | 0 |
@@ -196,7 +196,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `th_thaiwater` | live | none | 825 | 1096 | 554 | 0 |
 | `uk_ea` | live | none | 2984 | 0 | 12502 | 0 |
 | `uk_nrfa` | live | none | 1604 | 9052 | 0 | 0 |
-| `usgs_nwis` | live | none | 29625 | 63469 | 0 | 114281 |
+| `usgs_nwis` | live | `USGS_API_KEY` (optional) | 29625 | 63469 | 0 | 114281 |
 
 ### Packaged access coordinates
 

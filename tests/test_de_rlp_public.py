@@ -63,7 +63,8 @@ def test_public_providers_and_live_declaration() -> None:
     assert providers.height == 1
     assert providers.row(0, named=True) == {
         "provider_id": "de_rlp",
-        "credentials": [],
+        "required_credentials": [],
+        "optional_credentials": [],
         "access": "open",
     }
     assert isinstance(declaration.observations, LiveStages)

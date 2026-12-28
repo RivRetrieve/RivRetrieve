@@ -27,7 +27,12 @@ def test_ie_opw_offline_discovery_stations_products_metadata_and_predicates(
 
     providers = rr.providers()
     row = providers.filter(pl.col("provider_id") == "ie_opw").row(0, named=True)
-    assert row == {"provider_id": "ie_opw", "credentials": [], "access": "open"}
+    assert row == {
+        "provider_id": "ie_opw",
+        "required_credentials": [],
+        "optional_credentials": [],
+        "access": "open",
+    }
 
     products = set(rr.products("ie_opw"))
     assert products == {

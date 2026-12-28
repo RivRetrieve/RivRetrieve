@@ -48,6 +48,7 @@ export interface Provider {
   retrieval: boolean;
   bulk: boolean;
   credentials: string[];
+  optional_credentials: string[];
 }
 
 export interface StationRecord {

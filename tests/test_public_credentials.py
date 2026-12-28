@@ -265,7 +265,7 @@ def test_committed_environment_template_stays_unresolved_when_copied_unchanged(
     synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    for name in ("NVE_API_KEY", "ANA_IDENTIFICADOR", "ANA_SENHA"):
+    for name in ("NVE_API_KEY", "ANA_IDENTIFICADOR", "ANA_SENHA", "USGS_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     template = Path(__file__).parents[1] / ".env.example"
     (tmp_path / ".env").write_bytes(template.read_bytes())
@@ -273,6 +273,7 @@ def test_committed_environment_template_stays_unresolved_when_copied_unchanged(
     access = dict(rr.providers().select("provider_id", "access").iter_rows())
     assert access["no_nve"] == "missing NVE_API_KEY"
     assert access["br_ana"] == "missing ANA_IDENTIFICADOR, ANA_SENHA"
+    assert access["usgs_nwis"] == "open (anonymous)"
 
     _registry.clear()
     selection = _mount_header_provider(synthetic_provider, key_var="NVE_API_KEY")
@@ -896,8 +897,9 @@ def test_usgs_optional_key_resolution_and_origin_isolation(
     assert handle.optional_credentials == ("USGS_API_KEY",)
     assert rr.providers().row(0, named=True) == {
         "provider_id": "usgs_nwis",
-        "credentials": [],
-        "access": "open",
+        "required_credentials": [],
+        "optional_credentials": ["USGS_API_KEY"],
+        "access": "open (anonymous)" if expected is None else "open (keyed)",
     }
     values = discovery._resolve_credentials(("usgs_nwis",), require_all=True)["usgs_nwis"]
     assert values == ({} if expected is None else {"USGS_API_KEY": expected})
@@ -966,11 +968,138 @@ def test_optional_key_does_not_satisfy_or_block_required_credentials(
     with pytest.raises(MissingCredentialError) as raised:
         discovery._resolve_credentials(("credential_test",), require_all=True)
     assert raised.value.missing_by_provider == {"credential_test": ("REQUIRED_KEY",)}
+    assert rr.providers().filter(pl.col("provider_id") == "credential_test").row(0, named=True) == {
+        "provider_id": "credential_test",
+        "required_credentials": ["REQUIRED_KEY"],
+        "optional_credentials": ["OPTIONAL_KEY"],
+        "access": "missing REQUIRED_KEY",
+    }
     monkeypatch.setenv("REQUIRED_KEY", "required-value")
     monkeypatch.delenv("OPTIONAL_KEY")
+    assert rr.providers().filter(pl.col("provider_id") == "credential_test").row(0, named=True) == {
+        "provider_id": "credential_test",
+        "required_credentials": ["REQUIRED_KEY"],
+        "optional_credentials": ["OPTIONAL_KEY"],
+        "access": "ready",
+    }
     assert discovery._resolve_credentials(("credential_test",), require_all=True) == {
         "credential_test": {"REQUIRED_KEY": "required-value"},
     }
+    monkeypatch.setenv("OPTIONAL_KEY", "optional-value")
+    assert rr.providers().filter(pl.col("provider_id") == "credential_test").row(0, named=True) == {
+        "provider_id": "credential_test",
+        "required_credentials": ["REQUIRED_KEY"],
+        "optional_credentials": ["OPTIONAL_KEY"],
+        "access": "ready",
+    }
+
+
+@pytest.mark.parametrize("status_code", [401, 403])
+@pytest.mark.parametrize("with_key", [True, False])
+@pytest.mark.parametrize("via_by_provider", [False, True])
+def test_optional_credential_auth_failure_diagnostics(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+    status_code: int,
+    with_key: bool,
+    via_by_provider: bool,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("SYNTH_OPT_KEY", raising=False)
+    if with_key:
+        monkeypatch.setenv("SYNTH_OPT_KEY", _SECRET)
+    origin = "https://optional.example.test"
+    synthetic_provider.mount_live(
+        _cred_spec("zz_optional"),
+        base_url=f"{origin}/observations",
+        optional_credentials=("SYNTH_OPT_KEY",),
+        credential_headers=(CredentialHeaderBinding("SYNTH_OPT_KEY", "X-Api-Key", (origin,)),),
+        service_policies=(default_service_policy("zz_optional.api", origin=origin),),
+    )
+    selection = rr.find(
+        provider="zz_optional", station=_STATION, quantity="discharge", frequency="P1D", statistic="mean"
+    )
+
+    class AuthFailureResponse:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            return TransportResponse(
+                content=f"denied {_SECRET}".encode(),
+                status_code=status_code,
+                retrieved_at=datetime(2026, 1, 1, tzinfo=UTC),
+                content_type="text/plain",
+                url=request.url,
+                request_parameters={} if request.params is None else request.params,
+            )
+
+    monkeypatch.setattr(discovery, "HttpClient", AuthFailureResponse)
+
+    if via_by_provider:
+        result = rr.fetch_by_provider(selection, start="2024-01-02", end="2024-01-02", on_issue="ignore")["zz_optional"]
+    else:
+        result = rr.fetch(selection, start="2024-01-02", end="2024-01-02", on_issue="ignore")
+
+    source_issues = tuple(issue for issue in result.issues if issue.code == "source.request_failed")
+    assert len(source_issues) == 1
+    issue = source_issues[0]
+    assert f"HTTP {status_code}" in issue.message
+    assert _SECRET not in repr(result)
+    if with_key:
+        assert "rejected the credential" in issue.message
+        assert "SYNTH_OPT_KEY" in issue.message
+        assert issue.details.get("credential_variables") == ["SYNTH_OPT_KEY"]
+    else:
+        assert "rejected the credential" not in issue.message
+        assert "SYNTH_OPT_KEY" not in issue.message
+        assert "credential_variables" not in issue.details
+
+
+@pytest.mark.parametrize("with_optional", [True, False])
+def test_mixed_required_and_optional_credential_diagnostics(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+    with_optional: bool,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SYNTH_REQ_KEY", "req-secret-sentinel")
+    monkeypatch.delenv("SYNTH_OPT_KEY", raising=False)
+    if with_optional:
+        monkeypatch.setenv("SYNTH_OPT_KEY", "opt-secret-sentinel")
+    origin = "https://mixed.example.test"
+    synthetic_provider.mount_live(
+        _cred_spec("zz_mixed"),
+        base_url=f"{origin}/observations",
+        required_credentials=("SYNTH_REQ_KEY",),
+        optional_credentials=("SYNTH_OPT_KEY",),
+        credential_headers=(
+            CredentialHeaderBinding("SYNTH_REQ_KEY", "X-Req-Key", (origin,)),
+            CredentialHeaderBinding("SYNTH_OPT_KEY", "X-Opt-Key", (origin,)),
+        ),
+        service_policies=(default_service_policy("zz_mixed.api", origin=origin),),
+    )
+    selection = rr.find(provider="zz_mixed", station=_STATION, quantity="discharge", frequency="P1D", statistic="mean")
+
+    class AuthFailureResponse:
+        def send(self, request: TransportRequest) -> TransportResponse:
+            return TransportResponse(
+                content=b"forbidden",
+                status_code=403,
+                retrieved_at=datetime(2026, 1, 1, tzinfo=UTC),
+                content_type="text/plain",
+                url=request.url,
+                request_parameters={} if request.params is None else request.params,
+            )
+
+    monkeypatch.setattr(discovery, "HttpClient", AuthFailureResponse)
+
+    result = rr.fetch(selection, start="2024-01-02", end="2024-01-02", on_issue="ignore")
+    (issue,) = (item for item in result.issues if item.code == "source.request_failed")
+    expected_vars = ["SYNTH_REQ_KEY", "SYNTH_OPT_KEY"] if with_optional else ["SYNTH_REQ_KEY"]
+    assert issue.details.get("credential_variables") == expected_vars
+    assert ", ".join(expected_vars) in issue.message
+    if not with_optional:
+        assert "SYNTH_OPT_KEY" not in issue.message
 
 
 def test_public_exchange_token_cache_shares_refreshes_rotates_and_recovers_across_fetches(

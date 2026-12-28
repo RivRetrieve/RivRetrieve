@@ -112,9 +112,14 @@ def providers() -> pl.DataFrame:
     Returns
     -------
     polars.DataFrame
-        Columns are provider_id (String), credentials (List(String)) and access
-        (String). Rows are sorted by provider_id. Access is "open", "ready",
-        or "missing <variable names>". It does not test source access.
+        Columns are ``provider_id`` (String), ``required_credentials``
+        (List(String)), ``optional_credentials`` (List(String)), and ``access``
+        (String). Rows are sorted by ``provider_id``. ``access`` is ``"open"``
+        when no credentials are declared, ``"ready"`` or
+        ``"missing <variable names>"`` when required credentials are declared,
+        and ``"open (anonymous)"`` or ``"open (keyed)"`` when only optional
+        credentials are declared. Calling ``providers()`` checks local
+        presence only and does not test source access.
 
     Raises
     ------
@@ -124,7 +129,7 @@ def providers() -> pl.DataFrame:
     Notes
     -----
     Reads credential names from declarations and values from the process
-    environment or the working directory .env file. A present environment
+    environment or the working directory ``.env`` file. A present environment
     variable takes precedence, including a blank value. Values are not returned.
     No source request is made.
     """
@@ -132,13 +137,25 @@ def providers() -> pl.DataFrame:
     resolved = _resolve_credentials(_registry.list_provider_ids(), require_all=False)
     rows = []
     for record in _registry.iter_records():
-        names = record.handle.required_credentials
-        missing = tuple(name for name in names if name not in resolved[record.provider_id])
-        access = "open" if not names else f"missing {', '.join(missing)}" if missing else "ready"
-        rows.append((str(record.provider_id), list(names), access))
+        required = record.handle.required_credentials
+        optional = record.handle.optional_credentials
+        present = resolved[record.provider_id]
+        if required:
+            missing = tuple(name for name in required if name not in present)
+            access = f"missing {', '.join(missing)}" if missing else "ready"
+        elif optional:
+            access = "open (keyed)" if any(name in present for name in optional) else "open (anonymous)"
+        else:
+            access = "open"
+        rows.append((str(record.provider_id), list(required), list(optional), access))
     return pl.DataFrame(
         rows,
-        schema={"provider_id": pl.Utf8, "credentials": pl.List(pl.Utf8), "access": pl.Utf8},
+        schema={
+            "provider_id": pl.Utf8,
+            "required_credentials": pl.List(pl.Utf8),
+            "optional_credentials": pl.List(pl.Utf8),
+            "access": pl.Utf8,
+        },
         orient="row",
     )
 
@@ -1540,6 +1557,7 @@ def fetch(
     credentials = _resolve_credentials(provider_ids, require_all=True)
     provider_id = provider_ids[0]
     cred_values = credentials[provider_id]
+    active_credential_names = tuple(cred_values)
     del credentials
     service_policies = _resolve_provider_service_policies(
         provider_id,
@@ -1588,6 +1606,7 @@ def fetch(
             cache=cache,
             store=_resolve_store_root(provider_id, _registry.get(provider_id)._store_root),
             on_issue="ignore",
+            credential_names=active_credential_names,
             service_policies=service_policies,
             service_transports=service_transports,
             default_service_id=default_service_id,
@@ -1667,6 +1686,7 @@ def fetch_by_provider(
     _ensure_default_providers_registered()
     _require_cache_mode_available(provider_ids, cache)
     credentials = _resolve_credentials(provider_ids, require_all=True)
+    credential_names_by_provider = {pid: tuple(credentials[pid]) for pid in provider_ids}
     resolved_policies = {
         pid: _resolve_provider_service_policies(
             pid,
@@ -1728,6 +1748,7 @@ def fetch_by_provider(
                 cache=cache,
                 store=_resolve_store_root(provider_id, _registry.get(provider_id)._store_root),
                 on_issue="ignore",
+                credential_names=credential_names_by_provider[provider_id],
                 service_policies=pid_policies,
                 service_transports=service_transports_by_provider.get(provider_id),
                 default_service_id=next(iter(pid_policies)),
@@ -2128,6 +2149,7 @@ def _fetch_provider_series(
     cache: CacheMode,
     store: StoreRoot,
     on_issue: OnIssue,
+    credential_names: tuple[str, ...] | None = None,
     service_policies: Mapping[str, EffectiveServicePolicy] | None = None,
     service_transports: Mapping[str, Transport] | None = None,
     default_service_id: str | None = None,
@@ -2210,6 +2232,7 @@ def _fetch_provider_series(
         scope=selection.scope.model_copy(update={"provider_ids": (provider_id,)}),
         known_series=known_for_provider,
         inventories=inventories_for_provider,
+        credential_names=credential_names,
         service_policies=service_policies,
         service_transports=service_transports,
         default_service_id=default_service_id,
