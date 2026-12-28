@@ -1,63 +1,40 @@
 """Public local bulk queries expose outcomes even without observation rows."""
 
-from datetime import datetime
-from pathlib import Path
+from __future__ import annotations
+
+from datetime import date, datetime
 
 import pytest
 
 import rivretrieve as rr
-from rivretrieve._internal import discovery
-from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
-from rivretrieve._internal.registry import ProviderRegistry
 from rivretrieve._internal.source_series import OutcomeStatus
-from tests.test_ca_eccc_boundary_probe import _compiled_derived_store
-from tests.test_pl_imgw_boundary_probe import _compiled_store
-
-
-@pytest.mark.parametrize(
-    "provider",
-    [
-        pytest.param("ca_eccc", marks=pytest.mark.derived("tests/test_data/ca_eccc_02GA010_2020_01_derived_input.zip")),
-        pytest.param("pl_imgw", marks=pytest.mark.recorded("tests/test_data/pl_imgw_codz_2022_01.recording.json")),
-    ],
+from tests._synthetic import (
+    SyntheticProviderFixture,
+    bulk_stage_spec,
+    default_bulk_stage_rows,
+    forbidden_transport,
 )
+
+
+@pytest.mark.parametrize("source_vintage", [date(2026, 1, 1), None], ids=["dated", "undated"])
 @pytest.mark.parametrize("scenario", ["success", "empty", "explicit", "mixed"])
 def test_public_compiled_queries_report_success_empty_and_unsettled_explicit_identity(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    provider: str,
+    synthetic_provider: SyntheticProviderFixture,
+    source_vintage: date | None,
     scenario: str,
-    retained_evidence_root: Path,
 ) -> None:
-    if provider == "ca_eccc":
-        from rivretrieve._internal.providers.ca_eccc.config import config
-        from rivretrieve._internal.providers.ca_eccc.declaration import declaration
-
-        store = _compiled_derived_store(tmp_path, retained_evidence_root / "tests/test_data")
-        station, inside, outside = "02GA010", "2020-01-01", "2020-02-01"
-    else:
-        from rivretrieve._internal.providers.pl_imgw.config import config
-        from rivretrieve._internal.providers.pl_imgw.declaration import declaration
-
-        store = _compiled_store(retained_evidence_root, tmp_path)
-        station, inside, outside = "154210010", "2021-11-01", "2021-12-01"
-    registry = ProviderRegistry()
-    registry.register(
-        provider,
-        load_packaged_catalogue_artifact(declaration.catalogue, on_issue="raise"),
-        bulk_config=config,
-        observation_store=store,
+    provider_id = "zz_bulk_dated" if source_vintage is not None else "zz_bulk_undated"
+    station, inside, outside = "B1", "2020-01-01", "2020-02-01"
+    spec = bulk_stage_spec(provider_id, station_id=station)
+    synthetic_provider.mount_bulk(
+        spec,
+        rows=default_bulk_stage_rows(station),
+        precompile=True,
+        source_vintage=source_vintage,
+        transport=forbidden_transport("Explicit local bulk retrieval must not contact observation services"),
     )
-    monkeypatch.setattr(discovery, "_registry", registry)
-    monkeypatch.setattr(discovery, "_provider_lookup", registry.get)
-    monkeypatch.setattr(discovery, "_ensure_default_providers_registered", lambda: None)
 
-    class NoNetwork:
-        def send(self, request):
-            pytest.fail("Explicit local bulk retrieval must not contact observation services")
-
-    monkeypatch.setattr(discovery, "HttpClient", NoNetwork)
-    selection = rr.find(provider=provider, station=station, quantity="stage")
+    selection = rr.find(provider=provider_id, station=station, quantity="stage")
     successful = rr.fetch(selection, start=inside, end=inside, on_issue="ignore")
     assert successful.data.height == 1
     if scenario == "success":

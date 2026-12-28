@@ -19,6 +19,18 @@ from rivretrieve._internal.catalogues.artifact import (
 from rivretrieve._internal.catalogues.evidence import CatalogueEvidence
 from rivretrieve._internal.catalogues.schemas import AvailabilityDtype
 from rivretrieve._internal.registry import ProviderRegistry, _ProviderHandle, _registry
+from tests._synthetic.fixtures import (
+    scripted_transport as scripted_transport,
+)
+from tests._synthetic.fixtures import (
+    synthetic_bulk_store_cache as synthetic_bulk_store_cache,
+)
+from tests._synthetic.fixtures import (
+    synthetic_catalogue_cache as synthetic_catalogue_cache,
+)
+from tests._synthetic.fixtures import (
+    synthetic_provider as synthetic_provider,
+)
 
 
 @pytest.fixture(autouse=True)

@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from rivretrieve._internal.catalogues.plugin import try_load_catalogue_plugin
+from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from tests._distribution import InstalledDistribution
 from tests._provenance import (
     BOUNDED_EVIDENCE_EXTRACTION_LIMIT,
@@ -38,11 +40,26 @@ _CANONICAL_CATALOGUE_FILES = {
 }
 
 
+def _expected_extra_packaged_files(provider_id: str) -> tuple[str, ...]:
+    plugin = try_load_catalogue_plugin(provider_id)
+    if plugin is not None:
+        return plugin.extra_packaged_files
+    if provider_id == "usgs_nwis":
+        return ("monitoring_locations.json",)
+    if provider_id in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}:
+        return ("station_codes.json",)
+    return ()
+
+
 def test_wheel_carries_every_manifest_catalogue(direct_distribution: InstalledDistribution) -> None:
     repository = Path(__file__).parents[1]
+    sample_provider = BUILTIN_PROVIDER_IDS[0]
+    expected_extra_by_provider = {
+        provider_id: _expected_extra_packaged_files(provider_id) for provider_id in BUILTIN_PROVIDER_IDS
+    }
 
     expected_descriptor = json.loads(
-        (repository / "src/rivretrieve/_internal/providers/usgs_nwis/catalogue/croissant.json").read_text()
+        (repository / f"src/rivretrieve/_internal/providers/{sample_provider}/catalogue/croissant.json").read_text()
     )
     verification = f"""
 import json
@@ -69,7 +86,7 @@ def artifact(provider):
     return load_packaged_catalogue_artifact(Path(str(provider_root.joinpath(provider, "catalogue"))), on_issue="raise")
 
 before_describe = set(sys.modules)
-assert rivretrieve.describe("usgs_nwis") == json.loads({json.dumps(expected_descriptor)!r})
+assert rivretrieve.describe({sample_provider!r}) == json.loads({json.dumps(expected_descriptor)!r})
 assert not {{name.split(".")[0] for name in set(sys.modules) - before_describe}} - sys.stdlib_module_names - {{"rivretrieve"}}
 assert "mlcroissant" not in sys.modules
 provider_frame = rivretrieve.providers()
@@ -92,12 +109,13 @@ else:
 stations = rivretrieve.as_frame(rivretrieve.find())
 assert set(stations["provider_id"]) == set(provider_ids)
 provider_root = files("rivretrieve._internal.providers")
+expected_extra = {expected_extra_by_provider!r}
 for provider_id in provider_ids:
     catalogue = provider_root.joinpath(provider_id, "catalogue")
     packaged_names = {{item.name for item in catalogue.iterdir()}}
     assert {_CANONICAL_CATALOGUE_FILES!r} <= packaged_names, (provider_id, packaged_names)
-    if provider_id in {{"ar_snih", "de_bayern", "is_imo"}}:
-        assert "station_codes.json" in packaged_names
+    for extra_name in expected_extra[provider_id]:
+        assert extra_name in packaged_names, (provider_id, extra_name, packaged_names)
     assert "source_series.json" not in packaged_names
     assert "native.parquet" not in packaged_names
     assert rivretrieve.describe(provider_id) == json.loads(catalogue.joinpath("croissant.json").read_text())
