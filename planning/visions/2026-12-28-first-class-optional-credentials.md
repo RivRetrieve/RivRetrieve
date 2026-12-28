@@ -1,7 +1,7 @@
 # First-Class Optional Credentials
 
 - **Associated discussion issue:** [RivRetrieve/RivRetrieve#1639](https://github.com/RivRetrieve/RivRetrieve/issues/1639) (Effort 3 of Program [#1636](https://github.com/RivRetrieve/RivRetrieve/issues/1636); addresses the optional-key visibility feedback in [#1631](https://github.com/RivRetrieve/RivRetrieve/issues/1631))
-- **Completion scope:** Implementing and merging this vision completes [#1639](https://github.com/RivRetrieve/RivRetrieve/issues/1639). It does not close [#1631](https://github.com/RivRetrieve/RivRetrieve/issues/1631) (which also covers the `usgs_nwis` → `us_usgs` naming feedback handled in [#1645](https://github.com/RivRetrieve/RivRetrieve/issues/1645)).
+- **Completion scope:** Implementing and merging this vision completes [#1639](https://github.com/RivRetrieve/RivRetrieve/issues/1639). It leaves [#1631](https://github.com/RivRetrieve/RivRetrieve/issues/1631) open (which also covers the `usgs_nwis` → `us_usgs` naming feedback handled in [#1645](https://github.com/RivRetrieve/RivRetrieve/issues/1645)).
 
 ## Outcome and motivation
 
@@ -41,11 +41,11 @@ Update `rivretrieve.providers()` in `src/rivretrieve/_internal/discovery.py` (pr
 Fix all three optional-credential defects in `src/rivretrieve/_internal/record_observations.py`:
 
 - **Credential resolution:** In `main()`, resolve `required_credentials` strictly (fail with `FatalContractError` if unset or blank) and resolve `optional_credentials` permissively (omit when unset or blank, keeping process-environment-over-`--env-file` precedence where a blank env var shadows `--env-file`). Construct `CredentialHeader` bindings only for resolved non-empty variables. Preserve explicit `--credential-header` / `--credential-env` / `--credential-origin` CLI override support and strict `credential_exchange` resolution.
-- **Auth tier selection:** Resolve `AuthTier` *after* resolving credentials in both `main()` and `record_observations()`, matching `_provider_auth_tier` semantics:
-  - `AuthTier.KEYED` when credentials, a credential exchange, or explicit CLI credential options are actually supplied;
-  - `AuthTier.ANONYMOUS` when the provider declares `optional_credentials` (and no `required_credentials`) and no key is supplied;
+- **Auth tier selection:** Resolve `AuthTier` *after* resolving credentials in both `main()` and `record_observations()`, matching `discovery.py` precedence:
+  - `AuthTier.KEYED` when credentials, a credential exchange, or explicit CLI credential options are supplied, or when the provider declares `required_credentials` (preserving keyed policy selection for direct Python API calls that supply a pre-authenticated `transport`);
+  - `AuthTier.ANONYMOUS` when the provider declares `optional_credentials` without `required_credentials` and no key is supplied;
   - `AuthTier.PUBLIC` when no credentials are declared.
-- **Error diagnostics:** Pass the active supplied credential variable names (resolved required + supplied optional names, or explicit `--credential-env`) into `drive(..., credential_names=...)` instead of `declared.declaration.required_credentials` alone.
+- **Error diagnostics:** Pass the active supplied credential variable names into `drive(..., credential_names=...)` instead of `declared.declaration.required_credentials` alone. In `main()`, pass the resolved variable names (or explicit `--credential-env`); on direct Python calls to `record_observations(..., credentials=...)` without explicit variable names, derive active variable names by matching supplied `CredentialHeader`s against `declared.declaration.credential_headers` (plus any required/exchange variables when applicable).
 
 ### 4. `.env.example` and declaration contract tests
 - Update `.env.example` to include `USGS_API_KEY=""` clearly marked as optional, naming `usgs_nwis` and linking to the USGS API key documentation/signup URL (`https://api.waterdata.usgs.gov/docs/ogcapi/keys/` or signup link).
@@ -54,12 +54,12 @@ Fix all three optional-credential defects in `src/rivretrieve/_internal/record_o
 
 ### 5. Generated reference tables (`scripts/generate_reference.py`)
 - Update `render_tables()` in `scripts/generate_reference.py` so the `Shipped software capabilities` table and its explanatory prose surface both required and optional credential variables (for example, showing `` `USGS_API_KEY` (optional) `` rather than `none` for `usgs_nwis`, while keeping `none` for providers with neither).
-- Update `render_service_policies_table()` so any provider declaring `optional_credentials` emits `(AuthTier.ANONYMOUS, AuthTier.KEYED)` even if a service policy omits `anonymous_recommendations`.
+- Update `render_service_policies_table()` so any provider declaring `optional_credentials` without `required_credentials` emits `(AuthTier.ANONYMOUS, AuthTier.KEYED)` even if a service policy omits `anonymous_recommendations` (matching `discovery.py`'s `required_credentials` → `optional_credentials` → `PUBLIC` precedence).
 - Regenerate `docs/_generated/reference-tables.md` (and verify `docs/request-policies.md` if affected) via `uv run python scripts/generate_reference.py`, keeping `scripts/generate_reference.py --check` and `tests/test_documentation.py` passing.
 
 ### 6. Station Explorer (`docs/scripts/generate_station_catalogue.py` and `web/station-explorer/`)
 - Export `"optional_credentials": list(declaration.optional_credentials)` alongside `"credentials": list(declaration.required_credentials)` on each provider entry in `build_catalogue()`. Never export credential values.
-- Keep wire format version `3`: extend `Provider` in `web/station-explorer/src/domain/types.ts` with `optional_credentials` and default missing `optional_credentials` to `[]` in `decodeCatalogue` (`web/station-explorer/src/catalogue/wire.ts`) so existing v3 test fixtures remain valid.
+- Keep wire format version `3`: keep `optional_credentials?: string[]` optional on the wire input type (for example `WireProvider` or `Provider` in `web/station-explorer/src/domain/types.ts` / `wire.ts`) so existing v3 test fixtures remain type-valid under `tsc --noEmit`, normalize missing `optional_credentials` to `[]` in `decodeCatalogue` (`web/station-explorer/src/catalogue/wire.ts`), and update `catalogue.test.ts` assertions to match the normalized decoded `Provider`.
 - Update `formatPythonRequest` in `web/station-explorer/src/domain/pythonRequest.ts` to emit an explicit optional-credentials comment (for example `# "usgs_nwis" optional credentials: "USGS_API_KEY".`) and the `https://rivretrieve.github.io/usage/#supplied-credentials` link when a selected provider declares optional credentials (avoiding duplicate links if a provider has both required and optional credentials).
 - Add/update tests in both `tests/test_station_catalogue_export.py` and `web/station-explorer/src/` (`pythonRequest.test.ts`, `catalogue.test.ts`).
 
