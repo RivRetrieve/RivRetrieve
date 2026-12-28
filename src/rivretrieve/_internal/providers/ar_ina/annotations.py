@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 INA_A5_PORTAL_HOME_URL = "https://alerta.ina.gob.ar/a5/secciones/mapa/puntual"
 
 DATA_AVAILABILITY_FIELD = AnnotationField(
@@ -18,8 +20,8 @@ DATA_AVAILABILITY_FIELD = AnnotationField(
 )
 
 AR_INA_SERIES_SCHEMA = AnnotationSchema(
-    schema_id="ar_ina.series",
-    provider_id="ar_ina",
+    schema_id=f"{PROVIDER_ID}.series",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.SERIES,
     fields=(DATA_AVAILABILITY_FIELD,),
 )

@@ -31,7 +31,6 @@ from rivretrieve._internal.providers.bg_nimh.annotations import (
     BG_NIMH_SERIES_SCHEMA,
 )
 from rivretrieve._internal.providers.bg_nimh.config import BgNimhDailyCsvRoute, config, window_declarations
-from rivretrieve._internal.providers.bg_nimh.declaration import declaration
 from rivretrieve._internal.providers.bg_nimh.fetch import BASE_CSV_URL, SERVICE_ID, BgNimhRequestPlanner
 from rivretrieve._internal.providers.bg_nimh.generate_catalogue import (
     build_provider_info,
@@ -43,6 +42,7 @@ from rivretrieve._internal.providers.bg_nimh.generate_catalogue import (
 )
 from rivretrieve._internal.providers.bg_nimh.origins import build_acquisition_provenance
 from rivretrieve._internal.providers.bg_nimh.parse import parse, parse_group
+from rivretrieve._internal.providers.bg_nimh.plugin import PLUGIN
 from rivretrieve._internal.providers.bg_nimh.series import (
     PRODUCT_SPECS,
     SPECS_BY_PRODUCT_ID,
@@ -236,9 +236,9 @@ def test_fetch_coalesces_across_stations_and_products_and_maps_404_to_no_observa
 
 
 def test_declaration_exposes_lazy_stages_and_service_policy() -> None:
-    assert declaration.required_credentials == ()
-    assert len(declaration.service_policies) == 1
-    policy = declaration.service_policies[0]
+    assert PLUGIN.required_credentials == ()
+    assert len(PLUGIN.service_policies) == 1
+    policy = PLUGIN.service_policies[0]
     assert policy.service_id == SERVICE_ID
     assert policy.host_origins == ("https://info.meteo.bg",)
     assert policy.recommendations.minimum_interval_seconds == 0.25

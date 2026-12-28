@@ -28,7 +28,6 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import NativeColumn, OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
 from rivretrieve._internal.catalogues.inputs import (
-    guard_catalogue_output_dir,
     read_original_recording,
     read_selection_document,
     selected_supporting_inputs_from_captures,
@@ -49,7 +48,8 @@ from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.es_aca.origins import (
+
+from .origins import (
     ETRS89_UTM31N_TO_WGS84,
     PROVIDER_ID,
     PROVIDER_NAME,
@@ -58,7 +58,7 @@ from rivretrieve._internal.providers.es_aca.origins import (
     STATION_METADATA_NOTICE,
     build_acquisition_provenance,
 )
-from rivretrieve._internal.providers.es_aca.series import (
+from .series import (
     PRODUCT_SPECS,
     catalogue_source_descriptions,
     physical_facts,
@@ -115,36 +115,36 @@ class GeneratedEsAcaCatalogue:
 
 def _require_nonblank_str(value: object, *, field: str, code: str) -> str:
     if not isinstance(value, str) or not value.strip():
-        raise FatalContractError(f"es_aca station {code!r} missing non-blank {field}")
+        raise FatalContractError(f"{PROVIDER_ID} station {code!r} missing non-blank {field}")
     return value.strip()
 
 
 def _require_finite_float(value: object, *, field: str, code: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
-        raise FatalContractError(f"es_aca station {code!r} has invalid numeric {field}: {value!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station {code!r} has invalid numeric {field}: {value!r}")
     return float(value)
 
 
 def _parse_socrata_date(value: object, *, field: str, code: str) -> date:
     if not isinstance(value, str) or len(value) < 10:
-        raise FatalContractError(f"es_aca station {code!r} has invalid Socrata date {field}: {value!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station {code!r} has invalid Socrata date {field}: {value!r}")
     try:
         return date.fromisoformat(value[:10])
     except ValueError as exc:
-        raise FatalContractError(f"es_aca station {code!r} has unparseable date {field}: {value!r}") from exc
+        raise FatalContractError(f"{PROVIDER_ID} station {code!r} has unparseable date {field}: {value!r}") from exc
 
 
 def _parse_positive_count(value: object, *, field: str, code: str) -> int:
     if isinstance(value, bool):
-        raise FatalContractError(f"es_aca station {code!r} has boolean {field}: {value!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station {code!r} has boolean {field}: {value!r}")
     if isinstance(value, int):
         count = value
     elif isinstance(value, str) and value.strip().isdigit():
         count = int(value.strip())
     else:
-        raise FatalContractError(f"es_aca station {code!r} has invalid {field}: {value!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station {code!r} has invalid {field}: {value!r}")
     if count <= 0:
-        raise FatalContractError(f"es_aca station {code!r} has non-positive {field}: {count}")
+        raise FatalContractError(f"{PROVIDER_ID} station {code!r} has non-positive {field}: {count}")
     return count
 
 
@@ -157,7 +157,7 @@ def _merge_span(
     end: date,
 ) -> None:
     if end < start:
-        raise FatalContractError(f"es_aca station {code!r} {variable!r} has end {end} < start {start}")
+        raise FatalContractError(f"{PROVIDER_ID} station {code!r} {variable!r} has end {end} < start {start}")
     key = (code, variable)
     prev = spans.get(key)
     if prev is None:
@@ -168,17 +168,17 @@ def _merge_span(
 
 def _index_wfs_stations(wfs_geojson: Any) -> dict[str, dict[str, object]]:
     if not isinstance(wfs_geojson, dict) or not isinstance(wfs_geojson.get("features"), list):
-        raise FatalContractError("es_aca WFS payload must be a GeoJSON FeatureCollection object")
+        raise FatalContractError(f"{PROVIDER_ID} WFS payload must be a GeoJSON FeatureCollection object")
     raw_crs = wfs_geojson.get("crs")
     raw_props = raw_crs.get("properties") if isinstance(raw_crs, dict) else None
     crs_name = str(raw_props.get("name", "")) if isinstance(raw_props, dict) else ""
     if "25831" not in crs_name:
-        raise FatalContractError(f"es_aca WFS payload expected EPSG:25831 CRS, got {crs_name!r}")
+        raise FatalContractError(f"{PROVIDER_ID} WFS payload expected EPSG:25831 CRS, got {crs_name!r}")
 
     grouped: dict[str, list[dict[str, Any]]] = {}
     for feat in wfs_geojson["features"]:
         if not isinstance(feat, dict) or not isinstance(feat.get("properties"), dict):
-            raise FatalContractError("es_aca WFS feature missing properties mapping")
+            raise FatalContractError(f"{PROVIDER_ID} WFS feature missing properties mapping")
         props = feat["properties"]
         code = props.get("COD_ESTACION_USR")
         if not isinstance(code, str) or not code.strip():
@@ -195,12 +195,12 @@ def _index_wfs_stations(wfs_geojson: Any) -> dict[str, dict[str, object]]:
             const_type = props.get("DESC_TIPO_CONSTANTE")
             if const_type is not None and const_type != _DRAINAGE_AREA_CONSTANT:
                 raise FatalContractError(
-                    f"es_aca station {code!r} has unexpected WFS DESC_TIPO_CONSTANTE {const_type!r}"
+                    f"{PROVIDER_ID} station {code!r} has unexpected WFS DESC_TIPO_CONSTANTE {const_type!r}"
                 )
             unit_code = props.get("COD_UNIDAD_MEDIDA")
             if unit_code is not None:
                 raise FatalContractError(
-                    f"es_aca station {code!r} unexpectedly populated WFS COD_UNIDAD_MEDIDA={unit_code!r}"
+                    f"{PROVIDER_ID} station {code!r} unexpectedly populated WFS COD_UNIDAD_MEDIDA={unit_code!r}"
                 )
             tuples.add(
                 (
@@ -218,9 +218,13 @@ def _index_wfs_stations(wfs_geojson: Any) -> dict[str, dict[str, object]]:
             if const_type == _DRAINAGE_AREA_CONSTANT and props.get("VALOR") is not None:
                 areas.add(_require_finite_float(props.get("VALOR"), field="VALOR", code=code))
         if len(tuples) != 1:
-            raise FatalContractError(f"es_aca WFS station {code!r} has conflicting station metadata tuples: {tuples!r}")
+            raise FatalContractError(
+                f"{PROVIDER_ID} WFS station {code!r} has conflicting station metadata tuples: {tuples!r}"
+            )
         if len(areas) > 1:
-            raise FatalContractError(f"es_aca WFS station {code!r} has conflicting drainage area values: {areas!r}")
+            raise FatalContractError(
+                f"{PROVIDER_ID} WFS station {code!r} has conflicting drainage area values: {areas!r}"
+            )
         desc_est, desc_cuenca, desc_sub, desc_muni, desc_tipo, utm_x, utm_y = next(iter(tuples))
         indexed[code] = {
             "COD_ESTACION_USR": code,
@@ -250,7 +254,7 @@ def station_native_table(
         or not isinstance(mmzz_census_rows, list)
         or not isinstance(nineevs_census_rows, list)
     ):
-        raise FatalContractError("es_aca Socrata census inputs must decode as JSON lists")
+        raise FatalContractError(f"{PROVIDER_ID} Socrata census inputs must decode as JSON lists")
 
     allowed_vars = {"Cabal riu", "Nivell riu"}
     ea_codes: set[str] = set()
@@ -258,15 +262,17 @@ def station_native_table(
 
     for row in hprm_summary_rows:
         if not isinstance(row, dict):
-            raise FatalContractError("es_aca hprm-xuw7 summary entry must be an object")
+            raise FatalContractError(f"{PROVIDER_ID} hprm-xuw7 summary entry must be an object")
         code = _require_nonblank_str(row.get("codi_estacio"), field="codi_estacio", code="<unknown>")
         if _RESERVOIR_CODE_RE.fullmatch(code):
             continue
         if not code.startswith("EA"):
-            raise FatalContractError(f"es_aca hprm-xuw7 contains unexpected non-EA non-reservoir code: {code!r}")
+            raise FatalContractError(f"{PROVIDER_ID} hprm-xuw7 contains unexpected non-EA non-reservoir code: {code!r}")
         variable = _require_nonblank_str(row.get("tipus_variable"), field="tipus_variable", code=code)
         if variable not in allowed_vars:
-            raise FatalContractError(f"es_aca hprm-xuw7 station {code!r} has unexpected tipus_variable {variable!r}")
+            raise FatalContractError(
+                f"{PROVIDER_ID} hprm-xuw7 station {code!r} has unexpected tipus_variable {variable!r}"
+            )
         _parse_positive_count(row.get("n"), field="n", code=code)
         start = _parse_socrata_date(row.get("dmin"), field="dmin", code=code)
         end = _parse_socrata_date(row.get("dmax"), field="dmax", code=code)
@@ -274,28 +280,30 @@ def station_native_table(
         _merge_span(daily_spans, code=code, variable=variable, start=start, end=end)
 
     if not ea_codes:
-        raise FatalContractError("es_aca hprm-xuw7 summary yielded zero EA* river stations")
+        raise FatalContractError(f"{PROVIDER_ID} hprm-xuw7 summary yielded zero EA* river stations")
 
     five_min_spans: dict[tuple[str, str], tuple[date, date]] = {}
     expected_units = {"Cabal riu": "m³/s", "Nivell riu": "m"}
     for label, census_rows in (("mmzz-keb8", mmzz_census_rows), ("9evs-b5nk", nineevs_census_rows)):
         for row in census_rows:
             if not isinstance(row, dict):
-                raise FatalContractError(f"es_aca {label} census entry must be an object")
+                raise FatalContractError(f"{PROVIDER_ID} {label} census entry must be an object")
             code = _require_nonblank_str(row.get("codi_estacio"), field="codi_estacio", code="<unknown>")
             if _RESERVOIR_CODE_RE.fullmatch(code):
                 continue
             if code not in ea_codes:
                 raise FatalContractError(
-                    f"es_aca {label} census contains station outside hprm-xuw7 EA* universe: {code!r}"
+                    f"{PROVIDER_ID} {label} census contains station outside hprm-xuw7 EA* universe: {code!r}"
                 )
             variable = _require_nonblank_str(row.get("tipus_variable"), field="tipus_variable", code=code)
             if variable not in allowed_vars:
-                raise FatalContractError(f"es_aca {label} station {code!r} has unexpected tipus_variable {variable!r}")
+                raise FatalContractError(
+                    f"{PROVIDER_ID} {label} station {code!r} has unexpected tipus_variable {variable!r}"
+                )
             unit = _require_nonblank_str(row.get("unitat_mesura"), field="unitat_mesura", code=code)
             if unit != expected_units[variable]:
                 raise FatalContractError(
-                    f"es_aca {label} station {code!r} has unexpected unitat_mesura {unit!r} for {variable!r}"
+                    f"{PROVIDER_ID} {label} station {code!r} has unexpected unitat_mesura {unit!r} for {variable!r}"
                 )
             _parse_positive_count(row.get("n"), field="n", code=code)
             start = _parse_socrata_date(row.get("dmin"), field="dmin", code=code)
@@ -308,7 +316,7 @@ def station_native_table(
     for code in sorted(ea_codes):
         wfs = wfs_by_code.get(code)
         if wfs is None:
-            raise FatalContractError(f"es_aca EA* station {code!r} missing from WFS AIGUA_XARXES_CONTROL_AUTO")
+            raise FatalContractError(f"{PROVIDER_ID} EA* station {code!r} missing from WFS AIGUA_XARXES_CONTROL_AUTO")
         dq = daily_spans.get((code, "Cabal riu"))
         dh = daily_spans.get((code, "Nivell riu"))
         fq = five_min_spans.get((code, "Cabal riu"))
@@ -351,12 +359,14 @@ def build_catalogue(
         lat = ETRS89_UTM31N_TO_WGS84.apply("latitude", NativeColumn("VALOR_UTM_Y"), row)
         lon = ETRS89_UTM31N_TO_WGS84.apply("longitude", NativeColumn("VALOR_UTM_X"), row)
         if not isinstance(lat, float) or not isinstance(lon, float) or not (math.isfinite(lat) and math.isfinite(lon)):
-            raise FatalContractError(f"es_aca failed to reproject EPSG:25831 coordinates for {sid!r}")
+            raise FatalContractError(f"{PROVIDER_ID} failed to reproject EPSG:25831 coordinates for {sid!r}")
         if not (
             _CATALONIA_LAT_BOUNDS[0] <= lat <= _CATALONIA_LAT_BOUNDS[1]
             and _CATALONIA_LON_BOUNDS[0] <= lon <= _CATALONIA_LON_BOUNDS[1]
         ):
-            raise FatalContractError(f"es_aca station {sid!r} coordinates out of Catalonia bounds: ({lat}, {lon})")
+            raise FatalContractError(
+                f"{PROVIDER_ID} station {sid!r} coordinates out of Catalonia bounds: ({lat}, {lon})"
+            )
         station_rows.append(
             {
                 "provider_id": str(PROVIDER_ID),
@@ -469,7 +479,7 @@ def _read_selection_and_originals(
 ) -> tuple[dict[str, object], tuple[RecordingReference, ...], NativeTable]:
     selection = cast(
         "dict[str, object]",
-        read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label="es_aca"),
+        read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label=PROVIDER_ID),
     )
     captures = cast("list[dict[str, object]]", selection["captures"])
 
@@ -527,12 +537,12 @@ def _read_selection_and_originals(
         kind = str(cap["kind"])
         rec = RecordingReference.model_validate(cap["recording"])
         if rec.repository_path != cap["body"]:
-            raise FatalContractError(f"es_aca selected body disagrees with recording identity for {kind!r}")
+            raise FatalContractError(f"{PROVIDER_ID} selected body disagrees with recording identity for {kind!r}")
         body_bytes = read_original_recording(
             evidence_root,
             rec,
             input_receipt=input_receipt,
-            label="es_aca original",
+            label=f"{PROVIDER_ID} original",
         )
         recordings.append(rec)
         if kind == "hprm_summary_stations":
@@ -543,22 +553,22 @@ def _read_selection_and_originals(
         elif kind == "census_mmzz":
             batch = json.loads(body_bytes)
             if not isinstance(batch, list):
-                raise FatalContractError("es_aca census_mmzz batch must decode as a JSON list")
+                raise FatalContractError(f"{PROVIDER_ID} census_mmzz batch must decode as a JSON list")
             mmzz_rows.extend(batch)
             mmzz_batches += 1
         elif kind == "census_9evs":
             batch = json.loads(body_bytes)
             if not isinstance(batch, list):
-                raise FatalContractError("es_aca census_9evs batch must decode as a JSON list")
+                raise FatalContractError(f"{PROVIDER_ID} census_9evs batch must decode as a JSON list")
             nineevs_rows.extend(batch)
             nineevs_batches += 1
         elif kind in {"census_mmzz_not_in_hprm", "census_9evs_not_in_hprm"}:
             extra = json.loads(body_bytes)
             if extra != []:
-                raise FatalContractError(f"es_aca {kind} expected empty list [], got {len(extra)} entries")
+                raise FatalContractError(f"{PROVIDER_ID} {kind} expected empty list [], got {len(extra)} entries")
             zero_extra_verified.add(kind)
         elif kind not in allowed_support_kinds:
-            raise FatalContractError(f"Unsupported es_aca capture kind {kind!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} capture kind {kind!r}")
 
     if (
         retrieved_at is None
@@ -568,7 +578,7 @@ def _read_selection_and_originals(
         or nineevs_batches == 0
         or zero_extra_verified != {"census_mmzz_not_in_hprm", "census_9evs_not_in_hprm"}
     ):
-        raise FatalContractError("es_aca selection missing required Socrata, WFS, or 5-minute census captures")
+        raise FatalContractError(f"{PROVIDER_ID} selection missing required Socrata, WFS, or 5-minute census captures")
 
     native = station_native_table(
         hprm_rows,
@@ -583,7 +593,7 @@ def _read_selection_and_originals(
 def read_native_sources(
     evidence_root: Path,
     *,
-    selection_path: str = "maintenance/catalogue/es_aca/official/selection.json",
+    selection_path: str = f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json",
     input_receipt: RetainedInputReceipt,
 ) -> NativeTable:
     """Reconstruct ``es_aca``'s derived native table strictly from retained originals."""
@@ -596,7 +606,7 @@ def read_native_sources(
 def read_catalogue_sources(
     evidence_root: Path,
     *,
-    selection_path: str = "maintenance/catalogue/es_aca/official/selection.json",
+    selection_path: str = f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json",
     input_receipt: RetainedInputReceipt,
 ) -> EsAcaCatalogueSources:
     """Verify retained native table parity against selected originals and construct provenance."""
@@ -608,7 +618,7 @@ def read_catalogue_sources(
     selected = {item.consumer_path: item for item in input_receipt.inputs}
     native_path = selection.get("native_table")
     if not isinstance(native_path, str) or native_path not in selected:
-        raise FatalContractError(f"es_aca required input {native_path!r} is absent from selected inputs")
+        raise FatalContractError(f"{PROVIDER_ID} required input {native_path!r} is absent from selected inputs")
 
     native_member = selected[native_path]
     native = read_native_table(
@@ -617,7 +627,7 @@ def read_catalogue_sources(
         expected_byte_size=native_member.byte_size,
     )
     if not native.data.equals(reconstructed.data):
-        raise FatalContractError("es_aca retained native table differs from selected original reconstruction")
+        raise FatalContractError(f"{PROVIDER_ID} retained native table differs from selected original reconstruction")
 
     acquisitions = tuple(
         AcquisitionRecord.model_validate(item) for item in cast("list[object]", selection["publication_acquisitions"])
@@ -658,46 +668,11 @@ def selected_supporting_inputs(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or runtime ``es_aca`` catalogue outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/es_aca/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("es_aca catalogue publication requires explicit --build-inputs")
-
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

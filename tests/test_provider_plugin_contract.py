@@ -679,12 +679,45 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
     import subprocess
     import sys
 
-    script = """
+    from rivretrieve._internal.providers.plugin import discover_providers
+
+    migrated_ids = tuple(item.provider_id for item in discover_providers() if item.kind == "plugin")
+    expected_batch_a_and_pilots = {
+        "ar_ina",
+        "au_bom",
+        "be_wal",
+        "bg_nimh",
+        "cl_dga",
+        "co_ideam",
+        "de_niwis",
+        "de_pegelonline",
+        "de_rlp",
+        "dk_vanda",
+        "es_aca",
+        "es_cedex",
+        "lt_lhmt",
+    }
+    assert expected_batch_a_and_pilots <= set(migrated_ids)
+
+    providers_root = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers"
+    forbidden_modules = {
+        "rivretrieve._internal.catalogues.plugin",
+        "rivretrieve._internal.catalogues.cli",
+    }
+    for pid in migrated_ids:
+        for module_path in (providers_root / pid).glob("*.py"):
+            if module_path.stem not in {"__init__", "plugin"}:
+                forbidden_modules.add(f"rivretrieve._internal.providers.{pid}.{module_path.stem}")
+
+    script = f"""
 import sys
 import rivretrieve as rr
 
+migrated_ids = {migrated_ids!r}
+forbidden_modules = {sorted(forbidden_modules)!r}
+
 rr.providers()
-for pid in ("lt_lhmt", "dk_vanda", "cl_dga"):
+for pid in migrated_ids:
     rr.policy(pid)
     rr.products(pid)
     sel = rr.find(provider=pid)
@@ -693,16 +726,8 @@ for pid in ("lt_lhmt", "dk_vanda", "cl_dga"):
     rr.describe(pid)
     rr.provenance(pid)
 
-forbidden_modules = {
-    "rivretrieve._internal.catalogues.plugin",
-    "rivretrieve._internal.catalogues.cli",
-}
-for pid in ("lt_lhmt", "dk_vanda", "cl_dga"):
-    for leaf in ("fetch", "parse", "bulk", "config", "series", "annotations", "origins", "generate_catalogue", "catalogue_build"):
-        forbidden_modules.add(f"rivretrieve._internal.providers.{pid}.{leaf}")
-
-loaded_forbidden = sorted(forbidden_modules & set(sys.modules))
-assert not loaded_forbidden, f"Unexpected eager imports: {loaded_forbidden}"
+loaded_forbidden = sorted(set(forbidden_modules) & set(sys.modules))
+assert not loaded_forbidden, f"Unexpected eager imports: {{loaded_forbidden}}"
 """
     proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -711,7 +736,7 @@ assert not loaded_forbidden, f"Unexpected eager imports: {loaded_forbidden}"
 def test_coverage_map_derives_pilot_and_multi_country_plugins(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     import importlib.util
 
-    from rivretrieve._internal.providers.plugin import ProviderPlugin
+    from rivretrieve._internal.providers.plugin import ProviderPlugin, discover_providers, load_native_plugin
 
     script_path = Path(__file__).parents[1] / "docs/scripts/coverage_map.py"
     spec = importlib.util.spec_from_file_location("coverage_map_under_test", script_path)
@@ -719,9 +744,12 @@ def test_coverage_map_derives_pilot_and_multi_country_plugins(monkeypatch: pytes
     coverage_map = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(coverage_map)
 
-    for pilot_id, expected_iso in (("lt_lhmt", ("LTU",)), ("dk_vanda", ("DNK",)), ("cl_dga", ("CHL",))):
-        assert pilot_id not in coverage_map._LEGACY_PROVIDER_COUNTRY
-        assert coverage_map.PROVIDER_COUNTRIES[pilot_id] == expected_iso
+    migrated_ids = tuple(item.provider_id for item in discover_providers() if item.kind == "plugin")
+    assert len(migrated_ids) >= 13
+    for pid in migrated_ids:
+        plugin = load_native_plugin(pid)
+        assert pid not in coverage_map._LEGACY_PROVIDER_COUNTRY
+        assert coverage_map.PROVIDER_COUNTRIES[pid] == plugin.countries
 
     multi = ProviderPlugin(
         provider_id="zz_multi",

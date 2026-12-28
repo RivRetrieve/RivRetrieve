@@ -13,20 +13,7 @@ from rivretrieve._internal.engine import (
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.ar_ina.config import (
-    ArInaSeriesLookupCoordinates,
-    ArInaSourceCoordinates,
-)
-from rivretrieve._internal.providers.ar_ina.parse import parse
-from rivretrieve._internal.providers.ar_ina.parse import (
-    resolve_series_lookup as resolve_series_lookup,
-)
-from rivretrieve._internal.providers.ar_ina.series import (
-    CATALOGUE_IDENTITY_EVIDENCE,
-    NAMESPACE,
-    source_series,
-)
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupFailureOutcome,
@@ -55,22 +42,39 @@ from rivretrieve._internal.transport import (
     TransportRequest,
 )
 
-_PROVIDER_ID = ProviderId("ar_ina")
+from .config import (
+    ArInaSeriesLookupCoordinates,
+    ArInaSourceCoordinates,
+)
+from .parse import parse
+from .parse import (
+    resolve_series_lookup as resolve_series_lookup,
+)
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+from .plugin import SERVICE_ID
+from .series import (
+    CATALOGUE_IDENTITY_EVIDENCE,
+    NAMESPACE,
+    source_series,
+)
+
 _SERIES_URL = "https://alerta.ina.gob.ar/a5/obs/puntual/series"
-_REQUIRED_LOOKUP_KEY = "ar_ina_required_lookup"
-_ANNOTATION_LOOKUP_KEY = "ar_ina_annotation_lookup"
+_REQUIRED_LOOKUP_KEY = f"{_PROVIDER_ID}_required_lookup"
+_ANNOTATION_LOOKUP_KEY = f"{_PROVIDER_ID}_annotation_lookup"
 
 
 def _validated_need(need: ConsumerNeed, config: ProviderConfig) -> ArInaSourceCoordinates:
     if not need.station or need.station.strip() != need.station:
-        raise FatalContractError(f"ar_ina station identifier must be a nonblank canonical string: {need.station!r}")
+        raise FatalContractError(
+            f"{_PROVIDER_ID} station identifier must be a nonblank canonical string: {need.station!r}"
+        )
     coords = _coordinates(need.product, config)
     if not need.rendered:
-        raise FatalContractError(f"ar_ina fetch requires at least one rendered window for {need.product}")
+        raise FatalContractError(f"{_PROVIDER_ID} fetch requires at least one rendered window for {need.product}")
     for window in need.rendered:
         if window.stop is None or window.bounds is None:
             raise FatalContractError(
-                f"ar_ina rendered windows for {need.product} require closed endpoints and engine bounds"
+                f"{_PROVIDER_ID} rendered windows for {need.product} require closed endpoints and engine bounds"
             )
     return coords
 
@@ -80,7 +84,7 @@ def _pair_context(
 ) -> tuple[SeriesScope, tuple[SourceSeries, ...], bool]:
     pair_scope = need.scope.model_copy(
         update={
-            "provider_ids": ("ar_ina",),
+            "provider_ids": (str(_PROVIDER_ID),),
             "station_ids": (need.station,),
             "product_ids": (str(need.product),),
         }
@@ -170,7 +174,7 @@ class ArInaRequestPlanner:
                         fetch_window=need.fetch_window,
                         window_in_identity=False,
                         emit_payload=True,
-                        service_id="ar_ina.alerta5",
+                        service_id=SERVICE_ID,
                         optional=False,
                         interpret_payload=parse,
                     )
@@ -205,7 +209,7 @@ class ArInaRequestPlanner:
                         fetch_window=need.fetch_window,
                         window_in_identity=False,
                         emit_payload=True,
-                        service_id="ar_ina.alerta5",
+                        service_id=SERVICE_ID,
                         optional=True,
                         interpret_payload=parse,
                         on_failure=_on_annotation_lookup_failure,
@@ -244,7 +248,7 @@ class ArInaRequestPlanner:
                     continue
                 if not isinstance(res, ResolvedLookup) or res.parsed is None or res.payload is None:
                     raise FatalContractError(
-                        f"Missing ar_ina series lookup resolution for {need.station}/{need.product}"
+                        f"Missing {_PROVIDER_ID} series lookup resolution for {need.station}/{need.product}"
                     )
                 lookup_parsed = res.parsed
                 if any(
@@ -347,7 +351,7 @@ class ArInaRequestPlanner:
             )
 
             unrestricted_scope = SeriesScope(
-                provider_ids=("ar_ina",),
+                provider_ids=(str(_PROVIDER_ID),),
                 station_ids=(need.station,),
                 product_ids=(str(need.product),),
             )
@@ -361,7 +365,7 @@ class ArInaRequestPlanner:
                 inventory_origin = "catalogue"
             pair_inventory = InventorySnapshot(
                 snapshot_id=stable_id(
-                    "ar_ina",
+                    str(_PROVIDER_ID),
                     "pair-series-inventory",
                     need.station,
                     str(need.product),
@@ -459,7 +463,7 @@ class ArInaRequestPlanner:
                             fetch_window=window.bounds,
                             prerequisite_acquisition_ids=prerequisite_ids,
                             failure_targets=(target,),
-                            service_id="ar_ina.alerta5",
+                            service_id=SERVICE_ID,
                         )
                     )
         return ObservationPlan(
@@ -475,7 +479,7 @@ def _coordinates(product: ProductId, config: ProviderConfig) -> ArInaSourceCoord
     try:
         value = config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"ar_ina product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{_PROVIDER_ID} product is absent from provider config: {product}") from error
     if not isinstance(value, ArInaSourceCoordinates):
-        raise FatalContractError(f"ar_ina product has invalid source coordinates: {product}")
+        raise FatalContractError(f"{_PROVIDER_ID} product has invalid source coordinates: {product}")
     return value

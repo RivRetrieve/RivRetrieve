@@ -19,7 +19,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.co_ideam.series import SERIES_SPECS, association_product
+
+from .plugin import PROVIDER_ID
+from .series import SERIES_SPECS, association_product
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +35,7 @@ class CoIdeamS3CsvCoordinates:
         expected_product = association_product(self.etiqueta)
         if expected_product != self.product_id:
             raise FatalContractError(
-                f"Invalid co_ideam S3 route coordinates: etiqueta={self.etiqueta!r}, product_id={self.product_id!r}"
+                f"Invalid {PROVIDER_ID} S3 route coordinates: etiqueta={self.etiqueta!r}, product_id={self.product_id!r}"
             )
 
 

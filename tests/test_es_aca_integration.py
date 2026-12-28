@@ -112,7 +112,7 @@ src_root = Path({str(src_root)!r}).resolve()
 assert Path(rr.__file__).resolve().is_relative_to(src_root), f"Imported wrong checkout: {{rr.__file__}}"
 sel = rr.find(provider="es_aca")
 assert rr.as_frame(sel).height == 310
-assert "rivretrieve._internal.providers.es_aca.declaration" in sys.modules
+assert "rivretrieve._internal.providers.es_aca.plugin" in sys.modules
 for mod in (
     "rivretrieve._internal.providers.es_aca.config",
     "rivretrieve._internal.providers.es_aca.fetch",

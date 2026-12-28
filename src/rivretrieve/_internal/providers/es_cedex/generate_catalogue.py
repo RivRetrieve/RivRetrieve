@@ -23,7 +23,6 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogue_origins import Field, OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.inputs import (
-    guard_catalogue_output_dir,
     read_original_recording,
     read_selection_document,
     read_verified_input_bytes,
@@ -43,13 +42,14 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.es_cedex.origins import (
+
+from .origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
 )
-from rivretrieve._internal.providers.es_cedex.series import (
+from .plugin import PROVIDER_ID
+from .series import (
     PRODUCT_SPECS,
     ProductSpec,
     catalogue_product_rows,
@@ -60,6 +60,7 @@ __all__ = [
     "BASIN_SLUGS",
     "NATIVE_SOURCE_SCHEMA",
     "PRODUCT_SPECS",
+    "PROVIDER_ID",
     "EsCedexCatalogueSources",
     "GeneratedEsCedexCatalogue",
     "ProductSpec",
@@ -73,7 +74,6 @@ __all__ = [
     "write_catalogue",
 ]
 
-PROVIDER_ID = ProviderId("es_cedex")
 PROVIDER_NAME = "MITECO & CEDEX Anuario de Aforos"
 
 BASIN_SLUGS: tuple[str, ...] = (
@@ -152,13 +152,15 @@ def _clean_text(raw: str | None) -> str | None:
 def _parse_required_float(raw: str | None, field_name: str, station_id: str) -> float:
     cleaned = _clean_text(raw)
     if cleaned is None:
-        raise FatalContractError(f"es_cedex station {station_id!r} missing required numeric field {field_name!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station {station_id!r} missing required numeric field {field_name!r}")
     try:
         value = float(cleaned)
     except ValueError as error:
-        raise FatalContractError(f"es_cedex station {station_id!r} has non-numeric {field_name!r}: {raw!r}") from error
+        raise FatalContractError(
+            f"{PROVIDER_ID} station {station_id!r} has non-numeric {field_name!r}: {raw!r}"
+        ) from error
     if not math.isfinite(value):
-        raise FatalContractError(f"es_cedex station {station_id!r} has non-finite {field_name!r}: {raw!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station {station_id!r} has non-finite {field_name!r}: {raw!r}")
     return value
 
 
@@ -169,16 +171,18 @@ def _parse_optional_float(raw: str | None, field_name: str, station_id: str) -> 
     try:
         value = float(cleaned)
     except ValueError as error:
-        raise FatalContractError(f"es_cedex station {station_id!r} has non-numeric {field_name!r}: {raw!r}") from error
+        raise FatalContractError(
+            f"{PROVIDER_ID} station {station_id!r} has non-numeric {field_name!r}: {raw!r}"
+        ) from error
     if not math.isfinite(value):
-        raise FatalContractError(f"es_cedex station {station_id!r} has non-finite {field_name!r}: {raw!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station {station_id!r} has non-finite {field_name!r}: {raw!r}")
     return value
 
 
 def _parse_required_int(raw: str | None, field_name: str, station_id: str) -> int:
     cleaned = _clean_text(raw)
     if cleaned is None or not (cleaned.isascii() and cleaned.isdigit()):
-        raise FatalContractError(f"es_cedex station {station_id!r} has invalid integer {field_name!r}: {raw!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station {station_id!r} has invalid integer {field_name!r}: {raw!r}")
     return int(cleaned)
 
 
@@ -186,7 +190,7 @@ def _read_semicolon_csv_rows(raw: bytes, label: str) -> list[dict[str, str]]:
     text = raw.decode("iso-8859-1")
     reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=";")
     if not reader.fieldnames:
-        raise FatalContractError(f"es_cedex CSV {label!r} is missing a header row")
+        raise FatalContractError(f"{PROVIDER_ID} CSV {label!r} is missing a header row")
     return list(reader)
 
 
@@ -200,15 +204,15 @@ def _consume_afliq_stream(
     reader = csv.reader(stream, delimiter=";")
     header = next(reader, None)
     if header != ["indroea", "fecha", "altura", "caudal"]:
-        raise FatalContractError(f"es_cedex unexpected afliq.csv header for basin {basin_slug!r}: {header!r}")
+        raise FatalContractError(f"{PROVIDER_ID} unexpected afliq.csv header for basin {basin_slug!r}: {header!r}")
     for row in reader:
         if len(row) != 4:
             raise FatalContractError(
-                f"es_cedex malformed afliq.csv row for basin {basin_slug!r}: expected 4 columns, got {len(row)}"
+                f"{PROVIDER_ID} malformed afliq.csv row for basin {basin_slug!r}: expected 4 columns, got {len(row)}"
             )
         sid = row[0].strip()
         if not sid:
-            raise FatalContractError(f"es_cedex blank indroea in afliq.csv for basin {basin_slug!r}")
+            raise FatalContractError(f"{PROVIDER_ID} blank indroea in afliq.csv for basin {basin_slug!r}")
         in_afliq.add(sid)
         if row[2].strip():
             has_h.add(sid)
@@ -225,7 +229,7 @@ def parse_afliq_availability(
     orphans: list[tuple[str, str]] = []
     for basin_slug in sorted(estaf_ids_by_basin):
         if basin_slug not in afliq_sources:
-            raise FatalContractError(f"es_cedex missing afliq.csv input for basin {basin_slug!r}")
+            raise FatalContractError(f"{PROVIDER_ID} missing afliq.csv input for basin {basin_slug!r}")
         source = afliq_sources[basin_slug]
         has_q: set[str] = set()
         has_h: set[str] = set()
@@ -248,7 +252,7 @@ def parse_afliq_availability(
             orphans.append((basin_slug, orphan_id))
         for sid in sorted(estaf_ids):
             if sid in availability:
-                raise FatalContractError(f"es_cedex duplicate indroea {sid!r} across basins")
+                raise FatalContractError(f"{PROVIDER_ID} duplicate indroea {sid!r} across basins")
             availability[sid] = (sid in has_q, sid in has_h)
     return availability, tuple(orphans)
 
@@ -261,7 +265,7 @@ def station_native_table(
 ) -> NativeTable:
     """Compose the deterministic ``es_cedex`` native table from 10-basin CSVs and ``afliq.csv`` membership."""
     if not basin_csvs:
-        raise FatalContractError("es_cedex native table requires at least one basin")
+        raise FatalContractError(f"{PROVIDER_ID} native table requires at least one basin")
     rows: list[dict[str, object]] = []
     seen_ids: set[str] = set()
 
@@ -269,7 +273,7 @@ def station_native_table(
         tables = basin_csvs[basin_slug]
         for req in ("estaf", "cdr", "gr_cuenca", "muni", "prov"):
             if req not in tables:
-                raise FatalContractError(f"es_cedex missing {req}.csv for basin {basin_slug!r}")
+                raise FatalContractError(f"{PROVIDER_ID} missing {req}.csv for basin {basin_slug!r}")
 
         estaf_rows = _read_semicolon_csv_rows(tables["estaf"], f"{basin_slug}/estaf.csv")
         cdr_rows = _read_semicolon_csv_rows(tables["cdr"], f"{basin_slug}/cdr.csv")
@@ -286,14 +290,14 @@ def station_native_table(
             prev = cdr_by_cuenca.get(key)
             if prev is not None and prev != name:
                 raise FatalContractError(
-                    f"es_cedex conflicting corriente for num_cuenca={key!r} in {basin_slug!r}: {prev!r} vs {name!r}"
+                    f"{PROVIDER_ID} conflicting corriente for num_cuenca={key!r} in {basin_slug!r}: {prev!r} vs {name!r}"
                 )
             cdr_by_cuenca[key] = name
 
         gr_names = {cleaned for rec in gr_rows if (cleaned := _clean_text(rec.get("gr_cuenca"))) is not None}
         if len(gr_names) != 1:
             raise FatalContractError(
-                f"es_cedex expected 1 gr_cuenca name for {basin_slug!r}, found {sorted(gr_names)!r}"
+                f"{PROVIDER_ID} expected 1 gr_cuenca name for {basin_slug!r}, found {sorted(gr_names)!r}"
             )
         gr_cuenca_name = next(iter(gr_names))
 
@@ -306,7 +310,8 @@ def station_native_table(
                 prev_muni = muni_by_id.get(mid)
                 if prev_muni is not None and prev_muni != (mname, pid):
                     raise FatalContractError(
-                        f"es_cedex conflicting muni mapping for muni_id={mid!r} in {basin_slug!r}: {prev_muni!r} vs {(mname, pid)!r}"
+                        f"{PROVIDER_ID} conflicting muni mapping for muni_id={mid!r} in {basin_slug!r}: "
+                        f"{prev_muni!r} vs {(mname, pid)!r}"
                     )
                 muni_by_id[mid] = (mname, pid)
 
@@ -318,40 +323,41 @@ def station_native_table(
                 prev_prov = prov_by_id.get(pid)
                 if prev_prov is not None and prev_prov != pname:
                     raise FatalContractError(
-                        f"es_cedex conflicting prov mapping for prov_id={pid!r} in {basin_slug!r}: {prev_prov!r} vs {pname!r}"
+                        f"{PROVIDER_ID} conflicting prov mapping for prov_id={pid!r} in {basin_slug!r}: "
+                        f"{prev_prov!r} vs {pname!r}"
                     )
                 prov_by_id[pid] = pname
 
         for rec in estaf_rows:
             sid = _clean_text(rec.get("indroea"))
             if sid is None or not (sid.isascii() and sid.isdigit()):
-                raise FatalContractError(f"es_cedex invalid indroea {rec.get('indroea')!r} in {basin_slug!r}")
+                raise FatalContractError(f"{PROVIDER_ID} invalid indroea {rec.get('indroea')!r} in {basin_slug!r}")
             if sid in seen_ids:
-                raise FatalContractError(f"es_cedex duplicate station_id {sid!r}")
+                raise FatalContractError(f"{PROVIDER_ID} duplicate station_id {sid!r}")
             seen_ids.add(sid)
 
             num_cuenca = _clean_text(rec.get("num_cuenca"))
             if num_cuenca is None or num_cuenca not in cdr_by_cuenca:
                 raise FatalContractError(
-                    f"es_cedex station {sid!r} references unknown num_cuenca={num_cuenca!r} in {basin_slug!r}"
+                    f"{PROVIDER_ID} station {sid!r} references unknown num_cuenca={num_cuenca!r} in {basin_slug!r}"
                 )
             muni_id = _clean_text(rec.get("muni_id"))
             if muni_id is None or muni_id not in muni_by_id:
                 raise FatalContractError(
-                    f"es_cedex station {sid!r} references unknown muni_id={muni_id!r} in {basin_slug!r}"
+                    f"{PROVIDER_ID} station {sid!r} references unknown muni_id={muni_id!r} in {basin_slug!r}"
                 )
             munombre, prov_id = muni_by_id[muni_id]
             if prov_id not in prov_by_id:
                 raise FatalContractError(
-                    f"es_cedex station {sid!r} references unknown prov_id={prov_id!r} in {basin_slug!r}"
+                    f"{PROVIDER_ID} station {sid!r} references unknown prov_id={prov_id!r} in {basin_slug!r}"
                 )
             if sid not in availability_by_station:
-                raise FatalContractError(f"es_cedex missing afliq.csv availability entry for station {sid!r}")
+                raise FatalContractError(f"{PROVIDER_ID} missing afliq.csv availability entry for station {sid!r}")
             has_caudal, has_altura = availability_by_station[sid]
 
             serv = _parse_required_int(rec.get("serv"), "serv", sid)
             if serv not in (0, 1):
-                raise FatalContractError(f"es_cedex unexpected serv value {serv!r} for station {sid!r}")
+                raise FatalContractError(f"{PROVIDER_ID} unexpected serv value {serv!r} for station {sid!r}")
 
             rows.append(
                 {
@@ -389,7 +395,7 @@ def station_native_table(
             )
 
     if not rows:
-        raise FatalContractError("es_cedex native table contains zero stations")
+        raise FatalContractError(f"{PROVIDER_ID} native table contains zero stations")
     frame = pl.DataFrame(rows, schema=NATIVE_SOURCE_SCHEMA).sort("station_id")
     return stamp_native_table(frame, retrieved_at)
 
@@ -406,7 +412,7 @@ def _build_stations(native_table: NativeTable, origin_declarations: OriginDeclar
     lon_decl = STATION_CATALOGUE_ORIGINS["longitude"]
     crs_decl = STATION_CATALOGUE_ORIGINS["crs"]
     if not isinstance(lat_decl, Field) or not isinstance(lon_decl, Field) or not isinstance(crs_decl, Field):
-        raise FatalContractError("es_cedex station coordinate origins must be Field declarations")
+        raise FatalContractError(f"{PROVIDER_ID} station coordinate origins must be Field declarations")
     rows: list[dict[str, object]] = []
     for native_row in native_table.data.sort("station_id").iter_rows(named=True):
         rows.append(
@@ -530,9 +536,9 @@ def _read_selection_and_originals(
     basin_files = cast("dict[str, dict[str, str]]", selection["basin_csvs"])
     afliq_files = cast("dict[str, str]", selection["afliq_csvs"])
     if tuple(sorted(basin_files)) != BASIN_SLUGS:
-        raise FatalContractError(f"es_cedex selection basin_csvs keys mismatch: {sorted(basin_files)!r}")
+        raise FatalContractError(f"{PROVIDER_ID} selection basin_csvs keys mismatch: {sorted(basin_files)!r}")
     if tuple(sorted(afliq_files)) != BASIN_SLUGS:
-        raise FatalContractError(f"es_cedex selection afliq_csvs keys mismatch: {sorted(afliq_files)!r}")
+        raise FatalContractError(f"{PROVIDER_ID} selection afliq_csvs keys mismatch: {sorted(afliq_files)!r}")
 
     basin_csvs: dict[str, dict[str, bytes]] = {}
     estaf_ids_by_basin: dict[str, set[str]] = {}
@@ -554,13 +560,13 @@ def _read_selection_and_originals(
     for basin_slug in sorted(afliq_files):
         rel_path = afliq_files[basin_slug]
         if rel_path not in selected:
-            raise FatalContractError(f"es_cedex required afliq input {rel_path!r} is absent from selected inputs")
+            raise FatalContractError(f"{PROVIDER_ID} required afliq input {rel_path!r} is absent from selected inputs")
         afliq_paths[basin_slug] = evidence_root / rel_path
 
     availability, orphans = parse_afliq_availability(afliq_paths, estaf_ids_by_basin)
     if orphans:
         raise FatalContractError(
-            f"es_cedex afliq.csv contains orphan station IDs absent from estaf.csv: {orphans[:5]!r}"
+            f"{PROVIDER_ID} afliq.csv contains orphan station IDs absent from estaf.csv: {orphans[:5]!r}"
         )
 
     retrieved_at = RetrievedAt(datetime.fromisoformat(cast("str", selection["retrieved_at"])))
@@ -590,7 +596,8 @@ def read_catalogue_sources(
         NativeTableIdentity,
         SourceStatement,
     )
-    from rivretrieve._internal.providers.es_cedex.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection, recordings, reconstructed = _read_selection_and_originals(
         evidence_root,
@@ -600,7 +607,7 @@ def read_catalogue_sources(
     selected = {item.consumer_path: item for item in input_receipt.inputs}
     native_path = selection.get("native_table")
     if not isinstance(native_path, str) or native_path not in selected:
-        raise FatalContractError(f"es_cedex required input {native_path!r} is absent from selected inputs")
+        raise FatalContractError(f"{PROVIDER_ID} required input {native_path!r} is absent from selected inputs")
 
     native_member = selected[native_path]
     native = read_native_table(
@@ -609,7 +616,7 @@ def read_catalogue_sources(
         expected_byte_size=native_member.byte_size,
     )
     if not native.data.equals(reconstructed.data):
-        raise FatalContractError("es_cedex retained native table differs from selected original reconstruction")
+        raise FatalContractError(f"{PROVIDER_ID} retained native table differs from selected original reconstruction")
 
     acquisitions = tuple(
         AcquisitionRecord.model_validate(item) for item in cast("list[object]", selection["publication_acquisitions"])
@@ -650,46 +657,11 @@ def selected_supporting_inputs(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or runtime ``es_cedex`` catalogue outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/es_cedex/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("es_cedex catalogue publication requires explicit --build-inputs")
-
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

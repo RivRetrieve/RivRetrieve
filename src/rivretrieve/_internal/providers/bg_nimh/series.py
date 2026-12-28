@@ -26,6 +26,8 @@ from rivretrieve._internal.source_series import (
 if TYPE_CHECKING:
     from rivretrieve._internal.catalogues.source_series import SourceDescription
 
+from .plugin import PROVIDER_ID
+
 NAMESPACE_DAILY_CSV = "nimh.opendata.river_runoff"
 
 SEDIMENT_UNRELIABLE_STATIONS: frozenset[str] = frozenset({"51880"})
@@ -35,10 +37,10 @@ CSV_COLUMNS: tuple[str, ...] = ("N", "H", "Q", "dH", "condition1", "condition2")
 MISSING_SENTINEL = "n.a."
 
 _OPENDATA_EVIDENCE = (
-    "catalogue:bg_nimh:source.product.opendata_csv_schema",
-    "catalogue:bg_nimh:source.product.hydro_bg_semantics",
+    f"catalogue:{PROVIDER_ID}:source.product.opendata_csv_schema",
+    f"catalogue:{PROVIDER_ID}:source.product.hydro_bg_semantics",
 )
-_GAUGE_ZERO_EVIDENCE = ("catalogue:bg_nimh:source.product.hydro_bg_semantics",)
+_GAUGE_ZERO_EVIDENCE = (f"catalogue:{PROVIDER_ID}:source.product.hydro_bg_semantics",)
 
 
 def _known_many(value: str, *evidence: str) -> EvidenceFact:
@@ -87,7 +89,7 @@ def validate_station_id(station_id: str) -> str:
     """Validate NIMH 5-digit hydrometric station code (``№ ХМС``)."""
     clean = station_id.strip()
     if len(clean) != 5 or not clean.isdigit():
-        raise FatalContractError(f"bg_nimh station_id must be a 5-digit numeric code, got {station_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be a 5-digit numeric code, got {station_id!r}")
     return clean
 
 
@@ -130,8 +132,8 @@ def source_series(station_id: str, spec: BgNimhProductSpec) -> SourceSeries:
         evidence=_OPENDATA_EVIDENCE,
     )
     return SourceSeries(
-        series_id=stable_id("bg_nimh", "series", clean_station, spec.product_id, spec.csv_column),
-        provider_id="bg_nimh",
+        series_id=stable_id(str(PROVIDER_ID), "series", clean_station, spec.product_id, spec.csv_column),
+        provider_id=str(PROVIDER_ID),
         station_id=clean_station,
         product_id=spec.product_id,
         identity=identity,

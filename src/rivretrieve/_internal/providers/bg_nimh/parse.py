@@ -13,20 +13,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.bg_nimh.annotations import (
-    BG_NIMH_OBSERVATION_SCHEMA,
-    BG_NIMH_SERIES_SCHEMA,
-)
-from rivretrieve._internal.providers.bg_nimh.config import BgNimhDailyCsvRoute, BgNimhSourceCoordinates
-from rivretrieve._internal.providers.bg_nimh.series import (
-    CSV_COLUMNS,
-    MISSING_SENTINEL,
-    SEDIMENT_UNRELIABLE_STATIONS,
-    SPECS_BY_PRODUCT_ID,
-    source_series,
-)
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     ObservationAnnotationTable,
@@ -43,6 +31,17 @@ from rivretrieve._internal.source_series import (
     SeriesWindow,
     SourceSeries,
     stable_id,
+)
+
+from .annotations import BG_NIMH_OBSERVATION_SCHEMA, BG_NIMH_SERIES_SCHEMA
+from .config import BgNimhDailyCsvRoute, BgNimhSourceCoordinates
+from .plugin import PROVIDER_ID
+from .series import (
+    CSV_COLUMNS,
+    MISSING_SENTINEL,
+    SEDIMENT_UNRELIABLE_STATIONS,
+    SPECS_BY_PRODUCT_ID,
+    source_series,
 )
 
 _OBSERVATION_TIME = time(8, 0, 0)
@@ -66,10 +65,10 @@ def _parse_optional_float(raw: str, *, field: str, station_id: str) -> float | N
         value = float(cleaned)
     except ValueError as error:
         raise UnsupportedSourceStructureError(
-            f"bg_nimh CSV station {station_id} has non-numeric {field}: {raw!r}"
+            f"{PROVIDER_ID} CSV station {station_id} has non-numeric {field}: {raw!r}"
         ) from error
     if not isfinite(value):
-        raise UnsupportedSourceStructureError(f"bg_nimh CSV station {station_id} has non-finite {field}: {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} CSV station {station_id} has non-finite {field}: {raw!r}")
     return value
 
 
@@ -81,7 +80,7 @@ def _parse_optional_int(raw: str, *, field: str, station_id: str) -> int | None:
         return int(cleaned)
     except ValueError as error:
         raise UnsupportedSourceStructureError(
-            f"bg_nimh CSV station {station_id} has non-integer {field}: {raw!r}"
+            f"{PROVIDER_ID} CSV station {station_id} has non-integer {field}: {raw!r}"
         ) from error
 
 
@@ -89,37 +88,39 @@ def _decode_daily_csv_structure(content: bytes) -> dict[str, _RawStationRow]:
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError as error:
-        raise UnsupportedSourceStructureError("bg_nimh daily CSV payload is not valid UTF-8") from error
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} daily CSV payload is not valid UTF-8") from error
 
     lines = [line for line in text.splitlines() if line.strip()]
     if not lines:
-        raise UnsupportedSourceStructureError("bg_nimh daily CSV payload is empty")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} daily CSV payload is empty")
 
     reader = csv.reader(io.StringIO("\n".join(lines)))
     try:
         header = [col.strip() for col in next(reader)]
     except csv.Error as error:
-        raise UnsupportedSourceStructureError(f"bg_nimh daily CSV could not be decoded: {error}") from error
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} daily CSV could not be decoded: {error}") from error
     if tuple(header) != CSV_COLUMNS:
         raise UnsupportedSourceStructureError(
-            f"bg_nimh daily CSV header mismatch: expected {list(CSV_COLUMNS)!r}, got {header!r}"
+            f"{PROVIDER_ID} daily CSV header mismatch: expected {list(CSV_COLUMNS)!r}, got {header!r}"
         )
 
     rows: dict[str, _RawStationRow] = {}
     try:
         parsed_rows = list(enumerate(reader, start=2))
     except csv.Error as error:
-        raise UnsupportedSourceStructureError(f"bg_nimh daily CSV could not be decoded: {error}") from error
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} daily CSV could not be decoded: {error}") from error
     for line_no, raw_row in parsed_rows:
         if len(raw_row) != len(CSV_COLUMNS):
             raise UnsupportedSourceStructureError(
-                f"bg_nimh daily CSV line {line_no} expected {len(CSV_COLUMNS)} columns, got {len(raw_row)}"
+                f"{PROVIDER_ID} daily CSV line {line_no} expected {len(CSV_COLUMNS)} columns, got {len(raw_row)}"
             )
         station_id = raw_row[0].strip()
         if not station_id:
-            raise UnsupportedSourceStructureError(f"bg_nimh daily CSV line {line_no} has blank station code N")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} daily CSV line {line_no} has blank station code N")
         if station_id in rows:
-            raise UnsupportedSourceStructureError(f"bg_nimh daily CSV contains duplicate station code {station_id!r}")
+            raise UnsupportedSourceStructureError(
+                f"{PROVIDER_ID} daily CSV contains duplicate station code {station_id!r}"
+            )
         rows[station_id] = _RawStationRow(
             station_id=station_id,
             raw_stage_cm=raw_row[1],
@@ -137,7 +138,7 @@ def _calendar_date_from_payload(payload: Payload) -> datetime:
     try:
         day = datetime.strptime(date_str, "%Y-%m-%d").date()
     except ValueError as error:
-        raise FatalContractError(f"bg_nimh payload has invalid calendar date: {date_str!r}") from error
+        raise FatalContractError(f"{PROVIDER_ID} payload has invalid calendar date: {date_str!r}") from error
     return datetime.combine(day, _OBSERVATION_TIME)
 
 
@@ -145,9 +146,9 @@ def _coordinates(product: ProductId, config: ProviderConfig) -> BgNimhSourceCoor
     try:
         value = config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"bg_nimh product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from error
     if not isinstance(value, BgNimhSourceCoordinates):
-        raise FatalContractError(f"bg_nimh product has invalid source coordinates: {product}")
+        raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {product}")
     return value
 
 
@@ -186,7 +187,7 @@ def _failed_parsed_series(
     raw_retrieved = pair_payload.origin.retrieved_at
     retrieved = raw_retrieved if isinstance(raw_retrieved, datetime) else None
     raw_url = pair_payload.origin.url
-    origin_url = raw_url if isinstance(raw_url, str) else "bg_nimh"
+    origin_url = raw_url if isinstance(raw_url, str) else str(PROVIDER_ID)
     outcome = RetrievalOutcome(
         outcome_id=stable_id(pair_payload.acquisition_id, definition.series_id, "unsupported-structure"),
         series_id=definition.series_id,
@@ -203,7 +204,7 @@ def _failed_parsed_series(
         code="source.unsupported_structure",
         message=str(error),
         details={"station_id": station, "product_id": str(product), "url": origin_url},
-        provider_id=ProviderId("bg_nimh"),
+        provider_id=PROVIDER_ID,
     )
     return ParsedSeries(
         pl.DataFrame(schema=RowsSchema.polars_schema),
@@ -232,7 +233,7 @@ def _build_pair_parsed_series(
     raw_retrieved = pair_payload.origin.retrieved_at
     retrieved = raw_retrieved if isinstance(raw_retrieved, datetime) else None
     raw_url = pair_payload.origin.url
-    origin_url = raw_url if isinstance(raw_url, str) else "bg_nimh"
+    origin_url = raw_url if isinstance(raw_url, str) else str(PROVIDER_ID)
     scope = pair_payload.scope or SeriesScope(state=ScopeState.ACTIVE)
     series_table = _series_annotation_table(definition, provisional_rating_curve=spec.provisional_rating_curve)
 
@@ -360,7 +361,7 @@ def parse_group(
 ) -> dict[tuple[str, ProductId], ParsedSeries]:
     """Decode one NIMH daily CSV once into independent per-product ``ParsedSeries`` results."""
     if not pair_payloads:
-        raise FatalContractError("bg_nimh payload must contain at least one station-product pair")
+        raise FatalContractError(f"{PROVIDER_ID} payload must contain at least one station-product pair")
     for _, product in pair_payloads:
         _coordinates(product, provider_config)
 
@@ -389,6 +390,6 @@ def parse_group(
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one single-pair NIMH daily CSV payload."""
     if len(payload.station_products) != 1:
-        raise FatalContractError("bg_nimh parse requires exactly one station-product pair")
+        raise FatalContractError(f"{PROVIDER_ID} parse requires exactly one station-product pair")
     pair = payload.station_products[0]
     return parse_group(payload, {pair: payload}, provider_config)[pair]

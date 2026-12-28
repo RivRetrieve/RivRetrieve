@@ -33,9 +33,9 @@ from rivretrieve._internal.providers.au_bom.config import (
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.au_bom.declaration import declaration
 from rivretrieve._internal.providers.au_bom.fetch import AuBomRequestPlanner, resolve_timeseries_list
 from rivretrieve._internal.providers.au_bom.parse import parse
+from rivretrieve._internal.providers.au_bom.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import (
@@ -106,7 +106,7 @@ def _rendered_windows(fetch_win, product: ProductId):
 
 
 def test_config_declares_18_products_with_iso_instant_shared_acquisition() -> None:
-    assert isinstance(declaration.observations, LiveStages)
+    assert isinstance(PLUGIN.observations, LiveStages)
     cfg = config()
     decls = window_declarations()
     assert len(cfg.products) == 18
@@ -117,7 +117,7 @@ def test_config_declares_18_products_with_iso_instant_shared_acquisition() -> No
         assert decl.stop_convention == StopConvention.INCLUSIVE
     assert cfg.products[_DISCHARGE_DAILY].unit == Unit.M3_S
     assert cfg.products[_STAGE_DAILY].unit == Unit.M
-    assert isinstance(declaration.observations.stages.request_planner, AuBomRequestPlanner)
+    assert isinstance(PLUGIN.observations.stages.request_planner, AuBomRequestPlanner)
     from rivretrieve._internal.engine import Hourly, IntervalDefinition, UnknownTemporalSupport
 
     for product_id, product_cfg in cfg.products.items():
@@ -505,10 +505,10 @@ def test_parse_duplicate_ts_id_blocks_fail_closed_isolated_to_pair() -> None:
     )
     from tests.test_internal_driver import _provenance
 
-    assert isinstance(declaration.observations, LiveStages)
+    assert isinstance(PLUGIN.observations, LiveStages)
     result = drive(
         req,
-        declaration.observations.stages,
+        PLUGIN.observations.stages,
         provenance=_provenance(req),
         transport=_Transport(),
         receipts=ReceiptMode.OMIT,

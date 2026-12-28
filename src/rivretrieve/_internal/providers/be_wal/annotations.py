@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 BE_WAL_QUALITY_CODES_URL = (
     "https://hydrometrie.wallonie.be/services/KiWIS/KiWIS"
     "?service=kisters&type=queryServices&datasource=0&request=getQualityCodes&format=json"
@@ -52,8 +54,8 @@ QUALITY_CODE_NAME_FIELD = AnnotationField(
 )
 
 BE_WAL_QUALITY_SCHEMA = AnnotationSchema(
-    schema_id="be_wal.quality",
-    provider_id="be_wal",
+    schema_id=f"{PROVIDER_ID}.quality",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(QUALITY_CODE_FIELD, QUALITY_CODE_NAME_FIELD),
 )

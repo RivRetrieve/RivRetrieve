@@ -27,8 +27,10 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("co_ideam")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("Codigo")),
     "latitude": Field(NativeColumn("Latitud"), FloatConversion()),
     "longitude": Field(NativeColumn("Longitud"), FloatConversion()),
@@ -212,7 +214,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="co_ideam",
+    provider_id=str(PROVIDER_ID),
     issuer="Instituto de Hidrología, Meteorología y Estudios Ambientales (IDEAM)",
     operator="Datos Abiertos IDEAM",
     evidence_description="Selected official IDEAM catalogue source",
@@ -226,7 +228,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     withheld_facts=(
         WithheldFact(
             fact_group="unestablished_station_crs",
-            source_id="co_ideam",
+            source_id=str(PROVIDER_ID),
             facts=("source.station.crs",),
             reason="no_acquisition_record_established",
         ),
@@ -238,9 +240,9 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
                 name="Unestablished source CRS remains unknown",
                 kind="absence_marker",
                 marker_value=AbsenceMarkerValue.UNKNOWN,
-                external_inputs=(ExternalFactReference(source_id="co_ideam", fact="source.station.crs"),),
+                external_inputs=(ExternalFactReference(source_id=str(PROVIDER_ID), fact="source.station.crs"),),
             ),
-            fact_group="canonical_co_ideam_crs",
+            fact_group=f"canonical_{PROVIDER_ID}_crs",
         ),
     ),
     carrier_transformation_name="IDEAM source facts to canonical {carrier}; unestablished temporal meanings remain unknown",
@@ -275,12 +277,12 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/co_ideam/official/selection.json", None),
-    ("maintenance/catalogue/co_ideam/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/co_ideam/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/co_ideam/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/co_ideam/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/co_ideam/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/co_ideam/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/co_ideam/series.py", "source_series"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "source_series"),
 )

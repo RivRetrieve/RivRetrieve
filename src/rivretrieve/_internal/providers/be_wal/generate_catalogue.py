@@ -25,7 +25,9 @@ from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, st
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.be_wal.series import (
+
+from .plugin import PROVIDER_ID
+from .series import (
     PRODUCT_SPECS,
     SPEC_BY_ROUTE_KEY,
     catalogue_product_rows,
@@ -117,22 +119,22 @@ def parse_kiwis_table(raw_bytes: bytes, label: str) -> list[dict[str, str]]:
     try:
         payload = json.loads(raw_bytes.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise FatalContractError(f"be_wal KiWIS {label} payload is not valid UTF-8 JSON") from error
+        raise FatalContractError(f"{PROVIDER_ID} KiWIS {label} payload is not valid UTF-8 JSON") from error
     if not isinstance(payload, list) or not payload:
-        raise FatalContractError(f"be_wal KiWIS {label} payload must be a non-empty JSON table")
+        raise FatalContractError(f"{PROVIDER_ID} KiWIS {label} payload must be a non-empty JSON table")
     header_raw = payload[0]
     if (
         not isinstance(header_raw, list)
         or not header_raw
         or any(not isinstance(col, str) or not col for col in header_raw)
     ):
-        raise FatalContractError(f"be_wal KiWIS {label} table lacks a valid string header row")
+        raise FatalContractError(f"{PROVIDER_ID} KiWIS {label} table lacks a valid string header row")
     header = cast("list[str]", header_raw)
     rows: list[dict[str, str]] = []
     width = len(header)
     for idx, row in enumerate(payload[1:], start=1):
         if not isinstance(row, list) or len(row) != width:
-            raise FatalContractError(f"be_wal KiWIS {label} table row {idx} has unexpected shape")
+            raise FatalContractError(f"{PROVIDER_ID} KiWIS {label} table row {idx} has unexpected shape")
         rows.append({str(col): "" if val is None else str(val) for col, val in zip(header, row, strict=True)})
     return rows
 
@@ -144,10 +146,10 @@ def parse_catchment_size(raw_value: str, *, station_no: str) -> float | None:
         return None
     match = _CATCHMENT_SIZE_PATTERN.fullmatch(stripped)
     if match is None:
-        raise FatalContractError(f"be_wal station {station_no} has unsupported CATCHMENT_SIZE {raw_value!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station {station_no} has unsupported CATCHMENT_SIZE {raw_value!r}")
     numeric = float(f"{match.group(1)}.{match.group(2)}")
     if not math.isfinite(numeric) or numeric < 0.0:
-        raise FatalContractError(f"be_wal station {station_no} has non-finite CATCHMENT_SIZE {raw_value!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station {station_no} has non-finite CATCHMENT_SIZE {raw_value!r}")
     if numeric == 0.0:
         return None
     return numeric
@@ -316,11 +318,11 @@ def station_native_and_associations(
         sname = raw.get("station_name", "").strip()
         rname = raw.get("river_name", "").strip()
         if georef != "Lambert 72":
-            raise FatalContractError(f"be_wal gauge {sno} has unexpected station_georefsystem {georef!r}")
+            raise FatalContractError(f"{PROVIDER_ID} gauge {sno} has unexpected station_georefsystem {georef!r}")
         if utcoff != "-60":
-            raise FatalContractError(f"be_wal gauge {sno} has unexpected station_utcoffset {utcoff!r}")
+            raise FatalContractError(f"{PROVIDER_ID} gauge {sno} has unexpected station_utcoffset {utcoff!r}")
         if not sname or not rname:
-            raise FatalContractError(f"be_wal gauge {sno} lacks non-blank station_name or river_name")
+            raise FatalContractError(f"{PROVIDER_ID} gauge {sno} lacks non-blank station_name or river_name")
 
         catch_raw = raw.get("CATCHMENT_SIZE", "")
         catch_val = parse_catchment_size(catch_raw, station_no=sno)
@@ -399,7 +401,7 @@ def catalogue_tables(
     )
 
     stations = native.data.select(
-        pl.lit("be_wal").alias("provider_id"),
+        pl.lit(str(PROVIDER_ID)).alias("provider_id"),
         pl.col("station_no").alias("station_id"),
         pl.col("station_latitude").cast(pl.Float64).alias("latitude"),
         pl.col("station_longitude").cast(pl.Float64).alias("longitude"),
@@ -408,11 +410,11 @@ def catalogue_tables(
 
     station_set = set(stations["station_id"])
     if not set(associations["station_id"]) <= station_set:
-        raise FatalContractError("be_wal association references a station absent from canonical gauge scope")
+        raise FatalContractError(f"{PROVIDER_ID} association references a station absent from canonical gauge scope")
 
     products = pl.DataFrame(catalogue_product_rows(), schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
     if products.height != len(PRODUCT_SPECS):
-        raise FatalContractError("be_wal product catalogue row count disagrees with PRODUCT_SPECS")
+        raise FatalContractError(f"{PROVIDER_ID} product catalogue row count disagrees with PRODUCT_SPECS")
 
     by_pair: dict[tuple[str, str], tuple[bool, str]] = {
         (str(row["station_id"]), str(row["product_id"])): (bool(row["available"]), str(row["ts_id"]))
@@ -437,7 +439,7 @@ def catalogue_tables(
                 reason = "Series not listed for this station in KiWIS getTimeseriesList"
             pair_rows.append(
                 {
-                    "provider_id": "be_wal",
+                    "provider_id": str(PROVIDER_ID),
                     "station_id": station_id,
                     "product_id": product_id,
                     "availability": availability,
@@ -467,13 +469,15 @@ def read_original(evidence_root: Path, reference: RecordingReference, *, input_r
     """Verify one explicitly selected publisher body before parsing it."""
     from rivretrieve._internal.catalogues.inputs import read_original_recording
 
-    return read_original_recording(evidence_root, reference, input_receipt=input_receipt, label="be_wal original")
+    return read_original_recording(
+        evidence_root, reference, input_receipt=input_receipt, label=f"{PROVIDER_ID} original"
+    )
 
 
 def _read_selection(evidence_root: Path, selection_path: str, input_receipt: RetainedInputReceipt) -> dict:
     from rivretrieve._internal.catalogues.inputs import read_selection_document
 
-    return read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label="be_wal")
+    return read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label=str(PROVIDER_ID))
 
 
 def _read_selection_and_originals(
@@ -493,33 +497,33 @@ def _read_selection_and_originals(
         kind = capture["kind"]
         reference = RecordingReference.model_validate(capture["recording"])
         if reference.repository_path != capture["body"]:
-            raise FatalContractError(f"be_wal selected body disagrees with recording identity for {kind!r}")
+            raise FatalContractError(f"{PROVIDER_ID} selected body disagrees with recording identity for {kind!r}")
         raw = read_original(evidence_root, reference, input_receipt=input_receipt)
         recordings.append(reference)
         if kind in {"terms", "series_meaning"}:
             continue
         if kind == "station_list":
             if station_rows is not None:
-                raise FatalContractError("be_wal selection requires exactly one station_list capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one station_list capture")
             station_rows = parse_kiwis_table(raw, "station_list")
             station_retrieved_at = reference.retrieved_at
         elif kind == "tslist":
             scope = str(capture.get("scope", ""))
             if scope in tslist_scopes:
-                raise FatalContractError(f"Duplicate be_wal tslist scope {scope!r}")
+                raise FatalContractError(f"Duplicate {PROVIDER_ID} tslist scope {scope!r}")
             tslist_scopes[scope] = parse_kiwis_table(raw, f"tslist[{scope}]")
         elif kind == "tslist_excluded":
             parse_kiwis_table(raw, reference.recording_id)
         elif kind == "empty_check":
             empty_check_payloads.append((reference.recording_id, capture, json.loads(raw)))
         else:
-            raise FatalContractError(f"Unsupported be_wal capture kind {kind!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} capture kind {kind!r}")
 
     if station_rows is None or station_retrieved_at is None:
-        raise FatalContractError("be_wal selection requires a station_list capture")
+        raise FatalContractError(f"{PROVIDER_ID} selection requires a station_list capture")
     if set(tslist_scopes) != REQUIRED_TSLIST_SCOPES:
         missing = sorted(REQUIRED_TSLIST_SCOPES - set(tslist_scopes))
-        raise FatalContractError(f"be_wal selection missing required tslist scopes: {missing!r}")
+        raise FatalContractError(f"{PROVIDER_ID} selection missing required tslist scopes: {missing!r}")
 
     all_tslist_rows = [row for scope in sorted(tslist_scopes) for row in tslist_scopes[scope]]
     native_table, associations = station_native_and_associations(
@@ -565,7 +569,8 @@ def read_catalogue_sources(
         SourceStatement,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.be_wal import origins
+
+    from . import origins
 
     selection, recordings, recomputed_native, associations = _read_selection_and_originals(
         evidence_root,
@@ -575,7 +580,7 @@ def read_catalogue_sources(
     selected = {item.consumer_path: item for item in input_receipt.inputs}
     native_path = selection.get("native_table")
     if not isinstance(native_path, str) or native_path not in selected:
-        raise FatalContractError("be_wal native table is absent from selected retained inputs")
+        raise FatalContractError(f"{PROVIDER_ID} native table is absent from selected retained inputs")
     native_member = selected[native_path]
     retained_native = read_native_table(
         evidence_root / native_path,
@@ -583,12 +588,12 @@ def read_catalogue_sources(
         expected_byte_size=native_member.byte_size,
     )
     if not retained_native.data.equals(recomputed_native.data):
-        raise FatalContractError("be_wal retained native table differs from recomputed KiWIS station snapshot")
+        raise FatalContractError(f"{PROVIDER_ID} retained native table differs from recomputed KiWIS station snapshot")
 
     native_revision = selection.get("native_revision")
     checked_on_raw = selection.get("checked_on")
     if not isinstance(native_revision, str) or not isinstance(checked_on_raw, str):
-        raise FatalContractError("be_wal selection requires native_revision and checked_on strings")
+        raise FatalContractError(f"{PROVIDER_ID} selection requires native_revision and checked_on strings")
 
     provenance = origins.build_acquisition_provenance(
         NativeTableIdentity(
@@ -639,20 +644,19 @@ def build_catalogue(
 ) -> GeneratedBeWalCatalogue:
     """Assemble the official Belgium - Wallonia (`be_wal`) offline station and product catalogue."""
     from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
-    from rivretrieve._internal.primitives import ProviderId
 
     if native_table.data.drop("retrieved_at").schema != STATION_SOURCE_SCHEMA:
-        raise FatalContractError("be_wal native table does not match STATION_SOURCE_SCHEMA")
+        raise FatalContractError(f"{PROVIDER_ID} native table does not match STATION_SOURCE_SCHEMA")
     if native_table.data.is_empty():
-        raise FatalContractError("be_wal native table must not be empty")
+        raise FatalContractError(f"{PROVIDER_ID} native table must not be empty")
 
     products, stations, pairs = catalogue_tables(native_table, associations, checked_on=checked_on)
-    enforce_catalogue_origins(ProviderId("be_wal"), origins, native_table, stations)
-    if provenance is None or provenance.provider_id != "be_wal":
-        raise FatalContractError("Official be_wal catalogue requires its selected acquisition provenance")
+    enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
+    if provenance is None or provenance.provider_id != str(PROVIDER_ID):
+        raise FatalContractError(f"Official {PROVIDER_ID} catalogue requires its selected acquisition provenance")
 
     provider_info: dict[str, object] = {
-        "provider_id": "be_wal",
+        "provider_id": str(PROVIDER_ID),
         "name": "Service public de Wallonie (SPW) — Hydrométrie",
         "live_stations": False,
         "live_products": False,
@@ -682,7 +686,8 @@ def write_catalogue(
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.be_wal.origins import (
+
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
@@ -706,50 +711,11 @@ def write_catalogue(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or runtime be_wal catalogue outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/be_wal/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("be_wal catalogue publication requires explicit --build-inputs")
-    from rivretrieve._internal.providers.be_wal.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
-
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        associations=sources.associations,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

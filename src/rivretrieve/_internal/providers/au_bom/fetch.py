@@ -12,20 +12,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.au_bom.config import (
-    AuBomTimeseriesListCoordinates as AuBomTimeseriesListCoordinates,
-)
-from rivretrieve._internal.providers.au_bom.config import (
-    AuBomTimeseriesValuesBatchCoordinates,
-    AuBomTimeseriesValuesCoordinates,
-)
-from rivretrieve._internal.providers.au_bom.parse import (
-    parse_values_group,
-    resolve_timeseries_list_group,
-)
-from rivretrieve._internal.providers.au_bom.parse import (
-    resolve_timeseries_list as resolve_timeseries_list,
-)
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -38,6 +24,22 @@ from rivretrieve._internal.request_planning import (
     merge_fetch_windows,
 )
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
+
+from .config import (
+    AuBomTimeseriesListCoordinates as AuBomTimeseriesListCoordinates,
+)
+from .config import (
+    AuBomTimeseriesValuesBatchCoordinates,
+    AuBomTimeseriesValuesCoordinates,
+)
+from .parse import (
+    parse_values_group,
+    resolve_timeseries_list_group,
+)
+from .parse import (
+    resolve_timeseries_list as resolve_timeseries_list,
+)
+from .plugin import PROVIDER_ID, SERVICE_ID
 
 _URL = "https://www.bom.gov.au/waterdata/services"
 _LIST_RETURNFIELDS = "ts_id,ts_name,parametertype_name,ts_unitsymbol,station_no"
@@ -71,11 +73,11 @@ class AuBomRequestPlanner:
             return ()
         for need in needs:
             if need.product not in config.products:
-                raise FatalContractError(f"au_bom product is absent from provider config: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {need.product}")
             if not isinstance(config.products[need.product].coordinates.value, AuBomTimeseriesValuesCoordinates):
-                raise FatalContractError(f"au_bom product has invalid source coordinates: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
             if len(need.rendered) != 1:
-                raise FatalContractError(f"au_bom product requires exactly one rendered window: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product requires exactly one rendered window: {need.product}")
 
         unique_stations = tuple(dict.fromkeys(need.station for need in needs))
         lookups: list[PlannedLookup] = []
@@ -86,7 +88,7 @@ class AuBomRequestPlanner:
             station_param = batch[0] if len(batch) == 1 else ",".join(batch)
             lookups.append(
                 PlannedLookup(
-                    key=("au_bom_list", batch),
+                    key=(f"{PROVIDER_ID}_list", batch),
                     consumers=consumers,
                     request=TransportRequest(
                         method=HttpMethod.GET,
@@ -101,7 +103,7 @@ class AuBomRequestPlanner:
                     fetch_window=merge_fetch_windows([need.fetch_window for need in consumers]),
                     window_in_identity=False,
                     emit_payload=True,
-                    service_id="au_bom.kiwis",
+                    service_id=SERVICE_ID,
                     resolve_payload=resolve_timeseries_list_group,
                 )
             )
@@ -122,7 +124,7 @@ class AuBomRequestPlanner:
 
         resolved_items: list[_ResolvedValuesItem] = []
         for need in needs:
-            key = (("au_bom_list", batch_index_by_station[need.station]), need.station, need.product)
+            key = ((f"{PROVIDER_ID}_list", batch_index_by_station[need.station]), need.station, need.product)
             resolution = lookups.get(key)
             if not isinstance(resolution, ResolvedLookup):
                 continue
@@ -148,7 +150,7 @@ class AuBomRequestPlanner:
         if len(unique_stations) == 1:
             return ObservationPlan(requests=tuple(_singleton_values_request(item, config) for item in resolved_items))
 
-        policy = effective_service_policy("au_bom.kiwis")
+        policy = effective_service_policy(SERVICE_ID)
         values_batch_limit = (
             policy.batch_size if policy is not None and policy.batch_size is not None else _VALUES_TS_ID_LIMIT
         )
@@ -201,7 +203,7 @@ class AuBomRequestPlanner:
                         fetch_window=merge_fetch_windows([item.need.fetch_window for item in batch]),
                         prerequisite_acquisition_ids=prereqs,
                         failure_targets=failure_targets_for_consumers(tuple(item.need for item in batch)),
-                        service_id="au_bom.kiwis",
+                        service_id=SERVICE_ID,
                         interpret_group=parse_values_group,
                     )
                 )
@@ -226,5 +228,5 @@ def _singleton_values_request(item: _ResolvedValuesItem, config: ProviderConfig)
         fetch_window=item.need.fetch_window,
         prerequisite_acquisition_ids=(item.prereq,),
         failure_targets=failure_targets_for_consumers((item.need,)),
-        service_id="au_bom.kiwis",
+        service_id=SERVICE_ID,
     )

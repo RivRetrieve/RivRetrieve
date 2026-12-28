@@ -27,13 +27,14 @@ from rivretrieve._internal.source_series import (
 if TYPE_CHECKING:
     from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 
-PROVIDER_ID = "de_rlp"
-SOURCE_NAMESPACE = "de_rlp.restdienste_v01"
+from .plugin import PROVIDER_ID
+
+SOURCE_NAMESPACE = f"{PROVIDER_ID}.restdienste_v01"
 
 # Evidence handles bound in origins.py / declarations/de_rlp/catalogue.json.
-EV_REST_ROUTES = "catalogue:de_rlp:source.product.rest_v01_routes"
-EV_SERIES_MEANING = "catalogue:de_rlp:source.product.series_meaning_witnesses"
-EV_PEGELNULLPUNKT = "catalogue:de_rlp:source.station.pegelnullpunkt"
+EV_REST_ROUTES = f"catalogue:{PROVIDER_ID}:source.product.rest_v01_routes"
+EV_SERIES_MEANING = f"catalogue:{PROVIDER_ID}:source.product.series_meaning_witnesses"
+EV_PEGELNULLPUNKT = f"catalogue:{PROVIDER_ID}:source.station.pegelnullpunkt"
 
 _PRODUCT_EVIDENCE: tuple[str, ...] = (EV_REST_ROUTES, EV_SERIES_MEANING)
 _PNP_DATUM_EVIDENCE: tuple[str, ...] = (EV_PEGELNULLPUNKT,)
@@ -141,10 +142,10 @@ SPECS_BY_PRODUCT_ID: Mapping[str, DeRlpProductSpec] = {spec.product_id: spec for
 def validate_station_id(station_id: str) -> str:
     """Validate a 10-digit ``de_rlp`` gauge identifier (``messstelleNr``)."""
     if not isinstance(station_id, str):
-        raise FatalContractError(f"de_rlp station_id must be a string, got {station_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be a string, got {station_id!r}")
     clean = station_id.strip()
     if len(clean) != 10 or not clean.isdigit():
-        raise FatalContractError(f"de_rlp station_id must be a 10-digit numeric string, got {station_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be a 10-digit numeric string, got {station_id!r}")
     return clean
 
 
@@ -154,7 +155,7 @@ def validate_pnp_datum(pnp_datum: str | None) -> str | None:
         return None
     if not isinstance(pnp_datum, str) or pnp_datum not in VALID_PNP_DATUMS:
         raise FatalContractError(
-            f"Unsupported de_rlp pnp_datum {pnp_datum!r}; expected one of {sorted(VALID_PNP_DATUMS)} or None"
+            f"Unsupported {PROVIDER_ID} pnp_datum {pnp_datum!r}; expected one of {sorted(VALID_PNP_DATUMS)} or None"
         )
     return pnp_datum
 
@@ -223,13 +224,13 @@ def source_series(
     try:
         spec = SPECS_BY_PRODUCT_ID[product_id]
     except KeyError as exc:
-        raise FatalContractError(f"Unknown de_rlp product_id: {product_id!r}") from exc
+        raise FatalContractError(f"Unknown {PROVIDER_ID} product_id: {product_id!r}") from exc
     effective_datum = validate_pnp_datum(pnp_datum) if spec.quantity == "stage" else None
     identity = _source_identity(spec, origin=origin)
     facts = physical_facts(spec, pnp_datum=effective_datum)
     return SourceSeries(
-        series_id=stable_id(PROVIDER_ID, clean_station, identity.namespace, identity.published_id),
-        provider_id=PROVIDER_ID,
+        series_id=stable_id(str(PROVIDER_ID), clean_station, identity.namespace, identity.published_id),
+        provider_id=str(PROVIDER_ID),
         station_id=clean_station,
         product_id=spec.product_id,
         identity=identity,
@@ -252,9 +253,9 @@ def build_source_descriptions(
         try:
             spec = SPECS_BY_PRODUCT_ID[product_id]
         except KeyError as exc:
-            raise FatalContractError(f"Unknown de_rlp product_id: {product_id!r}") from exc
+            raise FatalContractError(f"Unknown {PROVIDER_ID} product_id: {product_id!r}") from exc
         if clean_station not in pnp_datum_by_station:
-            raise FatalContractError(f"Missing pnp_datum entry for de_rlp station {clean_station!r}")
+            raise FatalContractError(f"Missing pnp_datum entry for {PROVIDER_ID} station {clean_station!r}")
         datum = validate_pnp_datum(pnp_datum_by_station[clean_station]) if spec.quantity == "stage" else None
         grouped.setdefault((spec.product_id, datum), []).append(clean_station)
 
@@ -274,7 +275,7 @@ def build_source_descriptions(
                 facts=(facts,),
             )
         )
-    return SourceDescriptions(provider_id=PROVIDER_ID, descriptions=tuple(descriptions))
+    return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))
 
 
 __all__ = [

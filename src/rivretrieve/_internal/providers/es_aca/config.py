@@ -23,7 +23,8 @@ from rivretrieve._internal.engine import (
     ZoneValue,
 )
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.es_aca.series import PRODUCT_SPECS, EsAcaProductSpec
+
+from .series import PRODUCT_SPECS, EsAcaProductSpec
 
 _UNITS: dict[str, Unit] = {
     "m3/s": Unit.M3_S,

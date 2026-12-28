@@ -44,13 +44,14 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.bg_nimh.origins import (
+
+from .origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
 )
-from rivretrieve._internal.providers.bg_nimh.series import (
+from .plugin import PROVIDER_ID
+from .series import (
     DIVERSION_CANAL_STATIONS,
     PRODUCT_SPECS,
     physical_facts,
@@ -58,7 +59,6 @@ from rivretrieve._internal.providers.bg_nimh.series import (
     validate_station_id,
 )
 
-PROVIDER_ID = ProviderId("bg_nimh")
 PROVIDER_NAME = "National Institute of Meteorology and Hydrology of Bulgaria (NIMH)"
 AVAILABILITY_REASON = (
     "Operational NIMH gauge published in daily WEB_stations_HYDRO{YYYYMMDD}.csv "
@@ -84,7 +84,6 @@ STATION_SOURCE_SCHEMA = pl.Schema(
         "is_canal": pl.Boolean,
     }
 )
-STAMPED_STATION_SCHEMA = pl.Schema({**STATION_SOURCE_SCHEMA, "retrieved_at": pl.Datetime("us", "UTC")})
 
 
 @dataclass(frozen=True)
@@ -404,7 +403,9 @@ def read_original(evidence_root: Path, reference: RecordingReference, *, input_r
     """Verify one explicitly selected publisher body before parsing it."""
     from rivretrieve._internal.catalogues.inputs import read_original_recording
 
-    return read_original_recording(evidence_root, reference, input_receipt=input_receipt, label="bg_nimh original")
+    return read_original_recording(
+        evidence_root, reference, input_receipt=input_receipt, label=f"{PROVIDER_ID} original"
+    )
 
 
 def _read_selection(evidence_root: Path, selection_path: str, input_receipt: RetainedInputReceipt) -> dict[str, object]:
@@ -432,23 +433,23 @@ def _read_selection_and_originals(
         kind = str(raw_capture["kind"])
         reference = RecordingReference.model_validate(raw_capture["recording"])
         if reference.repository_path != raw_capture["body"]:
-            raise FatalContractError(f"bg_nimh selected body disagrees with recording identity for {kind!r}")
+            raise FatalContractError(f"{PROVIDER_ID} selected body disagrees with recording identity for {kind!r}")
         raw = read_original(evidence_root, reference, input_receipt=input_receipt)
         recordings.append(reference)
         if kind == "registar_pdf":
             if pdf_bytes is not None:
-                raise FatalContractError("bg_nimh selection requires exactly one registar_pdf capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one registar_pdf capture")
             pdf_bytes = raw
             pdf_retrieved_at = reference.retrieved_at
         elif kind == "reki_const":
             if reki_bytes is not None:
-                raise FatalContractError("bg_nimh selection requires exactly one reki_const capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one reki_const capture")
             reki_bytes = raw
         elif kind not in {"terms", "hydro_semantics", "daily_csv_schema", "danubehis_crs"}:
-            raise FatalContractError(f"Unsupported bg_nimh capture kind {kind!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} capture kind {kind!r}")
 
     if pdf_bytes is None or pdf_retrieved_at is None or reki_bytes is None:
-        raise FatalContractError("bg_nimh selection requires both registar_pdf and reki_const captures")
+        raise FatalContractError(f"{PROVIDER_ID} selection requires both registar_pdf and reki_const captures")
 
     reconstructed = station_native_table(
         pdf_bytes,
@@ -488,7 +489,8 @@ def read_catalogue_sources(
         SourceStatement,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.bg_nimh.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection, recordings, reconstructed = _read_selection_and_originals(
         evidence_root,
@@ -538,48 +540,11 @@ def read_catalogue_sources(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or runtime ``bg_nimh`` catalogue outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/bg_nimh/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("bg_nimh catalogue publication requires explicit --build-inputs")
-
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

@@ -156,21 +156,11 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
 
 
 _LEGACY_NATIVE_AREA_SCOPES = {
-    "ar_ina": "maintenance/catalogue/ar_ina/official",
     "ar_snih": "maintenance/catalogue/ar_snih/official/native.parquet",
     "at_ehyd": "maintenance/catalogue/at_ehyd/official",
-    "au_bom": "maintenance/catalogue/au_bom/official",
-    "be_wal": "maintenance/catalogue/be_wal/official",
-    "bg_nimh": "maintenance/catalogue/bg_nimh/official",
     "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
-    "co_ideam": "maintenance/catalogue/co_ideam/official/native.parquet",
     "de_bayern": "maintenance/catalogue/de_bayern/official",
-    "de_niwis": "maintenance/catalogue/de_niwis/official/native.parquet",
-    "de_pegelonline": "maintenance/catalogue/de_pegelonline/official/native.parquet",
-    "de_rlp": "maintenance/catalogue/de_rlp/official/native.parquet",
     "ee_est": "maintenance/catalogue/ee_est/official",
-    "es_aca": "maintenance/catalogue/es_aca/official",
-    "es_cedex": "maintenance/catalogue/es_cedex/official/native.parquet",
     "fi_syke": "maintenance/catalogue/fi_syke/official",
     "ie_opw": "maintenance/catalogue/ie_opw/official",
     "il_iwa": "maintenance/catalogue/il_iwa/official/native.parquet",

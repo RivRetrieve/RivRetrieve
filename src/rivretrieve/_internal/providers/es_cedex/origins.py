@@ -41,6 +41,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 MITECO_TERMS_TEXT = (
     "Esta información se puede usar de modo libre y gratuito siempre que se mencione al "
     "Ministerio para la Transición Ecológica y el Reto Demográfico como autor y propietario "
@@ -69,7 +71,7 @@ _ETRS89_UTM30_CRS = ConstantCrsConversion(
 )
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("es_cedex")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_id")),
     "latitude": Field(NativeColumn("yetrs89"), _ETRS89_UTM30_TO_WGS84),
     "longitude": Field(NativeColumn("xetrs89"), _ETRS89_UTM30_TO_WGS84),
@@ -231,7 +233,7 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="es_cedex",
+    provider_id=str(PROVIDER_ID),
     issuer="Ministerio para la Transición Ecológica y el Reto Demográfico (MITECO)",
     operator="Centro de Estudios Hidrográficos (CEH) del CEDEX (ceh.cedex.es)",
     evidence_description="Selected official MITECO / CEH-CEDEX Anuario de Aforos recording from {source_url}",
@@ -254,7 +256,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         "MITECO / CEH-CEDEX source facts to canonical {carrier}; unpublished temporal/vertical facts remain source_silent"
     ),
     terms_transformation_name="Selected MITECO Anuario de Aforos free-reuse and attribution terms",
-    provider_transformation_name="RivRetrieve es_cedex identity and offline catalogue capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and offline catalogue capabilities",
 )
 
 
@@ -279,16 +281,16 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/es_cedex/official/selection.json", None),
-    ("maintenance/catalogue/es_cedex/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/es_cedex/annotations.py", "ES_CEDEX_SERIES_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/es_cedex/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/es_cedex/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/es_cedex/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/es_cedex/series.py", "PRODUCT_SPECS"),
-    ("src/rivretrieve/_internal/providers/es_cedex/series.py", "physical_facts"),
-    ("src/rivretrieve/_internal/providers/es_cedex/series.py", "catalogue_product_rows"),
-    ("src/rivretrieve/_internal/providers/es_cedex/series.py", "describe_associations"),
-    ("src/rivretrieve/_internal/providers/es_cedex/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/es_cedex/generate_catalogue.py", "read_catalogue_sources"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "ES_CEDEX_SERIES_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "physical_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "catalogue_product_rows"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "describe_associations"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
 )

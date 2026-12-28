@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 BOM_WATER_DATA_URL = "https://www.bom.gov.au/waterdata/"
 
 QUALITY_CODE_FIELD = AnnotationField(
@@ -27,8 +29,8 @@ QUALITY_CODE_NAME_FIELD = AnnotationField(
 )
 
 AU_BOM_QUALITY_SCHEMA = AnnotationSchema(
-    schema_id="au_bom.quality",
-    provider_id="au_bom",
+    schema_id=f"{PROVIDER_ID}.quality",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(QUALITY_CODE_FIELD, QUALITY_CODE_NAME_FIELD),
 )

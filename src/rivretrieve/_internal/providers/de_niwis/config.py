@@ -35,7 +35,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.de_niwis.series import PRODUCT_SPECS
+
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_SPECS
 
 ROW_CAP = 15_000
 MAX_WINDOW_DAYS = 14_000
@@ -64,7 +66,7 @@ class DeNiwisRoute:
 
     def __post_init__(self) -> None:
         if self.route not in PRODUCT_SPECS:
-            raise FatalContractError(f"Unsupported de_niwis route: {self.route!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} route: {self.route!r}")
 
 
 _CONFIG = ProviderConfig(

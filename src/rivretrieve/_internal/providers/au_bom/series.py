@@ -13,6 +13,8 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID
+
 # Shared with generate_catalogue.py (maintainer-tier): this dataclass and tuple live
 # here, not there, because declaration.py's runtime import graph (series.py <- parse.py
 # <- declaration.py) must never reach generate_catalogue.py, a MAINTAINER_ROLES module
@@ -251,7 +253,7 @@ ALLOWED_09HR_LABEL_TIMES: frozenset[str] = frozenset({"09:00", "09:30", "11:00"}
 def allowed_label_times(product_id: str) -> frozenset[str] | None:
     """Return the valid +10:00 wall-clock anchors for ``product_id``, or ``None`` for hourly."""
     if product_id not in _BY_PRODUCT_ID:
-        raise ValueError(f"au_bom product_id is not admitted: {product_id!r}")
+        raise ValueError(f"{PROVIDER_ID} product_id is not admitted: {product_id!r}")
     definition = _BY_PRODUCT_ID[product_id]
     if definition.frequency == "PT1H":
         return None
@@ -305,15 +307,17 @@ def describe_series(
     so empty and populated responses for the same ``ts_id`` never collide.
     """
     if product_id not in _BY_PRODUCT_ID:
-        raise ValueError(f"au_bom series description requires an admitted product_id: {product_id!r}")
+        raise ValueError(f"{PROVIDER_ID} series description requires an admitted product_id: {product_id!r}")
     allowed = allowed_label_times(product_id)
     if label_time is not None:
         if allowed is None:
-            raise ValueError(f"au_bom hourly product {product_id!r} does not accept label_time={label_time!r}")
+            raise ValueError(f"{PROVIDER_ID} hourly product {product_id!r} does not accept label_time={label_time!r}")
         if label_time not in allowed:
-            raise ValueError(f"au_bom product {product_id!r} label_time {label_time!r} is not in {sorted(allowed)}")
+            raise ValueError(
+                f"{PROVIDER_ID} product {product_id!r} label_time {label_time!r} is not in {sorted(allowed)}"
+            )
     definition = _BY_PRODUCT_ID[product_id]
-    series_id = stable_id("au_bom", station_no, "KiWIS.ts_id", ts_id)
+    series_id = stable_id(str(PROVIDER_ID), station_no, "KiWIS.ts_id", ts_id)
     facts_id = stable_id(series_id, label_time) if label_time is not None else stable_id(series_id, "unset")
     facts = PhysicalFacts(
         facts_id=facts_id,
@@ -330,7 +334,7 @@ def describe_series(
     )
     return SourceSeries(
         series_id=series_id,
-        provider_id="au_bom",
+        provider_id=str(PROVIDER_ID),
         station_id=station_no,
         product_id=product_id,
         identity=SourceIdentity(namespace="KiWIS.ts_id", published_id=ts_id, origin=origin, evidence=(EVIDENCE,)),

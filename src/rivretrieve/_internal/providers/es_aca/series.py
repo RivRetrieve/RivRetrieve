@@ -32,7 +32,6 @@ import polars as pl
 
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.es_aca.annotations import ES_ACA_QUALITY_SCHEMA
 from rivretrieve._internal.source_annotations import AnnotationBundle, ObservationAnnotationTable
 from rivretrieve._internal.source_series import (
     ClippingAxis,
@@ -45,16 +44,19 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .annotations import ES_ACA_QUALITY_SCHEMA
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+
 if TYPE_CHECKING:
     from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 
-PROVIDER_ID = "es_aca"
-DAILY_NAMESPACE = "es_aca.socrata.hprm_xuw7.codi_variable"
-FIVE_MIN_NAMESPACE = "es_aca.socrata.five_min.codi_variable"
+PROVIDER_ID = str(_PROVIDER_ID)
+DAILY_NAMESPACE = f"{PROVIDER_ID}.socrata.hprm_xuw7.codi_variable"
+FIVE_MIN_NAMESPACE = f"{PROVIDER_ID}.socrata.five_min.codi_variable"
 
-CATALOGUE_VIEWS_EVIDENCE = "catalogue:es_aca:source.product.socrata_views"
-CATALOGUE_SERIES_FACTS_EVIDENCE = "catalogue:es_aca:source.product.series_physical_meaning"
-CATALOGUE_SERIES_IDENTITY_EVIDENCE = "catalogue:es_aca:source.series.identity_and_quality"
+CATALOGUE_VIEWS_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.socrata_views"
+CATALOGUE_SERIES_FACTS_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.series_physical_meaning"
+CATALOGUE_SERIES_IDENTITY_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.identity_and_quality"
 
 _ISO_DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T00:00:00(?:\.000)?)?$", re.ASCII)
 _HORA_RE = re.compile(r"^(\d{2}):(\d{2})$", re.ASCII)
@@ -160,7 +162,7 @@ def product_spec(product_id: str) -> EsAcaProductSpec:
     """Resolve one admitted ``es_aca`` product specification by ``product_id``."""
     spec = SPECS_BY_PRODUCT_ID.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported es_aca product_id {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id {product_id!r}")
     return spec
 
 
@@ -292,46 +294,48 @@ class ParsedSocrataRows:
 
 def _parse_dia(raw: object) -> date:
     if not isinstance(raw, str) or not _ISO_DATE_PREFIX_RE.fullmatch(raw.strip()):
-        raise UnsupportedSourceStructureError(f"es_aca Socrata row has malformed dia {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Socrata row has malformed dia {raw!r}")
     try:
         return date.fromisoformat(raw.strip()[:10])
     except ValueError as exc:
-        raise UnsupportedSourceStructureError(f"es_aca Socrata row has invalid calendar dia {raw!r}") from exc
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Socrata row has invalid calendar dia {raw!r}") from exc
 
 
 def _parse_hora(raw: object) -> tuple[int, int]:
     if not isinstance(raw, str):
-        raise UnsupportedSourceStructureError(f"es_aca 5-minute Socrata row missing string hora: {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} 5-minute Socrata row missing string hora: {raw!r}")
     match = _HORA_RE.fullmatch(raw.strip())
     if match is None:
-        raise UnsupportedSourceStructureError(f"es_aca 5-minute Socrata row has malformed hora {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} 5-minute Socrata row has malformed hora {raw!r}")
     hour = int(match.group(1))
     minute = int(match.group(2))
     if not (0 <= hour <= 23 and 0 <= minute <= 59):
-        raise UnsupportedSourceStructureError(f"es_aca 5-minute Socrata row has out-of-range hora {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} 5-minute Socrata row has out-of-range hora {raw!r}")
     return hour, minute
 
 
 def _parse_valor(raw: object) -> float:
     if raw is None or isinstance(raw, bool):
-        raise UnsupportedSourceStructureError(f"es_aca Socrata row has null or boolean valor {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Socrata row has null or boolean valor {raw!r}")
     if isinstance(raw, int | float):
         try:
             value = float(raw)
         except OverflowError as exc:
-            raise UnsupportedSourceStructureError(f"es_aca Socrata row has out-of-range valor {raw!r}") from exc
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Socrata row has out-of-range valor {raw!r}") from exc
     elif isinstance(raw, str):
         text = raw.strip()
         if not text or "_" in text:
-            raise UnsupportedSourceStructureError(f"es_aca Socrata row has invalid valor {raw!r}")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Socrata row has invalid valor {raw!r}")
         try:
             value = float(text)
         except (ValueError, OverflowError) as exc:
-            raise UnsupportedSourceStructureError(f"es_aca Socrata row has non-numeric valor {raw!r}") from exc
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Socrata row has non-numeric valor {raw!r}") from exc
     else:
-        raise UnsupportedSourceStructureError(f"es_aca Socrata row has unexpected valor type {type(raw).__name__}")
+        raise UnsupportedSourceStructureError(
+            f"{PROVIDER_ID} Socrata row has unexpected valor type {type(raw).__name__}"
+        )
     if not math.isfinite(value):
-        raise UnsupportedSourceStructureError(f"es_aca Socrata row has non-finite valor {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Socrata row has non-finite valor {raw!r}")
     return value
 
 
@@ -339,7 +343,9 @@ def _parse_nivell_qualitat(raw: object) -> str | None:
     if raw is None:
         return None
     if not isinstance(raw, str):
-        raise UnsupportedSourceStructureError(f"es_aca Socrata row has non-string nivell_qualitat {type(raw).__name__}")
+        raise UnsupportedSourceStructureError(
+            f"{PROVIDER_ID} Socrata row has non-string nivell_qualitat {type(raw).__name__}"
+        )
     text = raw.strip()
     return text or None
 
@@ -384,33 +390,35 @@ def parse_socrata_rows(
     for item in raw_rows:
         if not isinstance(item, Mapping):
             raise UnsupportedSourceStructureError(
-                f"es_aca Socrata row must be a JSON object mapping, got {type(item).__name__}"
+                f"{PROVIDER_ID} Socrata row must be a JSON object mapping, got {type(item).__name__}"
             )
         row = cast("Mapping[str, object]", item)
         row_station = row.get("codi_estacio")
         if not isinstance(row_station, str) or row_station.strip() != station_id:
             raise UnsupportedSourceStructureError(
-                f"es_aca Socrata row codi_estacio {row_station!r} does not match expected {station_id!r}"
+                f"{PROVIDER_ID} Socrata row codi_estacio {row_station!r} does not match expected {station_id!r}"
             )
         row_var = row.get("tipus_variable")
         if not isinstance(row_var, str) or row_var.strip() != spec.tipus_variable:
             raise UnsupportedSourceStructureError(
-                f"es_aca Socrata row tipus_variable {row_var!r} does not match expected {spec.tipus_variable!r}"
+                f"{PROVIDER_ID} Socrata row tipus_variable {row_var!r} does not match expected {spec.tipus_variable!r}"
             )
         row_unit = row.get("unitat_mesura")
         if not isinstance(row_unit, str) or row_unit.strip() != spec.source_unit:
             raise UnsupportedSourceStructureError(
-                f"es_aca Socrata row unitat_mesura {row_unit!r} does not match expected {spec.source_unit!r}"
+                f"{PROVIDER_ID} Socrata row unitat_mesura {row_unit!r} does not match expected {spec.source_unit!r}"
             )
         raw_code = row.get("codi_variable")
         if not isinstance(raw_code, str) or not raw_code.strip():
-            raise UnsupportedSourceStructureError(f"es_aca Socrata row missing/blank codi_variable: {raw_code!r}")
+            raise UnsupportedSourceStructureError(
+                f"{PROVIDER_ID} Socrata row missing/blank codi_variable: {raw_code!r}"
+            )
         codi_variable = raw_code.strip()
 
         raw_desc = row.get("descripcio_variable")
         if raw_desc is not None and not isinstance(raw_desc, str):
             raise UnsupportedSourceStructureError(
-                f"es_aca Socrata row has non-string descripcio_variable {type(raw_desc).__name__}"
+                f"{PROVIDER_ID} Socrata row has non-string descripcio_variable {type(raw_desc).__name__}"
             )
         descripcio_variable = raw_desc.strip() if isinstance(raw_desc, str) and raw_desc.strip() else None
 
@@ -443,7 +451,7 @@ def parse_socrata_rows(
                 series_by_code[codi_variable] = series
             elif existing_desc != descripcio_variable:
                 raise UnsupportedSourceStructureError(
-                    f"es_aca Socrata row has conflicting descripcio_variable for codi_variable {codi_variable!r}: "
+                    f"{PROVIDER_ID} Socrata row has conflicting descripcio_variable for codi_variable {codi_variable!r}: "
                     f"{existing_desc!r} != {descripcio_variable!r}"
                 )
 

@@ -23,6 +23,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 # BoM's station_georefsystem names each station's own survey datum. Geographic
 # datums (WGS84, GDA94, AGD66) are copied straight into station_latitude/
 # station_longitude with no reprojection -- confirmed live on 2026-11-02 by
@@ -52,7 +54,7 @@ def _epsg_for_georefsystem(value: str) -> str:
 
 
 GEOREFSYSTEM_TO_EPSG_CONVERSION = MappedCrsConversion(
-    ConversionName("au_bom.georefsystem_to_epsg"),
+    ConversionName(f"{PROVIDER_ID}.georefsystem_to_epsg"),
     mapping=_GEOREFSYSTEM_TO_EPSG,
     prefix_mapping=(("MGA Zone", "EPSG:4283"), ("AMG Zone", "EPSG:4202")),
     allow_none=True,
@@ -61,7 +63,7 @@ GEOREFSYSTEM_TO_EPSG_CONVERSION = MappedCrsConversion(
 
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("au_bom")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_no")),
     "latitude": Field(NativeColumn("station_latitude")),
     "longitude": Field(NativeColumn("station_longitude")),
@@ -108,7 +110,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="au_bom",
+    provider_id=str(PROVIDER_ID),
     issuer="Bureau of Meteorology (Commonwealth of Australia)",
     operator="Water Data Online, KiWIS web service",
     evidence_description="Selected official BoM Water Data Online catalogue source",
@@ -151,12 +153,12 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/au_bom/official/catalogue.json", None),
-    ("maintenance/catalogue/au_bom/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/au_bom/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/au_bom/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/au_bom/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/au_bom/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/au_bom/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/au_bom/catalogue_series.py", "describe_catalogue"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/catalogue.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/catalogue_series.py", "describe_catalogue"),
 )

@@ -35,6 +35,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 _UTM32_TO_WGS84 = PyprojCrsConversion(
     ConversionName("utm32_epsg25832_to_wgs84"),
     source_crs="EPSG:25832",
@@ -55,7 +57,7 @@ _UTM32_CRS = ConstantCrsConversion(
 
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("de_rlp")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_id")),
     "latitude": Field(NativeColumn("hochwert"), _UTM32_TO_WGS84),
     "longitude": Field(NativeColumn("rechtswert"), _UTM32_TO_WGS84),
@@ -151,7 +153,7 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="de_rlp",
+    provider_id=str(PROVIDER_ID),
     issuer="Landesamt für Umwelt Rheinland-Pfalz (LfU RLP)",
     operator="Wasserportal RLP / restdienste.rlp-umwelt.de",
     evidence_description="Selected official LfU RLP Wasserportal REST v01 catalogue source",
@@ -164,7 +166,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     forbidden_statement_kinds=("citation",),
     carrier_transformation_name="LfU RLP REST v01 source facts to canonical {carrier}; unestablished temporal and P15 statistic facts remain source_silent",
     terms_transformation_name="Selected Wasserportal RLP site-wide CC BY 4.0 licence and attribution template",
-    provider_transformation_name="RivRetrieve de_rlp identity and offline catalogue capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and offline catalogue capabilities",
 )
 
 
@@ -189,14 +191,14 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/de_rlp/official/selection.json", None),
-    ("maintenance/catalogue/de_rlp/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/de_rlp/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/de_rlp/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/de_rlp/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/de_rlp/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/de_rlp/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/de_rlp/series.py", "PRODUCT_SPECS"),
-    ("src/rivretrieve/_internal/providers/de_rlp/series.py", "physical_facts"),
-    ("src/rivretrieve/_internal/providers/de_rlp/series.py", "build_source_descriptions"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "physical_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "build_source_descriptions"),
 )

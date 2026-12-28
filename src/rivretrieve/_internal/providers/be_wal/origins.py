@@ -25,6 +25,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 CRS_EVIDENCE_URL = (
     "https://hydrometrie.wallonie.be/services/KiWIS/KiWIS"
     "?service=kisters&type=queryServices&datasource=0&format=json"
@@ -32,7 +34,7 @@ CRS_EVIDENCE_URL = (
 )
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("be_wal")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_no")),
     "latitude": Field(NativeColumn("station_latitude"), FloatConversion()),
     "longitude": Field(NativeColumn("station_longitude"), FloatConversion()),
@@ -230,7 +232,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="be_wal",
+    provider_id=str(PROVIDER_ID),
     issuer="Service public de Wallonie (SPW) — Hydrométrie",
     evidence_description="Selected SPW Hydrométrie KiWIS or legal recording",
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
@@ -247,7 +249,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     carrier_transformation_name="SPW Hydrométrie source facts to canonical {carrier}; unverified meanings remain unknown",
     terms_transformation_name="Selected SPW attribution; non-redistribution terms leave software license null",
     terms_source_facts=("source.provider.terms", "source.provider.attribution"),
-    provider_transformation_name="RivRetrieve be_wal provider identity and live observation capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} provider identity and live observation capabilities",
 )
 
 
@@ -277,17 +279,17 @@ def build_acquisition_provenance(
     )
 
 
-CATALOGUE_SUPPORTING_INPUTS = {}
+CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/be_wal/official/selection.json", None),
-    ("maintenance/catalogue/be_wal/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/be_wal/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/be_wal/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/be_wal/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/be_wal/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/be_wal/annotations.py", "BE_WAL_QUALITY_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/be_wal/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/be_wal/series.py", "PRODUCT_SPECS"),
-    ("src/rivretrieve/_internal/providers/be_wal/series.py", "catalogue_product_rows"),
-    ("src/rivretrieve/_internal/providers/be_wal/series.py", "describe_associations"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "BE_WAL_QUALITY_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "catalogue_product_rows"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "describe_associations"),
 )

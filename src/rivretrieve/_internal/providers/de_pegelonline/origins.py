@@ -36,6 +36,8 @@ from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.selected_provenance import complete_carrier_fact_groups
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 STATIONS_URL = (
     "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json"
     "?includeTimeseries=true&includeCharacteristicValues=true&includeTrmTimeseries=true"
@@ -50,7 +52,7 @@ _CRS_FROM_COORDINATE_PRESENCE = ConstantCrsConversion(
 
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("de_pegelonline")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("uuid")),
     "latitude": Field(NativeColumn("latitude")),
     "longitude": Field(NativeColumn("longitude")),
@@ -157,7 +159,7 @@ _SERIES_EVIDENCE_FACTS = (
 )
 
 NATIVE_TABLE_REVISION = "39076af9e49b1733496918d22ead37a874873d08"
-NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("de_pegelonline-stations-catalogue",)
+NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = (f"{PROVIDER_ID}-stations-catalogue",)
 
 
 def build_acquisition_provenance(
@@ -188,9 +190,9 @@ def build_acquisition_provenance(
     AcquisitionProvenance
         Closed source and canonical fact bindings for the four catalogue tables.
     """
-    stations_acquisition_id = "de_pegelonline-stations-catalogue"
-    terms_acquisition_id = "de_pegelonline-terms"
-    license_fact = "source.de_pegelonline.license_statement"
+    stations_acquisition_id = f"{PROVIDER_ID}-stations-catalogue"
+    terms_acquisition_id = f"{PROVIDER_ID}-terms"
+    license_fact = f"source.{PROVIDER_ID}.license_statement"
     # Some source facts are shared across more than one canonical carrier group
     # (e.g. native station identity underlies both `station` and
     # `station_product`); bind each exactly once here, and let each carrier's
@@ -201,19 +203,19 @@ def build_acquisition_provenance(
         FactBinding(
             fact_group=stations_acquisition_id,
             facts=source_facts,
-            source_id="de_pegelonline",
+            source_id=str(PROVIDER_ID),
             acquisition_id=stations_acquisition_id,
         ),
         FactBinding(
             fact_group=f"{stations_acquisition_id}-series-evidence",
             facts=_SERIES_EVIDENCE_FACTS,
-            source_id="de_pegelonline",
+            source_id=str(PROVIDER_ID),
             acquisition_id=stations_acquisition_id,
         ),
         FactBinding(
             fact_group=terms_acquisition_id,
             facts=(license_fact,),
-            source_id="de_pegelonline",
+            source_id=str(PROVIDER_ID),
             acquisition_id=terms_acquisition_id,
         ),
     )
@@ -245,11 +247,11 @@ def build_acquisition_provenance(
     )
     provenance = AcquisitionProvenance(
         schema_version=2,
-        provider_id="de_pegelonline",
+        provider_id=str(PROVIDER_ID),
         native_table=native_identity,
         source_records=(
             SourceRecord(
-                source_id="de_pegelonline",
+                source_id=str(PROVIDER_ID),
                 issuer="Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV) / "
                 "Generaldirektion Wasserstraßen und Schifffahrt (GDWS)",
                 operator="PEGELONLINE (ITZBund)",
@@ -281,39 +283,39 @@ def build_acquisition_provenance(
     )
     provenance = complete_carrier_fact_groups(
         provenance,
-        source_id="de_pegelonline",
+        source_id=str(PROVIDER_ID),
         carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
         transformation_name_template="PEGELONLINE source facts to canonical {carrier}; statistic and periods remain unknown",
-        fact_group_prefix="canonical_de_pegelonline",
+        fact_group_prefix=f"canonical_{PROVIDER_ID}",
     )
     provenance = complete_transformed_fact_universe(
         provenance,
         ("provider.license", "provider.citation"),
         transformation=Transformation(
             name="Selected PEGELONLINE licence statement; no established citation wording",
-            external_inputs=(ExternalFactReference(source_id="de_pegelonline", fact=license_fact),),
+            external_inputs=(ExternalFactReference(source_id=str(PROVIDER_ID), fact=license_fact),),
         ),
-        fact_group="canonical_de_pegelonline_terms",
+        fact_group=f"canonical_{PROVIDER_ID}_terms",
     )
     return complete_transformed_fact_universe(
         provenance,
         tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith("provider.")),
         transformation=Transformation(
-            name="RivRetrieve de_pegelonline identity and live-catalogue capabilities",
+            name=f"RivRetrieve {PROVIDER_ID} identity and live-catalogue capabilities",
             kind="authored_constant",
             external_inputs=(),
         ),
-        fact_group="canonical_de_pegelonline_provider",
+        fact_group=f"canonical_{PROVIDER_ID}_provider",
     )
 
 
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/de_pegelonline/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/de_pegelonline/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/de_pegelonline/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/de_pegelonline/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/de_pegelonline/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/de_pegelonline/generate_catalogue.py", "describe_station_products"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "describe_station_products"),
 )
 
 # Additional retained declarations used by these source facts; not original-body claims.

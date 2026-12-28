@@ -20,9 +20,6 @@ from collections.abc import Hashable, Mapping
 from rivretrieve._internal.engine import ProviderConfig, SourceCoordinates
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.de_rlp.config import DeRlpSeriesRoute
-from rivretrieve._internal.providers.de_rlp.parse import parse
-from rivretrieve._internal.providers.de_rlp.series import validate_station_id
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -34,8 +31,13 @@ from rivretrieve._internal.request_planning import (
 from rivretrieve._internal.source_acquisition import SourceResponseMeaning
 from rivretrieve._internal.transport import HttpMethod, ReplaySafety, TransportRequest
 
+from .config import DeRlpSeriesRoute
+from .parse import parse
+from .plugin import PROVIDER_ID
+from .plugin import SERVICE_ID as DE_RLP_SERVICE_ID
+from .series import validate_station_id
+
 BASE_URL = "https://restdienste.rlp-umwelt.de/webservices/lfu/v01"
-DE_RLP_SERVICE_ID = "de_rlp.restdienste"
 
 # REST v01 returns HTTP 404 {"error":"Keine Daten gefunden","code":-2} for no data in range,
 # inactive catalogue gauges without recent telemetry, and unknown station identifiers.
@@ -46,9 +48,9 @@ def _validated_route(product: ProductId, config: ProviderConfig) -> DeRlpSeriesR
     try:
         coordinates = config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"de_rlp product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from error
     if not isinstance(coordinates, DeRlpSeriesRoute):
-        raise FatalContractError(f"de_rlp product has invalid source coordinates: {product}")
+        raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {product}")
     return coordinates
 
 
@@ -73,7 +75,7 @@ class DeRlpRequestPlanner:
         requests: list[PlannedObservationRequest] = []
         for need in needs:
             if need.rendered != ():
-                raise FatalContractError("de_rlp unwindowed product received an unexpected rendered window")
+                raise FatalContractError(f"{PROVIDER_ID} unwindowed product received an unexpected rendered window")
             station = validate_station_id(need.station)
             route = _validated_route(need.product, config)
             request = TransportRequest(

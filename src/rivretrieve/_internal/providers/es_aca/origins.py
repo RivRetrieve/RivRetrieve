@@ -39,7 +39,9 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
-PROVIDER_ID = "es_aca"
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+
+PROVIDER_ID = str(_PROVIDER_ID)
 PROVIDER_NAME = "Agència Catalana de l'Aigua (ACA)"
 
 WFS_CAPABILITIES_URL = "https://sig.gencat.cat/ows/AIGUA/wfs?SERVICE=WFS&REQUEST=GetCapabilities&VERSION=2.0.0"
@@ -196,7 +198,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
                     ExternalFactReference(source_id=PROVIDER_ID, fact="source.station.wfs_control_auto"),
                 ),
             ),
-            fact_group="canonical_es_aca_crs",
+            fact_group=f"canonical_{PROVIDER_ID}_crs",
         ),
     ),
     carrier_transformation_name="ACA / Generalitat de Catalunya source facts to canonical {carrier}",
@@ -205,7 +207,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         "Socrata licenseId='SEE_TERMS_OF_USE' leaves provider.license null"
     ),
     terms_source_facts=("source.provider.citation", "source.provider.terms", "source.provider.avis_legal_terms"),
-    provider_transformation_name="RivRetrieve es_aca identity and offline discovery capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and offline discovery capabilities",
 )
 
 
@@ -230,15 +232,15 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/es_aca/official/selection.json", None),
-    ("maintenance/catalogue/es_aca/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/es_aca/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/es_aca/origins.py", "STATION_CATALOGUE_ORIGINS"),
-    ("src/rivretrieve/_internal/providers/es_aca/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/es_aca/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/es_aca/series.py", "PRODUCT_SPECS"),
-    ("src/rivretrieve/_internal/providers/es_aca/series.py", "physical_facts"),
-    ("src/rivretrieve/_internal/providers/es_aca/series.py", "catalogue_source_descriptions"),
-    ("src/rivretrieve/_internal/providers/es_aca/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/es_aca/generate_catalogue.py", "read_catalogue_sources"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_CATALOGUE_ORIGINS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "physical_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "catalogue_source_descriptions"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
 )

@@ -31,6 +31,8 @@ from rivretrieve._internal.source_series import (
 if TYPE_CHECKING:
     from rivretrieve._internal.catalogues.source_series import SourceDescription
 
+from .plugin import PROVIDER_ID
+
 NAMESPACE = "ideam.s3.historicos"
 CSV_HEADER: tuple[str, str, str] = ("fechaObservacion", "valorObservado", "nivelAprobacion")
 EXPECTED_LICENSE_ID = "CC_40_BY_SA"
@@ -64,11 +66,11 @@ DEFERRED_SEDIMENT_LABELS: frozenset[str] = frozenset(
     }
 )
 
-VARIABLES_CATALOGUE_EVIDENCE = "catalogue:co_ideam:source.product.variables_catalogue"
-S3_LISTINGS_EVIDENCE = "catalogue:co_ideam:source.station_product.s3_prefix_listings"
-DATOSGOV_SERIES_EVIDENCE = "catalogue:co_ideam:source.product.datosgov_series_definitions"
-HYDROLOGICAL_MANUALS_EVIDENCE = "catalogue:co_ideam:source.product.ideam_hydrological_manuals"
-S3_OBSERVATION_WITNESSES_EVIDENCE = "catalogue:co_ideam:source.product.s3_observation_witnesses"
+VARIABLES_CATALOGUE_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.variables_catalogue"
+S3_LISTINGS_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.s3_prefix_listings"
+DATOSGOV_SERIES_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.datosgov_series_definitions"
+HYDROLOGICAL_MANUALS_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.ideam_hydrological_manuals"
+S3_OBSERVATION_WITNESSES_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.s3_observation_witnesses"
 
 
 def _known_fact(value: str, *evidence: str) -> EvidenceFact:
@@ -522,8 +524,8 @@ def source_series(
     id_key = source_identity_key(spec.etiqueta, source_unit)
     facts = series_physical_facts(spec.etiqueta, source_unit=source_unit)
     return SourceSeries(
-        series_id=stable_id("co_ideam", clean_station, *id_key),
-        provider_id="co_ideam",
+        series_id=stable_id(str(PROVIDER_ID), clean_station, *id_key),
+        provider_id=str(PROVIDER_ID),
         station_id=clean_station,
         product_id=spec.product_id,
         identity=SourceIdentity(

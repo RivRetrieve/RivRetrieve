@@ -25,7 +25,6 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
 from rivretrieve._internal.catalogues.inputs import (
-    guard_catalogue_output_dir,
     read_original_recording,
     read_selection_document,
     selected_supporting_inputs_from_captures,
@@ -44,13 +43,14 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.de_rlp.origins import (
+
+from .origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
 )
-from rivretrieve._internal.providers.de_rlp.series import (
+from .plugin import PROVIDER_ID
+from .series import (
     PRODUCT_SPECS,
     DeRlpProductSpec,
     build_source_descriptions,
@@ -72,7 +72,6 @@ __all__ = [
     "write_catalogue",
 ]
 
-PROVIDER_ID = ProviderId("de_rlp")
 PROVIDER_NAME = "Landesamt für Umwelt Rheinland-Pfalz (LfU RLP), Wasserportal RLP"
 
 _RLP_LON_BOUNDS = (5.8, 8.8)
@@ -127,16 +126,16 @@ def parse_pnp(raw: object) -> tuple[float | None, str | None]:
     if raw is None:
         return None, None
     if not isinstance(raw, str):
-        raise FatalContractError(f"de_rlp station pnp must be a string or null, got {type(raw).__name__}")
+        raise FatalContractError(f"{PROVIDER_ID} station pnp must be a string or null, got {type(raw).__name__}")
     text = raw.strip()
     if not text:
         return None, None
     match = _PNP_PATTERN.fullmatch(text)
     if match is None:
-        raise FatalContractError(f"de_rlp station pnp has unrecognized format: {raw!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station pnp has unrecognized format: {raw!r}")
     value = float(match.group(1).replace(",", "."))
     if not math.isfinite(value):
-        raise FatalContractError(f"de_rlp station pnp value must be finite: {raw!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station pnp value must be finite: {raw!r}")
     datum_raw = match.group(2).strip()
     datum = None if datum_raw in ("", "-") else datum_raw
     return value, datum
@@ -145,14 +144,14 @@ def parse_pnp(raw: object) -> tuple[float | None, str | None]:
 def _required_str(row: dict[str, object], field: str) -> str:
     value = row.get(field)
     if not isinstance(value, str) or not value.strip():
-        raise FatalContractError(f"de_rlp station requires a nonblank string field {field!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station requires a nonblank string field {field!r}")
     return value.strip()
 
 
 def _required_float(row: dict[str, object], field: str) -> float:
     value = row.get(field)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
-        raise FatalContractError(f"de_rlp station requires a finite numeric field {field!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station requires a finite numeric field {field!r}")
     return float(value)
 
 
@@ -167,29 +166,29 @@ def station_native_table(
 ) -> NativeTable:
     """Build the deterministic native table from ``/P/info/messstellen`` and verified membership sets."""
     if not isinstance(messstellen_payload, list) or not messstellen_payload:
-        raise FatalContractError("de_rlp /P/info/messstellen response must be a non-empty JSON array")
+        raise FatalContractError(f"{PROVIDER_ID} /P/info/messstellen response must be a non-empty JSON array")
 
     parsed: list[dict[str, object]] = []
     seen_ids: set[str] = set()
     for item in messstellen_payload:
         if not isinstance(item, dict):
-            raise FatalContractError("de_rlp /P/info/messstellen entry must be a JSON object")
+            raise FatalContractError(f"{PROVIDER_ID} /P/info/messstellen entry must be a JSON object")
         row = cast("dict[str, object]", item)
         station_id = _required_str(row, "messstelleNr")
         raw_id = row.get("id")
         if isinstance(raw_id, bool) or not isinstance(raw_id, int):
-            raise FatalContractError(f"de_rlp station {station_id!r} requires an integer 'id'")
+            raise FatalContractError(f"{PROVIDER_ID} station {station_id!r} requires an integer 'id'")
         if str(raw_id) != station_id:
-            raise FatalContractError(f"de_rlp station id {raw_id!r} does not match messstelleNr {station_id!r}")
+            raise FatalContractError(f"{PROVIDER_ID} station id {raw_id!r} does not match messstelleNr {station_id!r}")
         if station_id in seen_ids:
-            raise FatalContractError(f"de_rlp duplicate station_id: {station_id!r}")
+            raise FatalContractError(f"{PROVIDER_ID} duplicate station_id: {station_id!r}")
         seen_ids.add(station_id)
 
         messstelle = _required_str(row, "messstelle")
         gewaesser = _required_str(row, "gewaesser")
         raw_pnp = row.get("pnp")
         if raw_pnp is not None and not isinstance(raw_pnp, str):
-            raise FatalContractError(f"de_rlp station {station_id!r} pnp must be string or null")
+            raise FatalContractError(f"{PROVIDER_ID} station {station_id!r} pnp must be string or null")
         pnp_value_m, pnp_datum = parse_pnp(raw_pnp)
 
         rechtswert = _required_float(row, "rechtswert")
@@ -197,7 +196,7 @@ def station_native_table(
         lon, lat = _UTM32_TO_WGS84_TRANSFORMER.transform(rechtswert, hochwert)
         if not (_RLP_LON_BOUNDS[0] <= lon <= _RLP_LON_BOUNDS[1] and _RLP_LAT_BOUNDS[0] <= lat <= _RLP_LAT_BOUNDS[1]):
             raise FatalContractError(
-                f"de_rlp station {station_id!r} reprojected outside Rhineland-Palatinate bounds: ({lat}, {lon})"
+                f"{PROVIDER_ID} station {station_id!r} reprojected outside Rhineland-Palatinate bounds: ({lat}, {lon})"
             )
 
         parsed.append(
@@ -391,7 +390,7 @@ def _read_selection_and_originals(
 ) -> tuple[dict[str, object], tuple[RecordingReference, ...], NativeTable]:
     selection = cast(
         "dict[str, object]",
-        read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label="de_rlp"),
+        read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label=str(PROVIDER_ID)),
     )
     captures = cast("list[dict[str, object]]", selection["captures"])
 
@@ -407,17 +406,17 @@ def _read_selection_and_originals(
         kind = str(cap["kind"])
         rec = RecordingReference.model_validate(cap["recording"])
         if rec.repository_path != cap["body"]:
-            raise FatalContractError(f"de_rlp selected body disagrees with recording identity for {kind!r}")
+            raise FatalContractError(f"{PROVIDER_ID} selected body disagrees with recording identity for {kind!r}")
         body_bytes = read_original_recording(
             evidence_root,
             rec,
             input_receipt=input_receipt,
-            label="de_rlp original",
+            label=f"{PROVIDER_ID} original",
         )
         recordings.append(rec)
         if kind == "messstellen":
             if messstellen_payload is not None:
-                raise FatalContractError("de_rlp selection requires exactly one 'messstellen' capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one 'messstellen' capture")
             messstellen_payload = json.loads(body_bytes)
             messstellen_retrieved_at = RetrievedAt(rec.retrieved_at)
         elif kind == "ptm_q_full":
@@ -431,10 +430,10 @@ def _read_selection_and_originals(
             parsed = json.loads(body_bytes)
             p15_w_ids.update(_extract_non_null_stations(parsed))
         elif kind not in ("license_page", "rest_docs", "series_meaning"):
-            raise FatalContractError(f"Unsupported de_rlp capture kind {kind!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} capture kind {kind!r}")
 
     if messstellen_payload is None or messstellen_retrieved_at is None:
-        raise FatalContractError("de_rlp selection requires a 'messstellen' capture")
+        raise FatalContractError(f"{PROVIDER_ID} selection requires a 'messstellen' capture")
 
     reconstructed = station_native_table(
         messstellen_payload,
@@ -469,7 +468,8 @@ def read_catalogue_sources(
         NativeTableIdentity,
         SourceStatement,
     )
-    from rivretrieve._internal.providers.de_rlp.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection, recordings, reconstructed = _read_selection_and_originals(
         evidence_root,
@@ -479,7 +479,7 @@ def read_catalogue_sources(
     selected = {item.consumer_path: item for item in input_receipt.inputs}
     native_path = selection.get("native_table")
     if not isinstance(native_path, str) or native_path not in selected:
-        raise FatalContractError(f"de_rlp required input {native_path!r} is absent from selected inputs")
+        raise FatalContractError(f"{PROVIDER_ID} required input {native_path!r} is absent from selected inputs")
 
     native_member = selected[native_path]
     native = read_native_table(
@@ -488,7 +488,7 @@ def read_catalogue_sources(
         expected_byte_size=native_member.byte_size,
     )
     if not native.data.equals(reconstructed.data):
-        raise FatalContractError("de_rlp retained native table differs from selected original reconstruction")
+        raise FatalContractError(f"{PROVIDER_ID} retained native table differs from selected original reconstruction")
 
     acquisitions = tuple(
         AcquisitionRecord.model_validate(item) for item in cast("list[object]", selection["publication_acquisitions"])
@@ -529,46 +529,11 @@ def selected_supporting_inputs(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or runtime ``de_rlp`` catalogue outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/de_rlp/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("de_rlp catalogue publication requires explicit --build-inputs")
-
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

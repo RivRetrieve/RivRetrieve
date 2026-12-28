@@ -1,33 +1,28 @@
-"""Provider declaration for Germany (Nationwide) BfG/LAWA NIWIS (``de_niwis``).
-
-Combines the packaged Format v4 station catalogue with lazy ``LiveStages``
-serving daily discharge (``abfluss``) and daily stage (``wasserstand``) from
-``https://niwis-online.de/api/daten``.
-"""
+"""Germany BfG/LAWA NIWIS runtime provider plugin descriptor."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import (
     ConstraintBasis,
     OperatingRecommendation,
     PublisherServicePolicy,
 )
 
-_CATALOGUE_DIR = Path(__file__).with_name("catalogue")
+PROVIDER_ID: Final[ProviderId] = ProviderId("de_niwis")
+SERVICE_ID: Final[str] = f"{PROVIDER_ID}.api"
 
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.de_niwis.config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.de_niwis.config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.de_niwis.fetch import DeNiwisRequestPlanner
-    from rivretrieve._internal.providers.de_niwis.parse import parse as _parse
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import DeNiwisRequestPlanner
+    from .parse import parse as _parse
 
     class _Stages:
         """BfG/LAWA NIWIS live observation stages consumed by the shared engine."""
@@ -42,7 +37,7 @@ def _load_stages() -> type:
 
 
 _NIWIS_API_POLICY = PublisherServicePolicy(
-    service_id="de_niwis.api",
+    service_id=SERVICE_ID,
     host_origins=("https://niwis-online.de",),
     operations=("observations", "catalogue_capture"),
     recommendations=OperatingRecommendation(
@@ -71,8 +66,10 @@ _NIWIS_API_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
-    catalogue=_CATALOGUE_DIR,
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("DEU",),
+    catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
     service_policies=(_NIWIS_API_POLICY,),

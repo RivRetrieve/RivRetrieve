@@ -23,7 +23,6 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
 from rivretrieve._internal.catalogues.inputs import (
-    guard_catalogue_output_dir,
     read_original_recording,
     read_selection_document,
     read_verified_input_bytes,
@@ -43,13 +42,14 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.de_niwis.origins import (
+
+from .origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
 )
-from rivretrieve._internal.providers.de_niwis.series import (
+from .plugin import PROVIDER_ID
+from .series import (
     MISSING_SENTINEL,
     PRODUCT_SPECS,
     ProductSpec,
@@ -73,7 +73,6 @@ __all__ = [
     "write_catalogue",
 ]
 
-PROVIDER_ID = ProviderId("de_niwis")
 PROVIDER_NAME = "Bundesanstalt für Gewässerkunde (BfG) / LAWA NIWIS"
 _SURFACE_WATER_PARAMS = frozenset({"Abfluss", "Wasserstand"})
 _MISSING_SENTINEL = MISSING_SENTINEL
@@ -144,7 +143,7 @@ def has_valid_observation(payload: object) -> bool:
 def _required_str(row: Mapping[str, object], field: str, *, context: str) -> str:
     value = row.get(field)
     if not isinstance(value, str) or not value.strip():
-        raise FatalContractError(f"de_niwis {context} requires nonblank string {field!r}")
+        raise FatalContractError(f"{PROVIDER_ID} {context} requires nonblank string {field!r}")
     return value
 
 
@@ -154,7 +153,7 @@ def _optional_str(row: Mapping[str, object], field: str, *, context: str) -> str
         return None
     if not isinstance(value, str):
         raise FatalContractError(
-            f"de_niwis {context} field {field!r} must be string or null, got {type(value).__name__}"
+            f"{PROVIDER_ID} {context} field {field!r} must be string or null, got {type(value).__name__}"
         )
     return value
 
@@ -164,7 +163,9 @@ def _optional_float(row: Mapping[str, object], field: str, *, context: str) -> f
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
-        raise FatalContractError(f"de_niwis {context} field {field!r} must be finite numeric or null, got {value!r}")
+        raise FatalContractError(
+            f"{PROVIDER_ID} {context} field {field!r} must be finite numeric or null, got {value!r}"
+        )
     return float(value)
 
 
@@ -173,13 +174,13 @@ def _optional_int(row: Mapping[str, object], field: str, *, context: str) -> int
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, int):
-        raise FatalContractError(f"de_niwis {context} field {field!r} must be integer or null, got {value!r}")
+        raise FatalContractError(f"{PROVIDER_ID} {context} field {field!r} must be integer or null, got {value!r}")
     return int(value)
 
 
 def _join_messgroesse(raw: object, *, context: str) -> str:
     if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
-        raise FatalContractError(f"de_niwis {context} requires string list 'messgroesse'")
+        raise FatalContractError(f"{PROVIDER_ID} {context} requires string list 'messgroesse'")
     return ",".join(sorted(raw))
 
 
@@ -193,31 +194,31 @@ def station_native_table(
 ) -> NativeTable:
     """Build the deterministic surface-water native table from ``/messstelle``, ``/stammdaten``, and membership sets."""
     if not isinstance(messstelle_payload, list) or not messstelle_payload:
-        raise FatalContractError("de_niwis /api/daten/messstelle response must be a non-empty JSON array")
+        raise FatalContractError(f"{PROVIDER_ID} /api/daten/messstelle response must be a non-empty JSON array")
 
     parsed: list[dict[str, object]] = []
     seen_ids: set[str] = set()
     for item in messstelle_payload:
         if not isinstance(item, Mapping):
-            raise FatalContractError("de_niwis /api/daten/messstelle entry must be a JSON object")
+            raise FatalContractError(f"{PROVIDER_ID} /api/daten/messstelle entry must be a JSON object")
         row = cast("Mapping[str, object]", item)
         mg = row.get("messgroesse")
         if not isinstance(mg, list) or not all(isinstance(v, str) for v in mg):
-            raise FatalContractError("de_niwis /api/daten/messstelle entry requires string list 'messgroesse'")
+            raise FatalContractError(f"{PROVIDER_ID} /api/daten/messstelle entry requires string list 'messgroesse'")
         if not any(v in _SURFACE_WATER_PARAMS for v in mg):
             continue
 
         station_id = _required_str(row, "messstelleNr", context="/messstelle")
         if station_id in seen_ids:
-            raise FatalContractError(f"de_niwis duplicate surface-water station_id: {station_id!r}")
+            raise FatalContractError(f"{PROVIDER_ID} duplicate surface-water station_id: {station_id!r}")
         seen_ids.add(station_id)
 
         stamm = stammdaten_by_station.get(station_id)
         if stamm is None:
-            raise FatalContractError(f"de_niwis station {station_id!r} missing stammdaten payload")
+            raise FatalContractError(f"{PROVIDER_ID} station {station_id!r} missing stammdaten payload")
         stamm_id = _required_str(stamm, "messstelleNr", context=f"stammdaten[{station_id}]")
         if stamm_id != station_id:
-            raise FatalContractError(f"de_niwis stammdaten messstelleNr {stamm_id!r} != {station_id!r}")
+            raise FatalContractError(f"{PROVIDER_ID} stammdaten messstelleNr {stamm_id!r} != {station_id!r}")
 
         ctx = f"stammdaten[{station_id}]"
         parsed.append(
@@ -249,7 +250,7 @@ def station_native_table(
         )
 
     if not parsed:
-        raise FatalContractError("de_niwis /api/daten/messstelle yielded zero surface-water stations")
+        raise FatalContractError(f"{PROVIDER_ID} /api/daten/messstelle yielded zero surface-water stations")
     frame = pl.DataFrame(parsed, schema=NATIVE_SOURCE_SCHEMA).sort("station_id")
     return stamp_native_table(frame, retrieved_at)
 
@@ -377,7 +378,7 @@ def _read_selection_and_originals(
 ) -> tuple[dict[str, object], tuple[RecordingReference, ...], NativeTable]:
     selection = cast(
         "dict[str, object]",
-        read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label="de_niwis"),
+        read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label=str(PROVIDER_ID)),
     )
     captures = cast("list[dict[str, object]]", selection["captures"])
 
@@ -389,17 +390,17 @@ def _read_selection_and_originals(
         kind = str(cap["kind"])
         rec = RecordingReference.model_validate(cap["recording"])
         if rec.repository_path != cap["body"]:
-            raise FatalContractError(f"de_niwis selected body disagrees with recording identity for {kind!r}")
+            raise FatalContractError(f"{PROVIDER_ID} selected body disagrees with recording identity for {kind!r}")
         body_bytes = read_original_recording(
             evidence_root,
             rec,
             input_receipt=input_receipt,
-            label="de_niwis original",
+            label=f"{PROVIDER_ID} original",
         )
         recordings.append(rec)
         if kind == "messstelle":
             if messstelle_payload is not None:
-                raise FatalContractError("de_niwis selection requires exactly one 'messstelle' capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one 'messstelle' capture")
             messstelle_payload = json.loads(body_bytes)
             messstelle_retrieved_at = RetrievedAt(rec.retrieved_at)
         elif kind not in (
@@ -410,10 +411,10 @@ def _read_selection_and_originals(
             "ui_chunk",
             "faq",
         ):
-            raise FatalContractError(f"Unsupported de_niwis capture kind {kind!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} capture kind {kind!r}")
 
     if messstelle_payload is None or messstelle_retrieved_at is None:
-        raise FatalContractError("de_niwis selection requires a 'messstelle' capture")
+        raise FatalContractError(f"{PROVIDER_ID} selection requires a 'messstelle' capture")
 
     station_captures = cast("dict[str, object]", selection["station_captures"])
     stammdaten_paths = cast("dict[str, str]", station_captures["stammdaten"])
@@ -426,11 +427,11 @@ def _read_selection_and_originals(
             evidence_root,
             consumer_path,
             input_receipt=input_receipt,
-            label=f"de_niwis stammdaten {station_id}",
+            label=f"{PROVIDER_ID} stammdaten {station_id}",
         )
         parsed = json.loads(raw)
         if not isinstance(parsed, Mapping):
-            raise FatalContractError(f"de_niwis stammdaten for {station_id!r} must be a JSON object")
+            raise FatalContractError(f"{PROVIDER_ID} stammdaten for {station_id!r} must be a JSON object")
         stammdaten_by_station[station_id] = cast("Mapping[str, object]", parsed)
 
     abfluss_ids: set[str] = set()
@@ -440,7 +441,7 @@ def _read_selection_and_originals(
                 evidence_root,
                 consumer_path,
                 input_receipt=input_receipt,
-                label=f"de_niwis abfluss availability {station_id}",
+                label=f"{PROVIDER_ID} abfluss availability {station_id}",
             )
             if has_valid_observation(json.loads(raw)):
                 abfluss_ids.add(station_id)
@@ -453,7 +454,7 @@ def _read_selection_and_originals(
                 evidence_root,
                 consumer_path,
                 input_receipt=input_receipt,
-                label=f"de_niwis wasserstand availability {station_id}",
+                label=f"{PROVIDER_ID} wasserstand availability {station_id}",
             )
             if has_valid_observation(json.loads(raw)):
                 wasserstand_ids.add(station_id)
@@ -491,7 +492,8 @@ def read_catalogue_sources(
         NativeTableIdentity,
         SourceStatement,
     )
-    from rivretrieve._internal.providers.de_niwis.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection, recordings, reconstructed = _read_selection_and_originals(
         evidence_root,
@@ -501,7 +503,7 @@ def read_catalogue_sources(
     selected = {item.consumer_path: item for item in input_receipt.inputs}
     native_path = selection.get("native_table")
     if not isinstance(native_path, str) or native_path not in selected:
-        raise FatalContractError(f"de_niwis required input {native_path!r} is absent from selected inputs")
+        raise FatalContractError(f"{PROVIDER_ID} required input {native_path!r} is absent from selected inputs")
 
     native_member = selected[native_path]
     native = read_native_table(
@@ -510,7 +512,7 @@ def read_catalogue_sources(
         expected_byte_size=native_member.byte_size,
     )
     if not native.data.equals(reconstructed.data):
-        raise FatalContractError("de_niwis retained native table differs from selected original reconstruction")
+        raise FatalContractError(f"{PROVIDER_ID} retained native table differs from selected original reconstruction")
 
     acquisitions = tuple(
         AcquisitionRecord.model_validate(item) for item in cast("list[object]", selection["publication_acquisitions"])
@@ -550,46 +552,11 @@ def selected_supporting_inputs(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or runtime ``de_niwis`` catalogue outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/de_niwis/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("de_niwis catalogue publication requires explicit --build-inputs")
-
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

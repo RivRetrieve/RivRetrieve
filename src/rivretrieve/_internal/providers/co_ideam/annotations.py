@@ -2,11 +2,13 @@
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 CO_IDEAM_S3_REFERENCE_URL = "https://datos.ideam.gov.co"
 
 CO_IDEAM_S3_SCHEMA = AnnotationSchema(
-    schema_id="co_ideam.s3",
-    provider_id="co_ideam",
+    schema_id=f"{PROVIDER_ID}.s3",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(

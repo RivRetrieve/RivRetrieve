@@ -38,8 +38,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.de_pegelonline.config import PegelOnlineTimeseries
-from rivretrieve._internal.providers.de_pegelonline.parse import parse
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -50,9 +48,13 @@ from rivretrieve._internal.request_planning import (
 )
 from rivretrieve._internal.transport import HttpMethod, ReplaySafety, TransportRequest
 
+from .config import PegelOnlineTimeseries
+from .parse import parse
+from .plugin import PROVIDER_ID, SERVICE_ID
+
 _BASE_URL = "https://www.pegelonline.wsv.de/webservices/rest-api/v2"
 _ZONE = ZoneInfo("Europe/Berlin")
-PEGELONLINE_SERVICE_ID = "de_pegelonline.rest_v2"
+PEGELONLINE_SERVICE_ID = SERVICE_ID
 
 
 class PegelOnlineRequestPlanner:
@@ -77,10 +79,10 @@ class PegelOnlineRequestPlanner:
         for need in needs:
             coordinates = config.products[need.product].coordinates.value
             if not isinstance(coordinates, PegelOnlineTimeseries):
-                raise FatalContractError(f"de_pegelonline product has invalid source coordinates: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
             for window in need.rendered:
                 if window.bounds is None or window.stop is None:
-                    raise FatalContractError("de_pegelonline acquisition requires engine-rendered bounds and stop")
+                    raise FatalContractError(f"{PROVIDER_ID} acquisition requires engine-rendered bounds and stop")
                 request = TransportRequest(
                     HttpMethod.GET,
                     f"{_BASE_URL}/stations/{need.station}/{coordinates.shortname}/measurements.json",

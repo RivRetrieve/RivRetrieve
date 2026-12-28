@@ -29,20 +29,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.de_niwis.annotations import (
-    DE_NIWIS_OBSERVATION_SCHEMA,
-    build_observation_annotations,
-)
-from rivretrieve._internal.providers.de_niwis.config import ROW_CAP
-from rivretrieve._internal.providers.de_niwis.series import (
-    PRODUCT_SPECS,
-    PROVIDER_ID,
-    classify_observation_row,
-    source_series,
-    validate_station_id,
-)
 from rivretrieve._internal.source_annotations import AnnotationBundle
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
@@ -58,13 +46,22 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId(PROVIDER_ID)
+from .annotations import DE_NIWIS_OBSERVATION_SCHEMA, build_observation_annotations
+from .config import ROW_CAP
+from .plugin import PROVIDER_ID
+from .series import (
+    PRODUCT_SPECS,
+    classify_observation_row,
+    source_series,
+    validate_station_id,
+)
+
 _ONE_US = timedelta(microseconds=1)
 
 
 def _default_scope(payload: Payload, station: str, product: ProductId) -> SeriesScope:
     return payload.scope or SeriesScope(
-        provider_ids=(PROVIDER_ID,),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(station,),
         product_ids=(str(product),),
     )
@@ -78,7 +75,7 @@ def _resolve_definition(payload: Payload, station: str, product: ProductId) -> S
         item for item in payload.known_series if item.station_id == station and item.product_id == product_str
     )
     if len(matches) > 1:
-        raise FatalContractError(f"de_niwis payload matches more than one known source series for {station!r}")
+        raise FatalContractError(f"{PROVIDER_ID} payload matches more than one known source series for {station!r}")
     if matches:
         return matches[0]
     # Stage (wasserstand) vertical_datum (hoehensystem) is not published in observation JSON;
@@ -105,18 +102,18 @@ def _extract_sorted_slots(
 
     for item in records:
         if not isinstance(item, dict):
-            raise UnsupportedSourceStructureError(f"de_niwis {product_id} observation must be a JSON object")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {product_id} observation must be a JSON object")
         entry = cast("dict[str, object]", item)
         row_station = entry.get("messstelleNr")
         if row_station != station:
             raise UnsupportedSourceStructureError(
-                f"de_niwis {product_id} row messstelleNr {row_station!r} contradicts requested station {station!r}"
+                f"{PROVIDER_ID} {product_id} row messstelleNr {row_station!r} contradicts requested station {station!r}"
             )
         classified = classify_observation_row(entry, product_id=product_id)
         obs_dt = classified.observation_date
         if obs_dt in seen_dates:
             raise UnsupportedSourceStructureError(
-                f"de_niwis {product_id} response contains duplicate datum {obs_dt.date().isoformat()!r}"
+                f"{PROVIDER_ID} {product_id} response contains duplicate datum {obs_dt.date().isoformat()!r}"
             )
         seen_dates.add(obs_dt)
         if prev_dt is not None:
@@ -172,7 +169,7 @@ def _failed_parsed(payload: Payload, station: str, product: ProductId, reason: s
             "product_id": str(product),
             "outcome_id": outcome_id,
         },
-        provider_id=_PROVIDER_ID,
+        provider_id=PROVIDER_ID,
     )
     return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,), (issue,))
 
@@ -181,15 +178,15 @@ def _parse_records(payload: Payload, station: str, product: ProductId) -> Parsed
     try:
         document = json.loads(payload.content)
     except (ValueError, UnicodeDecodeError) as error:
-        raise UnsupportedSourceStructureError("de_niwis response is not valid UTF-8 JSON") from error
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response is not valid UTF-8 JSON") from error
     if not isinstance(document, list):
-        raise UnsupportedSourceStructureError("de_niwis response must be a JSON array")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response must be a JSON array")
     records = cast("list[object]", document)
     del document
 
     if len(records) >= ROW_CAP:
         raise UnsupportedSourceStructureError(
-            f"de_niwis {product} response returned {len(records)} rows (>= {ROW_CAP} silent truncation cap)"
+            f"{PROVIDER_ID} {product} response returned {len(records)} rows (>= {ROW_CAP} silent truncation cap)"
         )
 
     window = SeriesWindow(
@@ -212,7 +209,7 @@ def _parse_records(payload: Payload, station: str, product: ProductId) -> Parsed
         return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,))
 
     if len(definition.facts) != 1:
-        raise FatalContractError("de_niwis source series requires exactly one physical-fact segment")
+        raise FatalContractError(f"{PROVIDER_ID} source series requires exactly one physical-fact segment")
     fact = definition.facts[0]
     decision = admission(fact)
     scope = _default_scope(payload, station, product)
@@ -425,12 +422,12 @@ def parse_records(payload: Payload, station: str, product: ProductId) -> ParsedS
 
 def _validated_station_product(payload: Payload, config: ProviderConfig) -> tuple[str, ProductId]:
     if len(payload.station_products) != 1:
-        raise FatalContractError("de_niwis payload requires exactly one station and product")
+        raise FatalContractError(f"{PROVIDER_ID} payload requires exactly one station and product")
     station, product = payload.station_products[0]
     clean_station = validate_station_id(station)
     coordinates = payload.source_coordinates.value
     if product not in config.products or config.products[product].coordinates.value != coordinates:
-        raise FatalContractError("de_niwis payload contradicts configured product coordinates")
+        raise FatalContractError(f"{PROVIDER_ID} payload contradicts configured product coordinates")
     return clean_station, product
 
 

@@ -35,9 +35,9 @@ from rivretrieve._internal.providers.co_ideam.config import (
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.co_ideam.declaration import declaration
 from rivretrieve._internal.providers.co_ideam.fetch import CoIdeamRequestPlanner, s3_observation_csv_url
 from rivretrieve._internal.providers.co_ideam.parse import parse
+from rivretrieve._internal.providers.co_ideam.plugin import PLUGIN
 from rivretrieve._internal.providers.co_ideam.series import SERIES_SPECS, source_series
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
@@ -91,7 +91,7 @@ def _csv_bytes(*rows: tuple[str, str, str], bom: bool = False) -> bytes:
 
 
 def test_declaration_exposes_live_stages_and_config_covers_all_20_products() -> None:
-    assert isinstance(declaration.observations, LiveStages)
+    assert isinstance(PLUGIN.observations, LiveStages)
     cfg = config()
     win_decls = window_declarations()
     assert cfg.zone == ZoneValue("unknown")

@@ -20,7 +20,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.de_rlp.series import PRODUCT_SPECS
+
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_SPECS
 
 _VALID_ROUTES: frozenset[tuple[str, str]] = frozenset(
     (spec.native_id.split("/", 1)[0], spec.native_id.split("/", 1)[1]) for spec in PRODUCT_SPECS
@@ -41,7 +43,9 @@ class DeRlpSeriesRoute:
 
     def __post_init__(self) -> None:
         if (self.resolution, self.parameter) not in _VALID_ROUTES:
-            raise FatalContractError(f"Unsupported de_rlp REST v01 route: {self.resolution!r}/{self.parameter!r}")
+            raise FatalContractError(
+                f"Unsupported {PROVIDER_ID} REST v01 route: {self.resolution!r}/{self.parameter!r}"
+            )
 
     @property
     def native_id(self) -> str:

@@ -40,9 +40,9 @@ from rivretrieve._internal.providers.ar_ina.config import (
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.ar_ina.declaration import declaration
 from rivretrieve._internal.providers.ar_ina.fetch import ArInaRequestPlanner, resolve_series_lookup
 from rivretrieve._internal.providers.ar_ina.parse import parse
+from rivretrieve._internal.providers.ar_ina.plugin import PLUGIN
 from rivretrieve._internal.providers.ar_ina.series import (
     IN_SCOPE_SERIES_SPECS,
     SPECS_BY_PRODUCT_ID,
@@ -236,10 +236,10 @@ def _ok_response(request: TransportRequest, body: bytes) -> TransportResponse:
 
 
 def test_declaration_wires_live_stages_and_exposes_required_attributes() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    assert declaration.observations.stages.observation_source == "live"
-    assert isinstance(declaration.observations.stages.request_planner, ArInaRequestPlanner)
-    assert not hasattr(declaration.observations.stages, "fetch")
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert PLUGIN.observations.stages.observation_source == "live"
+    assert isinstance(PLUGIN.observations.stages.request_planner, ArInaRequestPlanner)
+    assert not hasattr(PLUGIN.observations.stages, "fetch")
     stages = _ArInaStages()
     assert stages.config is config()
     assert stages.window_declarations is window_declarations()

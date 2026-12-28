@@ -33,10 +33,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, ZoneValue
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.de_rlp.config import DeRlpSeriesRoute
-from rivretrieve._internal.providers.de_rlp.series import PROVIDER_ID, validate_station_id
 from rivretrieve._internal.source_annotations import AnnotationBundle
 from rivretrieve._internal.source_series import (
     ClippingAxis,
@@ -51,6 +49,10 @@ from rivretrieve._internal.source_series import (
     admission,
     stable_id,
 )
+
+from .config import DeRlpSeriesRoute
+from .plugin import PROVIDER_ID
+from .series import validate_station_id
 
 _UNKNOWN_TIME_ZONE = ZoneValue("unknown").value
 _TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
@@ -71,7 +73,7 @@ _PAST_SAFE_MARGIN: dict[str, timedelta] = {
 
 def _default_scope(payload: Payload, station: str, product: ProductId) -> SeriesScope:
     return payload.scope or SeriesScope(
-        provider_ids=(PROVIDER_ID,),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(station,),
         product_ids=(str(product),),
     )
@@ -79,20 +81,20 @@ def _default_scope(payload: Payload, station: str, product: ProductId) -> Series
 
 def _numeric_or_none(entry: dict[str, object]) -> float | None:
     if "Value" not in entry:
-        raise UnsupportedSourceStructureError("de_rlp observation is missing required field 'Value'")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation is missing required field 'Value'")
     value = entry["Value"]
     if value is None:
         return None
     if not isinstance(value, (int, float)) or isinstance(value, bool):
-        raise UnsupportedSourceStructureError("de_rlp observation field 'Value' must be numeric or null")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation field 'Value' must be numeric or null")
     try:
         numeric = float(value)
     except OverflowError as error:
         raise UnsupportedSourceStructureError(
-            "de_rlp observation field 'Value' must be finite numeric or null"
+            f"{PROVIDER_ID} observation field 'Value' must be finite numeric or null"
         ) from error
     if not isfinite(numeric):
-        raise UnsupportedSourceStructureError("de_rlp observation field 'Value' must be finite numeric or null")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation field 'Value' must be finite numeric or null")
     return numeric
 
 
@@ -107,35 +109,35 @@ def _extract_columns(
 
     for item in records:
         if not isinstance(item, dict):
-            raise UnsupportedSourceStructureError("de_rlp observation record must be a JSON object")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation record must be a JSON object")
         entry = cast("dict[str, object]", item)
 
         record_id = entry.get("id")
         if type(record_id) is not int:
-            raise UnsupportedSourceStructureError("de_rlp observation requires an integer 'id' field")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation requires an integer 'id' field")
 
         record_station = entry.get("Station")
         if not isinstance(record_station, str) or record_station != station:
             raise UnsupportedSourceStructureError(
-                f"de_rlp observation 'Station' {record_station!r} does not match requested station {station!r}"
+                f"{PROVIDER_ID} observation 'Station' {record_station!r} does not match requested station {station!r}"
             )
 
         parameter = entry.get("Parameter")
         if not isinstance(parameter, str) or parameter != expected_parameter:
             raise UnsupportedSourceStructureError(
-                f"de_rlp observation 'Parameter' {parameter!r} does not match expected {expected_parameter!r}"
+                f"{PROVIDER_ID} observation 'Parameter' {parameter!r} does not match expected {expected_parameter!r}"
             )
 
         raw_timestamp = entry.get("Timestamp")
         if not isinstance(raw_timestamp, str) or not _TIMESTAMP_RE.match(raw_timestamp):
             raise UnsupportedSourceStructureError(
-                f"de_rlp observation 'Timestamp' must be naive YYYY-MM-DD HH:MM:SS, got {raw_timestamp!r}"
+                f"{PROVIDER_ID} observation 'Timestamp' must be naive YYYY-MM-DD HH:MM:SS, got {raw_timestamp!r}"
             )
         try:
             timestamp = datetime.strptime(raw_timestamp, "%Y-%m-%d %H:%M:%S")
         except ValueError as error:
             raise UnsupportedSourceStructureError(
-                f"de_rlp observation 'Timestamp' is not a valid calendar timestamp: {raw_timestamp!r}"
+                f"{PROVIDER_ID} observation 'Timestamp' is not a valid calendar timestamp: {raw_timestamp!r}"
             ) from error
 
         times.append(timestamp)
@@ -241,9 +243,9 @@ def _parse_records(
     try:
         document = json.loads(payload.content)
     except (ValueError, UnicodeDecodeError) as error:
-        raise UnsupportedSourceStructureError("de_rlp response is not valid JSON") from error
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response is not valid JSON") from error
     if not isinstance(document, list):
-        raise UnsupportedSourceStructureError("de_rlp response must be a JSON array")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response must be a JSON array")
     records = cast("list[object]", document)
     del document
 
@@ -251,7 +253,7 @@ def _parse_records(
         item for item in payload.known_series if item.station_id == station and item.product_id == str(product)
     )
     if len(matches) > 1:
-        raise FatalContractError("de_rlp payload matches more than one known source series")
+        raise FatalContractError(f"{PROVIDER_ID} payload matches more than one known source series")
 
     window = SeriesWindow(
         start=datetime.fromisoformat(payload.fetch_window.start.isoformat()),
@@ -274,7 +276,7 @@ def _parse_records(
 
     definition = matches[0]
     if len(definition.facts) != 1:
-        raise FatalContractError("de_rlp source series requires exactly one physical-fact segment")
+        raise FatalContractError(f"{PROVIDER_ID} source series requires exactly one physical-fact segment")
     fact = definition.facts[0]
     decision = admission(fact)
     scope = _default_scope(payload, station, product)
@@ -463,7 +465,7 @@ def _failed_parsed(payload: Payload, station: str, product: ProductId, reason: s
             "product_id": str(product),
             "outcome_id": outcome_id,
         },
-        provider_id=ProviderId(PROVIDER_ID),
+        provider_id=PROVIDER_ID,
     )
     return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,), (issue,))
 
@@ -486,7 +488,7 @@ def _validated_station_product_route(
     config: ProviderConfig,
 ) -> tuple[str, ProductId, DeRlpSeriesRoute]:
     if len(payload.station_products) != 1:
-        raise FatalContractError("de_rlp payload requires exactly one station and product")
+        raise FatalContractError(f"{PROVIDER_ID} payload requires exactly one station and product")
     station, product = payload.station_products[0]
     checked_station = validate_station_id(station)
     coordinates = payload.source_coordinates.value
@@ -495,7 +497,7 @@ def _validated_station_product_route(
         or product not in config.products
         or config.products[product].coordinates.value != coordinates
     ):
-        raise FatalContractError("de_rlp payload contradicts configured product coordinates")
+        raise FatalContractError(f"{PROVIDER_ID} payload contradicts configured product coordinates")
     return checked_station, product, coordinates
 
 

@@ -16,7 +16,7 @@ from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, Wi
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.au_bom import parse as au_bom_parse
-from rivretrieve._internal.providers.au_bom.declaration import declaration
+from rivretrieve._internal.providers.au_bom.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import (
@@ -57,15 +57,15 @@ def _values_json(blocks: list[tuple[str, list[tuple[str, float | None, int | Non
 
 
 def test_au_bom_declares_request_planner() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    assert hasattr(declaration.observations.stages, "request_planner")
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert hasattr(PLUGIN.observations.stages, "request_planner")
 
 
 def test_au_bom_batches_list_25_and_values_20_out_of_order_single_decode(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     stations = tuple(f"410{idx:03d}" for idx in range(1, 31))
     ts_by_station = {st: f"900{idx:03d}" for idx, st in enumerate(stations, start=1)}
     val_by_ts = {ts_id: float(idx) for idx, ts_id in enumerate(ts_by_station.values(), start=1)}
@@ -147,8 +147,8 @@ def test_au_bom_batches_list_25_and_values_20_out_of_order_single_decode(
 def test_au_bom_isolates_missing_wrong_unit_corrupt_missing_block_and_http_batch_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     stations = ("410001", "410002", "410003", "410004", "410005")
 
     class _MixedTransport:
@@ -267,8 +267,8 @@ def test_au_bom_single_station_preserves_per_product_values_calls_and_multi_stat
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
 
     class _SingleTransport:
         def __init__(self) -> None:
@@ -442,8 +442,8 @@ def test_au_bom_single_station_differing_rendered_windows_across_uncached_produc
 
 
 def test_au_bom_attributable_malformed_block_isolates_per_pair() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
 
     class _PartialMalformedTransport:
         def send(self, request: TransportRequest) -> TransportResponse:
@@ -501,8 +501,8 @@ def test_au_bom_attributable_malformed_block_isolates_per_pair() -> None:
 
 @pytest.mark.parametrize("bad_block", ["not-a-dict", {"columns": "Timestamp,Value", "data": []}])
 def test_au_bom_unattributable_malformed_block_fails_entire_batch(bad_block: object) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
 
     class _CorruptEnvelopeTransport:
         def send(self, request: TransportRequest) -> TransportResponse:

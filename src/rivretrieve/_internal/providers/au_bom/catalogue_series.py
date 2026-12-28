@@ -2,9 +2,11 @@
 
 from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
-from rivretrieve._internal.providers.au_bom.config import NATIVE_UNIT_SYMBOLS
-from rivretrieve._internal.providers.au_bom.series import PRODUCT_DEFINITIONS
 from rivretrieve._internal.source_series import PhysicalFacts, SourceIdentity, known
+
+from .config import NATIVE_UNIT_SYMBOLS
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_DEFINITIONS
 
 EVIDENCE = "https://www.bom.gov.au/waterdata/services?service=kisters&type=queryServices&request=getrequestinfo&format=html&desc=getall"
 
@@ -29,7 +31,7 @@ def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
                 product_id=product_id,
                 native_coordinate=row["native_id"],
                 identity=SourceIdentity(
-                    namespace=f"au_bom/{definition.timeseries_list_kind}",
+                    namespace=f"{PROVIDER_ID}/{definition.timeseries_list_kind}",
                     origin="response",
                     description=(
                         f"KiWIS getTimeseriesList, parametertype_name filter for {definition.observed_property}, "
@@ -40,4 +42,4 @@ def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
                 facts=(facts,),
             )
         )
-    return SourceDescriptions(provider_id="au_bom", descriptions=tuple(descriptions))
+    return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))

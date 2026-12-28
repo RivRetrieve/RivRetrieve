@@ -1,22 +1,24 @@
-"""Provider declaration for Belgium - Wallonia (SPW Hydrométrie) (`be_wal`)."""
+"""Belgium - Wallonia (SPW Hydrométrie) runtime provider plugin descriptor."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
+
+PROVIDER_ID: Final[ProviderId] = ProviderId("be_wal")
+SERVICE_ID: Final[str] = f"{PROVIDER_ID}.kiwis"
 
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.be_wal.config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.be_wal.config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.be_wal.fetch import BeWalRequestPlanner
-    from rivretrieve._internal.providers.be_wal.parse import parse as _parse
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import BeWalRequestPlanner
+    from .parse import parse as _parse
 
     class _Stages:
         observation_source = "live"
@@ -29,7 +31,7 @@ def _load_stages() -> type:
 
 
 _KIWIS_POLICY = PublisherServicePolicy(
-    service_id="be_wal.kiwis",
+    service_id=SERVICE_ID,
     host_origins=("https://hydrometrie.wallonie.be",),
     operations=("observations", "lookup"),
     recommendations=OperatingRecommendation(
@@ -39,7 +41,9 @@ _KIWIS_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("BEL",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),

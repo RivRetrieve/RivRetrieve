@@ -26,7 +26,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.de_pegelonline.series import QUANTITIES
+
+from .plugin import PROVIDER_ID
+from .series import QUANTITIES
 
 # The canonical target Unit per quantity (source_series.py's admission() target
 # units: discharge->m3/s, stage->m, temperature->degC). This is declarative only
@@ -51,7 +53,7 @@ class PegelOnlineTimeseries:
 
     def __post_init__(self) -> None:
         if self.shortname not in QUANTITIES:
-            raise FatalContractError(f"Unsupported de_pegelonline timeseries shortname: {self.shortname!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} timeseries shortname: {self.shortname!r}")
 
 
 def config() -> ProviderConfig:

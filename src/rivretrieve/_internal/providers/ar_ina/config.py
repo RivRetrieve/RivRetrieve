@@ -22,7 +22,8 @@ from rivretrieve._internal.engine import (
     ZoneValue,
 )
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.ar_ina.series import (
+
+from .series import (
     IN_SCOPE_SERIES_SPECS,
     SPECS_BY_VAR_ID,
     SeriesProductSpec,

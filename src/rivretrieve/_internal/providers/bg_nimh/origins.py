@@ -30,8 +30,10 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("bg_nimh")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_id")),
     "latitude": Field(NativeColumn("latitude"), FloatConversion()),
     "longitude": Field(NativeColumn("longitude"), FloatConversion()),
@@ -115,7 +117,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="bg_nimh",
+    provider_id=str(PROVIDER_ID),
     issuer="National Institute of Meteorology and Hydrology of Bulgaria (НИМХ / NIMH)",
     operator="NIMH Open Data (https://info.meteo.bg/openData/)",
     evidence_description="Selected official NIMH catalogue source",
@@ -131,9 +133,11 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
             facts=("station.crs",),
             transformation=Transformation(
                 name="BGS2005 / WGS84 EPSG:4326 decimal degrees verified against ICPDR DanubeHIS",
-                external_inputs=(ExternalFactReference(source_id="bg_nimh", fact="source.station.crs_epsg4326"),),
+                external_inputs=(
+                    ExternalFactReference(source_id=str(PROVIDER_ID), fact="source.station.crs_epsg4326"),
+                ),
             ),
-            fact_group="canonical_bg_nimh_crs",
+            fact_group=f"canonical_{PROVIDER_ID}_crs",
         ),
     ),
     carrier_transformation_name="NIMH source facts to canonical {carrier}",
@@ -164,16 +168,16 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/bg_nimh/official/selection.json", None),
-    ("maintenance/catalogue/bg_nimh/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/bg_nimh/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/bg_nimh/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/bg_nimh/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/bg_nimh/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/bg_nimh/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/bg_nimh/annotations.py", "BG_NIMH_OBSERVATION_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/bg_nimh/annotations.py", "BG_NIMH_SERIES_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/bg_nimh/series.py", "PRODUCT_SPECS"),
-    ("src/rivretrieve/_internal/providers/bg_nimh/series.py", "physical_facts"),
-    ("src/rivretrieve/_internal/providers/bg_nimh/series.py", "source_series"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "BG_NIMH_OBSERVATION_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "BG_NIMH_SERIES_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "physical_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "source_series"),
 )

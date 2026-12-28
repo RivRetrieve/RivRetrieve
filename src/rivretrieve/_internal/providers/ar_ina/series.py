@@ -25,6 +25,8 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID
+
 NAMESPACE = "INA.Alerta5.series_id"
 OBSERVATIONAL_PROCEDURES: frozenset[int] = frozenset({1, 2})
 EXCLUDED_PROCEDURES: frozenset[int] = frozenset({3, 4, 5, 6, 7, 8, 9})
@@ -49,10 +51,10 @@ DATA_AVAILABILITY_CODES: dict[str, str] = {
     "N": "No observations available",
 }
 
-CATALOGUE_IDENTITY_EVIDENCE = "catalogue:ar_ina:source.station_product.series_associations"
-CATALOGUE_VARIABLE_EVIDENCE = "catalogue:ar_ina:source.product.variables_unidades_procedimientos"
-CATALOGUE_TEMPORAL_EVIDENCE = "catalogue:ar_ina:source.product.observation_temporal_semantics"
-CATALOGUE_STAGE_REFERENCE_EVIDENCE = "catalogue:ar_ina:source.station.cero_ign_definition"
+CATALOGUE_IDENTITY_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.series_associations"
+CATALOGUE_VARIABLE_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.variables_unidades_procedimientos"
+CATALOGUE_TEMPORAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.observation_temporal_semantics"
+CATALOGUE_STAGE_REFERENCE_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station.cero_ign_definition"
 
 _ZERO_DURATION: dict[str, int] = {
     "years": 0,
@@ -450,8 +452,8 @@ def source_series(
         stage_reference_evidence=stage_reference_evidence,
     )
     return SourceSeries(
-        series_id=stable_id("ar_ina", clean_station, NAMESPACE, pub_id),
-        provider_id="ar_ina",
+        series_id=stable_id(str(PROVIDER_ID), clean_station, NAMESPACE, pub_id),
+        provider_id=str(PROVIDER_ID),
         station_id=clean_station,
         product_id=product_id,
         identity=SourceIdentity(

@@ -20,7 +20,9 @@ from rivretrieve._internal.engine import (
     ZoneValue,
 )
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.au_bom.series import PRODUCT_DEFINITIONS
+
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_DEFINITIONS
 
 # ts_unitsymbol per quantity, confirmed live and stable across every admitted
 # series checked (research/au-bom-source-access.md, 2026-11-03 retrieval pass).
@@ -61,7 +63,7 @@ class AuBomTimeseriesValuesBatchCoordinates:
 
     def __post_init__(self) -> None:
         if not self.items:
-            raise ValueError("au_bom values batch requires at least one item")
+            raise ValueError(f"{PROVIDER_ID} values batch requires at least one item")
 
 
 def _semantics(frequency: str) -> Hourly | UnknownTemporalSupport:

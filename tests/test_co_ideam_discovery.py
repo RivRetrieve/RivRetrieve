@@ -5,11 +5,11 @@ import pytest
 
 
 def test_declaration_exposes_live_stages_without_credentials():
-    from rivretrieve._internal.providers.co_ideam.declaration import declaration
+    from rivretrieve._internal.providers.co_ideam.plugin import PLUGIN
     from rivretrieve._internal.providers.registration import LiveStages
 
-    assert isinstance(declaration.observations, LiveStages)
-    assert declaration.required_credentials == ()
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert PLUGIN.required_credentials == ()
 
 
 @pytest.mark.parametrize("policy", ["raise", "warn", "ignore"])

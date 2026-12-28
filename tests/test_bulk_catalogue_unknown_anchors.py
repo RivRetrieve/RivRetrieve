@@ -7,13 +7,14 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+from rivretrieve._internal.providers.plugin import load_provider_plugin
 
 
 @pytest.mark.parametrize("provider", ["ca_eccc", "es_cedex", "pl_imgw"])
 @pytest.mark.parametrize("representation", ["generator", "packaged"])
 def test_unknown_source_anchor_remains_unknown_in_canonical_products(provider, representation):
-    declaration = import_module(f"rivretrieve._internal.providers.{provider}.declaration").declaration
-    artifact = load_packaged_catalogue_artifact(declaration.catalogue)
+    plugin = load_provider_plugin(provider)
+    artifact = load_packaged_catalogue_artifact(plugin.catalogue)
     assert artifact.source_descriptions is not None
     descriptions = artifact.source_descriptions.descriptions
     assert all(facts.timestamp_anchor.value is None for item in descriptions for facts in item.facts)
