@@ -1049,7 +1049,6 @@ def test_cl_dga_end_to_end_read_write_and_load_artifact(tmp_path) -> None:
         RetainedInputReference,
     )
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
-    from rivretrieve._internal.catalogues.inputs import select_catalogue_build_inputs
     from rivretrieve._internal.catalogues.native import write_native_table
     from rivretrieve._internal.issues import FatalContractError
     from rivretrieve._internal.providers.cl_dga.generate_catalogue import (
@@ -1060,9 +1059,7 @@ def test_cl_dga_end_to_end_read_write_and_load_artifact(tmp_path) -> None:
         selected_supporting_inputs,
     )
     from rivretrieve._internal.providers.cl_dga.origins import (
-        CATALOGUE_BUILD_DECLARATIONS,
         MOP_TERMS_TEXT,
-        NATIVE_TABLE_ACQUISITION_IDS,
     )
 
     ev_root = tmp_path / "evidence"
@@ -1395,6 +1392,7 @@ def test_cl_dga_end_to_end_read_write_and_load_artifact(tmp_path) -> None:
         ),
         declaration_inputs=full_decl,
     )
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin, select_plugin_build_inputs
     from rivretrieve._internal.providers.cl_dga.generate_catalogue import read_catalogue_sources
 
     sources = read_catalogue_sources(
@@ -1404,12 +1402,11 @@ def test_cl_dga_end_to_end_read_write_and_load_artifact(tmp_path) -> None:
     )
     support = selected_supporting_inputs(sources.provenance, full_sel)
     assert len(support) == len(specs)
-    build_inputs = select_catalogue_build_inputs(
+    build_inputs = select_plugin_build_inputs(
+        load_catalogue_plugin("cl_dga"),
         sources.provenance,
         full_receipt,
-        NATIVE_TABLE_ACQUISITION_IDS,
-        CATALOGUE_BUILD_DECLARATIONS,
-        supporting_inputs=support,
+        ev_root,
     )
     receipt_path = tmp_path / "receipt.json"
     receipt_path.write_text(full_receipt.model_dump_json())

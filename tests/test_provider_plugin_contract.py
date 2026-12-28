@@ -1072,3 +1072,37 @@ def test_lazy_live_stages_validation_runs_once_per_handle(tmp_path: Path, monkey
     _ = handle._stages
     _ = handle._observation_source
     assert calls == 1
+
+
+def test_eager_disk_backed_plugin_supports_describe_and_bundle_provenance(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    import rivretrieve as rr
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+    from rivretrieve._internal.providers.plugin import ProviderPlugin, scoped_plugin
+    from rivretrieve._internal.registry import _registry
+
+    cat = tmp_path / "zz_eager_disk" / "catalogue"
+    _write_synthetic_v4_catalogue(cat, "zz_eager_disk")
+    plugin = ProviderPlugin(
+        provider_id="zz_eager_disk",
+        countries=("NOR",),
+        catalogue=cat,
+        observations=CatalogueOnly(),
+    )
+
+    with scoped_plugin(_registry, plugin, lazy=False):
+        descriptor = rr.describe("zz_eager_disk")
+        assert descriptor["name"] == "rivretrieve-zz_eager_disk-catalogue"
+        sel = rr.find(provider="zz_eager_disk")
+        bundle_bytes = rr.to_bundle(sel, include_provenance=True)
+        extracted = rr.bundle_provenance(bundle_bytes)
+        assert "zz_eager_disk" in extracted
+
+    mem_only_artifact = replace(load_packaged_catalogue_artifact(cat, on_issue="raise"), catalogue_dir=None)
+    _registry.register("zz_eager_disk", mem_only_artifact)
+    try:
+        with pytest.raises(FatalContractError, match="unavailable in memory-only store"):
+            rr.describe("zz_eager_disk")
+    finally:
+        _registry.unregister("zz_eager_disk")

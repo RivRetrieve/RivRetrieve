@@ -213,7 +213,10 @@ def _build_mock_archive_plugin_fixture(
         root: Path,
         input_receipt: RetainedInputReceipt | None,
         selection: str | None,
+        *,
+        native_path: Path | None = None,
     ) -> PreparedCatalogueInputs:
+        del native_path
         assert input_receipt is not None
         chosen = selection or selection_rel
         doc = json.loads((root / chosen).read_bytes())
@@ -361,7 +364,10 @@ def _build_mock_archive_plugin_fixture(
 def test_catalogue_build_plugin_validation_and_archive_slug(tmp_path: Path) -> None:
     from dataclasses import replace
 
-    from rivretrieve._internal.catalogues.plugin import validate_catalogue_build_plugin
+    from rivretrieve._internal.catalogues.plugin import has_catalogue_plugin, validate_catalogue_build_plugin
+
+    assert has_catalogue_plugin("../lt_lhmt") is False
+    assert has_catalogue_plugin("lt_lhmt/sub") is False
 
     plugin, _, _, _ = _build_mock_archive_plugin_fixture(tmp_path, archive_slug="legacy_slug")
     validated = validate_catalogue_build_plugin(plugin)
@@ -709,13 +715,16 @@ def test_pilot_lt_lhmt_mock_archive_cli_roundtrip(tmp_path: Path, monkeypatch: p
     )
 
     out_shim = tmp_path / "lt_out_shim"
+    external_native = tmp_path / "staged_external_native.parquet"
+    external_native.write_bytes(native_path.read_bytes())
+    native_path.unlink()
     assert (
         lt_gen.main(
             [
                 "--evidence-root",
                 str(evidence_root),
                 "--native",
-                str(native_path),
+                str(external_native),
                 "--build-inputs",
                 str(build_inputs_path),
                 "--out",

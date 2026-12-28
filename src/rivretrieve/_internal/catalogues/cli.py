@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from rivretrieve._internal.acquisition_provenance import CatalogueBuildInputs, RetainedInputReceipt
@@ -64,25 +65,15 @@ def run_catalogue_cli(
     if args.build_inputs is None:
         raise FatalContractError("Catalogue publication requires explicit --build-inputs")
     build_inputs = CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes())
-    prepared = plugin.prepare_inputs(evidence_root, receipt, args.selection)
-    if args.native is not None:
+    prepared = plugin.prepare_inputs(evidence_root, receipt, args.selection, native_path=args.native)
+    if args.native is not None and prepared.native_path != args.native:
         expected_native = prepared.provenance.native_table
         native_table = read_native_table(
             args.native,
             expected_sha256=expected_native.sha256 if expected_native is not None else None,
             expected_byte_size=expected_native.byte_size if expected_native is not None else None,
         )
-        prepared = type(prepared)(
-            native_table=native_table,
-            native_path=args.native,
-            provenance=prepared.provenance,
-            checked_on=prepared.checked_on,
-            associations=prepared.associations,
-            station_metadata=prepared.station_metadata,
-            metadata_field_catalog=prepared.metadata_field_catalog,
-            selection=prepared.selection,
-            extra=prepared.extra,
-        )
+        prepared = replace(prepared, native_table=native_table, native_path=args.native)
     if plugin.verify_inputs_for_publish is not None:
         plugin.verify_inputs_for_publish(prepared, evidence_root)
     built = plugin.build(prepared, plugin.origins)
@@ -99,7 +90,7 @@ def run_catalogue_cli(
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point accepting `<provider_id> [options]`."""
     parser = argparse.ArgumentParser(description="Shared offline RivRetrieve catalogue publisher.")
-    parser.add_argument("provider_id", help="Migrated provider identifier.")
+    parser.add_argument("provider_id", help="Provider identifier.")
     known, remainder = parser.parse_known_args(list(argv) if argv is not None else None)
     return run_catalogue_cli(known.provider_id, remainder)
 

@@ -41,7 +41,10 @@ def _prepare_inputs(
     evidence_root: Path,
     input_receipt: RetainedInputReceipt | None,
     selection_path: str | None,
+    *,
+    native_path: Path | None = None,
 ) -> PreparedCatalogueInputs:
+    del native_path
     if input_receipt is None:
         raise FatalContractError(f"{PROVIDER_ID} catalogue preparation requires RetainedInputReceipt")
     chosen_selection = selection_path or _SELECTION_PATH

@@ -110,10 +110,10 @@ def _adapter(
     plugin = try_load_catalogue_plugin(provider)
     if plugin is not None:
         prepared = plugin.prepare_inputs(retained_evidence_root, input_receipt, None)
-        multi_origin = len(plugin.origins) > 1
+        nested_origins = len(plugin.origins) > 1 or "stations" not in plugin.origins
 
         def plugin_build(native: NativeTable, origins: Mapping[str, object]) -> object:
-            origin_maps = origins if multi_origin else {next(iter(plugin.origins)): origins}
+            origin_maps = origins if nested_origins else {next(iter(plugin.origins)): origins}
             return plugin.build(replace(prepared, native_table=native), origin_maps)
 
         return ProviderAdapter(
@@ -1649,7 +1649,9 @@ def _plugin_rebuild_params() -> list[object]:
             continue
         scopes = list(plugin.evidence_scopes.certification_scopes)
         if not plugin.evidence_scopes.uses_input_receipt:
-            scopes = [*_catalogue_recording_paths(provider), *scopes]
+            scopes = list(dict.fromkeys([*_catalogue_recording_paths(provider), *scopes]))
+        else:
+            scopes = list(dict.fromkeys(scopes))
         kwargs: dict[str, object] = {}
         if plugin.evidence_scopes.full_verification:
             kwargs["full_verification"] = plugin.evidence_scopes.full_verification

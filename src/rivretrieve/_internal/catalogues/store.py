@@ -534,9 +534,13 @@ class MemoryCatalogueStore:
         return self._artifact
 
     def read_descriptor(self) -> dict[str, object]:
+        if self._artifact.catalogue_dir is not None:
+            return DiskCatalogueStore(self.provider_id, self._artifact.catalogue_dir).read_descriptor()
         raise FatalContractError(f"Catalogue descriptor for {self.provider_id} is unavailable in memory-only store")
 
     def packaged_provenance_files(self) -> dict[str, bytes] | None:
+        if self._artifact.catalogue_dir is not None:
+            return DiskCatalogueStore(self.provider_id, self._artifact.catalogue_dir).packaged_provenance_files()
         if self._artifact.acquisition_provenance is None:
             return None
         return encode_catalogue_evidence(self._artifact.acquisition_provenance)

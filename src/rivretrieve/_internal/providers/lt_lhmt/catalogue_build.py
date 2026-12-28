@@ -42,17 +42,19 @@ def _prepare_inputs(
     evidence_root: Path,
     input_receipt: RetainedInputReceipt | None,
     selection_path: str | None,
+    *,
+    native_path: Path | None = None,
 ) -> PreparedCatalogueInputs:
     del input_receipt, selection_path
-    native_path = evidence_root / NATIVE_TABLE_REPOSITORY_PATH
+    chosen_native = native_path if native_path is not None else evidence_root / NATIVE_TABLE_REPOSITORY_PATH
     native_table = read_native_table(
-        native_path,
+        chosen_native,
         expected_sha256=NATIVE_TABLE_SHA256,
         expected_byte_size=NATIVE_TABLE_BYTE_SIZE,
     )
     return PreparedCatalogueInputs(
         native_table=native_table,
-        native_path=native_path,
+        native_path=chosen_native,
         provenance=build_acquisition_provenance(),
     )
 

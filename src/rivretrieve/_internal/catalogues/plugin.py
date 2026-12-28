@@ -9,7 +9,7 @@ from datetime import date
 from importlib import import_module
 from importlib.resources import files
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 import polars as pl
 
@@ -95,6 +95,19 @@ class EvidenceScopes:
     full_verification: tuple[str, ...] = ()
 
 
+class PrepareInputs(Protocol):
+    """Prepare offline inputs from retained evidence for a build or certification run."""
+
+    def __call__(
+        self,
+        evidence_root: Path,
+        input_receipt: RetainedInputReceipt | None,
+        selection_path: str | None,
+        *,
+        native_path: Path | None = None,
+    ) -> PreparedCatalogueInputs: ...
+
+
 @dataclass(frozen=True, slots=True)
 class CatalogueBuildPlugin:
     """Strictly offline maintainer descriptor exported as CATALOGUE_PLUGIN by each migrated provider."""
@@ -103,7 +116,7 @@ class CatalogueBuildPlugin:
     origins: Mapping[str, OriginDeclarations]
     station_metadata_fields: tuple[StationMetadataField, ...]
     declaration_locations: tuple[tuple[str, str | None], ...]
-    prepare_inputs: Callable[[Path, RetainedInputReceipt | None, str | None], PreparedCatalogueInputs]
+    prepare_inputs: PrepareInputs
     build: Callable[[PreparedCatalogueInputs, Mapping[str, OriginDeclarations]], BuiltCatalogue]
     evidence_scopes: EvidenceScopes
     archive_slug: str | None = None
@@ -200,6 +213,8 @@ def validate_catalogue_build_plugin(
 
 def has_catalogue_plugin(provider_id: str) -> bool:
     """Return True when a provider package ships an offline catalogue_build.py marker."""
+    if not isinstance(provider_id, str) or _PROVIDER_ID_RE.fullmatch(provider_id) is None:
+        return False
     entry = files("rivretrieve._internal.providers").joinpath(provider_id)
     return entry.is_dir() and entry.joinpath(CATALOGUE_BUILD_MARKER).is_file()
 
