@@ -10,6 +10,7 @@ import polars as pl
 import pytest
 
 import rivretrieve as rr
+from rivretrieve._internal.providers.registration import CredentialHeaderBinding
 from rivretrieve._internal.request_policy import (
     DEFAULT_SERVICE_POLICY,
     AccountQuotaAllowance,
@@ -29,6 +30,7 @@ from rivretrieve._internal.request_policy import (
     resolve_operation_quota_wait_limit,
     resolve_service_policy,
 )
+from tests._synthetic import SyntheticProviderFixture, live_hydro_spec
 
 
 def _sample_service_policy() -> PublisherServicePolicy:
@@ -306,11 +308,19 @@ def test_explicit_account_quota_allowance_requires_eligible_rule_and_active_key(
         )
 
 
-def test_public_policy_inspection_exposes_scope_without_credentials(monkeypatch) -> None:
-    secret_sentinel = "SECRET-NVE-SENTINEL-DO-NOT-LEAK"
-    monkeypatch.setenv("NVE_API_KEY", secret_sentinel)
+def test_public_policy_inspection_exposes_scope_without_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    secret_sentinel = "SECRET-SYNTH-SENTINEL-DO-NOT-LEAK"
+    monkeypatch.setenv("SYNTH_API_KEY", secret_sentinel)
+    synthetic_provider.mount_live(
+        live_hydro_spec("zz_policy"),
+        required_credentials=("SYNTH_API_KEY",),
+        credential_headers=(CredentialHeaderBinding("SYNTH_API_KEY", "X-API-Key", ("https://example.test",)),),
+    )
 
-    inspected = rr.policy(provider="usgs_nwis")
+    inspected = rr.policy(provider="zz_policy")
     assert isinstance(inspected, EffectivePolicy)
     assert "process" in inspected.coordination_scope.lower()
     assert "restart" in inspected.coordination_scope.lower()
@@ -320,7 +330,6 @@ def test_public_policy_inspection_exposes_scope_without_credentials(monkeypatch)
     assert "service_id" in frame.columns
     assert "basis" in frame.columns
 
-    # No credential values anywhere in inspected output or repr
     rendered = f"{inspected!r} {frame}"
     assert secret_sentinel not in rendered
     for svc in inspected.services:
@@ -404,30 +413,33 @@ def test_resolve_dotenv_and_policy_env_filter_unrelated_secrets(tmp_path: Path) 
 
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "NVE_API_KEY=super-secret-dotenv-value\nRIVRETRIEVE_MAX_QUOTA_WAIT=42\nRIVRETRIEVE_MAX_IN_FLIGHT=2\n",
+        "SYNTH_API_KEY=super-secret-dotenv-value\nRIVRETRIEVE_MAX_QUOTA_WAIT=42\nRIVRETRIEVE_MAX_IN_FLIGHT=2\n",
         encoding="utf-8",
     )
     dotenv = resolve_dotenv(tmp_path)
     assert dotenv == {"RIVRETRIEVE_MAX_QUOTA_WAIT": "42", "RIVRETRIEVE_MAX_IN_FLIGHT": "2"}
-    assert "NVE_API_KEY" not in dotenv
+    assert "SYNTH_API_KEY" not in dotenv
 
     filtered_env = resolve_policy_env({"SECRET_TOKEN": "hidden-env-secret", "RIVRETRIEVE_MAX_QUOTA_WAIT": "15"})
     assert filtered_env == {"RIVRETRIEVE_MAX_QUOTA_WAIT": "15"}
     assert "SECRET_TOKEN" not in filtered_env
 
 
-def test_default_quota_wait_is_unbounded_and_displays_unbounded_in_polars() -> None:
+def test_default_quota_wait_is_unbounded_and_displays_unbounded_in_polars(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
     rec = OperatingRecommendation(minimum_interval_seconds=0.1, max_in_flight=4)
     assert rec.max_quota_wait_seconds is None
     assert DEFAULT_SERVICE_POLICY.recommendations.max_quota_wait_seconds is None
 
-    foen = rr.policy("ch_foen").service("ch_foen.bafu_graphql")
-    assert foen.max_quota_wait_seconds is None
-    assert foen.settings["max_quota_wait_seconds"].value is None
-    assert foen.settings["max_quota_wait_seconds"].recommended_value is None
-    assert foen.settings["max_quota_wait_seconds"].basis is ConstraintBasis.OPERATING_RECOMMENDATION
+    synthetic_provider.mount_live(live_hydro_spec("zz_unbounded"), service_id="zz_unbounded.api")
+    svc = rr.policy("zz_unbounded").service("zz_unbounded.api")
+    assert svc.max_quota_wait_seconds is None
+    assert svc.settings["max_quota_wait_seconds"].value is None
+    assert svc.settings["max_quota_wait_seconds"].recommended_value is None
+    assert svc.settings["max_quota_wait_seconds"].basis is ConstraintBasis.OPERATING_RECOMMENDATION
 
-    table = rr.policy("ch_foen").to_polars()
+    table = rr.policy("zz_unbounded").to_polars()
     wait_row = table.filter((pl.col("kind") == "setting") & (pl.col("name") == "max_quota_wait_seconds"))
     assert wait_row["value"].to_list() == ["unbounded"]
     assert wait_row["recommended_value"].to_list() == ["unbounded"]
@@ -553,18 +565,17 @@ def test_resolve_operation_quota_wait_limit() -> None:
 def test_publisher_service_policy_tls_ciphers_validation_and_propagation() -> None:
     decl = PublisherServicePolicy(
         service_id="sample.tls_compat",
-        host_origins=("https://ceh.cedex.es",),
+        host_origins=("https://tls.example",),
         operations=("catalogue_capture",),
         recommendations=OperatingRecommendation(minimum_interval_seconds=0.5, max_in_flight=1),
         tls_ciphers="DEFAULT:AES256-GCM-SHA384",
     )
-    resolved = resolve_service_policy(decl, provider_ids=("es_cedex",))
+    resolved = resolve_service_policy(decl, provider_ids=("zz_tls",))
     assert resolved.tls_ciphers == "DEFAULT:AES256-GCM-SHA384"
 
     default_resolved = resolve_service_policy(_sample_service_policy(), provider_ids=("sample_provider",))
     assert default_resolved.tls_ciphers is None
 
-    # Caller policy objects must not expose tls_ciphers overrides
     assert "tls_ciphers" not in {f.name for f in fields(ServicePolicyOverride)}
     assert "tls_ciphers" not in {f.name for f in fields(RequestPolicy)}
 
@@ -578,7 +589,7 @@ def test_publisher_service_policy_tls_ciphers_validation_and_propagation() -> No
         with pytest.raises(ValueError, match="non-empty ASCII cipher list"):
             PublisherServicePolicy(
                 service_id="sample.bad_tls",
-                host_origins=("https://ceh.cedex.es",),
+                host_origins=("https://tls.example",),
                 operations=("catalogue_capture",),
                 recommendations=OperatingRecommendation(minimum_interval_seconds=0.5, max_in_flight=1),
                 tls_ciphers=bad_ciphers,
@@ -588,7 +599,7 @@ def test_publisher_service_policy_tls_ciphers_validation_and_propagation() -> No
         with pytest.raises(ValueError, match="@SECLEVEL=0/1"):
             PublisherServicePolicy(
                 service_id="sample.bad_seclevel",
-                host_origins=("https://ceh.cedex.es",),
+                host_origins=("https://tls.example",),
                 operations=("catalogue_capture",),
                 recommendations=OperatingRecommendation(minimum_interval_seconds=0.5, max_in_flight=1),
                 tls_ciphers=bad_seclevel,

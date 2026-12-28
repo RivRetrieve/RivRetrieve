@@ -22,6 +22,13 @@ from rivretrieve._internal.source_series import (
     SourceUnitCodeDefinition,
     known,
 )
+from tests._synthetic import (
+    SyntheticCatalogueSpec,
+    SyntheticProviderFixture,
+    SyntheticStationSpec,
+    daily_discharge_product,
+    daily_stage_product,
+)
 
 
 def descriptions() -> SourceDescriptions:
@@ -200,11 +207,10 @@ def test_artifact_loader_preserves_corrupt_catalogue_error_for_invalid_reference
 def test_provenance_and_scoped_catalogue_series_avoid_source_description_construction(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     import shutil
     from dataclasses import replace
-    from importlib.resources import files
-    from pathlib import Path
 
     import rivretrieve as rr
     import rivretrieve._internal.catalogues.source_series as ss_mod
@@ -214,6 +220,26 @@ def test_provenance_and_scoped_catalogue_series_avoid_source_description_constru
     )
     from rivretrieve._internal.catalogues.store import MemoryCatalogueStore
     from rivretrieve._internal.source_series import SeriesScope
+
+    primary_spec = SyntheticCatalogueSpec(
+        provider_id="zz_enc_primary",
+        stations=(
+            SyntheticStationSpec(station_id="S1", station_name="Alpha"),
+            SyntheticStationSpec(station_id="S2", station_name="Beta"),
+            SyntheticStationSpec(station_id="S3", station_name="Gamma"),
+        ),
+        products=(daily_discharge_product(source_unit="m3/s"), daily_stage_product()),
+    )
+    secondary_spec = SyntheticCatalogueSpec(
+        provider_id="zz_enc_secondary",
+        stations=(
+            SyntheticStationSpec(station_id="T1", station_name="One"),
+            SyntheticStationSpec(station_id="T2", station_name="Two"),
+        ),
+        products=(daily_discharge_product(source_unit="m3/s"), daily_stage_product()),
+    )
+    mounted = synthetic_provider.mount_catalogue_only(primary_spec)
+    secondary_dir = synthetic_provider.catalogue_dir(secondary_spec)
 
     orig_cls = ss_mod.SourceDescription
     constructed = 0
@@ -226,34 +252,29 @@ def test_provenance_and_scoped_catalogue_series_avoid_source_description_constru
 
     monkeypatch.setattr(ss_mod, "SourceDescription", CountingSourceDescription)
 
-    # 1. rr.provenance("usgs_nwis") must construct 0 SourceDescription objects
-    ev = rr.provenance("usgs_nwis")
-    assert ev.header.provider_id == "usgs_nwis"
+    ev = rr.provenance("zz_enc_primary")
+    assert ev.header.provider_id == "zz_enc_primary"
     assert constructed == 0
 
-    # 2. Scoped catalogue_series on lazy loaded artifact must construct 0 SourceDescription objects
-    usgs_dir = Path(str(files("rivretrieve._internal.providers").joinpath("usgs_nwis", "catalogue")))
-    lazy_artifact = load_packaged_catalogue_artifact(usgs_dir, on_issue="raise")
+    lazy_artifact = load_packaged_catalogue_artifact(mounted.catalogue_dir, on_issue="raise")
     assert constructed == 0
 
-    scope = SeriesScope(station_ids=("02196000",))
+    scope = SeriesScope(station_ids=("S1",))
     lazy_series, lazy_inv = ss_mod.catalogue_series(lazy_artifact, scope=scope)
     assert len(lazy_series) > 0
     assert constructed == 0
 
-    # 3. MemoryCatalogueStore on lazy artifact avoids SourceDescription construction
     mem_store = MemoryCatalogueStore(lazy_artifact)
     facts_df, facts_map = mem_store.read_physical_facts()
     series_df = mem_store.scan_source_series().collect()
     assert len(facts_map) == facts_df.height
-    assert series_df.height == 64406
+    assert series_df.height == len(primary_spec.resolved_series())
     assert constructed == 0
 
-    # 4. Eagerly decoded descriptions match lazy materialization, PhysicalFacts identity, and scoped output
     eager_descs = decode_source_descriptions_parquet(
-        (usgs_dir / "physical_facts.parquet").read_bytes(),
-        (usgs_dir / "source_series.parquet").read_bytes(),
-        provider_id="usgs_nwis",
+        (mounted.catalogue_dir / "physical_facts.parquet").read_bytes(),
+        (mounted.catalogue_dir / "source_series.parquet").read_bytes(),
+        provider_id="zz_enc_primary",
     )
     eager_artifact = packaged_catalogue_artifact_from_components(
         lazy_artifact.provider_info,
@@ -271,60 +292,64 @@ def test_provenance_and_scoped_catalogue_series_avoid_source_description_constru
     assert lazy_series == eager_series
     assert lazy_inv == eager_inv
 
-    # 5. dataclasses.replace preserves valid artifact behavior
     replaced = replace(lazy_artifact, products=lazy_artifact.products)
     assert replaced.products.height == lazy_artifact.products.height
 
-    # 6. Lazy artifact.source_descriptions materializes cleanly and caches
     constructed = 0
-    ee_dir = Path(str(files("rivretrieve._internal.providers").joinpath("ee_est", "catalogue")))
-    ee_copy = tmp_path / "ee_copy"
-    shutil.copytree(ee_dir, ee_copy)
-    ee_lazy = load_packaged_catalogue_artifact(ee_copy, on_issue="raise")
+    sec_copy = tmp_path / "sec_copy"
+    shutil.copytree(secondary_dir, sec_copy)
+    sec_lazy = load_packaged_catalogue_artifact(sec_copy, on_issue="raise")
     assert constructed == 0
-    ee_descs = ee_lazy.source_descriptions
-    assert ee_descs is not None
-    assert constructed == len(ee_descs.descriptions)
-    assert ee_lazy.source_descriptions is ee_descs
-    ee_expected = decode_source_descriptions_parquet(
-        (ee_dir / "physical_facts.parquet").read_bytes(),
-        (ee_dir / "source_series.parquet").read_bytes(),
-        provider_id="ee_est",
+    sec_descs = sec_lazy.source_descriptions
+    assert sec_descs is not None
+    assert constructed == len(sec_descs.descriptions)
+    assert sec_lazy.source_descriptions is sec_descs
+    sec_expected = decode_source_descriptions_parquet(
+        (secondary_dir / "physical_facts.parquet").read_bytes(),
+        (secondary_dir / "source_series.parquet").read_bytes(),
+        provider_id="zz_enc_secondary",
     )
-    assert ee_descs == ee_expected
-    # Shared PhysicalFacts object identity across descriptions with same facts_id
+    assert sec_descs == sec_expected
     by_fid: dict[str, PhysicalFacts] = {}
-    for desc in ee_descs.descriptions:
+    for desc in sec_descs.descriptions:
         for f in desc.facts:
             prev = by_fid.setdefault(f.facts_id, f)
             assert f is prev
 
 
-def test_columnar_validation_preserves_all_contract_rejections(tmp_path) -> None:
+def test_columnar_validation_preserves_all_contract_rejections(
+    tmp_path,
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
     import json
     import shutil
-    from importlib.resources import files
-    from pathlib import Path
 
     from rivretrieve._internal.catalogues.artifact import (
         CorruptCatalogArtifactError,
         load_packaged_catalogue_artifact,
         packaged_catalogue_artifact_from_components,
     )
+    from rivretrieve._internal.catalogues.schemas import CATALOGUE_SERIES_CLAIMS_SCHEMA
 
-    ee_dir = Path(str(files("rivretrieve._internal.providers").joinpath("ee_est", "catalogue")))
+    base_spec = SyntheticCatalogueSpec(
+        provider_id="zz_col_val",
+        stations=(
+            SyntheticStationSpec(station_id="S1", station_name="Alpha"),
+            SyntheticStationSpec(station_id="S2", station_name="Beta"),
+        ),
+        products=(daily_discharge_product(source_unit="m3/s"), daily_stage_product()),
+    )
+    src_dir = synthetic_provider.catalogue_dir(base_spec)
 
-    # 1. Broken facts_ids reference in a real packaged catalogue still fails load_packaged_catalogue_artifact
     broken_dir = tmp_path / "broken_ref"
-    shutil.copytree(ee_dir, broken_dir)
+    shutil.copytree(src_dir, broken_dir)
     ss_df = pl.read_parquet(broken_dir / "source_series.parquet")
     ss_df.with_columns(pl.lit(["missing_fact"]).alias("facts_ids")).write_parquet(broken_dir / "source_series.parquet")
     with pytest.raises(CorruptCatalogArtifactError, match="Invalid source-series descriptions"):
         load_packaged_catalogue_artifact(broken_dir, on_issue="raise")
 
-    # 2. Unreferenced physical facts fails even when source_series is nonempty
     extra_facts_dir = tmp_path / "extra_fact"
-    shutil.copytree(ee_dir, extra_facts_dir)
+    shutil.copytree(src_dir, extra_facts_dir)
     pf_df = pl.read_parquet(extra_facts_dir / "physical_facts.parquet")
     pl.concat([pf_df, pf_df.head(1).with_columns(pl.lit("unused_fact_id").alias("facts_id"))]).write_parquet(
         extra_facts_dir / "physical_facts.parquet"
@@ -332,7 +357,6 @@ def test_columnar_validation_preserves_all_contract_rejections(tmp_path) -> None
     with pytest.raises(CorruptCatalogArtifactError, match="Invalid source-series descriptions"):
         load_packaged_catalogue_artifact(extra_facts_dir, on_issue="raise")
 
-    # 3. Direct decoder/table validation checks for scalar/list/claim invariants
     facts_bytes, series_bytes = encode_source_descriptions_parquet(rich_descriptions())
     facts_frame = pl.read_parquet(BytesIO(facts_bytes))
     series_frame = pl.read_parquet(BytesIO(series_bytes))
@@ -386,43 +410,38 @@ def test_columnar_validation_preserves_all_contract_rejections(tmp_path) -> None
             provider_id="test",
         )
 
-    # 4. Component-level cross-table validation checks via corrupting ee_est tables on disk
-    base_dir = tmp_path / "base_ee"
-    shutil.copytree(ee_dir, base_dir)
-    ee_info = json.loads((base_dir / "provider.json").read_text())
-    # Duplicate source description key
+    base_dir = tmp_path / "base_synth"
+    shutil.copytree(src_dir, base_dir)
+    info = json.loads((base_dir / "provider.json").read_text())
     dup_dir = tmp_path / "dup_desc"
     shutil.copytree(base_dir, dup_dir)
-    ee_ss = pl.read_parquet(dup_dir / "source_series.parquet")
-    pl.concat([ee_ss, ee_ss.head(1)]).write_parquet(dup_dir / "source_series.parquet")
+    base_ss = pl.read_parquet(dup_dir / "source_series.parquet")
+    pl.concat([base_ss, base_ss.head(1)]).write_parquet(dup_dir / "source_series.parquet")
     with pytest.raises(CorruptCatalogArtifactError, match="Duplicate catalogue source description"):
         load_packaged_catalogue_artifact(dup_dir, on_issue="raise")
 
-    # Conflicting station_id + station_ids
     conf_dir = tmp_path / "conflict_scope"
     shutil.copytree(base_dir, conf_dir)
     first_station = pl.read_parquet(conf_dir / "stations.parquet")["station_id"][0]
-    ee_ss.with_columns(
+    base_ss.with_columns(
         pl.lit(first_station).alias("station_id"),
         pl.lit([first_station]).alias("station_ids"),
     ).write_parquet(conf_dir / "source_series.parquet")
     with pytest.raises(CorruptCatalogArtifactError, match="conflicting station scopes"):
         load_packaged_catalogue_artifact(conf_dir, on_issue="raise")
 
-    # Duplicate station_id within station_ids
     dup_st_dir = tmp_path / "dup_st_ids"
     shutil.copytree(base_dir, dup_st_dir)
-    ee_ss.with_columns(
+    base_ss.with_columns(
         pl.lit(None, dtype=pl.String).alias("station_id"),
         pl.lit([first_station, first_station]).alias("station_ids"),
     ).write_parquet(dup_st_dir / "source_series.parquet")
     with pytest.raises(CorruptCatalogArtifactError, match="invalid catalogue station scope"):
         load_packaged_catalogue_artifact(dup_st_dir, on_issue="raise")
 
-    # Concrete series_id without station_id
     sid_dir = tmp_path / "sid_no_station"
     shutil.copytree(base_dir, sid_dir)
-    ee_ss.with_columns(
+    base_ss.with_columns(
         pl.lit(None, dtype=pl.String).alias("station_id"),
         pl.lit([], dtype=pl.List(pl.String)).alias("station_ids"),
         pl.lit("explicit-sid").alias("series_id"),
@@ -430,43 +449,48 @@ def test_columnar_validation_preserves_all_contract_rejections(tmp_path) -> None
     with pytest.raises(CorruptCatalogArtifactError, match="requires station scope"):
         load_packaged_catalogue_artifact(sid_dir, on_issue="raise")
 
-    # Undeclared catalogue evidence ref
     bad_ev_dir = tmp_path / "bad_ev"
     shutil.copytree(base_dir, bad_ev_dir)
-    ee_ss.with_columns(pl.lit(["catalogue:ee_est:nonexistent_fact"]).alias("identity_evidence")).write_parquet(
+    base_ss.with_columns(pl.lit(["catalogue:zz_col_val:nonexistent_fact"]).alias("identity_evidence")).write_parquet(
         bad_ev_dir / "source_series.parquet"
     )
     with pytest.raises(CorruptCatalogArtifactError, match="undeclared catalogue evidence"):
         load_packaged_catalogue_artifact(bad_ev_dir, on_issue="raise")
 
-    # Claims validation: duplicate coordinate names & empty coordinate name
-    usgs_dir = Path(str(files("rivretrieve._internal.providers").joinpath("usgs_nwis", "catalogue")))
-    usgs_art = load_packaged_catalogue_artifact(usgs_dir, on_issue="raise")
-    assert usgs_art.catalogue_claims is not None and usgs_art.catalogue_claims.height > 0
-    bad_claims_dup = usgs_art.catalogue_claims.head(1).with_columns(
-        pl.lit([{"name": "site", "value": "1"}, {"name": "site", "value": "2"}]).alias("native_coordinates")
-    )
+    loaded_art = load_packaged_catalogue_artifact(base_dir, on_issue="raise")
+    base_claim = {
+        "provider_id": "zz_col_val",
+        "station_id": "S1",
+        "product_id": "discharge_daily_mean",
+        "namespace": "zz_col_val.claim",
+        "published_id": "claim-pub-1",
+        "description": "Synthetic claim",
+        "native_coordinates": [{"name": "site", "value": "1"}, {"name": "site", "value": "2"}],
+        "evidence": ["catalogue:zz_col_val:source.station.registry"],
+    }
+    bad_claims_dup = pl.DataFrame([base_claim], schema=CATALOGUE_SERIES_CLAIMS_SCHEMA.polars_schema)
     with pytest.raises(CorruptCatalogArtifactError, match="nonempty and unique"):
         packaged_catalogue_artifact_from_components(
-            usgs_art.provider_info,
-            usgs_art.products,
-            usgs_art.stations,
-            usgs_art.station_products,
-            acquisition_provenance=usgs_art.acquisition_provenance,
+            loaded_art.provider_info,
+            loaded_art.products,
+            loaded_art.stations,
+            loaded_art.station_products,
+            acquisition_provenance=loaded_art.acquisition_provenance,
             catalogue_claims=bad_claims_dup,
             withheld_rows_already_applied=True,
         )
-    bad_claims_empty = usgs_art.catalogue_claims.head(1).with_columns(
-        pl.lit([{"name": "", "value": "1"}]).alias("native_coordinates")
+    bad_claims_empty = pl.DataFrame(
+        [{**base_claim, "native_coordinates": [{"name": "", "value": "1"}]}],
+        schema=CATALOGUE_SERIES_CLAIMS_SCHEMA.polars_schema,
     )
     with pytest.raises(CorruptCatalogArtifactError, match="nonempty and unique"):
         packaged_catalogue_artifact_from_components(
-            usgs_art.provider_info,
-            usgs_art.products,
-            usgs_art.stations,
-            usgs_art.station_products,
-            acquisition_provenance=usgs_art.acquisition_provenance,
+            loaded_art.provider_info,
+            loaded_art.products,
+            loaded_art.stations,
+            loaded_art.station_products,
+            acquisition_provenance=loaded_art.acquisition_provenance,
             catalogue_claims=bad_claims_empty,
             withheld_rows_already_applied=True,
         )
-    assert ee_info["provider_id"] == "ee_est"
+    assert info["provider_id"] == "zz_col_val"

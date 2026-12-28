@@ -10,14 +10,6 @@ import polars as pl
 import polars.testing as pl_testing
 import pytest
 
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    BoundaryProbeHarness,
-    LiveBoundaryProbe,
-    WallClockExpectation,
-)
 from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.driver import drive
 from rivretrieve._internal.driver.windows import _padded_interval
@@ -36,6 +28,14 @@ from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner
 from rivretrieve._internal.providers.br_ana.parse import parse
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.window_planning import plan_windows
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    BoundaryProbeHarness,
+    LiveBoundaryProbe,
+    WallClockExpectation,
+)
 from tests._planner_helpers import execute_planner_fetch
 
 _PRODUCTS = (

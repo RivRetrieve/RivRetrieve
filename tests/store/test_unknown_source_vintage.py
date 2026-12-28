@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
+import shutil
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -12,8 +12,6 @@ from pathlib import Path
 import pytest
 
 import rivretrieve as rr
-from rivretrieve._internal import discovery
-from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
 from rivretrieve._internal.engine import (
     CacheConfig,
     Instant,
@@ -26,11 +24,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.observations import StoreExcerptReceipt
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.ca_eccc.declaration import declaration as ca_eccc_declaration
 from rivretrieve._internal.providers.pl_imgw.bulk import ImgwCompileRequest
-from rivretrieve._internal.providers.pl_imgw.declaration import declaration as pl_imgw_declaration
+from rivretrieve._internal.providers.plugin import load_provider_plugin
 from rivretrieve._internal.providers.registration import BulkCompileRequest, BulkStore, DownloadedBulkArtifact
-from rivretrieve._internal.registry import ProviderRegistry
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.store import (
     ArtifactChecksum,
@@ -47,6 +43,7 @@ from rivretrieve._internal.store import (
 )
 from rivretrieve._internal.store.integrity import audit_store
 from rivretrieve._internal.store.validation import StoreManifest
+from tests._synthetic import SyntheticProviderFixture, bulk_stage_spec
 from tests.store.certification_support import COLUMNS, artifact_and_request, complete, fixture_series, rows
 
 
@@ -92,8 +89,7 @@ def test_downloaded_bulk_artifact_and_compile_request_handle_none_and_reject_mix
 
 def test_store_compile_request_rejects_datetime_and_roundtrips_none_source_vintage(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     artifact, base_request = artifact_and_request(tmp_path)
     built_at = datetime(2026, 11, 19, 12, 0, 0, tzinfo=UTC)
@@ -150,16 +146,8 @@ def test_store_compile_request_rejects_datetime_and_roundtrips_none_source_vinta
         products={ProductId("discharge"): ProductConfig(SourceCoordinates({}), Unit.M3_S, Instant())},
         cache=CacheConfig(ObservationStoreConfig(format_version=12)),
     )
-    registry = ProviderRegistry()
-    registry.register(
-        "fixture_bulk",
-        stub_packaged_catalogue_artifact("fixture_bulk"),
-        bulk_config=config,
-        observation_store=store,
-    )
-    monkeypatch.setattr(discovery, "_registry", registry)
-    monkeypatch.setattr(discovery, "_provider_lookup", registry.get)
-    monkeypatch.setattr(discovery, "_ensure_default_providers_registered", lambda: None)
+    mounted = synthetic_provider.mount_bulk(bulk_stage_spec("fixture_bulk"), config=config)
+    shutil.copytree(Path(store), Path(mounted.store_root))
 
     selection = rr._internal.selection._Selection(  # noqa: SLF001
         scope=rr._internal.source_series.SeriesScope(provider_ids=("fixture_bulk",)),  # noqa: SLF001
@@ -202,9 +190,10 @@ def test_dated_providers_refuse_undated_source_vintage(tmp_path: Path) -> None:
         compiler_version="0.1.5",
     )
 
-    assert isinstance(ca_eccc_declaration.observations, BulkStore)
+    ca_eccc_plugin = load_provider_plugin("ca_eccc")
+    assert isinstance(ca_eccc_plugin.observations, BulkStore)
     with pytest.raises(ValueError, match="source_vintage"):
-        ca_eccc_declaration.observations.compile(request)
+        ca_eccc_plugin.observations.compile(request)
 
     from rivretrieve._internal.providers.ca_eccc.bulk import HydatCompileRequest
 
@@ -218,9 +207,10 @@ def test_dated_providers_refuse_undated_source_vintage(tmp_path: Path) -> None:
             compiler_version="0.1.5",
         )
 
-    assert isinstance(pl_imgw_declaration.observations, BulkStore)
+    pl_imgw_plugin = load_provider_plugin("pl_imgw")
+    assert isinstance(pl_imgw_plugin.observations, BulkStore)
     with pytest.raises(ValueError, match="source_vintage"):
-        pl_imgw_declaration.observations.compile(request)
+        pl_imgw_plugin.observations.compile(request)
 
     with pytest.raises(ValueError, match="source vintage"):
         ImgwCompileRequest(

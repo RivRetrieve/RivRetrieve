@@ -4,9 +4,10 @@ import inspect
 import json
 import threading
 import warnings
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
+from hashlib import sha256
 from pathlib import Path
 
 import polars as pl
@@ -16,8 +17,6 @@ import pytest
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
 import rivretrieve._internal.transport as transport
-from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
-from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 from rivretrieve._internal.engine import (
     FetchWindow,
     Instant,
@@ -40,7 +39,13 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.issues import InvalidObservationRequestError, Issue, IssuePolicyError
 from rivretrieve._internal.observations import ObservationDataSchema, Receipts
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.registry import _registry
+from rivretrieve._internal.providers.registration import CredentialHeaderBinding
+from rivretrieve._internal.request_planning import (
+    BatchPageStep,
+    BatchPaginationSpec,
+    ObservationPlan,
+    PlannedObservationRequest,
+)
 from rivretrieve._internal.source_series import (
     OutcomeStatus,
     ParsedSeries,
@@ -52,15 +57,28 @@ from rivretrieve._internal.source_series import (
     known,
     stable_id,
 )
+from rivretrieve._internal.transport import HttpMethod, TransportRequest
 from tests._planner_helpers import StaticAcquisitionPlanner
-
-pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
+from tests._synthetic import (
+    SyntheticCatalogueSpec,
+    SyntheticLiveStages,
+    SyntheticObservationRow,
+    SyntheticProductSpec,
+    SyntheticProviderFixture,
+    SyntheticSeriesSpec,
+    SyntheticStationSpec,
+    build_live_stages,
+    daily_discharge_product,
+    live_hydro_spec,
+    synthetic_json_document,
+    synthetic_series_payload,
+)
 
 VALUES = {
-    ("ca_eccc", "station-1", "level"): 10.0,
-    ("ca_eccc", "station-2", "level_hourly"): 20.0,
-    ("usgs_nwis", "station-1", "level"): 30.0,
-    ("usgs_nwis", "station-2", "level_hourly"): 40.0,
+    ("zz_alpha", "station-1", "level"): 10.0,
+    ("zz_alpha", "station-2", "level_hourly"): 20.0,
+    ("zz_beta", "station-1", "level"): 30.0,
+    ("zz_beta", "station-2", "level_hourly"): 40.0,
 }
 
 
@@ -86,7 +104,7 @@ def _test_definition(provider_id: str, station_id: str, product_id: str) -> Sour
     )
 
 
-def _expected_frame(data, *, provider_id="usgs_nwis"):
+def _expected_frame(data, *, provider_id="zz_beta"):
     frame = pl.DataFrame(data)
     definitions = [
         _test_definition(provider_id, station, product)
@@ -223,38 +241,118 @@ class _RecordingStages:
         return ParsedSeries(rows=rows, series=(definition,), inventories=(), outcomes=(outcome,))
 
 
+def _recording_catalogue_spec(provider_id: str) -> SyntheticCatalogueSpec:
+    products = (
+        SyntheticProductSpec(
+            product_id="level",
+            quantity="stage",
+            frequency="P1D",
+            statistic="mean",
+            temporal_support="interval",
+            source_unit="m",
+            normalized_unit="m",
+            native_coordinate="level",
+            namespace="test-route",
+            published_id="level",
+            evidence=("authored-routing-contract",),
+        ),
+        SyntheticProductSpec(
+            product_id="flow",
+            quantity="discharge",
+            frequency="P1D",
+            statistic="mean",
+            temporal_support="interval",
+            source_unit="m3/s",
+            normalized_unit="m3/s",
+            native_coordinate="flow",
+            namespace="test-route",
+            published_id="flow",
+            evidence=("authored-routing-contract",),
+        ),
+        SyntheticProductSpec(
+            product_id="level_hourly",
+            quantity="stage",
+            frequency="PT1H",
+            statistic="instantaneous",
+            temporal_support="instantaneous",
+            source_unit="m",
+            normalized_unit="m",
+            native_coordinate="level_hourly",
+            namespace="test-route",
+            published_id="level_hourly",
+            evidence=("authored-routing-contract",),
+        ),
+        SyntheticProductSpec(
+            product_id="level_max",
+            quantity="stage",
+            frequency="P1D",
+            statistic="max",
+            temporal_support="interval",
+            source_unit="m",
+            normalized_unit="m",
+            native_coordinate="level_max",
+            namespace="test-route",
+            published_id="level_max",
+            evidence=("authored-routing-contract",),
+        ),
+    )
+    pair_specs = (
+        ("station-1", "level", "available", None),
+        ("station-1", "flow", "unknown", "not_catalogued"),
+        ("station-2", "level_hourly", "available", None),
+        ("station-2", "level_max", "unavailable", "derived_not_supported"),
+    )
+    series = tuple(
+        SyntheticSeriesSpec(
+            station_id=station_id,
+            product_id=product_id,
+            published_id=product_id,
+            variant=product_id,
+            namespace="test-route",
+            origin="mapping",
+            facts=_test_definition(provider_id, station_id, product_id).facts[0],
+            availability=availability,  # type: ignore[arg-type]
+            availability_reason=reason,
+            evidence=("authored-routing-contract",),
+        )
+        for station_id, product_id, availability, reason in pair_specs
+    )
+    return SyntheticCatalogueSpec(
+        provider_id=provider_id,
+        name=f"{provider_id} Provider",
+        catalogue_version="2026.01",
+        license_text=f"https://licenses.test/{provider_id}",
+        citation_text=f"Citation {provider_id}",
+        stations=(
+            SyntheticStationSpec(station_id="station-1", station_name="Station 1", latitude=46.2, longitude=7.1),
+            SyntheticStationSpec(station_id="station-2", station_name="Station 2", latitude=47.1, longitude=8.3),
+        ),
+        products=products,
+        series=series,
+    )
+
+
 @dataclass(frozen=True)
 class _RegisteredRecorders:
-    ca_eccc: _RecordingStages
-    usgs_nwis: _RecordingStages
+    alpha: _RecordingStages
+    beta: _RecordingStages
+    catalogue_dirs: dict[str, Path]
 
 
 @pytest.fixture
 def recording_stages(
-    monkeypatch: pytest.MonkeyPatch,
-    stub_packaged_catalogue_artifact_rich: Callable[..., PackagedCatalogArtifact],
+    synthetic_provider: SyntheticProviderFixture,
 ) -> Iterator[_RegisteredRecorders]:
-    monkeypatch.setattr(discovery, "_DEFAULT_PROVIDER_REGISTRATION_ENABLED", False)
-    stages = {provider_id: _RecordingStages(provider_id) for provider_id in ("ca_eccc", "usgs_nwis")}
+    stages = {provider_id: _RecordingStages(provider_id) for provider_id in ("zz_alpha", "zz_beta")}
+    catalogue_dirs: dict[str, Path] = {}
     for provider_id, provider_stages in stages.items():
-        artifact = stub_packaged_catalogue_artifact_rich(provider_id)
-        descriptions = []
-        for product_id in artifact.products["product_id"].to_list():
-            definition = _test_definition(provider_id, "station-1", product_id)
-            descriptions.append(
-                SourceDescription(product_id=product_id, identity=definition.identity, facts=definition.facts)
-            )
-        artifact = replace(
-            artifact,
-            source_descriptions=SourceDescriptions(provider_id=provider_id, descriptions=tuple(descriptions)),
-            provider_info={
-                **artifact.provider_info,
-                "license": f"https://licenses.test/{provider_id}",
-                "citation": f"Citation {provider_id}",
-            },
-        )
-        _registry.register(provider_id, artifact, engine_provider_module=provider_stages)
-    yield _RegisteredRecorders(ca_eccc=stages["ca_eccc"], usgs_nwis=stages["usgs_nwis"])
+        mounted = synthetic_provider.mount_live(_recording_catalogue_spec(provider_id), stages=provider_stages)
+        catalogue_dirs[provider_id] = mounted.catalogue_dir
+    yield _RegisteredRecorders(
+        alpha=stages["zz_alpha"],
+        beta=stages["zz_beta"],
+        catalogue_dirs=catalogue_dirs,
+    )
 
 
 def _record_provider_lookups(monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -278,14 +376,14 @@ def test_fetch_rejects_proven_empty_scope_before_lookup_or_fetch(
     recording_stages: _RegisteredRecorders,
 ) -> None:
     provider_lookups = _record_provider_lookups(monkeypatch)
-    selected = rr.find(provider="usgs_nwis", station="station-1", variant="level")
+    selected = rr.find(provider="zz_beta", station="station-1", variant="level")
     empty = rr.pick(selected, station="station-2", on_issue="ignore")
     with pytest.raises(discovery.EmptySelectionError) as raised:
         rr.fetch(empty, start="2026-01-01", end="2026-01-01")
     assert raised.value.reason is empty.empty_reason
     assert empty.empty_reason.code == "no_match"
     assert provider_lookups == []
-    assert recording_stages.ca_eccc.calls == recording_stages.usgs_nwis.calls == []
+    assert recording_stages.alpha.calls == recording_stages.beta.calls == []
     assert rr.fetch_by_provider(empty, start="2026-01-01", end="2026-01-01", on_issue="ignore") == {}
 
 
@@ -296,40 +394,40 @@ def test_fetch_rejects_mixed_provider_selection_before_lookup_or_fetch(
     provider_lookups = _record_provider_lookups(monkeypatch)
     mixed = rr.find(variant="level")
     assert _keys(mixed) == (
-        ("ca_eccc", "station-1", "level"),
-        ("usgs_nwis", "station-1", "level"),
+        ("zz_alpha", "station-1", "level"),
+        ("zz_beta", "station-1", "level"),
     )
 
     with pytest.raises(discovery.MultiProviderSelectionError) as raised:
         rr.fetch(mixed, start="2026-01-01", end="2026-01-01")
 
-    assert raised.value.provider_ids == ("ca_eccc", "usgs_nwis")
+    assert raised.value.provider_ids == ("zz_alpha", "zz_beta")
     assert str(raised.value) == (
         "fetch() requires one provider; selection contains providers "
-        "('ca_eccc', 'usgs_nwis'). Use fetch_by_provider() for multi-provider selections."
+        "('zz_alpha', 'zz_beta'). Use fetch_by_provider() for multi-provider selections."
     )
     assert provider_lookups == []
-    assert recording_stages.ca_eccc.calls == []
-    assert recording_stages.usgs_nwis.calls == []
+    assert recording_stages.alpha.calls == []
+    assert recording_stages.beta.calls == []
 
 
 def test_fetch_routes_only_selected_sparse_series(recording_stages: _RegisteredRecorders) -> None:
     sparse = rr.pick(
-        rr.find(provider="usgs_nwis"),
+        rr.find(provider="zz_beta"),
         station=["station-1", "station-2"],
         series_id=[
-            _test_definition("usgs_nwis", "station-1", "level").series_id,
-            _test_definition("usgs_nwis", "station-2", "level_hourly").series_id,
+            _test_definition("zz_beta", "station-1", "level").series_id,
+            _test_definition("zz_beta", "station-2", "level_hourly").series_id,
         ],
     )
     assert _keys(sparse) == (
-        ("usgs_nwis", "station-1", "level"),
-        ("usgs_nwis", "station-2", "level_hourly"),
+        ("zz_beta", "station-1", "level"),
+        ("zz_beta", "station-2", "level_hourly"),
     )
 
     result = rr.fetch(sparse, start="2026-01-01", end="2026-01-01")
 
-    assert recording_stages.usgs_nwis.calls == [
+    assert recording_stages.beta.calls == [
         (("station-1",), ("level",)),
         (("station-2",), ("level_hourly",)),
     ]
@@ -341,41 +439,38 @@ def test_fetch_routes_only_selected_sparse_series(recording_stages: _RegisteredR
             "product_id": ["level", "level_hourly"],
             "value": [30.0, 40.0],
         },
-        provider_id="usgs_nwis",
+        provider_id="zz_beta",
     )
     pl_testing.assert_frame_equal(result.data, expected, check_exact=True)
-    assert result.provenance.source == "recording://usgs_nwis"
-    assert result.provenance.provider_id == ProviderId("usgs_nwis")
+    assert result.provenance.source == "recording://zz_beta"
+    assert result.provenance.provider_id == ProviderId("zz_beta")
     assert result.provenance.catalogue_version == "2026.01"
-    from hashlib import sha256
 
-    expected_prov = rr.provenance("usgs_nwis")
-    assert expected_prov.header.provider_id == ProviderId("usgs_nwis")
-    expected_sha = sha256(
-        (Path(rr.__file__).resolve().parent / "_internal/providers/usgs_nwis/catalogue/provenance.json").read_bytes()
-    ).hexdigest()
+    expected_prov = rr.provenance("zz_beta")
+    assert expected_prov.header.provider_id == ProviderId("zz_beta")
+    expected_sha = sha256((recording_stages.catalogue_dirs["zz_beta"] / "provenance.json").read_bytes()).hexdigest()
     assert result.provenance.catalogue_provenance_sha256 == expected_sha
-    assert result.provenance.license == "https://licenses.test/usgs_nwis"
-    assert result.provenance.citation == "Citation usgs_nwis"
+    assert result.provenance.license == "https://licenses.test/zz_beta"
+    assert result.provenance.citation == "Citation zz_beta"
     assert result.provenance.request == {
         "scope": result.scope.model_dump(mode="json"),
         "series": [
             {
                 "station_id": "station-1",
                 "product_id": "level",
-                "series_id": _test_definition("usgs_nwis", "station-1", "level").series_id,
+                "series_id": _test_definition("zz_beta", "station-1", "level").series_id,
             },
             {
                 "station_id": "station-2",
                 "product_id": "level_hourly",
-                "series_id": _test_definition("usgs_nwis", "station-2", "level_hourly").series_id,
+                "series_id": _test_definition("zz_beta", "station-2", "level_hourly").series_id,
             },
         ],
         "start": "2026-01-01T00:00:00",
         "end": "2026-01-01T23:59:59.999999",
     }
     assert result.issues == ()
-    assert result.receipts == Receipts(provider_id=ProviderId("usgs_nwis"), entries=())
+    assert result.receipts == Receipts(provider_id=ProviderId("zz_beta"), entries=())
     assert {"data", "provenance", "issues", "receipts", "source_series", "scope", "inventories", "outcomes"}.issubset(
         type(result).model_fields
     )
@@ -389,11 +484,11 @@ def test_fetch_by_provider_returns_one_singular_result_per_provider(
         start="2026-01-01",
         end="2026-01-01",
     )
-    assert tuple(results) == ("ca_eccc", "usgs_nwis")
-    assert recording_stages.ca_eccc.calls == [(("station-1",), ("level",))]
-    assert recording_stages.usgs_nwis.calls == [(("station-1",), ("level",))]
+    assert tuple(results) == ("zz_alpha", "zz_beta")
+    assert recording_stages.alpha.calls == [(("station-1",), ("level",))]
+    assert recording_stages.beta.calls == [(("station-1",), ("level",))]
     expected_by_provider = {
-        "ca_eccc": _expected_frame(
+        "zz_alpha": _expected_frame(
             {
                 "time": [datetime(2026, 1, 1, 12, 0)],
                 "time_zone": ["+00:00"],
@@ -401,9 +496,9 @@ def test_fetch_by_provider_returns_one_singular_result_per_provider(
                 "product_id": ["level"],
                 "value": [10.0],
             },
-            provider_id="ca_eccc",
+            provider_id="zz_alpha",
         ),
-        "usgs_nwis": _expected_frame(
+        "zz_beta": _expected_frame(
             {
                 "time": [datetime(2026, 1, 1, 12, 0)],
                 "time_zone": ["+00:00"],
@@ -411,7 +506,7 @@ def test_fetch_by_provider_returns_one_singular_result_per_provider(
                 "product_id": ["level"],
                 "value": [30.0],
             },
-            provider_id="usgs_nwis",
+            provider_id="zz_beta",
         ),
     }
     for provider_id, result in results.items():
@@ -419,14 +514,11 @@ def test_fetch_by_provider_returns_one_singular_result_per_provider(
         assert result.provenance.source == f"recording://{provider_id}"
         assert result.provenance.provider_id == ProviderId(provider_id)
         assert result.provenance.catalogue_version == "2026.01"
-        from hashlib import sha256
 
         expected_prov = rr.provenance(provider_id)
         assert expected_prov.header.provider_id == ProviderId(provider_id)
         expected_sha = sha256(
-            (
-                Path(rr.__file__).resolve().parent / f"_internal/providers/{provider_id}/catalogue/provenance.json"
-            ).read_bytes()
+            (recording_stages.catalogue_dirs[provider_id] / "provenance.json").read_bytes()
         ).hexdigest()
         assert result.provenance.catalogue_provenance_sha256 == expected_sha
         assert result.provenance.license == f"https://licenses.test/{provider_id}"
@@ -463,24 +555,24 @@ def test_fetch_receipts_true_retains_every_selected_series_parse_input_and_origi
     recording_stages: _RegisteredRecorders,
 ) -> None:
     sparse = rr.pick(
-        rr.find(provider="usgs_nwis"),
+        rr.find(provider="zz_beta"),
         station=["station-1", "station-2"],
         series_id=[
-            _test_definition("usgs_nwis", "station-1", "level").series_id,
-            _test_definition("usgs_nwis", "station-2", "level_hourly").series_id,
+            _test_definition("zz_beta", "station-1", "level").series_id,
+            _test_definition("zz_beta", "station-2", "level_hourly").series_id,
         ],
     )
 
     result = rr.fetch(sparse, start="2026-01-01", end="2026-01-01", receipts=True)
 
-    assert result.receipts.provider_id == ProviderId("usgs_nwis")
+    assert result.receipts.provider_id == ProviderId("zz_beta")
     assert tuple(entry.content for entry in result.receipts.entries) == (
-        b"usgs_nwis|station-1|level",
-        b"usgs_nwis|station-2|level_hourly",
+        b"zz_beta|station-1|level",
+        b"zz_beta|station-2|level_hourly",
     )
     assert tuple(entry.origin for entry in result.receipts.entries) == (
         SourceCallOrigin(
-            url="https://data.test/usgs_nwis/station-1/level",
+            url="https://data.test/zz_beta/station-1/level",
             request_parameters={"station_id": "station-1", "product_id": "level"},
             status_code=200,
             retrieved_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
@@ -489,7 +581,7 @@ def test_fetch_receipts_true_retains_every_selected_series_parse_input_and_origi
             query=UnknownOriginFact(),
         ),
         SourceCallOrigin(
-            url="https://data.test/usgs_nwis/station-2/level_hourly",
+            url="https://data.test/zz_beta/station-2/level_hourly",
             request_parameters={"station_id": "station-2", "product_id": "level_hourly"},
             status_code=200,
             retrieved_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
@@ -498,7 +590,7 @@ def test_fetch_receipts_true_retains_every_selected_series_parse_input_and_origi
             query=UnknownOriginFact(),
         ),
     )
-    assert recording_stages.usgs_nwis.calls == [
+    assert recording_stages.beta.calls == [
         (("station-1",), ("level",)),
         (("station-2",), ("level_hourly",)),
     ]
@@ -514,20 +606,20 @@ def test_fetch_by_provider_receipts_true_retains_provider_scoped_parse_inputs_an
         receipts=True,
     )
 
-    assert tuple(results) == ("ca_eccc", "usgs_nwis")
+    assert tuple(results) == ("zz_alpha", "zz_beta")
     assert {
         provider_id: tuple(entry.content for entry in result.receipts.entries)
         for provider_id, result in results.items()
     } == {
-        "ca_eccc": (b"ca_eccc|station-1|level",),
-        "usgs_nwis": (b"usgs_nwis|station-1|level",),
+        "zz_alpha": (b"zz_alpha|station-1|level",),
+        "zz_beta": (b"zz_beta|station-1|level",),
     }
     assert {
         provider_id: tuple(entry.origin for entry in result.receipts.entries) for provider_id, result in results.items()
     } == {
-        "ca_eccc": (
+        "zz_alpha": (
             SourceCallOrigin(
-                url="https://data.test/ca_eccc/station-1/level",
+                url="https://data.test/zz_alpha/station-1/level",
                 request_parameters={"station_id": "station-1", "product_id": "level"},
                 status_code=200,
                 retrieved_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
@@ -536,9 +628,9 @@ def test_fetch_by_provider_receipts_true_retains_provider_scoped_parse_inputs_an
                 query=UnknownOriginFact(),
             ),
         ),
-        "usgs_nwis": (
+        "zz_beta": (
             SourceCallOrigin(
-                url="https://data.test/usgs_nwis/station-1/level",
+                url="https://data.test/zz_beta/station-1/level",
                 request_parameters={"station_id": "station-1", "product_id": "level"},
                 status_code=200,
                 retrieved_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
@@ -555,11 +647,11 @@ def test_fetch_default_warns_once_per_actionable_merged_issue(
     recording_stages: _RegisteredRecorders,
 ) -> None:
     sparse = rr.pick(
-        rr.find(provider="usgs_nwis"),
+        rr.find(provider="zz_beta"),
         station=["station-1", "station-2"],
         series_id=[
-            _test_definition("usgs_nwis", "station-1", "level").series_id,
-            _test_definition("usgs_nwis", "station-2", "level_hourly").series_id,
+            _test_definition("zz_beta", "station-1", "level").series_id,
+            _test_definition("zz_beta", "station-2", "level_hourly").series_id,
         ],
     )
     first_issue = Issue(
@@ -567,16 +659,16 @@ def test_fetch_default_warns_once_per_actionable_merged_issue(
         code="station_1_provisional",
         message="station-1 level is provisional",
         details={"station_id": "station-1", "product_id": "level"},
-        provider_id=ProviderId("usgs_nwis"),
+        provider_id=ProviderId("zz_beta"),
     )
     second_issue = Issue(
         severity="error",
         code="station_2_partial",
         message="station-2 level_hourly is partial",
         details={"station_id": "station-2", "product_id": "level_hourly"},
-        provider_id=ProviderId("usgs_nwis"),
+        provider_id=ProviderId("zz_beta"),
     )
-    recording_stages.usgs_nwis.issues_by_series = {
+    recording_stages.beta.issues_by_series = {
         ("station-1", "level"): (first_issue,),
         ("station-2", "level_hourly"): (second_issue,),
     }
@@ -595,11 +687,11 @@ def test_fetch_on_issue_ignore_returns_all_merged_issues_without_warnings(
     recording_stages: _RegisteredRecorders,
 ) -> None:
     sparse = rr.pick(
-        rr.find(provider="usgs_nwis"),
+        rr.find(provider="zz_beta"),
         station=["station-1", "station-2"],
         series_id=[
-            _test_definition("usgs_nwis", "station-1", "level").series_id,
-            _test_definition("usgs_nwis", "station-2", "level_hourly").series_id,
+            _test_definition("zz_beta", "station-1", "level").series_id,
+            _test_definition("zz_beta", "station-2", "level_hourly").series_id,
         ],
     )
     first_issue = Issue(
@@ -607,16 +699,16 @@ def test_fetch_on_issue_ignore_returns_all_merged_issues_without_warnings(
         code="station_1_provisional",
         message="station-1 level is provisional",
         details={"station_id": "station-1", "product_id": "level"},
-        provider_id=ProviderId("usgs_nwis"),
+        provider_id=ProviderId("zz_beta"),
     )
     second_issue = Issue(
         severity="error",
         code="station_2_partial",
         message="station-2 level_hourly is partial",
         details={"station_id": "station-2", "product_id": "level_hourly"},
-        provider_id=ProviderId("usgs_nwis"),
+        provider_id=ProviderId("zz_beta"),
     )
-    recording_stages.usgs_nwis.issues_by_series = {
+    recording_stages.beta.issues_by_series = {
         ("station-1", "level"): (first_issue,),
         ("station-2", "level_hourly"): (second_issue,),
     }
@@ -637,11 +729,11 @@ def test_fetch_on_issue_raise_fetches_all_series_then_raises_for_merged_issues(
     recording_stages: _RegisteredRecorders,
 ) -> None:
     sparse = rr.pick(
-        rr.find(provider="usgs_nwis"),
+        rr.find(provider="zz_beta"),
         station=["station-1", "station-2"],
         series_id=[
-            _test_definition("usgs_nwis", "station-1", "level").series_id,
-            _test_definition("usgs_nwis", "station-2", "level_hourly").series_id,
+            _test_definition("zz_beta", "station-1", "level").series_id,
+            _test_definition("zz_beta", "station-2", "level_hourly").series_id,
         ],
     )
     first_issue = Issue(
@@ -649,16 +741,16 @@ def test_fetch_on_issue_raise_fetches_all_series_then_raises_for_merged_issues(
         code="station_1_provisional",
         message="station-1 level is provisional",
         details={"station_id": "station-1", "product_id": "level"},
-        provider_id=ProviderId("usgs_nwis"),
+        provider_id=ProviderId("zz_beta"),
     )
     second_issue = Issue(
         severity="error",
         code="station_2_partial",
         message="station-2 level_hourly is partial",
         details={"station_id": "station-2", "product_id": "level_hourly"},
-        provider_id=ProviderId("usgs_nwis"),
+        provider_id=ProviderId("zz_beta"),
     )
-    recording_stages.usgs_nwis.issues_by_series = {
+    recording_stages.beta.issues_by_series = {
         ("station-1", "level"): (first_issue,),
         ("station-2", "level_hourly"): (second_issue,),
     }
@@ -675,7 +767,7 @@ def test_fetch_on_issue_raise_fetches_all_series_then_raises_for_merged_issues(
         )
 
     assert raised.value.issues == (first_issue, second_issue)
-    assert recording_stages.usgs_nwis.calls == [
+    assert recording_stages.beta.calls == [
         (("station-1",), ("level",)),
         (("station-2",), ("level_hourly",)),
     ]
@@ -686,22 +778,22 @@ def test_fetch_by_provider_applies_issue_policy_once_to_each_completed_provider_
 ) -> None:
     first_issue = Issue(
         severity="warning",
-        code="ca_eccc_provisional",
-        message="ca_eccc station-1 level is provisional",
+        code="zz_alpha_provisional",
+        message="zz_alpha station-1 level is provisional",
         details={"station_id": "station-1", "product_id": "level"},
-        provider_id=ProviderId("ca_eccc"),
+        provider_id=ProviderId("zz_alpha"),
     )
     second_issue = Issue(
         severity="error",
-        code="usgs_nwis_partial",
-        message="usgs_nwis station-1 level is partial",
+        code="zz_beta_partial",
+        message="zz_beta station-1 level is partial",
         details={"station_id": "station-1", "product_id": "level"},
-        provider_id=ProviderId("usgs_nwis"),
+        provider_id=ProviderId("zz_beta"),
     )
-    recording_stages.ca_eccc.issues_by_series = {
+    recording_stages.alpha.issues_by_series = {
         ("station-1", "level"): (first_issue,),
     }
-    recording_stages.usgs_nwis.issues_by_series = {
+    recording_stages.beta.issues_by_series = {
         ("station-1", "level"): (second_issue,),
     }
 
@@ -714,9 +806,9 @@ def test_fetch_by_provider_applies_issue_policy_once_to_each_completed_provider_
         )
 
     assert captured_warnings == []
-    assert tuple(results) == ("ca_eccc", "usgs_nwis")
-    assert results["ca_eccc"].issues == (first_issue,)
-    assert results["usgs_nwis"].issues == (second_issue,)
+    assert tuple(results) == ("zz_alpha", "zz_beta")
+    assert results["zz_alpha"].issues == (first_issue,)
+    assert results["zz_beta"].issues == (second_issue,)
 
 
 def test_fetch_functions_require_rivretrieve_selection_and_expose_request_controls(
@@ -759,7 +851,7 @@ def test_fetch_functions_require_rivretrieve_selection_and_expose_request_contro
 def test_fetch_refuses_zone_carrying_endpoint_before_stage_fetch(
     recording_stages: _RegisteredRecorders,
 ) -> None:
-    selection = rr.find(provider="usgs_nwis", station="station-1", variant="level")
+    selection = rr.find(provider="zz_beta", station="station-1", variant="level")
 
     with pytest.raises(InvalidObservationRequestError) as raised:
         rr.fetch(
@@ -772,7 +864,7 @@ def test_fetch_refuses_zone_carrying_endpoint_before_stage_fetch(
         "start must be wall-clock time without a time zone; remove it with "
         "`start = datetime.fromisoformat(start).replace(tzinfo=None)`."
     )
-    assert recording_stages.usgs_nwis.calls == []
+    assert recording_stages.beta.calls == []
 
 
 @pytest.mark.parametrize("provider_order", ["time-major", "product-major"])
@@ -787,7 +879,7 @@ def test_shared_observation_order_is_identical_across_provider_parse_orders(prov
         rows.sort(key=lambda row: (row["time"], row["product_id"], row["station_id"]))
     else:
         rows.sort(key=lambda row: (row["product_id"], row["station_id"], row["time"]))
-    frame = _expected_frame(rows, provider_id="usgs_nwis")
+    frame = _expected_frame(rows, provider_id="zz_beta")
 
     ordered = discovery._canonical_observation_order(frame)
 
@@ -808,7 +900,7 @@ def test_canonical_observation_order_sorts_multi_facts_series_chronologically() 
     )
     from rivretrieve._internal.source_series import SeriesScope
 
-    series_id = stable_id("il_iwa", "2105", "test-route", "discharge_daily_mean")
+    series_id = stable_id("zz_multi_facts", "2105", "test-route", "discharge_daily_mean")
     early_facts = PhysicalFacts(
         facts_id="facts-z-early",
         quantity=known("discharge", "test-fixture"),
@@ -823,7 +915,7 @@ def test_canonical_observation_order_sorts_multi_facts_series_chronologically() 
     )
     series_def = SourceSeries(
         series_id=series_id,
-        provider_id="il_iwa",
+        provider_id="zz_multi_facts",
         station_id="2105",
         product_id="discharge_daily_mean",
         identity=SourceIdentity(
@@ -899,7 +991,7 @@ def test_canonical_observation_order_sorts_multi_facts_series_chronologically() 
     assert discovery._is_canonical_observation_order(ordered) is True
 
     origin = SourceCallOrigin(
-        url="https://example.invalid/il_iwa",
+        url="https://example.invalid/zz_multi_facts",
         request_parameters={"station": "2105"},
         status_code=200,
         retrieved_at=datetime(2026, 1, 1, tzinfo=UTC),
@@ -911,15 +1003,15 @@ def test_canonical_observation_order_sorts_multi_facts_series_chronologically() 
         data=legacy_frame,
         provenance=ObservationProvenance(
             source="live",
-            provider_id=ProviderId("il_iwa"),
+            provider_id=ProviderId("zz_multi_facts"),
             request={"start": "1966-10-01T00:00:00", "end": "2024-09-30T23:59:59"},
         ),
         receipts=Receipts(
-            provider_id=ProviderId("il_iwa"),
+            provider_id=ProviderId("zz_multi_facts"),
             entries=(ReceiptEntry(content=b"{}", origin=origin, authorship=ReceiptAuthorship.PUBLISHER_PAYLOAD),),
         ),
         source_series=(series_def,),
-        scope=SeriesScope(provider_ids=("il_iwa",)),
+        scope=SeriesScope(provider_ids=("zz_multi_facts",)),
     )
     finalized = discovery._finalize_provider_result(result, (series_def,))
     assert finalized.data.select("time", "facts_id", "value", "source_unit").rows() == expected_sequence
@@ -928,7 +1020,7 @@ def test_canonical_observation_order_sorts_multi_facts_series_chronologically() 
 
 
 def test_canonical_observation_order_tie_breaks_by_time_zone_facts_id_value_and_preserves_duplicates() -> None:
-    series_id = stable_id("usgs_nwis", "01010000", "test-route", "flow")
+    series_id = stable_id("zz_order", "01010000", "test-route", "flow")
     same_time = datetime(2026, 1, 1, 12, 0)
     rows = [
         {
@@ -1017,48 +1109,61 @@ def test_fetch_defaults_end_to_the_callers_local_calendar_day(
             return cls(2026, 6, 15)
 
     monkeypatch.setattr(discovery, "date", LocalDate)
-    selection = rr.find(provider="usgs_nwis", station="station-1", variant="level")
+    selection = rr.find(provider="zz_beta", station="station-1", variant="level")
 
     result = rr.fetch(selection, start="2026-01-01", on_issue="ignore")
 
     local_day_end = datetime.combine(date(2026, 6, 15), time.max)
     assert result.provenance.request is not None
     assert result.provenance.request["end"] == local_day_end.isoformat()
-    assert (
-        recording_stages.usgs_nwis.fetch_windows[0].end.isoformat() == (local_day_end + timedelta(days=2)).isoformat()
-    )
+    assert recording_stages.beta.fetch_windows[0].end.isoformat() == (local_day_end + timedelta(days=2)).isoformat()
 
 
 def test_fetch_without_start_raises_the_domain_error_before_fetch(
     recording_stages: _RegisteredRecorders,
 ) -> None:
-    selection = rr.find(provider="usgs_nwis", station="station-1", variant="level")
+    selection = rr.find(provider="zz_beta", station="station-1", variant="level")
 
     with pytest.raises(InvalidObservationRequestError, match="start is required"):
         rr.fetch(selection, end="2026-01-01")
 
-    assert recording_stages.usgs_nwis.calls == []
+    assert recording_stages.beta.calls == []
 
 
 def test_providers_declares_credentials_without_exposing_values(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NVE_API_KEY", "secret-sentinel")
-    monkeypatch.delenv("ANA_IDENTIFICADOR", raising=False)
-    monkeypatch.delenv("ANA_SENHA", raising=False)
+    monkeypatch.setenv("SYNTH_KEY", "secret-sentinel")
+    monkeypatch.delenv("SYNTH_USER", raising=False)
+    monkeypatch.delenv("SYNTH_PASS", raising=False)
+    synthetic_provider.mount_live(
+        live_hydro_spec("zz_keyed"),
+        required_credentials=("SYNTH_KEY",),
+        credential_headers=(CredentialHeaderBinding("SYNTH_KEY", "X-Key", ("https://example.test",)),),
+    )
+    synthetic_provider.mount_live(
+        live_hydro_spec("zz_dual"),
+        required_credentials=("SYNTH_USER", "SYNTH_PASS"),
+        credential_headers=(
+            CredentialHeaderBinding("SYNTH_USER", "X-User", ("https://example.test",)),
+            CredentialHeaderBinding("SYNTH_PASS", "X-Pass", ("https://example.test",)),
+        ),
+    )
 
     result = rr.providers()
 
     assert isinstance(result, pl.DataFrame)
     assert result.columns == ["provider_id", "credentials", "access"]
-    no_nve = result.filter(pl.col("provider_id") == "no_nve").row(0, named=True)
-    assert no_nve == {"provider_id": "no_nve", "credentials": ["NVE_API_KEY"], "access": "ready"}
-    br_ana = result.filter(pl.col("provider_id") == "br_ana").row(0, named=True)
-    assert br_ana == {
-        "provider_id": "br_ana",
-        "credentials": ["ANA_IDENTIFICADOR", "ANA_SENHA"],
-        "access": "missing ANA_IDENTIFICADOR, ANA_SENHA",
+    keyed = result.filter(pl.col("provider_id") == "zz_keyed").row(0, named=True)
+    assert keyed == {"provider_id": "zz_keyed", "credentials": ["SYNTH_KEY"], "access": "ready"}
+    dual = result.filter(pl.col("provider_id") == "zz_dual").row(0, named=True)
+    assert dual == {
+        "provider_id": "zz_dual",
+        "credentials": ["SYNTH_USER", "SYNTH_PASS"],
+        "access": "missing SYNTH_USER, SYNTH_PASS",
     }
     assert "secret-sentinel" not in str(result)
 
@@ -1073,7 +1178,7 @@ def test_future_end_is_preserved_with_one_info_issue(
             return cls(2026, 6, 15)
 
     monkeypatch.setattr(discovery, "date", LocalDate)
-    selection = rr.find(provider="usgs_nwis", station="station-1", variant="level")
+    selection = rr.find(provider="zz_beta", station="station-1", variant="level")
     future = date(2027, 6, 15)
 
     result = rr.fetch(
@@ -1096,20 +1201,20 @@ def test_future_end_is_preserved_with_one_info_issue(
 def test_fetch_by_provider_on_issue_raise_attempts_every_series_and_carries_all_issues(
     recording_stages: _RegisteredRecorders,
 ) -> None:
-    ca_issue = Issue(
+    alpha_issue = Issue(
         severity="error",
-        code="ca_failed",
-        message="ca failed",
-        provider_id=ProviderId("ca_eccc"),
+        code="alpha_failed",
+        message="alpha failed",
+        provider_id=ProviderId("zz_alpha"),
     )
-    us_issue = Issue(
+    beta_issue = Issue(
         severity="warning",
-        code="us_missing",
-        message="us missing",
-        provider_id=ProviderId("usgs_nwis"),
+        code="beta_missing",
+        message="beta missing",
+        provider_id=ProviderId("zz_beta"),
     )
-    recording_stages.ca_eccc.issues_by_series[("station-1", "level")] = (ca_issue,)
-    recording_stages.usgs_nwis.issues_by_series[("station-1", "level")] = (us_issue,)
+    recording_stages.alpha.issues_by_series[("station-1", "level")] = (alpha_issue,)
+    recording_stages.beta.issues_by_series[("station-1", "level")] = (beta_issue,)
 
     with pytest.raises(IssuePolicyError) as raised:
         rr.fetch_by_provider(
@@ -1119,19 +1224,19 @@ def test_fetch_by_provider_on_issue_raise_attempts_every_series_and_carries_all_
             on_issue="raise",
         )
 
-    assert raised.value.issues == (ca_issue, us_issue)
-    assert recording_stages.ca_eccc.calls == [(("station-1",), ("level",))]
-    assert recording_stages.usgs_nwis.calls == [(("station-1",), ("level",))]
+    assert raised.value.issues == (alpha_issue, beta_issue)
+    assert recording_stages.alpha.calls == [(("station-1",), ("level",))]
+    assert recording_stages.beta.calls == [(("station-1",), ("level",))]
 
 
 def test_local_variants_remain_explicit_across_sparse_source_coordinates(recording_stages):
     selection = rr.pick(
-        rr.find(provider="usgs_nwis"),
+        rr.find(provider="zz_beta"),
         station=["station-1", "station-2"],
         variant=["level", "level_hourly"],
     )
     result = rr.fetch(selection, start="2026-01-01", end="2026-01-01", on_issue="ignore")
-    assert recording_stages.usgs_nwis.calls == [
+    assert recording_stages.beta.calls == [
         (("station-1",), ("level",)),
         (("station-2",), ("level_hourly",)),
     ]
@@ -1165,22 +1270,31 @@ def test_local_variants_remain_explicit_across_sparse_source_coordinates(recordi
 
 def test_fetch_by_provider_succeeds_when_worker_threads_unavailable_and_ordinary_fetch_still_uses_workers(
     monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
-    station = "1011000101"
+    station = "S1"
     day = "2025-01-03"
-    url = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/obs_elab"
+    url = "https://example.test/observations"
+    spec = SyntheticCatalogueSpec(
+        provider_id="zz_threads",
+        license_text="Open Licence",
+        citation_text="Synthetic Citation",
+        stations=(SyntheticStationSpec(station_id=station, station_name="Alpha"),),
+        products=(daily_discharge_product(source_unit="m3/s", time_zone="unknown", published_id="Q-daily"),),
+    )
+    synthetic_provider.mount_live(spec, base_url=url)
     body = json.dumps(
-        {
-            "data": [
-                {
-                    "code_station": station,
-                    "grandeur_hydro_elab": "QmnJ",
-                    "date_obs_elab": day,
-                    "resultat_obs_elab": 12000,
-                }
-            ],
-            "next": None,
-        }
+        synthetic_json_document(
+            [
+                synthetic_series_payload(
+                    station_id=station,
+                    product_id="discharge_daily_mean",
+                    published_id="Q-daily",
+                    namespace="zz_threads.Q_daily",
+                    observations=[SyntheticObservationRow(datetime(2025, 1, 3, 0, 0), 12.0, "unknown")],
+                )
+            ]
+        )
     ).encode()
     calls: list[str] = []
     attempts: list[str] = []
@@ -1189,8 +1303,8 @@ def test_fetch_by_provider_succeeds_when_worker_threads_unavailable_and_ordinary
         _session: object, request: transport._ExecutableTransportRequest, _timeout: float
     ) -> transport.SenderResponse:
         assert request.url == url
-        assert request.params["code_entite"] == station
-        assert request.params["grandeur_hydro_elab"] == "QmnJ"
+        assert request.params["station_id"] == station
+        assert request.params["product_id"] == "discharge_daily_mean"
         calls.append(threading.current_thread().name)
         return transport.SenderResponse(body, 200, "application/json")
 
@@ -1199,7 +1313,7 @@ def test_fetch_by_provider_succeeds_when_worker_threads_unavailable_and_ordinary
         raise RuntimeError("can't start new thread")
 
     monkeypatch.setattr(transport, "_send_with_session", answer)
-    selection = rr.find(provider="fr_hubeau", station=station, quantity="discharge", frequency="P1D", statistic="mean")
+    selection = rr.find(provider="zz_threads", station=station, quantity="discharge", frequency="P1D", statistic="mean")
     expected = pl.DataFrame(
         {
             "time": [datetime(2025, 1, 3, 0, 0)],
@@ -1215,9 +1329,9 @@ def test_fetch_by_provider_succeeds_when_worker_threads_unavailable_and_ordinary
         scoped.setattr(threading.Thread, "start", refuse_start)
         blocked_results = rr.fetch_by_provider(selection, start=day, end=day, cache="bypass", on_issue="raise")
 
-    assert set(blocked_results) == {"fr_hubeau"}
+    assert set(blocked_results) == {"zz_threads"}
     pl_testing.assert_frame_equal(
-        blocked_results["fr_hubeau"].data.select("time", "time_zone", "station_id", "product_id", "value", "unit"),
+        blocked_results["zz_threads"].data.select("time", "time_zone", "station_id", "product_id", "value", "unit"),
         expected,
         check_exact=True,
     )
@@ -1226,9 +1340,9 @@ def test_fetch_by_provider_succeeds_when_worker_threads_unavailable_and_ordinary
 
     calls.clear()
     healthy_results = rr.fetch_by_provider(selection, start=day, end=day, cache="bypass", on_issue="raise")
-    assert set(healthy_results) == {"fr_hubeau"}
+    assert set(healthy_results) == {"zz_threads"}
     pl_testing.assert_frame_equal(
-        healthy_results["fr_hubeau"].data.select("time", "time_zone", "station_id", "product_id", "value", "unit"),
+        healthy_results["zz_threads"].data.select("time", "time_zone", "station_id", "product_id", "value", "unit"),
         expected,
         check_exact=True,
     )
@@ -1237,10 +1351,72 @@ def test_fetch_by_provider_succeeds_when_worker_threads_unavailable_and_ordinary
 
 def test_fetch_by_provider_handles_multiple_requests_and_pagination_without_worker_threads(
     monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
-    station = "1011000101"
-    base_url = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/obs_elab"
+    station = "S1"
+    base_url = "https://example.test/observations"
     page2_url = f"{base_url}?page=2"
+    mean_prod = daily_discharge_product(
+        product_id="discharge_daily_mean",
+        source_unit="m3/s",
+        time_zone="unknown",
+        published_id="Q-mean",
+        native_coordinate="Q_mean",
+    )
+    max_prod = SyntheticProductSpec(
+        product_id="discharge_daily_max",
+        quantity="discharge",
+        frequency="P1D",
+        statistic="max",
+        temporal_support="interval",
+        time_zone="unknown",
+        source_unit="m3/s",
+        normalized_unit="m3/s",
+        native_coordinate="Q_max",
+        published_id="Q-max",
+    )
+    spec = SyntheticCatalogueSpec(
+        provider_id="zz_paged_threads",
+        license_text="Open Licence",
+        citation_text="Synthetic Citation",
+        stations=(SyntheticStationSpec(station_id=station, station_name="Alpha"),),
+        products=(mean_prod, max_prod),
+    )
+    base_stages = build_live_stages(spec, base_url=base_url)
+
+    def _step_page(payload: Payload, consumers, config: ProviderConfig) -> BatchPageStep:
+        parsed = base_stages.parse(payload, config)
+        document = json.loads(payload.content.decode("utf-8"))
+        next_url = document.get("next")
+        need = consumers[0]
+        return BatchPageStep(
+            interpretations={(need.station, need.product): parsed},
+            next_request=TransportRequest(HttpMethod.GET, next_url) if next_url else None,
+        )
+
+    class _PaginatedPlanner:
+        def plan_lookups(self, needs, config):
+            return base_stages.request_planner.plan_lookups(needs, config)
+
+        def plan_observations(self, needs, lookups, config):
+            plan = base_stages.request_planner.plan_observations(needs, lookups, config)
+            return ObservationPlan(
+                requests=tuple(
+                    replace(req, pagination=BatchPaginationSpec(step_page=_step_page))
+                    if isinstance(req, PlannedObservationRequest)
+                    else req
+                    for req in plan.requests
+                )
+            )
+
+    paged_stages = SyntheticLiveStages(
+        config=base_stages.config,
+        window_declarations=base_stages.window_declarations,
+        request_planner=_PaginatedPlanner(),  # type: ignore[arg-type]
+        parse=base_stages.parse,
+    )
+    synthetic_provider.mount_live(spec, stages=paged_stages)
+
     calls: list[str] = []
     attempts: list[str] = []
 
@@ -1250,41 +1426,50 @@ def test_fetch_by_provider_handles_multiple_requests_and_pagination_without_work
         calls.append(threading.current_thread().name)
         if request.url == page2_url:
             payload = {
-                "data": [
-                    {
-                        "code_station": station,
-                        "grandeur_hydro_elab": "QmnJ",
-                        "date_obs_elab": "2025-01-04",
-                        "resultat_obs_elab": 14500,
-                    }
-                ],
+                **synthetic_json_document(
+                    [
+                        synthetic_series_payload(
+                            station_id=station,
+                            product_id="discharge_daily_mean",
+                            published_id="Q-mean",
+                            namespace="zz_paged_threads.Q_mean",
+                            observations=[SyntheticObservationRow(datetime(2025, 1, 4, 0, 0), 14.5, "unknown")],
+                        )
+                    ]
+                ),
                 "next": None,
             }
-        elif request.params.get("grandeur_hydro_elab") == "QmnJ":
+        elif request.params.get("product_id") == "discharge_daily_mean":
             assert request.url == base_url
             payload = {
-                "data": [
-                    {
-                        "code_station": station,
-                        "grandeur_hydro_elab": "QmnJ",
-                        "date_obs_elab": "2025-01-03",
-                        "resultat_obs_elab": 12000,
-                    }
-                ],
+                **synthetic_json_document(
+                    [
+                        synthetic_series_payload(
+                            station_id=station,
+                            product_id="discharge_daily_mean",
+                            published_id="Q-mean",
+                            namespace="zz_paged_threads.Q_mean",
+                            observations=[SyntheticObservationRow(datetime(2025, 1, 3, 0, 0), 12.0, "unknown")],
+                        )
+                    ]
+                ),
                 "next": page2_url,
             }
         else:
             assert request.url == base_url
-            assert request.params.get("grandeur_hydro_elab") == "QIXnJ"
+            assert request.params.get("product_id") == "discharge_daily_max"
             payload = {
-                "data": [
-                    {
-                        "code_station": station,
-                        "grandeur_hydro_elab": "QIXnJ",
-                        "date_obs_elab": "2025-01-03",
-                        "resultat_obs_elab": 18500,
-                    }
-                ],
+                **synthetic_json_document(
+                    [
+                        synthetic_series_payload(
+                            station_id=station,
+                            product_id="discharge_daily_max",
+                            published_id="Q-max",
+                            namespace="zz_paged_threads.Q_max",
+                            observations=[SyntheticObservationRow(datetime(2025, 1, 3, 0, 0), 18.5, "unknown")],
+                        )
+                    ]
+                ),
                 "next": None,
             }
         return transport.SenderResponse(json.dumps(payload).encode(), 200, "application/json")
@@ -1296,7 +1481,7 @@ def test_fetch_by_provider_handles_multiple_requests_and_pagination_without_work
     monkeypatch.setattr(transport, "_send_with_session", answer)
     monkeypatch.setattr(threading.Thread, "start", refuse_start)
 
-    selection = rr.find(provider="fr_hubeau", station=station, quantity="discharge", frequency="P1D")
+    selection = rr.find(provider="zz_paged_threads", station=station, quantity="discharge", frequency="P1D")
     results = rr.fetch_by_provider(
         selection,
         start="2025-01-03",
@@ -1305,9 +1490,9 @@ def test_fetch_by_provider_handles_multiple_requests_and_pagination_without_work
         on_issue="raise",
     )
 
-    assert set(results) == {"fr_hubeau"}
+    assert set(results) == {"zz_paged_threads"}
     actual = (
-        results["fr_hubeau"]
+        results["zz_paged_threads"]
         .data.select("time", "time_zone", "station_id", "product_id", "value", "unit")
         .sort("product_id", "time")
     )

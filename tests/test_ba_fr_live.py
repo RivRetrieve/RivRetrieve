@@ -6,14 +6,6 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    BoundaryProbe,
-    WallClockExpectation,
-    run_boundary_probes,
-)
 from rivretrieve._internal.engine import RenderedWindow, UnknownTemporalSupport, WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.ba_fhmzbih.declaration import declaration as ba_declaration
@@ -22,6 +14,14 @@ from rivretrieve._internal.providers.fr_hydroportail.declaration import declarat
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.source_series import SeriesScope
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    BoundaryProbe,
+    WallClockExpectation,
+    run_boundary_probes,
+)
 from tests.test_fr_hydroportail_station import station_discharge_probe
 
 assert isinstance(ba_declaration.observations, LiveStages)

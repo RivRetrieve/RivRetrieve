@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
-from collections.abc import Callable
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -16,92 +15,123 @@ import requests
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
+from rivretrieve._internal.authentication import ExchangeSpec
 from rivretrieve._internal.issues import MissingCredentialError
-from rivretrieve._internal.providers.no_nve.declaration import declaration as no_nve_declaration
-from rivretrieve._internal.providers.registration import LiveStages
-from rivretrieve._internal.recordings import RecordingTransport, ReplayTransport, read_recording
+from rivretrieve._internal.providers.plugin import load_provider_plugin, register_plugin
+from rivretrieve._internal.providers.registration import (
+    CredentialExchangeBinding,
+    CredentialHeaderBinding,
+)
+from rivretrieve._internal.recordings import RecordingTransport
 from rivretrieve._internal.registry import _registry
-from rivretrieve._internal.transport import AuthenticatedTransport, HttpMethod, TransportRequest, TransportResponse
+from rivretrieve._internal.transport import (
+    AuthenticatedTransport,
+    HttpClient,
+    HttpMethod,
+    TransportRequest,
+    TransportResponse,
+)
+from tests._synthetic import (
+    ScriptedTransport,
+    SyntheticCatalogueSpec,
+    SyntheticObservationRow,
+    SyntheticProviderFixture,
+    SyntheticStationSpec,
+    daily_discharge_product,
+    default_service_policy,
+    synthetic_json_document,
+    synthetic_series_payload,
+)
 
-_STATION = "109.42.0"
+_PROVIDER = "zz_cred"
+_STATION = "S1"
 _PRODUCT = "discharge_daily_mean"
 _SECRET = "credential-secret-sentinel"
+_KEY_VAR = "SYNTH_API_KEY"
+_EXCHANGE_ORIGIN = "https://auth.example.test"
 
 
-def _register_no_nve(
-    monkeypatch: pytest.MonkeyPatch,
-    artifact_factory: Callable[..., PackagedCatalogArtifact],
-):
-    monkeypatch.setattr(discovery, "_DEFAULT_PROVIDER_REGISTRATION_ENABLED", False)
-    artifact = artifact_factory("credential_test")
-    artifact = replace(
-        artifact,
-        provider_info={**artifact.provider_info, "provider_id": "no_nve"},
-        products=artifact.products.with_columns(
-            pl.lit("no_nve").alias("provider_id"),
-            pl.lit(_PRODUCT).alias("product_id"),
-            pl.lit("STAGE").alias("native_id"),
-        ),
-        stations=artifact.stations.with_columns(
-            pl.lit("no_nve").alias("provider_id"),
-            pl.lit(_STATION).alias("station_id"),
-        ),
-        station_products=artifact.station_products.with_columns(
-            pl.lit("no_nve").alias("provider_id"),
-            pl.lit(_STATION).alias("station_id"),
-            pl.lit(_PRODUCT).alias("product_id"),
-        ),
-    )
-    from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
-    from rivretrieve._internal.providers.no_nve.series import describe_series
-
-    native = describe_series(_STATION, 1001, 2, 1440, "Mean", "m³/s", origin="catalogue")
-    artifact = replace(
-        artifact,
-        source_descriptions=SourceDescriptions(
-            provider_id="no_nve",
-            descriptions=(
-                SourceDescription(
-                    product_id=_PRODUCT,
-                    identity_key=("HydAPI.version", "1001", "2", "1440"),
-                    identity=native.identity,
-                    variant="2",
-                    facts=native.facts,
-                ),
+def _cred_spec(
+    provider_id: str = _PROVIDER,
+    *,
+    stations: tuple[str, ...] = (_STATION,),
+) -> SyntheticCatalogueSpec:
+    return SyntheticCatalogueSpec(
+        provider_id=provider_id,
+        stations=tuple(SyntheticStationSpec(station_id=st, station_name=f"Station {st}") for st in stations),
+        products=(
+            daily_discharge_product(
+                source_unit="m3/s",
+                time_zone="+00:00",
+                published_id="2",
+                native_coordinate="Q_daily",
             ),
         ),
     )
-    assert isinstance(no_nve_declaration.observations, LiveStages)
-    _registry.register(
-        "no_nve",
-        artifact,
-        engine_provider_module=no_nve_declaration.observations.stages,
-        required_credentials=no_nve_declaration.required_credentials,
-        credential_headers=no_nve_declaration.credential_headers,
+
+
+def _obs_body(
+    station_id: str = _STATION,
+    *,
+    provider_id: str = _PROVIDER,
+    value: float = 12.5,
+) -> bytes:
+    return json.dumps(
+        synthetic_json_document(
+            [
+                synthetic_series_payload(
+                    station_id=station_id,
+                    product_id=_PRODUCT,
+                    published_id="2",
+                    namespace=f"{provider_id}.Q_daily",
+                    observations=[SyntheticObservationRow(datetime(2024, 1, 2, 0, 0), value, "+00:00")],
+                )
+            ]
+        )
+    ).encode("utf-8")
+
+
+def _mount_header_provider(
+    synthetic_provider: SyntheticProviderFixture,
+    *,
+    provider_id: str = _PROVIDER,
+    key_var: str = _KEY_VAR,
+    origin: str = "https://example.test",
+):
+    synthetic_provider.mount_live(
+        _cred_spec(provider_id),
+        base_url=f"{origin}/observations",
+        required_credentials=(key_var,),
+        credential_headers=(CredentialHeaderBinding(key_var, "X-API-Key", (origin,)),),
+        service_policies=(default_service_policy(f"{provider_id}.api", origin=origin),),
     )
-    return rr.pick(
-        rr.find(provider="no_nve", station=_STATION, quantity="discharge", frequency="P1D", statistic="mean"),
-        variant="2",
+    return rr.find(provider=provider_id, station=_STATION, quantity="discharge", frequency="P1D", statistic="mean")
+
+
+def _mount_exchange_provider(
+    synthetic_provider: SyntheticProviderFixture,
+    *,
+    provider_id: str = _PROVIDER,
+    stations: tuple[str, ...] = (_STATION,),
+    exchange_origin: str = _EXCHANGE_ORIGIN,
+    data_origin: str | None = None,
+):
+    resolved_data_origin = data_origin if data_origin is not None else exchange_origin
+    spec = ExchangeSpec(f"{exchange_origin}/token", ("token",), "Bearer", 3600, 3300, exchange_origin)
+    synthetic_provider.mount_live(
+        _cred_spec(provider_id, stations=stations),
+        base_url=f"{resolved_data_origin}/data",
+        required_credentials=("EXCHANGE_ID", "EXCHANGE_PASSWORD"),
+        credential_exchange=CredentialExchangeBinding(
+            spec,
+            (
+                CredentialHeaderBinding("EXCHANGE_ID", "Identifier", (exchange_origin,)),
+                CredentialHeaderBinding("EXCHANGE_PASSWORD", "Password", (exchange_origin,)),
+            ),
+        ),
+        service_policies=(default_service_policy(f"{provider_id}.api", origin=resolved_data_origin),),
     )
-
-
-def _recording(retained_evidence_root: Path):
-    return read_recording(
-        retained_evidence_root
-        / "tests/test_data"
-        / "no_nve_109.42.0_1001_1440_version-2_engine_2024-01-02.recording.json"
-    )
-
-
-class _CapturingReplay:
-    def __init__(self, retained_evidence_root: Path) -> None:
-        self.replay = ReplayTransport((_recording(retained_evidence_root),))
-        self.headers: list[dict[str, str]] = []
-
-    def send(self, request: TransportRequest) -> TransportResponse:
-        self.headers.append(dict(request.headers))
-        return self.replay.send(request)
+    return rr.find(provider=provider_id)
 
 
 class _ForbiddenTransport:
@@ -116,11 +146,11 @@ class _ForbiddenTransport:
 def test_missing_credential_fails_before_transport_construction_or_request(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("NVE_API_KEY", raising=False)
-    selection = _register_no_nve(monkeypatch, stub_packaged_catalogue_artifact)
+    monkeypatch.delenv(_KEY_VAR, raising=False)
+    selection = _mount_header_provider(synthetic_provider)
     constructions = 0
 
     def forbidden_client():
@@ -133,26 +163,29 @@ def test_missing_credential_fails_before_transport_construction_or_request(
     with pytest.raises(MissingCredentialError) as raised:
         rr.fetch(selection, start="2024-01-02", end="2024-01-02")
 
-    assert raised.value.missing_by_provider == {"no_nve": ("NVE_API_KEY",)}
+    assert raised.value.missing_by_provider == {_PROVIDER: (_KEY_VAR,)}
     assert all(
-        text in str(raised.value) for text in ("no_nve", "NVE_API_KEY", "process environment", "./.env", ".env.example")
+        text in str(raised.value) for text in (_PROVIDER, _KEY_VAR, "process environment", "./.env", ".env.example")
     )
     assert constructions == 0
     assert _ForbiddenTransport.calls == 0
 
 
-@pytest.mark.recorded("tests/test_data/no_nve_109.42.0_1001_1440_version-2_engine_2024-01-02.recording.json")
-def test_dotenv_credential_reaches_nve_header_and_never_reaches_result(
-    retained_evidence_root: Path,
+def test_dotenv_credential_reaches_header_and_never_reaches_result(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("NVE_API_KEY", raising=False)
-    (tmp_path / ".env").write_text(f"NVE_API_KEY={_SECRET}\n", encoding="utf-8")
-    selection = _register_no_nve(monkeypatch, stub_packaged_catalogue_artifact)
-    transport = _CapturingReplay(retained_evidence_root)
+    monkeypatch.delenv(_KEY_VAR, raising=False)
+    (tmp_path / ".env").write_text(f"{_KEY_VAR}={_SECRET}\n", encoding="utf-8")
+    selection = _mount_header_provider(synthetic_provider)
+    headers: list[dict[str, str]] = []
+
+    def sender(request, timeout_seconds):
+        headers.append(dict(request.headers))
+        return _obs_body(), 200, "application/json"
+
     recordings: list[RecordingTransport] = []
 
     def recorded_authentication(base, credentials):
@@ -160,7 +193,7 @@ def test_dotenv_credential_reaches_nve_header_and_never_reaches_result(
         recordings.append(recording)
         return recording
 
-    monkeypatch.setattr(discovery, "HttpClient", lambda: transport)
+    monkeypatch.setattr(discovery, "HttpClient", lambda: HttpClient(sender=sender))
     monkeypatch.setattr(discovery, "AuthenticatedTransport", recorded_authentication)
 
     result = rr.fetch(
@@ -171,8 +204,8 @@ def test_dotenv_credential_reaches_nve_header_and_never_reaches_result(
         on_issue="ignore",
     )
 
-    assert transport.headers[0]["X-API-Key"] == _SECRET
-    assert "NVE_API_KEY" not in os.environ
+    assert headers[0]["X-API-Key"] == _SECRET
+    assert _KEY_VAR not in os.environ
     assert result.data.height == 1
     assert _SECRET not in repr(result)
     assert len(recordings) == 1
@@ -181,35 +214,38 @@ def test_dotenv_credential_reaches_nve_header_and_never_reaches_result(
     assert _SECRET.encode() not in b"".join(entry.content for entry in result.receipts.entries)
 
 
-@pytest.mark.recorded("tests/test_data/no_nve_109.42.0_1001_1440_version-2_engine_2024-01-02.recording.json")
 def test_process_environment_wins_over_dotenv(
-    retained_evidence_root: Path,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NVE_API_KEY", "environment-value")
-    (tmp_path / ".env").write_text("NVE_API_KEY=file-value\n", encoding="utf-8")
-    selection = _register_no_nve(monkeypatch, stub_packaged_catalogue_artifact)
-    transport = _CapturingReplay(retained_evidence_root)
-    monkeypatch.setattr(discovery, "HttpClient", lambda: transport)
+    monkeypatch.setenv(_KEY_VAR, "environment-value")
+    (tmp_path / ".env").write_text(f"{_KEY_VAR}=file-value\n", encoding="utf-8")
+    selection = _mount_header_provider(synthetic_provider)
+    headers: list[dict[str, str]] = []
+
+    def _handle(request: TransportRequest) -> bytes:
+        headers.append(dict(request.headers))
+        return _obs_body()
+
+    monkeypatch.setattr(discovery, "HttpClient", lambda: ScriptedTransport(_handle))
 
     rr.fetch(selection, start="2024-01-02", end="2024-01-02", on_issue="ignore")
 
-    assert transport.headers[0]["X-API-Key"] == "environment-value"
-    assert "file-value" not in repr(transport.headers)
+    assert headers[0]["X-API-Key"] == "environment-value"
+    assert "file-value" not in repr(headers)
 
 
 def test_blank_process_environment_shadows_dotenv_and_remains_missing(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NVE_API_KEY", "")
-    (tmp_path / ".env").write_text("NVE_API_KEY=file-value\n", encoding="utf-8")
-    selection = _register_no_nve(monkeypatch, stub_packaged_catalogue_artifact)
+    monkeypatch.setenv(_KEY_VAR, "")
+    (tmp_path / ".env").write_text(f"{_KEY_VAR}=file-value\n", encoding="utf-8")
+    selection = _mount_header_provider(synthetic_provider)
     monkeypatch.setattr(
         discovery,
         "HttpClient",
@@ -217,7 +253,7 @@ def test_blank_process_environment_shadows_dotenv_and_remains_missing(
     )
 
     providers = rr.providers()
-    assert providers.filter(pl.col("provider_id") == "no_nve").item(0, "access") == "missing NVE_API_KEY"
+    assert providers.filter(pl.col("provider_id") == _PROVIDER).item(0, "access") == f"missing {_KEY_VAR}"
     with pytest.raises(MissingCredentialError):
         rr.fetch(selection, start="2024-01-02", end="2024-01-02")
 
@@ -226,7 +262,7 @@ def test_blank_process_environment_shadows_dotenv_and_remains_missing(
 def test_committed_environment_template_stays_unresolved_when_copied_unchanged(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     monkeypatch.chdir(tmp_path)
     for name in ("NVE_API_KEY", "ANA_IDENTIFICADOR", "ANA_SENHA"):
@@ -239,7 +275,7 @@ def test_committed_environment_template_stays_unresolved_when_copied_unchanged(
     assert access["br_ana"] == "missing ANA_IDENTIFICADOR, ANA_SENHA"
 
     _registry.clear()
-    selection = _register_no_nve(monkeypatch, stub_packaged_catalogue_artifact)
+    selection = _mount_header_provider(synthetic_provider, key_var="NVE_API_KEY")
     monkeypatch.setattr(
         discovery,
         "HttpClient",
@@ -259,15 +295,15 @@ def test_committed_environment_template_stays_unresolved_when_copied_unchanged(
 def test_credential_echo_preserves_safe_status_and_exposes_no_secret(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
+    synthetic_provider: SyntheticProviderFixture,
     status_code: int,
     severity: str,
     expected_code: str,
     names_credential: bool,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NVE_API_KEY", _SECRET)
-    selection = _register_no_nve(monkeypatch, stub_packaged_catalogue_artifact)
+    monkeypatch.setenv(_KEY_VAR, _SECRET)
+    selection = _mount_header_provider(synthetic_provider)
 
     class CredentialEchoResponse:
         def send(self, request: TransportRequest) -> TransportResponse:
@@ -292,33 +328,46 @@ def test_credential_echo_preserves_safe_status_and_exposes_no_secret(
     assert source_issues[0].severity == severity
     assert source_issues[0].code == expected_code
     assert f"HTTP {status_code}" in source_issues[0].message
-    assert ("NVE_API_KEY" in source_issues[0].message) is names_credential
+    assert (_KEY_VAR in source_issues[0].message) is names_credential
     public_text = repr((result, tuple(str(item.message) for item in captured)))
     assert _SECRET not in public_text
     assert result.receipts.entries == ()
 
 
-@pytest.mark.usefixtures("reuse_packaged_catalogues")
 def test_providers_reloads_the_working_dotenv_each_call(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    for name in ("NVE_API_KEY", "ANA_IDENTIFICADOR", "ANA_SENHA"):
+    for name in ("SYNTH_KEY_ONE", "SYNTH_ID_TWO", "SYNTH_PASS_TWO"):
         monkeypatch.delenv(name, raising=False)
+    synthetic_provider.mount_live(
+        _cred_spec("zz_key_one"),
+        required_credentials=("SYNTH_KEY_ONE",),
+        credential_headers=(CredentialHeaderBinding("SYNTH_KEY_ONE", "X-Key", ("https://example.test",)),),
+    )
+    synthetic_provider.mount_live(
+        _cred_spec("zz_key_two"),
+        required_credentials=("SYNTH_ID_TWO", "SYNTH_PASS_TWO"),
+        credential_headers=(
+            CredentialHeaderBinding("SYNTH_ID_TWO", "X-Id", ("https://example.test",)),
+            CredentialHeaderBinding("SYNTH_PASS_TWO", "X-Pass", ("https://example.test",)),
+        ),
+    )
     env_file = tmp_path / ".env"
-    env_file.write_text("NVE_API_KEY=first\n", encoding="utf-8")
+    env_file.write_text("SYNTH_KEY_ONE=first\n", encoding="utf-8")
 
     first = rr.providers()
-    env_file.write_text("ANA_IDENTIFICADOR=id\nANA_SENHA=password\n", encoding="utf-8")
+    env_file.write_text("SYNTH_ID_TWO=id\nSYNTH_PASS_TWO=password\n", encoding="utf-8")
     second = rr.providers()
 
     first_access = dict(first.select("provider_id", "access").iter_rows())
     second_access = dict(second.select("provider_id", "access").iter_rows())
-    assert first_access["no_nve"] == "ready"
-    assert first_access["br_ana"] == "missing ANA_IDENTIFICADOR, ANA_SENHA"
-    assert second_access["no_nve"] == "missing NVE_API_KEY"
-    assert second_access["br_ana"] == "ready"
+    assert first_access["zz_key_one"] == "ready"
+    assert first_access["zz_key_two"] == "missing SYNTH_ID_TWO, SYNTH_PASS_TWO"
+    assert second_access["zz_key_one"] == "missing SYNTH_KEY_ONE"
+    assert second_access["zz_key_two"] == "ready"
 
 
 def test_import_and_open_provider_discovery_need_no_credentials(tmp_path: Path) -> None:
@@ -333,7 +382,7 @@ def test_import_and_open_provider_discovery_need_no_credentials(tmp_path: Path) 
             "-c",
             (
                 "import rivretrieve as rr; "
-                "selection = rr.find(provider='usgs_nwis', quantity='discharge', frequency='P1D', statistic='mean'); "
+                "selection = rr.find(provider='lt_lhmt', quantity='discharge', frequency='P1D', statistic='mean'); "
                 "assert selection.series"
             ),
         ],
@@ -346,52 +395,26 @@ def test_import_and_open_provider_discovery_need_no_credentials(tmp_path: Path) 
     assert completed.returncode == 0, completed.stderr
 
 
-def _admitted_protocol_artifact(artifact):
-    from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
-    from rivretrieve._internal.source_series import PhysicalFacts, SourceIdentity, known, stable_id
-
-    provider = artifact.provider_info["provider_id"]
-    descriptions = []
-    for product in artifact.products["product_id"]:
-        descriptions.append(
-            SourceDescription(
-                product_id=product,
-                identity=SourceIdentity(
-                    namespace="protocol.fixture", origin="mapping", evidence=("protocol-only typed fixture",)
-                ),
-                facts=(
-                    PhysicalFacts(
-                        facts_id=stable_id(provider, product, "fixture"),
-                        quantity=known("discharge", "protocol-only typed fixture"),
-                        source_unit=known("m3/s", "protocol-only typed fixture"),
-                        normalized_unit="m3/s",
-                    ),
-                ),
-            )
-        )
-    return replace(
-        artifact, source_descriptions=SourceDescriptions(provider_id=provider, descriptions=tuple(descriptions))
-    )
-
-
 def test_fetch_by_provider_preflights_every_selected_provider_before_any_request(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(discovery, "_DEFAULT_PROVIDER_REGISTRATION_ENABLED", False)
     for name in ("FIRST_TOKEN", "SECOND_USER", "SECOND_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
-    _registry.register(
-        "first_provider",
-        _admitted_protocol_artifact(stub_packaged_catalogue_artifact("first_provider")),
+    synthetic_provider.mount_live(
+        _cred_spec("first_provider"),
         required_credentials=("FIRST_TOKEN",),
+        credential_headers=(CredentialHeaderBinding("FIRST_TOKEN", "X-Token", ("https://example.test",)),),
     )
-    _registry.register(
-        "second_provider",
-        _admitted_protocol_artifact(stub_packaged_catalogue_artifact("second_provider")),
+    synthetic_provider.mount_live(
+        _cred_spec("second_provider"),
         required_credentials=("SECOND_USER", "SECOND_PASSWORD"),
+        credential_headers=(
+            CredentialHeaderBinding("SECOND_USER", "X-User", ("https://example.test",)),
+            CredentialHeaderBinding("SECOND_PASSWORD", "X-Pass", ("https://example.test",)),
+        ),
     )
     monkeypatch.setattr(
         discovery,
@@ -410,17 +433,15 @@ def test_fetch_by_provider_preflights_every_selected_provider_before_any_request
 
 @pytest.mark.parametrize("status", [401, 403, 404, 302])
 def test_rejected_exchange_is_isolated_by_public_fetch(
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
-    status,
-):
-    from rivretrieve._internal.transport import HttpClient
-
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+    status: int,
+) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("EXCHANGE_ID", _SECRET)
     monkeypatch.setenv("EXCHANGE_PASSWORD", "password-sentinel")
-    selection = _register_exchange(monkeypatch, stub_packaged_catalogue_artifact)
+    selection = _mount_exchange_provider(synthetic_provider)
     calls = []
 
     def sender(request, timeout_seconds):
@@ -429,7 +450,7 @@ def test_rejected_exchange_is_isolated_by_public_fetch(
 
     monkeypatch.setattr(discovery, "HttpClient", lambda: HttpClient(sender=sender))
     result = rr.fetch(selection, start="2024-01-02", end="2024-01-02", receipts=True, on_issue="ignore")
-    assert calls == ["https://hydapi.nve.no/token"]
+    assert calls == [f"{_EXCHANGE_ORIGIN}/token"]
     assert result.data.columns == [
         "time",
         "time_zone",
@@ -452,74 +473,22 @@ def test_rejected_exchange_is_isolated_by_public_fetch(
     assert _SECRET not in repr(result)
 
 
-def _register_exchange(monkeypatch, artifact_factory, series=None, origin="https://hydapi.nve.no"):
-    """Protocol-only exchange over admitted NVE bytes, not a claim about NVE authentication."""
-    from rivretrieve._internal.authentication import ExchangeSpec
-    from rivretrieve._internal.providers.registration import CredentialExchangeBinding, CredentialHeaderBinding
-
-    _register_no_nve(monkeypatch, artifact_factory)
-    record = _registry.get("no_nve")
-    artifact = record._artifact
-    _registry.clear()
-    if series is not None:
-        artifact = replace(
-            artifact,
-            stations=pl.concat(
-                [
-                    artifact.stations.with_columns(pl.lit(station).alias("station_id"))
-                    for station in dict.fromkeys(station for station, product in series)
-                ]
-            ),
-            products=pl.concat(
-                [
-                    artifact.products.with_columns(pl.lit(product).alias("product_id"))
-                    for product in dict.fromkeys(product for station, product in series)
-                ]
-            ),
-            station_products=pl.concat(
-                [
-                    artifact.station_products.with_columns(
-                        pl.lit(station).alias("station_id"), pl.lit(product).alias("product_id")
-                    )
-                    for station, product in series
-                ]
-            ),
-        )
-    assert isinstance(no_nve_declaration.observations, LiveStages)
-    spec = ExchangeSpec(f"{origin}/token", ("token",), "Bearer", 3600, 3300, origin)
-    _registry.register(
-        "no_nve",
-        artifact,
-        engine_provider_module=no_nve_declaration.observations.stages,
-        required_credentials=("EXCHANGE_ID", "EXCHANGE_PASSWORD"),
-        credential_exchange=CredentialExchangeBinding(
-            spec,
-            (
-                CredentialHeaderBinding("EXCHANGE_ID", "Identifier", (origin,)),
-                CredentialHeaderBinding("EXCHANGE_PASSWORD", "Password", (origin,)),
-            ),
-        ),
-    )
-    return rr.pick(rr.find(provider="no_nve"), variant="2")
-
-
-@pytest.mark.recorded("tests/test_data/no_nve_109.42.0_1001_1440_version-2_engine_2024-01-02.recording.json")
 def test_public_declared_exchange_composes_and_sanitizes(
-    retained_evidence_root: Path, monkeypatch, tmp_path, stub_packaged_catalogue_artifact
-):
-    from rivretrieve._internal.transport import HttpClient
-
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("EXCHANGE_ID", "protocol-identifier-sentinel")
     monkeypatch.setenv("EXCHANGE_PASSWORD", "protocol-password-sentinel")
-    selection = _register_exchange(monkeypatch, stub_packaged_catalogue_artifact)
+    selection = _mount_exchange_provider(synthetic_provider)
     calls = []
 
     def sender(request, timeout_seconds):
         calls.append((request.url, dict(request.headers)))
         if request.url.endswith("/token"):
             return b'{"token":"protocol-bearer-sentinel"}', 200, "application/json"
-        return _recording(retained_evidence_root).content, 200, "application/json"
+        return _obs_body(), 200, "application/json"
 
     monkeypatch.setattr(discovery, "HttpClient", lambda: HttpClient(sender=sender, sleeper=lambda seconds: None))
     result = rr.fetch(selection, start="2024-01-02", end="2024-01-02", receipts=True, on_issue="ignore")
@@ -543,34 +512,24 @@ class _ExchangeClock:
         return datetime(2026, 1, 1, tzinfo=UTC)
 
 
-def _exchange_environment(monkeypatch, tmp_path):
+def _exchange_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("EXCHANGE_ID", "protocol-identifier-sentinel")
     monkeypatch.setenv("EXCHANGE_PASSWORD", "protocol-password-sentinel")
 
 
 @pytest.mark.parametrize("elapsed, exchanges", [(3299, 1), (3300, 2), (3601, 2)])
-@pytest.mark.recorded(
-    "tests/test_data/no_nve_109.42.0_1001_1440_version-2_engine_2024-01-02.recording.json",
-    "tests/test_data/no_nve_12.210.0_1003_1440_2025-07-08_2025-07-14.recording.json",
-)
 def test_public_exchange_reuses_and_refreshes_across_stations(
-    retained_evidence_root: Path,
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
-    elapsed,
-    exchanges,
-):
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+    elapsed: int,
+    exchanges: int,
+) -> None:
     from rivretrieve._internal.authentication import CredentialExchangeTransport
-    from rivretrieve._internal.transport import HttpClient
 
     _exchange_environment(monkeypatch, tmp_path)
-    selection = _register_exchange(
-        monkeypatch,
-        stub_packaged_catalogue_artifact,
-        (("109.42.0", _PRODUCT), ("12.210.0", _PRODUCT)),
-    )
+    selection = _mount_exchange_provider(synthetic_provider, stations=("S1", "S2"))
     clock = _ExchangeClock()
     calls = []
     captures = []
@@ -579,18 +538,11 @@ def test_public_exchange_reuses_and_refreshes_across_stations(
         calls.append(request)
         if request.url.endswith("/token"):
             return b'{"token":"protocol-bearer-sentinel"}', 200, "application/json"
-        station = request.params["StationId"]
-        recording = (
-            _recording(retained_evidence_root)
-            if station == _STATION
-            else read_recording(
-                retained_evidence_root
-                / "tests/test_data"
-                / "no_nve_12.210.0_1003_1440_2025-07-08_2025-07-14.recording.json"
-            )
-        )
+        station = request.params["station_id"]
         clock.value = 100.0 + elapsed
-        return recording.content, recording.status_code, recording.content_type
+        if station == "S1":
+            return _obs_body("S1"), 200, "application/json"
+        return b"not found", 404, "text/plain"
 
     def recorded_exchange(*args):
         capture = RecordingTransport(CredentialExchangeTransport(*args))
@@ -603,7 +555,7 @@ def test_public_exchange_reuses_and_refreshes_across_stations(
     result = rr.fetch(selection, start="2024-01-02", end="2024-01-02", receipts=True, on_issue="ignore")
     assert sum(request.url.endswith("/token") for request in calls) == exchanges
     assert len(calls) == 2 + exchanges
-    assert result.data["station_id"].unique().to_list() == ["109.42.0"]
+    assert result.data["station_id"].unique().to_list() == ["S1"]
     assert any(issue.code == "source.http_not_found" for issue in result.issues)
     assert len(captures) == 1
     recordings = captures[0].recordings
@@ -614,21 +566,13 @@ def test_public_exchange_reuses_and_refreshes_across_stations(
         assert secret not in repr((result, recordings, captures))
 
 
-@pytest.mark.recorded("tests/test_data/no_nve_109.42.0_1001_1440_version-2_engine_2024-01-02.recording.json")
 def test_public_exchange_failure_does_not_cancel_independent_station(
-    retained_evidence_root: Path,
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
-):
-    from rivretrieve._internal.transport import HttpClient
-
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
     _exchange_environment(monkeypatch, tmp_path)
-    selection = _register_exchange(
-        monkeypatch,
-        stub_packaged_catalogue_artifact,
-        (("0.protocol", _PRODUCT), ("109.42.0", _PRODUCT)),
-    )
+    selection = _mount_exchange_provider(synthetic_provider, stations=("S0", "S1"))
     calls = []
 
     def sender(request, timeout_seconds):
@@ -637,35 +581,29 @@ def test_public_exchange_failure_does_not_cancel_independent_station(
             return b"denied", 401, "text/plain"
         if request.url.endswith("/token"):
             return b'{"token":"protocol-bearer-sentinel"}', 200, "application/json"
-        return (
-            _recording(retained_evidence_root).content,
-            200,
-            "application/json",
-        )
+        return _obs_body("S1"), 200, "application/json"
 
     monkeypatch.setattr(discovery, "HttpClient", lambda: HttpClient(sender=sender, sleeper=lambda _: None))
     result = rr.fetch(selection, start="2024-01-02", end="2024-01-02", on_issue="ignore")
     assert len(calls) == 3
-    assert result.data["station_id"].unique().to_list() == ["109.42.0"]
+    assert result.data["station_id"].unique().to_list() == ["S1"]
     assert len([issue for issue in result.issues if issue.code == "source.request_failed"]) == 1
 
 
 @pytest.mark.parametrize("identifier", [None, "", "environment-identifier"])
 def test_public_exchange_environment_precedence_and_preflight(
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
-    identifier,
-):
-    from rivretrieve._internal.transport import HttpClient
-
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+    identifier: str | None,
+) -> None:
     _exchange_environment(monkeypatch, tmp_path)
     (tmp_path / ".env").write_text("EXCHANGE_ID=file-identifier\nEXCHANGE_PASSWORD=file-password\n")
     if identifier is None:
         monkeypatch.delenv("EXCHANGE_ID")
     else:
         monkeypatch.setenv("EXCHANGE_ID", identifier)
-    selection = _register_exchange(monkeypatch, stub_packaged_catalogue_artifact)
+    selection = _mount_exchange_provider(synthetic_provider)
     calls = []
 
     def sender(request, timeout_seconds):
@@ -680,7 +618,7 @@ def test_public_exchange_environment_precedence_and_preflight(
     if identifier == "":
         with pytest.raises(MissingCredentialError) as raised:
             rr.fetch(selection, start="2024-01-02", end="2024-01-02")
-        assert raised.value.missing_by_provider == {"no_nve": ("EXCHANGE_ID",)}
+        assert raised.value.missing_by_provider == {_PROVIDER: ("EXCHANGE_ID",)}
         assert not calls
     else:
         rr.fetch(selection, start="2024-01-02", end="2024-01-02", on_issue="ignore")
@@ -690,17 +628,16 @@ def test_public_exchange_environment_precedence_and_preflight(
 
 @pytest.mark.parametrize("unsafe_call", ["exchange", "data"])
 def test_public_exchange_secret_echo_is_not_retained(
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
-    unsafe_call,
-    caplog,
-):
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+    unsafe_call: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     from rivretrieve._internal.authentication import CredentialExchangeTransport
-    from rivretrieve._internal.transport import HttpClient
 
     _exchange_environment(monkeypatch, tmp_path)
-    selection = _register_exchange(monkeypatch, stub_packaged_catalogue_artifact)
+    selection = _mount_exchange_provider(synthetic_provider)
     captures = []
 
     def sender(request, timeout_seconds):
@@ -725,41 +662,43 @@ def test_public_exchange_secret_echo_is_not_retained(
         assert secret not in repr((result, captures)) + caplog.text
 
 
-@pytest.mark.parametrize("origin", ["http://hydapi.nve.no", "https://hydapi.nve.no:444", "https://sub.hydapi.nve.no"])
-@pytest.mark.recorded("tests/test_data/no_nve_109.42.0_1001_1440_version-2_engine_2024-01-02.recording.json")
+@pytest.mark.parametrize(
+    "origin",
+    ["http://auth.example.test", "https://auth.example.test:444", "https://sub.auth.example.test"],
+)
 def test_public_exchange_exact_origin_never_forwards_credentials(
-    retained_evidence_root: Path,
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
-    origin,
-):
-    from rivretrieve._internal.transport import HttpClient
-
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+    origin: str,
+) -> None:
     _exchange_environment(monkeypatch, tmp_path)
-    selection = _register_exchange(monkeypatch, stub_packaged_catalogue_artifact, origin=origin)
+    selection = _mount_exchange_provider(
+        synthetic_provider,
+        exchange_origin=origin,
+        data_origin=_EXCHANGE_ORIGIN,
+    )
     calls = []
 
     def sender(request, timeout_seconds):
         calls.append(request)
-        return _recording(retained_evidence_root).content, 200, "application/json"
+        return _obs_body(), 200, "application/json"
 
     monkeypatch.setattr(discovery, "HttpClient", lambda: HttpClient(sender=sender))
     result = rr.fetch(selection, start="2024-01-02", end="2024-01-02", on_issue="ignore")
     assert result.data.height == 1
     assert len(calls) == 1
-    assert set(calls[0].headers) == {"Accept", "User-Agent"}
+    assert set(calls[0].headers) == {"User-Agent"}
 
 
 @pytest.mark.parametrize("redirected_call", ["exchange", "data"])
 def test_public_exchange_real_redirect_refusal(
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
-    redirected_call,
-):
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+    redirected_call: str,
+) -> None:
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from importlib import import_module
     from threading import Thread
 
     _exchange_environment(monkeypatch, tmp_path)
@@ -804,9 +743,7 @@ def test_public_exchange_real_redirect_refusal(
     source_thread.start()
     origin = f"http://127.0.0.1:{source.server_port}"
     try:
-        selection = _register_exchange(monkeypatch, stub_packaged_catalogue_artifact, origin=origin)
-        fetch_module = import_module("rivretrieve._internal.providers.no_nve.fetch")
-        monkeypatch.setattr(fetch_module, "_URL", f"{origin}/data")
+        selection = _mount_exchange_provider(synthetic_provider, exchange_origin=origin)
         result = rr.fetch(selection, start="2024-01-02", end="2024-01-02", receipts=True, on_issue="ignore")
         assert result.data.is_empty()
         assert result.receipts.entries == ()
@@ -826,18 +763,17 @@ def test_public_exchange_real_redirect_refusal(
 
 
 def test_public_exchange_issue_exception_is_sanitized(
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
-    caplog,
-):
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     import traceback
 
     from rivretrieve._internal.issues import IssuePolicyError
-    from rivretrieve._internal.transport import HttpClient
 
     _exchange_environment(monkeypatch, tmp_path)
-    selection = _register_exchange(monkeypatch, stub_packaged_catalogue_artifact)
+    selection = _mount_exchange_provider(synthetic_provider)
 
     def sender(request, timeout_seconds):
         raise requests.RequestException("protocol-password-sentinel")
@@ -855,21 +791,20 @@ def test_public_exchange_issue_exception_is_sanitized(
 @pytest.mark.parametrize("stage", ["exchange", "data"])
 @pytest.mark.parametrize("fetch", [rr.fetch, rr.fetch_by_provider])
 def test_public_exchange_programming_error_is_fatal_and_sanitized(
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
-    caplog,
-    on_issue,
-    stage,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+    caplog: pytest.LogCaptureFixture,
+    on_issue: str,
+    stage: str,
     fetch,
-):
+) -> None:
     import traceback
 
     from rivretrieve._internal.issues import FatalContractError
-    from rivretrieve._internal.transport import HttpClient
 
     _exchange_environment(monkeypatch, tmp_path)
-    selection = _register_exchange(monkeypatch, stub_packaged_catalogue_artifact)
+    selection = _mount_exchange_provider(synthetic_provider)
 
     def sender(request, timeout_seconds):
         if stage == "data" and request.url.endswith("/token"):
@@ -886,30 +821,26 @@ def test_public_exchange_programming_error_is_fatal_and_sanitized(
     assert raised.value.__context__ is None
 
 
-@pytest.mark.recorded("tests/test_data/no_nve_109.42.0_1001_1440_version-2_engine_2024-01-02.recording.json")
 def test_public_exchange_cache_contains_only_observations(
-    retained_evidence_root: Path,
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
-):
-    from rivretrieve._internal.transport import HttpClient
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    from polars.testing import assert_frame_equal
 
     _exchange_environment(monkeypatch, tmp_path)
-    monkeypatch.setattr(discovery, "user_cache_dir", lambda _: str(tmp_path / "cache"))
-    selection = _register_exchange(monkeypatch, stub_packaged_catalogue_artifact)
+    selection = _mount_exchange_provider(synthetic_provider)
     calls = []
 
     def sender(request, timeout_seconds):
         calls.append(request.url)
         if request.url.endswith("/token"):
             return b'{"token":"protocol-bearer-sentinel"}', 200, "application/json"
-        return _recording(retained_evidence_root).content, 200, "application/json"
+        return _obs_body(), 200, "application/json"
 
     monkeypatch.setattr(discovery, "HttpClient", lambda: HttpClient(sender=sender, sleeper=lambda _: None))
     refreshed = rr.fetch(selection, start="2024-01-02", end="2024-01-02", cache="refresh", on_issue="ignore")
     reused = rr.fetch(selection, start="2024-01-02", end="2024-01-02", cache="reuse", receipts=True, on_issue="ignore")
-    from polars.testing import assert_frame_equal
 
     assert_frame_equal(refreshed.data, reused.data)
     assert len(calls) == 2
@@ -921,18 +852,18 @@ def test_public_exchange_cache_contains_only_observations(
 
 
 def test_public_exchange_missing_both_credentials_prevents_network(
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
-):
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
     monkeypatch.chdir(tmp_path)
     for name in ("EXCHANGE_ID", "EXCHANGE_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
-    selection = _register_exchange(monkeypatch, stub_packaged_catalogue_artifact)
+    selection = _mount_exchange_provider(synthetic_provider)
     monkeypatch.setattr(discovery, "HttpClient", lambda: pytest.fail("transport constructed before preflight"))
     with pytest.raises(MissingCredentialError) as raised:
         rr.fetch(selection, start="2024-01-02", end="2024-01-02")
-    assert raised.value.missing_by_provider == {"no_nve": ("EXCHANGE_ID", "EXCHANGE_PASSWORD")}
+    assert raised.value.missing_by_provider == {_PROVIDER: ("EXCHANGE_ID", "EXCHANGE_PASSWORD")}
 
 
 @pytest.mark.parametrize(
@@ -945,17 +876,12 @@ def test_public_exchange_missing_both_credentials_prevents_network(
     ],
 )
 def test_usgs_optional_key_resolution_and_origin_isolation(
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
-    environment,
-    file_value,
-    expected,
-):
-    from rivretrieve._internal.providers.registration import register_manifest
-    from rivretrieve._internal.providers.usgs_nwis.declaration import declaration
-    from rivretrieve._internal.transport import HttpClient
-
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    environment: str | None,
+    file_value: str | None,
+    expected: str | None,
+) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(discovery, "_DEFAULT_PROVIDER_REGISTRATION_ENABLED", False)
     monkeypatch.delenv("USGS_API_KEY", raising=False)
@@ -963,14 +889,8 @@ def test_usgs_optional_key_resolution_and_origin_isolation(
         monkeypatch.setenv("USGS_API_KEY", environment)
     if file_value is not None:
         (tmp_path / ".env").write_text(f"USGS_API_KEY={file_value}\n")
-    artifact = stub_packaged_catalogue_artifact("credential_test")
-    artifact = replace(artifact, provider_info={**artifact.provider_info, "provider_id": "usgs_nwis"})
-    register_manifest(
-        _registry,
-        ("usgs_nwis",),
-        declaration_loader=lambda _: declaration,
-        artifact_loader=lambda _: artifact,
-    )
+    plugin = load_provider_plugin("usgs_nwis")
+    register_plugin(_registry, plugin, cache_root=tmp_path / "cache", lazy=True, require_countries=False)
     handle = _registry.get("usgs_nwis")
     assert handle.required_credentials == ()
     assert handle.optional_credentials == ("USGS_API_KEY",)
@@ -1027,18 +947,21 @@ def test_required_and_optional_credentials_cannot_overlap(tmp_path):
 
 
 def test_optional_key_does_not_satisfy_or_block_required_credentials(
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
-):
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("REQUIRED_KEY", raising=False)
     monkeypatch.setenv("OPTIONAL_KEY", "optional-value")
-    _registry.register(
-        "credential_test",
-        stub_packaged_catalogue_artifact("credential_test"),
+    synthetic_provider.mount_live(
+        _cred_spec("credential_test"),
         required_credentials=("REQUIRED_KEY",),
         optional_credentials=("OPTIONAL_KEY",),
+        credential_headers=(
+            CredentialHeaderBinding("REQUIRED_KEY", "X-Required", ("https://example.test",)),
+            CredentialHeaderBinding("OPTIONAL_KEY", "X-Optional", ("https://example.test",)),
+        ),
     )
     with pytest.raises(MissingCredentialError) as raised:
         discovery._resolve_credentials(("credential_test",), require_all=True)
@@ -1051,18 +974,15 @@ def test_optional_key_does_not_satisfy_or_block_required_credentials(
 
 
 def test_public_exchange_token_cache_shares_refreshes_rotates_and_recovers_across_fetches(
-    monkeypatch,
-    tmp_path,
-    stub_packaged_catalogue_artifact,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     import threading
     from concurrent.futures import ThreadPoolExecutor
 
-    from rivretrieve._internal.transport import HttpClient
-
     _exchange_environment(monkeypatch, tmp_path)
-    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
-    selection = _register_exchange(monkeypatch, stub_packaged_catalogue_artifact)
+    selection = _mount_exchange_provider(synthetic_provider)
     clock = _ExchangeClock()
     lock = threading.Lock()
     token_seq = 0
@@ -1082,19 +1002,17 @@ def test_public_exchange_token_cache_shares_refreshes_rotates_and_recovers_acros
             if force_401_once:
                 force_401_once = False
                 return b"Unauthorized", 401, "text/plain"
-        return b'{"data":[]}', 200, "application/json"
+        return b'{"series":[],"completeness":"complete"}', 200, "application/json"
 
     monkeypatch.setattr(discovery, "HttpClient", lambda: HttpClient(sender=sender, clock=clock, sleeper=lambda _: None))
     monkeypatch.setattr(discovery, "_SystemClock", lambda: clock)
 
-    # Sequential fetches reuse the process-cached bearer token.
     rr.fetch(selection, start="2024-01-02", end="2024-01-02", on_issue="ignore")
     rr.fetch(selection, start="2024-01-03", end="2024-01-03", on_issue="ignore")
     assert len(exchange_requests) == 1
     assert len(data_requests) == 2
     assert [req.headers["Authorization"] for req in data_requests] == ["Bearer protocol-bearer-1"] * 2
 
-    # Concurrent fetches share the cached token without extra exchanges.
     with ThreadPoolExecutor(max_workers=4) as pool:
         futures = [
             pool.submit(rr.fetch, selection, start="2024-01-04", end="2024-01-04", on_issue="ignore") for _ in range(4)
@@ -1104,20 +1022,17 @@ def test_public_exchange_token_cache_shares_refreshes_rotates_and_recovers_acros
     assert len(exchange_requests) == 1
     assert len(data_requests) == 6
 
-    # HTTP 401 on a cached token invalidates the entry, refreshes once, and retries.
     force_401_once = True
     rr.fetch(selection, start="2024-01-05", end="2024-01-05", on_issue="ignore")
     assert len(exchange_requests) == 2
     assert data_requests[-2].headers["Authorization"] == "Bearer protocol-bearer-1"
     assert data_requests[-1].headers["Authorization"] == "Bearer protocol-bearer-2"
 
-    # Advancing monotonic clock past refresh_after_seconds triggers a fresh exchange.
     clock.value += 3300.0
     rr.fetch(selection, start="2024-01-06", end="2024-01-06", on_issue="ignore")
     assert len(exchange_requests) == 3
     assert data_requests[-1].headers["Authorization"] == "Bearer protocol-bearer-3"
 
-    # Changing credentials in the environment misses the cache and re-exchanges.
     monkeypatch.setenv("EXCHANGE_PASSWORD", "rotated-password-sentinel")
     rr.fetch(selection, start="2024-01-07", end="2024-01-07", on_issue="ignore")
     assert len(exchange_requests) == 4

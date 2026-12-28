@@ -1,18 +1,33 @@
 """Monthly partition bounds and retained source failure contracts."""
 
-from dataclasses import FrozenInstanceError
-from datetime import UTC, datetime
+from __future__ import annotations
+
+from dataclasses import FrozenInstanceError, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 
 from rivretrieve._internal import engine, window_planning
+from rivretrieve._internal.observations import ReceiptAuthorship
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.source_acquisition import (
     FailedSourceRequest,
     SourceResponseMeaning,
     attempt_series_request,
 )
-from rivretrieve._internal.source_series import PhysicalFacts, SeriesWindow, SourceIdentity, SourceSeries
+from rivretrieve._internal.source_series import (
+    OutcomeStatus,
+    ParsedSeries,
+    PhysicalFacts,
+    RetrievalOutcome,
+    SeriesWindow,
+    SourceIdentity,
+    SourceSeries,
+)
+from rivretrieve._internal.store import StoreReader, StoreRoot
 from rivretrieve._internal.time_axis import TimeAxis
 from rivretrieve._internal.transport import (
     HttpMethod,
@@ -20,6 +35,14 @@ from rivretrieve._internal.transport import (
     TransportFailureReason,
     TransportRequest,
     TransportResponse,
+)
+from tests._synthetic import (
+    ScriptedTransport,
+    SyntheticObservationRow,
+    SyntheticProviderFixture,
+    live_hydro_spec,
+    synthetic_json_document,
+    synthetic_series_payload,
 )
 
 
@@ -174,121 +197,131 @@ def test_authentication_status_does_not_establish_source_absence():
     ]
     + [("failed_requests", "failed")],
 )
-@pytest.mark.recorded("tests/test_data/usgs_modern_skip_geometry")
 def test_refresh_restores_disjoint_failed_intervals_without_reviving_successful_empty(
-    tmp_path, failure_carrier, failure_status, retained_evidence_root: Path
-):
-    """Authored partitions of recorded rows exercise shared cache restoration."""
-    from dataclasses import replace
-    from datetime import timedelta
-
-    import polars as pl
-    from polars.testing import assert_frame_equal
-
-    from rivretrieve._internal.observations import ReceiptAuthorship
-    from rivretrieve._internal.source_series import OutcomeStatus, RetrievalOutcome
-    from rivretrieve._internal.store import StoreReader, StoreRoot
-    from tests.test_live_cache import _END, _INSTANT, _PROVIDER, _STAGES, _START, CountedReplay, _drive
-
+    tmp_path: Path,
+    failure_carrier: str,
+    failure_status: str,
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    """Authored partitions of synthetic rows exercise shared cache restoration."""
+    provider_id = "zz_monthly_restore"
+    product = ProductId("discharge_instantaneous")
+    start_dt = datetime(2010, 6, 1, 5)
+    end_dt = datetime(2010, 6, 2, 4, 59, 59)
     tick = timedelta(microseconds=1)
-    boundaries = [_START + timedelta(hours=6 * part) for part in range(4)]
+    boundaries = [start_dt + timedelta(hours=6 * part) for part in range(4)]
     intervals = tuple(
-        SeriesWindow(start=start, end=boundaries[index + 1] - tick if index < 3 else _END, axis=TimeAxis.UTC)
+        SeriesWindow(start=start, end=boundaries[index + 1] - tick if index < 3 else end_dt, axis=TimeAxis.UTC)
         for index, start in enumerate(boundaries)
     )
+
+    rows = [
+        SyntheticObservationRow(datetime(2010, 5, 30, 5, 0) + timedelta(hours=offset), 200.0 + offset * 1.5, "+00:00")
+        for offset in range(144)
+    ]
+    document = synthetic_json_document(
+        [
+            synthetic_series_payload(
+                station_id="S1",
+                product_id="discharge_instantaneous",
+                published_id="ts-s1-inst",
+                variant="ts-s1-inst",
+                namespace=f"{provider_id}.time_series_id",
+                time_zone="+00:00",
+                observations=rows,
+            )
+        ]
+    )
+    base_transport = ScriptedTransport(lambda _req: document)
+    mounted = synthetic_provider.mount_live(live_hydro_spec(provider_id), transport=base_transport)
     store = tmp_path / "store"
-    held = _drive(store, CountedReplay(_INSTANT, retained_evidence_root=retained_evidence_root), cache="refresh")
+    held = mounted.drive(products=(product,), start=start_dt, end=end_dt, cache="refresh", store=store)
     old_at = held.provenance.retrieved_at
     new_at = old_at + timedelta(days=1)
+    later_transport = base_transport.with_retrieved_at(new_at)
 
-    class LaterReplay(CountedReplay):
-        def send(self, request):
-            return replace(super().send(request), retrieved_at=new_at)
-
-    class PartitionedStages:
-        config = _STAGES.config
-        window_declarations = _STAGES.window_declarations
-
-        @staticmethod
-        def fetch(*args, **kwargs):
-            fetched = _STAGES.fetch(*args, **kwargs)
-            payload = fetched.value[0]
-            parsed = _STAGES.parse(payload, _STAGES.config)
-            series = parsed.series[0]
-            facts = tuple(fact.facts_id for fact in series.facts)
-            failures = tuple(
-                RetrievalOutcome(
-                    outcome_id=f"failure-{part}",
-                    series_id=series.series_id,
-                    station_id=series.station_id,
-                    product_id=series.product_id,
-                    window=intervals[part],
-                    status=OutcomeStatus(failure_status),
-                    reason="authored partition failure",
-                )
-                for part in (0, 2)
-            )
-            events = tuple(
-                FailedSourceRequest(
-                    f"event-{part}",
-                    series,
-                    intervals[part],
-                    request := TransportRequest(HttpMethod.GET, f"https://example.test/partition/{part}"),
-                    TransportFailure(request, TransportFailureReason.HTTP_STATUS, 1, status_code=503),
-                )
-                for part in (0, 2)
-            )
-            empty = RetrievalOutcome(
-                outcome_id="empty-final",
+    def _partition_acquisition(acquired: engine.SourceAcquisition) -> engine.SourceAcquisition:
+        payload = acquired.value[0]
+        parsed = mounted.stages.parse(payload, mounted.stages.config)
+        series = parsed.series[0]
+        facts = tuple(fact.facts_id for fact in series.facts)
+        failures = tuple(
+            RetrievalOutcome(
+                outcome_id=f"failure-{part}",
                 series_id=series.series_id,
                 station_id=series.station_id,
                 product_id=series.product_id,
-                window=intervals[3],
-                status=OutcomeStatus.EMPTY,
-                facts_ids=facts,
-                retrieved_at=new_at,
+                window=intervals[part],
+                status=OutcomeStatus(failure_status),
+                reason="authored partition failure",
             )
-            successful_bounds = _fetch(intervals[1].start.isoformat(), intervals[1].end.isoformat())
-            return engine.SourceAcquisition(
-                value=(replace(payload, fetch_window=successful_bounds),),
-                series=parsed.series,
-                inventories=parsed.inventories,
-                outcomes=(*failures, empty) if failure_carrier in ("outcomes", "both") else (empty,),
-                failed_requests=events if failure_carrier in ("failed_requests", "both") else (),
+            for part in (0, 2)
+        )
+        events = tuple(
+            FailedSourceRequest(
+                f"event-{part}",
+                series,
+                intervals[part],
+                request := TransportRequest(HttpMethod.GET, f"https://example.test/partition/{part}"),
+                TransportFailure(request, TransportFailureReason.HTTP_STATUS, 1, status_code=503),
             )
+            for part in (0, 2)
+        )
+        empty = RetrievalOutcome(
+            outcome_id="empty-final",
+            series_id=series.series_id,
+            station_id=series.station_id,
+            product_id=series.product_id,
+            window=intervals[3],
+            status=OutcomeStatus.EMPTY,
+            facts_ids=facts,
+            retrieved_at=new_at,
+        )
+        successful_bounds = _fetch(intervals[1].start.isoformat(), intervals[1].end.isoformat())
+        return engine.SourceAcquisition(
+            value=(replace(payload, fetch_window=successful_bounds),),
+            series=parsed.series,
+            inventories=(),
+            outcomes=(*failures, empty) if failure_carrier in ("outcomes", "both") else (empty,),
+            failed_requests=events if failure_carrier in ("failed_requests", "both") else (),
+        )
 
-        @staticmethod
-        def parse(payload, config):
-            parsed = _STAGES.parse(payload, config)
-            outcomes = parsed.outcomes
-            if failure_carrier == "parsed_outcomes":
-                outcomes = (
-                    *outcomes,
-                    *(
-                        outcomes[0].model_copy(
-                            update={
-                                "outcome_id": f"parsed-failure-{part}",
-                                "window": intervals[part],
-                                "status": OutcomeStatus(failure_status),
-                                "reason": "authored parsed partition failure",
-                            }
-                        )
-                        for part in (0, 2)
-                    ),
-                )
-            return replace(
-                parsed,
-                outcomes=outcomes,
-                rows=parsed.rows.filter(
-                    pl.col("time").is_between(intervals[1].start, intervals[1].end, closed="both")
-                ).with_columns(pl.col("value") * 2),
+    def _partition_parse(
+        parsed: ParsedSeries, _payload: engine.Payload, _config: engine.ProviderConfig
+    ) -> ParsedSeries:
+        outcomes = parsed.outcomes
+        if failure_carrier == "parsed_outcomes":
+            outcomes = (
+                *outcomes,
+                *(
+                    outcomes[0].model_copy(
+                        update={
+                            "outcome_id": f"parsed-failure-{part}",
+                            "window": intervals[part],
+                            "status": OutcomeStatus(failure_status),
+                            "reason": "authored parsed partition failure",
+                        }
+                    )
+                    for part in (0, 2)
+                ),
             )
+        return replace(
+            parsed,
+            outcomes=outcomes,
+            rows=parsed.rows.filter(
+                pl.col("time").is_between(intervals[1].start, intervals[1].end, closed="both")
+            ).with_columns(pl.col("value") * 2),
+        )
 
-    refreshed = _drive(
-        store,
-        LaterReplay(_INSTANT, retained_evidence_root=retained_evidence_root),
+    refreshed = mounted.drive(
+        products=(product,),
+        start=start_dt,
+        end=end_dt,
+        transport=later_transport,
         cache="refresh",
-        control=PartitionedStages(),
+        store=store,
+        acquisition_finalize_hook=_partition_acquisition,
+        parse_hook=_partition_parse,
     )
     expected = held.canonical_rows.filter(pl.col("time") < boundaries[3]).with_columns(
         pl.when(pl.col("time").is_between(intervals[1].start, intervals[1].end, closed="both"))
@@ -304,16 +337,14 @@ def test_refresh_restores_disjoint_failed_intervals_without_reviving_successful_
     assert {(item.interval.start, item.interval.end) for item in refreshed.provenance.served_intervals} == {
         (intervals[part].start, intervals[part].end) for part in (0, 2)
     }
-    status = StoreReader().status(StoreRoot(store), _PROVIDER)
-    # UTC acquisitions certify their full fetched interval, including padding.
-    # Refresh changes only the authored partitions; untouched padding keeps its vintage.
+    status = StoreReader().status(StoreRoot(store), mounted.provider_id)
     assert all(item.interval.axis is TimeAxis.UTC for item in status.coverage)
     assert {(item.interval.start, item.interval.end, item.retrieved_at) for item in status.coverage} == {
-        (_START - timedelta(days=2), intervals[0].end, old_at),
+        (start_dt - timedelta(days=2), intervals[0].end, old_at),
         (intervals[1].start, intervals[1].end, new_at),
         (intervals[2].start, intervals[2].end, old_at),
         (intervals[3].start, intervals[3].end, new_at),
-        (_END + tick, _END + timedelta(days=2), old_at),
+        (end_dt + tick, end_dt + timedelta(days=2), old_at),
     }
-    reused = _drive(store, CountedReplay(_INSTANT, retained_evidence_root=retained_evidence_root))
+    reused = mounted.drive(products=(product,), start=start_dt, end=end_dt, store=store)
     assert_frame_equal(reused.canonical_rows.sort("time"), expected.sort("time"))

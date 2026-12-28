@@ -12,14 +12,6 @@ import polars as pl
 import pytest
 
 from rivretrieve._internal import driver as driver_module
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    LiveBoundaryProbe,
-    WallClockExpectation,
-    run_manifest_boundary_probes,
-)
 from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
 from rivretrieve._internal.observations import ObservationProvenance
 from rivretrieve._internal.primitives import ProductId, ProviderId
@@ -33,6 +25,14 @@ from rivretrieve._internal.providers.uk_nrfa.fetch import UkNrfaRequestPlanner
 from rivretrieve._internal.providers.uk_nrfa.parse import parse
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
 from rivretrieve._internal.transport import TRANSPORT_POLICY, HttpMethod
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    LiveBoundaryProbe,
+    WallClockExpectation,
+    run_manifest_boundary_probes,
+)
 
 _RETRIEVAL_SCOPE = "maintenance/observations/uk_nrfa/retrieval"
 _VERIFICATION_SCOPE = "maintenance/observations/uk_nrfa/verification"

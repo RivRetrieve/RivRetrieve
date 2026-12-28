@@ -43,7 +43,7 @@ def test_workspace_and_native_sort_demands_group_by_device(tmp_path, monkeypatch
         probed.append(path)
         return 12288 if same_device else (4096 if path == workspace else 8192)
 
-    resources = CompilationResources(ProviderId("ca_eccc"), workspace, free, native)
+    resources = CompilationResources(ProviderId("zz_bulk"), workspace, free, native)
     resources.check(CompilationSpaceEstimate(CompilationPhase.COMPILE, 1, 4097))
     assert probed == ([workspace] if same_device else [workspace, native])
 
@@ -51,7 +51,7 @@ def test_workspace_and_native_sort_demands_group_by_device(tmp_path, monkeypatch
 def test_later_refusal_reports_phase_and_preserves_inputs(tmp_path) -> None:
     original = tmp_path / "publisher.zip"
     original.write_bytes(b"source")
-    resources = CompilationResources(ProviderId("pl_imgw"), tmp_path, lambda _: 4095)
+    resources = CompilationResources(ProviderId("zz_bulk"), tmp_path, lambda _: 4095)
     with pytest.raises(InsufficientPreparationSpaceError) as caught:
         resources.check(CompilationSpaceEstimate(CompilationPhase.COMPILE, 1))
     assert caught.value.required_bytes == 4096

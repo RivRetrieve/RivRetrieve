@@ -10,6 +10,40 @@ from rivretrieve._internal import discovery
 from rivretrieve._internal.transport import TransportResponse
 
 
+def _official_replay(monkeypatch, *, variants=("10MinMittel",)):
+    """Authored Q/W responses for shared selection and cache contracts, not source evidence."""
+    calls = []
+
+    class Transport:
+        def send(self, request):
+            calls.append(request)
+            query = json.loads(request.body)["query"]
+            parameter = "WT" if '"WT"' in query else "W" if '"W"' in query else "Q"
+            rows = [
+                {
+                    "station": {"no": "2018"},
+                    "parameterName": parameter,
+                    "tsName": variant,
+                    "unitSymbol": "°C" if parameter == "WT" else "m" if parameter == "W" else "m3/s",
+                    "timestamp": f"2025-01-01T00:{minute:02}:00Z",
+                    "value": float(minute),
+                }
+                for variant in variants
+                for minute in (0, 10, 20, 30)
+            ]
+            return TransportResponse(
+                json.dumps({"data": {"water": {"observations": {"data_10min_mean": rows}}}}).encode(),
+                200,
+                datetime(2026, 1, 1, tzinfo=UTC),
+                "application/json",
+                request.url,
+                {},
+            )
+
+    monkeypatch.setattr(discovery, "HttpClient", Transport)
+    return calls
+
+
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
 def test_offline_selection_reaches_anonymous_official_retrieval(monkeypatch):
     requests = []
@@ -272,7 +306,6 @@ def test_retired_existenz_cache_cannot_satisfy_official_request(monkeypatch, tmp
     )
     from rivretrieve._internal.store import StoreRoot
     from rivretrieve._internal.store.accumulation import StoreUpdate, SuccessfulReplacement, accumulate
-    from tests.test_partial_explicit_scope import _official_replay
 
     root = tmp_path / "cache"
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(root))

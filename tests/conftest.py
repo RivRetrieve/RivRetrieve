@@ -5,6 +5,7 @@ import sys
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from datetime import date
+from functools import cache
 from pathlib import Path
 
 import polars as pl
@@ -19,6 +20,29 @@ from rivretrieve._internal.catalogues.artifact import (
 from rivretrieve._internal.catalogues.evidence import CatalogueEvidence
 from rivretrieve._internal.catalogues.schemas import AvailabilityDtype
 from rivretrieve._internal.registry import ProviderRegistry, _ProviderHandle, _registry
+from tests._synthetic.fixtures import (
+    scripted_transport as scripted_transport,
+)
+from tests._synthetic.fixtures import (
+    synthetic_bulk_store_cache as synthetic_bulk_store_cache,
+)
+from tests._synthetic.fixtures import (
+    synthetic_catalogue_cache as synthetic_catalogue_cache,
+)
+from tests._synthetic.fixtures import (
+    synthetic_provider as synthetic_provider,
+)
+
+
+@cache
+def _discovered_credential_env_vars() -> tuple[str, ...]:
+    from rivretrieve._internal.providers.plugin import load_all_provider_plugins
+
+    names: set[str] = set()
+    for plugin in load_all_provider_plugins():
+        names.update(plugin.required_credentials)
+        names.update(plugin.optional_credentials)
+    return tuple(sorted(names))
 
 
 @pytest.fixture(autouse=True)
@@ -32,10 +56,7 @@ def isolated_runtime_inputs(monkeypatch, tmp_path):
         "RIVRETRIEVE_CACHE_DIR",
         "RIVRETRIEVE_MAX_QUOTA_WAIT",
         "RIVRETRIEVE_MAX_IN_FLIGHT",
-        "NVE_API_KEY",
-        "USGS_API_KEY",
-        "ANA_IDENTIFICADOR",
-        "ANA_SENHA",
+        *_discovered_credential_env_vars(),
         *S3_ENV_VARIABLE_NAMES,
     ):
         monkeypatch.delenv(name, raising=False)

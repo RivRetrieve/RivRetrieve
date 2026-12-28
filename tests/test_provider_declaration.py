@@ -9,11 +9,11 @@ from typing import cast
 import pytest
 
 import rivretrieve as rr
+from rivretrieve._internal import discovery
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from rivretrieve._internal.providers import registration
-from rivretrieve._internal.providers.ca_eccc.config import config as bulk_config
-from rivretrieve._internal.providers.no_nve import declaration as no_nve_declaration
+from rivretrieve._internal.providers.plugin import ProviderPlugin, register_plugin
 from rivretrieve._internal.providers.registration import (
     BulkStore,
     CatalogueOnly,
@@ -23,7 +23,24 @@ from rivretrieve._internal.providers.registration import (
     load_manifest,
     register_manifest,
 )
-from rivretrieve._internal.registry import ProviderRegistry
+from rivretrieve._internal.registry import ProviderRegistry, _registry
+from tests._synthetic import (
+    SyntheticProviderFixture,
+    build_bulk_config,
+    build_live_stages,
+    bulk_stage_spec,
+    catalogue_only_spec,
+    default_service_policy,
+    live_hydro_spec,
+)
+
+
+def _synthetic_bulk_config():
+    return build_bulk_config(bulk_stage_spec("xx_test"))
+
+
+def _synthetic_live_stages():
+    return build_live_stages(live_hydro_spec("xx_test"))
 
 
 def test_duplicate_id_refuses_before_loading_a_declaration() -> None:
@@ -91,7 +108,7 @@ def test_bulk_store_requires_callable_operations_before_catalogue_loading(
     operations[operation] = None  # ty: ignore[invalid-assignment]
     declaration = ProviderDeclaration(
         tmp_path / "catalogue",
-        BulkStore(config=bulk_config, **operations),
+        BulkStore(config=_synthetic_bulk_config(), **operations),
     )
     registry = ProviderRegistry()
     catalogue_loads: list[Path] = []
@@ -123,7 +140,7 @@ def test_default_registration_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(registration, "register_lazy_manifest", counted_register_lazy_manifest)
 
     assert len(rr.providers()) == len(BUILTIN_PROVIDER_IDS)
-    assert rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
+    assert rr.find(provider=BUILTIN_PROVIDER_IDS[0])
     assert rr.products()
     assert calls == 1
 
@@ -131,19 +148,24 @@ def test_default_registration_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> 
 def test_missing_catalogue_does_not_block_unrelated_provider_but_refuses_manifest_and_target(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
+    monkeypatch.setattr(discovery, "_DEFAULT_PROVIDER_REGISTRATION_ENABLED", False)
+    synthetic_provider.mount_catalogue_only(catalogue_only_spec("zz_healthy"))
     missing = tmp_path / "missing-catalogue"
-    monkeypatch.setattr(
-        no_nve_declaration,
-        "declaration",
-        replace(no_nve_declaration.declaration, catalogue=missing),
+    missing_plugin = ProviderPlugin(
+        provider_id="zz_missing",
+        countries=("NOR",),
+        catalogue=missing,
+        observations=CatalogueOnly(),
     )
+    register_plugin(_registry, missing_plugin, cache_root=tmp_path / "cache", lazy=True)
 
-    assert rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
+    assert rr.find(provider="zz_healthy", station="S1", quantity="discharge", frequency="P1D", statistic="mean")
     with pytest.raises(FatalContractError, match=rf"Packaged catalogue directory does not exist: {missing}"):
-        rr.find(provider="no_nve", station="1.46.0")
+        rr.find(provider="zz_missing", station="S1")
     with pytest.raises(FatalContractError, match=rf"Packaged catalogue directory does not exist: {missing}"):
-        rr.products("no_nve")
+        rr.products("zz_missing")
 
 
 def test_builtin_provider_declarations_state_their_required_credentials() -> None:
@@ -202,7 +224,7 @@ def test_malformed_required_credentials_refuse_before_catalogue_loading(
 def test_live_credentials_require_exact_header_bindings(tmp_path: Path) -> None:
     declaration = ProviderDeclaration(
         tmp_path / "catalogue",
-        LiveStages(stages=cast("LiveStages", no_nve_declaration.declaration.observations).stages),
+        LiveStages(stages=_synthetic_live_stages()),
         required_credentials=("TOKEN",),
     )
 
@@ -227,7 +249,7 @@ def _exchange_declaration(tmp_path: Path) -> ProviderDeclaration:
 
     return ProviderDeclaration(
         tmp_path / "catalogue",
-        no_nve_declaration.declaration.observations,
+        LiveStages(stages=_synthetic_live_stages()),
         required_credentials=("IDENTIFIER", "PASSWORD"),
         credential_exchange=registration.CredentialExchangeBinding(
             ExchangeSpec.ana(),
@@ -321,7 +343,8 @@ def test_live_stages_rejects_compiled_store_but_accepts_max_retention(tmp_path: 
 
     from rivretrieve._internal.engine import CacheConfig, ObservationStoreConfig, ProductWindowDeclarations
 
-    base_stages = cast("LiveStages", no_nve_declaration.declaration.observations).stages
+    base_stages = _synthetic_live_stages()
+    policies = (default_service_policy("xx_test.api"),)
 
     class _WithStore:
         observation_source = "live"
@@ -336,7 +359,7 @@ def test_live_stages_rejects_compiled_store_but_accepts_max_retention(tmp_path: 
             declaration_loader=lambda _: ProviderDeclaration(
                 tmp_path / "catalogue",
                 LiveStages(stages=_WithStore),
-                service_policies=no_nve_declaration.declaration.service_policies,
+                service_policies=policies,
             ),
         )
 
@@ -352,7 +375,7 @@ def test_live_stages_rejects_compiled_store_but_accepts_max_retention(tmp_path: 
         declaration_loader=lambda _: ProviderDeclaration(
             tmp_path / "catalogue",
             LiveStages(stages=_WithRetention),
-            service_policies=no_nve_declaration.declaration.service_policies,
+            service_policies=policies,
         ),
     )
     assert len(loaded) == 1
@@ -387,11 +410,12 @@ def test_lazy_live_stages_and_bulk_store_equality_and_thread_safety(tmp_path: Pa
     )
 
     stage_calls = 0
+    stages = _synthetic_live_stages()
 
     def _slow_stages() -> object:
         nonlocal stage_calls
         stage_calls += 1
-        return no_nve_declaration.declaration.observations.stages  # type: ignore[union-attr]
+        return stages
 
     live = LiveStages(stages_loader=_slow_stages)
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -400,11 +424,12 @@ def test_lazy_live_stages_and_bulk_store_equality_and_thread_safety(tmp_path: Pa
     assert all(item is results[0] for item in results)
 
     cfg_calls = 0
+    bulk_cfg = _synthetic_bulk_config()
 
     def _slow_cfg():
         nonlocal cfg_calls
         cfg_calls += 1
-        return replace(bulk_config)
+        return replace(bulk_cfg)
 
     bulk = BulkStore(config_loader=_slow_cfg, download=lambda req: (), compile=lambda req: req)  # type: ignore[arg-type]
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -417,11 +442,11 @@ def test_bulk_store_validates_missing_observation_store_eagerly_and_lazily(tmp_p
     from rivretrieve._internal.engine import CacheConfig
     from rivretrieve._internal.providers.registration import register_lazy_manifest
 
-    bad_cfg = replace(bulk_config, cache=CacheConfig(store=None))
+    bad_cfg = replace(_synthetic_bulk_config(), cache=CacheConfig(store=None))
     lazy_bad = ProviderDeclaration(
         tmp_path / "catalogue",
         BulkStore(config_loader=lambda: bad_cfg, download=lambda req: (), compile=lambda req: req),  # type: ignore[arg-type]
-        service_policies=no_nve_declaration.declaration.service_policies,
+        service_policies=(default_service_policy("xx_test.api"),),
     )
     with pytest.raises(FatalContractError, match="observation store"):
         load_manifest(("xx_test",), declaration_loader=lambda _: lazy_bad)

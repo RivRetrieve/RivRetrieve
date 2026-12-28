@@ -36,8 +36,15 @@ from rivretrieve._internal.store import (
 from rivretrieve._internal.store.accumulation import StoreUpdate, SuccessfulReplacement, accumulate
 from rivretrieve._internal.store.lifecycle import StoreLifecycleError
 from rivretrieve._internal.store.remote import RemoteStoreRoot
-
-pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
+from tests._synthetic import (
+    ScriptedTransport,
+    SyntheticObservationRow,
+    SyntheticProviderFixture,
+    http_failure,
+    live_hydro_spec,
+    synthetic_json_document,
+    synthetic_series_payload,
+)
 
 
 @dataclass
@@ -289,12 +296,12 @@ def test_resolve_store_root_parses_s3_uri_and_hides_credentials(
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
     monkeypatch.setenv("AWS_SESSION_TOKEN", "AQoDYXdzEJr1EXAMPLE")
 
-    store = discovery._resolve_store_root("usgs_nwis", None)
+    store = discovery._resolve_store_root("zz_remote", None)
     assert isinstance(store, RemoteStoreRoot)
     assert store.bucket == "hydro-bucket"
-    assert store.prefix == "team/cache/usgs_nwis/store"
-    assert str(store) == "s3://hydro-bucket/team/cache/usgs_nwis/store"
-    assert repr(store) == "RemoteStoreRoot('s3://hydro-bucket/team/cache/usgs_nwis/store')"
+    assert store.prefix == "team/cache/zz_remote/store"
+    assert str(store) == "s3://hydro-bucket/team/cache/zz_remote/store"
+    assert repr(store) == "RemoteStoreRoot('s3://hydro-bucket/team/cache/zz_remote/store')"
     for secret in (
         "AKIAIOSFODNN7EXAMPLE",
         "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
@@ -317,17 +324,17 @@ def test_resolve_store_root_reads_s3_settings_from_dotenv_with_env_precedence(
         "RIVRETRIEVE_S3_SECRET_ACCESS_KEY=dotenv-secret\n",
         encoding="utf-8",
     )
-    store = discovery._resolve_store_root("pl_imgw", None)
+    store = discovery._resolve_store_root("zz_remote", None)
     assert isinstance(store, RemoteStoreRoot)
-    assert str(store) == "s3://dotenv-bucket/prefix/pl_imgw/store"
+    assert str(store) == "s3://dotenv-bucket/prefix/zz_remote/store"
     assert store.config.endpoint_url == "https://nbg1.your-objectstorage.com"
     assert store.config.region == "nbg1"
 
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", "s3://env-bucket")
     monkeypatch.setenv("RIVRETRIEVE_S3_REGION", "hel1")
-    overridden = discovery._resolve_store_root("pl_imgw", None)
+    overridden = discovery._resolve_store_root("zz_remote", None)
     assert isinstance(overridden, RemoteStoreRoot)
-    assert str(overridden) == "s3://env-bucket/pl_imgw/store"
+    assert str(overridden) == "s3://env-bucket/zz_remote/store"
     assert overridden.config.region == "hel1"
 
 
@@ -382,16 +389,16 @@ def test_resolve_store_root_rejects_invalid_s3_configuration(
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     with pytest.raises(ValueError, match=match):
-        discovery._resolve_store_root("usgs_nwis", None)
+        discovery._resolve_store_root("zz_remote", None)
 
 
-def _series_definition(series_id: str, provider_id: str = "usgs_nwis", product_id: str = "level") -> SourceSeries:
+def _series_definition(series_id: str, provider_id: str = "zz_remote", product_id: str = "level") -> SourceSeries:
     from rivretrieve._internal.source_series import known
 
     return SourceSeries(
         series_id=series_id,
         provider_id=provider_id,
-        station_id="07374000",
+        station_id="S1",
         product_id=product_id,
         identity=SourceIdentity(
             namespace="recorded-field",
@@ -426,7 +433,7 @@ def _series_replacement(
     outcome = RetrievalOutcome(
         outcome_id=outcome_id,
         series_id=series_id,
-        station_id="07374000",
+        station_id="S1",
         product_id=product_id,
         window=window,
         status=OutcomeStatus.SUCCESS if values else OutcomeStatus.EMPTY,
@@ -435,7 +442,7 @@ def _series_replacement(
     )
     rows = pl.DataFrame(
         {
-            "station_id": ["07374000"] * len(values),
+            "station_id": ["S1"] * len(values),
             "product_id": [product_id] * len(values),
             "time": [window.start] * len(values),
             "value": values,
@@ -471,16 +478,18 @@ def test_remote_accumulate_selective_read_and_partition_reuse(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     s3_server: S3TestServer,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     monkeypatch.chdir(tmp_path)
+    synthetic_provider.mount_live(live_hydro_spec("zz_remote"))
     s3_server.configure_env(monkeypatch, bucket="hydro-bucket", prefix="archive")
-    store = discovery._resolve_store_root("usgs_nwis", None)
-    provider = ProviderId("usgs_nwis")
+    store = discovery._resolve_store_root("zz_remote", None)
+    provider = ProviderId("zz_remote")
 
-    initial_status = rr.cache_status("usgs_nwis")
+    initial_status = rr.cache_status("zz_remote")
     assert initial_status.presence is StorePresence.ABSENT
     assert not initial_status.exists
-    assert str(initial_status.store) == "s3://hydro-bucket/archive/usgs_nwis/store"
+    assert str(initial_status.store) == "s3://hydro-bucket/archive/zz_remote/store"
 
     definition = _series_definition("s1")
     out_2020, rep_2020 = _series_replacement("s1", "o-2020", 2020, 1, [12.5])
@@ -491,25 +500,24 @@ def test_remote_accumulate_selective_read_and_partition_reuse(
         StoreUpdate((definition,), (), (out_2020, out_2021), (rep_2020, rep_2021)),
     )
 
-    status = rr.cache_status("usgs_nwis")
+    status = rr.cache_status("zz_remote")
     assert status.presence is StorePresence.PRESENT
     assert status.exists
     assert status.generation_id is not None
     assert status.bytes_on_disk > 0
     assert {
-        "archive/usgs_nwis/store/manifest.json",
-        "archive/usgs_nwis/store/integrity.json",
-        "archive/usgs_nwis/store/product=level/year=2020/rows.parquet",
-        "archive/usgs_nwis/store/product=level/year=2021/rows.parquet",
+        "archive/zz_remote/store/manifest.json",
+        "archive/zz_remote/store/integrity.json",
+        "archive/zz_remote/store/product=level/year=2020/rows.parquet",
+        "archive/zz_remote/store/product=level/year=2021/rows.parquet",
     } == s3_server.get_keys("hydro-bucket")
 
-    # Selective query for 2021 must NOT download the 2020 partition from S3.
     s3_server.requests.clear()
     read_2021 = StoreReader().query(
         StoreQuery(
             store,
             provider,
-            ("07374000",),
+            ("S1",),
             ("level",),
             datetime(2021, 1, 1),
             datetime(2021, 1, 31),
@@ -519,7 +527,6 @@ def test_remote_accumulate_selective_read_and_partition_reuse(
     assert s3_server.get_requests_for("GET", "year=2021/rows.parquet") != []
     assert s3_server.get_requests_for("GET", "year=2020/rows.parquet") == []
 
-    # Updating 2021 only must reuse 2020 in S3 without downloading or re-uploading year=2020/rows.parquet.
     s3_server.requests.clear()
     out_2021_day2, rep_2021_day2 = _series_replacement("s1", "o-2021-d2", 2021, 2, [21.0])
     accumulate(
@@ -534,7 +541,7 @@ def test_remote_accumulate_selective_read_and_partition_reuse(
         StoreQuery(
             store,
             provider,
-            ("07374000",),
+            ("S1",),
             ("level",),
             datetime(2020, 1, 1),
             datetime(2021, 1, 31),
@@ -542,7 +549,7 @@ def test_remote_accumulate_selective_read_and_partition_reuse(
     )
     assert sorted(read_both.rows.get_column("value").to_list()) == [12.5, 18.0, 21.0]
 
-    audit = rr.audit_cache("usgs_nwis")
+    audit = rr.audit_cache("zz_remote")
     assert audit.partitions_checked == 2
     assert audit.rows_checked == 3
 
@@ -551,14 +558,15 @@ def test_remote_interruption_integrity_and_recovery(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     s3_server: S3TestServer,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     monkeypatch.chdir(tmp_path)
+    synthetic_provider.mount_live(live_hydro_spec("zz_remote"))
     s3_server.configure_env(monkeypatch, bucket="hydro-bucket", prefix="archive")
-    store = discovery._resolve_store_root("usgs_nwis", None)
-    provider = ProviderId("usgs_nwis")
+    store = discovery._resolve_store_root("zz_remote", None)
+    provider = ProviderId("zz_remote")
     definition = _series_definition("s1")
 
-    # 1a. Interrupted first install during staging or Step 4 replacement must not expose a valid store.
     from rivretrieve._internal.store.lifecycle import StoreTransactionError
 
     s3_server.fail_on_put_key = lambda key: key.endswith("/integrity.json") and "/store/" in key
@@ -566,85 +574,78 @@ def test_remote_interruption_integrity_and_recovery(
     with pytest.raises((OSError, StoreTransactionError)):
         accumulate(store, provider, StoreUpdate((definition,), (), (out_1,), (rep_1,)))
     s3_server.fail_on_put_key = None
-    assert not rr.cache_status("usgs_nwis").exists
+    assert not rr.cache_status("zz_remote").exists
 
-    # 1b. Out-of-process crash during first-install Step 4 (objects in store/ without seal + stage + replacing journal).
     tx_first = "aaaa456789abcdef0123456789abcdef"
-    s3_server.objects[("hydro-bucket", "archive/usgs_nwis/store/manifest.json")] = b"{}"
-    s3_server.objects[("hydro-bucket", f"archive/usgs_nwis/.store.stage-{tx_first}/manifest.json")] = b"{}"
-    s3_server.objects[("hydro-bucket", "archive/usgs_nwis/.store.transaction.json")] = (
+    s3_server.objects[("hydro-bucket", "archive/zz_remote/store/manifest.json")] = b"{}"
+    s3_server.objects[("hydro-bucket", f"archive/zz_remote/.store.stage-{tx_first}/manifest.json")] = b"{}"
+    s3_server.objects[("hydro-bucket", "archive/zz_remote/.store.transaction.json")] = (
         f'{{"id": "{tx_first}", "phase": "replacing"}}'.encode()
     )
-    first_interrupted = rr.cache_status("usgs_nwis")
+    first_interrupted = rr.cache_status("zz_remote")
     assert not first_interrupted.exists
     assert len(first_interrupted.interrupted_paths) > 0
-    first_recovered = rr.recover_cache("usgs_nwis")
+    first_recovered = rr.recover_cache("zz_remote")
     assert not first_recovered.status.exists
     assert first_recovered.status.interrupted_paths == ()
 
-    # Commit a valid initial generation.
     accumulate(store, provider, StoreUpdate((definition,), (), (out_1,), (rep_1,)))
-    committed_gen = rr.cache_status("usgs_nwis").generation_id
+    committed_gen = rr.cache_status("zz_remote").generation_id
     assert committed_gen is not None
 
-    # 2a. Failure partway through Step 2 backup (.store.previous-<id> during "preparing") preserves committed store.
     out_2, rep_2 = _series_replacement("s1", "o-2", 2021, 1, [20.0])
     s3_server.fail_on_put_key = lambda key: ".store.previous-" in key and key.endswith("rows.parquet")
     with pytest.raises((OSError, StoreTransactionError)):
         accumulate(store, provider, StoreUpdate((definition,), (), (out_2,), (rep_2,)))
     s3_server.fail_on_put_key = None
-    assert rr.cache_status("usgs_nwis").exists
-    assert rr.cache_status("usgs_nwis").generation_id == committed_gen
+    assert rr.cache_status("zz_remote").exists
+    assert rr.cache_status("zz_remote").generation_id == committed_gen
 
-    # 2b. Process crash during Step 2 backup ("preparing" with partial .store.previous-<id> and intact store/).
     tx_prep = "bbbb456789abcdef0123456789abcdef"
-    s3_server.objects[("hydro-bucket", f"archive/usgs_nwis/.store.previous-{tx_prep}/manifest.json")] = b"{}"
-    s3_server.objects[("hydro-bucket", f"archive/usgs_nwis/.store.stage-{tx_prep}/manifest.json")] = b"{}"
-    s3_server.objects[("hydro-bucket", "archive/usgs_nwis/.store.transaction.json")] = (
+    s3_server.objects[("hydro-bucket", f"archive/zz_remote/.store.previous-{tx_prep}/manifest.json")] = b"{}"
+    s3_server.objects[("hydro-bucket", f"archive/zz_remote/.store.stage-{tx_prep}/manifest.json")] = b"{}"
+    s3_server.objects[("hydro-bucket", "archive/zz_remote/.store.transaction.json")] = (
         f'{{"id": "{tx_prep}", "phase": "preparing"}}'.encode()
     )
-    prep_recovery = rr.recover_cache("usgs_nwis")
+    prep_recovery = rr.recover_cache("zz_remote")
     assert prep_recovery.status.exists
     assert prep_recovery.status.generation_id == committed_gen
     assert prep_recovery.status.interrupted_paths == ()
 
-    # 2c. Simulate an interrupted Step 4 replacement where store/ has lost integrity.json while other objects
-    # remain in store/, alongside .store.previous-<id> and .store.stage-<id>.
     tx_id = "0123456789abcdef0123456789abcdef"
     for key in list(s3_server.get_keys("hydro-bucket")):
-        if key.startswith("archive/usgs_nwis/store/"):
-            rel = key.removeprefix("archive/usgs_nwis/store/")
-            s3_server.objects[("hydro-bucket", f"archive/usgs_nwis/.store.previous-{tx_id}/{rel}")] = s3_server.objects[
+        if key.startswith("archive/zz_remote/store/"):
+            rel = key.removeprefix("archive/zz_remote/store/")
+            s3_server.objects[("hydro-bucket", f"archive/zz_remote/.store.previous-{tx_id}/{rel}")] = s3_server.objects[
                 ("hydro-bucket", key)
             ]
-    s3_server.objects.pop(("hydro-bucket", "archive/usgs_nwis/store/integrity.json"))
-    s3_server.objects[("hydro-bucket", f"archive/usgs_nwis/.store.stage-{tx_id}/manifest.json")] = b"{}"
-    s3_server.objects[("hydro-bucket", "archive/usgs_nwis/.store.transaction.json")] = (
+    s3_server.objects.pop(("hydro-bucket", "archive/zz_remote/store/integrity.json"))
+    s3_server.objects[("hydro-bucket", f"archive/zz_remote/.store.stage-{tx_id}/manifest.json")] = b"{}"
+    s3_server.objects[("hydro-bucket", "archive/zz_remote/.store.transaction.json")] = (
         f'{{"id": "{tx_id}", "phase": "replacing"}}'.encode()
     )
 
-    interrupted_status = rr.cache_status("usgs_nwis")
+    interrupted_status = rr.cache_status("zz_remote")
     assert len(interrupted_status.interrupted_paths) > 0
     with pytest.raises(StoreLifecycleError):
         StoreReader().query(
             StoreQuery(
                 store,
                 provider,
-                ("07374000",),
+                ("S1",),
                 ("level",),
                 datetime(2020, 1, 1),
                 datetime(2020, 1, 31),
             )
         )
 
-    recovery = rr.recover_cache("usgs_nwis")
+    recovery = rr.recover_cache("zz_remote")
     assert recovery.status.exists
     assert recovery.status.generation_id == committed_gen
     assert recovery.status.interrupted_paths == ()
     assert any("restored previous store" in action for action in recovery.actions)
 
-    # 3. Corrupting partition bytes in S3 is caught by digest verification on read and audit.
-    parquet_key = "archive/usgs_nwis/store/product=level/year=2020/rows.parquet"
+    parquet_key = "archive/zz_remote/store/product=level/year=2020/rows.parquet"
     original_bytes = s3_server.objects[("hydro-bucket", parquet_key)]
     s3_server.objects[("hydro-bucket", parquet_key)] = b"X" * len(original_bytes)
     with pytest.raises(ObservationStoreRefusedError, match="digest"):
@@ -652,21 +653,20 @@ def test_remote_interruption_integrity_and_recovery(
             StoreQuery(
                 store,
                 provider,
-                ("07374000",),
+                ("S1",),
                 ("level",),
                 datetime(2020, 1, 1),
                 datetime(2020, 1, 31),
             )
         )
     with pytest.raises(ObservationStoreRefusedError, match="digest"):
-        rr.audit_cache("usgs_nwis")
+        rr.audit_cache("zz_remote")
 
-    # 4. clear_cache removes the provider's remote objects without touching other providers.
     s3_server.objects[("hydro-bucket", "archive/other_provider/store/manifest.json")] = b"keep"
-    cleared = rr.clear_cache("usgs_nwis")
+    cleared = rr.clear_cache("zz_remote")
     assert cleared.existed
     assert cleared.bytes_freed > 0
-    assert not rr.cache_status("usgs_nwis").exists
+    assert not rr.cache_status("zz_remote").exists
     assert ("hydro-bucket", "archive/other_provider/store/manifest.json") in s3_server.objects
 
 
@@ -674,24 +674,47 @@ def test_public_fetch_and_fetch_by_provider_remote_s3_cache_reuse_refresh_and_bu
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     s3_server: S3TestServer,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
-    from tests.test_usgs_continuous_cache_axis import STATION, _Spans
-
     vm1_dir = tmp_path / "vm1"
     vm1_dir.mkdir()
     monkeypatch.chdir(vm1_dir)
+
+    state = {"value": 10.0, "fail": False}
+
+    def _span_handler(request):
+        if state["fail"]:
+            return http_failure(request, status_code=503)
+        start = str((request.params or {})["start"])
+        if start.startswith("1998-"):
+            obs_time = datetime(1999, 1, 2, 23, 30)
+        elif start.startswith("1999-"):
+            obs_time = datetime(1999, 1, 4, 0, 30)
+        elif start.startswith("2002-"):
+            obs_time = datetime(2003, 1, 2, 23, 30)
+        else:
+            obs_time = datetime(2003, 1, 4, 0, 30)
+        return synthetic_json_document(
+            [
+                synthetic_series_payload(
+                    station_id="S1",
+                    product_id="discharge_instantaneous",
+                    published_id="ts-s1-inst",
+                    variant="ts-s1-inst",
+                    namespace="zz_remote.time_series_id",
+                    observations=[SyntheticObservationRow(obs_time, state["value"], "+00:00")],
+                )
+            ]
+        )
+
+    transport = ScriptedTransport(_span_handler)
+    synthetic_provider.mount_live(live_hydro_spec("zz_remote"), transport=transport)
     s3_server.configure_env(monkeypatch, bucket="hetzner-bucket", prefix="rivretrieve-cache")
 
-    selected = rr.find(provider="usgs_nwis", station=STATION, quantity="discharge")
+    selected = rr.find(provider="zz_remote", station="S1", quantity="discharge")
     continuous = next(item for item in selected.series if item.product_id == "discharge_instantaneous")
     selected = rr.pick(selected, series_id=continuous.series_id)
 
-    transport = _Spans(continuous.identity.published_id)
-    monkeypatch.setattr(discovery, "HttpClient", lambda: transport)
-
-    # With two-day padding, Jan 5 starts on Jan 3; the 365-day boundary
-    # falls on Jan 3 of the next non-leap year, keeping both offset rows there.
-    # 1. Initial fetch for 1998..1999 populates year=1999 in S3, and 2002..2003 adds year=2003.
     early = rr.fetch(
         selected,
         start="1998-01-05",
@@ -703,7 +726,7 @@ def test_public_fetch_and_fetch_by_provider_remote_s3_cache_reuse_refresh_and_bu
     assert len(transport.calls) == 2
     assert early.data.height == 2
     assert (
-        "rivretrieve-cache/usgs_nwis/store/product=discharge_instantaneous/year=1999/rows.parquet"
+        "rivretrieve-cache/zz_remote/store/product=discharge_instantaneous/year=1999/rows.parquet"
         in s3_server.get_keys("hetzner-bucket")
     )
 
@@ -717,13 +740,12 @@ def test_public_fetch_and_fetch_by_provider_remote_s3_cache_reuse_refresh_and_bu
     )
     assert len(transport.calls) == 4
     assert first.data.height == 2
-    assert rr.cache_status("usgs_nwis").exists
+    assert rr.cache_status("zz_remote").exists
     assert {
-        "rivretrieve-cache/usgs_nwis/store/product=discharge_instantaneous/year=1999/rows.parquet",
-        "rivretrieve-cache/usgs_nwis/store/product=discharge_instantaneous/year=2003/rows.parquet",
+        "rivretrieve-cache/zz_remote/store/product=discharge_instantaneous/year=1999/rows.parquet",
+        "rivretrieve-cache/zz_remote/store/product=discharge_instantaneous/year=2003/rows.parquet",
     }.issubset(s3_server.get_keys("hetzner-bucket"))
 
-    # 2. Switch to an empty local directory (no local files at all) and reuse the remote S3 cache.
     vm2_dir = tmp_path / "vm2"
     vm2_dir.mkdir()
     monkeypatch.chdir(vm2_dir)
@@ -742,17 +764,15 @@ def test_public_fetch_and_fetch_by_provider_remote_s3_cache_reuse_refresh_and_bu
     assert s3_server.get_requests_for("GET", "year=2003/rows.parquet") != []
     assert s3_server.get_requests_for("GET", "year=1999/rows.parquet") == []
 
-    # 4. Bundle export and import preserve s3:// receipt path and never leak S3 credentials.
     bundle_bytes = rr.to_bundle(reused)
     assert b"test-access-key" not in bundle_bytes
     assert b"test-secret-key" not in bundle_bytes
     restored = rr.from_bundle(bundle_bytes)
     pl_testing.assert_frame_equal(restored.data, reused.data)
     assert restored.receipts is not None
-    assert str(restored.receipts.entries[0].store_path) == "s3://hetzner-bucket/rivretrieve-cache/usgs_nwis/store"
+    assert str(restored.receipts.entries[0].store_path) == "s3://hetzner-bucket/rivretrieve-cache/zz_remote/store"
 
-    # 5. fetch_by_provider with cache="refresh" updates the remote S3 cache, and failed refresh keeps held data.
-    transport.value = 25
+    state["value"] = 25.0
     by_provider = rr.fetch_by_provider(
         selected,
         start="2002-01-05",
@@ -761,10 +781,9 @@ def test_public_fetch_and_fetch_by_provider_remote_s3_cache_reuse_refresh_and_bu
         on_issue="raise",
     )
     assert len(transport.calls) == 6
-    assert by_provider["usgs_nwis"].data.height == 2
+    assert by_provider["zz_remote"].data.height == 2
 
-    transport.failed_first = True
-    transport.failed_second = True
+    state["fail"] = True
     partial = rr.fetch(
         selected,
         start="2002-01-05",
@@ -773,29 +792,46 @@ def test_public_fetch_and_fetch_by_provider_remote_s3_cache_reuse_refresh_and_bu
         on_issue="ignore",
     )
     assert partial.data.height == 2
-    pl_testing.assert_frame_equal(partial.data, by_provider["usgs_nwis"].data)
+    pl_testing.assert_frame_equal(partial.data, by_provider["zz_remote"].data)
 
 
-def test_usage_remote_cache_example(monkeypatch, tmp_path, s3_server):
+def test_usage_remote_cache_example(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    s3_server: S3TestServer,
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
     """Execute the documented S3 block with authored data, not publisher evidence."""
     from tests.test_documentation_examples import execute_block, remote_cache_example
-    from tests.test_usgs_observation_acquisition import STATION, Transport, feature, page
 
     monkeypatch.chdir(tmp_path)
+    transport = ScriptedTransport(
+        lambda req: synthetic_json_document(
+            [
+                synthetic_series_payload(
+                    station_id="S1",
+                    product_id="discharge_daily_mean",
+                    published_id="ts-s1-daily",
+                    variant="ts-s1-daily",
+                    namespace="usgs_nwis.time_series_id",
+                    observations=[SyntheticObservationRow(datetime(2023, 1, 15, 0, 0), 12.25, "unknown")],
+                )
+            ]
+        )
+    )
+    synthetic_provider.mount_live(live_hydro_spec("usgs_nwis", source_unit="ft3/s"), transport=transport)
     s3_server.configure_env(monkeypatch, bucket="hydro-archive", prefix="rivretrieve")
-    selected = rr.find(provider="usgs_nwis", station=STATION, quantity="discharge", frequency="P1D", statistic="mean")
+    selected = rr.find(provider="usgs_nwis", station="S1", quantity="discharge", frequency="P1D", statistic="mean")
     selected = rr.pick(selected, series_id=selected.series[0].series_id)
-    transport = Transport(page(feature(selected.series[0].identity.published_id, day="2023-01-15")))
-    monkeypatch.setattr(discovery, "HttpClient", lambda: transport)
     scope = {"rr": rr, "chosen_gauges": selected}
     block = remote_cache_example()
     assert execute_block(block, scope, "docs/usage.md:S3-compatible object storage")
     first = scope["result"]
     assert first.data["value"].item() == pytest.approx(12.25 * 0.028316846592)
     assert s3_server.get_keys("hydro-archive")
-    assert len(transport.requests) == 1
+    assert len(transport.calls) == 1
     execute_block(block, scope, "docs/usage.md:S3-compatible object storage")
-    assert len(transport.requests) == 1
+    assert len(transport.calls) == 1
     pl_testing.assert_frame_equal(scope["result"].data, first.data)
 
 
@@ -812,9 +848,9 @@ def test_remote_inspect_integrity_single_pass_and_strict_manifest_refusals(
 
     monkeypatch.chdir(tmp_path)
     s3_server.configure_env(monkeypatch, bucket="hydro-bucket", prefix="archive")
-    store = discovery._resolve_store_root("usgs_nwis", None)
+    store = discovery._resolve_store_root("zz_remote", None)
     assert isinstance(store, RemoteStoreRoot)
-    provider = ProviderId("usgs_nwis")
+    provider = ProviderId("zz_remote")
 
     definition = _series_definition("s1")
     out_1, rep_1 = _series_replacement("s1", "o-1", 2020, 1, [10.0])
@@ -845,7 +881,7 @@ def test_remote_inspect_integrity_single_pass_and_strict_manifest_refusals(
         assert manifest_parses == 1
         assert metadata_calls == 1
 
-    manifest_key = ("hydro-bucket", "archive/usgs_nwis/store/manifest.json")
+    manifest_key = ("hydro-bucket", "archive/zz_remote/store/manifest.json")
     for payload, expected_defect in (
         (b'{"format_version": 11, "format_version": 11}', "manifest.json:duplicate:format_version"),
         (b'{"format_version": 11, "bad": NaN}', "manifest.json:syntax"),
@@ -863,13 +899,13 @@ def test_remote_inspect_integrity_single_pass_and_strict_manifest_refusals(
 def test_remote_store_root_relative_key_and_relative_to_refusal() -> None:
     from rivretrieve._internal.store.remote import relative_store_posix
 
-    root = RemoteStoreRoot("hydro-bucket", "archive/usgs_nwis/store")
+    root = RemoteStoreRoot("hydro-bucket", "archive/zz_remote/store")
     child = root.child("product=discharge/year=2020/part.parquet")
 
     assert child.relative_key(root) == "product=discharge/year=2020/part.parquet"
     assert root.relative_key(root) == "."
     with pytest.raises(ValueError):
-        child.relative_key(RemoteStoreRoot("other-bucket", "archive/usgs_nwis/store"))
+        child.relative_key(RemoteStoreRoot("other-bucket", "archive/zz_remote/store"))
     with pytest.raises(ValueError):
         root.relative_key(child)
     with pytest.raises(TypeError, match="relative_key"):

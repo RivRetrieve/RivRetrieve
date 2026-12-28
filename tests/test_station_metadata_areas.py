@@ -12,6 +12,7 @@ from polars.testing import assert_frame_equal
 
 import rivretrieve as rr
 from rivretrieve._internal import discovery
+from rivretrieve._internal.catalogues.plugin import try_load_catalogue_plugin
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
@@ -71,6 +72,7 @@ SOURCE_FIELDS = {
             "reservoirAreaOut": "km2",
         },
     ),
+    "pe_senamhi": ("stationId", {}),
     "pl_imgw": ("gauge_id", {"area": "square kilometre"}),
     "se_smhi": ("station_id", {"catchmentSize": "km2"}),
     "si_arso": ("sifra", {"ZALEDJE - F (km2)": "km2", "F (km2)": "km2"}),
@@ -119,6 +121,7 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
     keys = ["provider_id", "station_id"]
     assert_frame_equal(summary.select(keys).sort(keys), before.select(keys).unique().sort(keys))
     assert set(summary["provider_id"]) == set(BUILTIN_PROVIDER_IDS)
+    assert set(SOURCE_FIELDS) == set(BUILTIN_PROVIDER_IDS)
     assert_frame_equal(rr.as_frame(selection), before)
     overlapping = before.select(keys).unique().group_by("station_id").len().filter(pl.col("len") > 1)
     assert overlapping.height > 0
@@ -152,144 +155,66 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
     assert "station_id" not in set(all_fields.filter(pl.col("provider_id") == "ie_opw")["source_field"])
 
 
+_LEGACY_NATIVE_AREA_SCOPES = {
+    "ar_ina": "maintenance/catalogue/ar_ina/official",
+    "ar_snih": "maintenance/catalogue/ar_snih/official/native.parquet",
+    "at_ehyd": "maintenance/catalogue/at_ehyd/official",
+    "au_bom": "maintenance/catalogue/au_bom/official",
+    "be_wal": "maintenance/catalogue/be_wal/official",
+    "bg_nimh": "maintenance/catalogue/bg_nimh/official",
+    "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
+    "co_ideam": "maintenance/catalogue/co_ideam/official/native.parquet",
+    "de_bayern": "maintenance/catalogue/de_bayern/official",
+    "de_niwis": "maintenance/catalogue/de_niwis/official/native.parquet",
+    "de_pegelonline": "maintenance/catalogue/de_pegelonline/official/native.parquet",
+    "de_rlp": "maintenance/catalogue/de_rlp/official/native.parquet",
+    "ee_est": "maintenance/catalogue/ee_est/official",
+    "es_aca": "maintenance/catalogue/es_aca/official",
+    "es_cedex": "maintenance/catalogue/es_cedex/official/native.parquet",
+    "fi_syke": "maintenance/catalogue/fi_syke/official",
+    "ie_opw": "maintenance/catalogue/ie_opw/official",
+    "il_iwa": "maintenance/catalogue/il_iwa/official/native.parquet",
+    "is_imo": "maintenance/catalogue/is_imo/official",
+    "it_arpae": "maintenance/catalogue/it_arpae/official",
+    "it_bolzano": "maintenance/catalogue/it_bolzano/official",
+    "it_piemonte": "maintenance/catalogue/it_piemonte/official",
+    "it_sir": "maintenance/catalogue/it_sir/official/native.parquet",
+    "lv_lvgmc": "maintenance/catalogue/lv_lvgmc/official/native.parquet",
+    "nl_rws": "maintenance/catalogue/nl_rws/official",
+    "pe_senamhi": "maintenance/catalogue/pe_senamhi/official",
+    "se_smhi": "maintenance/catalogue/se_smhi/official/native.parquet",
+    "si_arso": "maintenance/catalogue/si_arso/official/native.parquet",
+    "uk_ea": "maintenance/catalogue/uk_ea/official/native.parquet",
+    "usgs_nwis": "maintenance/catalogue/usgs_nwis",
+}
+
+
+def _native_area_scope(provider: str) -> str:
+    plugin = try_load_catalogue_plugin(provider)
+    if plugin is not None:
+        return plugin.evidence_scopes.native_descriptor_scope
+    return _LEGACY_NATIVE_AREA_SCOPES.get(
+        provider,
+        f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet",
+    )
+
+
+def _native_table_path(catalogue: Path, retained_evidence_root: Path) -> Path:
+    provenance = json.loads((catalogue / "provenance.json").read_bytes())
+    return retained_evidence_root / provenance["native_table"]["repository_path"]
+
+
 @pytest.mark.parametrize(
     "provider",
     [
-        pytest.param(
-            provider,
-            marks=pytest.mark.derived(
-                "maintenance/catalogue/ar_ina/official"
-                if provider == "ar_ina"
-                else "maintenance/catalogue/ar_snih/official/native.parquet"
-                if provider == "ar_snih"
-                else "maintenance/catalogue/at_ehyd/official"
-                if provider == "at_ehyd"
-                else "maintenance/catalogue/au_bom/official"
-                if provider == "au_bom"
-                else "maintenance/catalogue/be_wal/official"
-                if provider == "be_wal"
-                else "maintenance/catalogue/bg_nimh/official"
-                if provider == "bg_nimh"
-                else "maintenance/catalogue/usgs_nwis"
-                if provider == "usgs_nwis"
-                else "maintenance/catalogue/cl_dga/official/native.parquet"
-                if provider == "cl_dga"
-                else "maintenance/catalogue/co_ideam/official/native.parquet"
-                if provider == "co_ideam"
-                else "maintenance/catalogue/de_bayern/official"
-                if provider == "de_bayern"
-                else "maintenance/catalogue/de_niwis/official/native.parquet"
-                if provider == "de_niwis"
-                else "maintenance/catalogue/de_pegelonline/official/native.parquet"
-                if provider == "de_pegelonline"
-                else "maintenance/catalogue/de_rlp/official/native.parquet"
-                if provider == "de_rlp"
-                else "maintenance/catalogue/dk_vanda/official"
-                if provider == "dk_vanda"
-                else "maintenance/catalogue/ee_est/official"
-                if provider == "ee_est"
-                else "maintenance/catalogue/es_aca/official"
-                if provider == "es_aca"
-                else "maintenance/catalogue/es_cedex/official/native.parquet"
-                if provider == "es_cedex"
-                else "maintenance/catalogue/fi_syke/official"
-                if provider == "fi_syke"
-                else "maintenance/catalogue/ie_opw/official"
-                if provider == "ie_opw"
-                else "maintenance/catalogue/il_iwa/official/native.parquet"
-                if provider == "il_iwa"
-                else "maintenance/catalogue/is_imo/official"
-                if provider == "is_imo"
-                else "maintenance/catalogue/it_arpae/official"
-                if provider == "it_arpae"
-                else "maintenance/catalogue/it_bolzano/official"
-                if provider == "it_bolzano"
-                else "maintenance/catalogue/it_piemonte/official"
-                if provider == "it_piemonte"
-                else "maintenance/catalogue/it_sir/official/native.parquet"
-                if provider == "it_sir"
-                else "maintenance/catalogue/lv_lvgmc/official/native.parquet"
-                if provider == "lv_lvgmc"
-                else "maintenance/catalogue/nl_rws/official"
-                if provider == "nl_rws"
-                else "maintenance/catalogue/se_smhi/official/native.parquet"
-                if provider == "se_smhi"
-                else "maintenance/catalogue/si_arso/official/native.parquet"
-                if provider == "si_arso"
-                else "maintenance/catalogue/uk_ea/official/native.parquet"
-                if provider == "uk_ea"
-                else f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"
-            ),
-        )
+        pytest.param(provider, marks=pytest.mark.derived(_native_area_scope(provider)))
         for provider in BUILTIN_PROVIDER_IDS
     ],
 )
 def test_projection_preserves_every_native_scalar(provider: str, retained_evidence_root: Path) -> None:
     repository = Path(__file__).parents[1]
     catalogue = repository / "src/rivretrieve/_internal/providers" / provider / "catalogue"
-    native_path = (
-        retained_evidence_root / "maintenance/catalogue/at_ehyd/official/native.parquet"
-        if provider == "at_ehyd"
-        else retained_evidence_root / "maintenance/catalogue/au_bom/official/native.parquet"
-        if provider == "au_bom"
-        else retained_evidence_root / "maintenance/catalogue/be_wal/official/native.parquet"
-        if provider == "be_wal"
-        else retained_evidence_root / "maintenance/catalogue/bg_nimh/official/native.parquet"
-        if provider == "bg_nimh"
-        else retained_evidence_root / "maintenance/catalogue/usgs_nwis/modern-native.parquet"
-        if provider == "usgs_nwis"
-        else retained_evidence_root / "maintenance/catalogue/ar_ina/official/native.parquet"
-        if provider == "ar_ina"
-        else retained_evidence_root / "maintenance/catalogue/ar_snih/official/native.parquet"
-        if provider == "ar_snih"
-        else retained_evidence_root / "maintenance/catalogue/cl_dga/official/native.parquet"
-        if provider == "cl_dga"
-        else retained_evidence_root / "maintenance/catalogue/co_ideam/official/native.parquet"
-        if provider == "co_ideam"
-        else retained_evidence_root / "maintenance/catalogue/de_bayern/official/native.parquet"
-        if provider == "de_bayern"
-        else retained_evidence_root / "maintenance/catalogue/de_niwis/official/native.parquet"
-        if provider == "de_niwis"
-        else retained_evidence_root / "maintenance/catalogue/de_pegelonline/official/native.parquet"
-        if provider == "de_pegelonline"
-        else retained_evidence_root / "maintenance/catalogue/de_rlp/official/native.parquet"
-        if provider == "de_rlp"
-        else retained_evidence_root / "maintenance/catalogue/dk_vanda/official/native.parquet"
-        if provider == "dk_vanda"
-        else retained_evidence_root / "maintenance/catalogue/ee_est/official/native.parquet"
-        if provider == "ee_est"
-        else retained_evidence_root / "maintenance/catalogue/es_aca/official/native.parquet"
-        if provider == "es_aca"
-        else retained_evidence_root / "maintenance/catalogue/es_cedex/official/native.parquet"
-        if provider == "es_cedex"
-        else retained_evidence_root / "maintenance/catalogue/fi_syke/official/native.parquet"
-        if provider == "fi_syke"
-        else retained_evidence_root / "maintenance/catalogue/ie_opw/official/native.parquet"
-        if provider == "ie_opw"
-        else retained_evidence_root / "maintenance/catalogue/il_iwa/official/native.parquet"
-        if provider == "il_iwa"
-        else retained_evidence_root / "maintenance/catalogue/is_imo/official/native.parquet"
-        if provider == "is_imo"
-        else retained_evidence_root / "maintenance/catalogue/it_arpae/official/native.parquet"
-        if provider == "it_arpae"
-        else retained_evidence_root / "maintenance/catalogue/it_bolzano/official/native.parquet"
-        if provider == "it_bolzano"
-        else retained_evidence_root / "maintenance/catalogue/it_piemonte/official/native.parquet"
-        if provider == "it_piemonte"
-        else retained_evidence_root / "maintenance/catalogue/it_sir/official/native.parquet"
-        if provider == "it_sir"
-        else retained_evidence_root / "maintenance/catalogue/lv_lvgmc/official/native.parquet"
-        if provider == "lv_lvgmc"
-        else retained_evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet"
-        if provider == "nl_rws"
-        else retained_evidence_root / "maintenance/catalogue/se_smhi/official/native.parquet"
-        if provider == "se_smhi"
-        else retained_evidence_root / "maintenance/catalogue/si_arso/official/native.parquet"
-        if provider == "si_arso"
-        else retained_evidence_root / "maintenance/catalogue/uk_ea/official/native.parquet"
-        if provider == "uk_ea"
-        else retained_evidence_root / "src/rivretrieve/_internal/providers" / provider / "catalogue/native.parquet"
-    )
+    native_path = _native_table_path(catalogue, retained_evidence_root)
     native = pl.read_parquet(native_path)
     stations = pl.read_parquet(catalogue / "stations.parquet").select("station_id")
     projection = pl.read_parquet(catalogue / "station_metadata.parquet").sort("station_id")
@@ -450,55 +375,99 @@ def test_station_metadata_is_independent_of_retained_map_coordinates() -> None:
     assert_frame_equal(rr.metadata(without_coordinates), summary)
 
 
-def test_catalogue_only_station_metadata_without_numeric_admission(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_catalogue_only_station_metadata_without_numeric_admission(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     from dataclasses import replace
 
-    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
-    from rivretrieve._internal.providers.ch_foen.declaration import declaration as swiss_declaration
-    from rivretrieve._internal.providers.uk_nrfa.declaration import declaration
-    from rivretrieve._internal.registry import ProviderRegistry
+    from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
+    from rivretrieve._internal.providers.plugin import ProviderPlugin, scoped_plugin
+    from rivretrieve._internal.providers.registration import CatalogueOnly
+    from rivretrieve._internal.registry import _registry
     from rivretrieve._internal.source_series import EvidenceFact, PhysicalFacts, admission, stable_id
     from rivretrieve._internal.station_metadata import CORE_METADATA_SCHEMA
-
-    artifact = load_packaged_catalogue_artifact(declaration.catalogue)
-    assert artifact.source_descriptions is not None
-    descriptions = []
-    for description in artifact.source_descriptions.descriptions:
-        facts = []
-        for original in description.facts:
-            unknown_unit = PhysicalFacts.model_validate(
-                original.model_dump() | {"source_unit": EvidenceFact(), "normalized_unit": None}
-            )
-            unknown_unit = unknown_unit.model_copy(
-                update={"facts_id": stable_id(unknown_unit.model_dump_json(exclude={"facts_id"}))}
-            )
-            assert admission(unknown_unit).status == "unsupported"
-            facts.append(unknown_unit)
-        descriptions.append(description.model_copy(update={"facts": tuple(facts)}))
-    unsupported = replace(
-        artifact,
-        source_descriptions=artifact.source_descriptions.model_copy(update={"descriptions": tuple(descriptions)}),
+    from tests._synthetic import (
+        SyntheticCatalogueSpec,
+        SyntheticProductSpec,
+        SyntheticSeriesSpec,
+        SyntheticStationSpec,
+        catalogue_only_spec,
+        write_synthetic_v4_catalogue,
     )
-    registry = ProviderRegistry()
-    registry.register("uk_nrfa", unsupported)
-    registry.register("ch_foen", load_packaged_catalogue_artifact(swiss_declaration.catalogue))
-    monkeypatch.setattr(discovery, "_registry", registry)
-    monkeypatch.setattr(discovery, "_ensure_default_providers_registered", lambda: None)
-    selected = rr.find(provider="uk_nrfa", station="10001")
-    assert not selected.series
-    assert len(selected.locations) == 1
-    expected = rr.metadata(selected)
-    assert expected["drainage_area_km2"].null_count() == 0
-    without_geometry = replace(selected, locations=())
-    assert_frame_equal(rr.metadata(without_geometry), expected)
-    assert_frame_equal(rr.metadata(rr.pick(selected, quantity="discharge")), expected)
-    for narrowed in (
-        rr.pick(selected, quantity="temperature"),
-        rr.pick(selected, variant="unestablished", on_issue="ignore"),
-        rr.pick(selected, series_id=[], on_issue="ignore"),
-        rr.pick(selected, provider="ch_foen"),
-    ):
-        assert_frame_equal(rr.metadata(narrowed), pl.DataFrame(schema=CORE_METADATA_SCHEMA))
+
+    product = SyntheticProductSpec(product_id="discharge_daily_mean", quantity="discharge")
+    base_facts = product.physical_facts()
+    unknown_unit = PhysicalFacts.model_validate(
+        base_facts.model_dump() | {"source_unit": EvidenceFact(), "normalized_unit": None}
+    )
+    unknown_unit = unknown_unit.model_copy(
+        update={"facts_id": stable_id(unknown_unit.model_dump_json(exclude={"facts_id"}))}
+    )
+    assert admission(unknown_unit).status == "unsupported"
+
+    unadmitted_spec = SyntheticCatalogueSpec(
+        provider_id="synth_unadmitted",
+        stations=(
+            SyntheticStationSpec(
+                station_id="S1",
+                station_name="Alpha",
+                extra_metadata={"catchment_area": 123.5},
+            ),
+        ),
+        products=(product,),
+        series=(
+            SyntheticSeriesSpec(
+                station_id="S1",
+                product_id="discharge_daily_mean",
+                facts=unknown_unit,
+            ),
+        ),
+        metadata_fields=(
+            StationMetadataField("station_label", "String", core_column="station_name"),
+            StationMetadataField("catchment_area", "Float64", core_column="drainage_area_km2", source_unit="km2"),
+        ),
+    )
+    other_spec = catalogue_only_spec(provider_id="synth_other")
+    unadmitted_catalogue = write_synthetic_v4_catalogue(
+        tmp_path / "synth_unadmitted" / "catalogue",
+        "synth_unadmitted",
+        spec=unadmitted_spec,
+    )
+    other_catalogue = write_synthetic_v4_catalogue(
+        tmp_path / "synth_other" / "catalogue",
+        "synth_other",
+        spec=other_spec,
+    )
+    unadmitted_plugin = ProviderPlugin(
+        provider_id="synth_unadmitted",
+        countries=unadmitted_spec.countries,
+        catalogue=unadmitted_catalogue,
+        observations=CatalogueOnly(),
+    )
+    other_plugin = ProviderPlugin(
+        provider_id="synth_other",
+        countries=other_spec.countries,
+        catalogue=other_catalogue,
+        observations=CatalogueOnly(),
+    )
+    monkeypatch.setattr(discovery, "_DEFAULT_PROVIDER_REGISTRATION_ENABLED", False)
+    with scoped_plugin(_registry, unadmitted_plugin), scoped_plugin(_registry, other_plugin):
+        selected = rr.find(provider="synth_unadmitted", station="S1")
+        assert not selected.series
+        assert len(selected.locations) == 1
+        expected = rr.metadata(selected)
+        assert expected["drainage_area_km2"].null_count() == 0
+        assert expected["drainage_area_km2"].to_list() == [123.5]
+        without_geometry = replace(selected, locations=())
+        assert_frame_equal(rr.metadata(without_geometry), expected)
+        assert_frame_equal(rr.metadata(rr.pick(selected, quantity="discharge")), expected)
+        for narrowed in (
+            rr.pick(selected, quantity="temperature"),
+            rr.pick(selected, variant="unestablished", on_issue="ignore"),
+            rr.pick(selected, series_id=[], on_issue="ignore"),
+            rr.pick(selected, provider="synth_other"),
+        ):
+            assert_frame_equal(rr.metadata(narrowed), pl.DataFrame(schema=CORE_METADATA_SCHEMA))
 
 
 @pytest.mark.derived("src/rivretrieve/_internal/providers/fr_hubeau/catalogue/native.parquet")

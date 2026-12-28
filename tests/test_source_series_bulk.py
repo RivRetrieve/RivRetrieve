@@ -9,6 +9,53 @@ import pytest
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.recordings import read_recording
 from rivretrieve._internal.store import StoreQuery, StoreReader, StoreRoot
+from tests._synthetic import (
+    SyntheticBulkRow,
+    SyntheticProviderFixture,
+    bulk_stage_spec,
+)
+
+
+def test_synthetic_bulk_retains_concrete_identity_and_physical_units(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    import rivretrieve as rr
+
+    spec = bulk_stage_spec("zz_bulk_series", station_id="B1")
+    rows = (
+        SyntheticBulkRow("B1", "stage_daily_mean", datetime(2020, 1, 1), 1.03, "+00:00", published_id="H"),
+        SyntheticBulkRow("B1", "stage_daily_mean", datetime(2020, 1, 2), 1.02, "+00:00", published_id="H"),
+        SyntheticBulkRow("B1", "stage_daily_mean", datetime(2020, 1, 3), 1.03, "+00:00", published_id="H"),
+    )
+    mounted = synthetic_provider.mount_bulk(spec, rows=rows, precompile=False)
+    compiled = rr.download("zz_bulk_series")
+
+    assert compiled.manifest.format_version == 12
+    assert compiled.manifest.series
+    selected = StoreReader().query(
+        StoreQuery(
+            mounted.store_root,
+            ProviderId("zz_bulk_series"),
+            ("B1",),
+            ("stage_daily_mean",),
+            datetime(2020, 1, 1),
+            datetime(2020, 1, 3),
+        )
+    )
+    assert selected.rows.height == 3
+    assert selected.rows["series_id"].n_unique() == 1
+    assert selected.rows["source_unit"].unique().to_list() == ["m"]
+    identity = selected.rows["series_id"][0]
+    definition = next(item for item in compiled.manifest.series if item.series_id == identity)
+    assert definition.variant is None
+    assert definition.facts[0].source_unit.value == "m"
+    assert selected.physical_rows["series_id"].to_list() == selected.rows["series_id"].to_list()
+    assert selected.rows["value"].to_list() == [1.03, 1.02, 1.03]
+    assert selected.physical_rows["raw_value"].to_list() == [1.03, 1.02, 1.03]
+
+    public = rr.find(provider="zz_bulk_series", station="B1", quantity="stage")
+    catalogue_facts = public.series[0].facts[0]
+    assert definition.facts[0] == catalogue_facts
 
 
 @pytest.mark.parametrize(

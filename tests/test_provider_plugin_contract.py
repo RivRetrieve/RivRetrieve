@@ -10,8 +10,6 @@ import pytest
 from rivretrieve._internal.authentication import ExchangeSpec
 from rivretrieve._internal.engine import CacheConfig, ProductWindowDeclarations
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.ca_eccc.config import config as bulk_config
-from rivretrieve._internal.providers.no_nve import declaration as no_nve_declaration
 from rivretrieve._internal.providers.registration import (
     BulkStore,
     CatalogueOnly,
@@ -21,6 +19,13 @@ from rivretrieve._internal.providers.registration import (
 )
 from rivretrieve._internal.registry import ProviderRegistry
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
+from tests._synthetic import (
+    build_bulk_config,
+    build_live_stages,
+    bulk_stage_spec,
+    live_hydro_spec,
+    write_synthetic_v4_catalogue,
+)
 
 
 def _policy(service_id: str = "xx_test.api", origin: str = "https://example.test") -> PublisherServicePolicy:
@@ -93,7 +98,7 @@ def test_provider_plugin_validation_supports_catalogue_only_credentials_and_coun
     assert handle._store_config is None
     assert handle._bulk_operations is None
 
-    stages = no_nve_declaration.declaration.observations.stages  # type: ignore[union-attr]
+    stages = build_live_stages(live_hydro_spec("zz_creds"))
     with_creds = ProviderPlugin(
         provider_id="zz_creds",
         countries=("NOR",),
@@ -156,7 +161,7 @@ def test_provider_plugin_rejects_invalid_countries(tmp_path: Path, countries: tu
 def test_lazy_live_stages_contract_is_validated_on_first_resolution(tmp_path: Path) -> None:
     from rivretrieve._internal.providers.plugin import ProviderPlugin, register_plugin
 
-    base_stages = no_nve_declaration.declaration.observations.stages  # type: ignore[union-attr]
+    base_stages = build_live_stages(live_hydro_spec("zz_validation"))
 
     class _MissingMembers:
         observation_source = "live"
@@ -197,6 +202,7 @@ def test_lazy_live_stages_contract_is_validated_on_first_resolution(tmp_path: Pa
 def test_lazy_bulk_store_contract_is_validated_on_first_resolution(tmp_path: Path) -> None:
     from rivretrieve._internal.providers.plugin import ProviderPlugin, register_plugin
 
+    bulk_config = build_bulk_config(bulk_stage_spec("zz_bulk_validation"))
     for suffix, bad_config in (
         ("not_config", object()),
         ("no_store", replace(bulk_config, cache=CacheConfig(store=None))),
@@ -233,255 +239,6 @@ def test_single_auto_discovered_roster_drives_all_internal_provider_sets() -> No
     assert "pe_senamhi" in ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS
     assert "fi_syke" in ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS
     assert "si_arso" in ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS
-
-
-def _write_synthetic_v4_catalogue(
-    catalogue_dir: Path,
-    provider_id: str,
-    *,
-    extra_files: dict[str, bytes] | None = None,
-) -> None:
-    import hashlib
-    import json
-    from datetime import UTC, date, datetime
-
-    import polars as pl
-
-    from rivretrieve._internal.acquisition_provenance import (
-        AcquisitionProvenance,
-        AcquisitionRecord,
-        ArchiveMemberReference,
-        CatalogueBuildInputs,
-        CodeReference,
-        ExternalFactReference,
-        FactBinding,
-        NativeTableIdentity,
-        RetainedInputUse,
-        Transformation,
-        complete_transformed_fact_universe,
-    )
-    from rivretrieve._internal.catalogue_origins import (
-        Authored,
-        AuthoredValue,
-        Documented,
-        DocumentedValue,
-        Evidence,
-        Field,
-        NativeColumn,
-    )
-    from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
-    from rivretrieve._internal.catalogues.native import RetrievedAt, stamp_native_table
-    from rivretrieve._internal.catalogues.products import product_row
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.catalogues.schemas import (
-        PRODUCT_CATALOG_SCHEMA,
-        STATION_CATALOG_SCHEMA,
-        STATION_PRODUCT_CATALOG_SCHEMA,
-    )
-    from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
-    from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
-    from rivretrieve._internal.source_series import PhysicalFacts, SourceIdentity, known, stable_id
-
-    retrieved_at = RetrievedAt(datetime(2026, 1, 1, tzinfo=UTC))
-    native_frame = pl.DataFrame(
-        {
-            "station_code": ["S1"],
-            "station_label": ["Alpha"],
-            "lat": [54.7],
-            "lon": [25.3],
-            "region_code": ["R1"],
-        }
-    )
-    native = stamp_native_table(native_frame, retrieved_at)
-    catalogue_dir.parent.mkdir(parents=True, exist_ok=True)
-    native_path = catalogue_dir.parent / "native.parquet"
-    native.data.write_parquet(native_path)
-    native_bytes = native_path.read_bytes()
-    native_sha = hashlib.sha256(native_bytes).hexdigest()
-
-    native_rel = f"maintenance/catalogue/{provider_id}/official/native.parquet"
-    rev = "a" * 40
-    archive_rev = "b" * 40
-    manifest_sha = "c" * 64
-    base_prov = AcquisitionProvenance(
-        schema_version=2,
-        provider_id=provider_id,
-        native_table=NativeTableIdentity(
-            location_kind="retained",
-            repository_path=native_rel,
-            revision=rev,
-            sha256=native_sha,
-            byte_size=len(native_bytes),
-        ),
-        source_records=(
-            {
-                "source_id": provider_id,
-                "issuer": "Synthetic Hydrology Agency",
-                "acquisitions": (
-                    AcquisitionRecord(
-                        acquisition_id="stations_snapshot",
-                        method="http_request",
-                        instant_type="retrieval",
-                        description="Synthetic station list",
-                        requested_from=("https://example.test/stations",),
-                        retrieved_at_start=datetime(2026, 1, 1, tzinfo=UTC),
-                    ),
-                ),
-            },
-        ),
-        fact_bindings=(
-            FactBinding(
-                fact_group="source_stations",
-                facts=("source.station.registry",),
-                source_id=provider_id,
-                acquisition_id="stations_snapshot",
-            ),
-        ),
-        fact_universe=("source.station.registry",),
-    )
-    provenance = complete_transformed_fact_universe(
-        base_prov,
-        CATALOGUE_FACT_UNIVERSE,
-        transformation=Transformation(
-            name="synthetic_catalogue_harmonisation",
-            external_inputs=(ExternalFactReference(source_id=provider_id, fact="source.station.registry"),),
-        ),
-    )
-
-    repo = "https://github.com/RivRetrieve/RivRetrieve"
-    build_inputs = CatalogueBuildInputs(
-        build=CodeReference(
-            repository=repo,
-            revision=rev,
-            repository_path=f"src/rivretrieve/_internal/providers/{provider_id}/generate_catalogue.py",
-            symbol="write_catalogue",
-        ),
-        declarations=(
-            CodeReference(
-                repository=repo,
-                revision=rev,
-                repository_path=f"src/rivretrieve/_internal/providers/{provider_id}/origins.py",
-                symbol="build_acquisition_provenance",
-            ),
-            CodeReference(
-                repository=repo,
-                revision=rev,
-                repository_path=f"src/rivretrieve/_internal/providers/{provider_id}/origins.py",
-                symbol="STATION_METADATA_FIELDS",
-            ),
-            CodeReference(
-                repository=repo,
-                revision=rev,
-                repository_path=f"src/rivretrieve/_internal/providers/{provider_id}/generate_catalogue.py",
-                symbol="build_catalogue",
-            ),
-        ),
-        inputs=(
-            RetainedInputUse(
-                reference=ArchiveMemberReference(
-                    archive_repository="https://github.com/RivRetrieve/verification-evidence",
-                    archive_revision=archive_rev,
-                    collection_id=f"{provider_id}-native-v1",
-                    manifest_sha256=manifest_sha,
-                    artifact_id="official-native",
-                    role="derived_input",
-                    sha256=native_sha,
-                    byte_size=len(native_bytes),
-                ),
-                usage="native_table",
-                facts=("source.station.registry",),
-            ),
-        ),
-    )
-
-    origins = {
-        "provider_id": Authored(AuthoredValue(provider_id)),
-        "station_id": Field(NativeColumn("station_code")),
-        "latitude": Field(NativeColumn("lat")),
-        "longitude": Field(NativeColumn("lon")),
-        "crs": Documented(DocumentedValue("EPSG:4326"), Evidence("https://example.test/docs")),
-    }
-    facts = PhysicalFacts(
-        facts_id="unidentified",
-        quantity=known("discharge", "https://example.test/docs"),
-        frequency=known("P1D", "https://example.test/docs"),
-        statistic=known("mean", "https://example.test/docs"),
-        temporal_support=known("interval", "https://example.test/docs"),
-        time_zone=known("+00:00", "https://example.test/docs"),
-        source_unit=known("m3/s", "https://example.test/docs"),
-        normalized_unit="m3/s",
-    )
-    facts = facts.model_copy(update={"facts_id": stable_id(facts.model_dump_json(exclude={"facts_id"}))})
-    source_descriptions = SourceDescriptions(
-        provider_id=provider_id,
-        descriptions=(
-            SourceDescription(
-                product_id="discharge_daily_mean",
-                station_id="S1",
-                native_coordinate="Q",
-                identity=SourceIdentity(
-                    namespace=f"{provider_id}.q",
-                    published_id="Q",
-                    origin="mapping",
-                    evidence=("https://example.test/docs",),
-                ),
-                facts=(facts,),
-            ),
-        ),
-    )
-    products = pl.DataFrame(
-        [product_row(provider_id, "discharge_daily_mean", "Q", facts)],
-        schema=PRODUCT_CATALOG_SCHEMA.polars_schema,
-    )
-    stations = pl.DataFrame(
-        [{"provider_id": provider_id, "station_id": "S1", "latitude": 54.7, "longitude": 25.3, "crs": "EPSG:4326"}],
-        schema=STATION_CATALOG_SCHEMA.polars_schema,
-    )
-    station_products = pl.DataFrame(
-        [
-            {
-                "provider_id": provider_id,
-                "station_id": "S1",
-                "product_id": "discharge_daily_mean",
-                "availability": "available",
-                "availability_reason": "Synthetic test availability",
-                "published_record_start_date": None,
-                "published_record_end_date": None,
-                "last_catalogue_check": date(2026, 1, 1),
-            }
-        ],
-        schema=STATION_PRODUCT_CATALOG_SCHEMA.polars_schema,
-    )
-    provider_info: dict[str, object] = {
-        "provider_id": provider_id,
-        "name": "Synthetic Hydrology Agency",
-        "live_stations": False,
-        "live_products": False,
-        "live_station_products": False,
-        "bulk_observations": "none",
-        "catalogue_version": "2026-01-01",
-        "license": None,
-        "citation": None,
-    }
-    metadata_fields = (
-        StationMetadataField("station_label", "String", core_column="station_name"),
-        StationMetadataField("region_code", "String"),
-    )
-    publish_catalogue_dir(
-        catalogue_dir,
-        provider_info=provider_info,
-        products=products,
-        stations=stations,
-        station_products=station_products,
-        provenance=provenance,
-        origins=(origins,),
-        build_inputs=build_inputs,
-        native_table=native,
-        metadata_fields=metadata_fields,
-        source_descriptions=source_descriptions,
-        extra_files=extra_files,
-    )
-    assert json.loads((catalogue_dir / "provider.json").read_text())["provider_id"] == provider_id
 
 
 def test_synthetic_plugin_routes_every_public_verb_through_registry(
@@ -533,8 +290,8 @@ def test_synthetic_plugin_routes_every_public_verb_through_registry(
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
     live_cat = tmp_path / "zz_synth_live" / "catalogue"
     catonly_cat = tmp_path / "zz_synth_catonly" / "catalogue"
-    _write_synthetic_v4_catalogue(live_cat, "zz_synth_live")
-    _write_synthetic_v4_catalogue(catonly_cat, "zz_synth_catonly")
+    write_synthetic_v4_catalogue(live_cat, "zz_synth_live")
+    write_synthetic_v4_catalogue(catonly_cat, "zz_synth_catonly")
 
     cfg = ProviderConfig(
         zone=ZoneValue("+00:00"),
@@ -767,7 +524,7 @@ def test_synthetic_bulk_plugin_download_routes_through_registry(
 
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
     bulk_cat = tmp_path / "zz_synth_bulk" / "catalogue"
-    _write_synthetic_v4_catalogue(bulk_cat, "zz_synth_bulk")
+    write_synthetic_v4_catalogue(bulk_cat, "zz_synth_bulk")
     calls: list[str] = []
 
     cfg = ProviderConfig(
@@ -982,7 +739,7 @@ def test_registry_unregister_and_scoped_plugin_lifecycle(tmp_path: Path) -> None
 
     reg = ProviderRegistry()
     cat = tmp_path / "zz_scoped" / "catalogue"
-    _write_synthetic_v4_catalogue(cat, "zz_scoped")
+    write_synthetic_v4_catalogue(cat, "zz_scoped")
     plugin = ProviderPlugin(
         provider_id="zz_scoped",
         countries=("NOR",),
@@ -1012,7 +769,7 @@ def test_metadata_fields_all_skips_memory_only_provider_without_catalogue_path(t
     from rivretrieve._internal.registry import _registry
 
     cat = tmp_path / "zz_mem_only" / "catalogue"
-    _write_synthetic_v4_catalogue(cat, "zz_mem_only")
+    write_synthetic_v4_catalogue(cat, "zz_mem_only")
     artifact = replace(load_packaged_catalogue_artifact(cat, on_issue="raise"), catalogue_dir=None)
     _registry.register("zz_mem_only", artifact)
     try:
@@ -1057,7 +814,7 @@ def test_lazy_live_stages_validation_runs_once_per_handle(tmp_path: Path, monkey
     monkeypatch.setattr(registration, "_validate_live_stages_contract", _counting_validator)
 
     cat = tmp_path / "zz_cached_val" / "catalogue"
-    _write_synthetic_v4_catalogue(cat, "zz_cached_val")
+    write_synthetic_v4_catalogue(cat, "zz_cached_val")
     plugin = ProviderPlugin(
         provider_id="zz_cached_val",
         countries=("LTU",),
@@ -1083,7 +840,7 @@ def test_eager_disk_backed_plugin_supports_describe_and_bundle_provenance(tmp_pa
     from rivretrieve._internal.registry import _registry
 
     cat = tmp_path / "zz_eager_disk" / "catalogue"
-    _write_synthetic_v4_catalogue(cat, "zz_eager_disk")
+    write_synthetic_v4_catalogue(cat, "zz_eager_disk")
     plugin = ProviderPlugin(
         provider_id="zz_eager_disk",
         countries=("NOR",),

@@ -21,13 +21,29 @@ from rivretrieve._internal.providers.ba_fhmzbih import declaration as ba_declara
 from rivretrieve._internal.registry import ProviderRegistry, _registry
 from tests._catalogue_inputs import PackagedCatalogueInputs
 from tests._provenance import write_evidence_table
+from tests._synthetic import (
+    SyntheticCatalogueSpec,
+    SyntheticProviderFixture,
+    SyntheticStationSpec,
+    daily_discharge_product,
+)
 
 _SOURCE = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/ba_fhmzbih/catalogue"
 
 
+def _isolation_spec(provider_id: str = "zz_iso", *, extra_files=None) -> SyntheticCatalogueSpec:
+    return SyntheticCatalogueSpec(
+        provider_id=provider_id,
+        name="Synthetic Agency",
+        stations=(SyntheticStationSpec(station_id="S1", station_name="Alpha"),),
+        products=(daily_discharge_product(source_unit="m3/s"),),
+        extra_files=extra_files,
+    )
+
+
 @pytest.fixture
-def inputs(tmp_path):
-    path = copytree(_SOURCE, tmp_path / "catalogue")
+def inputs(synthetic_provider: SyntheticProviderFixture):
+    path = synthetic_provider.catalogue_dir(_isolation_spec())
     calls = []
 
     def load(path):
@@ -73,13 +89,13 @@ def test_same_size_same_mtime_change_revalidates_actual_bytes(inputs):
     file = path / "provider.json"
     old = file.read_bytes()
     stat = file.stat()
-    new = old.replace(b"Agencija", b"agencija")
+    new = old.replace(b"Synthetic", b"synthetic")
     assert new != old and len(new) == len(old)
     file.write_bytes(new)
     os.utime(file, ns=(stat.st_atime_ns, stat.st_mtime_ns))
     second = pool.load(path)
     assert second.provider_info["name"] != first.provider_info["name"]
-    assert second.provider_info["name"].startswith("agencija")
+    assert second.provider_info["name"].startswith("synthetic")
     assert len(calls) == 2
     _assert_equal(pool.load(path), second)
     assert len(calls) == 2
@@ -220,24 +236,35 @@ def test_every_loader_input_change_invalidates_a_warm_template(inputs, monkeypat
     assert len(reloaded) == len(filenames)
 
 
-@pytest.mark.parametrize("filename", ["station_metadata.parquet", "monitoring_locations.json"])
+@pytest.mark.parametrize("filename", ["station_metadata.parquet", "extra_support.json"])
 @pytest.mark.parametrize("operation", ["change", "remove"])
-def test_descriptor_inputs_do_not_reuse_changed_support_files(tmp_path, monkeypatch, filename, operation):
+def test_descriptor_inputs_do_not_reuse_changed_support_files(
+    monkeypatch,
+    synthetic_provider: SyntheticProviderFixture,
+    filename,
+    operation,
+):
+    from types import SimpleNamespace
+
     from tests import test_catalogue_descriptor as descriptor
 
-    path = copytree(descriptor._path("usgs_nwis"), tmp_path / "catalogue")
+    path = synthetic_provider.catalogue_dir(
+        _isolation_spec("zz_desc_iso", extra_files={"extra_support.json": b'{"ok":true}'})
+    )
+    stub_plugin = SimpleNamespace(origins={"stations": {}}, extra_packaged_files=("extra_support.json",))
     monkeypatch.setattr(descriptor, "_path", lambda _: path)
+    monkeypatch.setattr(descriptor, "try_load_catalogue_plugin", lambda _: stub_plugin)
     monkeypatch.setattr(descriptor, "_INPUTS_CACHE", {})
-    original = descriptor._inputs("usgs_nwis")[2][filename]
+    original = descriptor._inputs("zz_desc_iso")[2][filename]
     file = path / filename
     if operation == "remove":
         file.unlink()
         with pytest.raises(FileNotFoundError):
-            descriptor._inputs("usgs_nwis")
+            descriptor._inputs("zz_desc_iso")
     else:
         changed = original + b"changed"
         file.write_bytes(changed)
-        assert descriptor._inputs("usgs_nwis")[2][filename] == changed
+        assert descriptor._inputs("zz_desc_iso")[2][filename] == changed
 
 
 def test_installed_verification_preserves_worker_thread_partition(tmp_path, monkeypatch):

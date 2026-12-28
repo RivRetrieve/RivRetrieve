@@ -1,18 +1,18 @@
+from __future__ import annotations
+
 from datetime import date
-from types import SimpleNamespace
+from pathlib import Path
 
 import pytest
 
 from rivretrieve._internal import bulk
+from tests._synthetic import SyntheticProviderFixture, bulk_stage_spec, catalogue_only_spec
 
 
-def test_insufficient_space_refuses_before_http_client_or_cache_creation(tmp_path, monkeypatch) -> None:
-    store = tmp_path / "cache" / "ca_eccc" / "store"
-    monkeypatch.setattr(
-        bulk,
-        "_bulk_registration",
-        lambda provider: ("ca_eccc", bulk.ObservationStoreConfig(1, 1000), store, SimpleNamespace()),
-    )
+def test_insufficient_space_refuses_before_http_client_or_cache_creation(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    mounted = synthetic_provider.mount_bulk(bulk_stage_spec("zz_bulk_space"), required_free_bytes=1000)
     client_created = False
 
     def client_factory():
@@ -22,7 +22,7 @@ def test_insufficient_space_refuses_before_http_client_or_cache_creation(tmp_pat
 
     with pytest.raises(bulk.InsufficientDiskSpaceError) as exc_info:
         bulk._download(
-            "ca_eccc",
+            "zz_bulk_space",
             free_space_probe=lambda path: 999,
             client_factory=client_factory,
             today=date(2026, 1, 1),
@@ -33,37 +33,25 @@ def test_insufficient_space_refuses_before_http_client_or_cache_creation(tmp_pat
     assert "1000 bytes" in str(exc_info.value)
     assert "999 bytes" in str(exc_info.value)
     assert client_created is False
-    assert not (tmp_path / "cache").exists()
+    assert not mounted.cache_root.exists()
 
 
-def test_download_refuses_non_bulk_provider(monkeypatch) -> None:
-    monkeypatch.setattr(bulk, "_ensure_default_providers_registered", lambda: None)
-
-    class Handle:
-        provider_id = "usgs_nwis"
-        _store_config = None
-        _store_root = None
-        _bulk_operations = None
-
-    monkeypatch.setattr(bulk._registry, "get", lambda provider: Handle())
+def test_download_refuses_non_bulk_provider(synthetic_provider: SyntheticProviderFixture) -> None:
+    synthetic_provider.mount_catalogue_only(catalogue_only_spec("zz_non_bulk"))
     with pytest.raises(bulk.BulkOperationsUnavailableError, match="only for bulk providers"):
-        bulk.download("usgs_nwis")
+        bulk.download("zz_non_bulk")
 
 
-def test_clear_cache_is_idempotent_and_confined_to_store(tmp_path, monkeypatch) -> None:
-    store = tmp_path / "ca_eccc" / "store"
+def test_clear_cache_is_idempotent_and_confined_to_store(synthetic_provider: SyntheticProviderFixture) -> None:
+    mounted = synthetic_provider.mount_bulk(bulk_stage_spec("zz_bulk_clear"))
+    store = Path(mounted.store_root)
     store.mkdir(parents=True)
     (store / "partition.parquet").write_bytes(b"1234")
-    neighbour = tmp_path / "ca_eccc" / "publisher.zip"
+    neighbour = store.parent / "publisher.zip"
     neighbour.write_bytes(b"publisher")
-    monkeypatch.setattr(
-        bulk,
-        "_cache_registration",
-        lambda provider: ("ca_eccc", store),
-    )
 
-    first = bulk.clear_cache("ca_eccc")
-    second = bulk.clear_cache("ca_eccc")
+    first = bulk.clear_cache("zz_bulk_clear")
+    second = bulk.clear_cache("zz_bulk_clear")
 
     assert first.existed is True
     assert first.bytes_freed == 4
@@ -71,8 +59,12 @@ def test_clear_cache_is_idempotent_and_confined_to_store(tmp_path, monkeypatch) 
     assert neighbour.read_bytes() == b"publisher"
 
 
-def test_clear_cache_removes_exact_pending_namespace_without_following_symlinks(tmp_path, monkeypatch) -> None:
-    store = tmp_path / "ca_eccc" / "store"
+def test_clear_cache_removes_exact_pending_namespace_without_following_symlinks(
+    tmp_path: Path,
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    mounted = synthetic_provider.mount_bulk(bulk_stage_spec("zz_bulk_pending"))
+    store = Path(mounted.store_root)
     store.mkdir(parents=True)
     (store / "partition.parquet").write_bytes(b"1234")
     base = store.parent / "publisher-artifact.download"
@@ -86,13 +78,8 @@ def test_clear_cache_removes_exact_pending_namespace_without_following_symlinks(
     unrelated = store.parent / "publisher.zip"
     unrelated.write_bytes(b"neighbour")
     expected_bytes = 4 + 3 + 5 + link.lstat().st_size
-    monkeypatch.setattr(
-        bulk,
-        "_cache_registration",
-        lambda provider: ("ca_eccc", store),
-    )
 
-    result = bulk.clear_cache("ca_eccc")
+    result = bulk.clear_cache("zz_bulk_pending")
 
     assert result.existed is True
     assert result.bytes_freed == expected_bytes
@@ -105,8 +92,11 @@ def test_clear_cache_removes_exact_pending_namespace_without_following_symlinks(
     assert not link.exists() and not link.is_symlink()
 
 
-def test_clear_cache_refuses_unexpected_directory_before_deleting_any_evidence(tmp_path, monkeypatch) -> None:
-    store = tmp_path / "pl_imgw" / "store"
+def test_clear_cache_refuses_unexpected_directory_before_deleting_any_evidence(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    mounted = synthetic_provider.mount_bulk(bulk_stage_spec("zz_bulk_dir"))
+    store = Path(mounted.store_root)
     store.mkdir(parents=True)
     sentinel = store / "previous.parquet"
     sentinel.write_bytes(b"prior")
@@ -114,36 +104,34 @@ def test_clear_cache_refuses_unexpected_directory_before_deleting_any_evidence(t
     pending.write_bytes(b"artifact")
     unexpected = store.parent / "publisher-artifact.download-codz_2022_02.zip"
     unexpected.mkdir()
-    monkeypatch.setattr(
-        bulk,
-        "_cache_registration",
-        lambda provider: ("pl_imgw", store),
-    )
 
     with pytest.raises(bulk.BulkArtifactCleanupRefusedError, match="unexpected directory"):
-        bulk.clear_cache("pl_imgw")
+        bulk.clear_cache("zz_bulk_dir")
 
     assert sentinel.read_bytes() == b"prior"
     assert pending.read_bytes() == b"artifact"
     assert unexpected.is_dir()
 
 
-def test_clear_cache_refuses_symlinked_pending_namespace_root(tmp_path, monkeypatch) -> None:
+def test_clear_cache_refuses_symlinked_pending_namespace_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
     evidence = outside / "publisher-artifact.download"
     evidence.write_bytes(b"external")
-    provider_root = tmp_path / "ca_eccc"
+    provider_root = tmp_path / "zz_bulk_symlink"
     provider_root.symlink_to(outside, target_is_directory=True)
     store = provider_root / "store"
     monkeypatch.setattr(
         bulk,
         "_cache_registration",
-        lambda provider: ("ca_eccc", store),
+        lambda provider: ("zz_bulk_symlink", store),
     )
 
     with pytest.raises(bulk.BulkArtifactCleanupRefusedError, match="symlinked pending-download namespace"):
-        bulk.clear_cache("ca_eccc")
+        bulk.clear_cache("zz_bulk_symlink")
 
     assert evidence.read_bytes() == b"external"
     assert provider_root.is_symlink()

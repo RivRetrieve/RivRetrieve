@@ -13,39 +13,138 @@ from rivretrieve._internal.driver import drive
 from rivretrieve._internal.driver.contributions import _combine_replacements
 from rivretrieve._internal.engine import (
     ObservationRequest,
+    Payload,
     RequestedWindow,
     SourceAcquisition,
+    SourceCallOrigin,
     SourceCoordinates,
+    UnknownOriginFact,
     WindowEndpoint,
     WithIssues,
     _make_fetch_window,
 )
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.cz_chmi.declaration import declaration
-from rivretrieve._internal.providers.cz_chmi.parse import parse
-from rivretrieve._internal.source_series import OutcomeStatus
+from rivretrieve._internal.source_series import (
+    InventoryCompleteness,
+    InventorySnapshot,
+    OutcomeStatus,
+    ParsedSeries,
+    RetrievalOutcome,
+    SeriesScope,
+    SeriesWindow,
+    stable_id,
+)
 from rivretrieve._internal.store import StoreReader, StoreRoot
 from rivretrieve._internal.time_axis import TimeAxis
 from tests._planner_helpers import StaticAcquisitionPlanner
-from tests.test_chmi_source_boundary_isolation import _payload
+from tests._synthetic import (
+    DEFAULT_RETRIEVED_AT,
+    SyntheticObservationRow,
+    build_live_stages,
+    live_hydro_spec,
+    synthetic_json_document,
+    synthetic_series_payload,
+)
 from tests.test_source_series_store import _success
 
+_SPEC = live_hydro_spec("zz_comp", source_unit="m3/s")
+_STAGES = build_live_stages(_SPEC)
+_PRODUCT = ProductId("discharge_daily_mean")
+_STATION = "S1"
 
-def single_payload(retained_evidence_root):
-    payload = _payload(retained_evidence_root)
-    return replace(
-        payload,
-        station_products=(("0-203-1-000400", ProductId("discharge_daily_mean")),),
-        source_coordinates=SourceCoordinates(replace(payload.source_coordinates.value, ts_con_ids=("QD",))),
+
+def parse(payload: Payload, config) -> ParsedSeries:
+    document = json.loads(payload.content.decode("utf-8"))
+    if "series" not in document:
+        station, product = payload.station_products[0]
+        window = SeriesWindow(
+            start=datetime.fromisoformat(payload.fetch_window.start.isoformat()),
+            end=datetime.fromisoformat(payload.fetch_window.end.isoformat()),
+            axis=payload.acquisition_axis,
+        )
+        retrieved_at = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
+        product_spec = _SPEC.product_by_id(str(product))
+        entry = next(
+            item for item in _SPEC.resolved_series() if item.station_id == station and item.product_id == str(product)
+        )
+        definition = entry.source_series(_SPEC.provider_id, product_spec)
+        facts_id = definition.facts[0].facts_id
+        outcome = RetrievalOutcome(
+            outcome_id=stable_id(payload.acquisition_id, definition.series_id, "unsupported"),
+            series_id=definition.series_id,
+            station_id=station,
+            product_id=str(product),
+            window=window,
+            status=OutcomeStatus.UNSUPPORTED,
+            facts_ids=(facts_id,),
+            reason="Synthetic payload missing series structure",
+            calls=(payload.acquisition_id,),
+            retrieved_at=retrieved_at,
+        )
+        inventory = InventorySnapshot(
+            snapshot_id=stable_id(payload.acquisition_id, "inventory", station, str(product), "unsupported"),
+            scope=SeriesScope(provider_ids=(_SPEC.provider_id,), station_ids=(station,), product_ids=(str(product),)),
+            members=(definition.series_id,),
+            member_facts=((definition.series_id, (facts_id,)),),
+            completeness=InventoryCompleteness.INCOMPLETE,
+            access="product",
+            origin="response",
+            acquired_at=retrieved_at,
+            window=window,
+            evidence=(f"call:{payload.acquisition_id}",),
+            reason="Synthetic payload missing series structure",
+        )
+        return ParsedSeries(
+            rows=_STAGES.parse(replace(payload, content=b'{"series":[]}'), config).rows,
+            series=(definition,),
+            inventories=(inventory,),
+            outcomes=(outcome,),
+        )
+    return _STAGES.parse(payload, config)
+
+
+def single_payload() -> Payload:
+    body = synthetic_json_document(
+        [
+            synthetic_series_payload(
+                station_id=_STATION,
+                product_id=str(_PRODUCT),
+                published_id="ts-s1-daily",
+                variant="ts-s1-daily",
+                observations=[
+                    SyntheticObservationRow(time=datetime(2023, 6, 1), value=12.5, time_zone="+01:00"),
+                    SyntheticObservationRow(time=datetime(2023, 6, 2), value=14.0, time_zone="+01:00"),
+                ],
+            )
+        ]
+    )
+    window = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2023, 6, 1)),
+        WindowEndpoint.from_datetime(datetime(2023, 6, 2, 23, 59, 59, 999999)),
+    )
+    return Payload(
+        source_coordinates=_STAGES.config.products[_PRODUCT].coordinates,
+        station_products=((_STATION, _PRODUCT),),
+        fetch_window=window,
+        content=json.dumps(body, separators=(",", ":")).encode("utf-8"),
+        origin=SourceCallOrigin(
+            "https://example.test/observations",
+            {"station_id": _STATION, "product_id": str(_PRODUCT)},
+            200,
+            DEFAULT_RETRIEVED_AT,
+            "application/json",
+            UnknownOriginFact(),
+            UnknownOriginFact(),
+        ),
+        prerequisite_calls=(),
     )
 
 
 def run(store, payloads):
-    stages = declaration.observations.stages
     provider = SimpleNamespace(
-        config=stages.config,
-        window_declarations=stages.window_declarations,
+        config=_STAGES.config,
+        window_declarations=_STAGES.window_declarations,
         request_planner=StaticAcquisitionPlanner(
             lambda _needs, _config: payloads if isinstance(payloads, SourceAcquisition) else WithIssues(payloads)
         ),
@@ -53,15 +152,15 @@ def run(store, payloads):
     )
     return drive(
         ObservationRequest(
-            ProviderId("cz_chmi"),
-            ("0-203-1-000400",),
-            (ProductId("discharge_daily_mean"),),
+            ProviderId(_SPEC.provider_id),
+            (_STATION,),
+            (_PRODUCT,),
             RequestedWindow(
                 WindowEndpoint.from_datetime(datetime(2023, 6, 1)), WindowEndpoint.from_datetime(datetime(2023, 6, 2))
             ),
         ),
         provider,
-        provenance=ObservationProvenance(source="CHMI", provider_id=ProviderId("cz_chmi")),
+        provenance=ObservationProvenance(source="Synthetic", provider_id=ProviderId(_SPEC.provider_id)),
         cache="refresh",
         store=StoreRoot(store),
         receipts=ReceiptMode.INCLUDE,
@@ -69,23 +168,21 @@ def run(store, payloads):
 
 
 @pytest.mark.parametrize("failed_first", [False, True])
-@pytest.mark.recorded("tests/test_data/cz_chmi_0-203-1-000400_DQ_2023.recording.json")
-def test_overlapping_failure_fallback_is_order_independent(retained_evidence_root, tmp_path, failed_first):
-    payload = single_payload(retained_evidence_root)
+def test_overlapping_failure_fallback_is_order_independent(tmp_path, failed_first):
+    payload = single_payload()
     held = run(tmp_path / "store", (payload,))
     failed = replace(payload, content=b"{}", acquisition_id="failed")
     fresh = replace(payload, acquisition_id="fresh")
     result = run(tmp_path / "store", (failed, fresh) if failed_first else (fresh, failed))
     assert_frame_equal(result.canonical_rows, held.canonical_rows)
-    manifest = StoreReader().status(StoreRoot(tmp_path / "store"), ProviderId("cz_chmi")).manifest
+    manifest = StoreReader().status(StoreRoot(tmp_path / "store"), ProviderId(_SPEC.provider_id)).manifest
     assert len(manifest.coverage) == 1
     assert manifest.coverage[0].outcome_id == held.outcomes[0].outcome_id
     assert any(item.status is OutcomeStatus.UNSUPPORTED for item in result.outcomes)
 
 
-@pytest.mark.recorded("tests/test_data/cz_chmi_0-203-1-000400_DQ_2023.recording.json")
-def test_equal_failed_bytes_and_timestamps_keep_distinct_calls_and_inventories(retained_evidence_root, tmp_path):
-    payload = replace(single_payload(retained_evidence_root), content=b"{}")
+def test_equal_failed_bytes_and_timestamps_keep_distinct_calls_and_inventories(tmp_path):
+    payload = replace(single_payload(), content=b"{}")
     result = run(
         tmp_path / "store", (replace(payload, acquisition_id="first"), replace(payload, acquisition_id="second"))
     )
@@ -99,13 +196,12 @@ def test_equal_failed_bytes_and_timestamps_keep_distinct_calls_and_inventories(r
 
 def test_unknown_series_failed_request_keeps_call_and_interval(tmp_path):
     from rivretrieve._internal.source_acquisition import FailedSourceRequest, SourceRequestTarget
-    from rivretrieve._internal.source_series import SeriesWindow
     from rivretrieve._internal.transport import HttpMethod, TransportFailure, TransportFailureReason, TransportRequest
 
     request = TransportRequest(HttpMethod.GET, "https://example.test/observations")
     event = FailedSourceRequest(
         "unknown-failure",
-        SourceRequestTarget("0-203-1-000400", "discharge_daily_mean"),
+        SourceRequestTarget(_STATION, str(_PRODUCT)),
         SeriesWindow(start=datetime(2023, 6, 1), end=datetime(2023, 6, 2)),
         request,
         TransportFailure(request, TransportFailureReason.HTTP_STATUS, 1, status_code=503),
@@ -118,27 +214,23 @@ def test_unknown_series_failed_request_keeps_call_and_interval(tmp_path):
 
 
 @pytest.mark.parametrize(("failure_kind", "failed_first"), [("unknown", False), ("partial", False), ("partial", True)])
-@pytest.mark.recorded("tests/test_data/cz_chmi_0-203-1-000400_DQ_2023.recording.json")
-def test_failed_overlap_returned_rows_agree_with_persisted_replacement(
-    retained_evidence_root, tmp_path, failed_first, failure_kind
-):
+def test_failed_overlap_returned_rows_agree_with_persisted_replacement(tmp_path, failed_first, failure_kind):
     from rivretrieve._internal.source_acquisition import FailedSourceRequest, SourceRequestTarget
-    from rivretrieve._internal.source_series import SeriesWindow
     from rivretrieve._internal.transport import HttpMethod, TransportFailure, TransportFailureReason, TransportRequest
 
-    payload = single_payload(retained_evidence_root)
+    payload = single_payload()
     store = tmp_path / "store"
     held = run(store, (payload,))
     document = json.loads(payload.content)
-    for member in document["tsList"]:
-        for row in member["tsData"]["data"]["values"]:
-            row[1] = 999
+    for member in document["series"]:
+        for row in member["observations"]:
+            row["value"] = 999.0
     fresh = replace(payload, content=json.dumps(document).encode(), acquisition_id="new-values")
     if failure_kind == "unknown":
         request = TransportRequest(HttpMethod.GET, "https://example.test/observations")
         event = FailedSourceRequest(
             "unknown-failure",
-            SourceRequestTarget("0-203-1-000400", "discharge_daily_mean"),
+            SourceRequestTarget(_STATION, str(_PRODUCT)),
             SeriesWindow(start=datetime(2023, 6, 1), end=datetime(2023, 6, 2, 23, 59, 59, 999999)),
             request,
             TransportFailure(request, TransportFailureReason.HTTP_STATUS, 1, status_code=503),
@@ -166,10 +258,7 @@ def test_failed_overlap_returned_rows_agree_with_persisted_replacement(
 
 
 @pytest.mark.parametrize("overlap", [False, True])
-@pytest.mark.recorded("tests/test_data/cz_chmi_0-203-1-000400_DQ_2023.recording.json")
-def test_snapshot_contributions_keep_distinct_key_groups_and_acquisition_vintages(
-    retained_evidence_root, tmp_path, monkeypatch, overlap
-):
+def test_snapshot_contributions_keep_distinct_key_groups_and_acquisition_vintages(tmp_path, monkeypatch, overlap):
     from rivretrieve._internal.issues import FatalContractError
 
     original_parse = parse
@@ -184,7 +273,7 @@ def test_snapshot_contributions_keep_distinct_key_groups_and_acquisition_vintage
         )
 
     monkeypatch.setattr("tests.test_acquisition_composition.parse", snapshot_parse)
-    payload = single_payload(retained_evidence_root)
+    payload = single_payload()
     first_time = datetime(2026, 9, 28, tzinfo=UTC)
     second_time = datetime(2026, 9, 29, tzinfo=UTC)
     payloads = (
@@ -197,7 +286,7 @@ def test_snapshot_contributions_keep_distinct_key_groups_and_acquisition_vintage
         return
     result = run(tmp_path / "store", payloads)
     assert result.canonical_rows.height == 2
-    manifest = StoreReader().status(StoreRoot(tmp_path / "store"), ProviderId("cz_chmi")).manifest
+    manifest = StoreReader().status(StoreRoot(tmp_path / "store"), ProviderId(_SPEC.provider_id)).manifest
     assert manifest.coverage == ()
     assert {key[1].day: item.retrieved_at for item in manifest.outcomes for key in item.observation_keys} == {
         1: first_time,
@@ -206,18 +295,13 @@ def test_snapshot_contributions_keep_distinct_key_groups_and_acquisition_vintage
 
 
 @pytest.mark.parametrize("defect", ["mixed_failure", "unknown_offset"])
-@pytest.mark.recorded("tests/test_data/cz_chmi_0-203-1-000400_DQ_2023.recording.json")
-def test_incompatible_axis_evidence_is_fatal_before_cache_mutation(
-    retained_evidence_root, tmp_path, monkeypatch, defect
-):
+def test_incompatible_axis_evidence_is_fatal_before_cache_mutation(tmp_path, monkeypatch, defect):
     from rivretrieve._internal.issues import FatalContractError
     from rivretrieve._internal.source_acquisition import FailedSourceRequest, SourceRequestTarget
-    from rivretrieve._internal.source_series import SeriesWindow
-    from rivretrieve._internal.time_axis import TimeAxis
     from rivretrieve._internal.transport import HttpMethod, TransportFailure, TransportFailureReason, TransportRequest
 
     store = tmp_path / "store"
-    payload = single_payload(retained_evidence_root)
+    payload = single_payload()
     run(store, (payload,))
     before = {path.relative_to(store): path.read_bytes() for path in store.rglob("*") if path.is_file()}
     original_parse = parse
@@ -240,7 +324,7 @@ def test_incompatible_axis_evidence_is_fatal_before_cache_mutation(
         request = TransportRequest(HttpMethod.GET, "https://example.test/observations")
         failure = FailedSourceRequest(
             "native-failure",
-            SourceRequestTarget("0-203-1-000400", "discharge_daily_mean"),
+            SourceRequestTarget(_STATION, str(_PRODUCT)),
             SeriesWindow(start=datetime(2023, 6, 1), end=datetime(2023, 6, 2)),
             request,
             TransportFailure(request, TransportFailureReason.HTTP_STATUS, 1, status_code=503),
@@ -255,10 +339,8 @@ def test_incompatible_axis_evidence_is_fatal_before_cache_mutation(
     assert {path.relative_to(store): path.read_bytes() for path in store.rglob("*") if path.is_file()} == before
 
 
-@pytest.mark.recorded("tests/test_data/cz_chmi_0-203-1-000400_DQ_2023.recording.json")
-def test_fresh_successful_payloads_cannot_mix_axes_for_one_series_fact(retained_evidence_root, tmp_path, monkeypatch):
+def test_fresh_successful_payloads_cannot_mix_axes_for_one_series_fact(tmp_path, monkeypatch):
     from rivretrieve._internal.issues import FatalContractError
-    from rivretrieve._internal.time_axis import TimeAxis
 
     original_parse = parse
 
@@ -280,7 +362,7 @@ def test_fresh_successful_payloads_cannot_mix_axes_for_one_series_fact(retained_
         )
 
     monkeypatch.setattr("tests.test_acquisition_composition.parse", axis_parse)
-    payload = single_payload(retained_evidence_root)
+    payload = single_payload()
     with pytest.raises(FatalContractError, match="cannot mix acquisition time axes"):
         run(tmp_path / "store", (payload, replace(payload, acquisition_id="utc")))
     assert not (tmp_path / "store").exists()
@@ -492,7 +574,7 @@ def test_invalid_failed_dependency_is_fatal_before_store_publication(tmp_path, d
     request = TransportRequest(HttpMethod.GET, "https://example.test/observations")
     event = FailedSourceRequest(
         "failed",
-        SourceRequestTarget("0-203-1-000400", "discharge_daily_mean"),
+        SourceRequestTarget(_STATION, str(_PRODUCT)),
         SeriesWindow(start=datetime(2023, 6, 1), end=datetime(2023, 6, 2)),
         request,
         TransportFailure(request, TransportFailureReason.HTTP_STATUS, 1, status_code=503),

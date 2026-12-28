@@ -1,33 +1,22 @@
-from collections.abc import Callable
-from pathlib import Path
+"""Bulk store consent gate : AbsentStore × Fetch → BulkStoreMissingIssue."""
 
-from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
+from __future__ import annotations
+
 from rivretrieve._internal.observations import ReceiptMode
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.ca_eccc.declaration import declaration
-from rivretrieve._internal.providers.registration import BulkStore
 from rivretrieve._internal.registry import ProviderRegistry
-from rivretrieve._internal.store import StoreRoot
+from tests._synthetic import SyntheticProviderFixture, bulk_stage_spec
 
 
 def test_absent_store_fetch_returns_download_issue_without_creating_cache(
-    tmp_path: Path,
-    stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     registry = ProviderRegistry()
-    operations = declaration.observations
-    assert isinstance(operations, BulkStore)
-    store = StoreRoot(tmp_path / "cache" / "ca_eccc" / "store")
-    handle = registry.register(
-        "ca_eccc",
-        stub_packaged_catalogue_artifact("ca_eccc"),
-        bulk_config=operations.config,
-        observation_store=store,
-        bulk_operations=operations,
-    )
+    spec = bulk_stage_spec("zz_bulk_consent", station_id="B1")
+    mounted = synthetic_provider.mount_bulk(spec, precompile=False, registry=registry)
 
-    result = handle.observations(
-        stations="01AA001",
+    result = mounted.handle.observations(
+        stations="B1",
         products=ProductId("discharge_daily_mean"),
         start="2020-01-01",
         end="2020-01-02",
@@ -37,5 +26,5 @@ def test_absent_store_fetch_returns_download_issue_without_creating_cache(
 
     assert result.data.is_empty()
     assert [issue.code for issue in result.issues] == ["bulk.store_missing"]
-    assert 'rivretrieve.download("ca_eccc")' in result.issues[0].message
-    assert not (tmp_path / "cache").exists()
+    assert 'rivretrieve.download("zz_bulk_consent")' in result.issues[0].message
+    assert not mounted.cache_root.exists()

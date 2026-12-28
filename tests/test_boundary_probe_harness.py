@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -10,18 +11,6 @@ import polars as pl
 import pytest
 
 import rivretrieve as rr
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    BoundaryProbe,
-    BoundaryProbeContractError,
-    BoundaryProbeHarness,
-    StoreBoundaryProbe,
-    WallClockExpectation,
-    manifest_boundary_obligations,
-    run_manifest_boundary_probes,
-)
 from rivretrieve._internal.discovery import EmptySelectionError
 from rivretrieve._internal.engine import (
     Payload,
@@ -33,10 +22,38 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-from rivretrieve._internal.providers.registration import load_manifest
+from rivretrieve._internal.providers.plugin import ProviderPlugin, load_all_provider_plugins
+from rivretrieve._internal.providers.registration import (
+    BulkStore,
+    CatalogueOnly,
+    DeclaredProvider,
+    LiveStages,
+    ProviderDeclaration,
+    load_manifest,
+)
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
 from rivretrieve._internal.store import StoreQuery, StoreRoot
+from rivretrieve._internal.store.integrity import seal_store
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    BoundaryProbe,
+    BoundaryProbeContractError,
+    BoundaryProbeHarness,
+    StoreBoundaryProbe,
+    WallClockExpectation,
+    manifest_boundary_obligations,
+    run_manifest_boundary_probes,
+)
+from tests._synthetic import (
+    SyntheticProviderFixture,
+    bulk_stage_spec,
+    catalogue_only_spec,
+    default_bulk_stage_rows,
+    live_hydro_spec,
+)
 
 _PROVIDER = ProviderId("provider")
 _PRODUCT = ProductId("flow_instantaneous")
@@ -69,6 +86,31 @@ def _frame() -> pl.DataFrame:
             "time_zone": ["+01:00", "+01:00"],
             "value": [10.0, 11.0],
         }
+    )
+
+
+def _replaying_live_probe(provider_id: ProviderId, product_id: ProductId) -> BoundaryProbe:
+    def run_probe(replay: ReplayTransport) -> pl.DataFrame:
+        replay.send(
+            TransportRequest(
+                HttpMethod.GET,
+                "https://source.test/observations",
+                params={"start": "2026-01-01", "end": "2026-01-02"},
+            )
+        )
+        return _frame()
+
+    return BoundaryProbe(provider_id, product_id, (_recording(),), _ASSERTIONS, run_probe)
+
+
+def _as_legacy_declared(plugin: ProviderPlugin) -> DeclaredProvider:
+    return DeclaredProvider(
+        plugin.provider_id,
+        ProviderDeclaration(
+            catalogue=plugin.catalogue,
+            observations=plugin.observations,
+            service_policies=plugin.service_policies,
+        ),
     )
 
 
@@ -158,9 +200,34 @@ def test_unprobed_provider_product_is_refused_by_name_without_running_other_prob
     assert ran is False
 
 
+def test_unexpected_extra_probe_is_refused_naming_provider_product_without_running() -> None:
+    ran = False
+
+    def run_probe(_replay: object) -> pl.DataFrame:
+        nonlocal ran
+        ran = True
+        return _frame()
+
+    extra_probe = BoundaryProbe(
+        ProviderId("unexpected_provider"),
+        ProductId("unexpected_product"),
+        (_recording(),),
+        _ASSERTIONS,
+        run_probe,
+    )
+    harness = BoundaryProbeHarness(((_PROVIDER, _PRODUCT),))
+
+    with pytest.raises(
+        BoundaryProbeContractError,
+        match="not for a ported provider-product: unexpected_provider/unexpected_product",
+    ):
+        harness.register(extra_probe)
+
+    assert ran is False
+
+
 def test_registered_probe_replays_and_checks_the_three_literals() -> None:
     def run_probe(replay: object) -> pl.DataFrame:
-        # The runner resolves the recorded interaction through replay.
         assert isinstance(replay, ReplayTransport)
         replay.send(
             TransportRequest(
@@ -177,6 +244,32 @@ def test_registered_probe_replays_and_checks_the_three_literals() -> None:
     (result,) = harness.run()
 
     assert result.equals(_frame())
+
+
+def test_probe_assertion_mismatch_reports_provider_product_and_reason() -> None:
+    mismatched_assertions = {
+        **_ASSERTIONS,
+        READING_COUNT: 3,
+    }
+
+    def run_probe(replay: ReplayTransport) -> pl.DataFrame:
+        replay.send(
+            TransportRequest(
+                HttpMethod.GET,
+                "https://source.test/observations",
+                params={"start": "2026-01-01", "end": "2026-01-02"},
+            )
+        )
+        return _frame()
+
+    harness = BoundaryProbeHarness(((_PROVIDER, _PRODUCT),))
+    harness.register(BoundaryProbe(_PROVIDER, _PRODUCT, (_recording(),), mismatched_assertions, run_probe))
+
+    with pytest.raises(
+        BoundaryProbeContractError,
+        match="provider/flow_instantaneous reading_count differs: expected 3, got 2",
+    ):
+        harness.run()
 
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
@@ -228,420 +321,7 @@ def test_probe_that_does_not_replay_its_recording_is_refused() -> None:
         harness.run()
 
 
-def test_manifest_declarations_define_every_observation_product_obligation() -> None:
-    obligations = manifest_boundary_obligations(load_manifest(BUILTIN_PROVIDER_IDS))
-    assert obligations == (
-        (ProviderId("ar_ina"), ProductId("discharge_daily_mean")),
-        (ProviderId("ar_ina"), ProductId("discharge_instantaneous")),
-        (ProviderId("ar_ina"), ProductId("discharge_monthly_max")),
-        (ProviderId("ar_ina"), ProductId("discharge_monthly_mean")),
-        (ProviderId("ar_ina"), ProductId("discharge_monthly_min")),
-        (ProviderId("ar_ina"), ProductId("stage_4hourly")),
-        (ProviderId("ar_ina"), ProductId("stage_daily_mean")),
-        (ProviderId("ar_ina"), ProductId("stage_hourly")),
-        (ProviderId("ar_ina"), ProductId("stage_instantaneous")),
-        (ProviderId("ar_ina"), ProductId("stage_monthly_max")),
-        (ProviderId("ar_ina"), ProductId("stage_monthly_mean")),
-        (ProviderId("ar_ina"), ProductId("stage_monthly_min")),
-        (ProviderId("ar_ina"), ProductId("stage_weekly_mean")),
-        (ProviderId("ar_snih"), ProductId("discharge_annual_max_daily_mean")),
-        (ProviderId("ar_snih"), ProductId("discharge_annual_min_daily_mean")),
-        (ProviderId("ar_snih"), ProductId("discharge_daily_max_instantaneous")),
-        (ProviderId("ar_snih"), ProductId("discharge_daily_mean")),
-        (ProviderId("ar_snih"), ProductId("discharge_daily_min_instantaneous")),
-        (ProviderId("ar_snih"), ProductId("discharge_monthly_mean")),
-        (ProviderId("ar_snih"), ProductId("stage")),
-        (ProviderId("ar_snih"), ProductId("stage_telemetry_raw")),
-        (ProviderId("ar_snih"), ProductId("water_temperature")),
-        (ProviderId("at_ehyd"), ProductId("owf_abfl_monatsmaxima")),
-        (ProviderId("at_ehyd"), ProductId("owf_abfl_monatsminima")),
-        (ProviderId("at_ehyd"), ProductId("owf_abfl_tagesmittel")),
-        (ProviderId("at_ehyd"), ProductId("owf_wasserst_monatsmaxima")),
-        (ProviderId("at_ehyd"), ProductId("owf_wasserst_monatsminima")),
-        (ProviderId("at_ehyd"), ProductId("owf_wasserst_tagesmittel")),
-        (ProviderId("at_ehyd"), ProductId("owf_wassertemp_monatsmittel")),
-        (ProviderId("at_ehyd"), ProductId("pegel_bgis_abfluss")),
-        (ProviderId("at_ehyd"), ProductId("pegel_bgis_wasserstand")),
-        (ProviderId("at_ehyd"), ProductId("pegel_longterm_abfluss")),
-        (ProviderId("at_ehyd"), ProductId("pegel_longterm_wasserstand")),
-        (ProviderId("au_bom"), ProductId("discharge_daily_max")),
-        (ProviderId("au_bom"), ProductId("discharge_daily_mean_09hr")),
-        (ProviderId("au_bom"), ProductId("discharge_daily_mean_24hr")),
-        (ProviderId("au_bom"), ProductId("discharge_daily_min")),
-        (ProviderId("au_bom"), ProductId("discharge_hourly_mean")),
-        (ProviderId("au_bom"), ProductId("discharge_monthly_mean")),
-        (ProviderId("au_bom"), ProductId("discharge_yearly_mean")),
-        (ProviderId("au_bom"), ProductId("stage_daily_max")),
-        (ProviderId("au_bom"), ProductId("stage_daily_mean")),
-        (ProviderId("au_bom"), ProductId("stage_daily_min")),
-        (ProviderId("au_bom"), ProductId("stage_hourly_mean")),
-        (ProviderId("au_bom"), ProductId("stage_monthly_mean")),
-        (ProviderId("au_bom"), ProductId("stage_yearly_mean")),
-        (ProviderId("au_bom"), ProductId("water_temperature_daily_max")),
-        (ProviderId("au_bom"), ProductId("water_temperature_daily_mean")),
-        (ProviderId("au_bom"), ProductId("water_temperature_daily_min")),
-        (ProviderId("au_bom"), ProductId("water_temperature_monthly_mean")),
-        (ProviderId("au_bom"), ProductId("water_temperature_yearly_mean")),
-        (ProviderId("ba_fhmzbih"), ProductId("discharge_reported")),
-        (ProviderId("ba_fhmzbih"), ProductId("stage_reported")),
-        (ProviderId("ba_fhmzbih"), ProductId("water_temperature_reported")),
-        (ProviderId("be_wal"), ProductId("discharge_complete")),
-        (ProviderId("be_wal"), ProductId("discharge_daily_max")),
-        (ProviderId("be_wal"), ProductId("discharge_daily_mean")),
-        (ProviderId("be_wal"), ProductId("discharge_daily_min")),
-        (ProviderId("be_wal"), ProductId("discharge_hourly_max")),
-        (ProviderId("be_wal"), ProductId("discharge_hourly_mean")),
-        (ProviderId("be_wal"), ProductId("discharge_hourly_min")),
-        (ProviderId("be_wal"), ProductId("discharge_monthly_max")),
-        (ProviderId("be_wal"), ProductId("discharge_monthly_mean")),
-        (ProviderId("be_wal"), ProductId("discharge_monthly_min")),
-        (ProviderId("be_wal"), ProductId("discharge_ultrasonic_complete")),
-        (ProviderId("be_wal"), ProductId("discharge_ultrasonic_daily_max")),
-        (ProviderId("be_wal"), ProductId("discharge_ultrasonic_daily_mean")),
-        (ProviderId("be_wal"), ProductId("discharge_ultrasonic_daily_min")),
-        (ProviderId("be_wal"), ProductId("discharge_ultrasonic_hourly_max")),
-        (ProviderId("be_wal"), ProductId("discharge_ultrasonic_hourly_mean")),
-        (ProviderId("be_wal"), ProductId("discharge_ultrasonic_hourly_min")),
-        (ProviderId("be_wal"), ProductId("discharge_ultrasonic_monthly_max")),
-        (ProviderId("be_wal"), ProductId("discharge_ultrasonic_monthly_mean")),
-        (ProviderId("be_wal"), ProductId("discharge_ultrasonic_monthly_min")),
-        (ProviderId("be_wal"), ProductId("discharge_ultrasonic_yearly_max")),
-        (ProviderId("be_wal"), ProductId("discharge_ultrasonic_yearly_mean")),
-        (ProviderId("be_wal"), ProductId("discharge_ultrasonic_yearly_min")),
-        (ProviderId("be_wal"), ProductId("discharge_yearly_max")),
-        (ProviderId("be_wal"), ProductId("discharge_yearly_mean")),
-        (ProviderId("be_wal"), ProductId("discharge_yearly_min")),
-        (ProviderId("be_wal"), ProductId("stage_absolute_complete")),
-        (ProviderId("be_wal"), ProductId("stage_absolute_daily_max")),
-        (ProviderId("be_wal"), ProductId("stage_absolute_daily_mean")),
-        (ProviderId("be_wal"), ProductId("stage_absolute_daily_min")),
-        (ProviderId("be_wal"), ProductId("stage_absolute_hourly_max")),
-        (ProviderId("be_wal"), ProductId("stage_absolute_hourly_mean")),
-        (ProviderId("be_wal"), ProductId("stage_absolute_hourly_min")),
-        (ProviderId("be_wal"), ProductId("stage_absolute_monthly_max")),
-        (ProviderId("be_wal"), ProductId("stage_absolute_monthly_mean")),
-        (ProviderId("be_wal"), ProductId("stage_absolute_monthly_min")),
-        (ProviderId("be_wal"), ProductId("stage_absolute_yearly_max")),
-        (ProviderId("be_wal"), ProductId("stage_absolute_yearly_mean")),
-        (ProviderId("be_wal"), ProductId("stage_absolute_yearly_min")),
-        (ProviderId("be_wal"), ProductId("stage_complete")),
-        (ProviderId("be_wal"), ProductId("stage_daily_max")),
-        (ProviderId("be_wal"), ProductId("stage_daily_mean")),
-        (ProviderId("be_wal"), ProductId("stage_daily_min")),
-        (ProviderId("be_wal"), ProductId("stage_hourly_max")),
-        (ProviderId("be_wal"), ProductId("stage_hourly_mean")),
-        (ProviderId("be_wal"), ProductId("stage_hourly_min")),
-        (ProviderId("be_wal"), ProductId("stage_monthly_max")),
-        (ProviderId("be_wal"), ProductId("stage_monthly_mean")),
-        (ProviderId("be_wal"), ProductId("stage_monthly_min")),
-        (ProviderId("be_wal"), ProductId("stage_yearly_max")),
-        (ProviderId("be_wal"), ProductId("stage_yearly_mean")),
-        (ProviderId("be_wal"), ProductId("stage_yearly_min")),
-        (ProviderId("be_wal"), ProductId("water_temperature_complete")),
-        (ProviderId("be_wal"), ProductId("water_temperature_daily_max")),
-        (ProviderId("be_wal"), ProductId("water_temperature_daily_mean")),
-        (ProviderId("be_wal"), ProductId("water_temperature_daily_min")),
-        (ProviderId("be_wal"), ProductId("water_temperature_hourly_max")),
-        (ProviderId("be_wal"), ProductId("water_temperature_hourly_mean")),
-        (ProviderId("be_wal"), ProductId("water_temperature_hourly_min")),
-        (ProviderId("be_wal"), ProductId("water_temperature_monthly_max")),
-        (ProviderId("be_wal"), ProductId("water_temperature_monthly_mean")),
-        (ProviderId("be_wal"), ProductId("water_temperature_monthly_min")),
-        (ProviderId("bg_nimh"), ProductId("discharge_daily_instantaneous")),
-        (ProviderId("bg_nimh"), ProductId("stage_daily_instantaneous")),
-        (ProviderId("br_ana"), ProductId("discharge_daily_mean_bruto")),
-        (ProviderId("br_ana"), ProductId("discharge_daily_mean_consistido")),
-        (ProviderId("br_ana"), ProductId("discharge_instantaneous")),
-        (ProviderId("br_ana"), ProductId("stage_daily_mean_bruto")),
-        (ProviderId("br_ana"), ProductId("stage_daily_mean_consistido")),
-        (ProviderId("br_ana"), ProductId("stage_instantaneous")),
-        (ProviderId("ca_eccc"), ProductId("discharge_daily_mean")),
-        (ProviderId("ca_eccc"), ProductId("stage_daily_mean")),
-        (ProviderId("ch_foen"), ProductId("discharge_10min_mean")),
-        (ProviderId("ch_foen"), ProductId("discharge_1day_max")),
-        (ProviderId("ch_foen"), ProductId("discharge_1day_mean")),
-        (ProviderId("ch_foen"), ProductId("discharge_1day_min")),
-        (ProviderId("ch_foen"), ProductId("discharge_1hour_mean")),
-        (ProviderId("ch_foen"), ProductId("discharge_1month_max")),
-        (ProviderId("ch_foen"), ProductId("discharge_1month_mean")),
-        (ProviderId("ch_foen"), ProductId("discharge_1month_min")),
-        (ProviderId("ch_foen"), ProductId("discharge_1year_max")),
-        (ProviderId("ch_foen"), ProductId("discharge_1year_mean")),
-        (ProviderId("ch_foen"), ProductId("discharge_1year_min")),
-        (ProviderId("ch_foen"), ProductId("discharge_recent")),
-        (ProviderId("ch_foen"), ProductId("stage_10min_mean")),
-        (ProviderId("ch_foen"), ProductId("stage_1day_max")),
-        (ProviderId("ch_foen"), ProductId("stage_1day_mean")),
-        (ProviderId("ch_foen"), ProductId("stage_1day_min")),
-        (ProviderId("ch_foen"), ProductId("stage_1hour_mean")),
-        (ProviderId("ch_foen"), ProductId("stage_1month_max")),
-        (ProviderId("ch_foen"), ProductId("stage_1month_mean")),
-        (ProviderId("ch_foen"), ProductId("stage_1month_min")),
-        (ProviderId("ch_foen"), ProductId("stage_1year_max")),
-        (ProviderId("ch_foen"), ProductId("stage_1year_mean")),
-        (ProviderId("ch_foen"), ProductId("stage_1year_min")),
-        (ProviderId("ch_foen"), ProductId("stage_recent")),
-        (ProviderId("ch_foen"), ProductId("water_temperature_10min_mean")),
-        (ProviderId("ch_foen"), ProductId("water_temperature_1day_max")),
-        (ProviderId("ch_foen"), ProductId("water_temperature_1day_mean")),
-        (ProviderId("ch_foen"), ProductId("water_temperature_1day_min")),
-        (ProviderId("ch_foen"), ProductId("water_temperature_1hour_mean")),
-        (ProviderId("ch_foen"), ProductId("water_temperature_1month_max")),
-        (ProviderId("ch_foen"), ProductId("water_temperature_1month_mean")),
-        (ProviderId("ch_foen"), ProductId("water_temperature_1month_min")),
-        (ProviderId("ch_foen"), ProductId("water_temperature_1year_max")),
-        (ProviderId("ch_foen"), ProductId("water_temperature_1year_mean")),
-        (ProviderId("ch_foen"), ProductId("water_temperature_1year_min")),
-        (ProviderId("ch_foen"), ProductId("water_temperature_recent")),
-        (ProviderId("cl_dga"), ProductId("discharge_daily")),
-        (ProviderId("cl_dga"), ProductId("discharge_monthly_mean")),
-        (ProviderId("co_ideam"), ProductId("caudal_h")),
-        (ProviderId("co_ideam"), ProductId("nivel_h")),
-        (ProviderId("co_ideam"), ProductId("nv_media_a")),
-        (ProviderId("co_ideam"), ProductId("nv_media_d")),
-        (ProviderId("co_ideam"), ProductId("nv_media_m")),
-        (ProviderId("co_ideam"), ProductId("nv_mn_a")),
-        (ProviderId("co_ideam"), ProductId("nv_mn_d")),
-        (ProviderId("co_ideam"), ProductId("nv_mn_m")),
-        (ProviderId("co_ideam"), ProductId("nv_mx_a")),
-        (ProviderId("co_ideam"), ProductId("nv_mx_d")),
-        (ProviderId("co_ideam"), ProductId("nv_mx_m")),
-        (ProviderId("co_ideam"), ProductId("q_media_a")),
-        (ProviderId("co_ideam"), ProductId("q_media_d")),
-        (ProviderId("co_ideam"), ProductId("q_media_m")),
-        (ProviderId("co_ideam"), ProductId("q_mn_a")),
-        (ProviderId("co_ideam"), ProductId("q_mn_d")),
-        (ProviderId("co_ideam"), ProductId("q_mn_m")),
-        (ProviderId("co_ideam"), ProductId("q_mx_a")),
-        (ProviderId("co_ideam"), ProductId("q_mx_d")),
-        (ProviderId("co_ideam"), ProductId("q_mx_m")),
-        (ProviderId("cz_chmi"), ProductId("discharge_daily_mean")),
-        (ProviderId("cz_chmi"), ProductId("discharge_hourly_mean")),
-        (ProviderId("cz_chmi"), ProductId("stage_daily_mean")),
-        (ProviderId("cz_chmi"), ProductId("stage_hourly_mean")),
-        (ProviderId("cz_chmi"), ProductId("water_temperature_daily_mean")),
-        (ProviderId("de_bayern"), ProductId("discharge_daily_max")),
-        (ProviderId("de_bayern"), ProductId("discharge_daily_mean")),
-        (ProviderId("de_bayern"), ProductId("discharge_daily_min")),
-        (ProviderId("de_bayern"), ProductId("discharge_subdaily")),
-        (ProviderId("de_bayern"), ProductId("stage_daily_max")),
-        (ProviderId("de_bayern"), ProductId("stage_daily_mean")),
-        (ProviderId("de_bayern"), ProductId("stage_daily_min")),
-        (ProviderId("de_bayern"), ProductId("stage_subdaily")),
-        (ProviderId("de_bayern"), ProductId("temperature_daily_max")),
-        (ProviderId("de_bayern"), ProductId("temperature_daily_mean")),
-        (ProviderId("de_bayern"), ProductId("temperature_daily_min")),
-        (ProviderId("de_bayern"), ProductId("temperature_subdaily")),
-        (ProviderId("de_niwis"), ProductId("abfluss")),
-        (ProviderId("de_niwis"), ProductId("wasserstand")),
-        (ProviderId("de_pegelonline"), ProductId("Q")),
-        (ProviderId("de_pegelonline"), ProductId("TRM")),
-        (ProviderId("de_pegelonline"), ProductId("TRM_WT")),
-        (ProviderId("de_pegelonline"), ProductId("W")),
-        (ProviderId("de_pegelonline"), ProductId("WT")),
-        (ProviderId("de_rlp"), ProductId("P15_Q")),
-        (ProviderId("de_rlp"), ProductId("P15_W")),
-        (ProviderId("de_rlp"), ProductId("PTM_Q")),
-        (ProviderId("de_rlp"), ProductId("PTM_W")),
-        (ProviderId("dk_vanda"), ProductId("discharge")),
-        (ProviderId("dk_vanda"), ProductId("stage")),
-        (ProviderId("dk_vanda"), ProductId("temperature")),
-        (ProviderId("ee_est"), ProductId("discharge_daily_max")),
-        (ProviderId("ee_est"), ProductId("discharge_daily_mean")),
-        (ProviderId("ee_est"), ProductId("discharge_daily_min")),
-        (ProviderId("ee_est"), ProductId("discharge_hourly_max")),
-        (ProviderId("ee_est"), ProductId("discharge_hourly_mean")),
-        (ProviderId("ee_est"), ProductId("discharge_hourly_min")),
-        (ProviderId("ee_est"), ProductId("stage_daily_max")),
-        (ProviderId("ee_est"), ProductId("stage_daily_mean")),
-        (ProviderId("ee_est"), ProductId("stage_daily_min")),
-        (ProviderId("ee_est"), ProductId("stage_hourly_max")),
-        (ProviderId("ee_est"), ProductId("stage_hourly_mean")),
-        (ProviderId("ee_est"), ProductId("stage_hourly_min")),
-        (ProviderId("ee_est"), ProductId("water_temperature_daily_max")),
-        (ProviderId("ee_est"), ProductId("water_temperature_daily_mean")),
-        (ProviderId("ee_est"), ProductId("water_temperature_daily_min")),
-        (ProviderId("ee_est"), ProductId("water_temperature_hourly_max")),
-        (ProviderId("ee_est"), ProductId("water_temperature_hourly_mean")),
-        (ProviderId("ee_est"), ProductId("water_temperature_hourly_min")),
-        (ProviderId("es_aca"), ProductId("5min_discharge")),
-        (ProviderId("es_aca"), ProductId("5min_stage")),
-        (ProviderId("es_aca"), ProductId("daily_discharge")),
-        (ProviderId("es_aca"), ProductId("daily_stage")),
-        (ProviderId("es_cedex"), ProductId("altura")),
-        (ProviderId("es_cedex"), ProductId("caudal")),
-        (ProviderId("fi_syke"), ProductId("discharge_reported")),
-        (ProviderId("fi_syke"), ProductId("stage_reported")),
-        (ProviderId("fi_syke"), ProductId("water_temperature_reported")),
-        (ProviderId("fr_hubeau"), ProductId("discharge_daily_max")),
-        (ProviderId("fr_hubeau"), ProductId("discharge_daily_mean")),
-        (ProviderId("fr_hubeau"), ProductId("stage_daily_max")),
-        (ProviderId("fr_hubeau"), ProductId("water_temperature_reported")),
-        (ProviderId("fr_hydroportail"), ProductId("discharge_instantaneous")),
-        (ProviderId("fr_hydroportail"), ProductId("stage_instantaneous")),
-        (ProviderId("ie_opw"), ProductId("discharge_daily_max")),
-        (ProviderId("ie_opw"), ProductId("discharge_daily_mean")),
-        (ProviderId("ie_opw"), ProductId("discharge_daily_min")),
-        (ProviderId("ie_opw"), ProductId("discharge_instantaneous")),
-        (ProviderId("ie_opw"), ProductId("stage_daily_max")),
-        (ProviderId("ie_opw"), ProductId("stage_daily_mean")),
-        (ProviderId("ie_opw"), ProductId("stage_daily_min")),
-        (ProviderId("ie_opw"), ProductId("stage_instantaneous")),
-        (ProviderId("ie_opw"), ProductId("water_temperature_daily_max")),
-        (ProviderId("ie_opw"), ProductId("water_temperature_daily_mean")),
-        (ProviderId("ie_opw"), ProductId("water_temperature_daily_min")),
-        (ProviderId("ie_opw"), ProductId("water_temperature_instantaneous")),
-        (ProviderId("il_iwa"), ProductId("hidrograph_event_discharge")),
-        (ProviderId("il_iwa"), ProductId("hidrograph_event_stage")),
-        (ProviderId("il_iwa"), ProductId("level_discharge_daily_discharge")),
-        (ProviderId("il_iwa"), ProductId("maxdischarge_annual_peak_discharge")),
-        (ProviderId("il_iwa"), ProductId("maxdischarge_annual_peak_stage")),
-        (ProviderId("is_imo"), ProductId("Q_U_FULL_SITE")),
-        (ProviderId("is_imo"), ProductId("Q_U_FULL_STATION")),
-        (ProviderId("is_imo"), ProductId("TWATER_L")),
-        (ProviderId("is_imo"), ProductId("W_L_BR_S")),
-        (ProviderId("is_imo"), ProductId("W_L_LB_S")),
-        (ProviderId("is_imo"), ProductId("W_L_LB_S1")),
-        (ProviderId("is_imo"), ProductId("W_L_LB_S2")),
-        (ProviderId("is_imo"), ProductId("W_L_RD")),
-        (ProviderId("is_imo"), ProductId("W_L_SK")),
-        (ProviderId("is_imo"), ProductId("W_L_SK2")),
-        (ProviderId("is_imo"), ProductId("W_U_FULL_STATION")),
-        (ProviderId("it_arpae"), ProductId("discharge_daily_mean")),
-        (ProviderId("it_arpae"), ProductId("discharge_daily_mean_realtime")),
-        (ProviderId("it_arpae"), ProductId("discharge_subdaily_realtime")),
-        (ProviderId("it_arpae"), ProductId("stage_daily_noon")),
-        (ProviderId("it_arpae"), ProductId("stage_subdaily_telemetry")),
-        (ProviderId("it_arpae"), ProductId("water_temperature_subdaily_realtime")),
-        (ProviderId("it_bolzano"), ProductId("Q")),
-        (ProviderId("it_bolzano"), ProductId("W")),
-        (ProviderId("it_bolzano"), ProductId("WT")),
-        (ProviderId("it_piemonte"), ProductId("discharge_annual_max")),
-        (ProviderId("it_piemonte"), ProductId("discharge_annual_mean")),
-        (ProviderId("it_piemonte"), ProductId("discharge_annual_min")),
-        (ProviderId("it_piemonte"), ProductId("discharge_annual_peak")),
-        (ProviderId("it_piemonte"), ProductId("discharge_canal_daily_mean")),
-        (ProviderId("it_piemonte"), ProductId("discharge_daily_mean")),
-        (ProviderId("it_piemonte"), ProductId("discharge_monthly_max")),
-        (ProviderId("it_piemonte"), ProductId("discharge_monthly_mean")),
-        (ProviderId("it_piemonte"), ProductId("discharge_monthly_min")),
-        (ProviderId("it_piemonte"), ProductId("discharge_natural_annual_max")),
-        (ProviderId("it_piemonte"), ProductId("discharge_natural_annual_mean")),
-        (ProviderId("it_piemonte"), ProductId("discharge_natural_annual_min")),
-        (ProviderId("it_piemonte"), ProductId("discharge_natural_daily_mean")),
-        (ProviderId("it_piemonte"), ProductId("discharge_natural_monthly_max")),
-        (ProviderId("it_piemonte"), ProductId("discharge_natural_monthly_mean")),
-        (ProviderId("it_piemonte"), ProductId("discharge_natural_monthly_min")),
-        (ProviderId("it_piemonte"), ProductId("discharge_river_annual_max")),
-        (ProviderId("it_piemonte"), ProductId("discharge_river_annual_mean")),
-        (ProviderId("it_piemonte"), ProductId("discharge_river_annual_min")),
-        (ProviderId("it_piemonte"), ProductId("discharge_river_monthly_max")),
-        (ProviderId("it_piemonte"), ProductId("discharge_river_monthly_mean")),
-        (ProviderId("it_piemonte"), ProductId("discharge_river_monthly_min")),
-        (ProviderId("it_piemonte"), ProductId("stage_canal_daily")),
-        (ProviderId("it_piemonte"), ProductId("stage_daily")),
-        (ProviderId("it_piemonte"), ProductId("stage_hourly_realtime")),
-        (ProviderId("it_sir"), ProductId("discharge_daily")),
-        (ProviderId("it_sir"), ProductId("stage_daily")),
-        (ProviderId("it_sir"), ProductId("stage_daily_historical")),
-        (ProviderId("lt_lhmt"), ProductId("discharge_daily_mean")),
-        (ProviderId("lt_lhmt"), ProductId("stage_daily_mean")),
-        (ProviderId("lv_lvgmc"), ProductId("stage_hourly_mean")),
-        (ProviderId("lv_lvgmc"), ProductId("water_temperature_hourly_mean")),
-        (ProviderId("nl_rws"), ProductId("discharge_m3s_gem24h")),
-        (ProviderId("nl_rws"), ProductId("discharge_m3s_nvt")),
-        (ProviderId("nl_rws"), ProductId("stage_nap_gem24h")),
-        (ProviderId("nl_rws"), ProductId("stage_nap_nvt")),
-        (ProviderId("nl_rws"), ProductId("stage_plaatslr_nvt")),
-        (ProviderId("nl_rws"), ProductId("stage_taw_nvt")),
-        (ProviderId("nl_rws"), ProductId("water_temperature_gem24h")),
-        (ProviderId("nl_rws"), ProductId("water_temperature_nvt")),
-        (ProviderId("no_nve"), ProductId("discharge_daily_mean")),
-        (ProviderId("no_nve"), ProductId("discharge_hourly_mean")),
-        (ProviderId("no_nve"), ProductId("discharge_instantaneous")),
-        (ProviderId("no_nve"), ProductId("stage_daily_mean")),
-        (ProviderId("no_nve"), ProductId("stage_hourly_mean")),
-        (ProviderId("no_nve"), ProductId("stage_instantaneous")),
-        (ProviderId("no_nve"), ProductId("water_temperature_daily_mean")),
-        (ProviderId("no_nve"), ProductId("water_temperature_hourly_mean")),
-        (ProviderId("no_nve"), ProductId("water_temperature_instantaneous")),
-        (ProviderId("pe_senamhi"), ProductId("monthly_archive_n_niv_inst_00")),
-        (ProviderId("pe_senamhi"), ProductId("monthly_archive_n_niv_inst_10")),
-        (ProviderId("pe_senamhi"), ProductId("monthly_archive_n_nivelagua")),
-        (ProviderId("pe_senamhi"), ProductId("monthly_archive_n_nivelmedio")),
-        (ProviderId("pe_senamhi"), ProductId("monthly_archive_nivel_del_rio_06h")),
-        (ProviderId("pe_senamhi"), ProductId("monthly_archive_nivel_del_rio_10h")),
-        (ProviderId("pe_senamhi"), ProductId("monthly_archive_nivel_del_rio_14h")),
-        (ProviderId("pe_senamhi"), ProductId("monthly_archive_nivel_del_rio_18h")),
-        (ProviderId("pe_senamhi"), ProductId("monthly_archive_nivel_del_rio_promedio")),
-        (ProviderId("pe_senamhi"), ProductId("phisis_daily_flow")),
-        (ProviderId("pe_senamhi"), ProductId("phisis_daily_level")),
-        (ProviderId("pe_senamhi"), ProductId("phisis_daily_level_above_sea_level")),
-        (ProviderId("pe_senamhi"), ProductId("phisis_hourly_flow")),
-        (ProviderId("pe_senamhi"), ProductId("phisis_hourly_level")),
-        (ProviderId("pe_senamhi"), ProductId("phisis_hourly_level_above_sea_level")),
-        (ProviderId("pl_imgw"), ProductId("discharge_daily")),
-        (ProviderId("pl_imgw"), ProductId("stage_daily")),
-        (ProviderId("pl_imgw"), ProductId("water_temperature_daily")),
-        (ProviderId("se_smhi"), ProductId("discharge_15min")),
-        (ProviderId("se_smhi"), ProductId("discharge_daily")),
-        (ProviderId("se_smhi"), ProductId("discharge_monthly")),
-        (ProviderId("se_smhi"), ProductId("water_temperature")),
-        (ProviderId("si_arso"), ProductId("archive_discharge_daily")),
-        (ProviderId("si_arso"), ProductId("archive_discharge_monthly_max")),
-        (ProviderId("si_arso"), ProductId("archive_discharge_monthly_min")),
-        (ProviderId("si_arso"), ProductId("archive_stage_daily")),
-        (ProviderId("si_arso"), ProductId("archive_stage_monthly_max")),
-        (ProviderId("si_arso"), ProductId("archive_stage_monthly_min")),
-        (ProviderId("si_arso"), ProductId("archive_temperature_daily")),
-        (ProviderId("si_arso"), ProductId("archive_temperature_monthly_max")),
-        (ProviderId("si_arso"), ProductId("archive_temperature_monthly_min")),
-        (ProviderId("si_arso"), ProductId("operational_discharge_10min")),
-        (ProviderId("si_arso"), ProductId("operational_discharge_30min")),
-        (ProviderId("si_arso"), ProductId("operational_discharge_hourly")),
-        (ProviderId("si_arso"), ProductId("operational_stage_10min")),
-        (ProviderId("si_arso"), ProductId("operational_stage_30min")),
-        (ProviderId("si_arso"), ProductId("operational_stage_hourly")),
-        (ProviderId("si_arso"), ProductId("operational_temperature_10min")),
-        (ProviderId("si_arso"), ProductId("operational_temperature_30min")),
-        (ProviderId("si_arso"), ProductId("operational_temperature_hourly")),
-        (ProviderId("th_thaiwater"), ProductId("discharge_reported")),
-        (ProviderId("th_thaiwater"), ProductId("stage_reported")),
-        (ProviderId("uk_ea"), ProductId("discharge_15min_instantaneous")),
-        (ProviderId("uk_ea"), ProductId("discharge_daily_max")),
-        (ProviderId("uk_ea"), ProductId("discharge_daily_mean")),
-        (ProviderId("uk_ea"), ProductId("discharge_daily_min")),
-        (ProviderId("uk_ea"), ProductId("stage_15min_instantaneous")),
-        (ProviderId("uk_ea"), ProductId("stage_daily_max")),
-        (ProviderId("uk_ea"), ProductId("stage_daily_min")),
-        (ProviderId("uk_ea"), ProductId("water_temperature_15min_instantaneous")),
-        (ProviderId("uk_ea"), ProductId("water_temperature_daily_max")),
-        (ProviderId("uk_ea"), ProductId("water_temperature_daily_mean")),
-        (ProviderId("uk_ea"), ProductId("water_temperature_daily_min")),
-        (ProviderId("uk_nrfa"), ProductId("amax-flow")),
-        (ProviderId("uk_nrfa"), ProductId("amax-stage")),
-        (ProviderId("uk_nrfa"), ProductId("gauging-flow")),
-        (ProviderId("uk_nrfa"), ProductId("gauging-stage")),
-        (ProviderId("uk_nrfa"), ProductId("gdf")),
-        (ProviderId("uk_nrfa"), ProductId("gmf")),
-        (ProviderId("uk_nrfa"), ProductId("ndf")),
-        (ProviderId("uk_nrfa"), ProductId("nmf")),
-        (ProviderId("uk_nrfa"), ProductId("pot-flow")),
-        (ProviderId("uk_nrfa"), ProductId("pot-stage")),
-        (ProviderId("usgs_nwis"), ProductId("discharge_daily_mean")),
-        (ProviderId("usgs_nwis"), ProductId("discharge_instantaneous")),
-        (ProviderId("usgs_nwis"), ProductId("stage_daily_max")),
-        (ProviderId("usgs_nwis"), ProductId("stage_daily_mean")),
-        (ProviderId("usgs_nwis"), ProductId("stage_daily_min")),
-        (ProviderId("usgs_nwis"), ProductId("stage_instantaneous")),
-    )
-
-
 def test_store_boundary_probe_reads_validated_store_at_declared_query(tmp_path: Path) -> None:
-    import shutil
-
-    from rivretrieve._internal.store.integrity import seal_store
-
     fixture = Path(__file__).parent / "test_data" / "source_series_store_conformance" / "valid_future_austria"
     store = StoreRoot(tmp_path / "store")
     shutil.copytree(fixture, store)
@@ -690,47 +370,261 @@ def test_store_probe_query_must_match_registered_provider_product() -> None:
         BoundaryProbeHarness(((_PROVIDER, _PRODUCT),)).register(probe)
 
 
-def test_manifest_probe_run_refuses_missing_declared_products_by_name() -> None:
-    declared = load_manifest(BUILTIN_PROVIDER_IDS)
+def test_plugin_obligations_cover_live_bulk_and_exclude_catalogue_only(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    live = synthetic_provider.mount_live(live_hydro_spec("zz_probe_live"))
+    bulk = synthetic_provider.mount_bulk(bulk_stage_spec("zz_probe_bulk"))
+    cat_only = synthetic_provider.mount_catalogue_only(catalogue_only_spec("zz_probe_catonly"))
+
+    assert manifest_boundary_obligations(live.plugin) == (
+        (ProviderId("zz_probe_live"), ProductId("discharge_daily_mean")),
+        (ProviderId("zz_probe_live"), ProductId("discharge_instantaneous")),
+    )
+    assert manifest_boundary_obligations(bulk.plugin) == (
+        (ProviderId("zz_probe_bulk"), ProductId("discharge_daily_mean")),
+        (ProviderId("zz_probe_bulk"), ProductId("stage_daily_mean")),
+    )
+    assert manifest_boundary_obligations(cat_only.plugin) == ()
+    assert manifest_boundary_obligations((live.plugin, bulk.plugin, cat_only.plugin)) == (
+        (ProviderId("zz_probe_live"), ProductId("discharge_daily_mean")),
+        (ProviderId("zz_probe_live"), ProductId("discharge_instantaneous")),
+        (ProviderId("zz_probe_bulk"), ProductId("discharge_daily_mean")),
+        (ProviderId("zz_probe_bulk"), ProductId("stage_daily_mean")),
+    )
+
+
+def test_plugin_probe_run_executes_live_and_bulk_and_skips_catalogue_only(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    live = synthetic_provider.mount_live(live_hydro_spec("zz_probe_live"))
+    bulk = synthetic_provider.mount_bulk(
+        bulk_stage_spec("zz_probe_bulk"),
+        rows=default_bulk_stage_rows(),
+        precompile=True,
+    )
+    cat_only = synthetic_provider.mount_catalogue_only(catalogue_only_spec("zz_probe_catonly"))
+
+    live_probes = (
+        _replaying_live_probe(live.provider_id, ProductId("discharge_daily_mean")),
+        _replaying_live_probe(live.provider_id, ProductId("discharge_instantaneous")),
+    )
+    bulk_assertions = {
+        READING_COUNT: 1,
+        FIRST_WALL_CLOCK_TIME: WallClockExpectation("2020-01-01T00:00:00", "+00:00"),
+        LAST_WALL_CLOCK_TIME: WallClockExpectation("2020-01-01T00:00:00", "+00:00"),
+    }
+    bulk_probes = tuple(
+        StoreBoundaryProbe(
+            provider_id=bulk.provider_id,
+            product_id=product_id,
+            query=StoreQuery(
+                store=bulk.store_root,
+                provider_id=bulk.provider_id,
+                stations=("B1",),
+                products=(product_id,),
+                start=datetime(2020, 1, 1),
+                end=datetime(2020, 1, 1),
+            ),
+            assertions=bulk_assertions,
+        )
+        for product_id in (ProductId("discharge_daily_mean"), ProductId("stage_daily_mean"))
+    )
+
+    assert len(run_manifest_boundary_probes(live.plugin, live_probes)) == 2
+    assert len(run_manifest_boundary_probes(bulk.plugin, bulk_probes)) == 2
+    assert run_manifest_boundary_probes(cat_only.plugin, ()) == ()
+    results = run_manifest_boundary_probes(
+        (live.plugin, bulk.plugin, cat_only.plugin),
+        (*live_probes, *bulk_probes),
+    )
+    assert len(results) == 4
+
+
+def test_plugin_probe_run_refuses_missing_declared_products_by_name(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    live = synthetic_provider.mount_live(live_hydro_spec("zz_probe_live"))
+    bulk = synthetic_provider.mount_bulk(bulk_stage_spec("zz_probe_bulk"))
+    cat_only = synthetic_provider.mount_catalogue_only(catalogue_only_spec("zz_probe_catonly"))
 
     with pytest.raises(BoundaryProbeContractError) as exc_info:
-        run_manifest_boundary_probes(declared, ())
+        run_manifest_boundary_probes((live.plugin, bulk.plugin, cat_only.plugin), ())
 
     message = str(exc_info.value)
-    assert "ca_eccc/discharge_daily_mean" in message
-    assert "pl_imgw/water_temperature_daily" in message
-    assert "usgs_nwis/stage_instantaneous" in message
+    assert "zz_probe_live/discharge_daily_mean" in message
+    assert "zz_probe_live/discharge_instantaneous" in message
+    assert "zz_probe_bulk/discharge_daily_mean" in message
+    assert "zz_probe_bulk/stage_daily_mean" in message
+    assert "zz_probe_catonly" not in message
 
 
-def test_manifest_obligation_refuses_wrong_evidence_kind_before_execution() -> None:
-    provider_id = ProviderId("usgs_nwis")
-    product_id = ProductId("discharge_instantaneous")
-    store_probe = StoreBoundaryProbe(
-        provider_id,
-        product_id,
+def test_plugin_probe_run_refuses_unexpected_extra_probe(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    live = synthetic_provider.mount_live(live_hydro_spec("zz_probe_live"))
+    cat_only = synthetic_provider.mount_catalogue_only(catalogue_only_spec("zz_probe_catonly"))
+    ran = False
+
+    def run_extra(_replay: ReplayTransport) -> pl.DataFrame:
+        nonlocal ran
+        ran = True
+        return _frame()
+
+    extra_probe = BoundaryProbe(
+        cat_only.provider_id,
+        ProductId("discharge_daily_mean"),
+        (_recording(),),
+        _ASSERTIONS,
+        run_extra,
+    )
+
+    with pytest.raises(
+        BoundaryProbeContractError,
+        match="not for a ported provider-product: zz_probe_catonly/discharge_daily_mean",
+    ):
+        run_manifest_boundary_probes((live.plugin, cat_only.plugin), (extra_probe,))
+
+    assert ran is False
+
+
+def test_plugin_obligation_refuses_wrong_evidence_kind_before_execution(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    live = synthetic_provider.mount_live(live_hydro_spec("zz_probe_live"))
+    bulk = synthetic_provider.mount_bulk(bulk_stage_spec("zz_probe_bulk"))
+
+    store_probe_for_live = StoreBoundaryProbe(
+        live.provider_id,
+        ProductId("discharge_instantaneous"),
         StoreQuery(
             store=StoreRoot(Path("must-not-be-read")),
-            provider_id=provider_id,
-            stations=("09380000",),
-            products=(product_id,),
+            provider_id=live.provider_id,
+            stations=("S1",),
+            products=(ProductId("discharge_instantaneous"),),
             start=datetime(2020, 7, 1),
             end=datetime(2020, 7, 1, 23),
         ),
         _ASSERTIONS,
     )
-
     with pytest.raises(BoundaryProbeContractError, match="LiveStages.*requires ReplayTransport evidence"):
-        run_manifest_boundary_probes(load_manifest(BUILTIN_PROVIDER_IDS), (store_probe,))
+        run_manifest_boundary_probes(live.plugin, (store_probe_for_live,))
 
+    ran = False
 
-def test_manifest_bulk_obligation_refuses_live_replay_evidence() -> None:
-    probe = BoundaryProbe(
-        ProviderId("ca_eccc"),
+    def run_live_for_bulk(_replay: ReplayTransport) -> pl.DataFrame:
+        nonlocal ran
+        ran = True
+        return _frame()
+
+    live_probe_for_bulk = BoundaryProbe(
+        bulk.provider_id,
         ProductId("discharge_daily_mean"),
         (_recording(),),
         _ASSERTIONS,
-        lambda _replay: _frame(),
+        run_live_for_bulk,
+    )
+    with pytest.raises(BoundaryProbeContractError, match="BulkStore.*requires validated-store evidence"):
+        run_manifest_boundary_probes(bulk.plugin, (live_probe_for_bulk,))
+
+    assert ran is False
+
+
+def test_legacy_declared_provider_compatibility_and_mixed_sequences(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    live = synthetic_provider.mount_live(live_hydro_spec("zz_legacy_live"))
+    bulk = synthetic_provider.mount_bulk(
+        bulk_stage_spec("zz_plugin_bulk"),
+        rows=default_bulk_stage_rows(),
+        precompile=True,
+    )
+    cat_only = synthetic_provider.mount_catalogue_only(catalogue_only_spec("zz_legacy_catonly"))
+
+    declared_live = _as_legacy_declared(live.plugin)
+    declared_cat = _as_legacy_declared(cat_only.plugin)
+
+    assert manifest_boundary_obligations(declared_live) == (
+        (ProviderId("zz_legacy_live"), ProductId("discharge_daily_mean")),
+        (ProviderId("zz_legacy_live"), ProductId("discharge_instantaneous")),
+    )
+    assert manifest_boundary_obligations((declared_live, bulk.plugin, declared_cat)) == (
+        (ProviderId("zz_legacy_live"), ProductId("discharge_daily_mean")),
+        (ProviderId("zz_legacy_live"), ProductId("discharge_instantaneous")),
+        (ProviderId("zz_plugin_bulk"), ProductId("discharge_daily_mean")),
+        (ProviderId("zz_plugin_bulk"), ProductId("stage_daily_mean")),
     )
 
-    with pytest.raises(BoundaryProbeContractError, match="BulkStore.*requires validated-store evidence"):
-        run_manifest_boundary_probes(load_manifest(BUILTIN_PROVIDER_IDS), (probe,))
+    with pytest.raises(BoundaryProbeContractError, match="zz_legacy_live/discharge_daily_mean"):
+        run_manifest_boundary_probes((declared_live, bulk.plugin, declared_cat), ())
+
+    live_probes = (
+        _replaying_live_probe(live.provider_id, ProductId("discharge_daily_mean")),
+        _replaying_live_probe(live.provider_id, ProductId("discharge_instantaneous")),
+    )
+    bulk_assertions = {
+        READING_COUNT: 1,
+        FIRST_WALL_CLOCK_TIME: WallClockExpectation("2020-01-01T00:00:00", "+00:00"),
+        LAST_WALL_CLOCK_TIME: WallClockExpectation("2020-01-01T00:00:00", "+00:00"),
+    }
+    bulk_probes = tuple(
+        StoreBoundaryProbe(
+            provider_id=bulk.provider_id,
+            product_id=product_id,
+            query=StoreQuery(
+                store=bulk.store_root,
+                provider_id=bulk.provider_id,
+                stations=("B1",),
+                products=(product_id,),
+                start=datetime(2020, 1, 1),
+                end=datetime(2020, 1, 1),
+            ),
+            assertions=bulk_assertions,
+        )
+        for product_id in (ProductId("discharge_daily_mean"), ProductId("stage_daily_mean"))
+    )
+
+    results = run_manifest_boundary_probes(
+        (declared_live, bulk.plugin, declared_cat),
+        (*live_probes, *bulk_probes),
+    )
+    assert len(results) == 4
+
+
+def test_invalid_declared_provider_entry_is_refused() -> None:
+    with pytest.raises(TypeError, match="DeclaredProvider or ProviderPlugin"):
+        manifest_boundary_obligations((cast("ProviderPlugin", object()),))
+
+    with pytest.raises(TypeError, match="DeclaredProvider or ProviderPlugin"):
+        run_manifest_boundary_probes((cast("ProviderPlugin", object()),), ())
+
+
+def test_builtin_plugins_define_complete_obligations_consistent_with_catalogues() -> None:
+    plugins = load_all_provider_plugins()
+    assert tuple(plugin.provider_id for plugin in plugins) == tuple(BUILTIN_PROVIDER_IDS)
+
+    obligations = manifest_boundary_obligations(plugins)
+    assert len(obligations) == len(set(obligations))
+
+    expected: list[tuple[ProviderId, ProductId]] = []
+    for plugin in plugins:
+        catalogue_products = sorted(pl.read_parquet(plugin.catalogue / "products.parquet")["product_id"].to_list())
+        plugin_obligations = manifest_boundary_obligations(plugin)
+        observations = plugin.observations
+        if isinstance(observations, CatalogueOnly):
+            assert plugin_obligations == ()
+            continue
+        if isinstance(observations, LiveStages):
+            declared_products = sorted(str(pid) for pid in observations.stages.config.products)
+        elif isinstance(observations, BulkStore):
+            declared_products = sorted(str(pid) for pid in observations.config.products)
+        else:
+            pytest.fail(f"Unexpected observation kind for {plugin.provider_id}: {observations!r}")
+        assert declared_products == catalogue_products
+        assert len(declared_products) > 0
+        expected_for_plugin = tuple((ProviderId(plugin.provider_id), ProductId(pid)) for pid in catalogue_products)
+        assert plugin_obligations == expected_for_plugin
+        expected.extend(expected_for_plugin)
+
+    assert obligations == tuple(expected)
+    assert obligations == manifest_boundary_obligations(load_manifest(BUILTIN_PROVIDER_IDS))

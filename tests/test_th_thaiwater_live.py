@@ -6,14 +6,6 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    LiveBoundaryProbe,
-    WallClockExpectation,
-    run_manifest_boundary_probes,
-)
 from rivretrieve._internal.engine import FetchWindow, WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.registration import LiveStages, load_manifest
@@ -21,6 +13,14 @@ from rivretrieve._internal.providers.th_thaiwater.declaration import declaration
 from rivretrieve._internal.recordings import RecordingEnvelope, ReplayTransport, read_recording
 from rivretrieve._internal.transport import TransportRequest, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    LiveBoundaryProbe,
+    WallClockExpectation,
+    run_manifest_boundary_probes,
+)
 
 _PROVIDER = ProviderId("th_thaiwater")
 _PRODUCTS = (ProductId("discharge_reported"), ProductId("stage_reported"))

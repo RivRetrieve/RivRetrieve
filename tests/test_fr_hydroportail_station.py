@@ -9,7 +9,6 @@ import pytest
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-from rivretrieve._internal.boundary_probes import BoundaryProbe, WallClockExpectation
 from rivretrieve._internal.engine import (
     Payload,
     RenderedWindow,
@@ -24,6 +23,7 @@ from rivretrieve._internal.providers.fr_hydroportail.fetch import FrHydroportail
 from rivretrieve._internal.providers.fr_hydroportail.parse import parse
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.source_series import SeriesScope
+from tests._boundary_probes import BoundaryProbe, WallClockExpectation
 from tests._planner_helpers import execute_planner_fetch
 
 DATA = Path("tests/test_data")

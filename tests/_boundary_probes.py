@@ -1,4 +1,4 @@
-"""Boundary-probe run : DeclaredProvider* × (LiveProbe | StoreProbe)* → ProbeResult* | BoundaryProbeContractError."""
+"""Boundary-probe run : (DeclaredProvider | ProviderPlugin)* × (LiveProbe | StoreProbe)* → ProbeResult* | BoundaryProbeContractError."""
 
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ import polars as pl
 
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.registration import BulkStore, DeclaredProvider, LiveStages
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import BulkStore, DeclaredProvider, LiveStages, ProviderKind
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
 from rivretrieve._internal.store import StoreQuery, read_store
 from rivretrieve._internal.transport import TransportRequest, TransportResponse
@@ -22,6 +23,7 @@ LAST_WALL_CLOCK_TIME = "last_wall_clock_time"
 BOUNDARY_ASSERTIONS = frozenset({READING_COUNT, FIRST_WALL_CLOCK_TIME, LAST_WALL_CLOCK_TIME})
 
 type ProviderProduct = tuple[ProviderId, ProductId]
+type BoundaryProvider = DeclaredProvider | ProviderPlugin
 type ProbeRunner = Callable[[ReplayTransport], pl.DataFrame]
 
 
@@ -199,16 +201,36 @@ def _provider_product(value: object) -> ProviderProduct:
     return ProviderId(provider_id), ProductId(product_id)
 
 
+def _normalize_providers(
+    declared: BoundaryProvider | Iterable[BoundaryProvider],
+) -> tuple[BoundaryProvider, ...]:
+    if isinstance(declared, DeclaredProvider | ProviderPlugin):
+        return (declared,)
+    if isinstance(declared, str | bytes) or not isinstance(declared, Iterable):
+        raise TypeError("declared provider must be DeclaredProvider or ProviderPlugin")
+    items = tuple(declared)
+    if any(not isinstance(item, DeclaredProvider | ProviderPlugin) for item in items):
+        raise TypeError("declared provider must be DeclaredProvider or ProviderPlugin")
+    return items
+
+
+def _provider_observations(item: BoundaryProvider) -> ProviderKind:
+    if isinstance(item, ProviderPlugin):
+        return item.observations
+    return item.declaration.observations
+
+
 def run_manifest_boundary_probes(
-    declared: Iterable[DeclaredProvider],
+    declared: BoundaryProvider | Iterable[BoundaryProvider],
     probes: Iterable[BoundaryEvidence],
 ) -> tuple[pl.DataFrame, ...]:
-    """Execute complete typed boundary evidence for manifest observation declarations.
+    """Execute complete typed boundary evidence for manifest or plugin observation declarations.
 
     Parameters
     ----------
     declared
-        Loaded providers whose observation products define the coverage obligation.
+        One or more loaded plugins or legacy declarations whose observation products
+        define the coverage obligation.
     probes
         Live replay or validated-store evidence registered for those products.
 
@@ -222,7 +244,7 @@ def run_manifest_boundary_probes(
     BoundaryProbeContractError
         If coverage or any registered evidence is incomplete or inconsistent.
     """
-    declared_values = tuple(declared)
+    declared_values = _normalize_providers(declared)
     probe_values = tuple(probes)
     kinds = _manifest_boundary_kinds(declared_values)
     for probe in probe_values:
@@ -238,13 +260,15 @@ def run_manifest_boundary_probes(
     return run_boundary_probes(manifest_boundary_obligations(declared_values), probe_values)
 
 
-def manifest_boundary_obligations(declared: Iterable[DeclaredProvider]) -> tuple[ProviderProduct, ...]:
-    """Return every observation product implied by manifest provider declarations.
+def manifest_boundary_obligations(
+    declared: BoundaryProvider | Iterable[BoundaryProvider],
+) -> tuple[ProviderProduct, ...]:
+    """Return every observation product implied by plugin or manifest provider declarations.
 
     Parameters
     ----------
     declared
-        Loaded provider declarations in manifest order.
+        One or more loaded provider plugins or legacy declarations.
 
     Returns
     -------
@@ -252,8 +276,8 @@ def manifest_boundary_obligations(declared: Iterable[DeclaredProvider]) -> tuple
         One obligation per product for each live or bulk provider.
     """
     obligations: list[ProviderProduct] = []
-    for item in declared:
-        observations = item.declaration.observations
+    for item in _normalize_providers(declared):
+        observations = _provider_observations(item)
         if isinstance(observations, LiveStages):
             products = observations.stages.config.products
         elif isinstance(observations, BulkStore):
@@ -267,11 +291,11 @@ def manifest_boundary_obligations(declared: Iterable[DeclaredProvider]) -> tuple
 
 
 def _manifest_boundary_kinds(
-    declared: Iterable[DeclaredProvider],
+    declared: BoundaryProvider | Iterable[BoundaryProvider],
 ) -> dict[ProviderProduct, type[LiveStages] | type[BulkStore]]:
     kinds: dict[ProviderProduct, type[LiveStages] | type[BulkStore]] = {}
-    for item in declared:
-        observations = item.declaration.observations
+    for item in _normalize_providers(declared):
+        observations = _provider_observations(item)
         if isinstance(observations, LiveStages):
             kind = LiveStages
             products = observations.stages.config.products

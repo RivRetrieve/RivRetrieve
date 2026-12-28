@@ -57,6 +57,7 @@ socket.getaddrinfo = forbid_network
 import polars as pl
 from polars.testing import assert_frame_equal
 import rivretrieve as rr
+from rivretrieve._internal.catalogues.plugin import try_load_catalogue_plugin
 
 assert Path(rr.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()), rr.__file__
 assert "site-packages" in Path(rr.__file__).parts
@@ -79,45 +80,22 @@ for provider_id in provider_ids:
     selection = rr.find(provider=provider_id, station=station_id)
     selections.append(rr.from_bundle(rr.to_bundle(selection)))
     frames.append(rr.metadata(selections[-1]))
-    if provider_id in {
-        "ar_ina",
-        "ar_snih",
-        "at_ehyd",
-        "be_wal",
-        "bg_nimh",
-        "br_ana",
-        "ca_eccc",
-        "cl_dga",
-        "co_ideam",
-        "cz_chmi",
-        "de_bayern",
-        "de_niwis",
-        "de_pegelonline",
-        "de_rlp",
-        "ee_est",
-        "es_aca",
-        "es_cedex",
-        "fr_hubeau",
-        "ie_opw",
-        "il_iwa",
-        "is_imo",
-        "it_arpae",
-        "it_bolzano",
-        "it_piemonte",
-        "it_sir",
-        "lt_lhmt",
-        "lv_lvgmc",
-        "no_nve",
-        "se_smhi",
-        "uk_ea",
-        "uk_nrfa",
-        "usgs_nwis",
-    }:
-        expected_notice = import_module(f"rivretrieve._internal.providers.{provider_id}.origins").STATION_METADATA_NOTICE
+    plugin = try_load_catalogue_plugin(provider_id)
+    if plugin is not None:
+        expected_notice = plugin.station_metadata_notice
+    else:
+        expected_notice = getattr(
+            import_module(f"rivretrieve._internal.providers.{provider_id}.origins"),
+            "STATION_METADATA_NOTICE",
+            None,
+        )
+    descriptor = rr.describe(provider_id)
+    metadata_record = next(record for record in descriptor["recordSet"] if record["@id"] == "station_metadata")
+    if expected_notice is not None:
         assert isinstance(expected_notice, str) and expected_notice.strip()
-        descriptor = rr.describe(provider_id)
-        metadata_record = next(record for record in descriptor["recordSet"] if record["@id"] == "station_metadata")
         assert metadata_record["description"] == expected_notice
+    else:
+        assert metadata_record.get("description") is None
 
 poland = rr.from_bundle(rr.to_bundle(rr.find(provider="pl_imgw")))
 poland_fields = rr.metadata_fields("pl_imgw")

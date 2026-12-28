@@ -18,14 +18,6 @@ import pytest
 
 import rivretrieve as rr
 from rivretrieve._internal import discovery
-from rivretrieve._internal.boundary_probes import (
-    FIRST_WALL_CLOCK_TIME,
-    LAST_WALL_CLOCK_TIME,
-    READING_COUNT,
-    StoreBoundaryProbe,
-    WallClockExpectation,
-    run_manifest_boundary_probes,
-)
 from rivretrieve._internal.discovery import EmptySelectionError
 from rivretrieve._internal.observations import ReceiptAuthorship, StoreExcerptReceipt
 from rivretrieve._internal.primitives import ProductId, ProviderId
@@ -49,6 +41,14 @@ from rivretrieve._internal.store import (
     validate_store,
 )
 from rivretrieve._internal.store.integrity import audit_store
+from tests._boundary_probes import (
+    FIRST_WALL_CLOCK_TIME,
+    LAST_WALL_CLOCK_TIME,
+    READING_COUNT,
+    StoreBoundaryProbe,
+    WallClockExpectation,
+    run_manifest_boundary_probes,
+)
 
 RETRIEVAL_SCOPE = "maintenance/observations/cl_dga/retrieval"
 _DAILY_WEB_STEM = "mapas2-caudal-diario-nacional-zip"

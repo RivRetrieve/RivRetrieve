@@ -55,7 +55,6 @@ from rivretrieve._internal.observations import (
 )
 from rivretrieve._internal.primitives import OnIssue, ProductId, ProviderId
 from rivretrieve._internal.provider_info import ProviderInfo, ProviderInfoValidationError
-from rivretrieve._internal.providers.ca_eccc.config import config as ca_eccc_config
 from rivretrieve._internal.registry import ProviderRegistry, UnknownProviderError, _ProviderHandle, _registry
 from rivretrieve._internal.results import CatalogProvenance
 from rivretrieve._internal.source_series import (
@@ -73,8 +72,12 @@ from rivretrieve._internal.source_series import (
     known,
 )
 from tests._planner_helpers import StaticAcquisitionPlanner
-from tests._stubs import stub_provider
-from tests.conftest import RegisteredStub
+from tests._synthetic import (
+    SyntheticProviderFixture,
+    bulk_stage_spec,
+    catalogue_only_spec,
+    live_hydro_spec,
+)
 
 
 def _parsed(rows: Rows, payload: Payload, config: ProviderConfig, issues: tuple[Issue, ...] = ()) -> ParsedSeries:
@@ -299,25 +302,25 @@ def test_registry_registers_stub_provider_and_returns_handle(
 
 def test_registry_module_without_engine_stages_rejects_observation_dispatch(
     stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from types import SimpleNamespace
+
     registry = ProviderRegistry()
-    artifact = stub_packaged_catalogue_artifact("stub_provider")
+    artifact = stub_packaged_catalogue_artifact("zz_legacy_mod")
     called = False
 
     def legacy_observations(*args: object, **kwargs: object) -> None:
         nonlocal called
         called = True
 
-    monkeypatch.setattr(stub_provider, "observations", legacy_observations, raising=False)
+    legacy_module = SimpleNamespace(observations=legacy_observations)
+    handle = registry.register("zz_legacy_mod", artifact, provider_module=legacy_module)
 
-    handle = registry.register("stub_provider", artifact, provider_module=stub_provider)
-
-    assert handle._module is stub_provider
-    assert registry.get("stub_provider") is handle
+    assert handle._module is legacy_module
+    assert registry.get("zz_legacy_mod") is handle
     with pytest.raises(
         ObservationsUnavailableError,
-        match="Provider stub_provider has no observation stages registered",
+        match="Provider zz_legacy_mod has no observation stages registered",
     ):
         handle.observations(
             stations="station-1",
@@ -1065,15 +1068,17 @@ def test_registered_runtime_info_reads_packaged_artifact_row(
     assert handle.info() == ProviderInfo.from_row(artifact.provider_info)
 
 
-def test_registered_ca_runtime_is_bulk_and_rejects_removed_extras() -> None:
-    rr.providers()
-    handle = _registry.get("ca_eccc")
+def test_registered_bulk_runtime_is_bulk_and_rejects_removed_extras(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    mounted = synthetic_provider.mount_bulk(bulk_stage_spec("zz_bulk_runtime"))
+    handle = _registry.get("zz_bulk_runtime")
 
     assert handle._stages is None
-    assert handle._store_config is ca_eccc_config
-    assert handle._store_root is not None
+    assert handle._store_config is not None
+    assert handle._store_root == mounted.store_root
     for attribute in ("cache_status", "refresh_cache", "row_annotation_schema"):
-        with pytest.raises(AttributeError, match=rf"Provider 'ca_eccc' has no attribute '{attribute}'"):
+        with pytest.raises(AttributeError, match=rf"Provider 'zz_bulk_runtime' has no attribute '{attribute}'"):
             getattr(handle, attribute)
 
 
@@ -1095,46 +1100,76 @@ def test_registered_runtime_info_malformed_artifact_row_raises_provider_info_val
         handle.info()
 
 
-def test_registered_runtime_products_reads_artifact_not_provider_module(registered_stub: RegisteredStub) -> None:
+def _unimplemented_module():
+    from types import SimpleNamespace
+
+    def _fail():
+        raise NotImplementedError
+
+    return SimpleNamespace(products=_fail, stations=_fail, station_products=_fail)
+
+
+def test_registered_runtime_products_reads_artifact_not_provider_module(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    module = _unimplemented_module()
     with pytest.raises(NotImplementedError):
-        stub_provider.products()
+        module.products()
 
-    result = registered_stub.handle.products()
+    cat_dir = synthetic_provider.catalogue_dir(catalogue_only_spec("zz_reg_mod"))
+    artifact = load_packaged_catalogue_artifact(cat_dir, on_issue="raise")
+    handle = ProviderRegistry().register("zz_reg_mod", artifact, provider_module=module)
+    result = handle.products()
 
-    pl_testing.assert_frame_equal(result.data, registered_stub.handle._artifact.products, check_exact=True)
+    pl_testing.assert_frame_equal(result.data, artifact.products, check_exact=True)
     assert result.issues == ()
 
 
-def test_registered_runtime_stations_reads_artifact_not_provider_module(registered_stub: RegisteredStub) -> None:
+def test_registered_runtime_stations_reads_artifact_not_provider_module(
+    synthetic_provider: SyntheticProviderFixture,
+) -> None:
+    module = _unimplemented_module()
     with pytest.raises(NotImplementedError):
-        stub_provider.stations()
+        module.stations()
 
-    result = registered_stub.handle.stations()
+    cat_dir = synthetic_provider.catalogue_dir(catalogue_only_spec("zz_reg_mod"))
+    artifact = load_packaged_catalogue_artifact(cat_dir, on_issue="raise")
+    handle = ProviderRegistry().register("zz_reg_mod", artifact, provider_module=module)
+    result = handle.stations()
 
-    pl_testing.assert_frame_equal(result.data, registered_stub.handle._artifact.stations, check_exact=True)
+    pl_testing.assert_frame_equal(result.data, artifact.stations, check_exact=True)
     assert result.issues == ()
 
 
 def test_registered_runtime_station_products_reads_artifact_not_provider_module(
-    registered_stub: RegisteredStub,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
+    module = _unimplemented_module()
     with pytest.raises(NotImplementedError):
-        stub_provider.station_products()
+        module.station_products()
 
-    result = registered_stub.handle.station_products()
+    cat_dir = synthetic_provider.catalogue_dir(catalogue_only_spec("zz_reg_mod"))
+    artifact = load_packaged_catalogue_artifact(cat_dir, on_issue="raise")
+    handle = ProviderRegistry().register("zz_reg_mod", artifact, provider_module=module)
+    result = handle.station_products()
 
-    pl_testing.assert_frame_equal(result.data, registered_stub.handle._artifact.station_products, check_exact=True)
+    pl_testing.assert_frame_equal(result.data, artifact.station_products, check_exact=True)
     assert result.issues == ()
 
 
 def test_registered_runtime_catalogue_methods_have_registered_provider_provenance(
-    registered_stub: RegisteredStub,
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
+    from hashlib import sha256
+
+    mounted = synthetic_provider.mount_catalogue_only(catalogue_only_spec("zz_reg_prov"), registry=ProviderRegistry())
+    expected_sha = sha256((mounted.catalogue_dir / "provenance.json").read_bytes()).hexdigest()
     expected = CatalogProvenance(
         source="packaged",
-        provider_id=ProviderId("stub_provider"),
+        provider_id=ProviderId("zz_reg_prov"),
         rivretrieve_version=rr.__version__,
-        catalogue_version="2026.01",
+        catalogue_version="2026-01-01",
+        catalogue_provenance_sha256=expected_sha,
         artifact_id=None,
         artifact_path=None,
         artifact_hash=None,
@@ -1145,21 +1180,20 @@ def test_registered_runtime_catalogue_methods_have_registered_provider_provenanc
         response_version=None,
     )
 
-    assert registered_stub.handle.products().provenance == expected
-    assert registered_stub.handle.stations().provenance == expected
-    assert registered_stub.handle.station_products().provenance == expected
+    assert mounted.handle.products().provenance == expected
+    assert mounted.handle.stations().provenance == expected
+    assert mounted.handle.station_products().provenance == expected
 
 
 def test_observation_result_carries_shared_acquisition_provenance(
     stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
+    synthetic_provider: SyntheticProviderFixture,
 ) -> None:
     from hashlib import sha256
 
-    from tests._catalogue import catalogue_path
-
-    original = load_packaged_catalogue_artifact(catalogue_path("lt_lhmt")).acquisition_provenance
-    assert original is not None
-    shared = original.model_copy(update={"header": original.header.model_copy(update={"provider_id": "test_provider"})})
+    cat_dir = synthetic_provider.catalogue_dir(live_hydro_spec("test_provider"))
+    shared = load_packaged_catalogue_artifact(cat_dir, on_issue="raise").acquisition_provenance
+    assert shared is not None
     base_stub = stub_packaged_catalogue_artifact("test_provider")
     artifact = PackagedCatalogArtifact(
         provider_info={**base_stub.provider_info, "license": None, "citation": None},
@@ -1196,32 +1230,42 @@ def test_observation_result_carries_shared_acquisition_provenance(
 
 
 @pytest.mark.parametrize(
-    "provider_id", ("usgs_nwis", "ca_eccc", "ch_foen", "fr_hubeau", "fr_hydroportail", "pl_imgw", "br_ana")
+    ("license_text", "citation_text", "expected_issues"),
+    [
+        ("Open Licence 1.0", "Synthetic Agency (2026)", set()),
+        ("Open Licence 1.0", None, {"provenance.citation_not_established"}),
+        (None, "Synthetic Agency (2026)", {"provenance.license_not_established"}),
+        (None, None, {"provenance.license_not_established", "provenance.citation_not_established"}),
+    ],
 )
 def test_registry_terms_come_from_verified_acquisition_statements(
-    source_terms_catalogue_artifact: Callable[[str], PackagedCatalogArtifact],
-    provider_id: str,
+    stub_packaged_catalogue_artifact: Callable[..., PackagedCatalogArtifact],
+    synthetic_provider: SyntheticProviderFixture,
+    license_text: str | None,
+    citation_text: str | None,
+    expected_issues: set[str],
 ) -> None:
-    artifact = source_terms_catalogue_artifact(provider_id)
-    provenance = artifact.acquisition_provenance
-    assert provenance is not None
+    provider_id = "zz_terms"
+    cat_dir = synthetic_provider.catalogue_dir(
+        live_hydro_spec(provider_id, license_text=license_text, citation_text=citation_text)
+    )
+    loaded = load_packaged_catalogue_artifact(cat_dir, on_issue="raise")
+    base = stub_packaged_catalogue_artifact(provider_id)
+    artifact = PackagedCatalogArtifact(
+        provider_info={
+            **base.provider_info,
+            "license": loaded.provider_info["license"],
+            "citation": loaded.provider_info["citation"],
+        },
+        products=base.products,
+        stations=base.stations,
+        station_products=base.station_products,
+        acquisition_provenance=loaded.acquisition_provenance,
+    )
     handle = ProviderRegistry().register(provider_id, artifact, engine_provider_module=_InfoOnlyEngineModule)
     result = handle.observations(
         stations="station-1", products="level", start="2026-01-01", end="2026-01-02", on_issue="ignore"
     )
-    expected = {
-        statement.kind: statement.exact_text
-        for source in provenance.header.source_records
-        if source.source_id != "ch_existenz" and provider_id != "pl_imgw"
-        for statement in source.statements
-        if statement.kind in ("license", "citation")
-    }
-    assert result.provenance.license == expected.get("license")
-    assert result.provenance.citation == expected.get("citation")
-    assert {issue.code for issue in result.issues} == (
-        {"provenance.license_not_established", "provenance.citation_not_established"}
-        if provider_id in ("pl_imgw", "fr_hydroportail")
-        else {"provenance.citation_not_established"}
-        if provider_id in ("br_ana", "ch_foen")
-        else set()
-    )
+    assert result.provenance.license == license_text
+    assert result.provenance.citation == citation_text
+    assert {issue.code for issue in result.issues} == expected_issues

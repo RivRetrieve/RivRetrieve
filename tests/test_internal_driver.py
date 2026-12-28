@@ -263,7 +263,7 @@ def _config(coordinates: SourceCoordinates) -> ProviderConfig:
     )
 
 
-@pytest.mark.parametrize("provider_id", ["throwaway", "lt_lhmt"])
+@pytest.mark.parametrize("provider_id", ["throwaway", "zz_multi"])
 @pytest.mark.parametrize("equal_renderings", [False, True])
 def test_drive_plans_each_requested_product_and_passes_immutable_keyed_renderings(
     monkeypatch: pytest.MonkeyPatch,
@@ -1808,35 +1808,42 @@ def test_payload_origin_enrichment_refuses_each_ambiguous_base_field_even_withou
         )
 
 
-@pytest.mark.derived("tests/test_data/ca_eccc_02GA010_2020_01_derived_input.zip")
 @pytest.mark.parametrize("restriction", ["selected", "no-match"])
 def test_compiled_query_keeps_inventory_definitions_and_fact_filtered_receipts(
-    tmp_path, restriction, retained_evidence_root: Path
+    tmp_path: Path, restriction: str
 ) -> None:
     from io import BytesIO
 
     import rivretrieve as rr
     from rivretrieve._internal.observations import ObservationResult
-    from rivretrieve._internal.providers.ca_eccc.config import config as hydat_config
     from rivretrieve._internal.source_series import PhysicalPredicate, RestrictionKind
-    from rivretrieve._internal.store import StoreReader
-    from tests.test_ca_eccc_boundary_probe import _compiled_derived_store
+    from rivretrieve._internal.store import StoreReader, StoreRoot
+    from tests._synthetic import (
+        build_bulk_config,
+        bulk_stage_spec,
+        compile_synthetic_store,
+        default_bulk_stage_rows,
+    )
 
-    store = _compiled_derived_store(tmp_path, retained_evidence_root / "tests/test_data")
-    manifest = StoreReader().status(store, ProviderId("ca_eccc")).manifest
+    spec = bulk_stage_spec("zz_bulk_driver")
+    provider_id = ProviderId(spec.provider_id)
+    store = StoreRoot(tmp_path / "store")
+    compile_synthetic_store(store, spec, default_bulk_stage_rows())
+    bulk_config = build_bulk_config(spec)
+    manifest = StoreReader().status(store, provider_id).manifest
     assert manifest is not None
     level = next(item for item in manifest.series if item.product_id == "stage_daily_mean")
     scope = SeriesScope(
-        provider_ids=("ca_eccc",),
-        station_ids=("02GA010",),
+        provider_ids=(spec.provider_id,),
+        station_ids=("B1",),
         product_ids=("stage_daily_mean",),
         predicates=(PhysicalPredicate(field="quantity", value="stage"),),
         restriction=RestrictionKind.EXPLICIT,
         series_ids=(level.series_id if restriction == "selected" else "absent-local-series",),
     )
     request = ObservationRequest(
-        ProviderId("ca_eccc"),
-        ("02GA010",),
+        provider_id,
+        ("B1",),
         (ProductId("stage_daily_mean"),),
         RequestedWindow(
             WindowEndpoint.from_datetime(datetime(2020, 1, 1)),
@@ -1846,9 +1853,9 @@ def test_compiled_query_keeps_inventory_definitions_and_fact_filtered_receipts(
     )
     assembled = driver_module.drive_store(
         request,
-        hydat_config,
+        bulk_config,
         store,
-        provenance=ObservationProvenance(source="local HYDAT", provider_id=ProviderId("ca_eccc")),
+        provenance=ObservationProvenance(source="local bulk store", provider_id=provider_id),
         receipts=ReceiptMode.INCLUDE,
     )
     retained = {item.series_id for item in assembled.source_series}
@@ -2340,7 +2347,7 @@ def test_drive_releases_payload_bodies_after_consumers_and_preserves_provenance_
             )
             s_def = SourceSeries(
                 series_id=f"{station}:{product}",
-                provider_id="lt_lhmt",
+                provider_id="zz_shared",
                 station_id=station,
                 product_id=str(product),
                 identity=SourceIdentity(
@@ -2381,11 +2388,11 @@ def test_drive_releases_payload_bodies_after_consumers_and_preserves_provenance_
                 ),
             )
 
-    request = ObservationRequest(ProviderId("lt_lhmt"), ("station-1",), products, requested)
+    request = ObservationRequest(ProviderId("zz_shared"), ("station-1",), products, requested)
     omitted = driver_module.drive(
         request,
         _SharedProvider(),
-        provenance=ObservationProvenance(source="test", provider_id=ProviderId("lt_lhmt")),
+        provenance=ObservationProvenance(source="test", provider_id=ProviderId("zz_shared")),
         receipts=ReceiptMode.OMIT,
         cache="bypass",
         transport=_SeqTransport(),
