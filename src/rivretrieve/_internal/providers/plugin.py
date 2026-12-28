@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
@@ -260,3 +261,29 @@ def register_plugin(
             service_policies=validated.service_policies,
         )
     raise AssertionError(f"unreachable provider kind for {validated.provider_id}")
+
+
+@contextmanager
+def scoped_plugin(
+    registry: ProviderRegistry,
+    plugin: ProviderPlugin,
+    *,
+    cache_root: Path | None = None,
+    lazy: bool = True,
+    artifact: PackagedCatalogArtifact | None = None,
+    require_countries: bool = True,
+) -> Generator[_ProviderHandle]:
+    """Register a ProviderPlugin for the duration of a context block and unregister it on exit."""
+    handle = register_plugin(
+        registry,
+        plugin,
+        cache_root=cache_root,
+        lazy=lazy,
+        artifact=artifact,
+        require_countries=require_countries,
+    )
+    try:
+        yield handle
+    finally:
+        if plugin.provider_id in registry.list_provider_ids():
+            registry.unregister(plugin.provider_id)

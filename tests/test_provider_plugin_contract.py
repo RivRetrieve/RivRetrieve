@@ -709,8 +709,9 @@ def test_synthetic_plugin_routes_every_public_verb_through_registry(
         with pytest.raises(BulkOperationsUnavailableError):
             rr.download("zz_synth_catonly")
     finally:
-        _registry._providers.pop("zz_synth_live", None)
-        _registry._providers.pop("zz_synth_catonly", None)
+        for pid in ("zz_synth_live", "zz_synth_catonly"):
+            if pid in _registry.list_provider_ids():
+                _registry.unregister(pid)
 
 
 def test_synthetic_bulk_plugin_download_routes_through_registry(
@@ -869,7 +870,8 @@ def test_synthetic_bulk_plugin_download_routes_through_registry(
         assert isinstance(validated, ValidatedStore)
         assert rr.cache_status("zz_synth_bulk").presence.value == "present"
     finally:
-        _registry._providers.pop("zz_synth_bulk", None)
+        if "zz_synth_bulk" in _registry.list_provider_ids():
+            _registry.unregister("zz_synth_bulk")
 
 
 def test_pilot_single_string_rename_propagates_across_runtime_and_maintainer_surfaces(tmp_path: Path) -> None:
@@ -972,3 +974,101 @@ def test_coverage_map_derives_pilot_and_multi_country_plugins(monkeypatch: pytes
     )
     monkeypatch.setattr(coverage_map, "load_all_provider_plugins", lambda: (multi,))
     assert coverage_map.provider_countries() == {"zz_multi": ("CHE", "DEU")}
+
+
+def test_registry_unregister_and_scoped_plugin_lifecycle(tmp_path: Path) -> None:
+    from rivretrieve._internal.providers.plugin import ProviderPlugin, scoped_plugin
+    from rivretrieve._internal.registry import ProviderRegistry, UnknownProviderError
+
+    reg = ProviderRegistry()
+    cat = tmp_path / "zz_scoped" / "catalogue"
+    _write_synthetic_v4_catalogue(cat, "zz_scoped")
+    plugin = ProviderPlugin(
+        provider_id="zz_scoped",
+        countries=("NOR",),
+        catalogue=cat,
+        observations=CatalogueOnly(),
+    )
+
+    with pytest.raises(UnknownProviderError):
+        reg.unregister("zz_scoped")
+
+    with scoped_plugin(reg, plugin) as handle:
+        assert handle.provider_id == "zz_scoped"
+        assert "zz_scoped" in reg.list_provider_ids()
+    assert "zz_scoped" not in reg.list_provider_ids()
+
+    with pytest.raises(RuntimeError, match="boom"), scoped_plugin(reg, plugin):
+        assert "zz_scoped" in reg.list_provider_ids()
+        raise RuntimeError("boom")
+    assert "zz_scoped" not in reg.list_provider_ids()
+
+
+def test_metadata_fields_all_skips_memory_only_provider_without_catalogue_path(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    import rivretrieve as rr
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+    from rivretrieve._internal.registry import _registry
+
+    cat = tmp_path / "zz_mem_only" / "catalogue"
+    _write_synthetic_v4_catalogue(cat, "zz_mem_only")
+    artifact = replace(load_packaged_catalogue_artifact(cat, on_issue="raise"), catalogue_dir=None)
+    _registry.register("zz_mem_only", artifact)
+    try:
+        all_fields = rr.metadata_fields()
+        assert all_fields.height > 0
+        assert "zz_mem_only" not in all_fields["provider_id"].to_list()
+        with pytest.raises(FatalContractError, match="unavailable"):
+            rr.metadata_fields("zz_mem_only")
+    finally:
+        _registry.unregister("zz_mem_only")
+
+
+def test_lazy_live_stages_validation_runs_once_per_handle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.engine import ProviderConfig, ZoneValue
+    from rivretrieve._internal.providers import registration
+    from rivretrieve._internal.providers.plugin import ProviderPlugin, register_plugin
+    from rivretrieve._internal.registry import ProviderRegistry
+    from rivretrieve._internal.request_planning import ObservationPlan
+
+    class _Planner:
+        def plan_lookups(self, needs, config):
+            return ()
+
+        def plan_observations(self, needs, lookups, config):
+            return ObservationPlan(requests=())
+
+    class _ValidStages:
+        observation_source = "live"
+        config = ProviderConfig(zone=ZoneValue("+00:00"), products={})
+        window_declarations = {}
+        request_planner = _Planner()
+        parse = staticmethod(lambda *args, **kwargs: None)
+
+    calls = 0
+    original = registration._validate_live_stages_contract
+
+    def _counting_validator(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(registration, "_validate_live_stages_contract", _counting_validator)
+
+    cat = tmp_path / "zz_cached_val" / "catalogue"
+    _write_synthetic_v4_catalogue(cat, "zz_cached_val")
+    plugin = ProviderPlugin(
+        provider_id="zz_cached_val",
+        countries=("LTU",),
+        catalogue=cat,
+        observations=LiveStages(stages_loader=lambda: _ValidStages),
+        service_policies=(_policy("zz_cached_val.api"),),
+    )
+    reg = ProviderRegistry()
+    handle = register_plugin(reg, plugin, lazy=True)
+    assert calls == 0
+    _ = handle._stages
+    _ = handle._stages
+    _ = handle._observation_source
+    assert calls == 1

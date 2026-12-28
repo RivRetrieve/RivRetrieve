@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -120,6 +120,11 @@ class _ProviderHandle:
     service_policies: tuple[PublisherServicePolicy, ...] = ()
     countries: tuple[str, ...] = ()
     _reader: StoreReader | None = None
+    _validation_lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False, compare=False)
+    _validated_live: list[PlannedAcquisitionProvider] = field(
+        default_factory=list, init=False, repr=False, compare=False
+    )
+    _validated_store: list[ProviderConfig] = field(default_factory=list, init=False, repr=False, compare=False)
 
     @property
     def _artifact(self) -> PackagedCatalogArtifact:
@@ -128,15 +133,19 @@ class _ProviderHandle:
     @property
     def _stages(self) -> PlannedAcquisitionProvider | None:
         if self._live_spec is not None:
-            from rivretrieve._internal.providers.registration import _validate_live_stages_contract
+            if not self._validated_live:
+                with self._validation_lock:
+                    if not self._validated_live:
+                        from rivretrieve._internal.providers.registration import _validate_live_stages_contract
 
-            stages = self._live_spec.stages
-            _validate_live_stages_contract(
-                str(self.provider_id),
-                stages,
-                public_archive_access=self.public_archive_access,
-            )
-            return stages
+                        stages = self._live_spec.stages
+                        _validate_live_stages_contract(
+                            str(self.provider_id),
+                            stages,
+                            public_archive_access=self.public_archive_access,
+                        )
+                        self._validated_live.append(stages)
+            return self._validated_live[0]
         return self._eager_stages
 
     @property
@@ -150,11 +159,15 @@ class _ProviderHandle:
     @property
     def _store_config(self) -> ProviderConfig | None:
         if self._bulk_operations is not None:
-            from rivretrieve._internal.providers.registration import _validate_bulk_store_contract
+            if not self._validated_store:
+                with self._validation_lock:
+                    if not self._validated_store:
+                        from rivretrieve._internal.providers.registration import _validate_bulk_store_contract
 
-            config = self._bulk_operations.config
-            _validate_bulk_store_contract(config)
-            return config
+                        config = self._bulk_operations.config
+                        _validate_bulk_store_contract(config)
+                        self._validated_store.append(config)
+            return self._validated_store[0]
         return self._eager_store_config
 
     @property
@@ -724,6 +737,11 @@ class ProviderRegistry:
 
     def iter_records(self) -> tuple[_ProviderRecord, ...]:
         return tuple(self._providers[provider_id] for provider_id in self.list_provider_ids())
+
+    def unregister(self, provider_id: str) -> None:
+        if provider_id not in self._providers:
+            raise UnknownProviderError(provider_id)
+        del self._providers[provider_id]
 
     def clear(self) -> None:
         self._providers.clear()

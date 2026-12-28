@@ -1132,6 +1132,7 @@ def metadata(selection: _Selection, *, extra: bool | str | Sequence[str] = False
     """
     from rivretrieve._internal.station_metadata import empty_core_metadata_frame
 
+    _ensure_default_providers_registered()
     stations = _selection_station_keys(selection)
     include_extra, requested = _normalize_metadata_extra(extra)
     if stations.is_empty():
@@ -1185,6 +1186,7 @@ def metadata_by_provider(
     FatalContractError
         If packaged metadata violates its schema, catalog, or station scope.
     """
+    _ensure_default_providers_registered()
     stations = _selection_station_keys(selection)
     include_extra, requested = _normalize_metadata_extra(extra)
     if stations.is_empty():
@@ -1238,7 +1240,11 @@ def metadata_fields(target: _Selection | str | None = None) -> pl.DataFrame:
 
     _ensure_default_providers_registered()
     if target is None:
-        provider_ids = tuple(_registry.list_provider_ids())
+        provider_ids = tuple(
+            pid
+            for pid in _registry.list_provider_ids()
+            if _registry.get(pid)._catalogue_store.catalogue_path is not None
+        )
     elif isinstance(target, str):
         if target not in _registry.list_provider_ids():
             raise UnknownProviderError(target)

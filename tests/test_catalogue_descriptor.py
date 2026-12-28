@@ -608,7 +608,11 @@ def test_generator_rejects_mixed_withheld_and_established_origins():
 def test_descriptor_preserves_exact_bounded_contents(provider: str):
     evidence, origins, files = _inputs(provider)
     descriptor = build_catalogue_descriptor(
-        evidence, origins, files, station_metadata_notice=_station_metadata_notice(provider)
+        evidence,
+        origins,
+        files,
+        station_metadata_notice=_station_metadata_notice(provider),
+        extra_file_names=_extra_packaged_files(provider),
     )
     assert descriptor == _descriptor(provider)
     serialized = json.dumps(descriptor)
