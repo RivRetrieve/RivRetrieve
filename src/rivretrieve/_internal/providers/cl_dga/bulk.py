@@ -15,9 +15,6 @@ from typing import Final
 
 import polars as pl
 
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.cl_dga.config import DAILY_HEADER, MONTHLY_HEADER
-from rivretrieve._internal.providers.cl_dga.series import SERIES_MAPPINGS, source_series
 from rivretrieve._internal.providers.registration import (
     BulkProbe,
     BulkTransfer,
@@ -57,7 +54,10 @@ from rivretrieve._internal.store.resources import (
     compiled_store_growth,
 )
 
-PROVIDER_ID: Final[ProviderId] = ProviderId("cl_dga")
+from .config import DAILY_HEADER, MONTHLY_HEADER
+from .plugin import PROVIDER_ID as PROVIDER_ID
+from .series import SERIES_MAPPINGS, source_series
+
 CL_DGA_DAILY_FILENAME: Final[str] = "caudal_diario_historico.zip"
 CL_DGA_MONTHLY_FILENAME: Final[str] = "caudal_medio_mensual_historico.zip"
 CL_DGA_DAILY_URL: Final[str] = f"https://mapas2.mop.gob.cl/{CL_DGA_DAILY_FILENAME}"

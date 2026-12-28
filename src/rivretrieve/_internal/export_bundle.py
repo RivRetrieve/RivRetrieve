@@ -8,7 +8,6 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from datetime import date, datetime
 from hashlib import sha256
-from importlib.resources import as_file, files
 from io import BytesIO
 from pathlib import Path
 from typing import Any, TypeIs, cast
@@ -625,17 +624,14 @@ def _selection_to_frames(value: _Selection) -> _SelectionFrames:
 
 
 def _resolve_provenance_files(provider_id: str, expected_sha256: str | None) -> dict[str, bytes]:
-    from rivretrieve._internal.catalogues.store import DiskCatalogueStore
-    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-    from rivretrieve._internal.registry import _registry
+    from rivretrieve._internal.discovery import _ensure_default_providers_registered
+    from rivretrieve._internal.registry import UnknownProviderError, _registry
 
-    raw_files: dict[str, bytes] | None = None
-    if provider_id in _registry.list_provider_ids():
+    _ensure_default_providers_registered()
+    try:
         raw_files = _registry.get(provider_id)._catalogue_store.packaged_provenance_files()
-    if raw_files is None and provider_id in BUILTIN_PROVIDER_IDS:
-        cat_resource = files("rivretrieve._internal.providers").joinpath(provider_id, "catalogue")
-        with as_file(cat_resource) as cat_path:
-            raw_files = DiskCatalogueStore(provider_id, cat_path).packaged_provenance_files()
+    except UnknownProviderError as exc:
+        raise FatalContractError(f"Packaged provenance is unavailable for provider {provider_id!r}") from exc
     if raw_files is None or any(name not in raw_files for name in _PROVENANCE_ARCHIVE_FILENAMES):
         raise FatalContractError(f"Packaged provenance is unavailable for provider {provider_id!r}")
     actual_sha256 = sha256(raw_files["provenance.json"]).hexdigest()

@@ -23,6 +23,7 @@ _CANONICAL_CATALOGUE_FILES = {
     "source_series.parquet",
     "series_claims.parquet",
     "croissant.json",
+    "provenance.json",
     "provenance_facts.parquet",
     "provenance_acquisitions.parquet",
     "provenance_bindings.parquet",
@@ -34,50 +35,6 @@ _CANONICAL_CATALOGUE_FILES = {
     "station_metadata.parquet",
     "metadata_fields.json",
     "stations.parquet",
-}
-
-_PROVENANCE_PROVIDER_IDS = {
-    "ar_ina",
-    "ar_snih",
-    "at_ehyd",
-    "au_bom",
-    "ba_fhmzbih",
-    "be_wal",
-    "bg_nimh",
-    "br_ana",
-    "ca_eccc",
-    "ch_foen",
-    "cl_dga",
-    "co_ideam",
-    "cz_chmi",
-    "de_bayern",
-    "de_niwis",
-    "de_pegelonline",
-    "de_rlp",
-    "dk_vanda",
-    "ee_est",
-    "es_aca",
-    "es_cedex",
-    "fr_hubeau",
-    "fr_hydroportail",
-    "ie_opw",
-    "il_iwa",
-    "is_imo",
-    "it_arpae",
-    "it_bolzano",
-    "it_piemonte",
-    "it_sir",
-    "lt_lhmt",
-    "lv_lvgmc",
-    "nl_rws",
-    "no_nve",
-    "pe_senamhi",
-    "pl_imgw",
-    "se_smhi",
-    "th_thaiwater",
-    "uk_ea",
-    "uk_nrfa",
-    "usgs_nwis",
 }
 
 
@@ -139,8 +96,6 @@ for provider_id in provider_ids:
     catalogue = provider_root.joinpath(provider_id, "catalogue")
     packaged_names = {{item.name for item in catalogue.iterdir()}}
     assert {_CANONICAL_CATALOGUE_FILES!r} <= packaged_names, (provider_id, packaged_names)
-    if provider_id in {_PROVENANCE_PROVIDER_IDS!r}:
-        assert "provenance.json" in packaged_names
     if provider_id in {{"ar_snih", "de_bayern", "is_imo"}}:
         assert "station_codes.json" in packaged_names
     assert "source_series.json" not in packaged_names

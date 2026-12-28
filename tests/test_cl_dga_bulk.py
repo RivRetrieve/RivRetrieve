@@ -560,18 +560,18 @@ def test_cl_dga_declaration_and_multi_batch_unsorted_replay(tmp_path: Path, monk
     from rivretrieve._internal.engine import Daily, DailyLabelTime, DayDefinition, UnknownTemporalSupport
     from rivretrieve._internal.primitives import ProductId
     from rivretrieve._internal.providers.cl_dga import bulk as bulk_mod
-    from rivretrieve._internal.providers.cl_dga.declaration import declaration
+    from rivretrieve._internal.providers.cl_dga.plugin import PLUGIN
     from rivretrieve._internal.providers.registration import BulkStore, DownloadedBulkArtifact
     from rivretrieve._internal.store import StoreRoot
     from rivretrieve._internal.store.integrity import audit_store
 
-    assert isinstance(declaration.observations, BulkStore)
-    assert declaration.required_credentials == ()
-    assert declaration.observations.config.products[ProductId("discharge_daily")].semantics == Daily(
+    assert isinstance(PLUGIN.observations, BulkStore)
+    assert PLUGIN.required_credentials == ()
+    assert PLUGIN.observations.config.products[ProductId("discharge_daily")].semantics == Daily(
         DayDefinition("unknown"),
         DailyLabelTime("00:00"),
     )
-    assert declaration.observations.config.products[ProductId("discharge_monthly_mean")].semantics == (
+    assert PLUGIN.observations.config.products[ProductId("discharge_monthly_mean")].semantics == (
         UnknownTemporalSupport()
     )
 
@@ -634,11 +634,11 @@ def test_cl_dga_end_to_end_public_api_windows_refresh_and_bundle(
     from rivretrieve._internal.issues import FatalContractError
     from rivretrieve._internal.observations import ReceiptAuthorship, StoreExcerptReceipt
     from rivretrieve._internal.providers.cl_dga.bulk import CL_DGA_DAILY_URL, CL_DGA_MONTHLY_URL
-    from rivretrieve._internal.providers.cl_dga.declaration import declaration
+    from rivretrieve._internal.providers.cl_dga.plugin import PLUGIN
     from rivretrieve._internal.source_series import ClippingAxis, OutcomeStatus
     from rivretrieve._internal.store import StorePresence
 
-    packaged = load_packaged_catalogue_artifact(declaration.catalogue, on_issue="raise")
+    packaged = load_packaged_catalogue_artifact(PLUGIN.catalogue, on_issue="raise")
     assert str(packaged.provider_info["bulk_observations"]).startswith("true:")
 
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))

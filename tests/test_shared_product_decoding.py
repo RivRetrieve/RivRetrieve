@@ -785,7 +785,7 @@ def test_lt_lhmt_shared_responses_decode_once_across_all_success_and_failure_mod
     import rivretrieve._internal.discovery as discovery
     import rivretrieve._internal.providers.lt_lhmt.parse as lt_parse
     from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
-    from rivretrieve._internal.providers.lt_lhmt.declaration import declaration
+    from rivretrieve._internal.providers.lt_lhmt.plugin import PLUGIN
     from rivretrieve._internal.transport import TransportResponse
 
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "lt_cache"))
@@ -895,7 +895,7 @@ def test_lt_lhmt_shared_responses_decode_once_across_all_success_and_failure_mod
     assert "observationDateUtc" in (by_prod["discharge_daily_mean"].reason or "")
 
     # 4. Direct multi-pair parse() call also decodes once.
-    stages = declaration.observations.stages
+    stages = PLUGIN.observations.stages
     fw = _make_fetch_window(
         WindowEndpoint.from_datetime(datetime(2023, 6, 1)),
         WindowEndpoint.from_datetime(datetime(2023, 6, 3)),

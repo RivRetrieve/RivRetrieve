@@ -56,7 +56,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import SeriesMapping
-from rivretrieve._internal.providers.dk_vanda.series import EXAMINATION_PRODUCTS, series_mappings
+
+from .plugin import PROVIDER_ID
+from .series import EXAMINATION_PRODUCTS, series_mappings
 
 DkVandaEndpoint = Literal["water-flows", "water-levels", "measurements-results-current"]
 
@@ -87,9 +89,9 @@ class DkVandaSourceCoordinates:
 
     def __post_init__(self) -> None:
         if self.examination_type_sc not in EXAMINATION_PRODUCTS:
-            raise ValueError(f"Unsupported dk_vanda examinationTypeSc: {self.examination_type_sc}")
+            raise ValueError(f"Unsupported {PROVIDER_ID} examinationTypeSc: {self.examination_type_sc}")
         if self.endpoint != _ENDPOINT_BY_SC[self.examination_type_sc]:
-            raise ValueError("dk_vanda endpoint does not match its examination type")
+            raise ValueError(f"{PROVIDER_ID} endpoint does not match its examination type")
 
 
 _UNIT_BY_PRODUCT: dict[str, Unit] = {"discharge": Unit.L_S, "stage": Unit.CM, "temperature": Unit.DEG_C}
@@ -143,5 +145,5 @@ def window_declarations() -> ProductWindowDeclarations:
 def series_mapping(product: str) -> SeriesMapping:
     """The single-field `SeriesMapping` for discharge/temperature (not stage)."""
     if product not in _SERIES_MAPPINGS:
-        raise ValueError(f"dk_vanda product {product!r} has no single-field SeriesMapping (stage has two fields)")
+        raise ValueError(f"{PROVIDER_ID} product {product!r} has no single-field SeriesMapping (stage has two fields)")
     return _SERIES_MAPPINGS[product]

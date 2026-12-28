@@ -16,11 +16,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.dk_vanda.config import (
-    ENDPOINT_PATH,
-    REQUIRES_EXAMINATION_TYPE_SC,
-    DkVandaSourceCoordinates,
-)
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -33,6 +28,13 @@ from rivretrieve._internal.transport import (
     HttpMethod,
     TransportRequest,
 )
+
+from .config import (
+    ENDPOINT_PATH,
+    REQUIRES_EXAMINATION_TYPE_SC,
+    DkVandaSourceCoordinates,
+)
+from .plugin import PROVIDER_ID, SERVICE_ID
 
 _BASE_URL = "https://vandah.miljoeportal.dk/api"
 
@@ -58,12 +60,12 @@ class DkVandaRequestPlanner:
         requests: list[PlannedObservationRequest] = []
         for need in needs:
             if need.product not in config.products:
-                raise FatalContractError(f"dk_vanda product is absent from provider config: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {need.product}")
             coordinates = config.products[need.product].coordinates.value
             if not isinstance(coordinates, DkVandaSourceCoordinates):
-                raise FatalContractError(f"dk_vanda product has invalid source coordinates: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
             if len(need.rendered) != 1:
-                raise FatalContractError(f"dk_vanda product requires exactly one rendered window: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product requires exactly one rendered window: {need.product}")
             requests.append(
                 PlannedObservationRequest(
                     consumers=(need,),
@@ -71,7 +73,7 @@ class DkVandaRequestPlanner:
                     source_coordinates=config.products[need.product].coordinates,
                     fetch_window=need.fetch_window,
                     failure_targets=failure_targets_for_consumers((need,)),
-                    service_id="dk_vanda.vanda",
+                    service_id=SERVICE_ID,
                     response_meanings=None,
                 )
             )
@@ -80,7 +82,7 @@ class DkVandaRequestPlanner:
 
 def _request(station: str, coordinates: DkVandaSourceCoordinates, rendered: RenderedWindow) -> TransportRequest:
     if rendered.stop is None:
-        raise FatalContractError("dk_vanda requires a rendered window with an explicit stop")
+        raise FatalContractError(f"{PROVIDER_ID} requires a rendered window with an explicit stop")
     params: dict[str, str | int] = {"stationId": station, "from": rendered.start, "to": rendered.stop}
     if coordinates.endpoint in REQUIRES_EXAMINATION_TYPE_SC:
         params["examinationTypeSc"] = coordinates.examination_type_sc

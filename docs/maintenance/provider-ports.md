@@ -472,9 +472,9 @@ and extend to the agreed products and real source differences. Develop focused t
 alongside implementation. Return to research when code would otherwise encode an
 unsupported assumption.
 
-The [declaration example](../../src/rivretrieve/_internal/providers/lt_lhmt/declaration.py)
+The [plugin example](../../src/rivretrieve/_internal/providers/lt_lhmt/plugin.py)
 and [manifest](../../src/rivretrieve/_internal/provider_manifest.py) show
-registration. Keep `declaration.py` free of eager `fetch`, `parse`, `bulk`,
+registration. Keep `plugin.py` (or legacy `declaration.py`) free of eager `fetch`, `parse`, `bulk`,
 `config`, or `stage` imports by passing lazy callables through
 `LiveStages(stages_loader=...)` or `BulkStore(config_loader=...)` so discovery
 commands load only catalogues and headers. Legacy module-level `fetch(...)` wrappers and
@@ -533,7 +533,7 @@ single-pass certification, and reuse shared bulk I/O helpers in
 [`ca_eccc/declaration.py`](../../src/rivretrieve/_internal/providers/ca_eccc/declaration.py)
 and [`ca_eccc/bulk.py`](../../src/rivretrieve/_internal/providers/ca_eccc/bulk.py) for a
 single-artifact bulk provider, and
-[`cl_dga/declaration.py`](../../src/rivretrieve/_internal/providers/cl_dga/declaration.py)
+[`cl_dga/plugin.py`](../../src/rivretrieve/_internal/providers/cl_dga/plugin.py)
 and [`cl_dga/bulk.py`](../../src/rivretrieve/_internal/providers/cl_dga/bulk.py) for a
 multi-artifact bulk provider. Reuse shared conversion, clipping, assembly, and storage.
 

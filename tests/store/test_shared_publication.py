@@ -169,13 +169,14 @@ def test_public_download_owns_transfer_compile_and_workspace(
 
     import rivretrieve as rr
     from rivretrieve._internal import bulk
+    from rivretrieve._internal.providers.plugin import load_provider_plugin
     from rivretrieve._internal.providers.registration import BulkStore
     from rivretrieve._internal.registry import ProviderRegistry
     from rivretrieve._internal.store import StoreRoot
     from tests.store.test_ca_eccc_provenance import _hydat
     from tests.store.test_pl_imgw_publication_public import publication
 
-    declaration = import_module(f"rivretrieve._internal.providers.{provider}.declaration").declaration
+    declaration = load_provider_plugin(provider)
     declared = declaration.observations
     assert isinstance(declared, BulkStore)
     root = StoreRoot(tmp_path / provider / "store")

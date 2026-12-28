@@ -15,6 +15,7 @@ from rivretrieve._internal.catalogues.native import NativeTable
 from rivretrieve._internal.catalogues.schemas import STATION_CATALOG_SCHEMA, StationCatalog
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.provider_discovery import discover_provider_ids
 
 if TYPE_CHECKING:
     from pyproj import Transformer
@@ -518,53 +519,7 @@ class Documented:
 type CatalogueOrigin = Field | Authored | NotPublished | Documented | Withheld
 type OriginDeclarations = Mapping[str, object]
 
-ORIGIN_GATE_ENROLLED_PROVIDERS = frozenset(
-    {
-        ProviderId("ar_ina"),
-        ProviderId("ar_snih"),
-        ProviderId("at_ehyd"),
-        ProviderId("au_bom"),
-        ProviderId("ba_fhmzbih"),
-        ProviderId("be_wal"),
-        ProviderId("bg_nimh"),
-        ProviderId("br_ana"),
-        ProviderId("ca_eccc"),
-        ProviderId("ch_foen"),
-        ProviderId("cl_dga"),
-        ProviderId("co_ideam"),
-        ProviderId("cz_chmi"),
-        ProviderId("de_bayern"),
-        ProviderId("de_niwis"),
-        ProviderId("de_pegelonline"),
-        ProviderId("de_rlp"),
-        ProviderId("dk_vanda"),
-        ProviderId("ee_est"),
-        ProviderId("es_aca"),
-        ProviderId("es_cedex"),
-        ProviderId("fi_syke"),
-        ProviderId("fr_hubeau"),
-        ProviderId("fr_hydroportail"),
-        ProviderId("ie_opw"),
-        ProviderId("il_iwa"),
-        ProviderId("is_imo"),
-        ProviderId("it_arpae"),
-        ProviderId("it_bolzano"),
-        ProviderId("it_piemonte"),
-        ProviderId("it_sir"),
-        ProviderId("lt_lhmt"),
-        ProviderId("lv_lvgmc"),
-        ProviderId("nl_rws"),
-        ProviderId("no_nve"),
-        ProviderId("pe_senamhi"),
-        ProviderId("pl_imgw"),
-        ProviderId("se_smhi"),
-        ProviderId("si_arso"),
-        ProviderId("th_thaiwater"),
-        ProviderId("uk_ea"),
-        ProviderId("uk_nrfa"),
-        ProviderId("usgs_nwis"),
-    }
-)
+ORIGIN_GATE_ENROLLED_PROVIDERS = frozenset(ProviderId(provider_id) for provider_id in discover_provider_ids())
 """Providers with explicit catalogue origin declarations."""
 
 

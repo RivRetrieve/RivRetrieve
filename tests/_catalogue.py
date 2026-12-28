@@ -4,7 +4,6 @@ import hashlib
 import json
 from collections.abc import Callable, Collection
 from functools import lru_cache
-from importlib import import_module
 from pathlib import Path
 
 import polars as pl
@@ -15,14 +14,12 @@ from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_ar
 from rivretrieve._internal.catalogues.native import frames_equivalent
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.provider_info import ProviderInfo
-from rivretrieve._internal.providers.registration import ProviderDeclaration
+from rivretrieve._internal.providers.plugin import ProviderPlugin, load_provider_plugin
 
 
-def declaration(provider_id: str) -> ProviderDeclaration:
-    """Return one built-in provider declaration."""
-    value = import_module(f"rivretrieve._internal.providers.{provider_id}.declaration").declaration
-    assert isinstance(value, ProviderDeclaration)
-    return value
+def declaration(provider_id: str) -> ProviderPlugin:
+    """Return one built-in provider runtime plugin descriptor."""
+    return load_provider_plugin(provider_id)
 
 
 def catalogue_path(provider_id: str) -> Path:

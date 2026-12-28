@@ -8,7 +8,6 @@ import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, time
-from importlib.resources import as_file, files
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -95,7 +94,7 @@ def describe(provider: str) -> dict[str, object]:
     Raises
     ------
     UnknownProviderError
-        If provider is not in the built-in manifest.
+        If provider is not registered.
     FatalContractError
         If the JSON document is not an object.
     OSError
@@ -103,15 +102,8 @@ def describe(provider: str) -> dict[str, object]:
     json.JSONDecodeError
         If its JSON is malformed.
     """
-    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-
-    if provider not in BUILTIN_PROVIDER_IDS:
-        raise UnknownProviderError(provider)
-    descriptor = files("rivretrieve._internal.providers").joinpath(provider, "catalogue", "croissant.json")
-    document = json.loads(descriptor.read_text(encoding="utf-8"))
-    if not isinstance(document, dict):
-        raise FatalContractError(f"Catalogue descriptor for {provider} must be a JSON object")
-    return document
+    _ensure_default_providers_registered()
+    return _registry.get(provider)._catalogue_store.read_descriptor()
 
 
 def providers() -> pl.DataFrame:
@@ -875,25 +867,27 @@ def provenance(provider: str) -> CatalogueEvidence:
     from hashlib import sha256
 
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
-    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 
-    if provider not in BUILTIN_PROVIDER_IDS:
-        raise UnknownProviderError(provider)
-    with as_file(files("rivretrieve._internal.providers").joinpath(provider, "catalogue")) as catalogue_dir:
-        artifact = load_packaged_catalogue_artifact(catalogue_dir, on_issue="raise")
+    _ensure_default_providers_registered()
+    store = _registry.get(provider)._catalogue_store
+    catalogue_dir = store.catalogue_path
+    if catalogue_dir is None:
+        artifact = store.load_full_artifact()
         if artifact.acquisition_provenance is None:
             raise FatalContractError(f"Provider {provider} catalogue does not carry packaged provenance")
-        prov_path = catalogue_dir / "provenance.json"
-        if not prov_path.is_file():
-            raise FatalContractError(f"Provider {provider} catalogue does not carry packaged provenance")
-        format_doc = json.loads((catalogue_dir / "format.json").read_bytes())
-        expected_sha = format_doc.get("provenance_sha256")
-        actual_sha = sha256(prov_path.read_bytes()).hexdigest()
-        if expected_sha != actual_sha:
-            raise FatalContractError(
-                f"Provider {provider} format.json provenance_sha256 does not match provenance.json"
-            )
         return artifact.acquisition_provenance
+    artifact = load_packaged_catalogue_artifact(catalogue_dir, on_issue="raise")
+    if artifact.acquisition_provenance is None:
+        raise FatalContractError(f"Provider {provider} catalogue does not carry packaged provenance")
+    prov_path = catalogue_dir / "provenance.json"
+    if not prov_path.is_file():
+        raise FatalContractError(f"Provider {provider} catalogue does not carry packaged provenance")
+    format_doc = json.loads((catalogue_dir / "format.json").read_bytes())
+    expected_sha = format_doc.get("provenance_sha256")
+    actual_sha = sha256(prov_path.read_bytes()).hexdigest()
+    if expected_sha != actual_sha:
+        raise FatalContractError(f"Provider {provider} format.json provenance_sha256 does not match provenance.json")
+    return artifact.acquisition_provenance
 
 
 def bundle_provenance(content: bytes) -> dict[str, CatalogueEvidence]:
@@ -930,13 +924,12 @@ def _validate_issue_policy(on_issue: OnIssue) -> None:
         raise ValueError("on_issue must be raise, warn or ignore")
 
 
-def _catalogue_dir_for_provider(provider: str) -> object:
-    registered_ids = set(_registry.list_provider_ids())
-    resource_cat = files("rivretrieve._internal.providers").joinpath(provider, "catalogue")
-    if isinstance(resource_cat, Path) and resource_cat.is_dir():
-        return resource_cat
-    store_dir = _registry.get(provider)._catalogue_store.catalogue_path if provider in registered_ids else None
-    return store_dir if store_dir is not None else resource_cat
+def _catalogue_dir_for_provider(provider: str) -> Path:
+    _ensure_default_providers_registered()
+    catalogue_path = _registry.get(provider)._catalogue_store.catalogue_path
+    if catalogue_path is None:
+        raise FatalContractError(f"Packaged catalogue directory is unavailable for provider {provider!r}")
+    return catalogue_path
 
 
 def _catalogue_format_version(catalogue: object, provider: str) -> int:
@@ -1073,7 +1066,7 @@ def _read_provider_metadata_frame(
     catalog = _read_v4_metadata_catalog(provider, catalogue)
     fields_df = metadata_fields_frame_from_catalog(catalog)
     extra_cols = _resolve_provider_extra_columns(provider, fields_df, include_extra, requested)
-    meta_path = cast("Path", catalogue).joinpath("station_metadata.parquet")
+    meta_path = catalogue.joinpath("station_metadata.parquet")
     if isinstance(meta_path, Path) and meta_path.is_symlink():
         raise FatalContractError(f"Catalogue files cannot be symlinks: {meta_path}")
     projected_cols = [*CORE_METADATA_STORAGE_COLUMNS, *extra_cols]
@@ -1139,6 +1132,7 @@ def metadata(selection: _Selection, *, extra: bool | str | Sequence[str] = False
     """
     from rivretrieve._internal.station_metadata import empty_core_metadata_frame
 
+    _ensure_default_providers_registered()
     stations = _selection_station_keys(selection)
     include_extra, requested = _normalize_metadata_extra(extra)
     if stations.is_empty():
@@ -1192,6 +1186,7 @@ def metadata_by_provider(
     FatalContractError
         If packaged metadata violates its schema, catalog, or station scope.
     """
+    _ensure_default_providers_registered()
     stations = _selection_station_keys(selection)
     include_extra, requested = _normalize_metadata_extra(extra)
     if stations.is_empty():
@@ -1238,17 +1233,20 @@ def metadata_fields(target: _Selection | str | None = None) -> pl.DataFrame:
     FatalContractError
         If a provider's packaged metadata field catalog violates its schema.
     """
-    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
     from rivretrieve._internal.station_metadata import (
         empty_metadata_fields_frame,
         metadata_fields_frame_from_catalog,
     )
 
+    _ensure_default_providers_registered()
     if target is None:
-        provider_ids = tuple(sorted(BUILTIN_PROVIDER_IDS))
+        provider_ids = tuple(
+            pid
+            for pid in _registry.list_provider_ids()
+            if _registry.get(pid)._catalogue_store.catalogue_path is not None
+        )
     elif isinstance(target, str):
-        registered_ids = set(_registry.list_provider_ids())
-        if target not in BUILTIN_PROVIDER_IDS and target not in registered_ids:
+        if target not in _registry.list_provider_ids():
             raise UnknownProviderError(target)
         provider_ids = (target,)
     else:
@@ -2439,10 +2437,10 @@ def _ensure_default_providers_registered() -> None:
         if _registry.clear_generation == _DEFAULT_REGISTRATION_GENERATION:
             return
 
-        from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
+        from rivretrieve._internal.provider_discovery import discover_provider_ids
         from rivretrieve._internal.providers.registration import register_lazy_manifest
 
-        register_lazy_manifest(_registry, BUILTIN_PROVIDER_IDS)
+        register_lazy_manifest(_registry, discover_provider_ids())
         _DEFAULT_REGISTRATION_GENERATION = _registry.clear_generation
 
 

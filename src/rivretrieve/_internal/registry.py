@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -118,7 +118,13 @@ class _ProviderHandle:
     credential_exchange: CredentialExchangeBinding | None = None
     public_archive_access: PublicArchiveAccess | None = None
     service_policies: tuple[PublisherServicePolicy, ...] = ()
+    countries: tuple[str, ...] = ()
     _reader: StoreReader | None = None
+    _validation_lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False, compare=False)
+    _validated_live: list[PlannedAcquisitionProvider] = field(
+        default_factory=list, init=False, repr=False, compare=False
+    )
+    _validated_store: list[ProviderConfig] = field(default_factory=list, init=False, repr=False, compare=False)
 
     @property
     def _artifact(self) -> PackagedCatalogArtifact:
@@ -127,22 +133,41 @@ class _ProviderHandle:
     @property
     def _stages(self) -> PlannedAcquisitionProvider | None:
         if self._live_spec is not None:
-            return self._live_spec.stages
+            if not self._validated_live:
+                with self._validation_lock:
+                    if not self._validated_live:
+                        from rivretrieve._internal.providers.registration import _validate_live_stages_contract
+
+                        stages = self._live_spec.stages
+                        _validate_live_stages_contract(
+                            str(self.provider_id),
+                            stages,
+                            public_archive_access=self.public_archive_access,
+                        )
+                        self._validated_live.append(stages)
+            return self._validated_live[0]
         return self._eager_stages
 
     @property
     def _observation_source(self) -> str | None:
         if self._live_spec is not None:
+            stages = self._stages
+            assert stages is not None
             return self._live_spec.stages.observation_source
         return self._eager_observation_source
 
     @property
     def _store_config(self) -> ProviderConfig | None:
         if self._bulk_operations is not None:
-            config = self._bulk_operations.config
-            if config.cache is None or config.cache.store is None:
-                raise FatalContractError("Bulk provider config must declare an observation store")
-            return config
+            if not self._validated_store:
+                with self._validation_lock:
+                    if not self._validated_store:
+                        from rivretrieve._internal.providers.registration import _validate_bulk_store_contract
+
+                        config = self._bulk_operations.config
+                        _validate_bulk_store_contract(config)
+                        self._validated_store.append(config)
+            return self._validated_store[0]
         return self._eager_store_config
 
     @property
@@ -585,6 +610,7 @@ class ProviderRegistry:
         live_spec: LiveStages | None = None,
         observation_store: StoreRoot | None = None,
         bulk_operations: BulkStore | None = None,
+        countries: tuple[str, ...] = (),
         required_credentials: tuple[str, ...] = (),
         optional_credentials: tuple[str, ...] = (),
         credential_headers: tuple[CredentialHeaderBinding, ...] = (),
@@ -607,6 +633,7 @@ class ProviderRegistry:
             _live_spec=live_spec,
             _store_root=observation_store,
             _bulk_operations=bulk_operations,
+            countries=countries,
             required_credentials=required_credentials,
             optional_credentials=optional_credentials,
             credential_headers=credential_headers,
@@ -631,6 +658,7 @@ class ProviderRegistry:
         bulk_config: ProviderConfig | None = None,
         observation_store: StoreRoot | None = None,
         bulk_operations: BulkStore | None = None,
+        countries: tuple[str, ...] = (),
         required_credentials: tuple[str, ...] = (),
         optional_credentials: tuple[str, ...] = (),
         credential_headers: tuple[CredentialHeaderBinding, ...] = (),
@@ -683,6 +711,7 @@ class ProviderRegistry:
             _eager_store_config=bulk_config,
             _store_root=observation_store,
             _bulk_operations=bulk_operations,
+            countries=countries,
             required_credentials=required_credentials,
             optional_credentials=optional_credentials,
             credential_headers=credential_headers,
@@ -708,6 +737,11 @@ class ProviderRegistry:
 
     def iter_records(self) -> tuple[_ProviderRecord, ...]:
         return tuple(self._providers[provider_id] for provider_id in self.list_provider_ids())
+
+    def unregister(self, provider_id: str) -> None:
+        if provider_id not in self._providers:
+            raise UnknownProviderError(provider_id)
+        del self._providers[provider_id]
 
     def clear(self) -> None:
         self._providers.clear()

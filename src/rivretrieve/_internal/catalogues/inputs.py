@@ -70,6 +70,7 @@ def select_catalogue_build_inputs(
     *,
     recording_artifact_sha256: Mapping[str, str] | None = None,
     supporting_inputs: Mapping[str, Sequence[str]] | None = None,
+    build_code_reference: tuple[str, str] | None = None,
 ) -> CatalogueBuildInputs:
     """Select native materialisation and exact recordings from explicit archived members.
 
@@ -186,8 +187,13 @@ def select_catalogue_build_inputs(
             if symbol is not None:
                 raise FatalContractError("Authored evidence inputs must identify whole declaration files")
             declarations.append(declaration)
+    build_path, build_symbol = (
+        build_code_reference
+        if build_code_reference is not None
+        else (provider_path + "/generate_catalogue.py", "write_catalogue")
+    )
     return CatalogueBuildInputs(
-        build=code(provider_path + "/generate_catalogue.py", "write_catalogue", receipt.code_revision),
+        build=code(build_path, build_symbol, receipt.code_revision),
         declarations=tuple(declarations),
         inputs=tuple(uses),
     )

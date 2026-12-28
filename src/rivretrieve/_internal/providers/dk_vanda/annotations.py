@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 VANDA_SWAGGER_URL = "https://vandah.miljoeportal.dk/api/swagger/index.html"
 
 REASON_SC_FIELD = AnnotationField(
@@ -26,8 +28,8 @@ REASON_FIELD = AnnotationField(
 )
 
 DK_VANDA_TEMPERATURE_SCHEMA = AnnotationSchema(
-    schema_id="dk_vanda.temperature",
-    provider_id="dk_vanda",
+    schema_id=f"{PROVIDER_ID}.temperature",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(REASON_SC_FIELD, REASON_FIELD),
 )

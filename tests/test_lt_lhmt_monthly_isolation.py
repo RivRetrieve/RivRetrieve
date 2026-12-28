@@ -290,10 +290,10 @@ def test_internal_parse_contract_failure_is_fatal(recording, monkeypatch, policy
 
     transport = MonthlyTransport(recording)
     monkeypatch.setattr(discovery, "HttpClient", lambda: transport)
-    from rivretrieve._internal.providers.lt_lhmt.declaration import declaration
+    from rivretrieve._internal.providers.lt_lhmt.plugin import PLUGIN
 
     lookup = discovery._provider_lookup
-    original = declaration.observations.stages
+    original = PLUGIN.observations.stages
 
     class BrokenParse:
         config = original.config

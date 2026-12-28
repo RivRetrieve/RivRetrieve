@@ -34,6 +34,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 _UTM32_TO_WGS84 = PyprojCrsConversion(
     ConversionName("utm32n_etrs89_to_wgs84"),
     source_crs="EPSG:25832",
@@ -49,7 +51,7 @@ _UTM32_TO_WGS84 = PyprojCrsConversion(
 _CRS_EVIDENCE = Evidence("https://vandah.miljoeportal.dk/api/stations")
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("dk_vanda")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("stationId")),
     "latitude": Field(NativeColumn("y"), _UTM32_TO_WGS84),
     "longitude": Field(NativeColumn("x"), _UTM32_TO_WGS84),
@@ -154,7 +156,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="dk_vanda",
+    provider_id=str(PROVIDER_ID),
     issuer="Miljøstyrelsen (Danish Environmental Protection Agency)",
     evidence_description="Selected VandA catalogue source",
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
@@ -167,7 +169,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     carrier_transformation_name="VandA source facts to canonical {carrier}; unsupported meanings remain unknown",
     terms_transformation_name="Selected VandA attribution; no inferred license",
     terms_source_facts=("source.provider.terms", "source.provider.attribution"),
-    provider_transformation_name="RivRetrieve dk_vanda identity and live observation capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and live observation capabilities",
 )
 
 
@@ -207,16 +209,16 @@ NATIVE_TABLE_ACQUISITION_IDS = ("dk-vanda-catalogue-stations",)
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/dk_vanda/official/selection.json", None),
-    ("maintenance/catalogue/dk_vanda/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/dk_vanda/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/dk_vanda/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
-    ("src/rivretrieve/_internal/providers/dk_vanda/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
-    ("src/rivretrieve/_internal/providers/dk_vanda/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/dk_vanda/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/dk_vanda/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/dk_vanda/series.py", "series_mappings"),
-    ("src/rivretrieve/_internal/providers/dk_vanda/series.py", "stage_identity"),
-    ("src/rivretrieve/_internal/providers/dk_vanda/series.py", "stage_facts"),
-    ("src/rivretrieve/_internal/providers/dk_vanda/generate_catalogue.py", "read_catalogue_sources"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "series_mappings"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "stage_identity"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "stage_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
 )

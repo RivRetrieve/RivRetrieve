@@ -38,7 +38,6 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.provider_series import (
     MappedAnnotationColumns,
     MappedNativeSeries,
@@ -48,9 +47,6 @@ from rivretrieve._internal.provider_series import (
     build_rows_frame,
     parse_mapped_series,
 )
-from rivretrieve._internal.providers.dk_vanda.annotations import DK_VANDA_TEMPERATURE_SCHEMA
-from rivretrieve._internal.providers.dk_vanda.config import DkVandaSourceCoordinates, series_mapping
-from rivretrieve._internal.providers.dk_vanda.series import STAGE_FIELDS, stage_facts, stage_identity
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
     InventorySnapshot,
@@ -65,7 +61,11 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("dk_vanda")
+from .annotations import DK_VANDA_TEMPERATURE_SCHEMA
+from .config import DkVandaSourceCoordinates, series_mapping
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+from .series import STAGE_FIELDS, stage_facts, stage_identity
+
 _INSTANT_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?Z$")
 _INT64_MIN = -(1 << 63)
 _INT64_MAX = (1 << 63) - 1
@@ -74,21 +74,21 @@ _INT64_MAX = (1 << 63) - 1
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Dispatch one payload's single station-product pair to its parser."""
     if len(payload.station_products) != 1:
-        raise FatalContractError("dk_vanda payload must identify exactly one station-product pair")
+        raise FatalContractError(f"{_PROVIDER_ID} payload must identify exactly one station-product pair")
     station, product = payload.station_products[0]
     configured = provider_config.products.get(product)
     if configured is None:
-        raise FatalContractError(f"dk_vanda product is absent from provider config: {product}")
+        raise FatalContractError(f"{_PROVIDER_ID} product is absent from provider config: {product}")
     coordinates = payload.source_coordinates.value
     if not isinstance(coordinates, DkVandaSourceCoordinates) or coordinates != configured.coordinates.value:
-        raise FatalContractError("dk_vanda payload coordinates contradict configured product")
+        raise FatalContractError(f"{_PROVIDER_ID} payload coordinates contradict configured product")
 
     if product == "stage":
         return _parse_stage(payload, station, coordinates)
     return parse_mapped_series(
         payload,
         provider_config,
-        provider="dk_vanda",
+        provider=str(_PROVIDER_ID),
         mappings={product: series_mapping(product)},
         native_parse=_native_parse_single_field,
     )
@@ -100,11 +100,11 @@ def _native_parse_single_field(
 ) -> WithIssues[MappedNativeValue]:
     del provider_config
     if len(payload.station_products) != 1:
-        raise FatalContractError("dk_vanda mapped payload must identify exactly one station-product pair")
+        raise FatalContractError(f"{_PROVIDER_ID} mapped payload must identify exactly one station-product pair")
     station, product = payload.station_products[0]
     coordinates = payload.source_coordinates.value
     if not isinstance(coordinates, DkVandaSourceCoordinates):
-        raise FatalContractError("dk_vanda payload requires source coordinates")
+        raise FatalContractError(f"{_PROVIDER_ID} payload requires source coordinates")
 
     raw_rows = _station_results(payload.content, station)
     include_annotations = product == "temperature"
@@ -117,7 +117,7 @@ def _native_parse_single_field(
         row, timestamp = _validated_row_header(raw_row, coordinates.examination_type_sc, index)
         number = _validated_numeric_field(row, "result", index)
         if number is None:
-            raise UnsupportedSourceStructureError(f"dk_vanda result {index} result must not be null")
+            raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} result {index} result must not be null")
         times.append(timestamp)
         values.append(number)
         if include_annotations:
@@ -149,14 +149,16 @@ def _native_parse_single_field(
 
 def _parse_stage(payload: Payload, station: str, coordinates: object) -> ParsedSeries:
     if not isinstance(coordinates, DkVandaSourceCoordinates) or coordinates.examination_type_sc != 25:
-        raise FatalContractError("dk_vanda stage payload requires sc-25 source coordinates")
+        raise FatalContractError(f"{_PROVIDER_ID} stage payload requires sc-25 source coordinates")
 
     window = SeriesWindow(
         start=datetime.fromisoformat(payload.fetch_window.start.isoformat()),
         end=datetime.fromisoformat(payload.fetch_window.end.isoformat()),
     )
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
-    scope = payload.scope or SeriesScope(provider_ids=("dk_vanda",), station_ids=(station,), product_ids=("stage",))
+    scope = payload.scope or SeriesScope(
+        provider_ids=(str(_PROVIDER_ID),), station_ids=(station,), product_ids=("stage",)
+    )
     evidence = f"source-call:{payload.acquisition_id}"
 
     try:
@@ -195,8 +197,8 @@ def _parse_stage(payload: Payload, station: str, coordinates: object) -> ParsedS
         identity = stage_identity(field)
         facts = stage_facts(field)
         series = SourceSeries(
-            series_id=stable_id("dk_vanda", station, identity.namespace, field),
-            provider_id="dk_vanda",
+            series_id=stable_id(str(_PROVIDER_ID), station, identity.namespace, field),
+            provider_id=str(_PROVIDER_ID),
             station_id=station,
             product_id="stage",
             variant=field,
@@ -285,7 +287,7 @@ def _validated_stage_rows(content: bytes, station: str) -> tuple[list[datetime],
         row, timestamp = _validated_row_header(raw_row, 25, index)
         result = _validated_numeric_field(row, "result", index)
         if result is None:
-            raise UnsupportedSourceStructureError(f"dk_vanda stage result {index} field result must not be null")
+            raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} stage result {index} field result must not be null")
         corrected = _validated_numeric_field(row, "resultElevationCorrected", index)
         times.append(timestamp)
         results.append(result)
@@ -295,7 +297,7 @@ def _validated_stage_rows(content: bytes, station: str) -> tuple[list[datetime],
 
 def _finite(value: float, index: int, field: str) -> float:
     if not isfinite(value):
-        raise UnsupportedSourceStructureError(f"dk_vanda stage result {index} field {field} must be finite")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} stage result {index} field {field} must be finite")
     return value
 
 
@@ -369,40 +371,40 @@ def _station_results(content: bytes, station: str) -> list[dict[str, object]]:
     try:
         document = json.loads(content)
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise UnsupportedSourceStructureError("dk_vanda response is not valid JSON") from error
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} response is not valid JSON") from error
     if not isinstance(document, list):
-        raise UnsupportedSourceStructureError("dk_vanda response must be a JSON array")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} response must be a JSON array")
     if len(document) == 0:
         return []
     if len(document) > 1:
         raise UnsupportedSourceStructureError(
-            "dk_vanda response carries more than one measurement-point entry; unsupported by this port"
+            f"{_PROVIDER_ID} response carries more than one measurement-point entry; unsupported by this port"
         )
     envelope = document[0]
     if not isinstance(envelope, dict):
-        raise UnsupportedSourceStructureError("dk_vanda response entry must be a JSON object")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} response entry must be a JSON object")
     if envelope.get("stationId") != station:
-        raise UnsupportedSourceStructureError("dk_vanda response stationId contradicts the requested station")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} response stationId contradicts the requested station")
     results = envelope.get("results")
     if results is None:
         return []
     if not isinstance(results, list):
-        raise UnsupportedSourceStructureError("dk_vanda response results must be a JSON array")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} response results must be a JSON array")
     return cast("list[dict[str, object]]", results)
 
 
 def _validated_row_header(raw_row: object, expected_sc: int, index: int) -> tuple[dict[str, object], datetime]:
     if not isinstance(raw_row, dict):
-        raise UnsupportedSourceStructureError(f"dk_vanda result {index} must be a JSON object")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} result {index} must be a JSON object")
     row = cast("dict[str, object]", raw_row)
     sc = row.get("examinationTypeSc")
     if sc != expected_sc:
         raise UnsupportedSourceStructureError(
-            f"dk_vanda result {index} examinationTypeSc {sc!r} contradicts requested {expected_sc}"
+            f"{_PROVIDER_ID} result {index} examinationTypeSc {sc!r} contradicts requested {expected_sc}"
         )
     label = row.get("measurementDateTime")
     if not isinstance(label, str):
-        raise UnsupportedSourceStructureError(f"dk_vanda result {index} measurementDateTime must be a string")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} result {index} measurementDateTime must be a string")
     return row, _parse_instant(label, index)
 
 
@@ -411,20 +413,20 @@ def _validated_numeric_field(row: dict[str, object], field: str, index: int) -> 
     if value is None:
         return None
     if type(value) not in (int, float):
-        raise UnsupportedSourceStructureError(f"dk_vanda result {index} field {field} must be numeric or null")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} result {index} field {field} must be numeric or null")
     return _finite(float(cast("int | float", value)), index, field)
 
 
 def _parse_instant(label: str, index: int) -> datetime:
     if _INSTANT_RE.fullmatch(label) is None:
         raise UnsupportedSourceStructureError(
-            f"dk_vanda result {index} measurementDateTime {label!r} is not a strict UTC instant"
+            f"{_PROVIDER_ID} result {index} measurementDateTime {label!r} is not a strict UTC instant"
         )
     try:
         return datetime.fromisoformat(label[:-1])
     except ValueError as error:
         raise UnsupportedSourceStructureError(
-            f"dk_vanda result {index} measurementDateTime {label!r} is invalid"
+            f"{_PROVIDER_ID} result {index} measurementDateTime {label!r} is invalid"
         ) from error
 
 
@@ -440,8 +442,8 @@ def _reason_annotation_values(raw_row: dict[str, object], index: int) -> tuple[i
     if reason_sc is not None and (
         isinstance(reason_sc, bool) or not isinstance(reason_sc, int) or not (_INT64_MIN <= reason_sc <= _INT64_MAX)
     ):
-        raise UnsupportedSourceStructureError(f"dk_vanda result {index} reasonSc must be an integer or null")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} result {index} reasonSc must be an integer or null")
     reason = raw_row.get("reason")
     if reason is not None and not isinstance(reason, str):
-        raise UnsupportedSourceStructureError(f"dk_vanda result {index} reason must be a string or null")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} result {index} reason must be a string or null")
     return reason_sc, reason

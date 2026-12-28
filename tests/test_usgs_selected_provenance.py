@@ -316,15 +316,15 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
     assert row_001["elevation_datum"] == "NAVD88"
     import rivretrieve as rr
     import rivretrieve._internal.discovery as discovery
+    from rivretrieve._internal.catalogues.store import DiskCatalogueStore
+    from rivretrieve._internal.registry import ProviderRegistry
     from rivretrieve._internal.selection import _Selection
     from rivretrieve._internal.source_series import SeriesScope
 
-    class PackagedRoot:
-        def joinpath(self, *parts):
-            assert parts[:2] == ("usgs_nwis", "catalogue")
-            return tmp_path.joinpath(*parts[2:])
-
-    monkeypatch.setattr(discovery, "files", lambda package: PackagedRoot())
+    test_registry = ProviderRegistry()
+    test_registry.register_lazy("usgs_nwis", DiskCatalogueStore("usgs_nwis", tmp_path))
+    monkeypatch.setattr(discovery, "_registry", test_registry)
+    monkeypatch.setattr(discovery, "_ensure_default_providers_registered", lambda: None)
     from rivretrieve._internal.source_series import SourceSeries
 
     description = catalogue.source_descriptions.descriptions[0]

@@ -67,6 +67,10 @@ def build_catalogue_metadata(
     source_mappings: Mapping[str, SeriesMapping] | None = None,
     catalogue_claims: pl.DataFrame | None = None,
     extra_files: Mapping[str, bytes] | None = None,
+    extra_file_names: Sequence[str] | None = None,
+    builder_declaration: tuple[str, str] | None = None,
+    origins_declaration: tuple[str, str] | None = None,
+    metadata_fields_declaration: tuple[str, str] | None = None,
 ) -> dict[str, bytes]:
     """Encode catalogue evidence, metadata and the descriptor from explicit inputs."""
     if build_inputs is None or native_table is None:
@@ -143,6 +147,9 @@ def build_catalogue_metadata(
         metadata_fields=metadata_fields,
         metadata_implementation=metadata_implementation,
         transformation_implementations=transformation_implementations,
+        builder_declaration=builder_declaration,
+        origins_declaration=origins_declaration,
+        metadata_fields_declaration=metadata_fields_declaration,
     )
     field_catalog_bytes = (json.dumps(list(field_catalog), ensure_ascii=False, separators=(",", ":")) + "\n").encode(
         "utf-8"
@@ -217,8 +224,17 @@ def build_catalogue_metadata(
         if collision:
             raise FatalContractError(f"Extra catalogue files collide with reserved files: {', '.join(collision)}")
         descriptor_files.update(extra_files)
+    resolved_extra_names = (
+        tuple(extra_file_names)
+        if extra_file_names is not None
+        else (tuple(sorted(extra_files)) if extra_files is not None else None)
+    )
     descriptor = build_catalogue_descriptor(
-        evidence, origins, descriptor_files, station_metadata_notice=station_metadata_notice
+        evidence,
+        origins,
+        descriptor_files,
+        station_metadata_notice=station_metadata_notice,
+        extra_file_names=resolved_extra_names,
     )
     metadata["croissant.json"] = (json.dumps(descriptor, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     return metadata
@@ -247,6 +263,10 @@ def publish_catalogue_dir(
     source_mappings: Mapping[str, SeriesMapping] | None = None,
     catalogue_claims: pl.DataFrame | None = None,
     extra_files: Mapping[str, bytes] | None = None,
+    extra_file_names: Sequence[str] | None = None,
+    builder_declaration: tuple[str, str] | None = None,
+    origins_declaration: tuple[str, str] | None = None,
+    metadata_fields_declaration: tuple[str, str] | None = None,
     provider_json_bytes: bytes | None = None,
     products_parquet_statistics: bool = True,
     verify_metadata: Callable[[Mapping[str, bytes]], None] | None = None,
@@ -286,6 +306,10 @@ def publish_catalogue_dir(
         source_mappings=source_mappings,
         catalogue_claims=catalogue_claims,
         extra_files=extra_files,
+        extra_file_names=extra_file_names,
+        builder_declaration=builder_declaration,
+        origins_declaration=origins_declaration,
+        metadata_fields_declaration=metadata_fields_declaration,
     )
     if verify_metadata is not None:
         verify_metadata(metadata)
@@ -370,6 +394,9 @@ def _bind_catalogue_build_inputs(
     metadata_fields: tuple[StationMetadataField, ...] = (),
     metadata_implementation: tuple[str, str] | None = None,
     transformation_implementations: Mapping[str, tuple[str, str]] | None = None,
+    builder_declaration: tuple[str, str] | None = None,
+    origins_declaration: tuple[str, str] | None = None,
+    metadata_fields_declaration: tuple[str, str] | None = None,
 ) -> AcquisitionProvenance:
     original = reconstruct_provenance(provenance) if isinstance(provenance, CatalogueEvidence) else provenance
     build_inputs = CatalogueBuildInputs.model_validate(build_inputs.model_dump(mode="python"))
@@ -388,7 +415,11 @@ def _bind_catalogue_build_inputs(
         reference
         for reference in build_inputs.declarations
         if reference.repository == build_inputs.build.repository
-        and reference.symbol in {"build_acquisition_provenance", "build_modern_acquisition_provenance"}
+        and (
+            (reference.repository_path, reference.symbol) == origins_declaration
+            if origins_declaration is not None
+            else reference.symbol in {"build_acquisition_provenance", "build_modern_acquisition_provenance"}
+        )
     )
     if len(declarations) != 1:
         raise FatalContractError("Catalogue publication requires one exact origins declaration reference")
@@ -433,9 +464,15 @@ def _bind_catalogue_build_inputs(
         reference
         for reference in build_inputs.declarations
         if reference.repository == build_inputs.build.repository
-        and reference.repository_path
-        == f"src/rivretrieve/_internal/providers/{original.provider_id}/generate_catalogue.py"
-        and reference.symbol in {"build_catalogue", "build_modern_catalogue"}
+        and (
+            (reference.repository_path, reference.symbol) == builder_declaration
+            if builder_declaration is not None
+            else (
+                reference.repository_path
+                == f"src/rivretrieve/_internal/providers/{original.provider_id}/generate_catalogue.py"
+                and reference.symbol in {"build_catalogue", "build_modern_catalogue"}
+            )
+        )
     )
     if len(catalogue_builders) != 1:
         raise FatalContractError("Catalogue publication requires one exact catalogue builder declaration")
@@ -489,8 +526,15 @@ def _bind_catalogue_build_inputs(
             reference
             for reference in build_inputs.declarations
             if reference.repository == build_inputs.build.repository
-            and reference.repository_path == f"src/rivretrieve/_internal/providers/{original.provider_id}/origins.py"
-            and reference.symbol == "STATION_METADATA_FIELDS"
+            and (
+                (reference.repository_path, reference.symbol) == metadata_fields_declaration
+                if metadata_fields_declaration is not None
+                else (
+                    reference.repository_path
+                    == f"src/rivretrieve/_internal/providers/{original.provider_id}/origins.py"
+                    and reference.symbol == "STATION_METADATA_FIELDS"
+                )
+            )
         )
         if len(mapping_declarations) != 1:
             raise FatalContractError("Metadata publication requires the exact field-mapping declaration reference")

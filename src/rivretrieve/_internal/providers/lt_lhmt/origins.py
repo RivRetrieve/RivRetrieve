@@ -19,6 +19,8 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
 STATION_METADATA_NOTICE = (
@@ -49,7 +51,7 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
 )
 
 STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] = {
-    "provider_id": catalogue_origins.Authored(catalogue_origins.AuthoredValue("lt_lhmt")),
+    "provider_id": catalogue_origins.Authored(catalogue_origins.AuthoredValue(str(PROVIDER_ID))),
     "station_id": catalogue_origins.Field(catalogue_origins.NativeColumn("code")),
     "latitude": catalogue_origins.Field(
         catalogue_origins.NativeColumn("coordinates"), catalogue_origins.StructMemberConversion()
@@ -67,8 +69,8 @@ STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] = {
 NATIVE_TABLE_SHA256 = "f1ddebed42b911d1417f22e22abebc5904652db4d5fc6da0bd0bed666d321b8d"
 NATIVE_TABLE_BYTE_SIZE = 6156
 NATIVE_TABLE_REVISION = "7b71c51715f92085ea5d83c9e862c2b67d0b742e"
-NATIVE_TABLE_REPOSITORY_PATH = "src/rivretrieve/_internal/providers/lt_lhmt/catalogue/native.parquet"
-_TERMS_FILE = "lt_lhmt_terms_licence.html"
+NATIVE_TABLE_REPOSITORY_PATH = f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/catalogue/native.parquet"
+_TERMS_FILE = f"{PROVIDER_ID}_terms_licence.html"
 _TERMS_SHA256 = "bf8f893026a8c744136818d47da37e8c7b231b891c74c85e0f6192ac4a8d8645"
 _LICENSE = "Per Meteo LT API teikiami duomenys (toliau – duomenys) yra viešai prieinami ir nemokami visuomeniniam naudojimui, platinimui ir tolimesniam apdorojimui, laikantis šių duomenų naudojimo sąlygų: 1) duomenys, jeigu nenustatyta kitaip, teikiami pagal Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0) tarptautinę duomenų naudojimo licenciją, būtina susipažinti su licencijos sąlygomis;"
 _CITATION = "5) publikuojant, pakartotinai atkartojant ar kitaip naudojant duomenis, būtina nurodyti, kad duomenų šaltinis yra Tarnyba. Nenurodant duomenų šaltinio, gali būti nutraukta prieiga prie duomenų."
@@ -76,8 +78,9 @@ _CITATION = "5) publikuojant, pakartotinai atkartojant ar kitaip naudojant duome
 
 def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
     """Build Lithuania's acquisition provenance without performing IO."""
+    pid = str(PROVIDER_ID)
     recording = RecordingReference(
-        recording_id="lt_lhmt_terms",
+        recording_id=f"{pid}_terms",
         repository_path=f"tests/test_data/{_TERMS_FILE}",
         source_url="https://api.meteo.lt/",
         retrieved_at=datetime.fromisoformat("2026-08-21T08:27:13Z"),
@@ -108,7 +111,7 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
     )
     return AcquisitionProvenance(
         schema_version=2,
-        provider_id="lt_lhmt",
+        provider_id=pid,
         native_table=NativeTableIdentity(
             repository_path=NATIVE_TABLE_REPOSITORY_PATH,
             revision=NATIVE_TABLE_REVISION,
@@ -117,7 +120,7 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
         ),
         source_records=(
             SourceRecord(
-                source_id="lt_lhmt",
+                source_id=pid,
                 issuer="Lithuanian Hydrometeorological Service",
                 operator="Meteo LT API",
                 acquisitions=(
@@ -150,7 +153,7 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
                 ),
                 evidence=(
                     EvidenceReference(
-                        evidence_id="lt_lhmt_terms",
+                        evidence_id=f"{pid}_terms",
                         description=(
                             "Meteo LT API documentation and data-use conditions: historical observations "
                             "waterLevel (cm) and waterDischarge (m3/s), Vidurkis per parą; "
@@ -179,25 +182,25 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
             FactBinding(
                 fact_group="terms_statements",
                 facts=("source.meteo_lt.license_statement", "source.meteo_lt.citation_statement"),
-                source_id="lt_lhmt",
+                source_id=pid,
                 acquisition_id="terms_capture_2026_08_21",
             ),
             FactBinding(
                 fact_group="catalogue_external",
                 facts=(external[0], external[2], external[3], external[5]),
-                source_id="lt_lhmt",
+                source_id=pid,
                 acquisition_id="catalogue_capture_2026_08_01",
             ),
             FactBinding(
                 fact_group="api_documented_semantics",
                 facts=(external[1], external[4], external[6], external[7]),
-                source_id="lt_lhmt",
+                source_id=pid,
                 acquisition_id="terms_capture_2026_08_21",
             ),
             FactBinding(
                 fact_group="observation_external",
                 facts=external[-2:],
-                source_id="lt_lhmt",
+                source_id=pid,
                 acquisition_id="observation_request",
             ),
             FactBinding(
@@ -207,9 +210,7 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
                 acquisition_id=None,
                 transformation=Transformation(
                     name="rivretrieve_lithuania_catalogue_harmonisation",
-                    external_inputs=tuple(
-                        ExternalFactReference(source_id="lt_lhmt", fact=fact) for fact in external[:-2]
-                    ),
+                    external_inputs=tuple(ExternalFactReference(source_id=pid, fact=fact) for fact in external[:-2]),
                 ),
             ),
             FactBinding(
@@ -219,9 +220,7 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
                 acquisition_id=None,
                 transformation=Transformation(
                     name="rivretrieve_lithuania_observation_harmonisation",
-                    external_inputs=tuple(
-                        ExternalFactReference(source_id="lt_lhmt", fact=fact) for fact in external[-2:]
-                    ),
+                    external_inputs=tuple(ExternalFactReference(source_id=pid, fact=fact) for fact in external[-2:]),
                 ),
             ),
         ),
@@ -232,20 +231,21 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
 
 
 def _complete_catalogue_carrier(provenance: AcquisitionProvenance) -> AcquisitionProvenance:
+    pid = str(PROVIDER_ID)
     return complete_transformed_fact_universe(
         provenance,
         CATALOGUE_FACT_UNIVERSE,
         transformation=Transformation(
-            name="lt_lhmt external facts to RivRetrieve canonical catalogue carriers",
+            name=f"{pid} external facts to RivRetrieve canonical catalogue carriers",
             external_inputs=(
-                ExternalFactReference(source_id="lt_lhmt", fact="source.provider.service"),
-                ExternalFactReference(source_id="lt_lhmt", fact="source.product.native_fields"),
-                ExternalFactReference(source_id="lt_lhmt", fact="source.product.historical_daily_mean_semantics"),
-                ExternalFactReference(source_id="lt_lhmt", fact="source.product.historical_time_zone"),
-                ExternalFactReference(source_id="lt_lhmt", fact="source.station.native_identity"),
-                ExternalFactReference(source_id="lt_lhmt", fact="source.station.native_location"),
-                ExternalFactReference(source_id="lt_lhmt", fact="source.station.crs_documentation"),
-                ExternalFactReference(source_id="lt_lhmt", fact="source.station_product.availability_not_published"),
+                ExternalFactReference(source_id=pid, fact="source.provider.service"),
+                ExternalFactReference(source_id=pid, fact="source.product.native_fields"),
+                ExternalFactReference(source_id=pid, fact="source.product.historical_daily_mean_semantics"),
+                ExternalFactReference(source_id=pid, fact="source.product.historical_time_zone"),
+                ExternalFactReference(source_id=pid, fact="source.station.native_identity"),
+                ExternalFactReference(source_id=pid, fact="source.station.native_location"),
+                ExternalFactReference(source_id=pid, fact="source.station.crs_documentation"),
+                ExternalFactReference(source_id=pid, fact="source.station_product.availability_not_published"),
             ),
         ),
     )
@@ -263,17 +263,17 @@ NATIVE_TABLE_ACQUISITION_IDS = ("catalogue_capture_2026_08_01",)
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/lt_lhmt/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/lt_lhmt/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/lt_lhmt/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
-    ("src/rivretrieve/_internal/providers/lt_lhmt/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
-    ("src/rivretrieve/_internal/providers/lt_lhmt/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/lt_lhmt/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/lt_lhmt/generate_catalogue.py", "build_catalogue"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/conversion.py", "convert"),
-    ("src/rivretrieve/_internal/providers/lt_lhmt/origins.py", "TRANSFORMATION_IMPLEMENTATIONS"),
-    ("src/rivretrieve/_internal/providers/lt_lhmt/config.py", "config"),
-    ("src/rivretrieve/_internal/providers/lt_lhmt/config.py", "SERIES_MAPPINGS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "TRANSFORMATION_IMPLEMENTATIONS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/config.py", "config"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/config.py", "SERIES_MAPPINGS"),
 )
 
 

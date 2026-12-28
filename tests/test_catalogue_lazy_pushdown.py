@@ -1239,29 +1239,18 @@ def test_store_and_artifact_error_boundaries_and_empty_stations_filter(
 
     # 5. rr.provenance() raises FatalContractError (not FileNotFoundError) if provenance.json is missing.
     from rivretrieve._internal import discovery
+    from rivretrieve._internal.providers.plugin import load_provider_plugin
+    from rivretrieve._internal.registry import ProviderRegistry
 
     cat_no_prov = _copy_catalogue_without("ee_est", tmp_path / "no_prov", drop_prefixes=("provenance",))
-    cat_files_orig = discovery.files
-
-    class _FakeCatResource:
-        def __init__(self, target: Path) -> None:
-            self._target = target
-
-        def joinpath(self, *parts: str) -> Path:
-            if parts == ("ee_est", "catalogue"):
-                return self._target
-            return Path(str(cat_files_orig("rivretrieve._internal.providers").joinpath(*parts)))
-
-    monkeypatch.setattr(
-        discovery,
-        "files",
-        lambda pkg: _FakeCatResource(cat_no_prov) if pkg == "rivretrieve._internal.providers" else cat_files_orig(pkg),
-    )
+    test_registry = ProviderRegistry()
+    test_registry.register_lazy("ee_est", DiskCatalogueStore("ee_est", cat_no_prov))
+    monkeypatch.setattr(discovery, "_registry", test_registry)
+    monkeypatch.setattr(discovery, "_ensure_default_providers_registered", lambda: None)
     with pytest.raises(FatalContractError):
         rr.provenance("ee_est")
 
-    # 6. read_station_products(stations=[]) preserves parity with stations=None on Disk and Memory stores.
-    ee_dir = Path(str(cat_files_orig("rivretrieve._internal.providers").joinpath("ee_est", "catalogue")))
+    ee_dir = load_provider_plugin("ee_est").catalogue
     disk_store = DiskCatalogueStore("ee_est", ee_dir)
     pl_testing.assert_frame_equal(
         disk_store.read_station_products(stations=[]).data,
