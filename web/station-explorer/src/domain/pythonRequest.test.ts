@@ -1,18 +1,18 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { decodeCatalogue } from "../catalogue/index";
+import { decodeCatalogue, type WireProvider } from "../catalogue/index";
 import { dateErrors } from "./dates";
 import { generateRequest } from "./pythonRequest";
 import { removeStation, stationKey } from "./selection";
-import { physicalFields, type FactState, type Provider, type StationRecord } from "./types";
+import { physicalFields, type FactState, type StationRecord } from "./types";
 
 const dates = { start: "2023-01-01", end: "2023-01-31" };
-const providers: Provider[] = [
+const providers: WireProvider[] = [
   { provider_id: "alpha", retrieval: true, bulk: false, credentials: [] },
 ];
 
 function makeCatalogue(
-  providerList: Provider[] = providers,
+  providerList: WireProvider[] = providers,
   stations: [number, string][] = [[0, "001"]],
   frequency: string | null = null,
 ) {
@@ -93,6 +93,46 @@ describe("Python request generation and date validation", () => {
     expect(preview.code.split("\n").every((line) => line === "" || line.startsWith("#"))).toBe(true);
   });
 
+  it("emits optional credential comments and avoids duplicate documentation links", () => {
+    const cat = makeCatalogue(
+      [
+        {
+          provider_id: "usgs_nwis",
+          retrieval: true,
+          bulk: false,
+          credentials: [],
+          optional_credentials: ["USGS_API_KEY"],
+        },
+        {
+          provider_id: "mixed_provider",
+          retrieval: true,
+          bulk: false,
+          credentials: ["REQ_KEY"],
+          optional_credentials: ["OPT_KEY"],
+        },
+      ],
+      [
+        [0, "07374000"],
+        [1, "0001"],
+      ],
+    );
+    const optionalOnly = generateRequest([cat.stations[0]], {}, dates, cat);
+    expect(optionalOnly.blockingReasons).toEqual([]);
+    expect(optionalOnly.code).toContain(
+      '# "usgs_nwis" optional credentials: "USGS_API_KEY".\n# https://rivretrieve.github.io/usage/#supplied-credentials',
+    );
+    expect(optionalOnly.code).not.toContain('# "usgs_nwis" credentials:');
+
+    const mixed = generateRequest([cat.stations[1]], {}, dates, cat);
+    expect(mixed.blockingReasons).toEqual([]);
+    expect(mixed.code).toContain(
+      '# "mixed_provider" credentials: "REQ_KEY".\n# "mixed_provider" optional credentials: "OPT_KEY".\n# https://rivretrieve.github.io/usage/#supplied-credentials',
+    );
+    expect(
+      mixed.code.match(/https:\/\/rivretrieve\.github\.io\/usage\/#supplied-credentials/g),
+    ).toHaveLength(1);
+  });
+
   it("canonicalizes frequency in rr.find() output", () => {
     const cat = makeCatalogue(providers, [[0, "001"]], "PT1H");
     const preview = generateRequest(cat.stations, { frequency: "PT60M" }, dates, cat);
@@ -103,7 +143,7 @@ describe("Python request generation and date validation", () => {
   it.each(["combined", "fallback"])(
     "executes %s provider-qualified Python with synthetic APIs only",
     (mode) => {
-      const providerDefs: Provider[] = [
+      const providerDefs: WireProvider[] = [
         { provider_id: "ca_eccc", retrieval: true, bulk: true, credentials: [] },
         { provider_id: "pl_imgw", retrieval: true, bulk: true, credentials: [] },
         { provider_id: "br_ana", retrieval: true, bulk: false, credentials: ["ANA_IDENTIFICADOR", "ANA_SENHA"] },

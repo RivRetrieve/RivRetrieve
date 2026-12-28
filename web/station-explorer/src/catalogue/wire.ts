@@ -30,9 +30,13 @@ export type WireStationTuple = [
   number,
 ];
 
+export type WireProvider = Omit<Provider, "optional_credentials"> & {
+  optional_credentials?: string[];
+};
+
 export interface WireCatalogueV3 {
   version: number;
-  providers: Provider[];
+  providers: WireProvider[];
   facts: WireFactProfile[];
   fact_sets: number[][];
   stations: WireStationTuple[];
@@ -44,10 +48,14 @@ export function decodeCatalogue(data: WireCatalogueV3): StationCatalogue {
     throw new Error("Unsupported catalogue format. Regenerate the catalogue.");
   }
 
+  const providers: Provider[] = data.providers.map((raw) => ({
+    ...raw,
+    optional_credentials: raw.optional_credentials ?? [],
+  }));
   const providerById = new Map<string, Provider>();
   const providerIndexById = new Map<string, number>();
-  for (let i = 0; i < data.providers.length; i++) {
-    const provider = data.providers[i];
+  for (let i = 0; i < providers.length; i++) {
+    const provider = providers[i];
     providerById.set(provider.provider_id, provider);
     providerIndexById.set(provider.provider_id, i);
   }
@@ -97,7 +105,7 @@ export function decodeCatalogue(data: WireCatalogueV3): StationCatalogue {
       ],
       index,
     ) => {
-      const provider = data.providers[providerIndex];
+      const provider = providers[providerIndex];
       if (!provider) {
         throw new Error("Catalogue station references a missing provider.");
       }
@@ -166,7 +174,7 @@ export function decodeCatalogue(data: WireCatalogueV3): StationCatalogue {
   }
 
   return {
-    providers: data.providers,
+    providers,
     providerById,
     providerIndexById,
     facts,

@@ -31,6 +31,7 @@ function sampleWire(): WireCatalogueV3 {
         retrieval: false,
         bulk: false,
         credentials: ["CREDENTIAL_NAME"],
+        optional_credentials: ["OPTIONAL_NAME"],
       },
     ],
     facts: [
@@ -53,8 +54,30 @@ describe("v3 catalogue decoding", () => {
   it("preserves qualified identities, original geometry, unknown states, fact-set boundaries, and filter options", () => {
     const wire = sampleWire();
     const catalogue = decodeCatalogue(wire);
-    expect(catalogue.providers).toEqual(wire.providers);
-    expect(catalogue.providerById.get("beta")).toEqual(wire.providers[1]);
+    expect(catalogue.providers).toEqual([
+      {
+        provider_id: "alpha",
+        retrieval: true,
+        bulk: true,
+        credentials: [],
+        optional_credentials: [],
+      },
+      {
+        provider_id: "beta",
+        retrieval: false,
+        bulk: false,
+        credentials: ["CREDENTIAL_NAME"],
+        optional_credentials: ["OPTIONAL_NAME"],
+      },
+    ]);
+    expect(catalogue.providerById.get("alpha")?.optional_credentials).toEqual([]);
+    expect(catalogue.providerById.get("beta")).toEqual({
+      provider_id: "beta",
+      retrieval: false,
+      bulk: false,
+      credentials: ["CREDENTIAL_NAME"],
+      optional_credentials: ["OPTIONAL_NAME"],
+    });
     expect(catalogue.stations[0]).toMatchObject({
       index: 0,
       key: '["alpha","001"]',

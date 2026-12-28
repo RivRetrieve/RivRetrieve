@@ -11,7 +11,7 @@ import pytest
 
 from rivretrieve._internal import record_observations as recorder
 from rivretrieve._internal.authentication import ExchangeSpec
-from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.issues import FatalContractError, IssuePolicyError
 from rivretrieve._internal.providers.registration import (
     CredentialExchangeBinding,
     CredentialHeaderBinding,
@@ -22,6 +22,7 @@ from rivretrieve._internal.providers.registration import (
 from rivretrieve._internal.record_observations import credential_value, record_observations
 from rivretrieve._internal.recordings import RecordingTransport, read_recording
 from rivretrieve._internal.request_planning import ObservationPlan, PlannedLookup, ResolvedLookup
+from rivretrieve._internal.request_policy import AuthTier, OperatingRecommendation, PublisherServicePolicy
 from rivretrieve._internal.source_series import RestrictionKind
 from rivretrieve._internal.transport import (
     AuthenticatedTransport,
@@ -180,8 +181,10 @@ def _install_declared_provider(
     synthetic_provider,
     *,
     required_credentials: tuple[str, ...] = (),
+    optional_credentials: tuple[str, ...] = (),
     credential_headers: tuple[CredentialHeaderBinding, ...] = (),
     credential_exchange: CredentialExchangeBinding | None = None,
+    service_policies: tuple[PublisherServicePolicy, ...] | None = None,
 ) -> ProviderDeclaration:
     spec = _recorder_spec()
     cat_dir = synthetic_provider.catalogue_dir(spec)
@@ -191,9 +194,14 @@ def _install_declared_provider(
         catalogue=cat_dir,
         observations=LiveStages(stages_loader=lambda: stages),
         required_credentials=required_credentials,
+        optional_credentials=optional_credentials,
         credential_headers=credential_headers,
         credential_exchange=credential_exchange,
-        service_policies=(default_service_policy(f"{_PROVIDER_ID}.api", origin=_ORIGIN),),
+        service_policies=(
+            (default_service_policy(f"{_PROVIDER_ID}.api", origin=_ORIGIN),)
+            if service_policies is None
+            else service_policies
+        ),
     )
     monkeypatch.setattr(recorder, "load_manifest", lambda _: (DeclaredProvider(_PROVIDER_ID, declared),))
     return declared
@@ -631,3 +639,312 @@ def test_recorder_without_established_or_explicit_version_never_invents_default(
     assert captured.content == body
     assert captured.status_code == status
     assert "variant" not in captured.request.parameters
+
+
+def _dual_tier_policy() -> PublisherServicePolicy:
+    return PublisherServicePolicy(
+        service_id=f"{_PROVIDER_ID}.api",
+        host_origins=(_ORIGIN,),
+        operations=("observations",),
+        recommendations=OperatingRecommendation(0.1, 4),
+        anonymous_recommendations=OperatingRecommendation(0.5, 1),
+    )
+
+
+@pytest.mark.parametrize(
+    ("env_value", "file_value", "expected_header", "expected_tier"),
+    [
+        (None, None, None, AuthTier.ANONYMOUS),
+        ("", "file-key-sentinel", None, AuthTier.ANONYMOUS),
+        (None, "file-key-sentinel", "file-key-sentinel", AuthTier.KEYED),
+        ("env-key-sentinel", "file-key-sentinel", "env-key-sentinel", AuthTier.KEYED),
+    ],
+)
+def test_recording_main_optional_credential_resolution_and_tier(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider,
+    env_value: str | None,
+    file_value: str | None,
+    expected_header: str | None,
+    expected_tier: AuthTier,
+) -> None:
+    _install_declared_provider(
+        monkeypatch,
+        synthetic_provider,
+        optional_credentials=("SYNTH_OPT_KEY",),
+        credential_headers=(CredentialHeaderBinding("SYNTH_OPT_KEY", "X-Api-Key", (_ORIGIN,)),),
+        service_policies=(_dual_tier_policy(),),
+    )
+    monkeypatch.delenv("SYNTH_OPT_KEY", raising=False)
+    if env_value is not None:
+        monkeypatch.setenv("SYNTH_OPT_KEY", env_value)
+    env_file = tmp_path / ".env"
+    if file_value is not None:
+        env_file.write_text(f"SYNTH_OPT_KEY={file_value}\n", encoding="utf-8")
+
+    observed_tiers: list[AuthTier] = []
+    original_resolve = recorder.resolve_service_policy
+
+    def tracking_resolve(*args, **kwargs):
+        observed_tiers.append(kwargs["auth_tier"])
+        return original_resolve(*args, **kwargs)
+
+    monkeypatch.setattr(recorder, "resolve_service_policy", tracking_resolve)
+
+    seen_headers: list[dict[str, str]] = []
+
+    def sender(request, timeout_seconds):
+        del timeout_seconds
+        seen_headers.append(dict(request.headers))
+        return _source_response(request)
+
+    monkeypatch.setattr(recorder, "HttpClient", lambda: _client(sender))
+    out_dir = tmp_path / "recordings"
+    args = [
+        "--provider",
+        _PROVIDER_ID,
+        "--station",
+        "S1",
+        "--product",
+        "stage_daily_mean",
+        "--variant",
+        "1",
+        "--start",
+        "1900-01-03",
+        "--end",
+        "1900-01-05",
+        "--out-dir",
+        str(out_dir),
+        "--name",
+        "optional_probe",
+    ]
+    if file_value is not None:
+        args.extend(("--env-file", str(env_file)))
+
+    assert recorder.main(args) == 0
+    assert observed_tiers
+    assert all(tier is expected_tier for tier in observed_tiers)
+    assert len(seen_headers) == 1
+    assert seen_headers[0].get("X-Api-Key") == expected_header
+    (written,) = tuple(out_dir.glob("*.recording.json"))
+    raw = written.read_text(encoding="utf-8")
+    for secret in ("file-key-sentinel", "env-key-sentinel"):
+        assert secret not in raw
+
+
+@pytest.mark.parametrize("status_code", [401, 403])
+@pytest.mark.parametrize("with_key", [True, False])
+def test_recording_main_optional_credential_auth_failure_diagnostics(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    synthetic_provider,
+    status_code: int,
+    with_key: bool,
+) -> None:
+    _install_declared_provider(
+        monkeypatch,
+        synthetic_provider,
+        optional_credentials=("SYNTH_OPT_KEY",),
+        credential_headers=(CredentialHeaderBinding("SYNTH_OPT_KEY", "X-Api-Key", (_ORIGIN,)),),
+        service_policies=(_dual_tier_policy(),),
+    )
+    monkeypatch.delenv("SYNTH_OPT_KEY", raising=False)
+    if with_key:
+        monkeypatch.setenv("SYNTH_OPT_KEY", _SECRET)
+
+    def sender(request, timeout_seconds):
+        del request, timeout_seconds
+        return f"denied {_SECRET}".encode(), status_code, "text/plain"
+
+    monkeypatch.setattr(recorder, "HttpClient", lambda: _client(sender))
+    exit_code = recorder.main(
+        [
+            "--provider",
+            _PROVIDER_ID,
+            "--station",
+            "S1",
+            "--product",
+            "stage_daily_mean",
+            "--variant",
+            "1",
+            "--start",
+            "1900-01-03",
+            "--end",
+            "1900-01-05",
+            "--out-dir",
+            str(tmp_path),
+            "--name",
+            "optional_denied",
+        ]
+    )
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert f"HTTP {status_code}" in captured.err
+    assert _SECRET not in captured.err
+    if with_key:
+        assert "rejected the credential" in captured.err
+        assert "SYNTH_OPT_KEY" in captured.err
+    else:
+        assert "rejected the credential" not in captured.err
+        assert "SYNTH_OPT_KEY" not in captured.err
+
+
+@pytest.mark.parametrize("with_credentials", [True, False])
+def test_record_observations_direct_optional_credential_tier_and_diagnostics(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider,
+    with_credentials: bool,
+) -> None:
+    _install_declared_provider(
+        monkeypatch,
+        synthetic_provider,
+        optional_credentials=("SYNTH_OPT_KEY",),
+        credential_headers=(CredentialHeaderBinding("SYNTH_OPT_KEY", "X-Api-Key", (_ORIGIN,)),),
+        service_policies=(_dual_tier_policy(),),
+    )
+    observed_tiers: list[AuthTier] = []
+    original_resolve = recorder.resolve_service_policy
+
+    def tracking_resolve(*args, **kwargs):
+        observed_tiers.append(kwargs["auth_tier"])
+        return original_resolve(*args, **kwargs)
+
+    monkeypatch.setattr(recorder, "resolve_service_policy", tracking_resolve)
+
+    def sender(request, timeout_seconds):
+        del request, timeout_seconds
+        return b"forbidden", 403, "text/plain"
+
+    creds = (CredentialHeader("X-Api-Key", _SECRET, (_ORIGIN,)),) if with_credentials else ()
+    with pytest.raises(IssuePolicyError) as raised:
+        record_observations(
+            _PROVIDER_ID,
+            ("S1",),
+            ("stage_daily_mean",),
+            "1900-01-03",
+            "1900-01-05",
+            tmp_path,
+            "direct_optional",
+            credentials=creds,
+            transport=_client(sender),
+            variants=("1",),
+        )
+    expected_tier = AuthTier.KEYED if with_credentials else AuthTier.ANONYMOUS
+    assert observed_tiers == [expected_tier]
+    (issue,) = raised.value.issues
+    assert _SECRET not in repr(issue)
+    if with_credentials:
+        assert "rejected the credential" in issue.message
+        assert "SYNTH_OPT_KEY" in issue.message
+        assert issue.details.get("credential_variables") == ["SYNTH_OPT_KEY"]
+    else:
+        assert "rejected the credential" not in issue.message
+        assert "SYNTH_OPT_KEY" not in issue.message
+        assert "credential_variables" not in issue.details
+
+
+def test_recording_main_mixed_required_and_optional_credentials(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_provider,
+) -> None:
+    _install_declared_provider(
+        monkeypatch,
+        synthetic_provider,
+        required_credentials=("SYNTH_REQ_KEY",),
+        optional_credentials=("SYNTH_OPT_KEY",),
+        credential_headers=(
+            CredentialHeaderBinding("SYNTH_REQ_KEY", "X-Req-Key", (_ORIGIN,)),
+            CredentialHeaderBinding("SYNTH_OPT_KEY", "X-Opt-Key", (_ORIGIN,)),
+        ),
+    )
+    monkeypatch.delenv("SYNTH_REQ_KEY", raising=False)
+    monkeypatch.setenv("SYNTH_OPT_KEY", "opt-present")
+    monkeypatch.setattr(
+        recorder, "HttpClient", lambda: pytest.fail("transport constructed before required credential preflight")
+    )
+    out_dir = tmp_path / "recordings"
+    base_args = [
+        "--provider",
+        _PROVIDER_ID,
+        "--station",
+        "S1",
+        "--product",
+        "stage_daily_mean",
+        "--variant",
+        "1",
+        "--start",
+        "1900-01-03",
+        "--end",
+        "1900-01-05",
+        "--out-dir",
+        str(out_dir),
+        "--name",
+        "mixed",
+    ]
+    with pytest.raises(FatalContractError, match="SYNTH_REQ_KEY"):
+        recorder.main(base_args)
+
+    monkeypatch.setenv("SYNTH_REQ_KEY", "req-present")
+    monkeypatch.delenv("SYNTH_OPT_KEY", raising=False)
+    seen_headers: list[dict[str, str]] = []
+
+    def sender(request, timeout_seconds):
+        del timeout_seconds
+        seen_headers.append(dict(request.headers))
+        return _source_response(request)
+
+    monkeypatch.setattr(recorder, "HttpClient", lambda: _client(sender))
+    assert recorder.main(base_args) == 0
+    assert seen_headers[0]["X-Req-Key"] == "req-present"
+    assert "X-Opt-Key" not in seen_headers[0]
+
+
+def test_recording_main_explicit_cli_credential_override_diagnostics(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    synthetic_provider,
+) -> None:
+    _install_declared_provider(monkeypatch, synthetic_provider)
+    monkeypatch.setenv("CUSTOM_CLI_KEY", _SECRET)
+
+    def sender(request, timeout_seconds):
+        del request, timeout_seconds
+        return b"denied", 403, "text/plain"
+
+    monkeypatch.setattr(recorder, "HttpClient", lambda: _client(sender))
+    exit_code = recorder.main(
+        [
+            "--provider",
+            _PROVIDER_ID,
+            "--station",
+            "S1",
+            "--product",
+            "stage_daily_mean",
+            "--variant",
+            "1",
+            "--start",
+            "1900-01-03",
+            "--end",
+            "1900-01-05",
+            "--credential-header",
+            "X-Custom-Key",
+            "--credential-env",
+            "CUSTOM_CLI_KEY",
+            "--credential-origin",
+            _ORIGIN,
+            "--out-dir",
+            str(tmp_path),
+            "--name",
+            "explicit_cli",
+        ]
+    )
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert "rejected the credential" in captured.err
+    assert "CUSTOM_CLI_KEY" in captured.err
+    assert _SECRET not in captured.err

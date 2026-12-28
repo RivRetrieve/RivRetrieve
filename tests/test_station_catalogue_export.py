@@ -119,11 +119,13 @@ def test_export_uses_declared_capabilities_and_never_credential_values(tmp_path,
                 catalogue=tmp_path / str(i),
                 observations=kind,
                 required_credentials=("TEST_SECRET",) if i == 2 else (),
+                optional_credentials=("TEST_OPTIONAL_SECRET",) if i == 2 else (),
             ),
         )
         for i, kind in enumerate(kinds)
     ]
     monkeypatch.setenv("TEST_SECRET", "must-never-be-exported")
+    monkeypatch.setenv("TEST_OPTIONAL_SECRET", "optional-must-never-be-exported")
     monkeypatch.setattr(exporter, "load_manifest", lambda _: declared)
 
     def load(path, **kwargs):
@@ -191,11 +193,33 @@ def test_export_uses_declared_capabilities_and_never_credential_values(tmp_path,
     text = path.read_text()
     result = json.loads(text)
     assert result["providers"] == [
-        {"provider_id": "0", "name": "Synthetic", "retrieval": False, "bulk": False, "credentials": []},
-        {"provider_id": "1", "name": "Synthetic", "retrieval": True, "bulk": True, "credentials": []},
-        {"provider_id": "2", "name": "Synthetic", "retrieval": True, "bulk": False, "credentials": ["TEST_SECRET"]},
+        {
+            "provider_id": "0",
+            "name": "Synthetic",
+            "retrieval": False,
+            "bulk": False,
+            "credentials": [],
+            "optional_credentials": [],
+        },
+        {
+            "provider_id": "1",
+            "name": "Synthetic",
+            "retrieval": True,
+            "bulk": True,
+            "credentials": [],
+            "optional_credentials": [],
+        },
+        {
+            "provider_id": "2",
+            "name": "Synthetic",
+            "retrieval": True,
+            "bulk": False,
+            "credentials": ["TEST_SECRET"],
+            "optional_credentials": ["TEST_OPTIONAL_SECRET"],
+        },
     ]
     assert "must-never-be-exported" not in text
+    assert "optional-must-never-be-exported" not in text
     assert len(result["stations"]) == 3
     assert all(station[6] == ["Murtensee"] for station in result["stations"])
     assert all(result["fact_sets"][station[7]] == [] for station in result["stations"])
@@ -211,6 +235,11 @@ def test_export_offers_only_supported_countries(tmp_path):
     assert result["version"] == 3
     providers = [item["provider_id"] for item in result["providers"]]
     assert providers == list(EXPECTED_PRODUCTS_BY_PROVIDER)
+    providers_by_id = {item["provider_id"]: item for item in result["providers"]}
+    assert providers_by_id["usgs_nwis"]["credentials"] == []
+    assert providers_by_id["usgs_nwis"]["optional_credentials"] == ["USGS_API_KEY"]
+    assert providers_by_id["no_nve"]["credentials"] == ["NVE_API_KEY"]
+    assert providers_by_id["no_nve"]["optional_credentials"] == []
     assert {providers[station[0]] for station in result["stations"]} == set(providers)
     fact_count = len(result["facts"])
     fact_set_count = len(result["fact_sets"])

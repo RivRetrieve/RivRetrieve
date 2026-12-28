@@ -90,7 +90,7 @@ assert rivretrieve.describe({sample_provider!r}) == json.loads({json.dumps(expec
 assert not {{name.split(".")[0] for name in set(sys.modules) - before_describe}} - sys.stdlib_module_names - {{"rivretrieve"}}
 assert "mlcroissant" not in sys.modules
 provider_frame = rivretrieve.providers()
-assert provider_frame.columns == ["provider_id", "credentials", "access"]
+assert provider_frame.columns == ["provider_id", "required_credentials", "optional_credentials", "access"]
 provider_ids = tuple(provider_frame["provider_id"])
 assert provider_ids == BUILTIN_PROVIDER_IDS == {tuple(EXPECTED_PRODUCTS_BY_PROVIDER)!r}
 from rivretrieve._internal.registry import UnknownProviderError

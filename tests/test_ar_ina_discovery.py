@@ -21,7 +21,8 @@ def test_ar_ina_offline_discovery_stations_products_and_metadata(monkeypatch: py
 
     providers = rr.providers()
     row = providers.filter(pl.col("provider_id") == "ar_ina").row(0, named=True)
-    assert row["credentials"] == []
+    assert row["required_credentials"] == []
+    assert row["optional_credentials"] == []
     assert row["access"] == "open"
 
     selection = rr.find(provider="ar_ina")

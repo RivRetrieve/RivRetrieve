@@ -188,13 +188,20 @@ def test_environment_template_matches_declared_credentials() -> None:
         if line and not line.startswith("#")
     }
     declared = load_manifest(BUILTIN_PROVIDER_IDS)
-    expected = {variable: item.provider_id for item in declared for variable in item.declaration.required_credentials}
+    expected: dict[str, tuple[str, bool]] = {}
+    for item in declared:
+        for variable in item.declaration.required_credentials:
+            expected[variable] = (item.provider_id, False)
+        for variable in item.declaration.optional_credentials:
+            expected[variable] = (item.provider_id, True)
 
     assert set(assignments) == set(expected)
-    for variable, provider_id in expected.items():
+    for variable, (provider_id, is_optional) in expected.items():
         line = assignments[variable]
         assert provider_id in line
         assert "https://" in line
+        if is_optional:
+            assert "optional" in line.casefold()
 
 
 @pytest.mark.parametrize(

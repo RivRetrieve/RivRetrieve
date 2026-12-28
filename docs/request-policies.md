@@ -50,7 +50,10 @@ unbounded waiting.
 ## Inspect policies offline
 
 Pass a provider identifier to inspect its services. When a provider supports
-both anonymous and keyed access (such as `usgs_nwis`), pass `auth_tier`
+both anonymous and keyed access (such as `usgs_nwis`), setting its optional
+credential in the process environment or working-directory `.env` switches
+`rr.policy(...)` and retrieval automatically from `anonymous` to `keyed` (see
+[Supplied credentials](usage.md#supplied-credentials)). Pass `auth_tier`
 explicitly so offline inspection does not depend on whether local `.env`
 credentials are present:
 

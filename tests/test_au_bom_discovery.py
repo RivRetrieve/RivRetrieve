@@ -30,7 +30,8 @@ def test_au_bom_is_registered_and_discoverable(monkeypatch: pytest.MonkeyPatch) 
     row = providers.filter(pl.col("provider_id") == "au_bom")
     assert row.height == 1
     assert row["access"].item() == "open"
-    assert row["credentials"].to_list() == [[]]
+    assert row["required_credentials"].to_list() == [[]]
+    assert row["optional_credentials"].to_list() == [[]]
 
 
 def test_eighteen_products_across_three_quantities() -> None:

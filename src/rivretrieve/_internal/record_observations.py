@@ -50,7 +50,7 @@ from rivretrieve._internal.issues import FatalContractError, IssuePolicyError, a
 from rivretrieve._internal.observations import ObservationProvenance
 from rivretrieve._internal.observations import ObservationRequest as PublicObservationRequest
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.registration import LiveStages, load_manifest
+from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration, load_manifest
 from rivretrieve._internal.quota import CumulativeWaitBudget, opaque_account_slot, process_quota_coordinator
 from rivretrieve._internal.recordings import RecordingEnvelope, RecordingTransport, write_recording
 from rivretrieve._internal.request_policy import (
@@ -68,6 +68,7 @@ from rivretrieve._internal.transport import (
     CredentialHeader,
     HttpClient,
     Transport,
+    _credential_origin,
     _SystemClock,
     build_publisher_transport,
     close_transport,
@@ -75,6 +76,34 @@ from rivretrieve._internal.transport import (
 from rivretrieve._internal.transport import (
     HttpClient as _RealHttpClient,
 )
+
+
+def _resolve_auth_tier(declaration: ProviderDeclaration, *, has_credentials: bool) -> AuthTier:
+    if has_credentials or declaration.required_credentials or declaration.credential_exchange is not None:
+        return AuthTier.KEYED
+    if declaration.optional_credentials:
+        return AuthTier.ANONYMOUS
+    return AuthTier.PUBLIC
+
+
+def _derive_credential_names(
+    declaration: ProviderDeclaration,
+    credentials: tuple[CredentialHeader, ...],
+) -> tuple[str, ...]:
+    names: list[str] = list(declaration.required_credentials)
+    if declaration.credential_exchange is not None:
+        for binding in declaration.credential_exchange.credential_headers:
+            if binding.variable not in names:
+                names.append(binding.variable)
+    for binding in declaration.credential_headers:
+        binding_origins = {_credential_origin(origin) for origin in binding.origins}
+        matched = any(
+            cred.name.casefold() == binding.header.casefold() and bool(set(cred.origins) & binding_origins)
+            for cred in credentials
+        )
+        if matched and binding.variable not in names:
+            names.append(binding.variable)
+    return tuple(names)
 
 
 def record_observations(
@@ -92,6 +121,7 @@ def record_observations(
     max_quota_wait: float | None = None,
     policy: RequestPolicy | None = None,
     wait_budget: CumulativeWaitBudget | None = None,
+    credential_names: Sequence[str] | None = None,
 ) -> tuple[Path, ...]:
     """Drive one live provider through a recording transport and write what it exchanged.
 
@@ -105,12 +135,11 @@ def record_observations(
         raise FatalContractError(f"Provider {provider_id} is not a LiveStages provider; nothing to record")
     dotenv = resolve_dotenv()
     policy_env = resolve_policy_env(os.environ)
-    auth_tier = (
-        AuthTier.KEYED
-        if credentials
-        or declared.declaration.credential_headers
-        or declared.declaration.credential_exchange is not None
-        else AuthTier.PUBLIC
+    auth_tier = _resolve_auth_tier(declared.declaration, has_credentials=bool(credentials))
+    active_credential_names = (
+        tuple(credential_names)
+        if credential_names is not None
+        else _derive_credential_names(declared.declaration, credentials)
     )
     decls = declared.declaration.service_policies or (default_service_policy_for_provider(provider_id),)
     service_policies = {
@@ -196,7 +225,7 @@ def record_observations(
             observations.stages,
             provenance=ObservationProvenance(source="live", provider_id=public_request.provider_id),
             transport=recording_transport,
-            credential_names=declared.declaration.required_credentials,
+            credential_names=active_credential_names,
             service_policies=service_policies,
             service_transports=service_transports,
             default_service_id=default_service_id,
@@ -236,8 +265,7 @@ def _write(recordings: tuple[RecordingEnvelope, ...], out_dir: Path, name: str) 
     return tuple(paths)
 
 
-def credential_value(variable: str, environment: Mapping[str, str], env_file: Path | None) -> str:
-    """Resolve one credential value from the environment, then from an explicit dotenv file."""
+def _optional_credential_value(variable: str, environment: Mapping[str, str], env_file: Path | None) -> str | None:
     value: str | None
     if variable in environment:
         value = environment[variable]
@@ -246,6 +274,14 @@ def credential_value(variable: str, environment: Mapping[str, str], env_file: Pa
         file_value = dotenv.get(variable)
         value = file_value if isinstance(file_value, str) else None
     if value is not None and value.strip():
+        return value
+    return None
+
+
+def credential_value(variable: str, environment: Mapping[str, str], env_file: Path | None) -> str:
+    """Resolve one credential value from the environment, then from an explicit dotenv file."""
+    value = _optional_credential_value(variable, environment, env_file)
+    if value is not None:
         return value
     location = "the environment" if env_file is None else f"the environment or {env_file}"
     raise FatalContractError(f"credential variable {variable} is not set in {location}")
@@ -311,16 +347,49 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("declared credential exchange cannot be overridden by direct credential options")
     credentials: tuple[CredentialHeader, ...] = ()
     transport: Transport | None = None
+    exchange_values: dict[str, str] | None = None
+    if all(credential_options):
+        value = credential_value(arguments.credential_env, os.environ, arguments.env_file)
+        credentials = (CredentialHeader(arguments.credential_header, value, (arguments.credential_origin,)),)
+        active_credential_names: tuple[str, ...] = (arguments.credential_env,)
+    elif exchange is not None:
+        exchange_values = {
+            binding.variable: credential_value(binding.variable, os.environ, arguments.env_file)
+            for binding in exchange.credential_headers
+        }
+        active_credential_names = tuple(dict.fromkeys((*declaration.required_credentials, *exchange_values)))
+    else:
+        credential_values: dict[str, str] = {}
+        optional_set = set(declaration.optional_credentials)
+        for variable in declaration.required_credentials:
+            credential_values[variable] = credential_value(variable, os.environ, arguments.env_file)
+        for variable in declaration.optional_credentials:
+            optional_val = _optional_credential_value(variable, os.environ, arguments.env_file)
+            if optional_val is not None:
+                credential_values[variable] = optional_val
+        for binding in declaration.credential_headers:
+            if binding.variable in credential_values or binding.variable in optional_set:
+                continue
+            credential_values[binding.variable] = credential_value(binding.variable, os.environ, arguments.env_file)
+        credentials = tuple(
+            CredentialHeader(binding.header, credential_values[binding.variable], binding.origins)
+            for binding in declaration.credential_headers
+            if binding.variable in credential_values
+        )
+        active_credential_names = tuple(credential_values)
+        del credential_values
     dotenv = resolve_dotenv(env_file=arguments.env_file)
     policy_env = resolve_policy_env(os.environ)
+    auth_tier = _resolve_auth_tier(
+        declaration,
+        has_credentials=bool(credentials) or exchange is not None or any(credential_options),
+    )
     decls = declaration.service_policies or (default_service_policy_for_provider(arguments.provider),)
     resolved_policies = {
         decl.service_id: resolve_service_policy(
             decl,
             provider_ids=(arguments.provider,),
-            auth_tier=AuthTier.KEYED
-            if (exchange is not None or any(credential_options) or declaration.credential_headers)
-            else AuthTier.PUBLIC,
+            auth_tier=auth_tier,
             max_quota_wait=arguments.max_quota_wait,
             env=policy_env,
             dotenv=dotenv,
@@ -334,37 +403,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     wait_budget = CumulativeWaitBudget(limit_seconds=budget_limit)
     coordinator = process_quota_coordinator()
-    if all(credential_options):
-        value = credential_value(arguments.credential_env, os.environ, arguments.env_file)
-        credentials = (CredentialHeader(arguments.credential_header, value, (arguments.credential_origin,)),)
-    else:
-        bindings = declaration.credential_headers if exchange is None else exchange.credential_headers
-        credential_values = {
-            binding.variable: credential_value(binding.variable, os.environ, arguments.env_file) for binding in bindings
-        }
-        if exchange is not None:
-            if HttpClient is _RealHttpClient:
-                transport = build_publisher_transport(
-                    primary_policy,
-                    credential_values=credential_values,
-                    exchange_spec=exchange.spec,
-                    exchange_bindings=exchange.credential_headers,
-                    coordinator=coordinator,
-                    wait_budget=wait_budget,
-                )
-            else:
-                direct_creds = tuple(
-                    CredentialHeader(binding.header, credential_values[binding.variable], binding.origins)
-                    for binding in bindings
-                )
-                transport = CredentialExchangeTransport(HttpClient(), direct_creds, exchange.spec, _SystemClock())
-                del direct_creds
-        else:
-            credentials = tuple(
-                CredentialHeader(binding.header, credential_values[binding.variable], binding.origins)
-                for binding in bindings
+    if exchange is not None and exchange_values is not None:
+        if HttpClient is _RealHttpClient:
+            transport = build_publisher_transport(
+                primary_policy,
+                credential_values=exchange_values,
+                exchange_spec=exchange.spec,
+                exchange_bindings=exchange.credential_headers,
+                coordinator=coordinator,
+                wait_budget=wait_budget,
             )
-        del credential_values
+        else:
+            direct_creds = tuple(
+                CredentialHeader(binding.header, exchange_values[binding.variable], binding.origins)
+                for binding in exchange.credential_headers
+            )
+            transport = CredentialExchangeTransport(HttpClient(), direct_creds, exchange.spec, _SystemClock())
+            del direct_creds
+        del exchange_values
     try:
         record_observations(
             arguments.provider,
@@ -379,6 +435,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             variants=arguments.variant,
             max_quota_wait=arguments.max_quota_wait,
             wait_budget=wait_budget,
+            credential_names=active_credential_names,
         )
     except IssuePolicyError as error:
         for issue in error.issues:

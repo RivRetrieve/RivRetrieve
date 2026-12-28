@@ -26,7 +26,12 @@ def test_be_wal_offline_discovery_stations_products_metadata_and_predicates(
 
     providers = rr.providers()
     row = providers.filter(pl.col("provider_id") == "be_wal").row(0, named=True)
-    assert row == {"provider_id": "be_wal", "credentials": [], "access": "open"}
+    assert row == {
+        "provider_id": "be_wal",
+        "required_credentials": [],
+        "optional_credentials": [],
+        "access": "open",
+    }
 
     products = set(rr.products("be_wal"))
     assert products == {spec.product_id for spec in PRODUCT_SPECS}

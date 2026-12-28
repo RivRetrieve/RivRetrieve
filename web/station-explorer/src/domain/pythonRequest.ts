@@ -136,11 +136,20 @@ export function formatPythonRequest(
   const lines = ["import rivretrieve as rr", ""];
   for (const id of evaluation.groups.keys()) {
     const provider = providerById.get(id);
-    if (provider?.credentials.length) {
+    const hasRequired = Boolean(provider?.credentials.length);
+    const hasOptional = Boolean(provider?.optional_credentials?.length);
+    if (hasRequired) {
       lines.push(
-        `# ${pythonString(id)} credentials: ${provider.credentials.map(pythonString).join(", ")}.`,
-        "# https://rivretrieve.github.io/usage/#supplied-credentials",
+        `# ${pythonString(id)} credentials: ${provider!.credentials.map(pythonString).join(", ")}.`,
       );
+    }
+    if (hasOptional) {
+      lines.push(
+        `# ${pythonString(id)} optional credentials: ${provider!.optional_credentials.map(pythonString).join(", ")}.`,
+      );
+    }
+    if (hasRequired || hasOptional) {
+      lines.push("# https://rivretrieve.github.io/usage/#supplied-credentials");
     }
     if (provider?.bulk) {
       lines.push(
