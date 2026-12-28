@@ -3,7 +3,7 @@
 [![PyPI version](https://img.shields.io/pypi/v/rivretrieve)](https://pypi.org/project/rivretrieve/)
 [![Python ≥3.13](https://img.shields.io/badge/python-%E2%89%A53.13-blue)](https://pypi.org/project/rivretrieve/)
 [![Documentation](https://img.shields.io/badge/docs-online-blue)](https://rivretrieve.github.io/)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25577404.svg)](https://doi.org/10.5281/zenodo.25577404)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25577404-blue)](https://doi.org/10.5281/zenodo.25577404)
 
 RivRetrieve is an open-source Python package for finding and downloading river observations
 (discharge, stage and water temperature) directly from national and regional agencies around
