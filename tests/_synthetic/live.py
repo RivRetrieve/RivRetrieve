@@ -1,4 +1,4 @@
-"""Synthetic LiveStages implementation built strictly on the #1637 SourceRequestPlanner contract."""
+"""Synthetic LiveStages implementation built strictly on the SourceRequestPlanner contract."""
 
 from __future__ import annotations
 
@@ -552,7 +552,7 @@ def build_live_window_declarations(spec: SyntheticCatalogueSpec) -> ProductWindo
 
 @dataclass(frozen=True, slots=True)
 class SyntheticLiveStages:
-    """Typed #1637-compliant LiveStages carrier with zero legacy fetch methods."""
+    """Typed LiveStages carrier with zero legacy fetch methods."""
 
     config: ProviderConfig
     window_declarations: ProductWindowDeclarations
@@ -571,7 +571,7 @@ def build_live_stages(
     acquisition_finalize_hook: AcquisitionFinalizeHook | None = None,
     annotation_schema: AnnotationSchema | None = None,
 ) -> SyntheticLiveStages:
-    """Construct a #1637-compliant LiveStages instance with zero legacy fetch methods."""
+    """Construct a LiveStages instance with zero legacy fetch methods."""
     resolved_service_id = service_id or f"{spec.provider_id}.api"
     cfg = build_live_provider_config(spec, zone=zone)
     win = build_live_window_declarations(spec)

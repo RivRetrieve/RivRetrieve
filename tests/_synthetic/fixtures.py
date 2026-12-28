@@ -1,4 +1,4 @@
-"""Pytest-native factory fixtures for mounting synthetic providers via #1637 scoped_plugin."""
+"""Pytest-native factory fixtures for mounting synthetic providers via scoped_plugin."""
 
 from __future__ import annotations
 
@@ -71,6 +71,10 @@ class MountedLiveProvider:
     store_root: StoreRoot
     stages: SyntheticLiveStages | object
     transport: Transport | None
+    service_id: str | None = None
+    base_url: str = "https://example.test/observations"
+    zone: str = "unknown"
+    annotation_schema: AnnotationSchema | None = None
 
     def drive(
         self,
@@ -98,8 +102,12 @@ class MountedLiveProvider:
         elif parse_hook is not None or acquisition_finalize_hook is not None:
             active_stages = build_live_stages(
                 self.spec,
+                service_id=self.service_id,
+                base_url=self.base_url,
+                zone=self.zone,
                 parse_hook=parse_hook,
                 acquisition_finalize_hook=acquisition_finalize_hook,
+                annotation_schema=self.annotation_schema,
             )
         else:
             active_stages = self.stages
@@ -252,6 +260,10 @@ class SyntheticProviderFixture:
             store_root=StoreRoot(cache_root / resolved_spec.provider_id / "store"),
             stages=resolved_stages,
             transport=transport,
+            service_id=service_id,
+            base_url=base_url,
+            zone=zone,
+            annotation_schema=annotation_schema,
         )
 
     def mount_bulk(
@@ -288,6 +300,8 @@ class SyntheticProviderFixture:
                 rows,
                 store_path,
                 source_vintage=source_vintage,
+                publisher_url=archive_url,
+                publisher_bytes=archive_bytes,
             )
         plugin = build_bulk_plugin(
             resolved_spec,

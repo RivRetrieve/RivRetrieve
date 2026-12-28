@@ -405,11 +405,15 @@ def test_src_contains_no_test_only_harnesses() -> None:
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     top = alias.name.split(".")[0]
-                    if top == "pytest" or "boundary_probes" in alias.name:
+                    if top in {"pytest", "tests"} or "boundary_probes" in alias.name:
                         violations.append(f"{rel}:{node.lineno}:{alias.name}")
             elif isinstance(node, ast.ImportFrom) and node.module is not None:
                 top = node.module.split(".")[0]
-                if top == "pytest" or "boundary_probes" in node.module:
+                if (
+                    top in {"pytest", "tests"}
+                    or "boundary_probes" in node.module
+                    or any("boundary_probes" in alias.name for alias in node.names)
+                ):
                     violations.append(f"{rel}:{node.lineno}:{node.module}")
     assert violations == []
 

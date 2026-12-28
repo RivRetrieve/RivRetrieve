@@ -1,4 +1,4 @@
-"""Fixture-centric synthetic test provider harness attached via #1637 ProviderPlugin."""
+"""Fixture-centric synthetic test provider harness attached via ProviderPlugin."""
 
 from __future__ import annotations
 

@@ -10,7 +10,6 @@ from rivretrieve._internal.engine import (
     DayDefinition,
     Instant,
     StopConvention,
-    Unit,
     WindowDeclaration,
     WindowGranularity,
     WindowRenderingVocabulary,
@@ -85,7 +84,6 @@ def instantaneous_discharge_product(
         namespace=namespace,
         published_id=published_id,
         clipping_axis=ClippingAxis.SOURCE_TIMESTAMP,
-        engine_unit=Unit.FT3_S if source_unit == "ft3/s" else Unit.M3_S,
         semantics=Instant(),
         window=WindowDeclaration(
             granularity=WindowGranularity("capped-span"),

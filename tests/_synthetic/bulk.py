@@ -219,6 +219,8 @@ class BulkStoreTemplateCache:
         spec: SyntheticCatalogueSpec,
         rows: Sequence[SyntheticBulkRow],
         source_vintage: date | None,
+        publisher_url: str,
+        publisher_bytes: bytes,
     ) -> str:
         row_parts = tuple(
             (
@@ -237,6 +239,8 @@ class BulkStoreTemplateCache:
             spec.cache_fingerprint(),
             repr(row_parts),
             source_vintage.isoformat() if source_vintage is not None else "none",
+            publisher_url,
+            hashlib.sha256(publisher_bytes).hexdigest(),
         )
 
     def materialize(
@@ -246,9 +250,11 @@ class BulkStoreTemplateCache:
         destination: Path,
         *,
         source_vintage: date | None = date(2026, 1, 1),
+        publisher_url: str = "https://example.test/archive.bin",
+        publisher_bytes: bytes = b"synthetic-publisher-archive",
     ) -> StoreRoot:
         """Copy a cached compiled store into an isolated per-test store directory."""
-        key = self._key(spec, rows, source_vintage)
+        key = self._key(spec, rows, source_vintage, publisher_url, publisher_bytes)
         template = self._templates.get(key)
         if template is None:
             with self._lock:
@@ -256,7 +262,14 @@ class BulkStoreTemplateCache:
                 if template is None:
                     template_dir = self._root / key / "store"
                     template_dir.parent.mkdir(parents=True, exist_ok=True)
-                    compile_synthetic_store(StoreRoot(template_dir), spec, rows, source_vintage=source_vintage)
+                    compile_synthetic_store(
+                        StoreRoot(template_dir),
+                        spec,
+                        rows,
+                        publisher_url=publisher_url,
+                        publisher_bytes=publisher_bytes,
+                        source_vintage=source_vintage,
+                    )
                     self._templates[key] = template_dir
                     template = template_dir
         if destination.exists():
