@@ -138,6 +138,8 @@ def live_hydro_spec(
     source_unit: str = "ft3/s",
     countries: tuple[str, ...] = ("LTU",),
     row_availability_locators: bool = False,
+    license_text: str | None = None,
+    citation_text: str | None = None,
 ) -> SyntheticCatalogueSpec:
     """Standard live provider preset with daily + instantaneous discharge across two stations."""
     daily = daily_discharge_product(
@@ -202,6 +204,8 @@ def live_hydro_spec(
             ),
         ),
         row_availability_locators=row_availability_locators,
+        license_text=license_text,
+        citation_text=citation_text,
     )
 
 

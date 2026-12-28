@@ -45,6 +45,7 @@ from tests._synthetic.catalogue import CatalogueTemplateCache
 from tests._synthetic.live import (
     AcquisitionFinalizeHook,
     ParseHook,
+    SyntheticLiveStages,
     build_live_plugin,
     build_live_stages,
 )
@@ -68,7 +69,7 @@ class MountedLiveProvider:
     catalogue_dir: Path
     cache_root: Path
     store_root: StoreRoot
-    stages: object
+    stages: SyntheticLiveStages | object
     transport: Transport | None
 
     def drive(
@@ -84,7 +85,7 @@ class MountedLiveProvider:
         receipts: ReceiptMode = ReceiptMode.INCLUDE,
         parse_hook: ParseHook | None = None,
         acquisition_finalize_hook: AcquisitionFinalizeHook | None = None,
-        stages: object | None = None,
+        stages: SyntheticLiveStages | object | None = None,
     ) -> _AssemblyResult:
         """Invoke the real engine driver directly against this synthetic live provider."""
         resolved_stations = stations if stations is not None else (self.spec.stations[0].station_id,)

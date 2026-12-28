@@ -126,6 +126,7 @@ def write_synthetic_v4_catalogue(
     native_path = catalogue_dir.parent / f"{provider_id}.native.parquet"
     native.data.write_parquet(native_path)
     native_bytes = native_path.read_bytes()
+    native_path.unlink()
     native_sha = hashlib.sha256(native_bytes).hexdigest()
 
     native_rel = f"maintenance/catalogue/{provider_id}/official/native.parquet"
@@ -395,6 +396,7 @@ def write_synthetic_v4_catalogue(
         build_inputs=build_inputs,
         native_table=native,
         metadata_fields=metadata_fields,
+        station_metadata_notice=resolved.station_metadata_notice,
         source_descriptions=source_descriptions,
         extra_files=merged_extra or None,
     )

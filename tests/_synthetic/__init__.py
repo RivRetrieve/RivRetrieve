@@ -19,6 +19,7 @@ from tests._synthetic.fixtures import (
 from tests._synthetic.live import (
     AcquisitionFinalizeHook,
     ParseHook,
+    SyntheticLiveStages,
     SyntheticObservationRow,
     SyntheticRequestPlanner,
     build_live_plugin,
@@ -66,6 +67,7 @@ __all__ = [
     "ScriptedTransport",
     "SyntheticBulkRow",
     "SyntheticCatalogueSpec",
+    "SyntheticLiveStages",
     "SyntheticObservationRow",
     "SyntheticProductSpec",
     "SyntheticProviderFixture",

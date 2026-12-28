@@ -113,9 +113,10 @@ expected_extra = {expected_extra_by_provider!r}
 for provider_id in provider_ids:
     catalogue = provider_root.joinpath(provider_id, "catalogue")
     packaged_names = {{item.name for item in catalogue.iterdir()}}
-    assert {_CANONICAL_CATALOGUE_FILES!r} <= packaged_names, (provider_id, packaged_names)
-    for extra_name in expected_extra[provider_id]:
-        assert extra_name in packaged_names, (provider_id, extra_name, packaged_names)
+    assert packaged_names == {_CANONICAL_CATALOGUE_FILES!r} | set(expected_extra[provider_id]), (
+        provider_id,
+        packaged_names,
+    )
     assert "source_series.json" not in packaged_names
     assert "native.parquet" not in packaged_names
     assert rivretrieve.describe(provider_id) == json.loads(catalogue.joinpath("croissant.json").read_text())

@@ -550,6 +550,17 @@ def build_live_window_declarations(spec: SyntheticCatalogueSpec) -> ProductWindo
     return ProductWindowDeclarations(products={ProductId(p.product_id): p.resolved_window() for p in spec.products})
 
 
+@dataclass(frozen=True, slots=True)
+class SyntheticLiveStages:
+    """Typed #1637-compliant LiveStages carrier with zero legacy fetch methods."""
+
+    config: ProviderConfig
+    window_declarations: ProductWindowDeclarations
+    request_planner: SyntheticRequestPlanner
+    parse: Callable[[Payload, ProviderConfig], ParsedSeries]
+    observation_source: str = "live"
+
+
 def build_live_stages(
     spec: SyntheticCatalogueSpec,
     *,
@@ -559,8 +570,8 @@ def build_live_stages(
     parse_hook: ParseHook | None = None,
     acquisition_finalize_hook: AcquisitionFinalizeHook | None = None,
     annotation_schema: AnnotationSchema | None = None,
-) -> type:
-    """Construct a #1637-compliant LiveStages class with zero legacy fetch methods."""
+) -> SyntheticLiveStages:
+    """Construct a #1637-compliant LiveStages instance with zero legacy fetch methods."""
     resolved_service_id = service_id or f"{spec.provider_id}.api"
     cfg = build_live_provider_config(spec, zone=zone)
     win = build_live_window_declarations(spec)
@@ -571,15 +582,12 @@ def build_live_stages(
         acquisition_finalize_hook=acquisition_finalize_hook,
     )
     parser = _build_parser(spec, parse_hook=parse_hook, annotation_schema=annotation_schema)
-
-    class _SyntheticLiveStages:
-        observation_source = "live"
-        config = cfg
-        window_declarations = win
-        request_planner = planner
-        parse = staticmethod(parser)
-
-    return _SyntheticLiveStages
+    return SyntheticLiveStages(
+        config=cfg,
+        window_declarations=win,
+        request_planner=planner,
+        parse=parser,
+    )
 
 
 def default_service_policy(

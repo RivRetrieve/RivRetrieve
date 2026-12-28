@@ -53,7 +53,11 @@ def test_real_selection_exposes_normalized_metadata_without_legacy_aliases(
 def test_recorded_public_fetch_normalized_provenance_serialization(
     synthetic_provider: SyntheticProviderFixture,
 ) -> None:
-    spec = live_hydro_spec("zz_live_ev")
+    spec = live_hydro_spec(
+        "zz_live_ev",
+        license_text="Synthetic Open Hydrology License 1.0",
+        citation_text="Synthetic Hydrology Agency (2026) Observation Dataset",
+    )
     transport = ScriptedTransport(
         lambda req: synthetic_json_document(
             [
@@ -85,8 +89,8 @@ def test_recorded_public_fetch_normalized_provenance_serialization(
     assert json_value["catalogue_provenance_sha256"] == expected_sha
     restored = ObservationProvenance.model_validate_json(result.provenance.model_dump_json())
     assert restored.catalogue_provenance_sha256 == expected_sha
-    assert restored.license == result.provenance.license
-    assert restored.citation == result.provenance.citation
+    assert restored.license == result.provenance.license == "Synthetic Open Hydrology License 1.0"
+    assert restored.citation == result.provenance.citation == "Synthetic Hydrology Agency (2026) Observation Dataset"
     evidence = rr.provenance("zz_live_ev")
     assert evidence.header.provider_id == "zz_live_ev"
     round_trip_bundle = rr.to_bundle(result, include_provenance=True)

@@ -220,8 +220,9 @@ class SyntheticCatalogueSpec:
     name: str = "Synthetic Hydrology Agency"
     countries: tuple[str, ...] = ("LTU",)
     catalogue_version: str = "2026-01-01"
-    bulk_observations: Literal["none", "local_compiled"] = "none"
+    bulk_observations: str = "none"
     metadata_fields: tuple[StationMetadataField, ...] | None = None
+    station_metadata_notice: str | None = None
     license_text: str | None = None
     citation_text: str | None = None
     extra_files: Mapping[str, bytes] | None = None
@@ -259,6 +260,7 @@ class SyntheticCatalogueSpec:
             self.countries,
             self.catalogue_version,
             self.bulk_observations,
+            self.station_metadata_notice,
             self.license_text,
             self.citation_text,
             self.row_availability_locators,
