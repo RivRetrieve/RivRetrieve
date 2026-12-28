@@ -556,6 +556,11 @@ def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt
     receipt = catalogue_input_receipt
 
     def select(provenance):
+        from rivretrieve._internal.catalogues.plugin import select_plugin_build_inputs, try_load_catalogue_plugin
+
+        plugin = try_load_catalogue_plugin(provenance.provider_id)
+        if plugin is not None:
+            return select_plugin_build_inputs(plugin, provenance, receipt, retained_evidence_root)
         origins = importlib.import_module(f"rivretrieve._internal.providers.{provenance.provider_id}.origins")
         supporting_inputs = {}
         supporting_declarations = (
@@ -588,7 +593,6 @@ def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt
             "ar_ina",
             "at_ehyd",
             "ch_foen",
-            "cl_dga",
             "co_ideam",
             "de_niwis",
             "de_rlp",

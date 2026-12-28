@@ -34,6 +34,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 _UNSIGNED_DMS_7 = re.compile(r"\d{7}")
 
 MOP_TERMS_TEXT = (
@@ -84,7 +86,7 @@ class ChileUnsignedDmsConversion(FieldConversion):
 
     @property
     def name(self) -> ConversionName:
-        return ConversionName("cl_dga.unsigned_dms")
+        return ConversionName(f"{PROVIDER_ID}.unsigned_dms")
 
     def apply(
         self,
@@ -101,7 +103,7 @@ class ChileUnsignedDmsConversion(FieldConversion):
 
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("cl_dga")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("CODIGO ESTACION")),
     "latitude": Field(NativeColumn("LAT"), ChileUnsignedDmsConversion()),
     "longitude": Field(NativeColumn("LONG"), ChileUnsignedDmsConversion()),
@@ -223,7 +225,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="cl_dga",
+    provider_id=str(PROVIDER_ID),
     issuer="Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP)",
     operator="Visor de Mapas y Estadística Hidrométrica (mapas2.mop.gob.cl)",
     evidence_description="Selected official DGA/MOP catalogue source",
@@ -239,7 +241,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     withheld_facts=(
         WithheldFact(
             fact_group="unestablished_station_crs",
-            source_id="cl_dga",
+            source_id=str(PROVIDER_ID),
             facts=("source.station.crs",),
             reason="no_acquisition_record_established",
         ),
@@ -251,9 +253,9 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
                 name="Unestablished source CRS remains unknown",
                 kind="absence_marker",
                 marker_value=AbsenceMarkerValue.UNKNOWN,
-                external_inputs=(ExternalFactReference(source_id="cl_dga", fact="source.station.crs"),),
+                external_inputs=(ExternalFactReference(source_id=str(PROVIDER_ID), fact="source.station.crs"),),
             ),
-            fact_group="canonical_cl_dga_crs",
+            fact_group=f"canonical_{PROVIDER_ID}_crs",
         ),
     ),
     carrier_transformation_name="DGA source facts to canonical {carrier}; unestablished temporal meanings remain unknown",
@@ -290,15 +292,15 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/cl_dga/official/selection.json", None),
-    ("maintenance/catalogue/cl_dga/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/cl_dga/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/cl_dga/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
-    ("src/rivretrieve/_internal/providers/cl_dga/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
-    ("src/rivretrieve/_internal/providers/cl_dga/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/cl_dga/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "project_station_metadata"),
-    ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "describe_products"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "project_station_metadata"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "describe_products"),
 )

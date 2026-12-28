@@ -9,7 +9,7 @@ import pytest
 
 from rivretrieve._internal.engine import WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.lt_lhmt.declaration import declaration
+from rivretrieve._internal.providers.lt_lhmt.plugin import PLUGIN
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.source_series import ParsedSeries
 from rivretrieve._internal.window_planning import plan_windows
@@ -17,7 +17,7 @@ from rivretrieve._internal.window_planning import plan_windows
 
 def payload(retained_evidence_root: Path):
     recording = read_recording(retained_evidence_root / "tests/test_data/lt_lhmt_anyksciu-vms_2023-06.recording.json")
-    stages = declaration.observations.stages
+    stages = PLUGIN.observations.stages
     products = (ProductId("discharge_daily_mean"), ProductId("stage_daily_mean"))
     window = _make_fetch_window(
         WindowEndpoint.from_datetime(datetime(2023, 6, 1)), WindowEndpoint.from_datetime(datetime(2023, 6, 30))

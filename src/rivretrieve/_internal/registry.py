@@ -118,6 +118,7 @@ class _ProviderHandle:
     credential_exchange: CredentialExchangeBinding | None = None
     public_archive_access: PublicArchiveAccess | None = None
     service_policies: tuple[PublisherServicePolicy, ...] = ()
+    countries: tuple[str, ...] = ()
     _reader: StoreReader | None = None
 
     @property
@@ -127,21 +128,32 @@ class _ProviderHandle:
     @property
     def _stages(self) -> PlannedAcquisitionProvider | None:
         if self._live_spec is not None:
-            return self._live_spec.stages
+            from rivretrieve._internal.providers.registration import _validate_live_stages_contract
+
+            stages = self._live_spec.stages
+            _validate_live_stages_contract(
+                str(self.provider_id),
+                stages,
+                public_archive_access=self.public_archive_access,
+            )
+            return stages
         return self._eager_stages
 
     @property
     def _observation_source(self) -> str | None:
         if self._live_spec is not None:
+            stages = self._stages
+            assert stages is not None
             return self._live_spec.stages.observation_source
         return self._eager_observation_source
 
     @property
     def _store_config(self) -> ProviderConfig | None:
         if self._bulk_operations is not None:
+            from rivretrieve._internal.providers.registration import _validate_bulk_store_contract
+
             config = self._bulk_operations.config
-            if config.cache is None or config.cache.store is None:
-                raise FatalContractError("Bulk provider config must declare an observation store")
+            _validate_bulk_store_contract(config)
             return config
         return self._eager_store_config
 
@@ -585,6 +597,7 @@ class ProviderRegistry:
         live_spec: LiveStages | None = None,
         observation_store: StoreRoot | None = None,
         bulk_operations: BulkStore | None = None,
+        countries: tuple[str, ...] = (),
         required_credentials: tuple[str, ...] = (),
         optional_credentials: tuple[str, ...] = (),
         credential_headers: tuple[CredentialHeaderBinding, ...] = (),
@@ -607,6 +620,7 @@ class ProviderRegistry:
             _live_spec=live_spec,
             _store_root=observation_store,
             _bulk_operations=bulk_operations,
+            countries=countries,
             required_credentials=required_credentials,
             optional_credentials=optional_credentials,
             credential_headers=credential_headers,
@@ -631,6 +645,7 @@ class ProviderRegistry:
         bulk_config: ProviderConfig | None = None,
         observation_store: StoreRoot | None = None,
         bulk_operations: BulkStore | None = None,
+        countries: tuple[str, ...] = (),
         required_credentials: tuple[str, ...] = (),
         optional_credentials: tuple[str, ...] = (),
         credential_headers: tuple[CredentialHeaderBinding, ...] = (),
@@ -683,6 +698,7 @@ class ProviderRegistry:
             _eager_store_config=bulk_config,
             _store_root=observation_store,
             _bulk_operations=bulk_operations,
+            countries=countries,
             required_credentials=required_credentials,
             optional_credentials=optional_credentials,
             credential_headers=credential_headers,

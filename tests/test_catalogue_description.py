@@ -87,10 +87,10 @@ def test_provider_terms_do_not_promote_an_explicit_absence_or_unbound_statement(
 
 def test_catalogue_only_provider_refuses_observation_retrieval(monkeypatch: pytest.MonkeyPatch) -> None:
     from rivretrieve._internal.issues import ObservationsUnavailableError
-    from rivretrieve._internal.providers.lt_lhmt.declaration import declaration as lt_declaration
+    from rivretrieve._internal.providers.lt_lhmt.plugin import PLUGIN as LT_PLUGIN
     from rivretrieve._internal.registry import ProviderRegistry
 
-    artifact = load_packaged_catalogue_artifact(lt_declaration.catalogue)
+    artifact = load_packaged_catalogue_artifact(LT_PLUGIN.catalogue)
     registry = ProviderRegistry()
     registry.register("lt_lhmt", artifact)
     monkeypatch.setattr(discovery, "_registry", registry)

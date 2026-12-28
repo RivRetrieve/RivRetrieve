@@ -26,6 +26,8 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import SeriesMapping
 
+from .plugin import PROVIDER_ID
+
 
 @dataclass(frozen=True, slots=True)
 class LtLhmtSourceCoordinates:
@@ -75,12 +77,12 @@ def window_declarations() -> ProductWindowDeclarations:
 
 _HISTORICAL_EVIDENCE = (
     "https://api.meteo.lt/: Stoties istoriniai hidrologiniai duomenys; waterLevel/waterDischarge Vidurkis per parą and observationDateUtc",
-    "tests/test_data/lt_lhmt_terms_licence.html: full publisher API documentation captured 2026-08-21",
+    f"tests/test_data/{PROVIDER_ID}_terms_licence.html: full publisher API documentation captured 2026-08-21",
 )
 
 SERIES_MAPPINGS = {
     "discharge_daily_mean": SeriesMapping(
-        "lt_lhmt/waterDischarge",
+        f"{PROVIDER_ID}/waterDischarge",
         "discharge",
         "m3/s",
         "m3/s",
@@ -93,7 +95,7 @@ SERIES_MAPPINGS = {
         label_time="00:00",
     ),
     "stage_daily_mean": SeriesMapping(
-        "lt_lhmt/waterLevel",
+        f"{PROVIDER_ID}/waterLevel",
         "stage",
         "cm",
         "cm",

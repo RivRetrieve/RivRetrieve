@@ -39,8 +39,7 @@ from rivretrieve._internal.providers.cl_dga.bulk import (
     ClDgaCompileRequest,
     compile_cl_dga,
 )
-from rivretrieve._internal.providers.cl_dga.declaration import declaration
-from rivretrieve._internal.providers.registration import DeclaredProvider, DownloadedBulkArtifact
+from rivretrieve._internal.providers.registration import DownloadedBulkArtifact, load_manifest
 from rivretrieve._internal.source_series import ClippingAxis, EvidenceState, OutcomeStatus
 from rivretrieve._internal.store import (
     Disposition,
@@ -316,7 +315,7 @@ def test_cl_dga_manifest_boundary_probes_match_raw_zips(genuine_cl_dga_store: Ge
             },
         ),
     )
-    results = run_manifest_boundary_probes((DeclaredProvider("cl_dga", declaration),), probes)
+    results = run_manifest_boundary_probes(load_manifest(("cl_dga",)), probes)
     assert len(results) == 2
 
 

@@ -117,13 +117,6 @@ def _copy_catalogue_with_provider_id(source: Path, destination: Path, provider_i
         (destination / name).write_bytes(content)
 
 
-def _append_manifest_line(manifest: Path, provider_id: str) -> None:
-    source = manifest.read_text()
-    closing = "\n)\n"
-    assert source.endswith(closing)
-    manifest.write_text(f"{source[: -len(closing)]}\n    {provider_id!r},{closing}")
-
-
 @pytest.fixture
 def provider_contract_workspace(record_property) -> Iterator[Path]:
     checks = ROOT / ".worktrees" / "provider-contract-checks"
@@ -133,7 +126,7 @@ def provider_contract_workspace(record_property) -> Iterator[Path]:
         yield Path(temporary)
 
 
-def test_new_catalogue_only_provider_requires_only_its_directory_and_manifest_line(
+def test_new_catalogue_only_provider_requires_only_its_directory_and_plugin(
     provider_contract_workspace: Path,
 ) -> None:
     provider_id = "test_" + "fourteenth"
@@ -146,18 +139,20 @@ def test_new_catalogue_only_provider_requires_only_its_directory_and_manifest_li
     providers_root = package / "_internal" / "providers"
     provider_root = providers_root / provider_id
     provider_root.mkdir()
-    (provider_root / "declaration.py").write_text(
-        '"""provider declaration : PackagedCatalogue × CatalogueOnly → DeclaredProvider."""\n\n'
+    (provider_root / "plugin.py").write_text(
+        '"""provider plugin : PackagedCatalogue × CatalogueOnly → ProviderPlugin."""\n\n'
         "from pathlib import Path\n\n"
-        "from rivretrieve._internal.providers.registration import CatalogueOnly, ProviderDeclaration\n\n"
-        "declaration = ProviderDeclaration(\n"
+        "from rivretrieve._internal.providers.plugin import ProviderPlugin\n"
+        "from rivretrieve._internal.providers.registration import CatalogueOnly\n\n"
+        "PLUGIN = ProviderPlugin(\n"
+        f"    provider_id={provider_id!r},\n"
+        '    countries=("ZZZ",),\n'
         '    catalogue=Path(__file__).parent / "catalogue",\n'
         "    observations=CatalogueOnly(),\n"
         ")\n"
     )
     template_catalogue = providers_root / "ca_eccc" / "catalogue"
     _copy_catalogue_with_provider_id(template_catalogue, provider_root / "catalogue", provider_id)
-    _append_manifest_line(package / "_internal" / "provider_manifest.py", provider_id)
 
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(project / "src")

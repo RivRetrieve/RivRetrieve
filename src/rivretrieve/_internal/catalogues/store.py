@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from hashlib import sha256
 from pathlib import Path
@@ -89,6 +90,8 @@ class CatalogueStore(Protocol):
     def scan_station_metadata(self) -> pl.LazyFrame | None: ...
 
     def load_full_artifact(self) -> PackagedCatalogArtifact: ...
+
+    def read_descriptor(self) -> dict[str, object]: ...
 
     def packaged_provenance_files(self) -> dict[str, bytes] | None: ...
 
@@ -363,6 +366,15 @@ class DiskCatalogueStore:
                 self._full_artifact_cache = load_packaged_catalogue_artifact(self._path, on_issue="raise")
             return self._full_artifact_cache
 
+    def read_descriptor(self) -> dict[str, object]:
+        descriptor_path = self._path / "croissant.json"
+        if descriptor_path.is_symlink():
+            raise CorruptCatalogArtifactError(f"Catalogue files cannot be symlinks: {descriptor_path}")
+        document = json.loads(descriptor_path.read_text(encoding="utf-8"))
+        if not isinstance(document, dict):
+            raise FatalContractError(f"Catalogue descriptor for {self.provider_id} must be a JSON object")
+        return document
+
     def packaged_provenance_files(self) -> dict[str, bytes] | None:
         prov_json = self._path / "provenance.json"
         if prov_json.is_symlink():
@@ -407,7 +419,7 @@ class MemoryCatalogueStore:
 
     @property
     def catalogue_path(self) -> Path | None:
-        return None
+        return self._artifact.catalogue_dir
 
     def provider_info(self) -> dict[str, object]:
         return dict(self._artifact.provider_info)
@@ -520,6 +532,9 @@ class MemoryCatalogueStore:
 
     def load_full_artifact(self) -> PackagedCatalogArtifact:
         return self._artifact
+
+    def read_descriptor(self) -> dict[str, object]:
+        raise FatalContractError(f"Catalogue descriptor for {self.provider_id} is unavailable in memory-only store")
 
     def packaged_provenance_files(self) -> dict[str, bytes] | None:
         if self._artifact.acquisition_provenance is None:

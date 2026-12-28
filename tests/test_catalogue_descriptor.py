@@ -25,6 +25,7 @@ from rivretrieve._internal.catalogues.evidence import (
 )
 from rivretrieve._internal.catalogues.evidence_encoding import encode_catalogue_evidence, parse_catalogue_evidence
 from rivretrieve._internal.catalogues.evidence_graph import FactSelection, resolve_evidence
+from rivretrieve._internal.catalogues.plugin import try_load_catalogue_plugin
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from tests._catalogue_inputs import Fingerprint, _detach_evidence, _fingerprint
@@ -44,15 +45,21 @@ def _descriptor(provider: str) -> dict:
     return json.loads((_path(provider) / "croissant.json").read_bytes())
 
 
+def _extra_packaged_files(provider: str) -> tuple[str, ...]:
+    plugin = try_load_catalogue_plugin(provider)
+    if plugin is not None:
+        return plugin.extra_packaged_files
+    if provider == "usgs_nwis":
+        return ("monitoring_locations.json",)
+    if provider in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}:
+        return ("station_codes.json",)
+    return ()
+
+
 def _inputs(provider: str):
     directory = _path(provider).absolute()
-    extra_files = ("station_metadata.parquet", "metadata_fields.json") + (
-        ("monitoring_locations.json",)
-        if provider == "usgs_nwis"
-        else ("station_codes.json",)
-        if provider in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}
-        else ()
-    )
+    provider_extra = _extra_packaged_files(provider)
+    extra_files = ("station_metadata.parquet", "metadata_fields.json", *provider_extra)
     fp = _fingerprint(directory, extra_files=extra_files)
     cached = _INPUTS_CACHE.get(directory)
     if fp is not None and cached is not None and cached[0] == fp:
@@ -76,14 +83,18 @@ def _inputs(provider: str):
             EvidenceHeader.model_validate_json(payload),
             {name: evidence_files[name] for name in EVIDENCE_FILENAMES.values()},
         )
-    module = importlib.import_module(f"rivretrieve._internal.providers.{provider}.origins")
-    origins = (
-        (module.HYDROMETRY_STATION_CATALOGUE_ORIGINS, module.TEMPERATURE_STATION_CATALOGUE_ORIGINS)
-        if provider == "fr_hubeau"
-        else (module.MODERN_STATION_CATALOGUE_ORIGINS,)
-        if provider == "usgs_nwis"
-        else (module.STATION_CATALOGUE_ORIGINS,)
-    )
+    plugin = try_load_catalogue_plugin(provider)
+    if plugin is not None:
+        origins = tuple(plugin.origins.values())
+    else:
+        module = importlib.import_module(f"rivretrieve._internal.providers.{provider}.origins")
+        origins = (
+            (module.HYDROMETRY_STATION_CATALOGUE_ORIGINS, module.TEMPERATURE_STATION_CATALOGUE_ORIGINS)
+            if provider == "fr_hubeau"
+            else (module.MODERN_STATION_CATALOGUE_ORIGINS,)
+            if provider == "usgs_nwis"
+            else (module.STATION_CATALOGUE_ORIGINS,)
+        )
     files = {
         **canonical,
         **evidence_files,
@@ -95,10 +106,8 @@ def _inputs(provider: str):
     if provenance.header.build_inputs is not None:
         files["station_metadata.parquet"] = (directory / "station_metadata.parquet").read_bytes()
         files["metadata_fields.json"] = (directory / "metadata_fields.json").read_bytes()
-    if provider == "usgs_nwis":
-        files["monitoring_locations.json"] = (directory / "monitoring_locations.json").read_bytes()
-    if provider in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}:
-        files["station_codes.json"] = (directory / "station_codes.json").read_bytes()
+    for extra_name in provider_extra:
+        files[extra_name] = (directory / extra_name).read_bytes()
     if fp is not None and _fingerprint(directory, extra_files=extra_files) == fp:
         _INPUTS_CACHE[directory] = (fp, provenance, origins, files)
         return _detach_evidence(provenance), origins, dict(files)
@@ -106,6 +115,9 @@ def _inputs(provider: str):
 
 
 def _station_metadata_notice(provider: str) -> str | None:
+    plugin = try_load_catalogue_plugin(provider)
+    if plugin is not None:
+        return plugin.station_metadata_notice
     module = importlib.import_module(f"rivretrieve._internal.providers.{provider}.origins")
     return getattr(module, "STATION_METADATA_NOTICE", None)
 
@@ -442,48 +454,54 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
     assert any(statement.kind == "terms" and statement.exact_text for statement in source.statements)
 
 
+_LEGACY_NATIVE_DESCRIPTOR_SCOPES = {
+    "ar_ina": "maintenance/catalogue/ar_ina/official",
+    "ar_snih": "maintenance/catalogue/ar_snih/official/native.parquet",
+    "at_ehyd": "maintenance/catalogue/at_ehyd/official",
+    "au_bom": "maintenance/catalogue/au_bom/official",
+    "be_wal": "maintenance/catalogue/be_wal/official/native.parquet",
+    "bg_nimh": "maintenance/catalogue/bg_nimh/official/native.parquet",
+    "it_bolzano": "maintenance/catalogue/it_bolzano/official/native.parquet",
+    "usgs_nwis": "maintenance/catalogue/usgs_nwis",
+    "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
+    "co_ideam": "maintenance/catalogue/co_ideam/official/native.parquet",
+    "de_bayern": "maintenance/catalogue/de_bayern/official/native.parquet",
+    "de_niwis": "maintenance/catalogue/de_niwis/official/native.parquet",
+    "de_pegelonline": "maintenance/catalogue/de_pegelonline/official/native.parquet",
+    "de_rlp": "maintenance/catalogue/de_rlp/official/native.parquet",
+    "ee_est": "maintenance/catalogue/ee_est/official/native.parquet",
+    "es_aca": "maintenance/catalogue/es_aca/official/native.parquet",
+    "es_cedex": "maintenance/catalogue/es_cedex/official/native.parquet",
+    "fi_syke": "maintenance/catalogue/fi_syke/official",
+    "ie_opw": "maintenance/catalogue/ie_opw/official/native.parquet",
+    "il_iwa": "maintenance/catalogue/il_iwa/official/native.parquet",
+    "is_imo": "maintenance/catalogue/is_imo/official/native.parquet",
+    "it_arpae": "maintenance/catalogue/it_arpae/official/native.parquet",
+    "it_piemonte": "maintenance/catalogue/it_piemonte/official/native.parquet",
+    "it_sir": "maintenance/catalogue/it_sir/official/native.parquet",
+    "lv_lvgmc": "maintenance/catalogue/lv_lvgmc/official/native.parquet",
+    "nl_rws": "maintenance/catalogue/nl_rws/official/native.parquet",
+    "pe_senamhi": "maintenance/catalogue/pe_senamhi/official",
+    "se_smhi": "maintenance/catalogue/se_smhi/official/native.parquet",
+    "si_arso": "maintenance/catalogue/si_arso/official/native.parquet",
+    "uk_ea": "maintenance/catalogue/uk_ea/official/native.parquet",
+}
+
+
+def _native_descriptor_scope(provider: str) -> str:
+    plugin = try_load_catalogue_plugin(provider)
+    if plugin is not None:
+        return plugin.evidence_scopes.native_descriptor_scope
+    return _LEGACY_NATIVE_DESCRIPTOR_SCOPES.get(
+        provider,
+        f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet",
+    )
+
+
 @pytest.mark.parametrize(
     "provider",
     [
-        pytest.param(
-            provider,
-            marks=pytest.mark.derived(
-                {
-                    "ar_ina": "maintenance/catalogue/ar_ina/official",
-                    "ar_snih": "maintenance/catalogue/ar_snih/official/native.parquet",
-                    "at_ehyd": "maintenance/catalogue/at_ehyd/official",
-                    "au_bom": "maintenance/catalogue/au_bom/official",
-                    "be_wal": "maintenance/catalogue/be_wal/official/native.parquet",
-                    "bg_nimh": "maintenance/catalogue/bg_nimh/official/native.parquet",
-                    "it_bolzano": "maintenance/catalogue/it_bolzano/official/native.parquet",
-                    "usgs_nwis": "maintenance/catalogue/usgs_nwis",
-                    "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
-                    "cl_dga": "maintenance/catalogue/cl_dga/official/native.parquet",
-                    "co_ideam": "maintenance/catalogue/co_ideam/official/native.parquet",
-                    "de_bayern": "maintenance/catalogue/de_bayern/official/native.parquet",
-                    "de_niwis": "maintenance/catalogue/de_niwis/official/native.parquet",
-                    "de_pegelonline": "maintenance/catalogue/de_pegelonline/official/native.parquet",
-                    "de_rlp": "maintenance/catalogue/de_rlp/official/native.parquet",
-                    "dk_vanda": "maintenance/catalogue/dk_vanda/official",
-                    "ee_est": "maintenance/catalogue/ee_est/official/native.parquet",
-                    "es_aca": "maintenance/catalogue/es_aca/official/native.parquet",
-                    "es_cedex": "maintenance/catalogue/es_cedex/official/native.parquet",
-                    "fi_syke": "maintenance/catalogue/fi_syke/official",
-                    "ie_opw": "maintenance/catalogue/ie_opw/official/native.parquet",
-                    "il_iwa": "maintenance/catalogue/il_iwa/official/native.parquet",
-                    "is_imo": "maintenance/catalogue/is_imo/official/native.parquet",
-                    "it_arpae": "maintenance/catalogue/it_arpae/official/native.parquet",
-                    "it_piemonte": "maintenance/catalogue/it_piemonte/official/native.parquet",
-                    "it_sir": "maintenance/catalogue/it_sir/official/native.parquet",
-                    "lv_lvgmc": "maintenance/catalogue/lv_lvgmc/official/native.parquet",
-                    "nl_rws": "maintenance/catalogue/nl_rws/official/native.parquet",
-                    "pe_senamhi": "maintenance/catalogue/pe_senamhi/official",
-                    "se_smhi": "maintenance/catalogue/se_smhi/official/native.parquet",
-                    "si_arso": "maintenance/catalogue/si_arso/official/native.parquet",
-                    "uk_ea": "maintenance/catalogue/uk_ea/official/native.parquet",
-                }.get(provider, f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet")
-            ),
-        )
+        pytest.param(provider, marks=pytest.mark.derived(_native_descriptor_scope(provider)))
         for provider in BUILTIN_PROVIDER_IDS
     ],
 )

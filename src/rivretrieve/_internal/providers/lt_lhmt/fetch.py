@@ -14,14 +14,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.lt_lhmt.config import (
-    SERIES_MAPPINGS,
-    LtLhmtSourceCoordinates,
-)
-from rivretrieve._internal.providers.lt_lhmt.config import (
-    LtLhmtHistoricalRoute as LtLhmtHistoricalRoute,
-)
-from rivretrieve._internal.providers.lt_lhmt.parse import parse_group
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -34,6 +26,11 @@ from rivretrieve._internal.transport import (
     HttpMethod,
     TransportRequest,
 )
+
+from .config import SERIES_MAPPINGS, LtLhmtSourceCoordinates
+from .config import LtLhmtHistoricalRoute as LtLhmtHistoricalRoute
+from .parse import parse_group
+from .plugin import PROVIDER_ID, SERVICE_ID
 
 _BASE_URL = "https://api.meteo.lt/v1/hydro-stations"
 # Meteo.lt historical-route documentation: no stored station measurements.
@@ -63,7 +60,7 @@ class LtLhmtRequestPlanner:
             _coordinates(need.product, config)
             for window in need.rendered:
                 if window.bounds is None:
-                    raise FatalContractError("lt_lhmt requires engine-established monthly bounds")
+                    raise FatalContractError(f"{PROVIDER_ID} requires engine-established monthly bounds")
                 groups.setdefault((need.station, window), []).append(need)
 
         requests: list[PlannedObservationRequest] = []
@@ -76,10 +73,10 @@ class LtLhmtRequestPlanner:
                     request=_request(station, window.start, window.stop),
                     source_coordinates=SourceCoordinates(LtLhmtHistoricalRoute()),
                     fetch_window=window.bounds,
-                    service_id="lt_lhmt.meteo_lt",
+                    service_id=SERVICE_ID,
                     response_meanings=_HISTORICAL_RESPONSE_MEANINGS,
                     failure_targets=tuple(
-                        SERIES_MAPPINGS[need.product].source_series("lt_lhmt", station, need.product)
+                        SERIES_MAPPINGS[need.product].source_series(str(PROVIDER_ID), station, need.product)
                         for need in consumers
                     ),
                     interpret_group=parse_group if len(consumers) > 1 else None,
@@ -92,15 +89,15 @@ def _coordinates(product: ProductId, config: ProviderConfig) -> LtLhmtSourceCoor
     try:
         value = config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"lt_lhmt product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from error
     if not isinstance(value, LtLhmtSourceCoordinates):
-        raise FatalContractError(f"lt_lhmt product has invalid source coordinates: {product}")
+        raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {product}")
     return value
 
 
 def _request(station: str, start: str, stop: str | None) -> TransportRequest:
     if stop is not None:
-        raise FatalContractError("lt_lhmt year-month windows must not have a stop value")
+        raise FatalContractError(f"{PROVIDER_ID} year-month windows must not have a stop value")
     return TransportRequest(
         method=HttpMethod.GET,
         url=f"{_BASE_URL}/{station}/observations/historical/{start}",

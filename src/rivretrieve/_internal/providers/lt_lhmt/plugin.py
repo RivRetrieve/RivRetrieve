@@ -1,8 +1,13 @@
-"""provider declaration : PackagedCatalogue × LiveStages → DeclaredProvider."""
+"""Lithuania LHMT runtime provider plugin descriptor."""
+
+from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import (
     ConstraintBasis,
     OperatingRecommendation,
@@ -12,17 +17,16 @@ from rivretrieve._internal.request_policy import (
     QuotaRule,
 )
 
+PROVIDER_ID: Final[ProviderId] = ProviderId("lt_lhmt")
+SERVICE_ID: Final[str] = f"{PROVIDER_ID}.meteo_lt"
+
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.lt_lhmt.config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.lt_lhmt.config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.lt_lhmt.fetch import LtLhmtRequestPlanner
-    from rivretrieve._internal.providers.lt_lhmt.parse import parse as _parse
-    from rivretrieve._internal.providers.lt_lhmt.parse import parse_group as _parse_group
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import LtLhmtRequestPlanner
+    from .parse import parse as _parse
+    from .parse import parse_group as _parse_group
 
     class _Stages:
         """Meteo.lt live observation stages consumed by the shared engine."""
@@ -38,7 +42,7 @@ def _load_stages() -> type:
 
 
 _METEO_LT_POLICY = PublisherServicePolicy(
-    service_id="lt_lhmt.meteo_lt",
+    service_id=SERVICE_ID,
     host_origins=("https://api.meteo.lt",),
     operations=("observations", "catalogue_capture"),
     recommendations=OperatingRecommendation(
@@ -70,7 +74,9 @@ _METEO_LT_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("LTU",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),

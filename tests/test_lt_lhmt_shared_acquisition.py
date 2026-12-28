@@ -323,9 +323,9 @@ def test_refresh_retains_failed_series_original_values_and_vintage(transport, fa
 @pytest.mark.parametrize("policy", ["ignore", "warn", "raise"])
 @pytest.mark.recorded("tests/test_data/lt_lhmt_anyksciu-vms_2023-06.recording.json")
 def test_shared_internal_parser_contract_errors_still_raise(transport, monkeypatch, policy):
-    from rivretrieve._internal.providers.lt_lhmt.declaration import declaration
+    from rivretrieve._internal.providers.lt_lhmt.plugin import PLUGIN
 
-    original = declaration.observations.stages
+    original = PLUGIN.observations.stages
     lookup = discovery._provider_lookup
 
     class _BrokenParsePlanner:

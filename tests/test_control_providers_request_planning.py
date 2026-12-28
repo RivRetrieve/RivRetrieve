@@ -16,7 +16,7 @@ from rivretrieve._internal.providers.at_ehyd import parse as at_ehyd_parse
 from rivretrieve._internal.providers.at_ehyd.declaration import declaration as at_declaration
 from rivretrieve._internal.providers.at_ehyd.series import OWF_INTERVAL_RULE_TEXT
 from rivretrieve._internal.providers.lt_lhmt import parse as lt_lhmt_parse
-from rivretrieve._internal.providers.lt_lhmt.declaration import declaration as lt_declaration
+from rivretrieve._internal.providers.lt_lhmt.plugin import PLUGIN as LT_PLUGIN
 from rivretrieve._internal.providers.pe_senamhi import parse as pe_senamhi_parse
 from rivretrieve._internal.providers.pe_senamhi.declaration import declaration as pe_declaration
 from rivretrieve._internal.providers.registration import LiveStages
@@ -36,7 +36,7 @@ def _utc(year: int, month: int, day: int) -> datetime:
 
 
 def test_control_providers_declare_request_planner() -> None:
-    for decl in (lt_declaration, pe_declaration, at_declaration):
+    for decl in (LT_PLUGIN, pe_declaration, at_declaration):
         assert isinstance(decl.observations, LiveStages)
         assert hasattr(decl.observations.stages, "request_planner")
 
@@ -44,8 +44,8 @@ def test_control_providers_declare_request_planner() -> None:
 def test_lt_lhmt_planner_shares_station_month_decodes_once_and_maps_404(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert isinstance(lt_declaration.observations, LiveStages)
-    stages = lt_declaration.observations.stages
+    assert isinstance(LT_PLUGIN.observations, LiveStages)
+    stages = LT_PLUGIN.observations.stages
 
     class _LtTransport:
         def __init__(self) -> None:

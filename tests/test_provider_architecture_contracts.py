@@ -19,48 +19,131 @@ CACHE_HTTP_CARVE_OUTS: dict[str, set[str]] = {}
 
 
 MAINTAINER_ROLES = {
+    "catalogue_build.py",
+    "origins.py",
     "generate_catalogue.py",
     "rebuild_catalogue.py",
     "capture.py",
     "inventory.py",
-    "catalogue_series.py",  # Build-time source-description evidence; never runtime discovery.
-    "station_metadata.py",  # Build-time original metadata readers and projectors, not runtime imports.
+    "catalogue_series.py",
+    "station_metadata.py",
 }
+
+FORBIDDEN_MAINTAINER_MODULES = frozenset(
+    {
+        "rivretrieve._internal.catalogues.schemas",
+        "rivretrieve._internal.catalogues.native",
+        "rivretrieve._internal.catalogues.publication",
+        "rivretrieve._internal.catalogues.descriptor",
+        "rivretrieve._internal.catalogues.inputs",
+        "rivretrieve._internal.catalogues.plugin",
+        "rivretrieve._internal.catalogues.cli",
+        "rivretrieve._internal.catalogue_origins",
+    }
+)
 
 
 def _runtime_provider_files() -> list[Path]:
     return sorted(path for path in PROVIDERS_ROOT.glob("*/*.py") if path.name not in MAINTAINER_ROLES)
 
 
+def _resolve_import_targets(node: ast.AST, current_module: str) -> list[str]:
+    targets: list[str] = []
+    if isinstance(node, ast.Import):
+        targets.extend(alias.name for alias in node.names)
+        return targets
+    if not isinstance(node, ast.ImportFrom):
+        return targets
+    if node.level == 0:
+        if node.module:
+            targets.append(node.module)
+            for alias in node.names:
+                if alias.name != "*":
+                    targets.append(f"{node.module}.{alias.name}")
+        return targets
+    package_parts = current_module.split(".")[:-1]
+    ascend = node.level - 1
+    if ascend > len(package_parts):
+        return targets
+    base_parts = package_parts[: len(package_parts) - ascend]
+    base = ".".join(base_parts)
+    if node.module:
+        resolved = f"{base}.{node.module}" if base else node.module
+        targets.append(resolved)
+        for alias in node.names:
+            if alias.name != "*":
+                targets.append(f"{resolved}.{alias.name}")
+    else:
+        for alias in node.names:
+            if alias.name != "*":
+                targets.append(f"{base}.{alias.name}" if base else alias.name)
+    return targets
+
+
+def _check_runtime_import_wall(providers_root: Path, provider: str, entry_module: str) -> list[str]:
+    prefix = f"rivretrieve._internal.providers.{provider}."
+    pending = [entry_module]
+    seen: set[str] = set()
+    violations: list[str] = []
+    while pending:
+        module = pending.pop()
+        if module in seen:
+            continue
+        seen.add(module)
+        leaf = f"{module.split('.')[-1]}.py"
+        if leaf in MAINTAINER_ROLES:
+            violations.append(f"{provider}:{module}:maintainer-role")
+            continue
+        path = providers_root / provider / Path(*module.split(".")).with_suffix(".py")
+        if not path.is_file():
+            continue
+        current_full = f"{prefix}{module}"
+        for node in ast.walk(_tree(path)):
+            targets = _resolve_import_targets(node, current_full)
+            for target in targets:
+                if target in FORBIDDEN_MAINTAINER_MODULES:
+                    violations.append(f"{provider}:{module}:{target}")
+                if target.startswith(prefix):
+                    local = target.removeprefix(prefix)
+                    candidate_parts = local.split(".")
+                    if (providers_root / provider / Path(*candidate_parts).with_suffix(".py")).is_file():
+                        pending.append(local)
+                    elif len(candidate_parts) > 1:
+                        parent_local = ".".join(candidate_parts[:-1])
+                        if (providers_root / provider / Path(*candidate_parts[:-1]).with_suffix(".py")).is_file():
+                            pending.append(parent_local)
+    return violations
+
+
 def test_runtime_declarations_transitively_do_not_import_maintainer_roles() -> None:
+    all_violations: list[str] = []
     for provider in BUILTIN_PROVIDER_IDS:
-        prefix = f"rivretrieve._internal.providers.{provider}."
-        pending = ["declaration"]
-        seen: set[str] = set()
-        while pending:
-            module = pending.pop()
-            if module in seen:
-                continue
-            seen.add(module)
-            assert f"{module}.py" not in MAINTAINER_ROLES
-            path = PROVIDERS_ROOT / provider / f"{module}.py"
-            if not path.is_file():
-                continue
-            for node in ast.walk(_tree(path)):
-                names = []
-                if isinstance(node, ast.ImportFrom) and node.module:
-                    names.append(node.module)
-                elif isinstance(node, ast.Import):
-                    names.extend(alias.name for alias in node.names)
-                assert not set(names) & {
-                    "rivretrieve._internal.catalogues.schemas",
-                    "rivretrieve._internal.catalogues.native",
-                    "rivretrieve._internal.catalogues.publication",
-                    "rivretrieve._internal.catalogue_origins",
-                }, (provider, module, names)
-                pending.extend(name.removeprefix(prefix) for name in names if name.startswith(prefix))
-                if isinstance(node, ast.ImportFrom) and node.module == prefix[:-1]:
-                    pending.extend(alias.name for alias in node.names if alias.name != "*")
+        entry = "plugin" if (PROVIDERS_ROOT / provider / "plugin.py").is_file() else "declaration"
+        all_violations.extend(_check_runtime_import_wall(PROVIDERS_ROOT, provider, entry))
+    assert all_violations == []
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "from .catalogue_build import CATALOGUE_PLUGIN",
+        "from . import generate_catalogue",
+        "from .origins import STATION_CATALOGUE_ORIGINS",
+        "from ...catalogues.publication import publish_catalogue_dir",
+        "from ...catalogues import cli",
+        "from ...catalogue_origins import Field",
+    ],
+)
+def test_ast_import_wall_catches_relative_maintainer_imports(tmp_path: Path, statement: str) -> None:
+    pkg = tmp_path / "zz_wall"
+    pkg.mkdir()
+    (pkg / "plugin.py").write_text("from .helper import run\n", encoding="utf-8")
+    (pkg / "helper.py").write_text(f"{statement}\n", encoding="utf-8")
+    (pkg / "catalogue_build.py").write_text("CATALOGUE_PLUGIN = None\n", encoding="utf-8")
+    (pkg / "generate_catalogue.py").write_text("x = 1\n", encoding="utf-8")
+    (pkg / "origins.py").write_text("STATION_CATALOGUE_ORIGINS = {}\n", encoding="utf-8")
+    violations = _check_runtime_import_wall(tmp_path, "zz_wall", "plugin")
+    assert violations != []
 
 
 def _tree(path: Path) -> ast.Module:
@@ -78,26 +161,16 @@ def _direct_http_imports(path: Path) -> set[str]:
 
 
 def test_provider_runtime_contains_no_catalogue_build_models() -> None:
-    # Response schemas belong at provider boundaries. Catalogue authoring schemas
-    # and build operations do not belong in those runtime modules.
-    forbidden_modules = {
-        "rivretrieve._internal.catalogues.schemas",
-        "rivretrieve._internal.catalogues.native",
-        "rivretrieve._internal.catalogues.publication",
-        "rivretrieve._internal.catalogue_origins",
-    }
     violations = []
     for path in _runtime_provider_files():
-        if path.name == "origins.py":
-            continue  # Maintainer evidence declarations are checked transitively above.
+        provider = path.parent.name
+        current_full = f"rivretrieve._internal.providers.{provider}.{path.stem}"
         for node in ast.walk(_tree(path)):
-            names = []
-            if isinstance(node, ast.ImportFrom) and node.module:
-                names.append(node.module)
-            elif isinstance(node, ast.Import):
-                names.extend(alias.name for alias in node.names)
+            targets = _resolve_import_targets(node, current_full)
             violations.extend(
-                (str(path.relative_to(PROVIDERS_ROOT)), name) for name in names if name in forbidden_modules
+                (str(path.relative_to(PROVIDERS_ROOT)), name)
+                for name in targets
+                if name in FORBIDDEN_MAINTAINER_MODULES
             )
     assert violations == []
 

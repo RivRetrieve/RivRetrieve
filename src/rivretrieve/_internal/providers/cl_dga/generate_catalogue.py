@@ -31,14 +31,12 @@ from rivretrieve._internal.catalogues.station_metadata import (
     merge_scoped_station_metadata,
 )
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.cl_dga.config import (
-    DAILY_HEADER as DAILY_HEADER,
-)
-from rivretrieve._internal.providers.cl_dga.config import (
-    MONTHLY_HEADER as MONTHLY_HEADER,
-)
-from rivretrieve._internal.providers.cl_dga.origins import unsigned_dms_coordinate
-from rivretrieve._internal.providers.cl_dga.series import SERIES_MAPPINGS
+
+from .config import DAILY_HEADER as DAILY_HEADER
+from .config import MONTHLY_HEADER as MONTHLY_HEADER
+from .origins import unsigned_dms_coordinate
+from .plugin import PROVIDER_ID
+from .series import SERIES_MAPPINGS
 
 _STATION_CODE_RE = re.compile(r"^\d{8}$")
 _STATION_CODE_CHECKDIGIT_RE = re.compile(r"^(\d{8})(?:-([0-9Kk]))?$")
@@ -135,7 +133,7 @@ def parse_historical_zip_metadata(
     kind: Literal["daily", "monthly"],
 ) -> dict[str, dict[str, str]]:
     """Stream station metadata from a national DGA historical discharge ZIP archive."""
-    from rivretrieve._internal.providers.cl_dga.bulk import (
+    from .bulk import (
         _decode_utf8_lf_line,
         _parse_csv_row,
         _validate_station_code,
@@ -352,7 +350,7 @@ def catalogue_tables(
 
     stations_rows = [
         {
-            "provider_id": "cl_dga",
+            "provider_id": str(PROVIDER_ID),
             "station_id": row["CODIGO ESTACION"],
             "latitude": unsigned_dms_coordinate(row["LAT"], "latitude"),
             "longitude": unsigned_dms_coordinate(row["LONG"], "longitude"),
@@ -367,7 +365,7 @@ def catalogue_tables(
     products = pl.DataFrame(
         [
             product_row(
-                "cl_dga",
+                str(PROVIDER_ID),
                 "discharge_daily",
                 "Caudal_diario",
                 observed_property="discharge",
@@ -375,7 +373,7 @@ def catalogue_tables(
                 unit="m3/s",
             ),
             product_row(
-                "cl_dga",
+                str(PROVIDER_ID),
                 "discharge_monthly_mean",
                 "Caudal_Medio_mensual",
                 observed_property="discharge",
@@ -395,7 +393,7 @@ def catalogue_tables(
             available = bool(row[flag_by_product[product_id]])
             pair_rows.append(
                 {
-                    "provider_id": "cl_dga",
+                    "provider_id": str(PROVIDER_ID),
                     "station_id": station_id,
                     "product_id": product_id,
                     "availability": "available" if available else "unavailable",
@@ -435,7 +433,7 @@ def describe_products(
 
     return content_identified_descriptions(
         describe_mapped_products(
-            "cl_dga",
+            str(PROVIDER_ID),
             products.sort("product_id"),
             SERIES_MAPPINGS,
             acquisition_provenance=acquisition_provenance,
@@ -496,7 +494,7 @@ def project_station_metadata(
     fields: tuple[StationMetadataField, ...] | None = None,
 ) -> tuple[pl.DataFrame, list[dict[str, Any]]]:
     """Project verified DGA multi-scope station metadata across historical ZIPs, Informe Nacional, and mapas2."""
-    from rivretrieve._internal.providers.cl_dga.origins import STATION_METADATA_FIELDS
+    from .origins import STATION_METADATA_FIELDS
 
     declared = STATION_METADATA_FIELDS if fields is None else fields
     station_ids = sorted(stations["station_id"].to_list())
@@ -592,7 +590,7 @@ def project_station_metadata(
             tuple(field for field in declared if field.source_scope == "mapas2_visor"),
         ),
     )
-    return merge_scoped_station_metadata("cl_dga", stations, sources, include_source_scopes=True)
+    return merge_scoped_station_metadata(str(PROVIDER_ID), stations, sources, include_source_scopes=True)
 
 
 @dataclass(frozen=True)
@@ -619,15 +617,14 @@ def build_catalogue(
     """Assemble the offline DGA station catalogue from verified ZIP-backed native rows."""
     from rivretrieve._internal.acquisition_provenance import verified_provider_terms
     from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
-    from rivretrieve._internal.primitives import ProviderId
 
     products, stations, pairs = catalogue_tables(native_table, checked_on=checked_on)
-    enforce_catalogue_origins(ProviderId("cl_dga"), origins, native_table, stations)
-    if provenance is None or provenance.provider_id != "cl_dga":
+    enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
+    if provenance is None or provenance.provider_id != str(PROVIDER_ID):
         raise FatalContractError("Official DGA catalogue requires its selected acquisition provenance")
     terms = verified_provider_terms(provenance.source_records, provenance.fact_bindings, provenance.withheld_facts)
     provider_info: dict[str, object] = {
-        "provider_id": "cl_dga",
+        "provider_id": str(PROVIDER_ID),
         "name": "Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP)",
         "live_stations": False,
         "live_products": False,
@@ -663,7 +660,8 @@ def write_catalogue(
 ) -> None:
     """Publish candidate tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.cl_dga.origins import (
+
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_NOTICE,
     )
@@ -682,7 +680,7 @@ def write_catalogue(
         station_metadata=catalogue.station_metadata,
         metadata_field_catalog=catalogue.metadata_field_catalog,
         metadata_implementation=(
-            "src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py",
+            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py",
             "project_station_metadata",
         )
         if catalogue.station_metadata is not None
@@ -783,7 +781,8 @@ def read_catalogue_sources(
         SourceStatement,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.cl_dga.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection = _read_selection(evidence_root, selection_path, input_receipt)
     selected = {item.consumer_path: item for item in input_receipt.inputs}
@@ -816,7 +815,7 @@ def read_catalogue_sources(
     verify_provenance_statement_recordings(provenance, evidence_root)
     checked_on = date.fromisoformat(selection["checked_on"])
     stations = native.data.select(
-        pl.lit("cl_dga").alias("provider_id"),
+        pl.lit(str(PROVIDER_ID)).alias("provider_id"),
         pl.col("CODIGO ESTACION").alias("station_id"),
     ).sort("station_id")
     station_metadata, metadata_field_catalog = project_station_metadata(
@@ -837,46 +836,11 @@ def selected_supporting_inputs(provenance: AcquisitionProvenance, selection: dic
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or full offline catalogue outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-    from rivretrieve._internal.catalogues.native import write_native_table
-    from rivretrieve._internal.providers.cl_dga.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/cl_dga/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-    else:
-        if args.build_inputs is None:
-            raise FatalContractError("Catalogue publication requires explicit build inputs")
-        sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        catalogue = build_catalogue(
-            sources.native_table,
-            STATION_CATALOGUE_ORIGINS,
-            checked_on=sources.checked_on,
-            provenance=sources.provenance,
-            station_metadata=sources.station_metadata,
-            metadata_field_catalog=sources.metadata_field_catalog,
-        )
-        write_catalogue(
-            catalogue,
-            output,
-            build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-            native_table=sources.native_table,
-            metadata_fields=STATION_METADATA_FIELDS,
-        )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

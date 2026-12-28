@@ -44,6 +44,8 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID
+
 EXAMINATION_PRODUCTS: dict[int, str] = {27: "discharge", 25: "stage", 29: "temperature"}
 """VandA `examinationTypeSc` codes admitted for this port, mapped to product_id."""
 
@@ -59,18 +61,18 @@ _SOURCE_UNIT = {"discharge": "l/s", "stage": "cm", "temperature": "degC"}
 # `drive()` before this fix, Effort #800 step 5).
 _QUANTITY = {"discharge": "discharge", "stage": "stage", "temperature": "temperature"}
 _NAMESPACE = {
-    "discharge": "dk_vanda.water_flows",
-    "stage": "dk_vanda.water_levels",
-    "temperature": "dk_vanda.measurements",
+    "discharge": f"{PROVIDER_ID}.water_flows",
+    "stage": f"{PROVIDER_ID}.water_levels",
+    "temperature": f"{PROVIDER_ID}.measurements",
 }
 
 
 @lru_cache(maxsize=16)
 def _series_mapping(examination_type_sc: int) -> SeriesMapping:
     if examination_type_sc not in EXAMINATION_PRODUCTS:
-        raise FatalContractError("Unsupported dk_vanda examination type")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} examination type")
     product = EXAMINATION_PRODUCTS[examination_type_sc]
-    evidence = ("catalogue:dk_vanda:source.station_product.associations",)
+    evidence = (f"catalogue:{PROVIDER_ID}:source.station_product.associations",)
     source_unit = _SOURCE_UNIT[product]
     return SeriesMapping(
         namespace=_NAMESPACE[product],
@@ -79,7 +81,7 @@ def _series_mapping(examination_type_sc: int) -> SeriesMapping:
         source_unit=source_unit,
         normalized_unit=source_unit,
         evidence=evidence,
-        identity_evidence=("catalogue:dk_vanda:source.series.fields",),
+        identity_evidence=(f"catalogue:{PROVIDER_ID}:source.series.fields",),
     )
 
 
@@ -106,11 +108,11 @@ def series_mappings(examination_type_sc: int) -> dict[str, SeriesMapping]:
     return {"result": _series_mapping(examination_type_sc)}
 
 
-STAGE_NAMESPACE = "dk_vanda.water_levels"
+STAGE_NAMESPACE = f"{PROVIDER_ID}.water_levels"
 STAGE_QUANTITY = "stage"
 STAGE_UNIT = "cm"
-_IDENTITY_EVIDENCE = ("catalogue:dk_vanda:source.series.fields",)
-_ASSOCIATION_EVIDENCE = "catalogue:dk_vanda:source.station_product.associations"
+_IDENTITY_EVIDENCE = (f"catalogue:{PROVIDER_ID}:source.series.fields",)
+_ASSOCIATION_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.associations"
 
 # Numeric cross-check retained and registered as the evidence collection
 # dk_vanda-series-identity-2026-11-10-v1 (research/dk-vanda-source-access.md, step 3):
@@ -118,18 +120,18 @@ _ASSOCIATION_EVIDENCE = "catalogue:dk_vanda:source.station_product.associations"
 # DVR90", examinationTypeSc 21) benchmark, confirmed at two stations and, at one of
 # them, two different historical benchmark epochs.
 _DVR90_CROSS_CHECK_EVIDENCE = (
-    "maintenance/catalogue/dk_vanda/official/series-identity/web/waterlevels-19000468-2026-06-03.body",
-    "maintenance/catalogue/dk_vanda/official/series-identity/web/kote-19000468.body",
-    "maintenance/catalogue/dk_vanda/official/series-identity/web/waterlevels-19000468-2022-06-07.body",
-    "maintenance/catalogue/dk_vanda/official/series-identity/web/waterlevels-46000721-2026-01-08.body",
-    "maintenance/catalogue/dk_vanda/official/series-identity/web/kote-46000721.body",
+    f"maintenance/catalogue/{PROVIDER_ID}/official/series-identity/web/waterlevels-19000468-2026-06-03.body",
+    f"maintenance/catalogue/{PROVIDER_ID}/official/series-identity/web/kote-19000468.body",
+    f"maintenance/catalogue/{PROVIDER_ID}/official/series-identity/web/waterlevels-19000468-2022-06-07.body",
+    f"maintenance/catalogue/{PROVIDER_ID}/official/series-identity/web/waterlevels-46000721-2026-01-08.body",
+    f"maintenance/catalogue/{PROVIDER_ID}/official/series-identity/web/kote-46000721.body",
 )
 # Checked and found silent on any datum name for the raw reading or the sc25
 # examination itself (step 3): neither the full OpenAPI field description nor
 # the examination-type configuration names a reference for the uncorrected value.
 _RAW_DATUM_SILENCE_EVIDENCE = (
-    "maintenance/catalogue/dk_vanda/official/series-identity/web/swagger.body",
-    "maintenance/catalogue/dk_vanda/official/series-identity/web/examination-types.body",
+    f"maintenance/catalogue/{PROVIDER_ID}/official/series-identity/web/swagger.body",
+    f"maintenance/catalogue/{PROVIDER_ID}/official/series-identity/web/examination-types.body",
 )
 
 STAGE_FIELDS: tuple[str, ...] = ("result", "resultElevationCorrected")
@@ -139,7 +141,7 @@ STAGE_FIELDS: tuple[str, ...] = ("result", "resultElevationCorrected")
 def stage_identity(field: str) -> SourceIdentity:
     """Published selector for one stage field; a catalogue-authored mapping, not a response read."""
     if field not in STAGE_FIELDS:
-        raise FatalContractError(f"Unsupported dk_vanda stage field {field!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} stage field {field!r}")
     return SourceIdentity(
         namespace=STAGE_NAMESPACE,
         published_id=field,
@@ -167,7 +169,7 @@ def stage_facts(field: str) -> PhysicalFacts:
         )
         vertical_datum = EvidenceFact(value="DVR90", state=EvidenceState.KNOWN, evidence=_DVR90_CROSS_CHECK_EVIDENCE)
     else:
-        raise FatalContractError(f"Unsupported dk_vanda stage field {field!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} stage field {field!r}")
     facts = PhysicalFacts(
         facts_id="unidentified",
         quantity=known(STAGE_QUANTITY, _ASSOCIATION_EVIDENCE),

@@ -204,6 +204,7 @@ def build_catalogue_descriptor(
     files: Mapping[str, bytes],
     *,
     station_metadata_notice: str | None = None,
+    extra_file_names: Sequence[str] | None = None,
 ) -> dict[str, object]:
     """Describe exact packaged bytes and their recorded historical inputs, without IO.
 
@@ -221,10 +222,24 @@ def build_catalogue_descriptor(
         expected_files += ("format.json", "physical_facts.parquet", "source_series.parquet", "series_claims.parquet")
     if evidence.header.build_inputs is not None:
         expected_files += ("station_metadata.parquet", METADATA_FIELD_CATALOG_FILENAME)
-    if "monitoring_locations.json" in files:
-        expected_files += ("monitoring_locations.json",)
-    if "station_codes.json" in files:
-        expected_files += ("station_codes.json",)
+    if extra_file_names is not None:
+        for name in extra_file_names:
+            if (
+                not isinstance(name, str)
+                or not name.endswith(".json")
+                or "/" in name
+                or "\\" in name
+                or ".." in name
+                or name in expected_files
+                or name == "croissant.json"
+            ):
+                raise FatalContractError(f"Unsupported extra catalogue file declaration: {name!r}")
+        expected_files += tuple(extra_file_names)
+    else:
+        if "monitoring_locations.json" in files:
+            expected_files += ("monitoring_locations.json",)
+        if "station_codes.json" in files:
+            expected_files += ("station_codes.json",)
     if set(files) != set(expected_files):
         raise FatalContractError(
             "Descriptor requires exactly the public catalogue, source-description and evidence files"
@@ -506,6 +521,13 @@ def write_catalogue_descriptor(
     files: Mapping[str, bytes],
     *,
     station_metadata_notice: str | None = None,
+    extra_file_names: Sequence[str] | None = None,
 ) -> None:
-    descriptor = build_catalogue_descriptor(evidence, origins, files, station_metadata_notice=station_metadata_notice)
+    descriptor = build_catalogue_descriptor(
+        evidence,
+        origins,
+        files,
+        station_metadata_notice=station_metadata_notice,
+        extra_file_names=extra_file_names,
+    )
     destination.write_text(json.dumps(descriptor, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

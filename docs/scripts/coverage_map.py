@@ -23,11 +23,11 @@ from pathlib import Path
 import polars as pl
 
 import rivretrieve as rr
-from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-from rivretrieve._internal.providers.registration import CatalogueOnly, load_manifest
+from rivretrieve._internal.providers.plugin import load_all_provider_plugins
+from rivretrieve._internal.providers.registration import CatalogueOnly
 
 BOUNDARIES = "https://naturalearth.s3.amazonaws.com/50m_cultural/ne_50m_admin_0_countries.zip"
-PROVIDER_COUNTRY = {
+_LEGACY_PROVIDER_COUNTRY = {
     "ar_ina": "ARG",
     "ar_snih": "ARG",
     "at_ehyd": "AUT",
@@ -38,14 +38,12 @@ PROVIDER_COUNTRY = {
     "br_ana": "BRA",
     "ca_eccc": "CAN",
     "ch_foen": "CHE",
-    "cl_dga": "CHL",
     "co_ideam": "COL",
     "cz_chmi": "CZE",
     "de_bayern": "DEU",
     "de_niwis": "DEU",
     "de_pegelonline": "DEU",
     "de_rlp": "DEU",
-    "dk_vanda": "DNK",
     "ee_est": "EST",
     "es_aca": "ESP",
     "es_cedex": "ESP",
@@ -59,7 +57,6 @@ PROVIDER_COUNTRY = {
     "it_bolzano": "ITA",
     "it_piemonte": "ITA",
     "it_sir": "ITA",
-    "lt_lhmt": "LTU",
     "lv_lvgmc": "LVA",
     "nl_rws": "NLD",
     "no_nve": "NOR",
@@ -71,6 +68,23 @@ PROVIDER_COUNTRY = {
     "uk_ea": "GBR",
     "uk_nrfa": "GBR",
     "usgs_nwis": "USA",
+}
+
+
+def provider_countries() -> dict[str, tuple[str, ...]]:
+    """Resolve ISO-3 country codes per built-in provider from plugins, falling back only for unmigrated providers."""
+    mapping: dict[str, tuple[str, ...]] = {}
+    for plugin in load_all_provider_plugins():
+        if plugin.countries:
+            mapping[plugin.provider_id] = plugin.countries
+        else:
+            mapping[plugin.provider_id] = (_LEGACY_PROVIDER_COUNTRY[plugin.provider_id],)
+    return mapping
+
+
+PROVIDER_COUNTRIES: dict[str, tuple[str, ...]] = provider_countries()
+PROVIDER_COUNTRY: dict[str, str] = {
+    provider_id: codes[0] for provider_id, codes in PROVIDER_COUNTRIES.items() if len(codes) == 1
 }
 PLANNED_COUNTRY = {
     "GRC": "Greece",
@@ -106,14 +120,19 @@ IMPLEMENTED = "#127B8C"
 PLANNED = "#F29E38"
 
 
-def country_counts(stations: pl.DataFrame) -> dict[str, int]:
+def country_counts(
+    stations: pl.DataFrame,
+    *,
+    countries_by_provider: dict[str, tuple[str, ...]] | None = None,
+) -> dict[str, int]:
     """Count distinct provider/station identities, combining providers per country."""
+    resolved = PROVIDER_COUNTRIES if countries_by_provider is None else countries_by_provider
     counts: dict[str, int] = {}
     for provider, count in (
         stations.select("provider_id", "station_id").unique().group_by("provider_id").len().iter_rows()
     ):
-        country = PROVIDER_COUNTRY[provider]
-        counts[country] = counts.get(country, 0) + count
+        for country in resolved[provider]:
+            counts[country] = counts.get(country, 0) + count
     if not counts:
         raise ValueError("Coverage requires at least one observation-capable station")
     return counts
@@ -171,9 +190,9 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     supported = [
-        item.provider_id
-        for item in load_manifest(BUILTIN_PROVIDER_IDS)
-        if not isinstance(item.declaration.observations, CatalogueOnly)
+        plugin.provider_id
+        for plugin in load_all_provider_plugins()
+        if not isinstance(plugin.observations, CatalogueOnly)
     ]
     stations = (
         rr.as_frame(rr.find())

@@ -185,7 +185,7 @@ def registered_usgs_baseline():
     return provenance, metadata.clone(), [dict(entry) for entry in field_catalog]
 
 
-def historical_source_provenance(provenance, metadata, field_catalog, *, declaration_locations=None):
+def historical_source_provenance(provenance, metadata, field_catalog, *, declaration_locations=None, plugin=None):
     """Validate publication-only additions before projecting an immutable old oracle.
 
     Source acquisitions, native identity, original facts and their ordering remain
@@ -201,6 +201,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         FactBinding,
         Transformation,
     )
+    from rivretrieve._internal.catalogues.plugin import try_load_catalogue_plugin
     from rivretrieve._internal.catalogues.station_metadata import (
         metadata_field_support_fact,
         validate_station_metadata_fields,
@@ -213,51 +214,59 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
     if build is None:
         return provenance
     provider = provenance.provider_id
-    origins = import_module(f"rivretrieve._internal.providers.{provider}.origins")
-    private_declarations = {
-        f"maintenance/catalogue/{provider}/station_metadata.json": f"declarations/{provider}/station_metadata.json",
-        "maintenance/catalogue/au_bom/official/catalogue.json": "maintenance/catalogue/au_bom/official/catalogue.json",
-        "maintenance/catalogue/usgs_nwis/retention.json": "declarations/usgs_nwis/retention.json",
-        "maintenance/catalogue/ar_ina/official/selection.json": "declarations/ar_ina/catalogue.json",
-        "maintenance/catalogue/ar_snih/official/selection.json": "declarations/ar_snih/catalogue.json",
-        "maintenance/catalogue/at_ehyd/official/selection.json": "declarations/at_ehyd/catalogue.json",
-        "maintenance/catalogue/be_wal/official/selection.json": "declarations/be_wal/catalogue.json",
-        "maintenance/catalogue/bg_nimh/official/selection.json": "declarations/bg_nimh/catalogue.json",
-        "maintenance/catalogue/ch_foen/official/selection.json": "declarations/ch_foen/official_catalogue.json",
-        "maintenance/catalogue/cl_dga/official/selection.json": "declarations/cl_dga/catalogue.json",
-        "maintenance/catalogue/co_ideam/official/selection.json": "declarations/co_ideam/catalogue.json",
-        "maintenance/catalogue/de_bayern/official/selection.json": "declarations/de_bayern/catalogue.json",
-        "maintenance/catalogue/de_rlp/official/selection.json": "declarations/de_rlp/catalogue.json",
-        "maintenance/catalogue/dk_vanda/official/selection.json": "declarations/dk_vanda/catalogue.json",
-        "maintenance/catalogue/ee_est/official/selection.json": "declarations/ee_est/catalogue.json",
-        "maintenance/catalogue/es_aca/official/selection.json": "declarations/es_aca/catalogue.json",
-        "maintenance/catalogue/es_cedex/official/selection.json": "declarations/es_cedex/catalogue.json",
-        "maintenance/catalogue/ie_opw/official/selection.json": "declarations/ie_opw/catalogue.json",
-        "maintenance/catalogue/il_iwa/official/selection.json": "declarations/il_iwa/catalogue.json",
-        "maintenance/catalogue/is_imo/official/selection.json": "declarations/is_imo/catalogue.json",
-        "maintenance/catalogue/it_arpae/official/selection.json": "declarations/it_arpae/catalogue.json",
-        "maintenance/catalogue/it_bolzano/official/selection.json": "declarations/it_bolzano/catalogue.json",
-        "maintenance/catalogue/it_piemonte/official/selection.json": "declarations/it_piemonte/catalogue.json",
-        "maintenance/catalogue/it_sir/official/selection.json": "declarations/it_sir/catalogue.json",
-        "maintenance/catalogue/pe_senamhi/official/selection.json": "declarations/pe_senamhi/catalogue.json",
-        "maintenance/catalogue/se_smhi/official/selection.json": "declarations/se_smhi/catalogue.json",
-        "maintenance/catalogue/si_arso/official/selection.json": "declarations/si_arso/catalogue.json",
-        "maintenance/catalogue/uk_ea/official/selection.json": "declarations/uk_ea/catalogue.json",
-        "maintenance/catalogue/usgs_nwis/selected-acquisitions.json": "declarations/usgs_nwis/selected-acquisitions.json",
-        "maintenance/catalogue/usgs_nwis/retained-series.json": "declarations/usgs_nwis/retained-series.json",
-        "maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json": "declarations/ba_fhmzbih/baseline_workbook_access.json",
-        "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz": "declarations/fr_hubeau/governing_evidence.json.xz",
-        "maintenance/catalogue/fr_hubeau/inventory/native_capture.json": "declarations/fr_hubeau/native_capture.json",
-        "maintenance/catalogue/de_niwis/official/selection.json": "declarations/de_niwis/catalogue.json",
-        "maintenance/catalogue/th_thaiwater/inventory/governing_station_product_evidence.csv": "declarations/th_thaiwater/governing_station_product_evidence.csv",
-        "maintenance/catalogue/fi_syke/official/catalogue.json": "maintenance/catalogue/fi_syke/official/catalogue.json",
-    }
+    resolved_plugin = plugin if plugin is not None else try_load_catalogue_plugin(provider)
+    origins = (
+        None if resolved_plugin is not None else import_module(f"rivretrieve._internal.providers.{provider}.origins")
+    )
+    if resolved_plugin is not None:
+        private_declarations = dict(resolved_plugin.private_declarations)
+    else:
+        private_declarations = {
+            f"maintenance/catalogue/{provider}/station_metadata.json": f"declarations/{provider}/station_metadata.json",
+            "maintenance/catalogue/au_bom/official/catalogue.json": "maintenance/catalogue/au_bom/official/catalogue.json",
+            "maintenance/catalogue/usgs_nwis/retention.json": "declarations/usgs_nwis/retention.json",
+            "maintenance/catalogue/ar_ina/official/selection.json": "declarations/ar_ina/catalogue.json",
+            "maintenance/catalogue/ar_snih/official/selection.json": "declarations/ar_snih/catalogue.json",
+            "maintenance/catalogue/at_ehyd/official/selection.json": "declarations/at_ehyd/catalogue.json",
+            "maintenance/catalogue/be_wal/official/selection.json": "declarations/be_wal/catalogue.json",
+            "maintenance/catalogue/bg_nimh/official/selection.json": "declarations/bg_nimh/catalogue.json",
+            "maintenance/catalogue/ch_foen/official/selection.json": "declarations/ch_foen/official_catalogue.json",
+            "maintenance/catalogue/co_ideam/official/selection.json": "declarations/co_ideam/catalogue.json",
+            "maintenance/catalogue/de_bayern/official/selection.json": "declarations/de_bayern/catalogue.json",
+            "maintenance/catalogue/de_rlp/official/selection.json": "declarations/de_rlp/catalogue.json",
+            "maintenance/catalogue/ee_est/official/selection.json": "declarations/ee_est/catalogue.json",
+            "maintenance/catalogue/es_aca/official/selection.json": "declarations/es_aca/catalogue.json",
+            "maintenance/catalogue/es_cedex/official/selection.json": "declarations/es_cedex/catalogue.json",
+            "maintenance/catalogue/ie_opw/official/selection.json": "declarations/ie_opw/catalogue.json",
+            "maintenance/catalogue/il_iwa/official/selection.json": "declarations/il_iwa/catalogue.json",
+            "maintenance/catalogue/is_imo/official/selection.json": "declarations/is_imo/catalogue.json",
+            "maintenance/catalogue/it_arpae/official/selection.json": "declarations/it_arpae/catalogue.json",
+            "maintenance/catalogue/it_bolzano/official/selection.json": "declarations/it_bolzano/catalogue.json",
+            "maintenance/catalogue/it_piemonte/official/selection.json": "declarations/it_piemonte/catalogue.json",
+            "maintenance/catalogue/it_sir/official/selection.json": "declarations/it_sir/catalogue.json",
+            "maintenance/catalogue/pe_senamhi/official/selection.json": "declarations/pe_senamhi/catalogue.json",
+            "maintenance/catalogue/se_smhi/official/selection.json": "declarations/se_smhi/catalogue.json",
+            "maintenance/catalogue/si_arso/official/selection.json": "declarations/si_arso/catalogue.json",
+            "maintenance/catalogue/uk_ea/official/selection.json": "declarations/uk_ea/catalogue.json",
+            "maintenance/catalogue/usgs_nwis/selected-acquisitions.json": "declarations/usgs_nwis/selected-acquisitions.json",
+            "maintenance/catalogue/usgs_nwis/retained-series.json": "declarations/usgs_nwis/retained-series.json",
+            "maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json": "declarations/ba_fhmzbih/baseline_workbook_access.json",
+            "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz": "declarations/fr_hubeau/governing_evidence.json.xz",
+            "maintenance/catalogue/fr_hubeau/inventory/native_capture.json": "declarations/fr_hubeau/native_capture.json",
+            "maintenance/catalogue/de_niwis/official/selection.json": "declarations/de_niwis/catalogue.json",
+            "maintenance/catalogue/th_thaiwater/inventory/governing_station_product_evidence.csv": "declarations/th_thaiwater/governing_station_product_evidence.csv",
+            "maintenance/catalogue/fi_syke/official/catalogue.json": "maintenance/catalogue/fi_syke/official/catalogue.json",
+        }
     if field_catalog is None:
         private_declarations["maintenance/catalogue/station_metadata/review.json"] = (
             "declarations/station_metadata/review.json"
         )
     if declaration_locations is None:
-        declaration_locations = origins.CATALOGUE_BUILD_DECLARATIONS
+        declaration_locations = (
+            resolved_plugin.declaration_locations
+            if resolved_plugin is not None
+            else origins.CATALOGUE_BUILD_DECLARATIONS
+        )
     expected_declarations = tuple(
         (
             "https://github.com/RivRetrieve/verification-evidence"
@@ -275,16 +284,31 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         if declaration.repository == "https://github.com/RivRetrieve/verification-evidence":
             assert declaration.symbol is None
             assert {item.reference.archive_revision for item in build.inputs} == {declaration.revision}
-    assert build.build.repository_path == f"src/rivretrieve/_internal/providers/{provider}/generate_catalogue.py"
-    assert build.build.symbol == "write_catalogue"
+    expected_build_path, expected_build_symbol = (
+        resolved_plugin.build_code_reference
+        if resolved_plugin is not None and resolved_plugin.build_code_reference is not None
+        else (f"src/rivretrieve/_internal/providers/{provider}/generate_catalogue.py", "write_catalogue")
+    )
+    assert build.build.repository_path == expected_build_path
+    assert build.build.symbol == expected_build_symbol
     declarations = {(item.repository_path, item.symbol): item for item in build.declarations}
     (catalogue_declaration,) = tuple(
-        item for item in build.declarations if item.symbol in {"build_catalogue", "build_modern_catalogue"}
+        item
+        for item in build.declarations
+        if (
+            (item.repository_path, item.symbol) == resolved_plugin.builder_declaration
+            if resolved_plugin is not None and resolved_plugin.builder_declaration is not None
+            else item.symbol in {"build_catalogue", "build_modern_catalogue"}
+        )
     )
     (origins_declaration,) = tuple(
         item
         for item in build.declarations
-        if item.symbol in {"build_acquisition_provenance", "build_modern_acquisition_provenance"}
+        if (
+            (item.repository_path, item.symbol) == resolved_plugin.origins_declaration
+            if resolved_plugin is not None and resolved_plugin.origins_declaration is not None
+            else item.symbol in {"build_acquisition_provenance", "build_modern_acquisition_provenance"}
+        )
     )
     (native_use,) = tuple(item for item in build.inputs if item.usage == "native_table")
     assert provenance.native_table is not None
@@ -323,18 +347,21 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         return tuple(ExternalFactReference(source_id=direct_sources[fact], fact=fact) for fact in facts)
 
     assert set(metadata["provider_id"]) == {provider}
-    fields = origins.STATION_METADATA_FIELDS
-    if provider == "fr_hubeau":
-        recording_ids = tuple(
-            entry.recording.recording_id
-            for source in provenance.source_records
-            if source.source_id == "fr_hubeau"
-            for entry in source.evidence
-            if entry.recording.repository_path.startswith(origins.SITE_METADATA_ROOT + "/")
-        )
-        fields = origins.station_metadata_fields(recording_ids)
-    elif provider == "usgs_nwis":
-        fields = origins.selected_station_metadata_fields(provenance)
+    if resolved_plugin is not None:
+        fields = resolved_plugin.resolve_station_metadata_fields(provenance)
+    else:
+        fields = origins.STATION_METADATA_FIELDS
+        if provider == "fr_hubeau":
+            recording_ids = tuple(
+                entry.recording.recording_id
+                for source in provenance.source_records
+                if source.source_id == "fr_hubeau"
+                for entry in source.evidence
+                if entry.recording.repository_path.startswith(origins.SITE_METADATA_ROOT + "/")
+            )
+            fields = origins.station_metadata_fields(recording_ids)
+        elif provider == "usgs_nwis":
+            fields = origins.selected_station_metadata_fields(provenance)
     if field_catalog is None:
         role_by_core = {
             "station_name": "station_name",
@@ -371,8 +398,12 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
     metadata_facts = (*value_facts, *datum_facts)
     metadata_fact_set = set(metadata_facts)
     datum_fact_set = set(datum_facts)
-    transform_impls = dict(getattr(origins, "TRANSFORMATION_IMPLEMENTATIONS", {}))
-    if provider == "usgs_nwis":
+    transform_impls = (
+        dict(resolved_plugin.transformation_implementations)
+        if resolved_plugin is not None
+        else dict(getattr(origins, "TRANSFORMATION_IMPLEMENTATIONS", {}))
+    )
+    if resolved_plugin is None and provider == "usgs_nwis":
         for role in origins.SELECTED_SOURCE_ROLES:
             transform_impls[f"selected_{role}"] = (
                 "src/rivretrieve/_internal/providers/usgs_nwis/origins.py",
@@ -386,7 +417,6 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             "src/rivretrieve/_internal/providers/ch_foen/station_metadata.py",
             "project_official_station_metadata",
         ),
-        "cl_dga": ("src/rivretrieve/_internal/providers/cl_dga/generate_catalogue.py", "project_station_metadata"),
         "fr_hubeau": ("src/rivretrieve/_internal/providers/fr_hubeau/station_metadata.py", "project_station_metadata"),
         "fr_hydroportail": (
             "src/rivretrieve/_internal/providers/fr_hydroportail/station_metadata.py",
@@ -411,6 +441,11 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             "project_station_metadata" if field_catalog is None else "project_modern_station_metadata",
         ),
     }
+    metadata_fields_decl_key = (
+        resolved_plugin.metadata_fields_declaration
+        if resolved_plugin is not None and resolved_plugin.metadata_fields_declaration is not None
+        else (f"src/rivretrieve/_internal/providers/{provider}/origins.py", "STATION_METADATA_FIELDS")
+    )
     code_ref_cache: dict[tuple[str, str | None], CodeReference] = {}
     expected_metadata = []
     for binding in provenance.fact_bindings:
@@ -424,12 +459,19 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             assert transform.name == ("associate_elevation_datum" if is_datum else "project_station_metadata")
             assert transform.kind == "derived_value" and transform.marker_value is None
             assert transform.external_inputs == inputs_for(field, datum=is_datum)
-            expected_location = custom_metadata_impls.get(
-                provider, ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata_v4")
+            expected_location = (
+                resolved_plugin.metadata_implementation
+                if resolved_plugin is not None and resolved_plugin.metadata_implementation is not None
+                else (
+                    ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata_v4")
+                    if resolved_plugin is not None
+                    else custom_metadata_impls.get(
+                        provider,
+                        ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata_v4"),
+                    )
+                )
             )
-            expected_declaration = declarations[
-                (f"src/rivretrieve/_internal/providers/{provider}/origins.py", "STATION_METADATA_FIELDS")
-            ]
+            expected_declaration = declarations[metadata_fields_decl_key]
             expected_metadata.append(binding.fact_group)
         else:
             if metadata_fact_set:

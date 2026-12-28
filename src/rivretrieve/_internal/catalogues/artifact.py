@@ -43,6 +43,7 @@ from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 from rivretrieve._internal.frequency import Frequency
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import OnIssue
+from rivretrieve._internal.provider_discovery import discover_provider_ids
 from rivretrieve._internal.publication_identity import publication_identity_fields
 from rivretrieve._internal.source_series import PhysicalFacts
 
@@ -56,51 +57,7 @@ REQUIRED_ARTIFACT_FILES = (
     "station_products.parquet",
 )
 
-ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(
-    {
-        "ar_ina",
-        "ar_snih",
-        "at_ehyd",
-        "au_bom",
-        "ba_fhmzbih",
-        "be_wal",
-        "bg_nimh",
-        "br_ana",
-        "ca_eccc",
-        "ch_foen",
-        "cl_dga",
-        "co_ideam",
-        "cz_chmi",
-        "de_bayern",
-        "de_niwis",
-        "de_pegelonline",
-        "de_rlp",
-        "ee_est",
-        "es_aca",
-        "es_cedex",
-        "fi_syke",
-        "fr_hubeau",
-        "fr_hydroportail",
-        "ie_opw",
-        "il_iwa",
-        "is_imo",
-        "it_arpae",
-        "it_bolzano",
-        "it_piemonte",
-        "it_sir",
-        "lt_lhmt",
-        "lv_lvgmc",
-        "nl_rws",
-        "no_nve",
-        "pl_imgw",
-        "se_smhi",
-        "si_arso",
-        "th_thaiwater",
-        "uk_ea",
-        "uk_nrfa",
-        "usgs_nwis",
-    }
-)
+ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(discover_provider_ids())
 
 _CATALOGUE_FACT_SCHEMAS: tuple[tuple[str, CatalogueSchema], ...] = (
     ("provider", PROVIDER_INFO_CATALOG_SCHEMA),
@@ -129,6 +86,7 @@ class PackagedCatalogArtifact:
     source_descriptions: SourceDescriptions | None = None
     catalogue_claims: pl.DataFrame | None = None
     provenance_sha256: str | None = None
+    catalogue_dir: Path | None = field(default=None, repr=False, compare=False)
     _source_series_tables: tuple[pl.DataFrame, pl.DataFrame, dict[str, PhysicalFacts]] | None = field(
         default=None, init=False, repr=False, compare=False
     )
@@ -211,6 +169,7 @@ def load_packaged_catalogue_artifact(
         provenance_sha256=provenance_sha256,
         withheld_rows_already_applied=True,
         on_issue=on_issue,
+        catalogue_dir=artifact_path.resolve(),
         _validated_source_tables=validated_source_tables,
     )
 
@@ -227,6 +186,7 @@ def packaged_catalogue_artifact_from_components(
     provenance_sha256: str | None = None,
     withheld_rows_already_applied: bool = False,
     on_issue: OnIssue = "warn",
+    catalogue_dir: Path | None = None,
     _validated_source_tables: tuple[pl.DataFrame, Mapping[str, PhysicalFacts], pl.DataFrame] | None = None,
 ) -> PackagedCatalogArtifact:
     try:
@@ -303,6 +263,7 @@ def packaged_catalogue_artifact_from_components(
         source_descriptions=source_descriptions,
         catalogue_claims=catalogue_claims,
         provenance_sha256=provenance_sha256,
+        catalogue_dir=catalogue_dir,
     )
     if _validated_source_tables is not None and source_descriptions is None:
         facts_df, facts_by_id, series_df = _validated_source_tables

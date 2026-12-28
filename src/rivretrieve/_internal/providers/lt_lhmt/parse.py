@@ -22,24 +22,28 @@ from rivretrieve._internal.provider_series import (
     parse_mapped_group,
     parse_mapped_series,
 )
-from rivretrieve._internal.providers.lt_lhmt.config import SERIES_MAPPINGS, LtLhmtSourceCoordinates
 from rivretrieve._internal.source_series import ParsedSeries
+
+from .config import SERIES_MAPPINGS, LtLhmtSourceCoordinates
+from .plugin import PROVIDER_ID
 
 
 def _numeric_field(entry: dict[str, object], field: str, index: int) -> float | None:
     if field not in entry:
-        raise UnsupportedSourceStructureError(f"lt_lhmt observation {index} is missing {field}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation {index} is missing {field}")
     value = entry[field]
     if value is not None and (type(value) not in (int, float)):
-        raise UnsupportedSourceStructureError(f"lt_lhmt observation {index} field {field} must be numeric or null")
+        raise UnsupportedSourceStructureError(
+            f"{PROVIDER_ID} observation {index} field {field} must be numeric or null"
+        )
     try:
         number = None if value is None else float(cast("int | float", value))
     except OverflowError as error:
         raise UnsupportedSourceStructureError(
-            f"lt_lhmt observation {index} field {field} is not representable as a finite number"
+            f"{PROVIDER_ID} observation {index} field {field} is not representable as a finite number"
         ) from error
     if number is not None and not isfinite(number):
-        raise UnsupportedSourceStructureError(f"lt_lhmt observation {index} field {field} must be finite")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation {index} field {field} must be finite")
     return number
 
 
@@ -49,10 +53,10 @@ def _extract_native_group(
     provider_config: ProviderConfig,
 ) -> Mapping[tuple[str, ProductId], WithIssues[Rows] | UnsupportedSourceStructureError]:
     if not pair_payloads:
-        raise FatalContractError("lt_lhmt payload must contain at least one station-product pair")
+        raise FatalContractError(f"{PROVIDER_ID} payload must contain at least one station-product pair")
     stations = {station for station, _ in pair_payloads}
     if len(stations) != 1:
-        raise FatalContractError("lt_lhmt payload must contain exactly one station")
+        raise FatalContractError(f"{PROVIDER_ID} payload must contain exactly one station")
     station = next(iter(stations))
     coordinates = {key: _coordinates(key[1], provider_config) for key in pair_payloads}
     document = _document(payload.content)
@@ -65,7 +69,7 @@ def _extract_native_group(
 
     for index, raw_entry in enumerate(entries):
         if not isinstance(raw_entry, dict):
-            row_error = UnsupportedSourceStructureError(f"lt_lhmt observation {index} must be a JSON object")
+            row_error = UnsupportedSourceStructureError(f"{PROVIDER_ID} observation {index} must be a JSON object")
             for key in active_keys:
                 errors_by_key[key] = row_error
             break
@@ -117,9 +121,9 @@ def _coordinates(product: ProductId, config: ProviderConfig) -> LtLhmtSourceCoor
     try:
         value = config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"lt_lhmt product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from error
     if not isinstance(value, LtLhmtSourceCoordinates):
-        raise FatalContractError(f"lt_lhmt product has invalid source coordinates: {product}")
+        raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {product}")
     return value
 
 
@@ -127,33 +131,33 @@ def _document(content: bytes) -> dict[str, object]:
     try:
         value = json.loads(content)
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise UnsupportedSourceStructureError("lt_lhmt payload content is not valid JSON") from error
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} payload content is not valid JSON") from error
     if not isinstance(value, dict):
-        raise UnsupportedSourceStructureError("lt_lhmt payload content must be a JSON object")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} payload content must be a JSON object")
     return cast("dict[str, object]", value)
 
 
 def _entries(document: dict[str, object], station: str) -> list[object]:
     source_station = document.get("station")
     if not isinstance(source_station, dict):
-        raise UnsupportedSourceStructureError("lt_lhmt payload station must be a JSON object")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} payload station must be a JSON object")
     if cast("dict[str, object]", source_station).get("code") != station:
-        raise UnsupportedSourceStructureError("lt_lhmt payload station does not match its requested station")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} payload station does not match its requested station")
     entries = document.get("observations")
     if not isinstance(entries, list):
-        raise UnsupportedSourceStructureError("lt_lhmt payload observations must be a list")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} payload observations must be a list")
     return cast("list[object]", entries)
 
 
 def _time(entry: dict[str, object], index: int) -> datetime:
     value = entry.get("observationDateUtc")
     if not isinstance(value, str):
-        raise UnsupportedSourceStructureError(f"lt_lhmt observation {index} observationDateUtc must be a string")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation {index} observationDateUtc must be a string")
     try:
         return datetime.strptime(value, "%Y-%m-%d")
     except ValueError as error:
         raise UnsupportedSourceStructureError(
-            f"lt_lhmt observation {index} observationDateUtc must be a strict UTC date label"
+            f"{PROVIDER_ID} observation {index} observationDateUtc must be a strict UTC date label"
         ) from error
 
 
@@ -161,7 +165,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     return parse_mapped_series(
         payload,
         provider_config,
-        provider="lt_lhmt",
+        provider=str(PROVIDER_ID),
         mappings=SERIES_MAPPINGS,
         native_parse_group=_extract_native_group,
     )
@@ -176,7 +180,7 @@ def parse_group(
         payload,
         pair_payloads,
         provider_config,
-        provider="lt_lhmt",
+        provider=str(PROVIDER_ID),
         mappings=SERIES_MAPPINGS,
         native_parse_group=_extract_native_group,
     )
