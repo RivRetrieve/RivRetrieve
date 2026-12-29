@@ -21,7 +21,9 @@ from rivretrieve._internal.engine import (
     ZoneValue,
 )
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.fi_syke.series import PRODUCT_DEFINITIONS
+
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_DEFINITIONS
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +34,7 @@ class FiSykeSourceCoordinates:
 
     def __post_init__(self) -> None:
         if self.native_table not in ("Virtaama", "Vedenkorkeus", "LampoPintavesi"):
-            raise ValueError("fi_syke native table must be Virtaama, Vedenkorkeus or LampoPintavesi")
+            raise ValueError(f"{PROVIDER_ID} native table must be Virtaama, Vedenkorkeus or LampoPintavesi")
 
 
 _CONFIG = ProviderConfig(

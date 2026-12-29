@@ -21,14 +21,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.lv_lvgmc.config import DATASTORE_SQL_ROW_CAP
-from rivretrieve._internal.providers.lv_lvgmc.series import (
-    SPECS_BY_ABBREVIATION,
-    SPECS_BY_PRODUCT_ID,
-    source_series,
-)
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
     InventorySnapshot,
@@ -41,6 +35,14 @@ from rivretrieve._internal.source_series import (
     admission,
     reuse_known_series,
     stable_id,
+)
+
+from .config import DATASTORE_SQL_ROW_CAP
+from .plugin import PROVIDER_ID
+from .series import (
+    SPECS_BY_ABBREVIATION,
+    SPECS_BY_PRODUCT_ID,
+    source_series,
 )
 
 # Conservative bounds inside the rolling 365-day archive (updated once daily
@@ -62,7 +64,7 @@ def _window_and_retrieved(payload: Payload) -> tuple[SeriesWindow, datetime | No
 
 def _default_scope(payload: Payload, station: str, product: ProductId) -> SeriesScope:
     return payload.scope or SeriesScope(
-        provider_ids=("lv_lvgmc",),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(station,),
         product_ids=(str(product),),
     )
@@ -97,7 +99,7 @@ def _failed_parsed(
             "product_id": str(product),
             "outcome_id": outcome_id,
         },
-        provider_id=ProviderId("lv_lvgmc"),
+        provider_id=PROVIDER_ID,
     )
     return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,), (issue,))
 
@@ -106,48 +108,48 @@ def _decode_records(content: bytes) -> list[object]:
     try:
         document = json.loads(content)
     except (UnicodeDecodeError, ValueError) as error:
-        raise UnsupportedSourceStructureError("lv_lvgmc response is not valid JSON") from error
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response is not valid JSON") from error
     if not isinstance(document, dict):
-        raise UnsupportedSourceStructureError("lv_lvgmc response must be a JSON object")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response must be a JSON object")
     if document.get("success") is not True:
-        raise UnsupportedSourceStructureError("lv_lvgmc CKAN DataStore response reported success=false")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} CKAN DataStore response reported success=false")
     result = document.get("result")
     if not isinstance(result, dict):
-        raise UnsupportedSourceStructureError("lv_lvgmc CKAN DataStore response is missing result object")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} CKAN DataStore response is missing result object")
     records = result.get("records")
     if not isinstance(records, list):
-        raise UnsupportedSourceStructureError("lv_lvgmc CKAN DataStore response is missing result.records list")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} CKAN DataStore response is missing result.records list")
     return cast("list[object]", records)
 
 
 def _parse_utc_timestamp(raw: object, index: int) -> datetime:
     if not isinstance(raw, str):
-        raise UnsupportedSourceStructureError(f"lv_lvgmc record {index} DATETIME must be a string")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} record {index} DATETIME must be a string")
     try:
         parsed = datetime.fromisoformat(raw)
     except ValueError as error:
-        raise UnsupportedSourceStructureError(f"lv_lvgmc record {index} DATETIME is not valid ISO-8601") from error
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} record {index} DATETIME is not valid ISO-8601") from error
     if parsed.tzinfo is not None:
         if parsed.utcoffset() != _ZERO_OFFSET:
-            raise UnsupportedSourceStructureError(f"lv_lvgmc record {index} DATETIME carries a non-UTC offset")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} record {index} DATETIME carries a non-UTC offset")
         return parsed.replace(tzinfo=None)
     return parsed
 
 
 def _parse_value(entry: dict[str, object], index: int) -> float | None:
     if "VALUE" not in entry:
-        raise UnsupportedSourceStructureError(f"lv_lvgmc record {index} is missing VALUE")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} record {index} is missing VALUE")
     raw = entry["VALUE"]
     if raw is None:
         return None
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        raise UnsupportedSourceStructureError(f"lv_lvgmc record {index} VALUE must be numeric or null")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} record {index} VALUE must be numeric or null")
     try:
         numeric = float(raw)
     except OverflowError as error:
-        raise UnsupportedSourceStructureError(f"lv_lvgmc record {index} VALUE overflows float64") from error
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} record {index} VALUE overflows float64") from error
     if not isfinite(numeric):
-        raise UnsupportedSourceStructureError(f"lv_lvgmc record {index} VALUE must be finite")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} record {index} VALUE must be finite")
     return numeric
 
 
@@ -384,14 +386,14 @@ def parse_group(
 ) -> dict[tuple[str, ProductId], ParsedSeries]:
     """Decode one coalesced station payload once into independent per-product results."""
     if not pair_payloads:
-        raise FatalContractError("lv_lvgmc payload must contain at least one station-product pair")
+        raise FatalContractError(f"{PROVIDER_ID} payload must contain at least one station-product pair")
     stations = {station for station, _ in pair_payloads}
     if len(stations) != 1:
-        raise FatalContractError("lv_lvgmc payload must contain exactly one station")
+        raise FatalContractError(f"{PROVIDER_ID} payload must contain exactly one station")
     station = next(iter(stations))
     for _, product in pair_payloads:
         if product not in provider_config.products or str(product) not in SPECS_BY_PRODUCT_ID:
-            raise FatalContractError(f"lv_lvgmc payload references unsupported product: {product!r}")
+            raise FatalContractError(f"{PROVIDER_ID} payload references unsupported product: {product!r}")
 
     try:
         records = _decode_records(payload.content)
@@ -418,21 +420,21 @@ def parse_group(
     try:
         for index, raw_item in enumerate(records):
             if not isinstance(raw_item, dict):
-                raise UnsupportedSourceStructureError(f"lv_lvgmc record {index} must be a JSON object")
+                raise UnsupportedSourceStructureError(f"{PROVIDER_ID} record {index} must be a JSON object")
             entry = cast("dict[str, object]", raw_item)
             row_station = entry.get("STATION_ID")
             if row_station != station:
                 raise UnsupportedSourceStructureError(
-                    f"lv_lvgmc record {index} STATION_ID {row_station!r} does not match requested station {station!r}"
+                    f"{PROVIDER_ID} record {index} STATION_ID {row_station!r} does not match requested station {station!r}"
                 )
             abbr = entry.get("ABBREVIATION")
             if not isinstance(abbr, str):
-                raise UnsupportedSourceStructureError(f"lv_lvgmc record {index} ABBREVIATION must be a string")
+                raise UnsupportedSourceStructureError(f"{PROVIDER_ID} record {index} ABBREVIATION must be a string")
             if abbr not in requested_abbrs:
                 if abbr in SPECS_BY_ABBREVIATION:
                     continue
                 raise UnsupportedSourceStructureError(
-                    f"lv_lvgmc record {index} returned unexpected ABBREVIATION {abbr!r}"
+                    f"{PROVIDER_ID} record {index} returned unexpected ABBREVIATION {abbr!r}"
                 )
             timestamp = _parse_utc_timestamp(entry.get("DATETIME"), index)
             value = _parse_value(entry, index)
@@ -463,6 +465,6 @@ def parse_group(
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Interpret a single station-product ``datastore_search_sql`` payload."""
     if len(payload.station_products) != 1:
-        raise FatalContractError("lv_lvgmc single-pair parse requires exactly one station and product")
+        raise FatalContractError(f"{PROVIDER_ID} single-pair parse requires exactly one station and product")
     pair = payload.station_products[0]
     return parse_group(payload, {pair: payload}, provider_config)[pair]

@@ -21,19 +21,20 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-PROVIDER_ID = "it_arpae"
-SOURCE_NAMESPACE = "it_arpae"
+from .plugin import PROVIDER_ID
+
+SOURCE_NAMESPACE = str(PROVIDER_ID)
 
 type ItArpaeRouteStream = Literal["eve_rest", "portata_istantanea", "rt_data"]
 type ItArpaeValidationStatus = Literal["annali_validated", "operational_telemetry"]
 
 # Evidence handles referenced in PhysicalFacts and SourceIdentity.
-EV_DATASETS = "catalogue:it_arpae:source.product.eve_datasets"
-EV_DBALLE_TRANGES = "catalogue:it_arpae:source.product.dballe_tranges"
-EV_STATIONS = "catalogue:it_arpae:source.station.eve_stations"
-EV_RT_STATIONS = "catalogue:it_arpae:source.station.rt_data_stations"
-EV_PORTATA_ISTANTANEA = "catalogue:it_arpae:source.product.portata_istantanea"
-EV_RT_DATA_TIMESERIES = "catalogue:it_arpae:source.product.rt_data_timeseries"
+EV_DATASETS = f"catalogue:{PROVIDER_ID}:source.product.eve_datasets"
+EV_DBALLE_TRANGES = f"catalogue:{PROVIDER_ID}:source.product.dballe_tranges"
+EV_STATIONS = f"catalogue:{PROVIDER_ID}:source.station.eve_stations"
+EV_RT_STATIONS = f"catalogue:{PROVIDER_ID}:source.station.rt_data_stations"
+EV_PORTATA_ISTANTANEA = f"catalogue:{PROVIDER_ID}:source.product.portata_istantanea"
+EV_RT_DATA_TIMESERIES = f"catalogue:{PROVIDER_ID}:source.product.rt_data_timeseries"
 
 _NUMERIC_STATION_RE = re.compile(r"^[0-9]+$")
 _DBALLE_STATION_RE = re.compile(r"^[^/\s]+/[0-9]+,[0-9]+/[a-z0-9_]+$")
@@ -181,10 +182,10 @@ _UNIT_CODE_DEFS: Mapping[str, SourceUnitCodeDefinition] = {
 def validate_station_id(station_id: str) -> str:
     """Validate an ``it_arpae`` station identifier (numeric Eve ``_id`` or DB-All.e ``fidupo`` key)."""
     if not isinstance(station_id, str) or not station_id:
-        raise FatalContractError(f"it_arpae station_id must be a non-empty string: {station_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be a non-empty string: {station_id!r}")
     if _NUMERIC_STATION_RE.fullmatch(station_id) or _DBALLE_STATION_RE.fullmatch(station_id):
         return station_id
-    raise FatalContractError(f"it_arpae station_id has invalid format: {station_id!r}")
+    raise FatalContractError(f"{PROVIDER_ID} station_id has invalid format: {station_id!r}")
 
 
 def product_native_coordinate(spec: ItArpaeProductSpec) -> str:
@@ -258,7 +259,7 @@ def source_series(
     try:
         spec = SPECS_BY_PRODUCT_ID[product_id]
     except KeyError as error:
-        raise FatalContractError(f"Unknown it_arpae product_id: {product_id!r}") from error
+        raise FatalContractError(f"Unknown {PROVIDER_ID} product_id: {product_id!r}") from error
     ev = _primary_evidence(spec)
     facts = product_physical_facts(spec)
     native_coord = product_native_coordinate(spec)

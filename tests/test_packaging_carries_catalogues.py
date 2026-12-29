@@ -46,7 +46,7 @@ def _expected_extra_packaged_files(provider_id: str) -> tuple[str, ...]:
         return plugin.extra_packaged_files
     if provider_id == "usgs_nwis":
         return ("monitoring_locations.json",)
-    if provider_id in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}:
+    if provider_id in {"ar_snih", "de_bayern", "it_piemonte"}:
         return ("station_codes.json",)
     return ()
 

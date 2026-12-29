@@ -15,19 +15,18 @@ from rivretrieve._internal.selection import UnknownStationError
 
 def test_declaration_exposes_live_stages_lazily_without_credentials() -> None:
     from rivretrieve._internal.providers.registration import LiveStages
-    from rivretrieve._internal.providers.se_smhi.declaration import declaration
+    from rivretrieve._internal.providers.se_smhi.plugin import PLUGIN
 
-    assert isinstance(declaration.observations, LiveStages)
-    assert declaration.required_credentials == ()
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert PLUGIN.required_credentials == ()
 
-    # Importing declaration alone must stay free of eager config/fetch/parse imports.
     code = (
         "import sys; "
-        "import rivretrieve._internal.providers.se_smhi.declaration as decl; "
+        "import rivretrieve._internal.providers.se_smhi.plugin as p; "
         "loaded = [m for m in ('config', 'fetch', 'parse', 'series') "
         "if f'rivretrieve._internal.providers.se_smhi.{m}' in sys.modules]; "
         "assert loaded == [], f'eagerly imported: {loaded}'; "
-        "assert decl.declaration.required_credentials == ()"
+        "assert p.PLUGIN.required_credentials == ()"
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr

@@ -161,9 +161,6 @@ def _adapter(
     if provider in {
         "at_ehyd",
         "ch_foen",
-        "ee_est",
-        "ie_opw",
-        "it_arpae",
         "it_piemonte",
         "pe_senamhi",
         "si_arso",
@@ -185,12 +182,7 @@ def _adapter(
     if provider in {
         "ar_snih",
         "de_bayern",
-        "il_iwa",
-        "is_imo",
         "it_bolzano",
-        "it_sir",
-        "se_smhi",
-        "uk_ea",
     }:
         sources = generator.read_catalogue_sources(
             retained_evidence_root,
@@ -202,22 +194,6 @@ def _adapter(
             build,
             checked_on=sources.checked_on,
             provenance=sources.provenance,
-        )
-    if provider == "fi_syke":
-        sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
-        native_path = retained_evidence_root / f"maintenance/catalogue/{provider}/official/native.parquet"
-        build = partial(
-            build, associations=sources.associations, checked_on=sources.checked_on, provenance=sources.provenance
-        )
-    if provider == "lv_lvgmc":
-        sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
-        native_path = retained_evidence_root / f"maintenance/catalogue/{provider}/official/native.parquet"
-        build = partial(build, acquisition_provenance=sources.provenance)
-    if provider == "nl_rws":
-        sources = generator.read_catalogue_sources(retained_evidence_root, input_receipt=input_receipt)
-        native_path = retained_evidence_root / "maintenance/catalogue/nl_rws/official/native.parquet"
-        build = partial(
-            build, associations=sources.associations, checked_on=sources.checked_on, provenance=sources.provenance
         )
     if provider == "br_ana":
         from rivretrieve._internal.providers.br_ana.capture import parse_adopted_telemetry_evidence, read_capture_record
@@ -335,18 +311,10 @@ def _adapter(
         "at_ehyd",
         "ch_foen",
         "de_bayern",
-        "ee_est",
-        "ie_opw",
-        "il_iwa",
-        "is_imo",
-        "it_arpae",
         "it_bolzano",
         "it_piemonte",
-        "it_sir",
         "pe_senamhi",
-        "se_smhi",
         "si_arso",
-        "uk_ea",
     ],
 )
 def test_selected_source_adapter_passes_explicit_source_selection(monkeypatch, tmp_path, provider):
@@ -482,25 +450,14 @@ def _build_declarations() -> dict[ProviderId, tuple[DeclarationCase, ...]]:
         "ch_foen",
         "cz_chmi",
         "de_bayern",
-        "ee_est",
-        "fi_syke",
         "fr_hydroportail",
-        "ie_opw",
-        "il_iwa",
-        "is_imo",
-        "it_arpae",
         "it_bolzano",
         "it_piemonte",
-        "it_sir",
-        "lv_lvgmc",
-        "nl_rws",
         "no_nve",
         "pe_senamhi",
         "pl_imgw",
-        "se_smhi",
         "si_arso",
         "th_thaiwater",
-        "uk_ea",
         "usgs_nwis",
         "uk_nrfa",
     ):
@@ -566,26 +523,13 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             "at_ehyd",
             "ch_foen",
             "de_bayern",
-            "ee_est",
-            "fi_syke",
-            "ie_opw",
-            "il_iwa",
-            "is_imo",
-            "it_arpae",
             "it_bolzano",
             "it_piemonte",
-            "it_sir",
-            "lv_lvgmc",
-            "nl_rws",
             "pe_senamhi",
-            "se_smhi",
             "si_arso",
-            "uk_ea",
         }
         else [f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"]
     )
-    if provider == "fi_syke":
-        paths.append(f"maintenance/catalogue/{provider}/official/catalogue.json")
     if provider == "usgs_nwis":
         paths = ["maintenance/catalogue/usgs_nwis"]
     if provider == "br_ana":
@@ -622,21 +566,10 @@ def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> Pro
             "at_ehyd",
             "ch_foen",
             "de_bayern",
-            "ee_est",
-            "fi_syke",
-            "ie_opw",
-            "il_iwa",
-            "is_imo",
-            "it_arpae",
             "it_bolzano",
             "it_piemonte",
-            "it_sir",
-            "lv_lvgmc",
-            "nl_rws",
             "pe_senamhi",
-            "se_smhi",
             "si_arso",
-            "uk_ea",
             "usgs_nwis",
         }
     )
@@ -1618,14 +1551,6 @@ def _plugin_rebuild_params() -> list[object]:
     [
         *_plugin_rebuild_params(),
         pytest.param(
-            "fi_syke",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/fi_syke/official",
-                "maintenance/catalogue/fi_syke/official/catalogue.json",
-                "maintenance/catalogue/fi_syke/station_metadata.json",
-            ),
-        ),
-        pytest.param(
             "ba_fhmzbih",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json",
@@ -1700,81 +1625,11 @@ def _plugin_rebuild_params() -> list[object]:
             ),
         ),
         pytest.param(
-            "ee_est",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/ee_est/official",
-                "maintenance/catalogue/ee_est/official/selection.json",
-                "maintenance/catalogue/ee_est/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "ie_opw",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/ie_opw/official",
-                "maintenance/catalogue/ie_opw/official/selection.json",
-                "maintenance/catalogue/ie_opw/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "is_imo",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/is_imo/official",
-                "maintenance/catalogue/is_imo/official/selection.json",
-                "maintenance/catalogue/is_imo/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "uk_ea",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/uk_ea/official",
-                "maintenance/catalogue/uk_ea/official/selection.json",
-                "maintenance/catalogue/uk_ea/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "it_arpae",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/it_arpae/official",
-                "maintenance/catalogue/it_arpae/official/selection.json",
-                "maintenance/catalogue/it_arpae/station_metadata.json",
-            ),
-        ),
-        pytest.param(
             "it_piemonte",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/it_piemonte/official",
                 "maintenance/catalogue/it_piemonte/official/selection.json",
                 "maintenance/catalogue/it_piemonte/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "it_sir",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/it_sir/official",
-                "maintenance/catalogue/it_sir/official/selection.json",
-                "maintenance/catalogue/it_sir/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "se_smhi",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/se_smhi/official",
-                "maintenance/catalogue/se_smhi/official/selection.json",
-                "maintenance/catalogue/se_smhi/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "lv_lvgmc",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/lv_lvgmc/official",
-                "maintenance/catalogue/lv_lvgmc/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "nl_rws",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/nl_rws/official",
-                "maintenance/catalogue/nl_rws/station_metadata.json",
             ),
         ),
         pytest.param(
@@ -1872,14 +1727,6 @@ def _plugin_rebuild_params() -> list[object]:
             ),
         ),
         pytest.param(
-            "il_iwa",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/il_iwa/official",
-                "maintenance/catalogue/il_iwa/official/selection.json",
-                "maintenance/catalogue/il_iwa/station_metadata.json",
-            ),
-        ),
-        pytest.param(
             "si_arso",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/si_arso/official",
@@ -1946,21 +1793,10 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
             "at_ehyd",
             "ch_foen",
             "de_bayern",
-            "ee_est",
-            "fi_syke",
-            "ie_opw",
-            "il_iwa",
-            "is_imo",
-            "it_arpae",
             "it_bolzano",
             "it_piemonte",
-            "it_sir",
-            "lv_lvgmc",
-            "nl_rws",
             "pe_senamhi",
-            "se_smhi",
             "si_arso",
-            "uk_ea",
         }:
             output.mkdir(mode=0o700)
         if adapter.provider_id == "br_ana":
@@ -1972,20 +1808,10 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
             "at_ehyd",
             "ch_foen",
             "de_bayern",
-            "ee_est",
-            "ie_opw",
-            "il_iwa",
-            "is_imo",
-            "it_arpae",
             "it_bolzano",
             "it_piemonte",
-            "it_sir",
-            "lv_lvgmc",
-            "nl_rws",
             "pe_senamhi",
-            "se_smhi",
             "si_arso",
-            "uk_ea",
         }:
             generated = _build(adapter)
             provenance = generated.acquisition_provenance
@@ -2053,21 +1879,10 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
             "at_ehyd",
             "ch_foen",
             "de_bayern",
-            "ee_est",
-            "fi_syke",
-            "ie_opw",
-            "il_iwa",
-            "is_imo",
-            "it_arpae",
             "it_bolzano",
             "it_piemonte",
-            "it_sir",
-            "lv_lvgmc",
-            "nl_rws",
             "pe_senamhi",
-            "se_smhi",
             "si_arso",
-            "uk_ea",
         }:
             arguments.extend(("--native", str(adapter.native_path)))
         if adapter.provider_id in {
@@ -2076,9 +1891,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
             "ch_foen",
             "cz_chmi",
             "de_bayern",
-            "fi_syke",
-            "lv_lvgmc",
-            "nl_rws",
             "uk_nrfa",
             "no_nve",
             "th_thaiwater",
@@ -2089,22 +1901,11 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
             "at_ehyd",
             "ch_foen",
             "de_bayern",
-            "ee_est",
-            "fi_syke",
             "fr_hubeau",
-            "ie_opw",
-            "il_iwa",
-            "is_imo",
-            "it_arpae",
             "it_bolzano",
             "it_piemonte",
-            "it_sir",
-            "lv_lvgmc",
-            "nl_rws",
             "pe_senamhi",
-            "se_smhi",
             "si_arso",
-            "uk_ea",
         }:
             selected_receipt = product_root / f"{adapter.provider_id}.input-receipt.json"
             selected_receipt.write_text(catalogue_input_receipt.model_dump_json())
@@ -2113,18 +1914,10 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
             "ar_snih",
             "at_ehyd",
             "de_bayern",
-            "ee_est",
-            "ie_opw",
-            "il_iwa",
-            "is_imo",
-            "it_arpae",
             "it_bolzano",
             "it_piemonte",
-            "it_sir",
             "pe_senamhi",
-            "se_smhi",
             "si_arso",
-            "uk_ea",
         }:
             arguments.extend(
                 (
@@ -2248,7 +2041,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         expected_names.update(plugin.extra_packaged_files)
     elif adapter.provider_id == "usgs_nwis":
         expected_names.add("monitoring_locations.json")
-    elif adapter.provider_id in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}:
+    elif adapter.provider_id in {"ar_snih", "de_bayern", "it_piemonte"}:
         expected_names.add("station_codes.json")
     expected_names.add("station_metadata.parquet")
     expected_names.add("metadata_fields.json")
@@ -2279,7 +2072,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         unchanged.update(plugin.extra_packaged_files)
     elif adapter.provider_id == "usgs_nwis":
         unchanged.add("monitoring_locations.json")
-    elif adapter.provider_id in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}:
+    elif adapter.provider_id in {"ar_snih", "de_bayern", "it_piemonte"}:
         unchanged.add("station_codes.json")
     for name in unchanged:
         use_pyproj_tol = name == "stations.parquet" and adapter.provider_id in _PYPROJ_COORDINATE_PROVIDERS

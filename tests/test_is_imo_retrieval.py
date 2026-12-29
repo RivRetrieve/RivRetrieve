@@ -759,8 +759,8 @@ def test_planner_gap_empty_all_nan_slot_html_filter_and_station_codes_verificati
 
     from rivretrieve._internal.issues import FatalContractError
     from rivretrieve._internal.providers.is_imo.config import IMO_FILTERS_BASE_URL, config, zarr_store_url
-    from rivretrieve._internal.providers.is_imo.declaration import load_station_codes
     from rivretrieve._internal.providers.is_imo.fetch import IsImoRequestPlanner, _on_zarr_cycle
+    from rivretrieve._internal.providers.is_imo.plugin import load_station_codes
     from rivretrieve._internal.providers.is_imo.series import spec_for_product
     from rivretrieve._internal.request_planning import execute_planned_acquisition
 

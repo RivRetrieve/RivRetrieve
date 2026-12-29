@@ -11,10 +11,7 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.fi_syke.annotations import FI_SYKE_OBSERVATIONS_SCHEMA
-from rivretrieve._internal.providers.fi_syke.series import describe_series
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     ObservationAnnotationTable,
@@ -30,6 +27,10 @@ from rivretrieve._internal.source_series import (
     admission,
     stable_id,
 )
+
+from .annotations import FI_SYKE_OBSERVATIONS_SCHEMA
+from .plugin import PROVIDER_ID
+from .series import describe_series
 
 _ANNOTATION_PRODUCTS = frozenset({"discharge_reported", "stage_reported"})
 _INT64_MIN = -(1 << 63)
@@ -55,7 +56,7 @@ def _unsupported_structure_result(payload: Payload, reason: str) -> ParsedSeries
     )
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
     raw_url = payload.origin.url
-    origin_url = raw_url if isinstance(raw_url, str) else "fi_syke"
+    origin_url = raw_url if isinstance(raw_url, str) else str(PROVIDER_ID)
     outcome = RetrievalOutcome(
         outcome_id=stable_id(payload.acquisition_id, series.series_id, "unsupported-structure"),
         series_id=series.series_id,
@@ -72,7 +73,7 @@ def _unsupported_structure_result(payload: Payload, reason: str) -> ParsedSeries
         code="source.unsupported_structure",
         message=reason,
         details={"station_id": station, "product_id": str(product), "url": origin_url},
-        provider_id=ProviderId("fi_syke"),
+        provider_id=PROVIDER_ID,
     )
     return ParsedSeries(
         pl.DataFrame(schema=RowsSchema.polars_schema),
@@ -86,17 +87,21 @@ def _unsupported_structure_result(payload: Payload, reason: str) -> ParsedSeries
 
 def _parse_rows(payload: Payload, provider_config: ProviderConfig, rows: list[object]) -> ParsedSeries:
     if len(payload.station_products) != 1:
-        raise FatalContractError("fi_syke payload must identify exactly one station-product pair")
+        raise FatalContractError(f"{PROVIDER_ID} payload must identify exactly one station-product pair")
     station, product = payload.station_products[0]
     if not isinstance(rows, list):
-        raise UnsupportedSourceStructureError("fi_syke observation response must be a JSON object with a value array")
+        raise UnsupportedSourceStructureError(
+            f"{PROVIDER_ID} observation response must be a JSON object with a value array"
+        )
 
     window = SeriesWindow(
         start=datetime.fromisoformat(payload.fetch_window.start.isoformat()),
         end=datetime.fromisoformat(payload.fetch_window.end.isoformat()),
     )
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
-    scope = payload.scope or SeriesScope(provider_ids=("fi_syke",), station_ids=(station,), product_ids=(str(product),))
+    scope = payload.scope or SeriesScope(
+        provider_ids=(str(PROVIDER_ID),), station_ids=(station,), product_ids=(str(product),)
+    )
     evidence = f"source-call:{payload.acquisition_id}"
 
     series = describe_series(station, str(product))
@@ -142,34 +147,36 @@ def _parse_rows(payload: Payload, provider_config: ProviderConfig, rows: list[ob
     flag_values: list[int | None] = []
     for raw_row in rows:
         if not isinstance(raw_row, dict) or "Aika" not in raw_row or "Arvo" not in raw_row:
-            raise UnsupportedSourceStructureError("fi_syke observation row lacks Aika or Arvo")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation row lacks Aika or Arvo")
         row = cast("dict[str, object]", raw_row)
         label = row["Aika"]
         if not isinstance(label, str):
-            raise UnsupportedSourceStructureError("fi_syke observation timestamp is not a string")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation timestamp is not a string")
         try:
             naive_time = datetime.fromisoformat(label).replace(tzinfo=None)
         except ValueError as error:
-            raise UnsupportedSourceStructureError(f"fi_syke malformed observation timestamp {label!r}") from error
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} malformed observation timestamp {label!r}") from error
         value = row["Arvo"]
         if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float, str))):
-            raise UnsupportedSourceStructureError("fi_syke observation value is not numeric")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation value is not numeric")
         try:
             numeric_value = float(value) if value is not None else None
         except ValueError as error:
-            raise UnsupportedSourceStructureError(f"fi_syke observation value {value!r} is not numeric") from error
+            raise UnsupportedSourceStructureError(
+                f"{PROVIDER_ID} observation value {value!r} is not numeric"
+            ) from error
         times.append(naive_time)
         values.append(numeric_value)
         if collect_annotations:
             if "Lippu_id" not in row:
-                raise UnsupportedSourceStructureError("fi_syke observation row lacks Lippu_id")
+                raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation row lacks Lippu_id")
             flag_code = row["Lippu_id"]
             if flag_code is not None and (
                 isinstance(flag_code, bool)
                 or not isinstance(flag_code, int)
                 or not (_INT64_MIN <= flag_code <= _INT64_MAX)
             ):
-                raise UnsupportedSourceStructureError("fi_syke Lippu_id must be a signed 64-bit integer or null")
+                raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Lippu_id must be a signed 64-bit integer or null")
             flag_values.append(flag_code)
 
     combined = build_rows_frame(
@@ -220,20 +227,20 @@ def _parse_rows(payload: Payload, provider_config: ProviderConfig, rows: list[ob
 def interpret_page(payload: Payload, provider_config: ProviderConfig) -> FiSykePageInterpretation:
     """Decode and interpret one SYKE observation page once for fetch-time handoff."""
     if len(payload.station_products) != 1:
-        raise FatalContractError("fi_syke payload must identify exactly one station-product pair")
+        raise FatalContractError(f"{PROVIDER_ID} payload must identify exactly one station-product pair")
     try:
         document = json.loads(payload.content)
     except (UnicodeDecodeError, json.JSONDecodeError):
         return FiSykePageInterpretation(
             parsed=None,
             next_link=None,
-            error="fi_syke observation response is not valid JSON",
+            error=f"{PROVIDER_ID} observation response is not valid JSON",
         )
     if not isinstance(document, dict) or not isinstance(document.get("value"), list):
         return FiSykePageInterpretation(
             parsed=None,
             next_link=None,
-            error="fi_syke observation response must be a JSON object with a value array",
+            error=f"{PROVIDER_ID} observation response must be a JSON object with a value array",
         )
     next_link = document.get("odata.nextLink")
     rows = document["value"]
@@ -250,15 +257,15 @@ def interpret_page(payload: Payload, provider_config: ProviderConfig) -> FiSykeP
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one SYKE observation page: at most one station-product pair."""
     if len(payload.station_products) != 1:
-        raise FatalContractError("fi_syke payload must identify exactly one station-product pair")
+        raise FatalContractError(f"{PROVIDER_ID} payload must identify exactly one station-product pair")
     try:
         document = json.loads(payload.content)
     except (UnicodeDecodeError, json.JSONDecodeError):
-        return _unsupported_structure_result(payload, "fi_syke observation response is not valid JSON")
+        return _unsupported_structure_result(payload, f"{PROVIDER_ID} observation response is not valid JSON")
     if not isinstance(document, dict) or not isinstance(document.get("value"), list):
         return _unsupported_structure_result(
             payload,
-            "fi_syke observation response must be a JSON object with a value array",
+            f"{PROVIDER_ID} observation response must be a JSON object with a value array",
         )
     rows = document["value"]
     del document

@@ -12,11 +12,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.ee_est.annotations import EE_EST_ESTMODEL_SCHEMA
-from rivretrieve._internal.providers.ee_est.config import EstModelCoordinates, FHydroseireCoordinates
-from rivretrieve._internal.providers.ee_est.series import FH_NAMESPACE, source_series
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     ObservationAnnotationTable,
@@ -33,7 +30,11 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("ee_est")
+from .annotations import EE_EST_ESTMODEL_SCHEMA
+from .config import EstModelCoordinates, FHydroseireCoordinates
+from .plugin import PROVIDER_ID
+from .series import FH_NAMESPACE, source_series
+
 _EM_EXPECTED_UNITS: dict[str, str] = {"Q": "m³/s", "H": "m", "T": "°C"}
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _UTC_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)?$")
@@ -48,10 +49,10 @@ def _validated_coordinates(
     try:
         configured = provider_config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"ee_est product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from error
     if isinstance(configured, EstModelCoordinates):
         if payload_coords != configured:
-            raise FatalContractError(f"ee_est payload coordinates contradict EstModel product {product}")
+            raise FatalContractError(f"{PROVIDER_ID} payload coordinates contradict EstModel product {product}")
         return configured
     if isinstance(configured, FHydroseireCoordinates):
         if (
@@ -59,9 +60,9 @@ def _validated_coordinates(
             or payload_coords.aegrida_nimi != configured.aegrida_nimi
             or payload_coords.product_id != configured.product_id
         ):
-            raise FatalContractError(f"ee_est payload coordinates contradict f_hydroseire product {product}")
+            raise FatalContractError(f"{PROVIDER_ID} payload coordinates contradict f_hydroseire product {product}")
         return payload_coords
-    raise FatalContractError(f"ee_est product lacks supported coordinate type: {product}")
+    raise FatalContractError(f"{PROVIDER_ID} product lacks supported coordinate type: {product}")
 
 
 def _parse_json_list(content: bytes, *, context: str) -> list[object]:
@@ -104,7 +105,7 @@ def _resolve_parse_jaam_kood(
                 head = published[: -len(suffix)]
                 if head.isascii() and head.isdigit() and int(head) > 0:
                     return int(head)
-    raise FatalContractError(f"ee_est f_hydroseire payload lacks jaam_kood for {station}/{product}")
+    raise FatalContractError(f"{PROVIDER_ID} f_hydroseire payload lacks jaam_kood for {station}/{product}")
 
 
 def _parse_estmodel(
@@ -356,7 +357,7 @@ def _parse_f_hydroseire(
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one Estonia (`ee_est`) EstModel daily or `f_hydroseire` hourly payload."""
     if len(payload.station_products) != 1:
-        raise FatalContractError("ee_est payload requires exactly one station-product pair")
+        raise FatalContractError(f"{PROVIDER_ID} payload requires exactly one station-product pair")
     station, product = payload.station_products[0]
     coords = _validated_coordinates(payload.source_coordinates.value, product, provider_config)
     jaam_kood = (
@@ -370,7 +371,9 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
         axis=payload.acquisition_axis,
     )
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
-    scope = payload.scope or SeriesScope(provider_ids=("ee_est",), station_ids=(station,), product_ids=(str(product),))
+    scope = payload.scope or SeriesScope(
+        provider_ids=(str(PROVIDER_ID),), station_ids=(station,), product_ids=(str(product),)
+    )
 
     try:
         if isinstance(coords, EstModelCoordinates):
@@ -410,7 +413,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
             code="source.unsupported_structure",
             message=reason,
             details={"station_id": station, "product_id": str(product), "outcome_id": outcome.outcome_id},
-            provider_id=_PROVIDER_ID,
+            provider_id=PROVIDER_ID,
         )
         return ParsedSeries(
             pl.DataFrame(schema=RowsSchema.polars_schema), (definition,), (inventory,), (outcome,), (issue,)

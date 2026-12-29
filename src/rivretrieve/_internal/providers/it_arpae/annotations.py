@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 ARPAE_OPENDATA_URL = "https://dati.arpae.it/"
 
 IT_ARPAE_SERIES_SCHEMA = AnnotationSchema(
-    schema_id="it_arpae.series",
-    provider_id="it_arpae",
+    schema_id=f"{PROVIDER_ID}.series",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.SERIES,
     fields=(
         AnnotationField(

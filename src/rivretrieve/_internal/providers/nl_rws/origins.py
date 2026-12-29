@@ -25,8 +25,10 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 _ETRS89_CRS = MappedCrsConversion(
-    ConversionName("nl_rws.etrs89_to_epsg4258"),
+    ConversionName(f"{PROVIDER_ID}.etrs89_to_epsg4258"),
     mapping={"ETRS89": "EPSG:4258"},
     on_unmapped="error",
 )
@@ -40,7 +42,7 @@ VERIFIED_LICENSE = (
 )
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("nl_rws")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("Code")),
     "latitude": Field(NativeColumn("Lat")),
     "longitude": Field(NativeColumn("Lon")),
@@ -63,19 +65,19 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
 )
 
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/nl_rws/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/nl_rws/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/nl_rws/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/nl_rws/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/nl_rws/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/nl_rws/generate_catalogue.py", "describe_catalogue"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "describe_catalogue"),
 )
 
 NATIVE_TABLE_REVISION = "cc35ef296dc5801f673476b4fac764a87dd2b40f"
-NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("nl_rws_catalogus_2026_11_25",)
+NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = (f"{PROVIDER_ID}_catalogus_2026_11_25",)
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {
-    "maintenance/catalogue/nl_rws/official/access/copyright.receipt.json": ("source.provider.license",),
+    f"maintenance/catalogue/{PROVIDER_ID}/official/access/copyright.receipt.json": ("source.provider.license",),
 }
 
 _CATALOGUE_SOURCE_FACTS = {
@@ -89,7 +91,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="nl_rws",
+    provider_id=str(PROVIDER_ID),
     issuer="Rijkswaterstaat (Ministerie van Infrastructuur en Waterstaat)",
     operator="Rijkswaterstaat Waterwebservices DDAPI 2.0",
     evidence_description="Selected official Rijkswaterstaat catalogue source",
@@ -97,7 +99,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     extra_required_facts=("source.provider.license",),
     required_statements=(StatementRequirement("license", require_fact=True),),
     forbidden_statement_kinds=("citation",),
-    carrier_transformation_name="nl_rws DDAPI 2.0 source facts to canonical {carrier}; unestablished facts remain unknown",
+    carrier_transformation_name=f"{PROVIDER_ID} DDAPI 2.0 source facts to canonical {{carrier}}; unestablished facts remain unknown",
     terms_transformation_name="Selected Rijkswaterstaat CC0 copyright terms",
     provider_transformation_name="RivRetrieve Netherlands Rijkswaterstaat identity and offline catalogue capabilities",
 )

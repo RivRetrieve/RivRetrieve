@@ -11,11 +11,8 @@ from rivretrieve._internal.engine import (
     RenderedWindow,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.fi_syke.config import FiSykeSourceCoordinates
-from rivretrieve._internal.providers.fi_syke.parse import interpret_page
-from rivretrieve._internal.providers.fi_syke.series import describe_series
 from rivretrieve._internal.request_planning import (
     BatchPageStep,
     BatchPaginationSpec,
@@ -31,12 +28,17 @@ from rivretrieve._internal.transport import (
     TransportRequest,
 )
 
+from .config import FiSykeSourceCoordinates
+from .parse import interpret_page
+from .plugin import PROVIDER_ID, SERVICE_ID
+from .series import describe_series
+
 _BASE_URL = "https://rajapinnat.ymparisto.fi/api/Hydrologiarajapinta/1.1/odata"
 
 
 def _request(native_table: str, station: str, rendered: RenderedWindow) -> TransportRequest:
     if rendered.stop is None:
-        raise FatalContractError("fi_syke requires a rendered window with an explicit stop")
+        raise FatalContractError(f"{PROVIDER_ID} requires a rendered window with an explicit stop")
     # Never $top: that suppresses odata.nextLink entirely (confirmed live,
     # 2026-11-08), which would silently truncate a long range to 500 rows.
     filt = f"Paikka_Id eq {station} and Aika ge datetime'{rendered.start}' and Aika le datetime'{rendered.stop}'"
@@ -54,7 +56,7 @@ def _next_request_from_link(
     if link is None:
         return None, None
     if not isinstance(link, str) or not link:
-        raise UnsupportedSourceStructureError("fi_syke odata.nextLink is present but not a non-empty string")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} odata.nextLink is present but not a non-empty string")
     parsed = urlsplit(link)
     expected = urlsplit(initial.url)
     if (parsed.scheme, parsed.netloc, parsed.path) != (
@@ -62,14 +64,14 @@ def _next_request_from_link(
         expected.netloc,
         expected.path,
     ) or parsed.fragment:
-        raise UnsupportedSourceStructureError("fi_syke odata.nextLink changes publisher origin or entity set")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} odata.nextLink changes publisher origin or entity set")
     pairs = parse_qsl(parsed.query, keep_blank_values=True)
     params = dict(pairs)
     base = {key: str(value) for key, value in (initial.params or {}).items()}
     if len(pairs) != len(params) or set(params) != set(base) | {"$skip"} or not params.get("$skip"):
-        raise UnsupportedSourceStructureError("fi_syke odata.nextLink has malformed paging or query parameters")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} odata.nextLink has malformed paging or query parameters")
     if any(params.get(key) != value for key, value in base.items()):
-        raise UnsupportedSourceStructureError("fi_syke odata.nextLink changes request filters")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} odata.nextLink changes request filters")
     identity = tuple(sorted(params.items()))
     request = TransportRequest(
         method=HttpMethod.GET, url=f"{expected.scheme}://{expected.netloc}{expected.path}", params=params
@@ -83,7 +85,7 @@ def _structure_issue(station: str, product: ProductId, message: str) -> Issue:
         code="source.unsupported_structure",
         message=message,
         details={"station_id": station, "product_id": str(product)},
-        provider_id=ProviderId("fi_syke"),
+        provider_id=PROVIDER_ID,
     )
 
 
@@ -95,11 +97,11 @@ def _step_batch_page(
     need = consumers[0]
     coords = payload.source_coordinates.value
     if not isinstance(coords, FiSykeSourceCoordinates):
-        raise FatalContractError(f"fi_syke payload has invalid source coordinates: {need.product}")
+        raise FatalContractError(f"{PROVIDER_ID} payload has invalid source coordinates: {need.product}")
     initial = _request(coords.native_table, need.station, need.rendered[0])
     interpreted = interpret_page(payload, config)
     if interpreted.parsed is None:
-        reason = interpreted.error or "fi_syke malformed observation page"
+        reason = interpreted.error or f"{PROVIDER_ID} malformed observation page"
         return BatchPageStep(
             interpretations={},
             stop_reason=reason,
@@ -124,14 +126,14 @@ def _step_batch_page(
 
 
 def _on_batch_cycle(consumers: tuple[ConsumerNeed, ...]) -> tuple[str, tuple[Issue, ...]]:
-    reason = "fi_syke pagination cursor cycle"
+    reason = f"{PROVIDER_ID} pagination cursor cycle"
     issues = tuple(
         Issue(
             severity="error",
             code="source.acquisition_incomplete",
             message=reason,
             details={"station_id": need.station, "product_id": str(need.product)},
-            provider_id=ProviderId("fi_syke"),
+            provider_id=PROVIDER_ID,
         )
         for need in consumers
     )
@@ -165,12 +167,12 @@ class FiSykeRequestPlanner:
         requests: list[PlannedObservationRequest] = []
         for need in needs:
             if need.product not in config.products:
-                raise FatalContractError(f"fi_syke product is absent from provider config: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {need.product}")
             coords = config.products[need.product].coordinates.value
             if not isinstance(coords, FiSykeSourceCoordinates):
-                raise FatalContractError(f"fi_syke product has invalid source coordinates: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
             if len(need.rendered) != 1:
-                raise FatalContractError(f"fi_syke product requires exactly one rendered window: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product requires exactly one rendered window: {need.product}")
             initial = _request(coords.native_table, need.station, need.rendered[0])
             requests.append(
                 PlannedObservationRequest(
@@ -179,7 +181,7 @@ class FiSykeRequestPlanner:
                     source_coordinates=config.products[need.product].coordinates,
                     fetch_window=need.fetch_window,
                     failure_targets=failure_targets_for_consumers((need,)),
-                    service_id="fi_syke.odata",
+                    service_id=SERVICE_ID,
                     pagination=_PAGINATION_SPEC,
                 )
             )

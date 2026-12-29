@@ -22,14 +22,16 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.provider_series import SeriesMapping
 from rivretrieve._internal.source_series import PhysicalFacts, SourceIdentity, SourceSeries, stable_id
 
-ESTMODEL_NAMESPACE = "EE_EST.estmodel.series"
-FH_NAMESPACE = "EE_EST.f_hydroseire.series"
+from .plugin import PROVIDER_ID
 
-_ASSOCIATION_EVIDENCE = "catalogue:ee_est:source.station_product.associations"
-_EM_FIELD_EVIDENCE = "catalogue:ee_est:source.series.fields"
-_FH_FIELD_EVIDENCE = "catalogue:ee_est:source.series.hourly_fields"
-_TEMPORAL_EVIDENCE = "catalogue:ee_est:source.series.temporal_semantics"
-_STAGE_VERTICAL_EVIDENCE = "catalogue:ee_est:source.series.stage_vertical_reference"
+ESTMODEL_NAMESPACE = f"{str(PROVIDER_ID).upper()}.estmodel.series"
+FH_NAMESPACE = f"{str(PROVIDER_ID).upper()}.f_hydroseire.series"
+
+_ASSOCIATION_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.associations"
+_EM_FIELD_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.fields"
+_FH_FIELD_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.hourly_fields"
+_TEMPORAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.temporal_semantics"
+_STAGE_VERTICAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.stage_vertical_reference"
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,7 +311,7 @@ def parse_jaam_kood(kood_str: object) -> tuple[int, ...]:
 def _series_mapping(product_id: str) -> SeriesMapping:
     spec = PRODUCT_BY_ID.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported ee_est product {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product {product_id!r}")
     return spec.series_mapping()
 
 
@@ -355,11 +357,11 @@ def source_series(
     """Build one concrete SourceSeries whose series_id and facts_id match the packaged catalogue."""
     spec = PRODUCT_BY_ID.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported ee_est product {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product {product_id!r}")
     identity = source_series_identity(station_id, spec, jaam_kood=jaam_kood, origin=origin)
     return SourceSeries(
-        series_id=stable_id("ee_est", station_id, identity.namespace, identity.published_id),
-        provider_id="ee_est",
+        series_id=stable_id(str(PROVIDER_ID), station_id, identity.namespace, identity.published_id),
+        provider_id=str(PROVIDER_ID),
         station_id=station_id,
         product_id=product_id,
         identity=identity,
@@ -371,7 +373,7 @@ def catalogue_product_rows() -> list[dict[str, object]]:
     """Build deterministic product catalogue rows matching `PRODUCT_CATALOG_SCHEMA`."""
     return [
         product_row(
-            provider_id="ee_est",
+            provider_id=str(PROVIDER_ID),
             product_id=spec.product_id,
             native_id=spec.native_id,
             facts=_physical_facts(spec.product_id),
@@ -389,7 +391,7 @@ def describe_associations(associations: pl.DataFrame) -> SourceDescriptions:
     ).iter_rows():
         spec = PRODUCT_BY_ID.get(product_id)
         if spec is None:
-            raise FatalContractError(f"Unsupported ee_est product {product_id!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} product {product_id!r}")
         identity = source_series_identity(station_id, spec, jaam_kood=jaam_kood, origin="mapping")
         descriptions.append(
             SourceDescription(
@@ -400,4 +402,4 @@ def describe_associations(associations: pl.DataFrame) -> SourceDescriptions:
                 facts=(_physical_facts(spec.product_id),),
             )
         )
-    return SourceDescriptions(provider_id="ee_est", descriptions=tuple(descriptions))
+    return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))

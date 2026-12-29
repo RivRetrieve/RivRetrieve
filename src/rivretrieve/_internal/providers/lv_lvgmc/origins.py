@@ -46,20 +46,22 @@ from rivretrieve._internal.catalogue_origins import (
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.selected_provenance import complete_carrier_fact_groups
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
-from rivretrieve._internal.providers.lv_lvgmc.config import (
+
+from .config import (
     DATASET_URL,
     PACKAGE_SHOW_URL,
     PARAMETERS_CSV_URL,
     STATIONS_CSV_URL,
     STATIONS_RESOURCE_URL,
 )
+from .plugin import PROVIDER_ID
 
 # hidro_stacijas resource description explicitly states:
 #   Geogr1 – WGS84 longitude; Geogr2 – WGS84 latitude.
 _CRS_EVIDENCE = Evidence(STATIONS_RESOURCE_URL)
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("lv_lvgmc")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("STATION_ID")),
     "latitude": Field(NativeColumn("GEOGR2")),
     "longitude": Field(NativeColumn("GEOGR1")),
@@ -121,7 +123,7 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 NATIVE_TABLE_REVISION = "435273899cdbb703246e9fe1fff284cd43f615c3"
-NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = ("lv_lvgmc-stations-csv",)
+NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = (f"{PROVIDER_ID}-stations-csv",)
 
 
 def build_acquisition_provenance(
@@ -135,11 +137,11 @@ def build_acquisition_provenance(
     license_exact_text: str,
 ) -> AcquisitionProvenance:
     """Build closed acquisition provenance for the ``lv_lvgmc`` station catalogue."""
-    stations_acq = "lv_lvgmc-stations-csv"
-    params_acq = "lv_lvgmc-parameters-csv"
-    package_acq = "lv_lvgmc-package-show"
-    assoc_acq = "lv_lvgmc-archive-associations"
-    license_fact = "source.lv_lvgmc.license_statement"
+    stations_acq = f"{PROVIDER_ID}-stations-csv"
+    params_acq = f"{PROVIDER_ID}-parameters-csv"
+    package_acq = f"{PROVIDER_ID}-package-show"
+    assoc_acq = f"{PROVIDER_ID}-archive-associations"
+    license_fact = f"source.{PROVIDER_ID}.license_statement"
 
     station_facts = _CATALOGUE_SOURCE_FACTS["station"]
     param_facts = ("source.product.parameter_definitions",)
@@ -151,36 +153,36 @@ def build_acquisition_provenance(
         FactBinding(
             fact_group=stations_acq,
             facts=station_facts,
-            source_id="lv_lvgmc",
+            source_id=str(PROVIDER_ID),
             acquisition_id=stations_acq,
         ),
         FactBinding(
             fact_group=params_acq,
             facts=param_facts,
-            source_id="lv_lvgmc",
+            source_id=str(PROVIDER_ID),
             acquisition_id=params_acq,
         ),
         FactBinding(
             fact_group=package_acq,
             facts=doc_facts,
-            source_id="lv_lvgmc",
+            source_id=str(PROVIDER_ID),
             acquisition_id=package_acq,
         ),
         FactBinding(
             fact_group=assoc_acq,
             facts=assoc_facts,
-            source_id="lv_lvgmc",
+            source_id=str(PROVIDER_ID),
             acquisition_id=assoc_acq,
         ),
     )
 
     provenance = AcquisitionProvenance(
         schema_version=2,
-        provider_id="lv_lvgmc",
+        provider_id=str(PROVIDER_ID),
         native_table=native_identity,
         source_records=(
             SourceRecord(
-                source_id="lv_lvgmc",
+                source_id=str(PROVIDER_ID),
                 issuer='VSIA "Latvijas Vides, ģeoloģijas un meteoroloģijas centrs" (LVĢMC)',
                 operator="Latvijas Atvērto datu portāls (data.gov.lv, VDAA / VARAM)",
                 acquisitions=(
@@ -258,39 +260,39 @@ def build_acquisition_provenance(
     )
     provenance = complete_carrier_fact_groups(
         provenance,
-        source_id="lv_lvgmc",
+        source_id=str(PROVIDER_ID),
         carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
         transformation_name_template="LVĢMC data.gov.lv source facts to canonical {carrier}; rolling archive record bounds remain unknown",
-        fact_group_prefix="canonical_lv_lvgmc",
+        fact_group_prefix=f"canonical_{PROVIDER_ID}",
     )
     provenance = complete_transformed_fact_universe(
         provenance,
         ("provider.license", "provider.citation"),
         transformation=Transformation(
             name="Selected LVĢMC CC0-1.0 licence statement; no mandatory citation wording published",
-            external_inputs=(ExternalFactReference(source_id="lv_lvgmc", fact=license_fact),),
+            external_inputs=(ExternalFactReference(source_id=str(PROVIDER_ID), fact=license_fact),),
         ),
-        fact_group="canonical_lv_lvgmc_terms",
+        fact_group=f"canonical_{PROVIDER_ID}_terms",
     )
     return complete_transformed_fact_universe(
         provenance,
         tuple(fact for fact in CATALOGUE_FACT_UNIVERSE if fact.startswith("provider.")),
         transformation=Transformation(
-            name="RivRetrieve lv_lvgmc identity and offline-catalogue capabilities",
+            name=f"RivRetrieve {PROVIDER_ID} identity and offline-catalogue capabilities",
             kind="authored_constant",
             external_inputs=(),
         ),
-        fact_group="canonical_lv_lvgmc_provider",
+        fact_group=f"canonical_{PROVIDER_ID}_provider",
     )
 
 
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/lv_lvgmc/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/lv_lvgmc/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/lv_lvgmc/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/lv_lvgmc/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/lv_lvgmc/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/lv_lvgmc/generate_catalogue.py", "describe_station_products"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "describe_station_products"),
 )
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}

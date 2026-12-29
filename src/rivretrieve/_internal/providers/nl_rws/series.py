@@ -13,7 +13,6 @@ from functools import lru_cache
 from typing import cast
 
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
 from rivretrieve._internal.source_series import (
     ClippingAxis,
@@ -26,7 +25,7 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-PROVIDER_ID = ProviderId("nl_rws")
+from .plugin import PROVIDER_ID as PROVIDER_ID
 
 CATALOGUS_EVIDENCE = "https://ddapi20-waterwebservices.rijkswaterstaat.nl/METADATASERVICES/OphalenCatalogus"
 WAARNEMINGEN_EVIDENCE = (
@@ -220,7 +219,7 @@ def parse_tijdstip(tijdstip: str) -> tuple[datetime, str, datetime]:
     parsed = datetime.fromisoformat(tijdstip)
     offset = parsed.utcoffset()
     if offset is None:
-        raise FatalContractError(f"nl_rws Tijdstip is missing an explicit UTC offset: {tijdstip!r}")
+        raise FatalContractError(f"{PROVIDER_ID} Tijdstip is missing an explicit UTC offset: {tijdstip!r}")
     offset_str = _COMMON_OFFSETS.get(offset)
     if offset_str is None:
         total_minutes = int(offset.total_seconds() // 60)
@@ -228,12 +227,6 @@ def parse_tijdstip(tijdstip: str) -> tuple[datetime, str, datetime]:
         hours, minutes = divmod(abs(total_minutes), 60)
         offset_str = f"{sign}{hours:02d}:{minutes:02d}"
     return parsed.replace(tzinfo=None), offset_str, parsed.astimezone(UTC)
-
-
-def parse_tijdstip_offset(tijdstip: str) -> tuple[datetime, str]:
-    """Parse an ISO-8601 DDAPI 2.0 ``Tijdstip`` into a naive wall-clock datetime and explicit offset string."""
-    native_time, offset_str, _ = parse_tijdstip(tijdstip)
-    return native_time, offset_str
 
 
 def clean_observation_value(
@@ -249,22 +242,6 @@ def clean_observation_value(
     if alphanumeric_value is not None and alphanumeric_value.strip().upper() == MISSING_ALPHANUMERIC_SENTINEL:
         return None
     return val
-
-
-def is_missing_observation_value(
-    numeric_value: float | int | None,
-    alphanumeric_value: str | None,
-    quality_code: str | None = None,
-) -> bool:
-    """Return True when a DDAPI 2.0 observation slot has a sentinel or missing numeric value.
-
-    Only numeric sentinels (``abs(val) >= 1e37`` or non-finite values), the alphanumeric
-    ``".999999E+38"`` sentinel, or a missing ``Waarde_Numeriek`` produce a null value.
-    ``Kwaliteitswaardecode == "99"`` is retained as an observation annotation without nulling
-    a finite numeric reading. Valid ``0.0`` and negative readings return False.
-    """
-    del quality_code
-    return clean_observation_value(numeric_value, alphanumeric_value) is None
 
 
 @lru_cache(maxsize=256)
@@ -347,7 +324,7 @@ def extract_response_variant(
     variant = _nested_code(aquo_metadata, "WaardeBepalingsMethode").strip()
     if not variant:
         raise UnsupportedSourceStructureError(
-            f"nl_rws admitted response series for {station_id!r}/{product_id!r} is missing WaardeBepalingsMethode.Code"
+            f"{PROVIDER_ID} admitted response series for {station_id!r}/{product_id!r} is missing WaardeBepalingsMethode.Code"
         )
     return variant
 
@@ -382,7 +359,7 @@ def resolve_response_series(
             build_physical_facts(
                 definition,
                 time_zone_offset=offset,
-                facts_id=stable_id("nl_rws_facts", product_id, variant, offset),
+                facts_id=stable_id(f"{PROVIDER_ID}_facts", product_id, variant, offset),
             )
             for offset in unique_offsets
         )
@@ -391,12 +368,12 @@ def resolve_response_series(
             build_physical_facts(
                 definition,
                 time_zone_offset=None,
-                facts_id=stable_id("nl_rws_facts", product_id, variant, "unknown_tz"),
+                facts_id=stable_id(f"{PROVIDER_ID}_facts", product_id, variant, "unknown_tz"),
             ),
         )
 
     identity = SourceIdentity(
-        namespace=f"nl_rws/{product_id}",
+        namespace=f"{PROVIDER_ID}/{product_id}",
         published_id=variant,
         origin="response",
         description=(
@@ -406,7 +383,7 @@ def resolve_response_series(
         evidence=(WAARNEMINGEN_EVIDENCE,),
     )
     return SourceSeries(
-        series_id=stable_id("nl_rws_series", station_id, product_id, variant),
+        series_id=stable_id(f"{PROVIDER_ID}_series", station_id, product_id, variant),
         provider_id=PROVIDER_ID,
         station_id=station_id,
         product_id=product_id,

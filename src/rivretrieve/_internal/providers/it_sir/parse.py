@@ -9,11 +9,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.it_sir.annotations import IT_SIR_QUALITY_SCHEMA, MISSING_FLAG
-from rivretrieve._internal.providers.it_sir.config import ItSirRouteCoordinates, validate_station_id
-from rivretrieve._internal.providers.it_sir.series import SERIES_SPECS_BY_PRODUCT, SeriesSpec, source_series
 from rivretrieve._internal.source_annotations import AnnotationBundle, ObservationAnnotationTable
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
@@ -29,7 +26,12 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("it_sir")
+from .annotations import IT_SIR_QUALITY_SCHEMA, MISSING_FLAG
+from .config import ItSirRouteCoordinates, validate_station_id
+from .plugin import PROVIDER_ID
+from .series import SERIES_SPECS_BY_PRODUCT, SeriesSpec, source_series
+
+_PROVIDER_ID = PROVIDER_ID
 _TIME_ZONE = "unknown"
 _STRICT_DATE_RE = r"^\d{2}/\d{2}/\d{4}$"
 
@@ -43,7 +45,9 @@ _EXPECTED_VALUE_HEADER: dict[str, str] = {
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one SIR ``archivio/download.php`` CSV payload into rows, slot annotations, and outcomes."""
     if len(payload.station_products) != 1:
-        raise FatalContractError(f"it_sir payload requires a single station-product pair: {payload.station_products!r}")
+        raise FatalContractError(
+            f"{PROVIDER_ID} payload requires a single station-product pair: {payload.station_products!r}"
+        )
     station, product = payload.station_products[0]
     validate_station_id(station)
     coords = _validated_coordinates(payload.source_coordinates.value, product, provider_config)
@@ -54,7 +58,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     )
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
     scope = payload.scope or SeriesScope(
-        provider_ids=("it_sir",),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(station,),
         product_ids=(str(product),),
     )
@@ -95,13 +99,13 @@ def _validated_coordinates(
     try:
         configured = provider_config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"it_sir product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from error
     if not isinstance(configured, ItSirRouteCoordinates):
-        raise FatalContractError(f"it_sir configured product lacks ItSirRouteCoordinates: {product}")
+        raise FatalContractError(f"{PROVIDER_ID} configured product lacks ItSirRouteCoordinates: {product}")
     if not isinstance(payload_coords, ItSirRouteCoordinates):
-        raise FatalContractError(f"it_sir payload has unsupported coordinate type: {type(payload_coords)!r}")
+        raise FatalContractError(f"{PROVIDER_ID} payload has unsupported coordinate type: {type(payload_coords)!r}")
     if payload_coords != configured:
-        raise FatalContractError("it_sir payload coordinates contradict configured product")
+        raise FatalContractError(f"{PROVIDER_ID} payload coordinates contradict configured product")
     return payload_coords
 
 

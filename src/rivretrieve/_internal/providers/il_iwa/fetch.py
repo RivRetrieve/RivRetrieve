@@ -18,31 +18,8 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.page_acquisition import PageAcquisition
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.il_iwa.config import (
-    IlIwaPackageLookupCoordinates,
-    IlIwaPackageName,
-    IlIwaProductCoordinates,
-    IlIwaResourceRouteCoordinates,
-)
-from rivretrieve._internal.providers.il_iwa.parse import (
-    HG_STATION_COL,
-    LD_HY_COL,
-    LD_STATION_COL,
-    MX_STATION_COL,
-    build_parsed_series_from_records,
-    clamped_resource_window,
-    decode_ckan_page,
-    empty_intermediate_parsed_series,
-    failed_parsed_series,
-    resolve_package_lookup,
-)
-from rivretrieve._internal.providers.il_iwa.series import (
-    PROVIDER_ID,
-    source_series,
-    validate_station_id,
-)
 from rivretrieve._internal.request_planning import (
     BatchPageStep,
     BatchPaginationSpec,
@@ -67,9 +44,33 @@ from rivretrieve._internal.source_series import (
 )
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
+from .config import (
+    IlIwaPackageLookupCoordinates,
+    IlIwaPackageName,
+    IlIwaProductCoordinates,
+    IlIwaResourceRouteCoordinates,
+)
+from .parse import (
+    HG_STATION_COL,
+    LD_HY_COL,
+    LD_STATION_COL,
+    MX_STATION_COL,
+    build_parsed_series_from_records,
+    clamped_resource_window,
+    decode_ckan_page,
+    empty_intermediate_parsed_series,
+    failed_parsed_series,
+    resolve_package_lookup,
+)
+from .plugin import DATA_GOV_IL_SERVICE_ID, PROVIDER_ID
+from .series import (
+    source_series,
+    validate_station_id,
+)
+
 _PACKAGE_SHOW_URL = "https://data.gov.il/api/3/action/package_show"
 _DATASTORE_SEARCH_URL = "https://data.gov.il/api/3/action/datastore_search"
-_SERVICE_ID = "il_iwa.data_gov_il"
+_SERVICE_ID = DATA_GOV_IL_SERVICE_ID
 _DEFAULT_PAGE_SIZE = 10_000
 _DEFAULT_MAX_STATION_BATCH = 25
 _MAX_HY_FILTER_LD = 20
@@ -168,7 +169,7 @@ def _acquisition_issue(station: str, product: ProductId, reason: str) -> Issue:
         severity="error",
         code="source.acquisition_incomplete",
         message=reason,
-        provider_id=ProviderId(PROVIDER_ID),
+        provider_id=PROVIDER_ID,
         details={"station_id": station, "product_id": str(product)},
     )
 

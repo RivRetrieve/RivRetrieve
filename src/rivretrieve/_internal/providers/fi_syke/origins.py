@@ -23,6 +23,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 # SYKE's own TauluKuvaus/SarakeKuvaus description fields are null for every one of
 # Paikka's coordinate columns (confirmed live 2026-11-07) -- the source never labels
 # which coordinate pair is "the" datum. Cross-checking the actual published numbers
@@ -35,14 +37,14 @@ from rivretrieve._internal.catalogues.station_metadata import StationMetadataFie
 # one station -- the same epistemic shape as au_bom's MGA/AMG zone handling.
 
 _ERTM_TO_ETRS89_CRS = ConstantCrsConversion(
-    ConversionName("fi_syke.ertm_to_etrs89_crs"),
+    ConversionName(f"{PROVIDER_ID}.ertm_to_etrs89_crs"),
     crs="EPSG:4258",
     on_missing="error",
 )
 
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("fi_syke")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("Paikka_Id")),
     "latitude": Field(NativeColumn("latitude_etrs89")),
     "longitude": Field(NativeColumn("longitude_etrs89")),
@@ -97,7 +99,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="fi_syke",
+    provider_id=str(PROVIDER_ID),
     issuer="Finnish Environment Institute (Suomen ympäristökeskus, Syke)",
     operator="Hydrologiarajapinta OData service",
     evidence_description="Selected official SYKE Hydrologiarajapinta catalogue source",
@@ -140,12 +142,12 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/fi_syke/official/catalogue.json", None),
-    ("maintenance/catalogue/fi_syke/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/fi_syke/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/fi_syke/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/fi_syke/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/fi_syke/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/fi_syke/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/fi_syke/generate_catalogue.py", "describe_catalogue"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/catalogue.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "describe_catalogue"),
 )

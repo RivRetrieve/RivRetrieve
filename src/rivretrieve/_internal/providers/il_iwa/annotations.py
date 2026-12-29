@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 WATER_AUTHORITY_ORG_URL = "https://data.gov.il/organization/water_authority"
 LEVEL_DISCHARGE_DATASET_URL = "https://data.gov.il/dataset/level_discharge"
 HIDROGRAPH_DATASET_URL = "https://data.gov.il/dataset/hidrograph"
@@ -108,22 +110,22 @@ NOTES_FIELD = AnnotationField(
 )
 
 IL_IWA_LEVEL_DISCHARGE_SCHEMA = AnnotationSchema(
-    schema_id="il_iwa.level_discharge",
-    provider_id="il_iwa",
+    schema_id=f"{PROVIDER_ID}.level_discharge",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(DAILY_VOLUME_M3_FIELD, HYDROLOGICAL_YEAR_FIELD),
 )
 
 IL_IWA_HIDROGRAPH_SCHEMA = AnnotationSchema(
-    schema_id="il_iwa.hidrograph",
-    provider_id="il_iwa",
+    schema_id=f"{PROVIDER_ID}.hidrograph",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(DATA_TYPE_FIELD, FLOW_TYPE_FIELD, RECORD_TYPE_FIELD, HYDROLOGICAL_YEAR_FIELD),
 )
 
 IL_IWA_MAXDISCHARGE_SCHEMA = AnnotationSchema(
-    schema_id="il_iwa.maxdischarge_yearlyvolume",
-    provider_id="il_iwa",
+    schema_id=f"{PROVIDER_ID}.maxdischarge_yearlyvolume",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         HYDROLOGICAL_YEAR_FIELD,

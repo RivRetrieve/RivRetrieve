@@ -22,9 +22,9 @@ from rivretrieve._internal.observations import ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.ee_est.annotations import EE_EST_ESTMODEL_SCHEMA
 from rivretrieve._internal.providers.ee_est.config import config, window_declarations
-from rivretrieve._internal.providers.ee_est.declaration import declaration
 from rivretrieve._internal.providers.ee_est.fetch import EeEstRequestPlanner
 from rivretrieve._internal.providers.ee_est.parse import parse
+from rivretrieve._internal.providers.ee_est.plugin import PLUGIN
 from rivretrieve._internal.providers.ee_est.series import PRODUCT_SPECS
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
 from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus
@@ -241,7 +241,7 @@ def test_recorded_all_18_products_replay_at_ahja_with_annotations_and_dst_utc(
     retained_evidence_root: Path, tmp_path: Path
 ) -> None:
     replay = _replay(retained_evidence_root)
-    packaged_stages = declaration.observations.stages
+    packaged_stages = PLUGIN.observations.stages
 
     for spec in PRODUCT_SPECS:
         if spec.source_api == "estmodel":
@@ -347,7 +347,7 @@ def test_recorded_deep_history_negative_stage_nulls_empty_404_and_dual_code_look
     retained_evidence_root: Path, tmp_path: Path
 ) -> None:
     replay = _replay(retained_evidence_root)
-    packaged_stages = declaration.observations.stages
+    packaged_stages = PLUGIN.observations.stages
 
     # 1. 1867 Tartu H (25-year chunk) & negative gauge-zero stages at Räpina
     tartu_req = ObservationRequest(

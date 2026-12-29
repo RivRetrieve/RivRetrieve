@@ -21,19 +21,8 @@ from rivretrieve._internal.engine import (
     narrow_payload_for_pair,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.ie_opw.annotations import (
-    IE_OPW_DAILY_STAGE_SCHEMA,
-    IE_OPW_SERIES_SCHEMA,
-)
-from rivretrieve._internal.providers.ie_opw.config import (
-    OpwCompleteZipCoordinates,
-    OpwDailyYearJsonCoordinates,
-    OpwDailyYearJsonEndpointCoordinates,
-    validate_station_id,
-)
-from rivretrieve._internal.providers.ie_opw.series import PRODUCT_BY_ID, source_series
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     AnnotationSchema,
@@ -53,7 +42,20 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("ie_opw")
+from .annotations import (
+    IE_OPW_DAILY_STAGE_SCHEMA,
+    IE_OPW_SERIES_SCHEMA,
+)
+from .config import (
+    OpwCompleteZipCoordinates,
+    OpwDailyYearJsonCoordinates,
+    OpwDailyYearJsonEndpointCoordinates,
+    validate_station_id,
+)
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_BY_ID, source_series
+
+_PROVIDER_ID = PROVIDER_ID
 _UTC_DAILY_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$")
 _UTC_ZIP_TS_RE = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.000Z$"
 _FLOAT_TOKEN_RE = r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$"
@@ -73,21 +75,23 @@ def _validated_product_coordinates(
     try:
         configured = provider_config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"ie_opw product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from error
 
     if isinstance(payload_coords, OpwDailyYearJsonCoordinates):
         if not isinstance(configured, OpwDailyYearJsonCoordinates) or payload_coords != configured:
-            raise FatalContractError("ie_opw year.json payload coordinates contradict configured product")
+            raise FatalContractError(f"{PROVIDER_ID} year.json payload coordinates contradict configured product")
         return configured
     if isinstance(payload_coords, OpwDailyYearJsonEndpointCoordinates):
         if not isinstance(configured, OpwDailyYearJsonCoordinates) or configured.parameter != payload_coords.parameter:
-            raise FatalContractError("ie_opw shared year.json endpoint coordinates contradict configured product")
+            raise FatalContractError(
+                f"{PROVIDER_ID} shared year.json endpoint coordinates contradict configured product"
+            )
         return configured
     if isinstance(payload_coords, OpwCompleteZipCoordinates):
         if not isinstance(configured, OpwCompleteZipCoordinates) or payload_coords != configured:
-            raise FatalContractError("ie_opw complete.zip payload coordinates contradict configured product")
+            raise FatalContractError(f"{PROVIDER_ID} complete.zip payload coordinates contradict configured product")
         return configured
-    raise FatalContractError(f"ie_opw payload has unsupported coordinate type: {type(payload_coords)!r}")
+    raise FatalContractError(f"{PROVIDER_ID} payload has unsupported coordinate type: {type(payload_coords)!r}")
 
 
 def _finite_float_or_none(raw: object, *, context: str, field_name: str) -> float | None:
@@ -867,10 +871,10 @@ def parse_group(
 ) -> dict[tuple[str, ProductId], ParsedSeries]:
     """Decode one shared OPW payload once and project independent per-pair ``ParsedSeries`` results."""
     if not pair_payloads:
-        raise FatalContractError("ie_opw group parse requires at least one pair payload")
+        raise FatalContractError(f"{PROVIDER_ID} group parse requires at least one pair payload")
     stations = {station for station, _ in pair_payloads}
     if len(stations) != 1:
-        raise FatalContractError("ie_opw payload must identify a single station")
+        raise FatalContractError(f"{PROVIDER_ID} payload must identify a single station")
     validate_station_id(next(iter(stations)))
 
     coords_by_pair: dict[tuple[str, ProductId], OpwDailyYearJsonCoordinates | OpwCompleteZipCoordinates] = {}
@@ -878,7 +882,7 @@ def parse_group(
     for key, pair_payload in pair_payloads.items():
         station, product = key
         if pair_payload.station_products != ((station, product),):
-            raise FatalContractError("ie_opw pair payload station_products does not match its group key")
+            raise FatalContractError(f"{PROVIDER_ID} pair payload station_products does not match its group key")
         _validated_product_coordinates(payload.source_coordinates.value, product, provider_config)
         coords_by_pair[key] = _validated_product_coordinates(
             pair_payload.source_coordinates.value, product, provider_config
@@ -890,7 +894,7 @@ def parse_group(
         )
         retrieved = pair_payload.origin.retrieved_at if isinstance(pair_payload.origin.retrieved_at, datetime) else None
         scope = pair_payload.scope or SeriesScope(
-            provider_ids=("ie_opw",),
+            provider_ids=(str(PROVIDER_ID),),
             station_ids=(station,),
             product_ids=(str(product),),
         )
@@ -899,7 +903,7 @@ def parse_group(
     first_coords = next(iter(coords_by_pair.values()))
     if isinstance(first_coords, OpwCompleteZipCoordinates):
         if len(pair_payloads) != 1:
-            raise FatalContractError("ie_opw complete.zip payload requires exactly one station-product pair")
+            raise FatalContractError(f"{PROVIDER_ID} complete.zip payload requires exactly one station-product pair")
         key = next(iter(pair_payloads))
         pair_payload, window, retrieved, scope = meta_by_pair[key]
         try:
@@ -978,10 +982,10 @@ def parse_group(
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one Ireland OPW Hydro-Data ``year.json`` or ``*_complete.zip`` payload."""
     if not payload.station_products:
-        raise FatalContractError("ie_opw payload requires at least one station-product pair")
+        raise FatalContractError(f"{PROVIDER_ID} payload requires at least one station-product pair")
     stations = {station for station, _ in payload.station_products}
     if len(stations) != 1:
-        raise FatalContractError("ie_opw payload must identify a single station")
+        raise FatalContractError(f"{PROVIDER_ID} payload must identify a single station")
     validate_station_id(next(iter(stations)))
 
     for _, product in payload.station_products:
@@ -995,7 +999,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
         payload.source_coordinates.value,
         (OpwDailyYearJsonCoordinates, OpwDailyYearJsonEndpointCoordinates),
     ):
-        raise FatalContractError("ie_opw multi-product payload must target a shared year.json endpoint")
+        raise FatalContractError(f"{PROVIDER_ID} multi-product payload must target a shared year.json endpoint")
 
     pair_payloads = {
         (station, product): narrow_payload_for_pair(payload, station, product)

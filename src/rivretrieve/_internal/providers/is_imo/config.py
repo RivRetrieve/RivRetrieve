@@ -21,7 +21,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.is_imo.series import PRODUCT_SPECS, SPECS_BY_PRODUCT_ID, ProductSpec
+
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_SPECS, SPECS_BY_PRODUCT_ID, ProductSpec
 
 IMO_BASE_URL = "https://vedurstofa.wiskiweb.kisters.cloud"
 IMO_TIMESERIES_BASE_URL = f"{IMO_BASE_URL}/internet/timeseries"
@@ -52,7 +54,7 @@ def filter_file_for_product(product_id: str | ProductId) -> FilterFileName:
     pid = str(product_id)
     spec = SPECS_BY_PRODUCT_ID.get(pid)
     if spec is None:
-        raise FatalContractError(f"Unsupported is_imo product_id: {pid!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id: {pid!r}")
     return _FILTER_FILE_BY_QUANTITY[spec.quantity]
 
 
@@ -70,7 +72,7 @@ class IsImoFilterLookupCoordinates:
 
     def __post_init__(self) -> None:
         if self.filter_file not in _FILTER_FILE_BY_QUANTITY.values():
-            raise FatalContractError(f"Unsupported is_imo filter file: {self.filter_file!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} filter file: {self.filter_file!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,14 +84,14 @@ class IsImoZarrCoordinates:
 
     def __post_init__(self) -> None:
         if self.product_id not in SPECS_BY_PRODUCT_ID:
-            raise FatalContractError(f"Unsupported is_imo product_id: {self.product_id!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id: {self.product_id!r}")
         if self.site_no is not None and (
             not self.site_no
             or not self.site_no.isascii()
             or self.site_no.strip() != self.site_no
             or any(ch in "/?#" or ch.isspace() for ch in self.site_no)
         ):
-            raise FatalContractError(f"Invalid is_imo site_no: {self.site_no!r}")
+            raise FatalContractError(f"Invalid {PROVIDER_ID} site_no: {self.site_no!r}")
 
 
 # Exact closed UTC instant window with zero fetch padding: static Zarr chunks are pruned

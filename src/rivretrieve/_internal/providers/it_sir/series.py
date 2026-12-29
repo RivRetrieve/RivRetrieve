@@ -42,15 +42,17 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-PROVIDER_ID = "it_sir"
-ARCHIVIO_NAMESPACE = "it_sir.archivio.v1"
+from .plugin import PROVIDER_ID as _PROVIDER_ID
 
-_LEGENDS_EVIDENCE = "catalogue:it_sir:source.product.archive_legends"
-_DOCS_EVIDENCE = "catalogue:it_sir:source.series.validation_and_archive_docs"
-_WITNESS_EVIDENCE = "catalogue:it_sir:source.station_product.observation_witnesses"
-_MULTISTATION_EVIDENCE = "catalogue:it_sir:source.series.multistation_witnesses"
-_WFS_IDROMETRI_EVIDENCE = "catalogue:it_sir:source.station.wfs_idrometri"
-_ZERO_IDROMETRICO_EVIDENCE = "catalogue:it_sir:source.station.zero_idrometrico_unit"
+PROVIDER_ID = str(_PROVIDER_ID)
+ARCHIVIO_NAMESPACE = f"{PROVIDER_ID}.archivio.v1"
+
+_LEGENDS_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.archive_legends"
+_DOCS_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.validation_and_archive_docs"
+_WITNESS_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.observation_witnesses"
+_MULTISTATION_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.multistation_witnesses"
+_WFS_IDROMETRI_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station.wfs_idrometri"
+_ZERO_IDROMETRICO_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station.zero_idrometrico_unit"
 
 _IDENTITY_EVIDENCE: tuple[str, ...] = (
     _LEGENDS_EVIDENCE,
@@ -150,7 +152,7 @@ SERIES_SPECS_BY_NATIVE_ID: dict[str, SeriesSpec] = {spec.native_id: spec for spe
 def _spec_for_product(product_id: str) -> SeriesSpec:
     spec = SERIES_SPECS_BY_PRODUCT.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported it_sir product {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product {product_id!r}")
     return spec
 
 

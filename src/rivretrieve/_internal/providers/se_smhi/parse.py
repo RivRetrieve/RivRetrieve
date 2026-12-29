@@ -10,11 +10,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.se_smhi.annotations import QUALITY_CODES, SE_SMHI_QUALITY_SCHEMA
-from rivretrieve._internal.providers.se_smhi.config import SeSmhiRouteCoordinates, validate_station_id
-from rivretrieve._internal.providers.se_smhi.series import SERIES_SPECS_BY_PRODUCT, SeriesSpec, source_series
 from rivretrieve._internal.source_annotations import AnnotationBundle, ObservationAnnotationTable
 from rivretrieve._internal.source_series import (
     ClippingAxis,
@@ -31,7 +28,12 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("se_smhi")
+from .annotations import QUALITY_CODES, SE_SMHI_QUALITY_SCHEMA
+from .config import SeSmhiRouteCoordinates, validate_station_id
+from .plugin import PROVIDER_ID
+from .series import SERIES_SPECS_BY_PRODUCT, SeriesSpec, source_series
+
+_PROVIDER_ID = PROVIDER_ID
 _VALID_QUALITY_CODES: frozenset[str] = frozenset(QUALITY_CODES.keys())
 
 _EXPECTED_COL0_BY_PRODUCT: dict[str, str] = {
@@ -50,7 +52,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one SMHI HydroObs CSV payload into rows, quality annotations, and bounded outcomes."""
     if len(payload.station_products) != 1:
         raise FatalContractError(
-            f"se_smhi payload requires a single station-product pair: {payload.station_products!r}"
+            f"{PROVIDER_ID} payload requires a single station-product pair: {payload.station_products!r}"
         )
     station, product = payload.station_products[0]
     validate_station_id(station)
@@ -62,7 +64,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     )
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
     scope = payload.scope or SeriesScope(
-        provider_ids=("se_smhi",),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(station,),
         product_ids=(str(product),),
     )
@@ -103,13 +105,13 @@ def _validated_coordinates(
     try:
         configured = provider_config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"se_smhi product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from error
     if not isinstance(configured, SeSmhiRouteCoordinates):
-        raise FatalContractError(f"se_smhi configured product lacks SeSmhiRouteCoordinates: {product}")
+        raise FatalContractError(f"{PROVIDER_ID} configured product lacks SeSmhiRouteCoordinates: {product}")
     if not isinstance(payload_coords, SeSmhiRouteCoordinates):
-        raise FatalContractError(f"se_smhi payload has unsupported coordinate type: {type(payload_coords)!r}")
+        raise FatalContractError(f"{PROVIDER_ID} payload has unsupported coordinate type: {type(payload_coords)!r}")
     if payload_coords.product_id != configured.product_id or payload_coords.parameter_id != configured.parameter_id:
-        raise FatalContractError("se_smhi payload coordinates contradict configured product")
+        raise FatalContractError(f"{PROVIDER_ID} payload coordinates contradict configured product")
     return payload_coords
 
 

@@ -15,8 +15,8 @@ from rivretrieve._internal.issues import IssuePolicyError
 from rivretrieve._internal.observations import ObservationResult
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.providers.se_smhi.annotations import SE_SMHI_QUALITY_SCHEMA
-from rivretrieve._internal.providers.se_smhi.declaration import declaration
 from rivretrieve._internal.providers.se_smhi.fetch import observation_csv_url
+from rivretrieve._internal.providers.se_smhi.plugin import PLUGIN
 from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus
 from rivretrieve._internal.transport import (
     TransportFailure,
@@ -70,8 +70,8 @@ def _raise_http(request: TransportRequest, status_code: int, body: bytes = b"<ht
 
 
 def _pin_now(monkeypatch: pytest.MonkeyPatch, now_utc: datetime) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    monkeypatch.setattr(declaration.observations.stages.request_planner, "_now_fn", lambda: now_utc)
+    assert isinstance(PLUGIN.observations, LiveStages)
+    monkeypatch.setattr(PLUGIN.observations.stages.request_planner, "_now_fn", lambda: now_utc)
 
 
 def test_public_all_four_products_annotations_provenance_and_bundle_roundtrip(

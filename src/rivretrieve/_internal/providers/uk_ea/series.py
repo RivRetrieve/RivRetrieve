@@ -43,6 +43,8 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID
+
 __all__ = [
     "PRODUCT_FACTS",
     "WATER_DAY",
@@ -50,7 +52,7 @@ __all__ = [
     "physical_facts",
 ]
 
-_PROVIDER = "uk_ea"
+_PROVIDER = str(PROVIDER_ID)
 _INVENTORIES = f"catalogue:{_PROVIDER}:source.product.measure_inventories"
 _FIELD_DEFINITIONS = f"catalogue:{_PROVIDER}:source.series.field_definitions"
 _GMT_STATEMENT = f"catalogue:{_PROVIDER}:source.series.recorded_in_gmt"
@@ -110,7 +112,7 @@ def physical_facts(product_id: str) -> PhysicalFacts:
     """Return the evidenced physical facts of one ``uk_ea`` product."""
     spec = PRODUCT_FACTS.get(product_id)
     if spec is None:
-        raise FatalContractError(f"uk_ea has no physical facts for product {product_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} has no physical facts for product {product_id!r}")
     stage_silence = EvidenceFact(state=EvidenceState.SOURCE_SILENT, evidence=_PUBLISHED_FIELDS)
     facts = PhysicalFacts(
         facts_id="unidentified",

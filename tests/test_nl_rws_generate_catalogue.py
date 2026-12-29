@@ -835,7 +835,7 @@ def test_main_requires_input_receipt(tmp_path: Path) -> None:
     _write_retained_fixture(evidence_root)
     build_inputs = tmp_path / "build-inputs.json"
     build_inputs.write_text("{}")
-    with pytest.raises(SystemExit):
+    with pytest.raises(FatalContractError):
         generate_catalogue.main(
             [
                 "--evidence-root",

@@ -16,7 +16,7 @@ from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, Wi
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.registration import LiveStages, load_manifest
 from rivretrieve._internal.providers.se_smhi.annotations import SE_SMHI_QUALITY_SCHEMA
-from rivretrieve._internal.providers.se_smhi.declaration import declaration
+from rivretrieve._internal.providers.se_smhi.plugin import PLUGIN
 from rivretrieve._internal.providers.se_smhi.series import source_series
 from rivretrieve._internal.recordings import ReplayTransport
 from rivretrieve._internal.selection import UnknownStationError
@@ -38,8 +38,8 @@ _PROVIDER = ProviderId("se_smhi")
 _DECLARED = load_manifest((_PROVIDER,))
 _PINNED_NOW = datetime(2026, 12, 21, 21, 0, tzinfo=UTC)
 
-assert isinstance(declaration.observations, LiveStages)
-_STAGES = declaration.observations.stages
+assert isinstance(PLUGIN.observations, LiveStages)
+_STAGES = PLUGIN.observations.stages
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 

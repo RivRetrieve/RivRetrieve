@@ -39,6 +39,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 VERIFIED_LICENSE = "Creative commons Erkännande 4.0 SE"
 CRS_ISO_URL = "https://opendata-catalog.smhi.se/md/ba15aad9-1b42-4224-bec7-428e592bed14"
 STATION_DOCS_URL = "https://opendata.smhi.se/hydroobs/resources/station"
@@ -46,7 +48,7 @@ HYDROOBS_XSD_URL = "https://opendata.smhi.se/xsd/hydroobs_v1.xsd"
 PORTAL_URL = "https://www.smhi.se/data/hitta-data-for-en-plats/ladda-ner-observationer-fran-sjoar-och-vattendrag"
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("se_smhi")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_id")),
     "latitude": Field(NativeColumn("latitude"), NullableFloatConversion()),
     "longitude": Field(NativeColumn("longitude"), NullableFloatConversion()),
@@ -173,7 +175,7 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="se_smhi",
+    provider_id=str(PROVIDER_ID),
     issuer="Swedish Meteorological and Hydrological Institute (SMHI)",
     operator="SMHI Open Data (opendata-download-hydroobs.smhi.se)",
     evidence_description="Selected official SMHI HydroObs source ({source_url})",
@@ -200,11 +202,11 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
                     "EPSG:4326; 6 inactive (0.0, 0.0) stations masked to null coordinates"
                 ),
                 external_inputs=(
-                    ExternalFactReference(source_id="se_smhi", fact="source.station.crs_epsg4326"),
-                    ExternalFactReference(source_id="se_smhi", fact="source.station.parameter_listings"),
+                    ExternalFactReference(source_id=str(PROVIDER_ID), fact="source.station.crs_epsg4326"),
+                    ExternalFactReference(source_id=str(PROVIDER_ID), fact="source.station.parameter_listings"),
                 ),
             ),
-            fact_group="canonical_se_smhi_crs",
+            fact_group=f"canonical_{PROVIDER_ID}_crs",
         ),
     ),
     carrier_transformation_name="SMHI HydroObs source facts to canonical {carrier}",
@@ -213,7 +215,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         "guidelines from villkor-for-anvandning and smhis-datapolicy; no fixed citation string"
     ),
     terms_source_facts=("source.provider.license", "source.provider.terms", "source.provider.datapolicy"),
-    provider_transformation_name="RivRetrieve se_smhi identity and offline discovery capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and offline discovery capabilities",
 )
 
 
@@ -238,13 +240,13 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/se_smhi/official/selection.json", None),
-    ("maintenance/catalogue/se_smhi/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/se_smhi/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/se_smhi/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/se_smhi/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/se_smhi/series.py", "product_facts"),
-    ("src/rivretrieve/_internal/providers/se_smhi/series.py", "source_descriptions"),
-    ("src/rivretrieve/_internal/providers/se_smhi/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/se_smhi/generate_catalogue.py", "read_catalogue_sources"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "product_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "source_descriptions"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
 )

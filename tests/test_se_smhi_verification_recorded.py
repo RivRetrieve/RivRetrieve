@@ -13,7 +13,7 @@ import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.providers.se_smhi.annotations import SE_SMHI_QUALITY_SCHEMA
-from rivretrieve._internal.providers.se_smhi.declaration import declaration
+from rivretrieve._internal.providers.se_smhi.plugin import PLUGIN
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
 from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus
 from rivretrieve._internal.transport import HttpMethod
@@ -22,8 +22,8 @@ _SCOPE = "maintenance/observations/se_smhi/verification"
 _PINNED_NOW = datetime(2026, 12, 22, 10, 54, tzinfo=UTC)
 _ESTREAMS_BENCHMARK_STATIONS = ("2444", "2482", "1166", "138", "2153", "1703", "2367", "1495", "1944", "2237")
 
-assert isinstance(declaration.observations, LiveStages)
-_STAGES = declaration.observations.stages
+assert isinstance(PLUGIN.observations, LiveStages)
+_STAGES = PLUGIN.observations.stages
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 

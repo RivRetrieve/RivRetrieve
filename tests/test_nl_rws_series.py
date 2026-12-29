@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 import polars as pl
 import pytest
@@ -11,8 +11,8 @@ from rivretrieve._internal.provider_series import UnsupportedSourceStructureErro
 from rivretrieve._internal.providers.nl_rws.annotations import NL_RWS_OBSERVATION_SCHEMA
 from rivretrieve._internal.providers.nl_rws.series import (
     PRODUCT_DEFINITIONS,
-    is_missing_observation_value,
-    parse_tijdstip_offset,
+    clean_observation_value,
+    parse_tijdstip,
     resolve_response_series,
 )
 from rivretrieve._internal.source_annotations import (
@@ -186,9 +186,10 @@ def test_unadmitted_metadata_returns_none_and_missing_method_raises() -> None:
 
 
 def test_offset_parsing_and_mixed_offset_fact_segments() -> None:
-    dt, offset = parse_tijdstip_offset("2020-03-29T02:30:00.000+01:00")
+    dt, offset, utc_instant = parse_tijdstip("2020-03-29T02:30:00.000+01:00")
     assert dt == datetime(2020, 3, 29, 2, 30, 0)
     assert offset == "+01:00"
+    assert utc_instant == datetime(2020, 3, 29, 1, 30, 0, tzinfo=UTC)
 
     mixed = resolve_response_series(
         station_id="lobith.bovenrijn.tolkamer",
@@ -201,17 +202,15 @@ def test_offset_parsing_and_mixed_offset_fact_segments() -> None:
 
 
 def test_missing_value_sentinel_classification() -> None:
-    # Missing slots -> True (only numeric/alphanumeric sentinel or missing Waarde_Numeriek)
-    assert is_missing_observation_value(9.99999e37, ".999999E+38", "99") is True
-    assert is_missing_observation_value(9.99999e37, None, "00") is True
-    assert is_missing_observation_value(None, None, "00") is True
-    assert is_missing_observation_value(0.0, ".999999E+38", "00") is True
-    # Valid physical readings -> False, even when Kwaliteitswaardecode == "99"
-    assert is_missing_observation_value(12.3, "12.3", "99") is False
-    assert is_missing_observation_value(0.0, "0", "00") is False
-    assert is_missing_observation_value(-27.0, "-27", "00") is False
-    assert is_missing_observation_value(-0.5, "-0.5", "25") is False
-    assert is_missing_observation_value(4242.07, "4242.07", "00") is False
+    assert clean_observation_value(9.99999e37, ".999999E+38") is None
+    assert clean_observation_value(9.99999e37, None) is None
+    assert clean_observation_value(None, None) is None
+    assert clean_observation_value(0.0, ".999999E+38") is None
+    assert clean_observation_value(12.3, "12.3") == pytest.approx(12.3)
+    assert clean_observation_value(0.0, "0") == pytest.approx(0.0)
+    assert clean_observation_value(-27.0, "-27") == pytest.approx(-27.0)
+    assert clean_observation_value(-0.5, "-0.5") == pytest.approx(-0.5)
+    assert clean_observation_value(4242.07, "4242.07") == pytest.approx(4242.07)
 
 
 def test_nl_rws_observation_annotation_schema_and_linked_null_row() -> None:

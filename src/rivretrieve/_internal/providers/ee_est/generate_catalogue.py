@@ -30,8 +30,10 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.ee_est.origins import LEST97_TO_WGS84_CONVERSION
-from rivretrieve._internal.providers.ee_est.series import (
+
+from .origins import LEST97_TO_WGS84_CONVERSION
+from .plugin import PROVIDER_ID
+from .series import (
     EM_KEY_TO_PRODUCT,
     FH_AEGRIDA_TO_PRODUCT,
     PRODUCT_SPECS,
@@ -326,7 +328,7 @@ def catalogue_tables(
             )
         station_rows.append(
             {
-                "provider_id": "ee_est",
+                "provider_id": str(PROVIDER_ID),
                 "station_id": row["kkr_kood"],
                 "latitude": lat,
                 "longitude": lon,
@@ -349,7 +351,7 @@ def catalogue_tables(
 
     pair_rows: list[dict[str, object]] = [
         {
-            "provider_id": "ee_est",
+            "provider_id": str(PROVIDER_ID),
             "station_id": station_id,
             "product_id": product_id,
             "availability": "available" if available else "unavailable",
@@ -477,17 +479,16 @@ def build_catalogue(
 ) -> GeneratedEeEstCatalogue:
     """Assemble the official Estonia catalogue from verified captures and origins."""
     from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
-    from rivretrieve._internal.primitives import ProviderId
 
     products, stations, pairs = catalogue_tables(native_table, associations, checked_on=checked_on)
-    enforce_catalogue_origins(ProviderId("ee_est"), origins, native_table, stations)
-    if provenance is None or provenance.provider_id != "ee_est":
+    enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
+    if provenance is None or provenance.provider_id != str(PROVIDER_ID):
         raise FatalContractError("Official Estonia catalogue requires selected acquisition provenance")
     statements = {
         statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
     }
     provider_info: dict[str, object] = {
-        "provider_id": "ee_est",
+        "provider_id": str(PROVIDER_ID),
         "name": "Estonian Environment Agency (Keskkonnaagentuur)",
         "live_stations": False,
         "live_products": False,
@@ -508,6 +509,15 @@ def build_catalogue(
     )
 
 
+def build_station_codes_bytes(native_table: NativeTable) -> bytes:
+    """Serialize deterministic packaged ``station_codes.json`` bytes from ``native_table``."""
+    station_codes = {
+        station_id: list(parse_jaam_kood(kood))
+        for station_id, kood in native_table.data.select("kkr_kood", "kood").sort("kkr_kood").iter_rows()
+    }
+    return (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
 def write_catalogue(
     catalogue: GeneratedEeEstCatalogue,
     out_dir: Path | str,
@@ -518,13 +528,9 @@ def write_catalogue(
 ) -> None:
     """Publish deterministic candidate tables through shared publication metadata builder."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.ee_est.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_NOTICE
 
-    station_codes = {
-        station_id: list(parse_jaam_kood(kood))
-        for station_id, kood in native_table.data.select("kkr_kood", "kood").sort("kkr_kood").iter_rows()
-    }
-    station_codes_bytes = (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    from .origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_NOTICE
+
     publish_catalogue_dir(
         Path(out_dir),
         provider_info=catalogue.provider_info,
@@ -538,7 +544,7 @@ def write_catalogue(
         metadata_fields=metadata_fields,
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
-        extra_files={"station_codes.json": station_codes_bytes},
+        extra_files={"station_codes.json": build_station_codes_bytes(native_table)},
     )
 
 
@@ -561,7 +567,8 @@ def read_catalogue_sources(
         SourceStatement,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.ee_est.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection = _read_selection(evidence_root, selection_path, input_receipt)
     captures = selection["captures"]
@@ -705,46 +712,11 @@ def read_catalogue_sources(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native table or full catalogue artifact from selected originals."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", required=True)
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-    else:
-        if args.build_inputs is None:
-            raise FatalContractError("Catalogue publication requires explicit build inputs")
-        from rivretrieve._internal.providers.ee_est.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
-
-        sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        catalogue = build_catalogue(
-            sources.native_table,
-            STATION_CATALOGUE_ORIGINS,
-            associations=sources.associations,
-            checked_on=sources.checked_on,
-            provenance=sources.provenance,
-        )
-        write_catalogue(
-            catalogue,
-            output,
-            build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-            native_table=sources.native_table,
-            metadata_fields=STATION_METADATA_FIELDS,
-        )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

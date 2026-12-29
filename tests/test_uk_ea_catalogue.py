@@ -544,11 +544,11 @@ def test_station_condition_fields_state_their_snapshot_date() -> None:
 
 
 def test_declaration_is_live_without_credentials_and_recommends_one_request_in_flight() -> None:
-    from rivretrieve._internal.providers.uk_ea.declaration import declaration
+    from rivretrieve._internal.providers.uk_ea.plugin import PLUGIN
 
-    assert isinstance(declaration.observations, LiveStages)
-    assert declaration.required_credentials == ()
-    (policy,) = declaration.service_policies
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert PLUGIN.required_credentials == ()
+    (policy,) = PLUGIN.service_policies
     assert policy.service_id == "uk_ea.hydrology"
     assert policy.host_origins == ("https://environment.data.gov.uk",)
     assert policy.operations == ("observations", "lookup", "catalogue_capture")

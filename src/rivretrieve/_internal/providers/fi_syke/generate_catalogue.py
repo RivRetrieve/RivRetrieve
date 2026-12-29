@@ -36,10 +36,10 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.fi_syke.series import PRODUCT_DEFINITIONS, SUURE_ID_TO_PRODUCT
 
-PROVIDER_ID = ProviderId("fi_syke")
+from .plugin import PROVIDER_ID as PROVIDER_ID
+from .series import PRODUCT_DEFINITIONS, SUURE_ID_TO_PRODUCT
+
 PROVIDER_NAME = "Finnish Environment Institute (Syke), Hydrologiarajapinta"
 
 NATIVE_SOURCE_SCHEMA = pl.Schema(
@@ -100,11 +100,11 @@ def station_native_table(
     for row in paikka_rows:
         paikka_id = row["Paikka_Id"]
         if isinstance(paikka_id, bool) or not isinstance(paikka_id, int):
-            raise FatalContractError("fi_syke Paikka row has an invalid Paikka_Id")
+            raise FatalContractError(f"{PROVIDER_ID} Paikka row has an invalid Paikka_Id")
         station_id = str(paikka_id)
         product_id = SUURE_ID_TO_PRODUCT.get(_required_int(row["Suure_Id"]))
         if product_id is None:
-            raise FatalContractError(f"fi_syke Paikka row has an unadmitted Suure_Id: {row['Suure_Id']!r}")
+            raise FatalContractError(f"{PROVIDER_ID} Paikka row has an unadmitted Suure_Id: {row['Suure_Id']!r}")
         native_rows.append(
             {
                 "Paikka_Id": station_id,
@@ -128,7 +128,7 @@ def station_native_table(
         )
         assoc_rows.append({"Paikka_Id": station_id, "product_id": product_id})
     if not native_rows:
-        raise FatalContractError("fi_syke Paikka rows produced no stations")
+        raise FatalContractError(f"{PROVIDER_ID} Paikka rows produced no stations")
 
     source = pl.DataFrame(native_rows, schema=NATIVE_SOURCE_SCHEMA).sort("Paikka_Id")
     associations = pl.DataFrame(assoc_rows, schema=ASSOCIATION_SCHEMA)
@@ -138,7 +138,7 @@ def station_native_table(
 def _required_int(value: object) -> int:
     if not isinstance(value, bool) and isinstance(value, int):
         return value
-    raise FatalContractError(f"fi_syke Paikka row has a non-integer Suure_Id: {value!r}")
+    raise FatalContractError(f"{PROVIDER_ID} Paikka row has a non-integer Suure_Id: {value!r}")
 
 
 def _optional_int(value: object, field_name: str) -> int | None:
@@ -146,7 +146,7 @@ def _optional_int(value: object, field_name: str) -> int | None:
         return None
     if not isinstance(value, bool) and isinstance(value, int):
         return value
-    raise FatalContractError(f"fi_syke Paikka row has a non-integer {field_name}: {value!r}")
+    raise FatalContractError(f"{PROVIDER_ID} Paikka row has a non-integer {field_name}: {value!r}")
 
 
 def _ertm_to_etrs89_latitude(easting: object, northing: object) -> float:
@@ -178,7 +178,7 @@ def _ertm_to_etrs89(easting: object, northing: object) -> tuple[float, float]:
         or isinstance(northing, bool)
         or not isinstance(northing, int)
     ):
-        raise FatalContractError("fi_syke ETRS-TM35FIN coordinates must be integers")
+        raise FatalContractError(f"{PROVIDER_ID} ETRS-TM35FIN coordinates must be integers")
     longitude, latitude = _ertm_to_etrs89_transformer().transform(easting, northing)
     return float(longitude), float(latitude)
 
@@ -271,17 +271,17 @@ def build_catalogue(
 ) -> GeneratedFiSykeCatalogue:
     """Assemble the official Finland SYKE offline station and product catalogue."""
     if native_table.data.schema != NATIVE_SCHEMA:
-        raise FatalContractError("fi_syke native table does not have the exact required schema")
+        raise FatalContractError(f"{PROVIDER_ID} native table does not have the exact required schema")
     if native_table.data.is_empty():
-        raise FatalContractError("fi_syke native table must not be empty")
+        raise FatalContractError(f"{PROVIDER_ID} native table must not be empty")
     products = build_products()
     stations = build_stations(native_table)
     enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
     station_products = build_station_products(
         station_ids=stations["station_id"].to_list(), associations=associations, catalogue_date=checked_on
     )
-    if provenance is None or provenance.provider_id != "fi_syke":
-        raise FatalContractError("Official fi_syke catalogue requires its selected acquisition provenance")
+    if provenance is None or provenance.provider_id != str(PROVIDER_ID):
+        raise FatalContractError(f"Official {PROVIDER_ID} catalogue requires its selected acquisition provenance")
     statements = {
         statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
     }
@@ -299,15 +299,16 @@ def build_catalogue(
 def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
     """Build explicit source-series descriptions for packaged fi_syke products."""
     from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
-    from rivretrieve._internal.providers.fi_syke.series import CATALOGUE_IDENTITY_EVIDENCE, physical_facts
     from rivretrieve._internal.source_series import SourceIdentity
+
+    from .series import CATALOGUE_IDENTITY_EVIDENCE, physical_facts
 
     descriptions = [
         SourceDescription(
             product_id=row["product_id"],
             native_coordinate=row["native_id"],
             identity=SourceIdentity(
-                namespace=f"fi_syke/{row['product_id']}",
+                namespace=f"{PROVIDER_ID}/{row['product_id']}",
                 origin="catalogue",
                 description=(
                     "SYKE Hydrologiarajapinta entity set; per-station series identity is resolved by "
@@ -319,7 +320,7 @@ def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
         )
         for row in artifact.products.iter_rows(named=True)
     ]
-    return SourceDescriptions(provider_id="fi_syke", descriptions=tuple(descriptions))
+    return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))
 
 
 def write_catalogue(
@@ -331,7 +332,8 @@ def write_catalogue(
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.fi_syke.origins import (
+
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
@@ -364,7 +366,7 @@ class CatalogueSources:
 def read_catalogue_sources(
     evidence_root: Path,
     *,
-    selection_path: str = "maintenance/catalogue/fi_syke/official/catalogue.json",
+    selection_path: str = f"maintenance/catalogue/{PROVIDER_ID}/official/catalogue.json",
     input_receipt: RetainedInputReceipt,
 ) -> CatalogueSources:
     """Read an explicitly selected offline build after exact member verification.
@@ -399,10 +401,11 @@ def read_catalogue_sources(
         frames_equivalent,
         read_native_table,
     )
-    from rivretrieve._internal.providers.fi_syke import origins
+
+    from . import origins
 
     if selection_path not in {item.consumer_path for item in input_receipt.declaration_inputs}:
-        raise FatalContractError("fi_syke selection requires a selected authored declaration")
+        raise FatalContractError(f"{PROVIDER_ID} selection requires a selected authored declaration")
     verify_retained_input_files(input_receipt, evidence_root)
     selection = json.loads((evidence_root / selection_path).read_bytes())
     selected = {item.consumer_path: item for item in input_receipt.inputs}
@@ -412,10 +415,10 @@ def read_catalogue_sources(
         capture = captures[kind]
         reference = RecordingReference.model_validate(capture["recording"])
         if reference.repository_path != capture["body"]:
-            raise FatalContractError("fi_syke selected body disagrees with recording identity")
+            raise FatalContractError(f"{PROVIDER_ID} selected body disagrees with recording identity")
         member = selected.get(capture["body"])
         if member is None or member.sha256 != reference.sha256:
-            raise FatalContractError("fi_syke original is absent from selected retained inputs")
+            raise FatalContractError(f"{PROVIDER_ID} original is absent from selected retained inputs")
         return (evidence_root / capture["body"]).read_bytes()
 
     paikka_rows: list[dict[str, object]] = []
@@ -433,10 +436,10 @@ def read_catalogue_sources(
     )
 
     native_path = selection["native_table"]
-    native_revision = require_selection_native_revision(selection, provider="fi_syke")
+    native_revision = require_selection_native_revision(selection, provider=str(PROVIDER_ID))
     native_member = selected.get(native_path)
     if native_member is None:
-        raise FatalContractError("fi_syke native table is absent from selected inputs")
+        raise FatalContractError(f"{PROVIDER_ID} native table is absent from selected inputs")
     retained_native = read_native_table(
         evidence_root / native_path,
         expected_sha256=native_member.sha256,
@@ -448,7 +451,7 @@ def read_catalogue_sources(
         approx_float_columns=("latitude_etrs89", "longitude_etrs89"),
         abs_tol=PYPROJ_COORDINATE_ABS_TOL,
     ):
-        raise FatalContractError("fi_syke recomputed native table differs from its separately retained identity")
+        raise FatalContractError(f"{PROVIDER_ID} recomputed native table differs from its separately retained identity")
 
     provenance = origins.build_acquisition_provenance(
         NativeTableIdentity(
@@ -469,37 +472,11 @@ def read_catalogue_sources(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a selected, offline official fi_syke catalogue candidate outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.acquisition_provenance import RetainedInputReceipt
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-    from rivretrieve._internal.providers.fi_syke.origins import STATION_CATALOGUE_ORIGINS
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/fi_syke/official/catalogue.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--build-inputs", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-    output = guard_catalogue_output_dir(args.out, args.evidence_root)
-    evidence_root = args.evidence_root.resolve(strict=True)
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        associations=sources.associations,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

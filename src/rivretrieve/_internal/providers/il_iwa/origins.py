@@ -41,6 +41,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 _ITM_TO_WGS84 = PyprojCrsConversion(
     ConversionName("itm_epsg2039_to_wgs84"),
     source_crs="EPSG:2039",
@@ -61,7 +63,7 @@ _ITM_CRS = ConstantCrsConversion(
 
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("il_iwa")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_id")),
     "latitude": Field(NativeColumn("itm_y"), _ITM_TO_WGS84),
     "longitude": Field(NativeColumn("itm_x"), _ITM_TO_WGS84),
@@ -183,7 +185,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="il_iwa",
+    provider_id=str(PROVIDER_ID),
     issuer="Government Authority for Water and Sewage — Hydrological Service (Israel Water Authority)",
     operator="data.gov.il (Israel National Digital Agency CKAN portal)",
     evidence_description="Selected official Israel Water Authority CKAN DataStore catalogue source",
@@ -196,7 +198,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     forbidden_statement_kinds=("license",),
     carrier_transformation_name="Israel Water Authority source facts to canonical {carrier}",
     terms_transformation_name="Selected hydro_station CC BY and Data.Gov.il Open Data License terms and attribution",
-    provider_transformation_name="RivRetrieve il_iwa identity and offline catalogue capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and offline catalogue capabilities",
 )
 
 
@@ -221,16 +223,16 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/il_iwa/official/selection.json", None),
-    ("maintenance/catalogue/il_iwa/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/il_iwa/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/il_iwa/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/il_iwa/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/il_iwa/annotations.py", "ANNOTATION_SCHEMAS"),
-    ("src/rivretrieve/_internal/providers/il_iwa/series.py", "PRODUCT_SPECS"),
-    ("src/rivretrieve/_internal/providers/il_iwa/series.py", "UNIT_CODE_DEFINITIONS"),
-    ("src/rivretrieve/_internal/providers/il_iwa/series.py", "physical_facts"),
-    ("src/rivretrieve/_internal/providers/il_iwa/series.py", "build_source_descriptions"),
-    ("src/rivretrieve/_internal/providers/il_iwa/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/il_iwa/generate_catalogue.py", "read_catalogue_sources"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "ANNOTATION_SCHEMAS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "UNIT_CODE_DEFINITIONS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "physical_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "build_source_descriptions"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
 )

@@ -19,7 +19,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.nl_rws.series import PRODUCT_BY_ID, PRODUCT_DEFINITIONS
+
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_BY_ID, PRODUCT_DEFINITIONS
 
 _OBSERVED_PROPERTY_UNIT: dict[str, Unit] = {
     "discharge": Unit.M3_S,
@@ -46,7 +48,7 @@ class NlRwsProductCoordinates:
 
     def __post_init__(self) -> None:
         if self.product_id not in PRODUCT_BY_ID:
-            raise FatalContractError(f"Unsupported nl_rws product_id: {self.product_id!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id: {self.product_id!r}")
 
     @property
     def shared_group_key(self) -> tuple[str, str, str]:

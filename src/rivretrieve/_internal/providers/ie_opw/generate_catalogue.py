@@ -33,7 +33,9 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.ie_opw.series import (
+
+from .plugin import PROVIDER_ID
+from .series import (
     COMPLETE_ZIP_BY_PARAM,
     PRODUCT_SPECS,
     YEAR_JSON_BY_PARAM_SHORTNAME,
@@ -443,7 +445,7 @@ def catalogue_tables(
     """Derive canonical `products`, `stations`, and `station_products` tables."""
     station_rows = [
         {
-            "provider_id": "ie_opw",
+            "provider_id": str(PROVIDER_ID),
             "station_id": row["station_no"],
             "latitude": float(row["station_latitude"]),
             "longitude": float(row["station_longitude"]),
@@ -456,7 +458,7 @@ def catalogue_tables(
 
     pair_rows = [
         {
-            "provider_id": "ie_opw",
+            "provider_id": str(PROVIDER_ID),
             "station_id": sid,
             "product_id": pid,
             "availability": availability,
@@ -557,17 +559,16 @@ def build_catalogue(
 ) -> GeneratedIeOpwCatalogue:
     """Assemble the official Ireland OPW catalogue from verified captures and origins."""
     from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
-    from rivretrieve._internal.primitives import ProviderId
 
     products, stations, pairs = catalogue_tables(native_table, associations, checked_on=checked_on)
-    enforce_catalogue_origins(ProviderId("ie_opw"), origins, native_table, stations)
-    if provenance is None or provenance.provider_id != "ie_opw":
+    enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
+    if provenance is None or provenance.provider_id != str(PROVIDER_ID):
         raise FatalContractError("Official OPW catalogue requires selected acquisition provenance")
     statements = {
         statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
     }
     provider_info: dict[str, object] = {
-        "provider_id": "ie_opw",
+        "provider_id": str(PROVIDER_ID),
         "name": "Office of Public Works (OPW)",
         "live_stations": False,
         "live_products": False,
@@ -598,7 +599,8 @@ def write_catalogue(
 ) -> None:
     """Publish deterministic candidate tables through shared publication metadata builder."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.ie_opw.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_NOTICE
+
+    from .origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_NOTICE
 
     publish_catalogue_dir(
         Path(out_dir),
@@ -679,7 +681,8 @@ def read_catalogue_sources(
         SourceStatement,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.ie_opw.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection = _read_selection(evidence_root, selection_path, input_receipt)
     captures = selection["captures"]
@@ -840,46 +843,11 @@ def read_catalogue_sources(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native table or full catalogue artifact from selected originals."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", required=True)
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-    else:
-        if args.build_inputs is None:
-            raise FatalContractError("Catalogue publication requires explicit build inputs")
-        from rivretrieve._internal.providers.ie_opw.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
-
-        sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        catalogue = build_catalogue(
-            sources.native_table,
-            STATION_CATALOGUE_ORIGINS,
-            associations=sources.associations,
-            checked_on=sources.checked_on,
-            provenance=sources.provenance,
-        )
-        write_catalogue(
-            catalogue,
-            output,
-            build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-            native_table=sources.native_table,
-            metadata_fields=STATION_METADATA_FIELDS,
-        )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

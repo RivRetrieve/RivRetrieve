@@ -31,10 +31,12 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 _CRS_EVIDENCE = Evidence("https://waterlevel.ie/geojson/")
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("ie_opw")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_no")),
     "latitude": Field(NativeColumn("station_latitude"), FloatConversion()),
     "longitude": Field(NativeColumn("station_longitude"), FloatConversion()),
@@ -152,7 +154,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="ie_opw",
+    provider_id=str(PROVIDER_ID),
     issuer="Office of Public Works (OPW)",
     evidence_description="Selected OPW Hydro-Data catalogue source",
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
@@ -165,7 +167,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     carrier_transformation_name="OPW Hydro-Data source facts to canonical {carrier}",
     terms_transformation_name="Selected OPW CC BY 4.0 terms and attribution",
     terms_source_facts=("source.provider.terms", "source.provider.attribution"),
-    provider_transformation_name="RivRetrieve ie_opw identity and live observation capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and live observation capabilities",
 )
 
 
@@ -191,18 +193,18 @@ def build_acquisition_provenance(
 NATIVE_TABLE_ACQUISITION_IDS = ("opw-hydro-stations-json", "opw-geojson-root")
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/ie_opw/official/selection.json", None),
-    ("maintenance/catalogue/ie_opw/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/ie_opw/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/ie_opw/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
-    ("src/rivretrieve/_internal/providers/ie_opw/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
-    ("src/rivretrieve/_internal/providers/ie_opw/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/ie_opw/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/ie_opw/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/ie_opw/annotations.py", "IE_OPW_SERIES_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/ie_opw/annotations.py", "IE_OPW_DAILY_STAGE_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/ie_opw/series.py", "PRODUCT_SPECS"),
-    ("src/rivretrieve/_internal/providers/ie_opw/series.py", "catalogue_product_rows"),
-    ("src/rivretrieve/_internal/providers/ie_opw/series.py", "describe_associations"),
-    ("src/rivretrieve/_internal/providers/ie_opw/generate_catalogue.py", "read_catalogue_sources"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "IE_OPW_SERIES_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "IE_OPW_DAILY_STAGE_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "catalogue_product_rows"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "describe_associations"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
 )

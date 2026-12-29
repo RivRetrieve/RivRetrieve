@@ -40,7 +40,7 @@ from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from rivretrieve._internal.providers.ar_ina.plugin import PLUGIN as AR_INA_PLUGIN
 from rivretrieve._internal.providers.ar_ina.series import source_series as ar_ina_series
 from rivretrieve._internal.providers.ee_est.config import EstModelCoordinates, FHydroseireCoordinates
-from rivretrieve._internal.providers.ee_est.declaration import declaration as ee_est_declaration
+from rivretrieve._internal.providers.ee_est.plugin import PLUGIN as EE_EST_PLUGIN
 from rivretrieve._internal.providers.no_nve.declaration import declaration as no_nve_declaration
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.providers.si_arso.config import SiArsoAmpCoordinates, SiArsoArchiveCoordinates
@@ -185,8 +185,8 @@ def test_account_quota_allowance_permitted_only_where_declared() -> None:
 
 
 def test_multi_service_providers_route_plans_by_service_id() -> None:
-    assert isinstance(ee_est_declaration.observations, LiveStages)
-    ee_stages = ee_est_declaration.observations.stages
+    assert isinstance(EE_EST_PLUGIN.observations, LiveStages)
+    ee_stages = EE_EST_PLUGIN.observations.stages
     estmodel_product = next(
         pid for pid, cfg in ee_stages.config.products.items() if isinstance(cfg.coordinates.value, EstModelCoordinates)
     )

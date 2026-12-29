@@ -28,7 +28,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.uk_ea.series import PRODUCT_FACTS
+
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_FACTS
 
 __all__ = [
     "MEASURE_NAMESPACE",
@@ -41,7 +43,7 @@ __all__ = [
 ]
 
 #: Namespace of the published measure ``@id`` that identifies each series.
-MEASURE_NAMESPACE = "uk_ea/measures"
+MEASURE_NAMESPACE = f"{PROVIDER_ID}/measures"
 
 #: Explicit ``_limit`` on every readings request: the documented default, below the 2,000,000-row hard limit.
 READINGS_LIMIT = 100_000
@@ -65,9 +67,9 @@ class UkEaReadingsCoordinates:
 
     def __post_init__(self) -> None:
         if self.product_id not in PRODUCT_FACTS:
-            raise FatalContractError(f"uk_ea has no product {self.product_id!r}")
+            raise FatalContractError(f"{PROVIDER_ID} has no product {self.product_id!r}")
         if self.measure is not None and not self.measure:
-            raise FatalContractError("uk_ea readings coordinates require a non-empty measure")
+            raise FatalContractError(f"{PROVIDER_ID} readings coordinates require a non-empty measure")
 
 
 @dataclass(frozen=True, slots=True)

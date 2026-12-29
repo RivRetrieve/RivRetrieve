@@ -25,14 +25,16 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+
 if TYPE_CHECKING:
     from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 
-PROVIDER_ID = "il_iwa"
-SOURCE_NAMESPACE = "il_iwa.data_gov_il"
+PROVIDER_ID = str(_PROVIDER_ID)
+SOURCE_NAMESPACE = f"{PROVIDER_ID}.data_gov_il"
 
-EV_CKAN_PACKAGES = "catalogue:il_iwa:source.product.ckan_packages"
-EV_SERIES_MEANING = "catalogue:il_iwa:source.product.series_meaning_witnesses"
+EV_CKAN_PACKAGES = f"catalogue:{PROVIDER_ID}:source.product.ckan_packages"
+EV_SERIES_MEANING = f"catalogue:{PROVIDER_ID}:source.product.series_meaning_witnesses"
 _PRODUCT_EVIDENCE: tuple[str, ...] = (EV_CKAN_PACKAGES, EV_SERIES_MEANING)
 
 _SILENT = EvidenceFact(state=EvidenceState.SOURCE_SILENT)
@@ -63,11 +65,7 @@ class IlIwaProductSpec:
     temporal_support: str | None
     timestamp_anchor: str | None
     clipping_axis: ClippingAxis
-    annotation_schema_id: Literal[
-        "il_iwa.level_discharge",
-        "il_iwa.hidrograph",
-        "il_iwa.maxdischarge_yearlyvolume",
-    ]
+    annotation_schema_id: str
     membership_column: str
     available_reason: str
     unknown_reason: str
@@ -87,7 +85,7 @@ PRODUCT_SPECS: tuple[IlIwaProductSpec, ...] = (
         temporal_support=None,
         timestamp_anchor=None,
         clipping_axis=ClippingAxis.CALENDAR_DATE,
-        annotation_schema_id="il_iwa.level_discharge",
+        annotation_schema_id=f"{PROVIDER_ID}.level_discharge",
         membership_column="has_level_discharge_q",
         available_reason="Non-null daily discharge witnessed in retained level_discharge CKAN resources.",
         unknown_reason="No non-null daily discharge witnessed in retained level_discharge CKAN resources.",
@@ -105,7 +103,7 @@ PRODUCT_SPECS: tuple[IlIwaProductSpec, ...] = (
         temporal_support="instantaneous",
         timestamp_anchor="measurement_time",
         clipping_axis=ClippingAxis.SOURCE_TIMESTAMP,
-        annotation_schema_id="il_iwa.hidrograph",
+        annotation_schema_id=f"{PROVIDER_ID}.hidrograph",
         membership_column="has_hidrograph_q",
         available_reason="Non-null event discharge witnessed in retained hidrograph CKAN resources.",
         unknown_reason="No non-null event discharge witnessed in retained hidrograph CKAN resources.",
@@ -123,7 +121,7 @@ PRODUCT_SPECS: tuple[IlIwaProductSpec, ...] = (
         temporal_support="instantaneous",
         timestamp_anchor="measurement_time",
         clipping_axis=ClippingAxis.SOURCE_TIMESTAMP,
-        annotation_schema_id="il_iwa.hidrograph",
+        annotation_schema_id=f"{PROVIDER_ID}.hidrograph",
         membership_column="has_hidrograph_stage",
         available_reason="Non-null event stage witnessed in retained hidrograph CKAN resources.",
         unknown_reason="No non-null event stage witnessed in retained hidrograph CKAN resources.",
@@ -141,7 +139,7 @@ PRODUCT_SPECS: tuple[IlIwaProductSpec, ...] = (
         temporal_support=None,
         timestamp_anchor="start",
         clipping_axis=ClippingAxis.SOURCE_TIMESTAMP,
-        annotation_schema_id="il_iwa.maxdischarge_yearlyvolume",
+        annotation_schema_id=f"{PROVIDER_ID}.maxdischarge_yearlyvolume",
         membership_column="has_maxdischarge_q",
         available_reason="Non-null annual peak discharge witnessed in retained maxdischarge_yearlyvolume CKAN resource.",
         unknown_reason="No non-null annual peak discharge witnessed in retained maxdischarge_yearlyvolume CKAN resource.",
@@ -162,7 +160,7 @@ PRODUCT_SPECS: tuple[IlIwaProductSpec, ...] = (
         temporal_support=None,
         timestamp_anchor="start",
         clipping_axis=ClippingAxis.SOURCE_TIMESTAMP,
-        annotation_schema_id="il_iwa.maxdischarge_yearlyvolume",
+        annotation_schema_id=f"{PROVIDER_ID}.maxdischarge_yearlyvolume",
         membership_column="has_maxdischarge_stage",
         available_reason=(
             "Non-null annual peak concurrent stage witnessed in retained maxdischarge_yearlyvolume CKAN resource."

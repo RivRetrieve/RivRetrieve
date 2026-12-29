@@ -20,17 +20,6 @@ from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, Un
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.is_imo.annotations import (
-    IS_IMO_QUALITY_SCHEMA,
-    build_quality_annotation_columns,
-)
-from rivretrieve._internal.providers.is_imo.series import (
-    EXCLUDED_NON_RIVER_STATIONS,
-    PROVIDER_ID,
-    source_series,
-    spec_for_product,
-    validate_zarr_group_attrs,
-)
 from rivretrieve._internal.source_annotations import AnnotationBundle, ObservationAnnotationTable
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
@@ -42,6 +31,18 @@ from rivretrieve._internal.source_series import (
     SeriesWindow,
     reuse_known_series,
     stable_id,
+)
+
+from .annotations import (
+    IS_IMO_QUALITY_SCHEMA,
+    build_quality_annotation_columns,
+)
+from .plugin import PROVIDER_ID
+from .series import (
+    EXCLUDED_NON_RIVER_STATIONS,
+    source_series,
+    spec_for_product,
+    validate_zarr_group_attrs,
 )
 
 _LZ4_CODEC = pa.Codec("lz4_raw")
@@ -650,7 +651,9 @@ def parse_zarr_chunk(
 def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
     """Satisfy ``PlannedAcquisitionProvider``; ``is_imo`` interprets paired Zarr chunks in ``IsImoRequestPlanner``."""
     del payload, config
-    raise FatalContractError("is_imo Zarr observations require paired time/data interpretation via IsImoRequestPlanner")
+    raise FatalContractError(
+        f"{PROVIDER_ID} Zarr observations require paired time/data interpretation via IsImoRequestPlanner"
+    )
 
 
 __all__ = [

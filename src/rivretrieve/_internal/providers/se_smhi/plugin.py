@@ -1,22 +1,24 @@
-"""Sweden SMHI Hydrological Observations (``se_smhi``) provider declaration."""
+"""Sweden SMHI Hydrological Observations (``se_smhi``) runtime provider plugin descriptor."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
+
+PROVIDER_ID: Final[ProviderId] = ProviderId("se_smhi")
+HYDROOBS_SERVICE_ID: Final[str] = f"{PROVIDER_ID}.hydroobs"
 
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.se_smhi.config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.se_smhi.config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.se_smhi.fetch import SeSmhiRequestPlanner
-    from rivretrieve._internal.providers.se_smhi.parse import parse as _parse
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import SeSmhiRequestPlanner
+    from .parse import parse as _parse
 
     class _Stages:
         """Sweden SMHI live observation stages consumed by the shared engine."""
@@ -31,7 +33,7 @@ def _load_stages() -> type:
 
 
 _HYDROOBS_POLICY = PublisherServicePolicy(
-    service_id="se_smhi.hydroobs",
+    service_id=HYDROOBS_SERVICE_ID,
     host_origins=("https://opendata-download-hydroobs.smhi.se",),
     operations=("observations", "catalogue_capture"),
     recommendations=OperatingRecommendation(
@@ -49,7 +51,9 @@ _HYDROOBS_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("SWE",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),

@@ -307,10 +307,10 @@ def test_dual_active_jaam_kood_keeps_both_source_series_and_collapses_station_pr
 
 
 def test_station_codes_loader_verifies_digest_and_rejects_tampering(tmp_path: Path) -> None:
-    from rivretrieve._internal.providers.ee_est.declaration import _STATION_CODES, _load_station_codes, declaration
+    from rivretrieve._internal.providers.ee_est.plugin import _STATION_CODES, PLUGIN, _load_station_codes
 
     copied = tmp_path / "catalogue"
-    shutil.copytree(declaration.catalogue, copied)
+    shutil.copytree(PLUGIN.catalogue, copied)
     assert _load_station_codes(copied) == _STATION_CODES
 
     sc_path = copied / "station_codes.json"

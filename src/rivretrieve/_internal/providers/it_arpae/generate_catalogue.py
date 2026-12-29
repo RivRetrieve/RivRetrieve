@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -37,13 +36,14 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.it_arpae.origins import (
-    PROVIDER_ID,
+
+from .origins import (
     PROVIDER_NAME,
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_NOTICE,
 )
-from rivretrieve._internal.providers.it_arpae.series import (
+from .plugin import PROVIDER_ID
+from .series import (
     PRODUCT_SPECS,
     SPECS_BY_EVE_COLLECTION,
     build_source_descriptions,
@@ -228,7 +228,7 @@ def _build_station_rows_and_associations(
             if abs(rlon - lon) < 2e-5 and abs(rlat - lat) < 2e-5
         ]
         if not cands:
-            raise FatalContractError(f"it_arpae station {station_id!r} failed to match rt_data/stations")
+            raise FatalContractError(f"{PROVIDER_ID} station {station_id!r} failed to match rt_data/stations")
         preferred = [c for c in cands if (c[2].get("network") == "idrtl9") == is_annali]
         rt_match = sorted(preferred or cands, key=lambda x: (x[0], x[1]))[0][2]
 
@@ -266,7 +266,7 @@ def _build_station_rows_and_associations(
                     wt_matches.append(cand_db_id)
             if len(wt_matches) > 1:
                 raise FatalContractError(
-                    f"Ambiguous it_arpae water temperature match at ({lon_e5}, {lat_e5}) for station {station_id!r}: {wt_matches!r}"
+                    f"Ambiguous {PROVIDER_ID} water temperature match at ({lon_e5}, {lat_e5}) for station {station_id!r}: {wt_matches!r}"
                 )
             if wt_matches:
                 wt_dballe_id = wt_matches[0]
@@ -472,18 +472,20 @@ def read_original(evidence_root: Path, reference: RecordingReference, *, input_r
     """Verify one selected publisher body against ``input_receipt`` before reading it."""
     from rivretrieve._internal.catalogues.inputs import read_original_recording
 
-    return read_original_recording(evidence_root, reference, input_receipt=input_receipt, label="it_arpae original")
+    return read_original_recording(
+        evidence_root, reference, input_receipt=input_receipt, label=f"{PROVIDER_ID} original"
+    )
 
 
 def _read_selection(evidence_root: Path, selection_path: str, input_receipt: RetainedInputReceipt) -> dict:
     from rivretrieve._internal.catalogues.inputs import read_selection_document
 
-    return read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label="it_arpae")
+    return read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label=str(PROVIDER_ID))
 
 
 def _selection_field(selection: Mapping[str, object], key: str) -> object:
     if key not in selection:
-        raise FatalContractError(f"it_arpae selection lacks required key {key!r}")
+        raise FatalContractError(f"{PROVIDER_ID} selection lacks required key {key!r}")
     return selection[key]
 
 
@@ -515,7 +517,7 @@ def _extract_native_captures(
             continue
         reference = RecordingReference.model_validate(capture["recording"])
         if reference.repository_path != capture.get("body"):
-            raise FatalContractError(f"it_arpae capture body disagrees with recording identity for {kind!r}")
+            raise FatalContractError(f"{PROVIDER_ID} capture body disagrees with recording identity for {kind!r}")
         raw = read_original(evidence_root, reference, input_receipt=input_receipt)
         recordings.append(reference)
         timestamps.append(reference.retrieved_at)
@@ -524,15 +526,15 @@ def _extract_native_captures(
             eve_pages.append((int(capture.get("page", len(eve_pages) + 1)), page_doc["_items"]))
         elif kind == "rt_stations":
             if rt_stations is not None:
-                raise FatalContractError("it_arpae selection requires exactly one rt_stations capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one rt_stations capture")
             rt_stations = json.loads(raw.decode("utf-8"))
         elif kind == "rt_archivesummary":
             if archivesummary is not None:
-                raise FatalContractError("it_arpae selection requires exactly one rt_archivesummary capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one rt_archivesummary capture")
             archivesummary = json.loads(raw.decode("utf-8"))
         else:
             if portata_bytes is not None:
-                raise FatalContractError("it_arpae selection requires exactly one portata_istantanea capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one portata_istantanea capture")
             portata_bytes = raw
             portata_retrieved_at = reference.retrieved_at
 
@@ -543,7 +545,7 @@ def _extract_native_captures(
         or portata_bytes is None
         or portata_retrieved_at is None
     ):
-        raise FatalContractError("it_arpae selection lacks required native captures")
+        raise FatalContractError(f"{PROVIDER_ID} selection lacks required native captures")
     ordered_pages = [items for _, items in sorted(eve_pages, key=lambda x: x[0])]
     latest_ts = max(timestamps)
     return (
@@ -585,7 +587,8 @@ def read_catalogue_sources(
 ) -> CatalogueSources:
     """Recompute native rows, associations, metadata, and provenance offline from selected originals."""
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.it_arpae.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection = _read_selection(evidence_root, selection_path, input_receipt)
     captures = selection["captures"]
@@ -604,14 +607,16 @@ def read_catalogue_sources(
         or not isinstance(raw_statements, list)
         or not isinstance(raw_checked_on, str)
     ):
-        raise FatalContractError("it_arpae selection contains invalid metadata types")
+        raise FatalContractError(f"{PROVIDER_ID} selection contains invalid metadata types")
     try:
         checked_on = date.fromisoformat(raw_checked_on)
     except ValueError as exc:
-        raise FatalContractError(f"it_arpae selection checked_on is not valid ISO date: {raw_checked_on!r}") from exc
+        raise FatalContractError(
+            f"{PROVIDER_ID} selection checked_on is not valid ISO date: {raw_checked_on!r}"
+        ) from exc
 
     if native_path not in selected:
-        raise FatalContractError("it_arpae native table is absent from selected inputs")
+        raise FatalContractError(f"{PROVIDER_ID} native table is absent from selected inputs")
     member = selected[native_path]
     native = read_native_table(
         evidence_root / native_path, expected_sha256=member.sha256, expected_byte_size=member.byte_size
@@ -633,17 +638,17 @@ def read_catalogue_sources(
         retrieved_at,
     ).data
     if not native.data.equals(reconstructed):
-        raise FatalContractError("it_arpae retained native differs from selected original reconstruction")
+        raise FatalContractError(f"{PROVIDER_ID} retained native differs from selected original reconstruction")
 
     for capture in captures:
         kind = capture.get("kind")
         if kind in {"eve_stations", "rt_stations", "rt_archivesummary", "portata_istantanea"}:
             continue
         if kind not in {"eve_datasets", "terms", "dballe_tranges"}:
-            raise FatalContractError(f"Unknown capture kind {kind!r} in it_arpae selection")
+            raise FatalContractError(f"Unknown capture kind {kind!r} in {PROVIDER_ID} selection")
         reference = RecordingReference.model_validate(capture["recording"])
         if reference.repository_path != capture.get("body"):
-            raise FatalContractError(f"it_arpae capture body disagrees with recording identity for {kind!r}")
+            raise FatalContractError(f"{PROVIDER_ID} capture body disagrees with recording identity for {kind!r}")
         read_original(evidence_root, reference, input_receipt=input_receipt)
         recordings.append(reference)
 
@@ -681,11 +686,10 @@ def build_catalogue(
 ) -> GeneratedItArpaeCatalogue:
     """Assemble the official ``it_arpae`` v3 catalogue from verified native rows, origins, and associations."""
     from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
-    from rivretrieve._internal.primitives import ProviderId
 
     stations = pl.DataFrame(
         {
-            "provider_id": [PROVIDER_ID] * native_table.data.height,
+            "provider_id": [str(PROVIDER_ID)] * native_table.data.height,
             "station_id": native_table.data["station_id"].to_list(),
             "latitude": native_table.data["latitude"].to_list(),
             "longitude": native_table.data["longitude"].to_list(),
@@ -693,14 +697,14 @@ def build_catalogue(
         },
         schema=STATION_CATALOG_SCHEMA.polars_schema,
     ).sort("station_id")
-    enforce_catalogue_origins(ProviderId(PROVIDER_ID), origins, native_table, stations)
-    if provenance is None or provenance.provider_id != PROVIDER_ID:
-        raise FatalContractError("Official it_arpae catalogue requires selected acquisition provenance")
+    enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
+    if provenance is None or provenance.provider_id != str(PROVIDER_ID):
+        raise FatalContractError(f"Official {PROVIDER_ID} catalogue requires selected acquisition provenance")
 
     products = pl.DataFrame(
         [
             product_row(
-                PROVIDER_ID,
+                str(PROVIDER_ID),
                 spec.product_id,
                 product_native_coordinate(spec),
                 product_physical_facts(spec),
@@ -712,7 +716,7 @@ def build_catalogue(
 
     station_products = (
         associations.with_columns(
-            pl.lit(PROVIDER_ID).cast(pl.String).alias("provider_id"),
+            pl.lit(str(PROVIDER_ID)).cast(pl.String).alias("provider_id"),
             pl.lit(checked_on).cast(pl.Date).alias("last_catalogue_check"),
         )
         .select(list(STATION_PRODUCT_CATALOG_SCHEMA.polars_schema.keys()))
@@ -724,7 +728,7 @@ def build_catalogue(
         statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
     }
     provider_info: dict[str, object] = {
-        "provider_id": PROVIDER_ID,
+        "provider_id": str(PROVIDER_ID),
         "name": PROVIDER_NAME,
         "live_stations": False,
         "live_products": False,
@@ -757,17 +761,8 @@ def build_catalogue(
     )
 
 
-def write_catalogue(
-    catalogue: GeneratedItArpaeCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-    metadata_fields: tuple[StationMetadataField, ...] = (),
-) -> None:
-    """Publish deterministic v3 ``it_arpae`` catalogue tables, metadata, ``station_codes.json``, and descriptor."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
+def build_station_codes_bytes(native_table: NativeTable) -> bytes:
+    """Serialize deterministic packaged ``station_codes.json`` bytes from ``native_table``."""
     station_codes: dict[str, dict[str, object]] = {}
     for row in native_table.data.sort("station_id").iter_rows(named=True):
         entry: dict[str, object] = {
@@ -783,7 +778,20 @@ def write_catalogue(
         if row["water_temperature_dballe_id"] is not None:
             entry["water_temperature_dballe_id"] = row["water_temperature_dballe_id"]
         station_codes[str(row["station_id"])] = entry
-    station_codes_bytes = (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    return (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def write_catalogue(
+    catalogue: GeneratedItArpaeCatalogue,
+    out_dir: Path | str,
+    *,
+    build_inputs: CatalogueBuildInputs,
+    native_table: NativeTable,
+    metadata_fields: tuple[StationMetadataField, ...] = (),
+) -> None:
+    """Publish deterministic v3 ``it_arpae`` catalogue tables, metadata, ``station_codes.json``, and descriptor."""
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
+
     publish_catalogue_dir(
         Path(out_dir),
         provider_info=catalogue.provider_info,
@@ -797,52 +805,17 @@ def write_catalogue(
         metadata_fields=metadata_fields,
         station_metadata_notice=STATION_METADATA_NOTICE,
         source_descriptions=catalogue.source_descriptions,
-        extra_files={"station_codes.json": station_codes_bytes},
+        extra_files={"station_codes.json": build_station_codes_bytes(native_table)},
     )
 
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native table or full v3 catalogue offline from selected originals."""
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-    from rivretrieve._internal.catalogues.native import write_native_table
-    from rivretrieve._internal.providers.it_arpae.origins import STATION_METADATA_FIELDS
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", required=True)
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("it_arpae catalogue publication requires explicit --build-inputs")
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        associations=sources.associations,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 __all__ = [
@@ -854,6 +827,7 @@ __all__ = [
     "CatalogueSources",
     "GeneratedItArpaeCatalogue",
     "build_catalogue",
+    "build_station_codes_bytes",
     "main",
     "read_catalogue_sources",
     "read_native_sources",

@@ -12,26 +12,8 @@ from typing import cast
 
 from rivretrieve._internal.engine import Payload, ProviderConfig
 from rivretrieve._internal.issues import Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.il_iwa.annotations import (
-    IL_IWA_HIDROGRAPH_SCHEMA,
-    IL_IWA_LEVEL_DISCHARGE_SCHEMA,
-    IL_IWA_MAXDISCHARGE_SCHEMA,
-)
-from rivretrieve._internal.providers.il_iwa.config import (
-    IlIwaPackageLookupCoordinates,
-    IlIwaPackageName,
-    IlIwaResourceRouteCoordinates,
-)
-from rivretrieve._internal.providers.il_iwa.series import (
-    PROVIDER_ID,
-    SPECS_BY_PRODUCT_ID,
-    level_discharge_ld1_physical_facts,
-    physical_facts,
-    source_series_for_facts,
-    validate_station_id,
-)
 from rivretrieve._internal.source_annotations import AnnotationBundle, ObservationAnnotationTable
 from rivretrieve._internal.source_series import (
     ClippingAxis,
@@ -46,6 +28,26 @@ from rivretrieve._internal.source_series import (
     SourceSeries,
     reuse_known_series,
     stable_id,
+)
+
+from .annotations import (
+    IL_IWA_HIDROGRAPH_SCHEMA,
+    IL_IWA_LEVEL_DISCHARGE_SCHEMA,
+    IL_IWA_MAXDISCHARGE_SCHEMA,
+)
+from .config import (
+    IlIwaPackageLookupCoordinates,
+    IlIwaPackageName,
+    IlIwaResourceRouteCoordinates,
+)
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+from .series import (
+    PROVIDER_ID,
+    SPECS_BY_PRODUCT_ID,
+    level_discharge_ld1_physical_facts,
+    physical_facts,
+    source_series_for_facts,
+    validate_station_id,
 )
 
 _LD_RANGE_RE = re.compile(r"(?<!\d)(\d{4})\s+עד\s+(\d{4})(?!\d)")
@@ -406,7 +408,7 @@ def failed_parsed_series(
         severity="error",
         code=code,
         message=reason,
-        provider_id=ProviderId(PROVIDER_ID),
+        provider_id=_PROVIDER_ID,
         details={"station_id": station, "product_id": str(product)},
     )
     inv = InventorySnapshot(

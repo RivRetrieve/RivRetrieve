@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 ESTMODEL_SWAGGER_URL = "https://app.swaggerhub.com/apis/estmodel/estmodel-api/1.0.0"
 
 QUALITY_FLAG_VALUES: tuple[str, ...] = ("BELOW_LOQ", "OUTLIER", "UNCHECKED")
@@ -24,8 +26,8 @@ QUALITY_FLAG_FIELD = AnnotationField(
 )
 
 EE_EST_ESTMODEL_SCHEMA = AnnotationSchema(
-    schema_id="ee_est.estmodel",
-    provider_id="ee_est",
+    schema_id=f"{PROVIDER_ID}.estmodel",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(QUALITY_FLAG_FIELD,),
 )

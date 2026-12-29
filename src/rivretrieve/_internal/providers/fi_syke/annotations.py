@@ -2,11 +2,13 @@
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 FI_SYKE_URL = "https://www.syke.fi/en-US/Open_information/Open_web_services"
 
 FI_SYKE_OBSERVATIONS_SCHEMA = AnnotationSchema(
-    schema_id="fi_syke.observations",
-    provider_id="fi_syke",
+    schema_id=f"{PROVIDER_ID}.observations",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(

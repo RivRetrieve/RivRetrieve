@@ -165,7 +165,7 @@ def test_il_iwa_discovery_and_policy_keep_live_stages_lazy() -> None:
     env["PYTHONPATH"] = str(repo_root / "src")
     script = (
         "import sys, rivretrieve as rr\n"
-        "import rivretrieve._internal.providers.il_iwa.declaration\n"
+        "import rivretrieve._internal.providers.il_iwa.plugin\n"
         "rr.providers()\n"
         "rr.find(provider='il_iwa', station='2105')\n"
         "rr.policy('il_iwa')\n"

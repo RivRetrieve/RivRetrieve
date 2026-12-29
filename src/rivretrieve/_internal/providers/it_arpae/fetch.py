@@ -19,20 +19,8 @@ from rivretrieve._internal.engine import (
     narrow_payload_for_pair,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.it_arpae.config import (
-    ItArpaeEveCoordinates,
-    ItArpaePortataIstantaneaCoordinates,
-    ItArpaeRtDataCoordinates,
-)
-from rivretrieve._internal.providers.it_arpae.parse import (
-    ItArpaeStationCodeEntry,
-    decode_eve_page_with_meta,
-    parse_eve_items,
-    parse_group,
-)
-from rivretrieve._internal.providers.it_arpae.series import source_series, validate_station_id
 from rivretrieve._internal.request_planning import (
     BatchPageStep,
     BatchPaginationSpec,
@@ -45,6 +33,20 @@ from rivretrieve._internal.request_planning import (
 )
 from rivretrieve._internal.source_series import TimeAxis, reuse_known_series
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
+
+from .config import (
+    ItArpaeEveCoordinates,
+    ItArpaePortataIstantaneaCoordinates,
+    ItArpaeRtDataCoordinates,
+)
+from .parse import (
+    ItArpaeStationCodeEntry,
+    decode_eve_page_with_meta,
+    parse_eve_items,
+    parse_group,
+)
+from .plugin import DATI_SIMC_SERVICE_ID, EVE_REST_SERVICE_ID, PROVIDER_ID, RT_DATA_SERVICE_ID
+from .series import source_series, validate_station_id
 
 EVE_REST_BASE_URL = "https://apps.arpae.it/REST"
 PORTATA_ISTANTANEA_URL = "https://dati-simc.arpae.it/opendata/osservati/portata_istantanea/portata_istantanea.json"
@@ -122,7 +124,7 @@ class _EvePageStepper:
         del config
         coords = payload.source_coordinates.value
         if not isinstance(coords, ItArpaeEveCoordinates):
-            raise FatalContractError(f"it_arpae Eve payload has invalid source coordinates: {coords!r}")
+            raise FatalContractError(f"{PROVIDER_ID} Eve payload has invalid source coordinates: {coords!r}")
         consumer = consumers[0]
         station_id = validate_station_id(consumer.station)
         station_entry = self.station_codes.get(station_id)
@@ -150,7 +152,7 @@ class _EvePageStepper:
                 code="source.unsupported_structure",
                 message=reason,
                 details={"station_id": station_id, "product_id": str(consumer.product)},
-                provider_id=ProviderId("it_arpae"),
+                provider_id=PROVIDER_ID,
             )
             return BatchPageStep(
                 interpretations={},
@@ -162,15 +164,15 @@ class _EvePageStepper:
         params = payload.origin.request_parameters
         raw_page = "1" if isinstance(params, UnknownOriginFact) else params.get("page", "1")
         if isinstance(raw_page, bool) or not isinstance(raw_page, (int, str)):
-            raise FatalContractError(f"it_arpae Eve request page parameter must be an integer: {raw_page!r}")
+            raise FatalContractError(f"{PROVIDER_ID} Eve request page parameter must be an integer: {raw_page!r}")
         try:
             current_page = int(raw_page)
         except ValueError as error:
             raise FatalContractError(
-                f"it_arpae Eve request page parameter is not a valid integer: {raw_page!r}"
+                f"{PROVIDER_ID} Eve request page parameter is not a valid integer: {raw_page!r}"
             ) from error
         if current_page < 1:
-            raise FatalContractError(f"it_arpae Eve request page parameter must be >= 1: {current_page!r}")
+            raise FatalContractError(f"{PROVIDER_ID} Eve request page parameter must be >= 1: {current_page!r}")
         effective_max = meta_max_results if meta_max_results is not None else EVE_MAX_RESULTS
         next_request: TransportRequest | None = None
         cursor_key: Hashable | None = None
@@ -223,11 +225,15 @@ class ItArpaeRequestPlanner:
             try:
                 configured = config.products[need.product]
             except KeyError as error:
-                raise FatalContractError(f"it_arpae product is absent from provider config: {need.product}") from error
+                raise FatalContractError(
+                    f"{PROVIDER_ID} product is absent from provider config: {need.product}"
+                ) from error
             coords = configured.coordinates.value
             if isinstance(coords, ItArpaeEveCoordinates):
                 if not need.rendered:
-                    raise FatalContractError(f"it_arpae Eve REST product requires rendered windows: {need.product}")
+                    raise FatalContractError(
+                        f"{PROVIDER_ID} Eve REST product requires rendered windows: {need.product}"
+                    )
                 for rendered in need.rendered:
                     bounds, start_dt, end_dt = _eve_bounds_from_rendered(rendered, need.fetch_window)
                     requests.append(
@@ -243,7 +249,7 @@ class ItArpaeRequestPlanner:
             elif isinstance(coords, ItArpaePortataIstantaneaCoordinates):
                 if clean_station not in self._station_codes and "/" not in clean_station:
                     raise FatalContractError(
-                        f"it_arpae portata_istantanea route lacks packaged station code for {clean_station!r}"
+                        f"{PROVIDER_ID} portata_istantanea route lacks packaged station code for {clean_station!r}"
                     )
                 portata_by_window.setdefault(need.fetch_window, []).append(need)
             elif isinstance(coords, ItArpaeRtDataCoordinates):
@@ -255,7 +261,7 @@ class ItArpaeRequestPlanner:
                     )
                 )
             else:
-                raise FatalContractError(f"it_arpae product has invalid source coordinates: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
 
         for portata_window, portata_consumers in portata_by_window.items():
             consumers = tuple(portata_consumers)
@@ -274,7 +280,7 @@ class ItArpaeRequestPlanner:
                     fetch_window=portata_window,
                     acquisition_axis=TimeAxis.NATIVE,
                     failure_targets=targets,
-                    service_id="it_arpae.dati_simc",
+                    service_id=DATI_SIMC_SERVICE_ID,
                     interpret_group=lambda payload, pair_payloads, cfg, _known=known, _codes=station_codes: parse_group(
                         payload,
                         pair_payloads,
@@ -304,7 +310,7 @@ class ItArpaeRequestPlanner:
             fetch_window=bounds,
             acquisition_axis=TimeAxis.NATIVE,
             failure_targets=failure_targets_for_consumers((need,)),
-            service_id="it_arpae.eve_rest",
+            service_id=EVE_REST_SERVICE_ID,
             pagination=self._eve_pagination,
         )
 
@@ -324,10 +330,12 @@ class ItArpaeRequestPlanner:
         elif "/" in station_id:
             dballe_id = station_id
         else:
-            raise FatalContractError(f"it_arpae rt_data route lacks packaged DB-All.e station code for {station_id!r}")
+            raise FatalContractError(
+                f"{PROVIDER_ID} rt_data route lacks packaged DB-All.e station code for {station_id!r}"
+            )
 
         if len(need.rendered) != 1 or need.rendered[0].stop is None:
-            raise FatalContractError("it_arpae rt_data route requires one inclusive rendered date window")
+            raise FatalContractError(f"{PROVIDER_ID} rt_data route requires one inclusive rendered date window")
         rendered = need.rendered[0]
         url = f"{RT_DATA_TIMESERIES_BASE_URL}/{dballe_id}/{coords.variable_path}/{rendered.start}/{rendered.stop}"
         return PlannedObservationRequest(
@@ -341,7 +349,7 @@ class ItArpaeRequestPlanner:
             fetch_window=need.fetch_window,
             acquisition_axis=TimeAxis.NATIVE,
             failure_targets=failure_targets_for_consumers((need,)),
-            service_id="it_arpae.rt_data",
+            service_id=RT_DATA_SERVICE_ID,
         )
 
 

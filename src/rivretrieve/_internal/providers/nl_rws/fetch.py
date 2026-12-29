@@ -12,8 +12,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.nl_rws.config import NlRwsProductCoordinates
-from rivretrieve._internal.providers.nl_rws.parse import parse_group
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -27,13 +25,17 @@ from rivretrieve._internal.transport import (
     TransportRequest,
 )
 
+from .config import NlRwsProductCoordinates
+from .parse import parse_group
+from .plugin import PROVIDER_ID, SERVICE_ID
+
 _OBSERVATIONS_URL = "https://ddapi20-waterwebservices.rijkswaterstaat.nl/ONLINEWAARNEMINGENSERVICES/OphalenWaarnemingen"
 
 
 def _coordinates(product: ProductId, config: ProviderConfig) -> NlRwsProductCoordinates:
     value = config.products[product].coordinates.value
     if not isinstance(value, NlRwsProductCoordinates):
-        raise FatalContractError(f"nl_rws product {product!r} has unexpected coordinates: {value!r}")
+        raise FatalContractError(f"{PROVIDER_ID} product {product!r} has unexpected coordinates: {value!r}")
     return value
 
 
@@ -95,7 +97,7 @@ class NlRwsRequestPlanner:
             coords = _coordinates(need.product, config)
             for window in need.rendered:
                 if window.bounds is None or window.stop is None:
-                    raise FatalContractError("nl_rws requires engine-established window bounds and stop")
+                    raise FatalContractError(f"{PROVIDER_ID} requires engine-established window bounds and stop")
                 groups.setdefault((need.station, coords.shared_group_key, window), []).append(need)
 
         requests: list[PlannedObservationRequest] = []
@@ -117,7 +119,7 @@ class NlRwsRequestPlanner:
                     ),
                     source_coordinates=SourceCoordinates(primary_coords),
                     fetch_window=window.bounds,
-                    service_id="nl_rws.ddapi20",
+                    service_id=SERVICE_ID,
                     interpret_group=parse_group if len(consumers) > 1 else None,
                 )
             )

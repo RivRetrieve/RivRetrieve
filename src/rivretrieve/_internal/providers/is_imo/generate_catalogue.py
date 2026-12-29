@@ -23,7 +23,6 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
 from rivretrieve._internal.catalogues.inputs import (
-    guard_catalogue_output_dir,
     read_original_recording,
     read_selection_document,
     selected_supporting_inputs_from_captures,
@@ -47,20 +46,21 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.is_imo.origins import (
+
+from .origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
 )
-from rivretrieve._internal.providers.is_imo.series import (
+from .plugin import PROVIDER_ID
+from .series import (
     EXCLUDED_NON_RIVER_STATIONS,
     PRODUCT_SPECS,
-    PROVIDER_ID,
     ProductSpec,
     catalogue_product_rows,
     describe_catalogue_series,
 )
-from rivretrieve._internal.providers.is_imo.series import (
+from .series import (
     SPECS_BY_PAIR as _SPEC_BY_PAIR,
 )
 
@@ -72,6 +72,7 @@ __all__ = [
     "IsImoCatalogueSources",
     "ProductSpec",
     "build_catalogue",
+    "build_station_codes_bytes",
     "main",
     "read_catalogue_sources",
     "read_native_sources",
@@ -154,7 +155,7 @@ def _raw_optional_str(value: object, *, label: str) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str):
-        raise FatalContractError(f"is_imo {label} must be string or null, got {type(value).__name__}")
+        raise FatalContractError(f"{PROVIDER_ID} {label} must be string or null, got {type(value).__name__}")
     return value
 
 
@@ -163,7 +164,7 @@ def _to_optional_float(value: object, *, label: str) -> float | None:
         return None
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
-    raise FatalContractError(f"is_imo {label} must be float/int/null, got {type(value).__name__}")
+    raise FatalContractError(f"{PROVIDER_ID} {label} must be float/int/null, got {type(value).__name__}")
 
 
 def _to_date(value: object, *, label: str) -> date | None:
@@ -173,7 +174,7 @@ def _to_date(value: object, *, label: str) -> date | None:
         return value.date()
     if isinstance(value, date):
         return value
-    raise FatalContractError(f"is_imo {label} must be datetime/date/null, got {type(value).__name__}")
+    raise FatalContractError(f"{PROVIDER_ID} {label} must be datetime/date/null, got {type(value).__name__}")
 
 
 def station_native_table(
@@ -210,37 +211,39 @@ def station_native_table(
     for label, df in frames:
         missing = sorted(required_cols - set(df.columns))
         if missing:
-            raise FatalContractError(f"is_imo {label} filter Parquet missing required columns: {', '.join(missing)}")
+            raise FatalContractError(
+                f"{PROVIDER_ID} {label} filter Parquet missing required columns: {', '.join(missing)}"
+            )
         pub = df.filter(pl.col("external_web_visible") == True)  # noqa: E712
         for row in pub.iter_rows(named=True):
             station_no = row["station_no"]
             if not isinstance(station_no, str) or not station_no.strip():
-                raise FatalContractError(f"is_imo {label} row has invalid station_no: {station_no!r}")
+                raise FatalContractError(f"{PROVIDER_ID} {label} row has invalid station_no: {station_no!r}")
             if station_no in EXCLUDED_NON_RIVER_STATIONS:
                 continue
 
             param = row["stationparameter_name"]
             short = row["ts_shortname"]
             if not isinstance(param, str) or not isinstance(short, str):
-                raise FatalContractError(f"is_imo station {station_no!r} has non-string parameter/shortname")
+                raise FatalContractError(f"{PROVIDER_ID} station {station_no!r} has non-string parameter/shortname")
             spec = _SPEC_BY_PAIR.get((param, short))
             if spec is None:
                 raise FatalContractError(
-                    f"is_imo station {station_no!r} has unrecognized series pair ({param!r}, {short!r})"
+                    f"{PROVIDER_ID} station {station_no!r} has unrecognized series pair ({param!r}, {short!r})"
                 )
 
             series_key = (station_no, param, short)
             if series_key in seen_series:
-                raise FatalContractError(f"is_imo duplicate series pair {series_key!r}")
+                raise FatalContractError(f"{PROVIDER_ID} duplicate series pair {series_key!r}")
             seen_series.add(series_key)
 
             station_name = row["station_name"]
             if not isinstance(station_name, str) or not station_name.strip():
-                raise FatalContractError(f"is_imo station {station_no!r} has blank station_name")
+                raise FatalContractError(f"{PROVIDER_ID} station {station_no!r} has blank station_name")
             lat_raw = row["station_latitude"]
             lon_raw = row["station_longitude"]
             if lat_raw is None or lon_raw is None:
-                raise FatalContractError(f"is_imo station {station_no!r} is missing coordinates")
+                raise FatalContractError(f"{PROVIDER_ID} station {station_no!r} is missing coordinates")
             lat = float(lat_raw)
             lon = float(lon_raw)
             if not (
@@ -248,7 +251,7 @@ def station_native_table(
                 and _ICELAND_LON_BOUNDS[0] <= lon <= _ICELAND_LON_BOUNDS[1]
             ):
                 raise FatalContractError(
-                    f"is_imo station {station_no!r} coordinates outside Iceland bounds: ({lat}, {lon})"
+                    f"{PROVIDER_ID} station {station_no!r} coordinates outside Iceland bounds: ({lat}, {lon})"
                 )
 
             base_attrs: dict[str, object] = {
@@ -279,7 +282,7 @@ def station_native_table(
                 for attr_name, attr_val in base_attrs.items():
                     if existing[attr_name] != attr_val:
                         raise FatalContractError(
-                            f"is_imo station {station_no!r} has inconsistent {attr_name!r} across filter Parquets: "
+                            f"{PROVIDER_ID} station {station_no!r} has inconsistent {attr_name!r} across filter Parquets: "
                             f"{existing[attr_name]!r} != {attr_val!r}"
                         )
 
@@ -287,13 +290,13 @@ def station_native_table(
             end_d = _to_date(row["ts_last_timestamp"], label="ts_last_timestamp")
             if (start_d is None) != (end_d is None):
                 raise FatalContractError(
-                    f"is_imo station {station_no!r} product {spec.product_id!r} has partial record bounds: "
+                    f"{PROVIDER_ID} station {station_no!r} product {spec.product_id!r} has partial record bounds: "
                     f"start={start_d!r}, end={end_d!r}"
                 )
             if start_d is not None and end_d is not None:
                 if start_d > end_d:
                     raise FatalContractError(
-                        f"is_imo station {station_no!r} product {spec.product_id!r} has start > end: {start_d} > {end_d}"
+                        f"{PROVIDER_ID} station {station_no!r} product {spec.product_id!r} has start > end: {start_d} > {end_d}"
                     )
                 existing[spec.status_column] = "available"
                 existing[spec.start_column] = start_d
@@ -360,7 +363,9 @@ def _build_station_products(native_table: NativeTable, checked_on: date) -> Stat
                     }
                 )
             else:
-                raise FatalContractError(f"is_imo unexpected status {status!r} for {station_id!r} {spec.product_id!r}")
+                raise FatalContractError(
+                    f"{PROVIDER_ID} unexpected status {status!r} for {station_id!r} {spec.product_id!r}"
+                )
     return (
         pl.DataFrame(rows, schema=STATION_PRODUCT_CATALOG_SCHEMA.polars_schema)
         .with_columns(pl.col("availability").cast(AvailabilityDtype))
@@ -421,6 +426,30 @@ def build_catalogue(
     )
 
 
+def build_station_codes_bytes(native_table: NativeTable, *, expected_station_count: int) -> bytes:
+    """Validate and serialize deterministic packaged ``station_codes.json`` bytes."""
+    station_codes: dict[str, str] = {}
+    for station_id, site_no in native_table.data.select("station_no", "site_no").sort("station_no").iter_rows():
+        if not isinstance(station_id, str) or not station_id.strip():
+            raise FatalContractError(f"{PROVIDER_ID} station_codes.json invalid station_no: {station_id!r}")
+        if (
+            not isinstance(site_no, str)
+            or not site_no
+            or not site_no.isascii()
+            or site_no.strip() != site_no
+            or any(ch in "/?#" or ch.isspace() for ch in site_no)
+        ):
+            raise FatalContractError(
+                f"{PROVIDER_ID} station {station_id!r} lacks valid URL-safe ASCII site_no: {site_no!r}"
+            )
+        station_codes[station_id] = site_no
+    if len(station_codes) != expected_station_count:
+        raise FatalContractError(
+            f"{PROVIDER_ID} station_codes.json count ({len(station_codes)}) does not match stations ({expected_station_count})"
+        )
+    return (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+
+
 def write_catalogue(
     catalogue: GeneratedIsImoCatalogue,
     destination: Path | str,
@@ -430,24 +459,10 @@ def write_catalogue(
     metadata_fields: Sequence[StationMetadataField] = STATION_METADATA_FIELDS,
 ) -> None:
     """Publish verified format-v4 ``is_imo`` catalogue artifacts and ``station_codes.json`` to ``destination``."""
-    station_codes: dict[str, str] = {}
-    for station_id, site_no in native_table.data.select("station_no", "site_no").sort("station_no").iter_rows():
-        if not isinstance(station_id, str) or not station_id.strip():
-            raise FatalContractError(f"is_imo station_codes.json invalid station_no: {station_id!r}")
-        if (
-            not isinstance(site_no, str)
-            or not site_no
-            or not site_no.isascii()
-            or site_no.strip() != site_no
-            or any(ch in "/?#" or ch.isspace() for ch in site_no)
-        ):
-            raise FatalContractError(f"is_imo station {station_id!r} lacks valid URL-safe ASCII site_no: {site_no!r}")
-        station_codes[station_id] = site_no
-    if len(station_codes) != catalogue.stations.height:
-        raise FatalContractError(
-            f"is_imo station_codes.json count ({len(station_codes)}) does not match stations ({catalogue.stations.height})"
-        )
-    station_codes_bytes = (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    station_codes_bytes = build_station_codes_bytes(
+        native_table,
+        expected_station_count=catalogue.stations.height,
+    )
     publish_catalogue_dir(
         Path(destination),
         provider_info=catalogue.provider_info,
@@ -470,7 +485,7 @@ def _read_selection_and_originals(
 ) -> tuple[dict[str, object], tuple[RecordingReference, ...], NativeTable]:
     selection = cast(
         "dict[str, object]",
-        read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label="is_imo"),
+        read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label=str(PROVIDER_ID)),
     )
     captures = cast("list[dict[str, object]]", selection["captures"])
 
@@ -484,33 +499,33 @@ def _read_selection_and_originals(
         kind = str(cap["kind"])
         rec = RecordingReference.model_validate(cap["recording"])
         if rec.repository_path != cap["body"]:
-            raise FatalContractError(f"is_imo selected body disagrees with recording identity for {kind!r}")
+            raise FatalContractError(f"{PROVIDER_ID} selected body disagrees with recording identity for {kind!r}")
         body_bytes = read_original_recording(
             evidence_root,
             rec,
             input_receipt=input_receipt,
-            label="is_imo original",
+            label=f"{PROVIDER_ID} original",
         )
         recordings.append(rec)
         if kind == "filter_discharge":
             if discharge_df is not None:
-                raise FatalContractError("is_imo selection requires exactly one 'filter_discharge' capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one 'filter_discharge' capture")
             discharge_df = pl.read_parquet(io.BytesIO(body_bytes))
             retrieved_at = RetrievedAt(rec.retrieved_at)
         elif kind == "filter_level":
             if level_df is not None:
-                raise FatalContractError("is_imo selection requires exactly one 'filter_level' capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one 'filter_level' capture")
             level_df = pl.read_parquet(io.BytesIO(body_bytes))
         elif kind == "filter_temperature":
             if temperature_df is not None:
-                raise FatalContractError("is_imo selection requires exactly one 'filter_temperature' capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one 'filter_temperature' capture")
             temperature_df = pl.read_parquet(io.BytesIO(body_bytes))
         elif kind not in _AUXILIARY_CAPTURE_KINDS:
-            raise FatalContractError(f"Unsupported is_imo capture kind {kind!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} capture kind {kind!r}")
 
     if discharge_df is None or level_df is None or temperature_df is None or retrieved_at is None:
         raise FatalContractError(
-            "is_imo selection requires 'filter_discharge', 'filter_level', and 'filter_temperature' captures"
+            f"{PROVIDER_ID} selection requires 'filter_discharge', 'filter_level', and 'filter_temperature' captures"
         )
 
     reconstructed = station_native_table(
@@ -544,7 +559,8 @@ def read_catalogue_sources(
         NativeTableIdentity,
         SourceStatement,
     )
-    from rivretrieve._internal.providers.is_imo.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection, recordings, reconstructed = _read_selection_and_originals(
         evidence_root,
@@ -554,7 +570,7 @@ def read_catalogue_sources(
     selected = {item.consumer_path: item for item in input_receipt.inputs}
     native_path = selection.get("native_table")
     if not isinstance(native_path, str) or native_path not in selected:
-        raise FatalContractError(f"is_imo required input {native_path!r} is absent from selected inputs")
+        raise FatalContractError(f"{PROVIDER_ID} required input {native_path!r} is absent from selected inputs")
 
     native_member = selected[native_path]
     native = read_native_table(
@@ -563,7 +579,7 @@ def read_catalogue_sources(
         expected_byte_size=native_member.byte_size,
     )
     if not native.data.equals(reconstructed.data):
-        raise FatalContractError("is_imo retained native table differs from selected original reconstruction")
+        raise FatalContractError(f"{PROVIDER_ID} retained native table differs from selected original reconstruction")
 
     acquisitions = tuple(
         AcquisitionRecord.model_validate(item) for item in cast("list[object]", selection["publication_acquisitions"])
@@ -604,46 +620,11 @@ def selected_supporting_inputs(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or runtime ``is_imo`` catalogue outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/is_imo/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("is_imo catalogue publication requires explicit --build-inputs")
-
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.driver import drive
 from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.lv_lvgmc.declaration import declaration
+from rivretrieve._internal.providers.lv_lvgmc.plugin import PLUGIN
 from rivretrieve._internal.providers.lv_lvgmc.series import source_series
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.recordings import ReplayTransport
@@ -147,7 +147,7 @@ def test_recorded_single_products_and_utc_dst_transitions(
 
 @pytest.mark.recorded(_REC_STAGE_ONLY)
 def test_recorded_stage_only_station_partial_availability(retained_evidence_root: Path) -> None:
-    assert isinstance(declaration.observations, LiveStages)
+    assert isinstance(PLUGIN.observations, LiveStages)
     stage_pid = ProductId("stage_hourly_mean")
     temp_pid = ProductId("water_temperature_hourly_mean")
     request = ObservationRequest(
@@ -166,7 +166,7 @@ def test_recorded_stage_only_station_partial_availability(retained_evidence_root
         known_series=(source_series("HD072689", str(stage_pid)), source_series("HD072689", str(temp_pid))),
     )
     replay = ReplayTransport([retained_evidence_root / _REC_STAGE_ONLY])
-    res = drive(request, declaration.observations.stages, provenance=_provenance(request), transport=replay)
+    res = drive(request, PLUGIN.observations.stages, provenance=_provenance(request), transport=replay)
 
     by_product = {o.product_id: o.status for o in res.outcomes}
     assert by_product == {stage_pid: OutcomeStatus.SUCCESS, temp_pid: OutcomeStatus.UNRESOLVED}

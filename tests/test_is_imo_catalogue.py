@@ -612,13 +612,13 @@ def test_build_catalogue_and_metadata_projection() -> None:
 
 
 def test_declaration_registers_lazy_live_stages_with_policy() -> None:
-    from rivretrieve._internal.providers.is_imo.declaration import declaration, load_station_codes
+    from rivretrieve._internal.providers.is_imo.plugin import PLUGIN, load_station_codes
 
-    assert isinstance(declaration.observations, LiveStages)
-    assert declaration.required_credentials == ()
-    assert declaration.optional_credentials == ()
-    assert len(declaration.service_policies) == 1
-    pol = declaration.service_policies[0]
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert PLUGIN.required_credentials == ()
+    assert PLUGIN.optional_credentials == ()
+    assert len(PLUGIN.service_policies) == 1
+    pol = PLUGIN.service_policies[0]
     assert pol.service_id == "is_imo.wiskiweb"
     assert pol.host_origins == ("https://vedurstofa.wiskiweb.kisters.cloud",)
     assert pol.operations == ("observations", "lookup", "catalogue_capture")
@@ -635,7 +635,7 @@ def test_declaration_registers_lazy_live_stages_with_policy() -> None:
 def test_packaged_catalogue_discovery_and_metadata_contracts() -> None:
     import rivretrieve as rr
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
-    from rivretrieve._internal.providers.is_imo.declaration import declaration
+    from rivretrieve._internal.providers.is_imo.plugin import PLUGIN
 
     providers = rr.providers()
     assert "is_imo" in providers["provider_id"].to_list()
@@ -655,7 +655,7 @@ def test_packaged_catalogue_discovery_and_metadata_contracts() -> None:
     assert available["product_id"].n_unique() == 11
 
     # Packaged catalogue artifact contains 198 total rows (187 available + 11 unavailable)
-    artifact = load_packaged_catalogue_artifact(declaration.catalogue, on_issue="raise")
+    artifact = load_packaged_catalogue_artifact(PLUGIN.catalogue, on_issue="raise")
     assert artifact.stations.height == 67
     assert artifact.products.height == 11
     assert artifact.station_products.height == 198

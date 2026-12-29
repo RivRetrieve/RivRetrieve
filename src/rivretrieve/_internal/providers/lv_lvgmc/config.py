@@ -22,7 +22,10 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.lv_lvgmc.series import PRODUCT_SPECS
+
+from .plugin import PROVIDER_ID
+from .plugin import SERVICE_ID as SERVICE_ID
+from .series import PRODUCT_SPECS
 
 DATASET_ID = "40d80be5-0c09-47c4-80f3-fad4bec19f33"
 DATASET_SLUG = "hidrometeorologiskie-noverojumi"
@@ -50,7 +53,6 @@ STATIONS_RESOURCE_URL = f"{DATASET_URL}/resource/{STATIONS_RESOURCE_ID}"
 # (17,568 for LIMEN + WTEMD combined); responses hitting this cap fail closed
 # in parse.py rather than returning silently truncated data.
 DATASTORE_SQL_ROW_CAP = 32_000
-SERVICE_ID = "lv_lvgmc.datagovlv_ckan"
 
 _PRODUCT_UNIT: dict[str, Unit] = {
     "stage_hourly_mean": Unit.CM,
@@ -66,7 +68,7 @@ class LvLvgmcSourceCoordinates:
 
     def __post_init__(self) -> None:
         if self.abbreviation not in ("LIMEN", "WTEMD"):
-            raise FatalContractError(f"Unsupported lv_lvgmc abbreviation: {self.abbreviation!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} abbreviation: {self.abbreviation!r}")
 
 
 @dataclass(frozen=True, slots=True)

@@ -682,7 +682,7 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
     from rivretrieve._internal.providers.plugin import discover_providers
 
     migrated_ids = tuple(item.provider_id for item in discover_providers() if item.kind == "plugin")
-    expected_batch_a_and_pilots = {
+    expected_migrated = {
         "ar_ina",
         "au_bom",
         "be_wal",
@@ -693,11 +693,22 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
         "de_pegelonline",
         "de_rlp",
         "dk_vanda",
+        "ee_est",
         "es_aca",
         "es_cedex",
+        "fi_syke",
+        "ie_opw",
+        "il_iwa",
+        "is_imo",
+        "it_arpae",
+        "it_sir",
         "lt_lhmt",
+        "lv_lvgmc",
+        "nl_rws",
+        "se_smhi",
+        "uk_ea",
     }
-    assert expected_batch_a_and_pilots <= set(migrated_ids)
+    assert expected_migrated <= set(migrated_ids)
 
     providers_root = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers"
     forbidden_modules = {
@@ -745,7 +756,7 @@ def test_coverage_map_derives_pilot_and_multi_country_plugins(monkeypatch: pytes
     spec.loader.exec_module(coverage_map)
 
     migrated_ids = tuple(item.provider_id for item in discover_providers() if item.kind == "plugin")
-    assert len(migrated_ids) >= 13
+    assert len(migrated_ids) >= 24
     for pid in migrated_ids:
         plugin = load_native_plugin(pid)
         assert pid not in coverage_map._LEGACY_PROVIDER_COUNTRY

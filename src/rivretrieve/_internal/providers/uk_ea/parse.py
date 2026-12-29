@@ -20,15 +20,12 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import (
     MappedAnnotationColumns,
     UnsupportedSourceStructureError,
     build_rows_frame,
 )
-from rivretrieve._internal.providers.uk_ea.annotations import reading_annotation_columns
-from rivretrieve._internal.providers.uk_ea.config import MEASURE_NAMESPACE, UkEaReadingsCoordinates
-from rivretrieve._internal.providers.uk_ea.series import physical_facts
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     ObservationAnnotationTable,
@@ -47,9 +44,14 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .annotations import reading_annotation_columns
+from .config import MEASURE_NAMESPACE, UkEaReadingsCoordinates
+from .plugin import PROVIDER_ID
+from .series import physical_facts
+
 __all__ = ["DecodedReadings", "decode_readings", "parse", "parse_decoded", "series_definition"]
 
-_PROVIDER_ID = ProviderId("uk_ea")
+_PROVIDER_ID = PROVIDER_ID
 _DATE_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
 
 

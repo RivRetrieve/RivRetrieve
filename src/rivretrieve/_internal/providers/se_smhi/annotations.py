@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 SE_SMHI_QUALITY_DOCS_URL = "https://opendata.smhi.se/hydroobs/resources/data#quality-codes"
 
 QUALITY_CODES: dict[str, tuple[str, str]] = {
@@ -29,8 +31,8 @@ QUALITY_CODE_FIELD = AnnotationField(
 )
 
 SE_SMHI_QUALITY_SCHEMA = AnnotationSchema(
-    schema_id="se_smhi.quality",
-    provider_id="se_smhi",
+    schema_id=f"{PROVIDER_ID}.quality",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(QUALITY_CODE_FIELD,),
 )
