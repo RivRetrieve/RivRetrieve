@@ -1,27 +1,25 @@
-"""Provider declaration for Ireland Office of Public Works (`ie_opw`)."""
+"""Ireland Office of Public Works (``ie_opw``) runtime provider plugin descriptor."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
+
+PROVIDER_ID: Final[ProviderId] = ProviderId("ie_opw")
+HYDRO_DATA_SERVICE_ID: Final[str] = f"{PROVIDER_ID}.hydro_data"
 
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.ie_opw.config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.ie_opw.config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.ie_opw.fetch import IeOpwRequestPlanner
-    from rivretrieve._internal.providers.ie_opw.parse import (
-        parse as _parse,
-    )
-    from rivretrieve._internal.providers.ie_opw.parse import (
-        parse_group as _parse_group,
-    )
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import IeOpwRequestPlanner
+    from .parse import parse as _parse
+    from .parse import parse_group as _parse_group
 
     class _Stages:
         observation_source = "live"
@@ -35,7 +33,7 @@ def _load_stages() -> type:
 
 
 _HYDRO_DATA_POLICY = PublisherServicePolicy(
-    service_id="ie_opw.hydro_data",
+    service_id=HYDRO_DATA_SERVICE_ID,
     host_origins=("https://waterlevel.ie",),
     operations=("observations",),
     recommendations=OperatingRecommendation(
@@ -49,7 +47,9 @@ _HYDRO_DATA_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("IRL",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),

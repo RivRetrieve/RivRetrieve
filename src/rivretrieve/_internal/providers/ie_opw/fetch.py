@@ -11,19 +11,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.ie_opw.config import (
-    OpwCompleteZipCoordinates,
-    OpwDailyYearJsonCoordinates,
-    OpwDailyYearJsonEndpointCoordinates,
-)
-from rivretrieve._internal.providers.ie_opw.config import (
-    validate_station_id as validate_station_id,
-)
-from rivretrieve._internal.providers.ie_opw.parse import parse_group
-from rivretrieve._internal.providers.ie_opw.series import (
-    COMPLETE_ZIP_BY_PARAM,
-    source_series,
-)
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -37,6 +24,21 @@ from rivretrieve._internal.source_acquisition import SourceRequestTarget
 from rivretrieve._internal.source_series import SourceSeries, reuse_known_series
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
+from .config import (
+    OpwCompleteZipCoordinates,
+    OpwDailyYearJsonCoordinates,
+    OpwDailyYearJsonEndpointCoordinates,
+)
+from .config import (
+    validate_station_id as validate_station_id,
+)
+from .parse import parse_group
+from .plugin import HYDRO_DATA_SERVICE_ID, PROVIDER_ID
+from .series import (
+    COMPLETE_ZIP_BY_PARAM,
+    source_series,
+)
+
 OPW_STATIONS_BASE_URL = "https://waterlevel.ie/hydro-data/data/internet/stations/0"
 
 
@@ -44,7 +46,7 @@ def daily_year_json_url(station: str, parameter: Literal["Q", "S", "TWater"]) ->
     """Build anonymous OPW Hydro-Data ``year.json`` endpoint URL for ``(station, parameter)``."""
     validate_station_id(station)
     if parameter not in ("Q", "S", "TWater"):
-        raise FatalContractError(f"Unsupported ie_opw parameter for year.json: {parameter!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} parameter for year.json: {parameter!r}")
     return f"{OPW_STATIONS_BASE_URL}/{station}/{parameter}/year.json"
 
 
@@ -57,7 +59,9 @@ def complete_zip_url(
     validate_station_id(station)
     spec = COMPLETE_ZIP_BY_PARAM.get(parameter)
     if spec is None or (route is not None and route != spec.route):
-        raise FatalContractError(f"Unsupported ie_opw complete.zip selector: parameter={parameter!r}, route={route!r}")
+        raise FatalContractError(
+            f"Unsupported {PROVIDER_ID} complete.zip selector: parameter={parameter!r}, route={route!r}"
+        )
     return f"{OPW_STATIONS_BASE_URL}/{station}/{parameter}/{spec.route}"
 
 
@@ -89,10 +93,10 @@ def _validated_coordinates(
     try:
         product_config = config.products[product]
     except KeyError as error:
-        raise FatalContractError(f"ie_opw product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from error
     coords = product_config.coordinates.value
     if not isinstance(coords, (OpwDailyYearJsonCoordinates, OpwCompleteZipCoordinates)):
-        raise FatalContractError(f"ie_opw product has invalid source coordinates: {product}")
+        raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {product}")
     return coords
 
 
@@ -132,7 +136,7 @@ class IeOpwRequestPlanner:
             coords = _validated_coordinates(need.product, config)
             if need.rendered != ():
                 raise FatalContractError(
-                    f"ie_opw source-fixed product received unexpected rendered windows: {need.product}"
+                    f"{PROVIDER_ID} source-fixed product received unexpected rendered windows: {need.product}"
                 )
             if isinstance(coords, OpwDailyYearJsonCoordinates):
                 year_groups[need.station].setdefault(coords.parameter, []).append(need)
@@ -158,7 +162,7 @@ class IeOpwRequestPlanner:
                         source_coordinates=coords_box,
                         fetch_window=merge_fetch_windows([need.fetch_window for need in consumers]),
                         failure_targets=_ie_opw_failure_targets(consumers),
-                        service_id="ie_opw.hydro_data",
+                        service_id=HYDRO_DATA_SERVICE_ID,
                         interpret_group=parse_group if len(consumers) > 1 else None,
                     )
                 )
@@ -174,7 +178,7 @@ class IeOpwRequestPlanner:
                         source_coordinates=config.products[need.product].coordinates,
                         fetch_window=need.fetch_window,
                         failure_targets=_ie_opw_failure_targets((need,)),
-                        service_id="ie_opw.hydro_data",
+                        service_id=HYDRO_DATA_SERVICE_ID,
                     )
                 )
 

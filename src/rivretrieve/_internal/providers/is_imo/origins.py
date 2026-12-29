@@ -33,10 +33,12 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 CRS_EVIDENCE_URL = "https://vedurstofa.wiskiweb.kisters.cloud/config/config.json"
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("is_imo")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_no")),
     "latitude": Field(NativeColumn("station_latitude")),
     "longitude": Field(NativeColumn("station_longitude")),
@@ -179,7 +181,7 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="is_imo",
+    provider_id=str(PROVIDER_ID),
     issuer="Icelandic Meteorological Office (Veðurstofa Íslands)",
     operator="Veðurstofa Íslands / vedurstofa.wiskiweb.kisters.cloud",
     evidence_description=(
@@ -207,7 +209,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     terms_transformation_name=(
         "Selected IMO config/config.json CC BY 4.0 licence, attribution instruction, and Act No. 45/2018 terms"
     ),
-    provider_transformation_name="RivRetrieve is_imo identity and offline catalogue capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and offline catalogue capabilities",
 )
 
 
@@ -232,16 +234,16 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/is_imo/official/selection.json", None),
-    ("maintenance/catalogue/is_imo/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/is_imo/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/is_imo/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/is_imo/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/is_imo/annotations.py", "IS_IMO_QUALITY_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/is_imo/annotations.py", "QUALITY_CODE_BY_KEY"),
-    ("src/rivretrieve/_internal/providers/is_imo/series.py", "PRODUCT_SPECS"),
-    ("src/rivretrieve/_internal/providers/is_imo/series.py", "catalogue_product_rows"),
-    ("src/rivretrieve/_internal/providers/is_imo/series.py", "describe_catalogue_series"),
-    ("src/rivretrieve/_internal/providers/is_imo/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/is_imo/generate_catalogue.py", "read_catalogue_sources"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "IS_IMO_QUALITY_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "QUALITY_CODE_BY_KEY"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "catalogue_product_rows"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "describe_catalogue_series"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
 )

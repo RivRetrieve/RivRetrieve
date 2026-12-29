@@ -31,18 +31,20 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-Q_NAMESPACE = "ie_opw.hydro_data.Q"
-S_NAMESPACE = "ie_opw.hydro_data.S"
-TWATER_NAMESPACE = "ie_opw.hydro_data.TWater"
+from .plugin import PROVIDER_ID
 
-_ASSOCIATION_EVIDENCE = ("catalogue:ie_opw:source.station_product.associations",)
-_FIELD_EVIDENCE = ("catalogue:ie_opw:source.series.fields",)
-_UNIT_EVIDENCE = ("catalogue:ie_opw:source.product.unit_definitions",)
-_TEMPORAL_EVIDENCE = "catalogue:ie_opw:source.series.temporal_semantics"
-_STAGE_VERTICAL_EVIDENCE = "catalogue:ie_opw:source.series.stage_vertical_reference"
+Q_NAMESPACE = f"{PROVIDER_ID}.hydro_data.Q"
+S_NAMESPACE = f"{PROVIDER_ID}.hydro_data.S"
+TWATER_NAMESPACE = f"{PROVIDER_ID}.hydro_data.TWater"
+
+_ASSOCIATION_EVIDENCE = (f"catalogue:{PROVIDER_ID}:source.station_product.associations",)
+_FIELD_EVIDENCE = (f"catalogue:{PROVIDER_ID}:source.series.fields",)
+_UNIT_EVIDENCE = (f"catalogue:{PROVIDER_ID}:source.product.unit_definitions",)
+_TEMPORAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.temporal_semantics"
+_STAGE_VERTICAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.stage_vertical_reference"
 
 UNIT_CUMEC_DEFINITION = SourceUnitCodeDefinition(
-    provider_id="ie_opw",
+    provider_id=str(PROVIDER_ID),
     namespace=Q_NAMESPACE,
     code="cumec",
     unit="m3/s",
@@ -329,7 +331,7 @@ SHARED_DAILY_PRODUCTS: tuple[frozenset[ProductId], ...] = (
 def _series_mapping(product_id: str) -> SeriesMapping:
     spec = PRODUCT_BY_ID.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported ie_opw product {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product {product_id!r}")
     return spec.series_mapping()
 
 
@@ -361,11 +363,11 @@ def source_series(
     """Construct the deterministic ``SourceSeries`` matching packaged catalogue entries."""
     spec = PRODUCT_BY_ID.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported ie_opw product {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product {product_id!r}")
     identity = source_series_identity(spec, origin=origin)
     return SourceSeries(
-        series_id=stable_id("ie_opw", station_id, identity.namespace, identity.published_id),
-        provider_id="ie_opw",
+        series_id=stable_id(str(PROVIDER_ID), station_id, identity.namespace, identity.published_id),
+        provider_id=str(PROVIDER_ID),
         station_id=station_id,
         product_id=product_id,
         identity=identity,
@@ -377,7 +379,7 @@ def catalogue_product_rows() -> list[dict[str, object]]:
     """Build deterministic product catalogue rows matching `PRODUCT_CATALOG_SCHEMA`."""
     return [
         product_row(
-            provider_id="ie_opw",
+            provider_id=str(PROVIDER_ID),
             product_id=spec.product_id,
             native_id=spec.native_coordinate,
             facts=_physical_facts(spec.product_id),
@@ -399,4 +401,4 @@ def describe_associations() -> SourceDescriptions:
                 facts=(_physical_facts(spec.product_id),),
             )
         )
-    return SourceDescriptions(provider_id="ie_opw", descriptions=tuple(descriptions))
+    return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))

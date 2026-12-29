@@ -11,6 +11,8 @@ import polars as pl
 from rivretrieve._internal.provider_series import MappedAnnotationColumns, UnsupportedSourceStructureError
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 IMO_PORTAL_URL = "https://vedurstofa.wiskiweb.kisters.cloud/"
 IMO_QUALITIES_URL = "https://vedurstofa.wiskiweb.kisters.cloud/internet/metadata/w7/qualities.parquet"
 
@@ -69,8 +71,8 @@ QUALITY_CODE_FIELD = AnnotationField(
 )
 
 IS_IMO_QUALITY_SCHEMA = AnnotationSchema(
-    schema_id="is_imo.quality",
-    provider_id="is_imo",
+    schema_id=f"{PROVIDER_ID}.quality",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(QUALITY_KEY_FIELD, QUALITY_CODE_FIELD),
 )

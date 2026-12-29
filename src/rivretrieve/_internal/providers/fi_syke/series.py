@@ -21,6 +21,8 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID
+
 
 @dataclass(frozen=True)
 class ProductDefinition:
@@ -98,13 +100,13 @@ _NORMALIZED_NATIVE_UNIT: dict[str, str] = {
     "water_temperature_reported": "degC",
 }
 
-_TAULUKUVAUS_EVIDENCE = "maintenance/catalogue/fi_syke/official/web/taulukuvaus.body"
-_PAIKKA_EVIDENCE = "maintenance/catalogue/fi_syke/official/web/paikka-page-01.body"
+_TAULUKUVAUS_EVIDENCE = f"maintenance/catalogue/{PROVIDER_ID}/official/web/taulukuvaus.body"
+_PAIKKA_EVIDENCE = f"maintenance/catalogue/{PROVIDER_ID}/official/web/paikka-page-01.body"
 # Step 3 (#755): VedenkTasoTieto and a server-sorted Vedenkorkeus extremes
 # sample jointly establish stage's vertical_reference; see
 # research/fi-syke-series-identity.md (verification-evidence).
-_VEDENKTASOTIETO_EVIDENCE = "maintenance/catalogue/fi_syke/official/web/vedenktasotieto-page-01.body"
-_VEDENKORKEUS_EXTREMES_EVIDENCE = "maintenance/catalogue/fi_syke/official/web/vedenkorkeus-extremes-desc.body"
+_VEDENKTASOTIETO_EVIDENCE = f"maintenance/catalogue/{PROVIDER_ID}/official/web/vedenktasotieto-page-01.body"
+_VEDENKORKEUS_EXTREMES_EVIDENCE = f"maintenance/catalogue/{PROVIDER_ID}/official/web/vedenkorkeus-extremes-desc.body"
 CATALOGUE_IDENTITY_EVIDENCE = (_TAULUKUVAUS_EVIDENCE, _PAIKKA_EVIDENCE)
 
 
@@ -155,17 +157,17 @@ def describe_series(
     separately here.
     """
     if product_id not in _BY_PRODUCT_ID:
-        raise ValueError(f"fi_syke series description requires an admitted product_id: {product_id!r}")
+        raise ValueError(f"{PROVIDER_ID} series description requires an admitted product_id: {product_id!r}")
     identity = SourceIdentity(
-        namespace=f"fi_syke/{product_id}",
+        namespace=f"{PROVIDER_ID}/{product_id}",
         origin=origin,
         description="SYKE Hydrologiarajapinta entity set; station_id (Paikka_Id) witnesses exactly one product",
         evidence=(_TAULUKUVAUS_EVIDENCE, _PAIKKA_EVIDENCE),
     )
-    series_id = stable_id("fi_syke", station_id, identity.namespace, identity.published_id)
+    series_id = stable_id(str(PROVIDER_ID), station_id, identity.namespace, identity.published_id)
     return SourceSeries(
         series_id=series_id,
-        provider_id="fi_syke",
+        provider_id=str(PROVIDER_ID),
         station_id=station_id,
         product_id=product_id,
         identity=identity,

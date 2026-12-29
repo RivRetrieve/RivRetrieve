@@ -23,7 +23,6 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.inputs import (
-    guard_catalogue_output_dir,
     read_verified_input_bytes,
     verify_retained_input_files,
     verify_terminal_http_receipt,
@@ -40,8 +39,9 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.nl_rws.series import (
+
+from .plugin import PROVIDER_ID as PROVIDER_ID
+from .series import (
     ADMITTED_PRODUCT_KEY_TO_ID,
     CATALOGUS_EVIDENCE,
     PRODUCT_BY_ID,
@@ -49,7 +49,6 @@ from rivretrieve._internal.providers.nl_rws.series import (
     build_physical_facts,
 )
 
-PROVIDER_ID = ProviderId("nl_rws")
 PROVIDER_NAME = "Rijkswaterstaat"
 
 NATIVE_SOURCE_SCHEMA = pl.Schema(
@@ -798,7 +797,7 @@ def station_native_table(
     meta_raw = catalogus_doc.get("AquoMetadataLijst")
     xref_raw = catalogus_doc.get("AquoMetadataLocatieLijst")
     if not isinstance(locs_raw, list) or not isinstance(meta_raw, list) or not isinstance(xref_raw, list):
-        raise FatalContractError("nl_rws OphalenCatalogus payload missing required list fields")
+        raise FatalContractError(f"{PROVIDER_ID} OphalenCatalogus payload missing required list fields")
 
     # Map admitted AquoMetadata_MessageID -> product_id and record wave-height metadata IDs
     meta_to_product: dict[int, str] = {}
@@ -827,7 +826,7 @@ def station_native_table(
         if product_id is None:
             continue
         if not isinstance(mid, int) or isinstance(mid, bool):
-            raise FatalContractError(f"nl_rws AquoMetadata entry has invalid AquoMetadata_MessageID: {mid!r}")
+            raise FatalContractError(f"{PROVIDER_ID} AquoMetadata entry has invalid AquoMetadata_MessageID: {mid!r}")
         meta_to_product[mid] = product_id
 
     # Validate all locations and index by Locatie_MessageID
@@ -836,7 +835,7 @@ def station_native_table(
     for raw_loc in locs_raw:
         loc = _as_dict(raw_loc)
         if loc is None:
-            raise FatalContractError("nl_rws LocatieLijst entry must be a mapping")
+            raise FatalContractError(f"{PROVIDER_ID} LocatieLijst entry must be a mapping")
         code = loc.get("Code")
         lid = loc.get("Locatie_MessageID")
         naam = loc.get("Naam")
@@ -845,21 +844,21 @@ def station_native_table(
         lat = loc.get("Lat")
         lon = loc.get("Lon")
         if not isinstance(code, str) or not code.strip():
-            raise FatalContractError(f"nl_rws location has invalid Code: {code!r}")
+            raise FatalContractError(f"{PROVIDER_ID} location has invalid Code: {code!r}")
         if code in seen_codes:
-            raise FatalContractError(f"nl_rws LocatieLijst has duplicate Code: {code!r}")
+            raise FatalContractError(f"{PROVIDER_ID} LocatieLijst has duplicate Code: {code!r}")
         seen_codes.add(code)
         if not isinstance(lid, int) or isinstance(lid, bool):
-            raise FatalContractError(f"nl_rws location {code!r} has invalid Locatie_MessageID: {lid!r}")
+            raise FatalContractError(f"{PROVIDER_ID} location {code!r} has invalid Locatie_MessageID: {lid!r}")
         if lid in loc_by_id:
-            raise FatalContractError(f"nl_rws LocatieLijst has duplicate Locatie_MessageID: {lid!r}")
+            raise FatalContractError(f"{PROVIDER_ID} LocatieLijst has duplicate Locatie_MessageID: {lid!r}")
         if not isinstance(naam, str) or not naam.strip():
-            raise FatalContractError(f"nl_rws location {code!r} has blank or invalid Naam: {naam!r}")
+            raise FatalContractError(f"{PROVIDER_ID} location {code!r} has blank or invalid Naam: {naam!r}")
         if oms is not None and not isinstance(oms, str):
-            raise FatalContractError(f"nl_rws location {code!r} has invalid Omschrijving: {oms!r}")
+            raise FatalContractError(f"{PROVIDER_ID} location {code!r} has invalid Omschrijving: {oms!r}")
         if crs != "ETRS89":
             raise FatalContractError(
-                f"nl_rws location {code!r} has unexpected Coordinatenstelsel (expected ETRS89): {crs!r}"
+                f"{PROVIDER_ID} location {code!r} has unexpected Coordinatenstelsel (expected ETRS89): {crs!r}"
             )
         if (
             not isinstance(lat, (int, float))
@@ -867,7 +866,7 @@ def station_native_table(
             or isinstance(lat, bool)
             or isinstance(lon, bool)
         ):
-            raise FatalContractError(f"nl_rws location {code!r} has missing or non-numeric Lat/Lon")
+            raise FatalContractError(f"{PROVIDER_ID} location {code!r} has missing or non-numeric Lat/Lon")
         loc_by_id[lid] = {
             "Code": code,
             "Locatie_MessageID": lid,
@@ -930,7 +929,7 @@ def station_native_table(
 
     native_rows = [row for row in loc_by_id.values() if row["Code"] in admitted_codes]
     if not native_rows:
-        raise FatalContractError("nl_rws OphalenCatalogus produced no in-scope OW meting stations")
+        raise FatalContractError(f"{PROVIDER_ID} OphalenCatalogus produced no in-scope OW meting stations")
 
     source = pl.DataFrame(native_rows, schema=NATIVE_SOURCE_SCHEMA).sort("Code")
     associations = pl.DataFrame(
@@ -1024,9 +1023,9 @@ def build_catalogue(
 ) -> GeneratedNlRwsCatalogue:
     """Assemble the official Netherlands Rijkswaterstaat (nl_rws) offline catalogue."""
     if native_table.data.schema != NATIVE_SCHEMA:
-        raise FatalContractError("nl_rws native table does not have the exact required schema")
+        raise FatalContractError(f"{PROVIDER_ID} native table does not have the exact required schema")
     if native_table.data.is_empty():
-        raise FatalContractError("nl_rws native table must not be empty")
+        raise FatalContractError(f"{PROVIDER_ID} native table must not be empty")
     products = build_products()
     stations = build_stations(native_table)
     enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
@@ -1035,8 +1034,8 @@ def build_catalogue(
         associations=associations,
         catalogue_date=checked_on,
     )
-    if provenance is None or provenance.provider_id != "nl_rws":
-        raise FatalContractError("Official nl_rws catalogue requires its selected acquisition provenance")
+    if provenance is None or provenance.provider_id != str(PROVIDER_ID):
+        raise FatalContractError(f"Official {PROVIDER_ID} catalogue requires its selected acquisition provenance")
     statements = {
         statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
     }
@@ -1080,7 +1079,7 @@ def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
                 product_id=product_id,
                 native_coordinate=row["native_id"],
                 identity=SourceIdentity(
-                    namespace=f"nl_rws/{product_id}",
+                    namespace=f"{PROVIDER_ID}/{product_id}",
                     origin="response",
                     description=(
                         "Rijkswaterstaat DDAPI 2.0 AquoMetadata physical/aggregation product "
@@ -1092,7 +1091,7 @@ def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
                 facts=(facts,),
             )
         )
-    return SourceDescriptions(provider_id="nl_rws", descriptions=tuple(descriptions))
+    return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))
 
 
 def write_catalogue(
@@ -1104,7 +1103,8 @@ def write_catalogue(
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.nl_rws.origins import (
+
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
@@ -1136,13 +1136,13 @@ class CatalogueSources:
 
 def _parse_utc_timestamp(value: object, label: str) -> datetime:
     if not isinstance(value, str) or not value.strip():
-        raise FatalContractError(f"nl_rws receipt {label} must be a non-empty ISO-8601 UTC timestamp")
+        raise FatalContractError(f"{PROVIDER_ID} receipt {label} must be a non-empty ISO-8601 UTC timestamp")
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as error:
-        raise FatalContractError(f"nl_rws receipt {label} has invalid timestamp {value!r}") from error
+        raise FatalContractError(f"{PROVIDER_ID} receipt {label} has invalid timestamp {value!r}") from error
     if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
-        raise FatalContractError(f"nl_rws receipt {label} must use UTC (+00:00), got {value!r}")
+        raise FatalContractError(f"{PROVIDER_ID} receipt {label} must use UTC (+00:00), got {value!r}")
     return parsed
 
 
@@ -1161,23 +1161,24 @@ def read_catalogue_sources(
         SourceStatement,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.nl_rws import origins
+
+    from . import origins
 
     if not isinstance(input_receipt, RetainedInputReceipt):
-        raise FatalContractError("nl_rws catalogue build requires a RetainedInputReceipt")
+        raise FatalContractError(f"{PROVIDER_ID} catalogue build requires a RetainedInputReceipt")
 
     verify_retained_input_files(input_receipt, evidence_root)
     selected = {item.consumer_path: item for item in input_receipt.inputs}
 
-    catalogus_rel = "maintenance/catalogue/nl_rws/official/access/01b_catalogus_extended.json"
-    receipts_rel = "maintenance/catalogue/nl_rws/official/access/acquisition-receipts.json"
-    copyright_rel = "maintenance/catalogue/nl_rws/official/access/copyright.body"
-    copyright_receipt_rel = "maintenance/catalogue/nl_rws/official/access/copyright.receipt.json"
-    native_rel = "maintenance/catalogue/nl_rws/official/native.parquet"
+    catalogus_rel = f"maintenance/catalogue/{PROVIDER_ID}/official/access/01b_catalogus_extended.json"
+    receipts_rel = f"maintenance/catalogue/{PROVIDER_ID}/official/access/acquisition-receipts.json"
+    copyright_rel = f"maintenance/catalogue/{PROVIDER_ID}/official/access/copyright.body"
+    copyright_receipt_rel = f"maintenance/catalogue/{PROVIDER_ID}/official/access/copyright.receipt.json"
+    native_rel = f"maintenance/catalogue/{PROVIDER_ID}/official/native.parquet"
 
     native_member = selected.get(native_rel)
     if native_member is None:
-        raise FatalContractError("nl_rws build requires native.parquet in input receipt")
+        raise FatalContractError(f"{PROVIDER_ID} build requires native.parquet in input receipt")
     retained_native = read_native_table(
         evidence_root / native_rel,
         expected_sha256=native_member.sha256,
@@ -1188,16 +1189,16 @@ def read_catalogue_sources(
     native_size = native_member.byte_size
 
     catalogus_bytes = read_verified_input_bytes(
-        evidence_root, catalogus_rel, input_receipt=input_receipt, label="nl_rws retained input"
+        evidence_root, catalogus_rel, input_receipt=input_receipt, label=f"{PROVIDER_ID} retained input"
     )
     receipts_bytes = read_verified_input_bytes(
-        evidence_root, receipts_rel, input_receipt=input_receipt, label="nl_rws retained input"
+        evidence_root, receipts_rel, input_receipt=input_receipt, label=f"{PROVIDER_ID} retained input"
     )
     copyright_bytes = read_verified_input_bytes(
-        evidence_root, copyright_rel, input_receipt=input_receipt, label="nl_rws retained input"
+        evidence_root, copyright_rel, input_receipt=input_receipt, label=f"{PROVIDER_ID} retained input"
     )
     copyright_receipt_bytes = read_verified_input_bytes(
-        evidence_root, copyright_receipt_rel, input_receipt=input_receipt, label="nl_rws retained input"
+        evidence_root, copyright_receipt_rel, input_receipt=input_receipt, label=f"{PROVIDER_ID} retained input"
     )
     catalogus_sha256 = selected[catalogus_rel].sha256
     catalogus_size = len(catalogus_bytes)
@@ -1208,52 +1209,56 @@ def read_catalogue_sources(
         source_url=origins.COPYRIGHT_URL,
         media_type_exact="text/html",
         expected_body_file="copyright.body",
-        error_message="nl_rws retained copyright receipt violates its acquisition identity",
+        error_message=f"{PROVIDER_ID} retained copyright receipt violates its acquisition identity",
     )
 
     try:
         catalogus_doc = json.loads(catalogus_bytes)
         receipts_doc = json.loads(receipts_bytes)
     except (ValueError, UnicodeDecodeError) as error:
-        raise FatalContractError("nl_rws retained JSON input could not be decoded") from error
+        raise FatalContractError(f"{PROVIDER_ID} retained JSON input could not be decoded") from error
 
     if not isinstance(receipts_doc, dict):
-        raise FatalContractError("nl_rws acquisition-receipts.json must be a JSON object")
+        raise FatalContractError(f"{PROVIDER_ID} acquisition-receipts.json must be a JSON object")
     acquired_date_raw = receipts_doc.get("acquired_date")
     if not isinstance(acquired_date_raw, str):
-        raise FatalContractError("nl_rws acquisition-receipts.json missing acquired_date string")
+        raise FatalContractError(f"{PROVIDER_ID} acquisition-receipts.json missing acquired_date string")
     try:
         checked_on = date.fromisoformat(acquired_date_raw)
     except ValueError as error:
-        raise FatalContractError(f"nl_rws invalid acquired_date in receipts: {acquired_date_raw!r}") from error
+        raise FatalContractError(f"{PROVIDER_ID} invalid acquired_date in receipts: {acquired_date_raw!r}") from error
 
     raw_requests = receipts_doc.get("requests")
     if not isinstance(raw_requests, list) or not raw_requests:
-        raise FatalContractError("nl_rws acquisition-receipts.json missing requests list")
+        raise FatalContractError(f"{PROVIDER_ID} acquisition-receipts.json missing requests list")
     request_entries = [entry for entry in raw_requests if isinstance(entry, dict)]
     if len(request_entries) != len(raw_requests):
-        raise FatalContractError("nl_rws acquisition-receipts.json entries must be JSON objects")
+        raise FatalContractError(f"{PROVIDER_ID} acquisition-receipts.json entries must be JSON objects")
 
     catalogus_matches = [entry for entry in request_entries if entry.get("file") == "01b_catalogus_extended.json"]
     if len(catalogus_matches) != 1:
         raise FatalContractError(
-            "nl_rws acquisition-receipts.json must contain exactly one entry for 01b_catalogus_extended.json"
+            f"{PROVIDER_ID} acquisition-receipts.json must contain exactly one entry for 01b_catalogus_extended.json"
         )
     cat_entry = catalogus_matches[0]
     if cat_entry.get("sha256") != catalogus_sha256:
-        raise FatalContractError("nl_rws 01b_catalogus_extended.json sha256 disagrees with acquisition-receipts.json")
+        raise FatalContractError(
+            f"{PROVIDER_ID} 01b_catalogus_extended.json sha256 disagrees with acquisition-receipts.json"
+        )
     if cat_entry.get("bytes") != catalogus_size:
         raise FatalContractError(
-            "nl_rws 01b_catalogus_extended.json byte count disagrees with acquisition-receipts.json"
+            f"{PROVIDER_ID} 01b_catalogus_extended.json byte count disagrees with acquisition-receipts.json"
         )
     catalogus_url = cat_entry.get("url")
     if not isinstance(catalogus_url, str) or not catalogus_url:
-        raise FatalContractError("nl_rws 01b_catalogus_extended.json entry missing url in acquisition-receipts.json")
+        raise FatalContractError(
+            f"{PROVIDER_ID} 01b_catalogus_extended.json entry missing url in acquisition-receipts.json"
+        )
     catalogus_retrieved_at = _parse_utc_timestamp(cat_entry.get("utc"), "01b_catalogus_extended.json")
 
     native, associations = station_native_table(catalogus_doc, retrieved_at=RetrievedAt(catalogus_retrieved_at))
     if not native.data.equals(retained_native.data):
-        raise FatalContractError("nl_rws recomputed native table differs from its separately retained identity")
+        raise FatalContractError(f"{PROVIDER_ID} recomputed native table differs from its separately retained identity")
 
     provenance = origins.build_acquisition_provenance(
         NativeTableIdentity(
@@ -1265,7 +1270,7 @@ def read_catalogue_sources(
         ),
         (
             RecordingReference(
-                recording_id="nl_rws_catalogus_extended",
+                recording_id=f"{PROVIDER_ID}_catalogus_extended",
                 repository_path=catalogus_rel,
                 source_url=catalogus_url,
                 retrieved_at=catalogus_retrieved_at,
@@ -1273,7 +1278,7 @@ def read_catalogue_sources(
                 sha256=catalogus_sha256,
             ),
             RecordingReference(
-                recording_id="nl_rws_copyright_html",
+                recording_id=f"{PROVIDER_ID}_copyright_html",
                 repository_path=copyright_rel,
                 source_url=origins.COPYRIGHT_URL,
                 retrieved_at=copyright_retrieved_at,
@@ -1283,48 +1288,48 @@ def read_catalogue_sources(
         ),
         acquisitions=(
             AcquisitionRecord(
-                acquisition_id="nl_rws_catalogus_2026_11_25",
+                acquisition_id=f"{PROVIDER_ID}_catalogus_2026_11_25",
                 method="http_request",
                 instant_type="retrieval",
-                description="Extended DDAPI 2.0 OphalenCatalogus snapshot (nl_rws-access-2026-11-25-v1)",
+                description=f"Extended DDAPI 2.0 OphalenCatalogus snapshot ({PROVIDER_ID}-access-2026-11-25-v1)",
                 requested_from=(catalogus_url,),
                 retrieved_at_start=catalogus_retrieved_at,
-                recording_ids=("nl_rws_catalogus_extended",),
+                recording_ids=(f"{PROVIDER_ID}_catalogus_extended",),
             ),
             AcquisitionRecord(
-                acquisition_id="nl_rws_terms_2026_12_16",
+                acquisition_id=f"{PROVIDER_ID}_terms_2026_12_16",
                 method="http_request",
                 instant_type="retrieval",
-                description="Rijkswaterstaat copyright page CC0 notice (nl_rws-copyright-2026-12-16-v1)",
+                description=f"Rijkswaterstaat copyright page CC0 notice ({PROVIDER_ID}-copyright-2026-12-16-v1)",
                 requested_from=(origins.COPYRIGHT_URL,),
                 retrieved_at_start=copyright_retrieved_at,
-                recording_ids=("nl_rws_copyright_html",),
+                recording_ids=(f"{PROVIDER_ID}_copyright_html",),
             ),
         ),
         source_bindings=(
             FactBinding(
-                fact_group="nl_rws_catalogus_source",
+                fact_group=f"{PROVIDER_ID}_catalogus_source",
                 facts=(
                     "source.station.ophalen_catalogus_locations",
                     "source.station.etrs89_coordinates",
                     "source.product.aquo_metadata_catalogue",
                     "source.station_product.aquo_metadata_location_links",
                 ),
-                source_id="nl_rws",
-                acquisition_id="nl_rws_catalogus_2026_11_25",
+                source_id=str(PROVIDER_ID),
+                acquisition_id=f"{PROVIDER_ID}_catalogus_2026_11_25",
             ),
             FactBinding(
-                fact_group="nl_rws_terms_source",
+                fact_group=f"{PROVIDER_ID}_terms_source",
                 facts=("source.provider.license",),
-                source_id="nl_rws",
-                acquisition_id="nl_rws_terms_2026_12_16",
+                source_id=str(PROVIDER_ID),
+                acquisition_id=f"{PROVIDER_ID}_terms_2026_12_16",
             ),
         ),
         statements=(
             SourceStatement(
                 kind="license",
                 exact_text=origins.VERIFIED_LICENSE,
-                recording_id="nl_rws_copyright_html",
+                recording_id=f"{PROVIDER_ID}_copyright_html",
                 fact="source.provider.license",
             ),
         ),
@@ -1335,35 +1340,11 @@ def read_catalogue_sources(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose an offline official nl_rws catalogue candidate outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.acquisition_provenance import RetainedInputReceipt
-    from rivretrieve._internal.providers.nl_rws.origins import STATION_CATALOGUE_ORIGINS
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--build-inputs", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root, allow_empty_existing=True)
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    sources = read_catalogue_sources(evidence_root, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        associations=sources.associations,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

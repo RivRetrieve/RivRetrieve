@@ -33,7 +33,7 @@ import polars as pl
 from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import SeriesMapping, UnsupportedSourceStructureError
 from rivretrieve._internal.source_series import (
     Admission,
@@ -41,8 +41,9 @@ from rivretrieve._internal.source_series import (
     admission,
 )
 
-PROVIDER_ID = ProviderId("is_imo")
-IMO_SERIES_NAMESPACE = "is_imo.wiskiweb.series"
+from .plugin import PROVIDER_ID
+
+IMO_SERIES_NAMESPACE = f"{PROVIDER_ID}.wiskiweb.series"
 
 EXCLUDED_NON_RIVER_STATIONS: frozenset[str] = frozenset(
     {
@@ -61,18 +62,18 @@ def validate_station_id(station: str) -> str:
         or station.strip() != station
         or any(ch in "/?#" or ch.isspace() for ch in station)
     ):
-        raise FatalContractError(f"is_imo station_id must be a canonical nonblank ASCII identifier: {station!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be a canonical nonblank ASCII identifier: {station!r}")
     return station
 
 
 _SERIES_EVIDENCE = (
-    "catalogue:is_imo:source.product.wiski_series",
-    "catalogue:is_imo:source.series.fields",
-    "catalogue:is_imo:source.series.temporal_semantics",
+    f"catalogue:{PROVIDER_ID}:source.product.wiski_series",
+    f"catalogue:{PROVIDER_ID}:source.series.fields",
+    f"catalogue:{PROVIDER_ID}:source.series.temporal_semantics",
 )
 _IDENTITY_EVIDENCE = (
-    "catalogue:is_imo:source.product.wiski_series",
-    "catalogue:is_imo:source.series.fields",
+    f"catalogue:{PROVIDER_ID}:source.product.wiski_series",
+    f"catalogue:{PROVIDER_ID}:source.series.fields",
 )
 
 
@@ -271,7 +272,7 @@ def spec_for_product(product_id: str) -> ProductSpec:
     """Return the verified ``ProductSpec`` for ``product_id``, or raise ``UnsupportedSourceStructureError``."""
     spec = SPECS_BY_PRODUCT_ID.get(product_id)
     if spec is None:
-        raise UnsupportedSourceStructureError(f"Unknown is_imo product_id: {product_id!r}")
+        raise UnsupportedSourceStructureError(f"Unknown {PROVIDER_ID} product_id: {product_id!r}")
     return spec
 
 
@@ -303,7 +304,7 @@ def describe_catalogue_series(station_products: pl.DataFrame) -> SourceDescripti
     for product_id in sorted(grouped):
         spec = SPECS_BY_PRODUCT_ID.get(product_id)
         if spec is None:
-            raise FatalContractError(f"Unsupported is_imo product_id in station_products: {product_id!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id in station_products: {product_id!r}")
         mapping = spec.series_mapping()
         identity = mapping.identity()
         facts = mapping.physical_facts()

@@ -16,18 +16,7 @@ from rivretrieve._internal.engine import (
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.ee_est.config import (
-    EstModelCoordinates,
-    FHydroseireCoordinates,
-    FSeirejaamadLookupCoordinates,
-)
-from rivretrieve._internal.providers.ee_est.parse import parse
-from rivretrieve._internal.providers.ee_est.series import (
-    FH_NAMESPACE,
-    parse_jaam_kood,
-    source_series,
-)
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupFailureResult,
@@ -56,15 +45,27 @@ from rivretrieve._internal.transport import (
     TransportResponse,
 )
 
+from .config import (
+    EstModelCoordinates,
+    FHydroseireCoordinates,
+    FSeirejaamadLookupCoordinates,
+)
+from .parse import parse
+from .plugin import ESTMODEL_SERVICE_ID, KESKKONNAANDMED_SERVICE_ID, PROVIDER_ID
+from .series import (
+    FH_NAMESPACE,
+    parse_jaam_kood,
+    source_series,
+)
+
 __all__ = ["EeEstRequestPlanner"]
 
-_PROVIDER_ID = ProviderId("ee_est")
 _ESTMODEL_BASE_URL = "https://estmodel.envir.ee/stations"
 _FH_URL = "https://keskkonnaandmed.envir.ee/f_hydroseire"
 _SEIREJAAMAD_URL = "https://keskkonnaandmed.envir.ee/f_seirejaamad"
 _JSON_HEADERS = {"Accept": "application/json"}
 _FH_HEADERS = {"Accept": "application/json", "Accept-Profile": "apijahiala"}
-_SEIREJAAMAD_LOOKUP_KEY = "ee_est_seirejaamad"
+_SEIREJAAMAD_LOOKUP_KEY = f"{PROVIDER_ID}_seirejaamad"
 
 
 def _validate_station_id(station: str) -> None:
@@ -74,7 +75,7 @@ def _validate_station_id(station: str) -> None:
         or station.strip() != station
         or any(ch in "/?#" or ch.isspace() for ch in station)
     ):
-        raise FatalContractError(f"ee_est station_id must be a canonical nonblank identifier: {station!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be a canonical nonblank identifier: {station!r}")
 
 
 def _extract_jaam_kood(published_id: str | None, aegrida_nimi: str) -> int | None:
@@ -125,7 +126,7 @@ def _known_codes_for_pair(need: ConsumerNeed, coords: FHydroseireCoordinates) ->
 
 def _unrestricted_pair_scope(need: ConsumerNeed) -> SeriesScope:
     return SeriesScope(
-        provider_ids=("ee_est",),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(need.station,),
         product_ids=(str(need.product),),
     )
@@ -138,15 +139,15 @@ def _validated_need(
     try:
         product_config = config.products[need.product]
     except KeyError as error:
-        raise FatalContractError(f"ee_est product is absent from provider config: {need.product}") from error
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {need.product}") from error
     coords = product_config.coordinates.value
     if not isinstance(coords, (EstModelCoordinates, FHydroseireCoordinates)):
-        raise FatalContractError(f"ee_est product has invalid source coordinates: {need.product}")
+        raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
     if not need.rendered:
-        raise FatalContractError(f"ee_est product requires at least one rendered window: {need.product}")
+        raise FatalContractError(f"{PROVIDER_ID} product requires at least one rendered window: {need.product}")
     for window in need.rendered:
         if window.bounds is None or window.stop is None:
-            raise FatalContractError(f"ee_est product requires closed bounds and stop: {need.product}")
+            raise FatalContractError(f"{PROVIDER_ID} product requires closed bounds and stop: {need.product}")
     return coords, need.rendered
 
 
@@ -159,7 +160,7 @@ def _on_seirejaamad_response(
     del config
     station = consumers[0].station
     if any(need.station != station for need in consumers):
-        raise FatalContractError("ee_est /f_seirejaamad lookup cannot span multiple stations")
+        raise FatalContractError(f"{PROVIDER_ID} /f_seirejaamad lookup cannot span multiple stations")
     codes: tuple[int, ...] = ()
     malformed_reason: str | None = None
     try:
@@ -218,7 +219,7 @@ def _on_seirejaamad_response(
                         "product_id": str(need.product),
                         "outcome_id": outcome.outcome_id,
                     },
-                    provider_id=_PROVIDER_ID,
+                    provider_id=PROVIDER_ID,
                 )
             )
         return ResolvedLookup(
@@ -270,7 +271,7 @@ def _on_seirejaamad_response(
                         "product_id": str(need.product),
                         "outcome_id": outcome.outcome_id,
                     },
-                    provider_id=_PROVIDER_ID,
+                    provider_id=PROVIDER_ID,
                 )
             )
         return ResolvedLookup(
@@ -318,7 +319,7 @@ def _finalize_acquisition(
     interps_by_pair: dict[tuple[str, str], list[InterpretedPayload]] = {}
     for interp in acquisition.interpretations:
         if len(interp.context.station_products) != 1:
-            raise FatalContractError("ee_est interpretation requires a single station-product pair")
+            raise FatalContractError(f"{PROVIDER_ID} interpretation requires a single station-product pair")
         station, product = interp.context.station_products[0]
         interps_by_pair.setdefault((station, str(product)), []).append(interp)
 
@@ -387,7 +388,7 @@ def _finalize_acquisition(
             inventories.append(
                 InventorySnapshot(
                     snapshot_id=stable_id(
-                        "ee_est",
+                        str(PROVIDER_ID),
                         spec.kind,
                         station,
                         product,
@@ -456,7 +457,9 @@ class EeEstRequestPlanner:
             _validate_station_id(station_id)
             for code in codes:
                 if type(code) is not int or code <= 0:
-                    raise FatalContractError(f"ee_est station_codes invalid jaam_kood {code!r} on {station_id!r}")
+                    raise FatalContractError(
+                        f"{PROVIDER_ID} station_codes invalid jaam_kood {code!r} on {station_id!r}"
+                    )
             validated[station_id] = tuple(codes)
         self._station_codes: Mapping[str, tuple[int, ...]] = MappingProxyType(validated)
 
@@ -502,7 +505,7 @@ class EeEstRequestPlanner:
                     ),
                     source_coordinates=SourceCoordinates(FSeirejaamadLookupCoordinates(station_id=need.station)),
                     fetch_window=need.fetch_window,
-                    service_id="ee_est.keskkonnaandmed",
+                    service_id=KESKKONNAANDMED_SERVICE_ID,
                     on_response=_on_seirejaamad_response,
                     on_failure=None,
                 )
@@ -549,7 +552,7 @@ class EeEstRequestPlanner:
                             source_coordinates=config.products[need.product].coordinates,
                             fetch_window=window.bounds,
                             failure_targets=(target,),
-                            service_id="ee_est.estmodel",
+                            service_id=ESTMODEL_SERVICE_ID,
                             interpret_payload=parse,
                         )
                     )
@@ -573,7 +576,11 @@ class EeEstRequestPlanner:
                 if not codes:
                     reason = f"Station {need.station} has no active Keskkonnaandmed f_hydroseire jaam_kood"
                     outcome_id = stable_id(
-                        "ee_est", "station_codes", need.station, str(need.product), need.window.model_dump_json()
+                        str(PROVIDER_ID),
+                        "station_codes",
+                        need.station,
+                        str(need.product),
+                        need.window.model_dump_json(),
                     )
                     outcomes.append(
                         RetrievalOutcome(
@@ -589,7 +596,7 @@ class EeEstRequestPlanner:
                     inventories.append(
                         InventorySnapshot(
                             snapshot_id=stable_id(
-                                "ee_est",
+                                str(PROVIDER_ID),
                                 "station_codes-no-match",
                                 need.station,
                                 str(need.product),
@@ -598,10 +605,10 @@ class EeEstRequestPlanner:
                             scope=need.scope,
                             members=(),
                             completeness=InventoryCompleteness.COMPLETE,
-                            access="Packaged ee_est station_codes.json",
+                            access=f"Packaged {PROVIDER_ID} station_codes.json",
                             origin="catalogue",
                             window=need.window,
-                            evidence=("catalogue:ee_est:station_codes.json",),
+                            evidence=(f"catalogue:{PROVIDER_ID}:station_codes.json",),
                         )
                     )
                     issues.append(
@@ -614,21 +621,21 @@ class EeEstRequestPlanner:
                                 "product_id": str(need.product),
                                 "outcome_id": outcome_id,
                             },
-                            provider_id=_PROVIDER_ID,
+                            provider_id=PROVIDER_ID,
                         )
                     )
                     continue
             else:
                 resolution = lookups.get(((_SEIREJAAMAD_LOOKUP_KEY, need.station), need.station, need.product))
                 if resolution is None:
-                    raise FatalContractError(f"Missing ee_est /f_seirejaamad resolution for {need.station}")
+                    raise FatalContractError(f"Missing {PROVIDER_ID} /f_seirejaamad resolution for {need.station}")
                 if isinstance(resolution, LookupFailureResult):
                     continue
                 if resolution.value is None or resolution.value == ():
                     continue
                 raw_codes = resolution.value
                 if not isinstance(raw_codes, tuple) or not all(isinstance(code, int) for code in raw_codes):
-                    raise FatalContractError(f"Invalid ee_est /f_seirejaamad resolution for {need.station}")
+                    raise FatalContractError(f"Invalid {PROVIDER_ID} /f_seirejaamad resolution for {need.station}")
                 codes = tuple(code for code in raw_codes if isinstance(code, int))
                 prereq_ids = (resolution.acquisition_id,)
 
@@ -670,7 +677,7 @@ class EeEstRequestPlanner:
                             fetch_window=window.bounds,
                             prerequisite_acquisition_ids=prereq_ids,
                             failure_targets=(target,),
-                            service_id="ee_est.keskkonnaandmed",
+                            service_id=KESKKONNAANDMED_SERVICE_ID,
                             interpret_payload=parse,
                         )
                     )

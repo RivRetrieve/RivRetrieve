@@ -24,7 +24,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.ie_opw.series import (
+
+from .plugin import PROVIDER_ID
+from .series import (
     COMPLETE_ZIP_BY_PARAM,
     PRODUCT_SPECS,
     YEAR_JSON_BY_PARAM_SHORTNAME,
@@ -51,7 +53,7 @@ class OpwDailyYearJsonCoordinates:
         spec = YEAR_JSON_BY_PARAM_SHORTNAME.get((self.parameter, self.ts_shortname))
         if spec is None or spec.product_id != self.product_id:
             raise FatalContractError(
-                "Invalid ie_opw year.json coordinates: "
+                f"Invalid {PROVIDER_ID} year.json coordinates: "
                 f"parameter={self.parameter!r}, ts_shortname={self.ts_shortname!r}, product_id={self.product_id!r}"
             )
 
@@ -64,7 +66,7 @@ class OpwDailyYearJsonEndpointCoordinates:
 
     def __post_init__(self) -> None:
         if self.parameter not in ("Q", "S", "TWater"):
-            raise FatalContractError(f"Invalid ie_opw year.json parameter: {self.parameter!r}")
+            raise FatalContractError(f"Invalid {PROVIDER_ID} year.json parameter: {self.parameter!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +87,7 @@ class OpwCompleteZipCoordinates:
             or spec.product_id != self.product_id
         ):
             raise FatalContractError(
-                "Invalid ie_opw complete.zip coordinates: "
+                f"Invalid {PROVIDER_ID} complete.zip coordinates: "
                 f"parameter={self.parameter!r}, route={self.route!r}, "
                 f"ts_shortname={self.ts_shortname!r}, product_id={self.product_id!r}"
             )
@@ -151,4 +153,4 @@ def validate_station_id(station: str) -> None:
         or not station.isdigit()
         or not (1 <= int(station) <= _MAX_FLOWING_STATION_NO)
     ):
-        raise FatalContractError(f"ie_opw station_id must be a 5-digit ASCII code in 00001..41000: {station!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be a 5-digit ASCII code in 00001..41000: {station!r}")

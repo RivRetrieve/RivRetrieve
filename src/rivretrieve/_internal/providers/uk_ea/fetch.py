@@ -37,16 +37,8 @@ from rivretrieve._internal.engine import (
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.uk_ea.config import (
-    MEASURE_NAMESPACE,
-    READINGS_LIMIT,
-    TIMESTAMP_PRECISION,
-    UkEaMeasureCoordinates,
-    UkEaReadingsCoordinates,
-)
-from rivretrieve._internal.providers.uk_ea.parse import decode_readings, failed_readings, parse_decoded
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupFailureOutcome,
@@ -82,14 +74,24 @@ from rivretrieve._internal.transport import (
 )
 from rivretrieve._internal.window_planning import subdivide_window
 
+from .config import (
+    MEASURE_NAMESPACE,
+    READINGS_LIMIT,
+    TIMESTAMP_PRECISION,
+    UkEaMeasureCoordinates,
+    UkEaReadingsCoordinates,
+)
+from .parse import decode_readings, failed_readings, parse_decoded
+from .plugin import HYDROLOGY_SERVICE_ID, PROVIDER_ID
+
 __all__ = ["UK_EA_SERVICE_ID", "UkEaRequestPlanner", "measure_url"]
 
-UK_EA_SERVICE_ID = "uk_ea.hydrology"
+UK_EA_SERVICE_ID = HYDROLOGY_SERVICE_ID
 
-_PROVIDER_ID = ProviderId("uk_ea")
+_PROVIDER_ID = PROVIDER_ID
 _ORIGIN = "https://environment.data.gov.uk"
 _MEASURE_ID_PREFIX = "http://environment.data.gov.uk/hydrology/id/measures/"
-_MEASURE_LOOKUP = "uk_ea_measure"
+_MEASURE_LOOKUP = f"{PROVIDER_ID}_measure"
 _NOT_FOUND_MESSAGE = "No results found"
 # The measure resource answers an unknown measure with 404 "No results found". This mapping only
 # classifies the failure for _is_unknown_measure, which reports no_match. Never pass it as a lookup's

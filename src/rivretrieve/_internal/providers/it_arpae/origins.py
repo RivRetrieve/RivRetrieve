@@ -26,7 +26,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
-PROVIDER_ID = "it_arpae"
+from .plugin import PROVIDER_ID
+
 PROVIDER_NAME = "Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC)"
 
 CRS_SUPPORT = "https://apps.arpae.it/REST/meteo_opendata_stazioni"
@@ -41,7 +42,7 @@ VERIFIED_CITATION = (
 )
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue(PROVIDER_ID)),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_id")),
     "latitude": Field(NativeColumn("latitude")),
     "longitude": Field(NativeColumn("longitude")),
@@ -155,7 +156,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id=PROVIDER_ID,
+    provider_id=str(PROVIDER_ID),
     issuer="Arpae Emilia-Romagna",
     operator="Struttura Idro-Meteo-Clima (SIMC)",
     evidence_description="Captured ARPAE-SIMC public response from {source_url}",
@@ -165,10 +166,10 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         StatementRequirement("license", require_fact=True),
         StatementRequirement("citation", require_fact=True),
     ),
-    carrier_transformation_name="RivRetrieve it_arpae {carrier} catalogue table derivation",
-    terms_transformation_name="RivRetrieve it_arpae verbatim terms binding",
+    carrier_transformation_name=f"RivRetrieve {PROVIDER_ID} {{carrier}} catalogue table derivation",
+    terms_transformation_name=f"RivRetrieve {PROVIDER_ID} verbatim terms binding",
     terms_source_facts=("source.provider.license", "source.provider.citation"),
-    provider_transformation_name="RivRetrieve it_arpae identity and live observation capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and live observation capabilities",
 )
 
 
@@ -201,19 +202,19 @@ NATIVE_TABLE_ACQUISITION_IDS = (
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 
 CATALOGUE_BUILD_DECLARATIONS: tuple[tuple[str, str | None], ...] = (
-    ("maintenance/catalogue/it_arpae/official/selection.json", None),
-    ("maintenance/catalogue/it_arpae/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
-    ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
-    ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/it_arpae/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/it_arpae/annotations.py", "IT_ARPAE_SERIES_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/it_arpae/series.py", "PRODUCT_SPECS"),
-    ("src/rivretrieve/_internal/providers/it_arpae/series.py", "product_physical_facts"),
-    ("src/rivretrieve/_internal/providers/it_arpae/series.py", "build_source_descriptions"),
-    ("src/rivretrieve/_internal/providers/it_arpae/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/it_arpae/generate_catalogue.py", "read_catalogue_sources"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "IT_ARPAE_SERIES_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "product_physical_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "build_source_descriptions"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
 )
 
 __all__ = [

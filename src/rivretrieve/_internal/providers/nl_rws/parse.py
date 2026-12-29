@@ -14,15 +14,6 @@ from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.nl_rws.annotations import NL_RWS_OBSERVATION_SCHEMA
-from rivretrieve._internal.providers.nl_rws.series import (
-    PROVIDER_ID,
-    clean_observation_value,
-    extract_response_variant,
-    match_admitted_product_id,
-    parse_tijdstip,
-    resolve_response_series,
-)
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     ObservationAnnotationTable,
@@ -38,6 +29,16 @@ from rivretrieve._internal.source_series import (
     SourceSeries,
     admission,
     stable_id,
+)
+
+from .annotations import NL_RWS_OBSERVATION_SCHEMA
+from .plugin import PROVIDER_ID
+from .series import (
+    clean_observation_value,
+    extract_response_variant,
+    match_admitted_product_id,
+    parse_tijdstip,
+    resolve_response_series,
 )
 
 
@@ -57,23 +58,23 @@ def _decode_waarnemingen(content: bytes) -> list[dict[str, object]]:
     try:
         document = json.loads(content)
     except (ValueError, UnicodeDecodeError) as error:
-        raise UnsupportedSourceStructureError("nl_rws response is not valid JSON") from error
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response is not valid JSON") from error
     doc = _as_dict(document)
     if doc is None:
-        raise UnsupportedSourceStructureError("nl_rws response must be a JSON object")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response must be a JSON object")
     if doc.get("Succesvol") is not True:
         detail = doc.get("Foutmelding")
         if isinstance(detail, str) and detail.strip():
-            raise UnsupportedSourceStructureError(f"nl_rws response reported Succesvol!=true: {detail.strip()}")
-        raise UnsupportedSourceStructureError("nl_rws response reported Succesvol!=true")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response reported Succesvol!=true: {detail.strip()}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response reported Succesvol!=true")
     raw_list = doc.get("WaarnemingenLijst")
     if not isinstance(raw_list, list):
-        raise UnsupportedSourceStructureError("nl_rws response missing WaarnemingenLijst JSON array")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response missing WaarnemingenLijst JSON array")
     entries: list[dict[str, object]] = []
     for item in raw_list:
         entry = _as_dict(item)
         if entry is None:
-            raise UnsupportedSourceStructureError("nl_rws WaarnemingenLijst entry must be a JSON object")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} WaarnemingenLijst entry must be a JSON object")
         entries.append(entry)
     return entries
 
@@ -159,7 +160,7 @@ def _parse_decoded_for_product(
     for entry in entries:
         aquo_meta = _as_dict(entry.get("AquoMetadata"))
         if aquo_meta is None:
-            raise UnsupportedSourceStructureError("nl_rws WaarnemingenLijst entry missing AquoMetadata")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} WaarnemingenLijst entry missing AquoMetadata")
 
         if match_admitted_product_id(aquo_meta) != product_str:
             continue
@@ -178,7 +179,7 @@ def _parse_decoded_for_product(
         if raw_metingen is None:
             raw_metingen = []
         if not isinstance(raw_metingen, list):
-            raise UnsupportedSourceStructureError("nl_rws MetingenLijst must be a JSON array")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} MetingenLijst must be a JSON array")
 
         bucket = grouped_entries.get(variant)
         if bucket is None:
@@ -188,14 +189,14 @@ def _parse_decoded_for_product(
         for raw_m in raw_metingen:
             m = _as_dict(raw_m)
             if m is None:
-                raise UnsupportedSourceStructureError("nl_rws MetingenLijst item must be a JSON object")
+                raise UnsupportedSourceStructureError(f"{PROVIDER_ID} MetingenLijst item must be a JSON object")
             tijdstip = m.get("Tijdstip")
             if not isinstance(tijdstip, str):
-                raise UnsupportedSourceStructureError("nl_rws observation missing string Tijdstip")
+                raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation missing string Tijdstip")
             try:
                 native_time, offset_str, utc_instant = parse_tijdstip(tijdstip)
             except (ValueError, FatalContractError) as error:
-                raise UnsupportedSourceStructureError(f"nl_rws invalid Tijdstip: {tijdstip!r}") from error
+                raise UnsupportedSourceStructureError(f"{PROVIDER_ID} invalid Tijdstip: {tijdstip!r}") from error
             bucket.unique_offsets[offset_str] = None
 
             meetwaarde = _as_dict(m.get("Meetwaarde")) or {}
@@ -231,7 +232,7 @@ def _parse_decoded_for_product(
                     wbp = _as_dict(bucket.aquo_meta.get("WaardeBepalingsMethode"))
                     conflict_variant = str(wbp.get("Code", "")).strip() if wbp is not None else ""
                     bucket.conflict_reason = (
-                        f"nl_rws duplicate timestamp conflict at {native_time.isoformat()}{offset_str} "
+                        f"{PROVIDER_ID} duplicate timestamp conflict at {native_time.isoformat()}{offset_str} "
                         f"for {station}/{product_str} ({conflict_variant})"
                     )
 
@@ -484,7 +485,7 @@ def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
     """Parse one single-pair DDAPI 2.0 response payload."""
     if len(payload.station_products) != 1:
         raise FatalContractError(
-            "nl_rws parse() expects a single (station, product) pair; use parse_group() for shared payloads"
+            f"{PROVIDER_ID} parse() expects a single (station, product) pair; use parse_group() for shared payloads"
         )
     station, product = payload.station_products[0]
     try:
@@ -504,10 +505,12 @@ def parse_group(
 ) -> Mapping[tuple[str, ProductId], ParsedSeries]:
     """Decode a shared DDAPI 2.0 response once into independent per-product ParsedSeries."""
     if not pair_payloads:
-        raise FatalContractError("nl_rws parse_group() requires at least one (station, product) pair")
+        raise FatalContractError(f"{PROVIDER_ID} parse_group() requires at least one (station, product) pair")
     stations = {station for station, _ in pair_payloads}
     if len(stations) != 1:
-        raise FatalContractError(f"nl_rws parse_group() expects a single station per payload, got {sorted(stations)!r}")
+        raise FatalContractError(
+            f"{PROVIDER_ID} parse_group() expects a single station per payload, got {sorted(stations)!r}"
+        )
     try:
         entries = _decode_waarnemingen(payload.content)
     except UnsupportedSourceStructureError as error:

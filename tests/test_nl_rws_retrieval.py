@@ -27,9 +27,9 @@ from rivretrieve._internal.providers.nl_rws.config import (
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.nl_rws.declaration import declaration
 from rivretrieve._internal.providers.nl_rws.fetch import NlRwsRequestPlanner
 from rivretrieve._internal.providers.nl_rws.parse import parse, parse_group
+from rivretrieve._internal.providers.nl_rws.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import OutcomeStatus, RestrictionKind, SeriesScope, SourceSeries
 from rivretrieve._internal.transport import (
@@ -214,8 +214,8 @@ def test_config_and_window_declarations_match_empirically_validated_spans() -> N
         else:
             assert decl.size == 90
 
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     assert not hasattr(stages, "fetch")
     assert isinstance(stages.request_planner, NlRwsRequestPlanner)
 

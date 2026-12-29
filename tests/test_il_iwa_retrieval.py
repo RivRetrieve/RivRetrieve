@@ -63,11 +63,10 @@ def test_config_and_zero_padding_window_declarations_match_step4_contract() -> N
         config,
         window_declarations,
     )
-    from rivretrieve._internal.providers.il_iwa.declaration import declaration
+    from rivretrieve._internal.providers.il_iwa.plugin import PLUGIN
     from rivretrieve._internal.providers.registration import LiveStages
 
-    # Step 5 promotes declaration.py to lazy LiveStages
-    assert isinstance(declaration.observations, LiveStages)
+    assert isinstance(PLUGIN.observations, LiveStages)
 
     cfg = config()
     assert cfg.zone == ZoneValue("unknown")

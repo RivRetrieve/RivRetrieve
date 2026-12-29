@@ -37,10 +37,12 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import CoreMetadataTarget, StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 REFERENCE_URL = "https://environment.data.gov.uk/hydrology/doc/reference"
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("uk_ea")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("notation")),
     "latitude": Field(NativeColumn("lat")),
     "longitude": Field(NativeColumn("long")),
@@ -160,7 +162,7 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="uk_ea",
+    provider_id=str(PROVIDER_ID),
     issuer="Environment Agency",
     operator="Environment Agency / environment.data.gov.uk",
     evidence_description=(
@@ -187,7 +189,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         "with published unit, period, statistic, GMT time zone and water day; availability remains unknown"
     ),
     terms_transformation_name="Selected Environment Agency OGL 3 licence name and data.gov.uk attribution statement",
-    provider_transformation_name="RivRetrieve uk_ea identity and offline catalogue capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and offline catalogue capabilities",
 )
 
 
@@ -212,14 +214,14 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/uk_ea/official/selection.json", None),
-    ("maintenance/catalogue/uk_ea/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/uk_ea/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/uk_ea/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/uk_ea/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/uk_ea/series.py", "PRODUCT_FACTS"),
-    ("src/rivretrieve/_internal/providers/uk_ea/series.py", "physical_facts"),
-    ("src/rivretrieve/_internal/providers/uk_ea/annotations.py", "UK_EA_READINGS_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/uk_ea/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/uk_ea/generate_catalogue.py", "read_catalogue_sources"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_FACTS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "physical_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "UK_EA_READINGS_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
 )

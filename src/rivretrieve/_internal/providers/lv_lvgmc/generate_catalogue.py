@@ -32,7 +32,6 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
 from rivretrieve._internal.catalogues.inputs import (
-    guard_catalogue_output_dir,
     read_verified_input_bytes,
     verify_retained_input_files,
 )
@@ -55,15 +54,16 @@ from rivretrieve._internal.catalogues.schemas import (
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.lv_lvgmc.config import (
+
+from .config import (
     ARCHIVE_RESOURCE_ID,
     DATASTORE_SQL_URL,
     PACKAGE_SHOW_URL,
     PARAMETERS_CSV_URL,
     STATIONS_CSV_URL,
 )
-from rivretrieve._internal.providers.lv_lvgmc.series import (
+from .plugin import PROVIDER_ID as PROVIDER_ID
+from .series import (
     IN_SCOPE_ABBREVIATIONS,
     PRODUCT_SPECS,
     SERIES_MAPPINGS,
@@ -84,7 +84,6 @@ ASSOCIATIONS_QUERY_URL = (
     f"ORDER%20BY%20%22STATION_ID%22%2C%20%22ABBREVIATION%22"
 )
 
-PROVIDER_ID = ProviderId("lv_lvgmc")
 PROVIDER_NAME = 'VSIA "Latvijas Vides, ģeoloģijas un meteoroloģijas centrs" (LVĢMC), data.gov.lv'
 
 EXPECTED_STATION_COLUMNS = (
@@ -132,16 +131,16 @@ def _decode_csv(raw: bytes, *, expected_columns: tuple[str, ...], label: str) ->
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError as error:
-        raise FatalContractError(f"lv_lvgmc {label} is not valid UTF-8") from error
+        raise FatalContractError(f"{PROVIDER_ID} {label} is not valid UTF-8") from error
     reader = csv.DictReader(io.StringIO(text, newline=""))
     if reader.fieldnames is None or tuple(reader.fieldnames) != expected_columns:
         raise FatalContractError(
-            f"lv_lvgmc {label} header mismatch: expected {expected_columns!r}, got {reader.fieldnames!r}"
+            f"{PROVIDER_ID} {label} header mismatch: expected {expected_columns!r}, got {reader.fieldnames!r}"
         )
     rows: list[dict[str, str]] = []
     for row in reader:
         if None in row or any(value is None for value in row.values()):
-            raise FatalContractError(f"lv_lvgmc {label} contains a malformed CSV row")
+            raise FatalContractError(f"{PROVIDER_ID} {label} contains a malformed CSV row")
         rows.append(cast("dict[str, str]", row))
     return rows
 
@@ -153,10 +152,10 @@ def verify_parameters_csv(raw: bytes) -> None:
     for spec in PRODUCT_SPECS:
         entry = by_abbr.get(spec.abbreviation)
         if entry is None:
-            raise FatalContractError(f"lv_lvgmc hidro_parametri.csv is missing {spec.abbreviation!r}")
+            raise FatalContractError(f"{PROVIDER_ID} hidro_parametri.csv is missing {spec.abbreviation!r}")
         if entry["MEASUREMENT_UNIT"] != spec.source_unit:
             raise FatalContractError(
-                f"lv_lvgmc {spec.abbreviation} unit mismatch: expected {spec.source_unit!r}, "
+                f"{PROVIDER_ID} {spec.abbreviation} unit mismatch: expected {spec.source_unit!r}, "
                 f"got {entry['MEASUREMENT_UNIT']!r}"
             )
 
@@ -166,20 +165,20 @@ def parse_associations(raw: bytes) -> dict[str, tuple[str, ...]]:
     try:
         document = json.loads(raw)
     except (UnicodeDecodeError, ValueError) as error:
-        raise FatalContractError("lv_lvgmc archive_associations.json is not valid JSON") from error
+        raise FatalContractError(f"{PROVIDER_ID} archive_associations.json is not valid JSON") from error
     if not isinstance(document, dict) or document.get("success") is not True:
-        raise FatalContractError("lv_lvgmc archive_associations.json must have success=true")
+        raise FatalContractError(f"{PROVIDER_ID} archive_associations.json must have success=true")
     result = document.get("result")
     if not isinstance(result, dict) or not isinstance(result.get("records"), list):
-        raise FatalContractError("lv_lvgmc archive_associations.json is missing result.records")
+        raise FatalContractError(f"{PROVIDER_ID} archive_associations.json is missing result.records")
     by_station: dict[str, set[str]] = {}
     for item in result["records"]:
         if not isinstance(item, dict):
-            raise FatalContractError("lv_lvgmc association record must be an object")
+            raise FatalContractError(f"{PROVIDER_ID} association record must be an object")
         station_id = item.get("STATION_ID")
         abbr = item.get("ABBREVIATION")
         if not isinstance(station_id, str) or not isinstance(abbr, str):
-            raise FatalContractError("lv_lvgmc association record requires string STATION_ID and ABBREVIATION")
+            raise FatalContractError(f"{PROVIDER_ID} association record requires string STATION_ID and ABBREVIATION")
         if abbr in IN_SCOPE_ABBREVIATIONS:
             by_station.setdefault(station_id, set()).add(abbr)
     return {station: tuple(sorted(abbrs)) for station, abbrs in by_station.items()}
@@ -188,11 +187,11 @@ def parse_associations(raw: bytes) -> dict[str, tuple[str, ...]]:
 def _required_float(value: str, *, field: str, station_id: str) -> float:
     clean = value.strip()
     if not clean:
-        raise FatalContractError(f"lv_lvgmc station {station_id} is missing required numeric {field}")
+        raise FatalContractError(f"{PROVIDER_ID} station {station_id} is missing required numeric {field}")
     try:
         return float(clean)
     except ValueError as error:
-        raise FatalContractError(f"lv_lvgmc station {station_id} has invalid {field}: {value!r}") from error
+        raise FatalContractError(f"{PROVIDER_ID} station {station_id} has invalid {field}: {value!r}") from error
 
 
 def _optional_trimmed(value: str) -> str | None:
@@ -215,18 +214,18 @@ def station_native_table(
     for row in raw_rows:
         station_id = validate_station_id(row["STATION_ID"])
         if station_id in seen_ids:
-            raise FatalContractError(f"lv_lvgmc duplicate STATION_ID: {station_id!r}")
+            raise FatalContractError(f"{PROVIDER_ID} duplicate STATION_ID: {station_id!r}")
         seen_ids.add(station_id)
         if not station_id.startswith("HD"):
             if station_id in associations:
                 raise FatalContractError(
-                    f"lv_lvgmc non-HD* station {station_id!r} unexpectedly publishes in-scope abbreviations "
+                    f"{PROVIDER_ID} non-HD* station {station_id!r} unexpectedly publishes in-scope abbreviations "
                     f"{associations[station_id]!r}"
                 )
             continue
         name = row["NAME"].strip()
         if not name:
-            raise FatalContractError(f"lv_lvgmc station {station_id!r} has a blank NAME")
+            raise FatalContractError(f"{PROVIDER_ID} station {station_id!r} has a blank NAME")
         parsed.append(
             {
                 "STATION_ID": station_id,
@@ -246,7 +245,7 @@ def station_native_table(
     frame = pl.DataFrame(parsed, schema=NATIVE_SCHEMA).sort("STATION_ID")
     unknown_assoc = sorted(set(associations) - set(frame["STATION_ID"].to_list()))
     if unknown_assoc:
-        raise FatalContractError(f"lv_lvgmc archive associations reference unknown stations: {unknown_assoc!r}")
+        raise FatalContractError(f"{PROVIDER_ID} archive associations reference unknown stations: {unknown_assoc!r}")
     return stamp_native_table(frame, retrieved_at)
 
 
@@ -368,12 +367,12 @@ def build_catalogue(
 ) -> GeneratedLvLvgmcCatalogue:
     """Assemble and validate the official ``lv_lvgmc`` catalogue tables."""
     if native_table.data.is_empty():
-        raise FatalContractError("lv_lvgmc native table must not be empty")
+        raise FatalContractError(f"{PROVIDER_ID} native table must not be empty")
     if acquisition_provenance is None or acquisition_provenance.provider_id != str(PROVIDER_ID):
-        raise FatalContractError("lv_lvgmc catalogue requires its selected acquisition provenance")
+        raise FatalContractError(f"{PROVIDER_ID} catalogue requires its selected acquisition provenance")
     maximum_retrieved_at = native_table.data["retrieved_at"].max()
     if not isinstance(maximum_retrieved_at, datetime):
-        raise FatalContractError("lv_lvgmc native table has no valid retrieved_at values")
+        raise FatalContractError(f"{PROVIDER_ID} native table has no valid retrieved_at values")
     checked_on = maximum_retrieved_at.date()
     products = build_products()
     stations = build_stations(native_table)
@@ -418,7 +417,8 @@ def write_catalogue(
 ) -> None:
     """Write the packaged v4 catalogue tables, metadata, provenance, and Croissant descriptor."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.lv_lvgmc.origins import (
+
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
@@ -455,23 +455,23 @@ def read_catalogue_sources(
     input_receipt: object,
 ) -> CatalogueSources:
     """Read and verify retained ``lv_lvgmc`` originals and native table offline."""
-    from rivretrieve._internal.providers.lv_lvgmc import origins
+    from . import origins
 
     if not isinstance(input_receipt, RetainedInputReceipt):
-        raise FatalContractError("lv_lvgmc catalogue build requires a RetainedInputReceipt")
+        raise FatalContractError(f"{PROVIDER_ID} catalogue build requires a RetainedInputReceipt")
 
     verify_retained_input_files(input_receipt, evidence_root)
     selected = {item.consumer_path: item for item in input_receipt.inputs}
 
-    native_rel = "maintenance/catalogue/lv_lvgmc/official/native.parquet"
-    stations_rel = "maintenance/catalogue/lv_lvgmc/official/hidro_stacijas.csv"
-    params_rel = "maintenance/catalogue/lv_lvgmc/official/hidro_parametri.csv"
-    package_rel = "maintenance/catalogue/lv_lvgmc/official/package_show.json"
-    assoc_rel = "maintenance/catalogue/lv_lvgmc/official/archive_associations.json"
+    native_rel = f"maintenance/catalogue/{PROVIDER_ID}/official/native.parquet"
+    stations_rel = f"maintenance/catalogue/{PROVIDER_ID}/official/hidro_stacijas.csv"
+    params_rel = f"maintenance/catalogue/{PROVIDER_ID}/official/hidro_parametri.csv"
+    package_rel = f"maintenance/catalogue/{PROVIDER_ID}/official/package_show.json"
+    assoc_rel = f"maintenance/catalogue/{PROVIDER_ID}/official/archive_associations.json"
 
     native_member = selected.get(native_rel)
     if native_member is None:
-        raise FatalContractError("lv_lvgmc build requires native.parquet in input receipt")
+        raise FatalContractError(f"{PROVIDER_ID} build requires native.parquet in input receipt")
     retained_native = read_native_table(
         evidence_root / native_rel,
         expected_sha256=native_member.sha256,
@@ -479,14 +479,16 @@ def read_catalogue_sources(
     )
 
     stations_bytes = read_verified_input_bytes(
-        evidence_root, stations_rel, input_receipt=input_receipt, label="lv_lvgmc retained input"
+        evidence_root, stations_rel, input_receipt=input_receipt, label=f"{PROVIDER_ID} retained input"
     )
     params_bytes = read_verified_input_bytes(
-        evidence_root, params_rel, input_receipt=input_receipt, label="lv_lvgmc retained input"
+        evidence_root, params_rel, input_receipt=input_receipt, label=f"{PROVIDER_ID} retained input"
     )
-    read_verified_input_bytes(evidence_root, package_rel, input_receipt=input_receipt, label="lv_lvgmc retained input")
+    read_verified_input_bytes(
+        evidence_root, package_rel, input_receipt=input_receipt, label=f"{PROVIDER_ID} retained input"
+    )
     assoc_bytes = read_verified_input_bytes(
-        evidence_root, assoc_rel, input_receipt=input_receipt, label="lv_lvgmc retained input"
+        evidence_root, assoc_rel, input_receipt=input_receipt, label=f"{PROVIDER_ID} retained input"
     )
 
     verify_parameters_csv(params_bytes)
@@ -496,10 +498,10 @@ def read_catalogue_sources(
         retrieved_at=RetrievedAt(ATTESTED_STATIONS_RETRIEVED_AT),
     )
     if not recomputed.data.equals(retained_native.data):
-        raise FatalContractError("lv_lvgmc recomputed native table differs from retained native.parquet")
+        raise FatalContractError(f"{PROVIDER_ID} recomputed native table differs from retained native.parquet")
 
     stations_recording = RecordingReference(
-        recording_id="lv_lvgmc-stations-csv",
+        recording_id=f"{PROVIDER_ID}-stations-csv",
         repository_path=stations_rel,
         source_url=STATIONS_CSV_URL,
         retrieved_at=ATTESTED_STATIONS_RETRIEVED_AT,
@@ -507,7 +509,7 @@ def read_catalogue_sources(
         sha256=selected[stations_rel].sha256,
     )
     parameters_recording = RecordingReference(
-        recording_id="lv_lvgmc-parameters-csv",
+        recording_id=f"{PROVIDER_ID}-parameters-csv",
         repository_path=params_rel,
         source_url=PARAMETERS_CSV_URL,
         retrieved_at=ATTESTED_PARAMETERS_RETRIEVED_AT,
@@ -515,7 +517,7 @@ def read_catalogue_sources(
         sha256=selected[params_rel].sha256,
     )
     package_recording = RecordingReference(
-        recording_id="lv_lvgmc-package-show",
+        recording_id=f"{PROVIDER_ID}-package-show",
         repository_path=package_rel,
         source_url=PACKAGE_SHOW_URL,
         retrieved_at=ATTESTED_PACKAGE_RETRIEVED_AT,
@@ -523,7 +525,7 @@ def read_catalogue_sources(
         sha256=selected[package_rel].sha256,
     )
     associations_recording = RecordingReference(
-        recording_id="lv_lvgmc-archive-associations",
+        recording_id=f"{PROVIDER_ID}-archive-associations",
         repository_path=assoc_rel,
         source_url=ASSOCIATIONS_QUERY_URL,
         retrieved_at=ATTESTED_ASSOCIATIONS_RETRIEVED_AT,
@@ -555,9 +557,7 @@ def read_catalogue_sources(
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Derive ``native.parquet`` or publish a packaged catalogue outside source checkouts."""
-    from rivretrieve._internal.providers.lv_lvgmc.origins import STATION_CATALOGUE_ORIGINS
-
-    parser = argparse.ArgumentParser(description="Generate lv_lvgmc native or packaged catalogue artifacts.")
+    parser = argparse.ArgumentParser(description=f"Generate {PROVIDER_ID} native or packaged catalogue artifacts.")
     destination = parser.add_mutually_exclusive_group(required=True)
     destination.add_argument("--native-out", type=Path, help="Output path for the derived native Parquet table.")
     destination.add_argument("--out", type=Path, help="New output directory outside source checkouts.")
@@ -573,6 +573,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.native_out is not None:
         if not (args.stations_csv and args.parameters_csv and args.associations_json and args.retrieved_at):
             parser.error("--native-out requires --stations-csv, --parameters-csv, --associations-json, --retrieved-at")
+        if args.evidence_root is not None or args.input_receipt is not None or args.build_inputs is not None:
+            parser.error("--native-out cannot be combined with --evidence-root/--input-receipt/--build-inputs")
         verify_parameters_csv(args.parameters_csv.read_bytes())
         native = station_native_table(
             args.stations_csv.read_bytes(),
@@ -582,24 +584,35 @@ def main(argv: Sequence[str] | None = None) -> int:
         write_native_table(native, args.native_out)
         return 0
 
+    if (
+        args.stations_csv is not None
+        or args.parameters_csv is not None
+        or args.associations_json is not None
+        or args.retrieved_at is not None
+    ):
+        parser.error(
+            "--out cannot be combined with --stations-csv, --parameters-csv, --associations-json, or --retrieved-at"
+        )
     if not (args.evidence_root and args.input_receipt and args.build_inputs):
         parser.error("--out requires --evidence-root, --input-receipt, and --build-inputs")
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root, allow_empty_existing=True)
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    sources = read_catalogue_sources(evidence_root, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        acquisition_provenance=sources.provenance,
+
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
+
+    from .catalogue_build import CATALOGUE_PLUGIN
+
+    return run_catalogue_cli(
+        CATALOGUE_PLUGIN,
+        [
+            "--evidence-root",
+            str(args.evidence_root),
+            "--input-receipt",
+            str(args.input_receipt),
+            "--build-inputs",
+            str(args.build_inputs),
+            "--out",
+            str(args.out),
+        ],
     )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-    )
-    return 0
 
 
 if __name__ == "__main__":

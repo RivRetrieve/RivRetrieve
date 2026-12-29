@@ -42,7 +42,9 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
-PROVIDER_ID = "it_sir"
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+
+PROVIDER_ID = str(_PROVIDER_ID)
 PROVIDER_NAME = "Settore Idrologico e Geologico Regionale (SIR) — Regione Toscana"
 
 VERIFIED_LICENSE = "Creative Commons Attribuzione-CondividiAlloStessoModo 4.0 Internazionale (CC BY-SA 4.0)"
@@ -332,7 +334,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
                     ExternalFactReference(source_id=PROVIDER_ID, fact="source.station.wfs_idrometri"),
                 ),
             ),
-            fact_group="canonical_it_sir_crs",
+            fact_group=f"canonical_{PROVIDER_ID}_crs",
         ),
     ),
     carrier_transformation_name="Regione Toscana SIR source facts to canonical {carrier}",
@@ -341,7 +343,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         "licence, conditions, and attribution example verbatim from sir.toscana.it/licenze"
     ),
     terms_source_facts=("source.provider.license", "source.provider.citation", "source.provider.terms"),
-    provider_transformation_name="RivRetrieve it_sir identity and offline discovery capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and offline discovery capabilities",
 )
 
 
@@ -366,15 +368,15 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/it_sir/official/selection.json", None),
-    ("maintenance/catalogue/it_sir/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/it_sir/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/it_sir/origins.py", "STATION_CATALOGUE_ORIGINS"),
-    ("src/rivretrieve/_internal/providers/it_sir/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/it_sir/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/it_sir/series.py", "product_facts"),
-    ("src/rivretrieve/_internal/providers/it_sir/series.py", "source_descriptions"),
-    ("src/rivretrieve/_internal/providers/it_sir/annotations.py", "IT_SIR_QUALITY_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/it_sir/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/it_sir/generate_catalogue.py", "read_catalogue_sources"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_CATALOGUE_ORIGINS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "product_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "source_descriptions"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "IT_SIR_QUALITY_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
 )

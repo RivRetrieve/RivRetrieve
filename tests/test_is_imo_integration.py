@@ -71,10 +71,10 @@ class _StubHttpClient:
 
 
 def test_is_imo_discovery_providers_products_lazy_import_and_parse_contract() -> None:
-    from rivretrieve._internal.providers.is_imo.declaration import declaration
     from rivretrieve._internal.providers.is_imo.parse import parse
+    from rivretrieve._internal.providers.is_imo.plugin import PLUGIN
 
-    assert isinstance(declaration.observations, LiveStages)
+    assert isinstance(PLUGIN.observations, LiveStages)
 
     providers = rr.providers()
     row = providers.filter(pl.col("provider_id") == "is_imo").row(0, named=True)
@@ -106,7 +106,7 @@ def test_is_imo_discovery_providers_products_lazy_import_and_parse_contract() ->
             "-B",
             "-c",
             (
-                "import sys, rivretrieve._internal.providers.is_imo.declaration; "
+                "import sys, rivretrieve._internal.providers.is_imo.plugin; "
                 "eager = [m for m in ('config', 'fetch', 'parse') "
                 "if f'rivretrieve._internal.providers.is_imo.{m}' in sys.modules]; "
                 "assert not eager, eager"

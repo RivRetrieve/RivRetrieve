@@ -15,6 +15,8 @@ from rivretrieve._internal.source_annotations import (
 )
 from rivretrieve._internal.source_series import SourceSeries
 
+from .plugin import PROVIDER_ID
+
 IT_SIR_QUALITY_DOCS_URL = "https://www.sir.toscana.it/criteri-validazione"
 MISSING_FLAG = "@"
 
@@ -42,8 +44,8 @@ QUALITY_CODE_FIELD = AnnotationField(
 )
 
 IT_SIR_QUALITY_SCHEMA = AnnotationSchema(
-    schema_id="it_sir.quality",
-    provider_id="it_sir",
+    schema_id=f"{PROVIDER_ID}.quality",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(QUALITY_CODE_FIELD,),
 )
@@ -67,7 +69,9 @@ def classify_csv_row(raw_date: str, raw_value: str, raw_flag: str) -> Classified
     try:
         obs_time = datetime.strptime(date_text, "%d/%m/%Y")
     except ValueError as exc:
-        raise UnsupportedSourceStructureError(f"Invalid it_sir CSV date {raw_date!r}; expected DD/MM/YYYY") from exc
+        raise UnsupportedSourceStructureError(
+            f"Invalid {PROVIDER_ID} CSV date {raw_date!r}; expected DD/MM/YYYY"
+        ) from exc
 
     flag_text = raw_flag.strip()
     tipo_dato: str | None = flag_text or None
@@ -79,9 +83,13 @@ def classify_csv_row(raw_date: str, raw_value: str, raw_flag: str) -> Classified
     try:
         numeric = float(val_text.replace(",", "."))
     except ValueError as exc:
-        raise UnsupportedSourceStructureError(f"Invalid it_sir CSV numeric value {raw_value!r} on {date_text}") from exc
+        raise UnsupportedSourceStructureError(
+            f"Invalid {PROVIDER_ID} CSV numeric value {raw_value!r} on {date_text}"
+        ) from exc
     if not math.isfinite(numeric):
-        raise UnsupportedSourceStructureError(f"Non-finite it_sir CSV numeric value {raw_value!r} on {date_text}")
+        raise UnsupportedSourceStructureError(
+            f"Non-finite {PROVIDER_ID} CSV numeric value {raw_value!r} on {date_text}"
+        )
 
     return (obs_time, numeric, True, tipo_dato)
 

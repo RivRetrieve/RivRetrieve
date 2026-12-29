@@ -25,7 +25,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.ee_est.series import EM_KEY_TO_PRODUCT, FH_AEGRIDA_TO_PRODUCT, PRODUCT_SPECS
+
+from .plugin import PROVIDER_ID
+from .series import EM_KEY_TO_PRODUCT, FH_AEGRIDA_TO_PRODUCT, PRODUCT_SPECS
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +42,7 @@ class EstModelCoordinates:
         spec = EM_KEY_TO_PRODUCT.get((self.parameter, self.aggregation_type))
         if spec is None or spec.product_id != self.product_id:
             raise FatalContractError(
-                f"Invalid ee_est EstModel coordinates: parameter={self.parameter!r}, "
+                f"Invalid {PROVIDER_ID} EstModel coordinates: parameter={self.parameter!r}, "
                 f"aggregation_type={self.aggregation_type!r}, product_id={self.product_id!r}"
             )
 
@@ -67,11 +69,11 @@ class FHydroseireCoordinates:
         spec = FH_AEGRIDA_TO_PRODUCT.get(self.aegrida_nimi)
         if spec is None or spec.product_id != self.product_id:
             raise FatalContractError(
-                f"Invalid ee_est f_hydroseire coordinates: aegrida_nimi={self.aegrida_nimi!r}, "
+                f"Invalid {PROVIDER_ID} f_hydroseire coordinates: aegrida_nimi={self.aegrida_nimi!r}, "
                 f"product_id={self.product_id!r}"
             )
         if self.jaam_kood is not None and (type(self.jaam_kood) is not int or self.jaam_kood <= 0):
-            raise FatalContractError(f"ee_est jaam_kood must be a positive integer or None: {self.jaam_kood!r}")
+            raise FatalContractError(f"{PROVIDER_ID} jaam_kood must be a positive integer or None: {self.jaam_kood!r}")
 
 
 @dataclass(frozen=True, slots=True)

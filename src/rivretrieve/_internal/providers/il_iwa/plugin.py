@@ -1,25 +1,26 @@
-"""Provider declaration for Israel Water Authority (``il_iwa``) with lazy live stage loading."""
+"""Israel Water Authority (``il_iwa``) runtime provider plugin descriptor."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
+PROVIDER_ID: Final[ProviderId] = ProviderId("il_iwa")
+DATA_GOV_IL_SERVICE_ID: Final[str] = f"{PROVIDER_ID}.data_gov_il"
 _CATALOGUE_DIR = Path(__file__).with_name("catalogue")
 
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.il_iwa.config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.il_iwa.config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.il_iwa.fetch import IlIwaRequestPlanner
-    from rivretrieve._internal.providers.il_iwa.parse import parse as _parse
-    from rivretrieve._internal.providers.il_iwa.parse import parse_group as _parse_group
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import IlIwaRequestPlanner
+    from .parse import parse as _parse
+    from .parse import parse_group as _parse_group
 
     class _Stages:
         """Israel Water Authority live observation stages consumed by the shared engine."""
@@ -35,7 +36,7 @@ def _load_stages() -> type:
 
 
 _DATA_GOV_IL_POLICY = PublisherServicePolicy(
-    service_id="il_iwa.data_gov_il",
+    service_id=DATA_GOV_IL_SERVICE_ID,
     host_origins=("https://data.gov.il",),
     operations=("observations", "lookup", "catalogue_capture"),
     recommendations=OperatingRecommendation(
@@ -52,7 +53,9 @@ _DATA_GOV_IL_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("ISR",),
     catalogue=_CATALOGUE_DIR,
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),

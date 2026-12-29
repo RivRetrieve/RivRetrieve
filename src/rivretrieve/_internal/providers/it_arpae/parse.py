@@ -14,20 +14,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, narrow_payload_for_pair
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.it_arpae.annotations import IT_ARPAE_SERIES_SCHEMA
-from rivretrieve._internal.providers.it_arpae.config import (
-    ItArpaeEveCoordinates,
-    ItArpaePortataIstantaneaCoordinates,
-    ItArpaeRtDataCoordinates,
-)
-from rivretrieve._internal.providers.it_arpae.series import (
-    SPECS_BY_PRODUCT_ID,
-    ItArpaeProductSpec,
-    source_series,
-    validate_station_id,
-)
 from rivretrieve._internal.source_annotations import (
     SERIES_STRUCTURAL_SCHEMA,
     AnnotationBundle,
@@ -47,7 +35,20 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("it_arpae")
+from .annotations import IT_ARPAE_SERIES_SCHEMA
+from .config import (
+    ItArpaeEveCoordinates,
+    ItArpaePortataIstantaneaCoordinates,
+    ItArpaeRtDataCoordinates,
+)
+from .plugin import PROVIDER_ID
+from .series import (
+    SPECS_BY_PRODUCT_ID,
+    ItArpaeProductSpec,
+    source_series,
+    validate_station_id,
+)
+
 _UTC_ZONE = "+00:00"
 _ONE_US = timedelta(microseconds=1)
 
@@ -67,28 +68,28 @@ class ItArpaeStationCodeEntry:
 
 def _parse_rfc1123_utc(raw: object) -> datetime:
     if not isinstance(raw, str) or not raw.strip():
-        raise UnsupportedSourceStructureError(f"it_arpae Eve reftime must be a non-empty string: {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Eve reftime must be a non-empty string: {raw!r}")
     try:
         parsed = parsedate_to_datetime(raw)
     except (TypeError, ValueError) as exc:
-        raise UnsupportedSourceStructureError(f"it_arpae Eve reftime is not valid RFC-1123: {raw!r}") from exc
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Eve reftime is not valid RFC-1123: {raw!r}") from exc
     if parsed.tzinfo is None:
-        raise UnsupportedSourceStructureError(f"it_arpae Eve reftime lacks timezone: {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Eve reftime lacks timezone: {raw!r}")
     return parsed.astimezone(UTC).replace(tzinfo=None)
 
 
 def _parse_iso_utc(raw: object) -> datetime:
     if not isinstance(raw, str) or not raw.strip():
-        raise UnsupportedSourceStructureError(f"it_arpae ISO timestamp must be a non-empty string: {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} ISO timestamp must be a non-empty string: {raw!r}")
     text = raw.strip()
     if text.endswith("Z"):
         text = text[:-1] + "+00:00"
     try:
         parsed = datetime.fromisoformat(text)
     except ValueError as exc:
-        raise UnsupportedSourceStructureError(f"it_arpae ISO timestamp is invalid: {raw!r}") from exc
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} ISO timestamp is invalid: {raw!r}") from exc
     if parsed.tzinfo is None:
-        raise UnsupportedSourceStructureError(f"it_arpae ISO timestamp lacks timezone: {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} ISO timestamp lacks timezone: {raw!r}")
     return parsed.astimezone(UTC).replace(tzinfo=None)
 
 
@@ -96,13 +97,13 @@ def _parse_numeric_or_null(raw: object) -> float | None:
     if raw is None:
         return None
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        raise UnsupportedSourceStructureError(f"it_arpae observation value must be numeric or null: {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation value must be numeric or null: {raw!r}")
     try:
         value = float(raw)
     except OverflowError as exc:
-        raise UnsupportedSourceStructureError(f"it_arpae observation value overflows Float64: {raw!r}") from exc
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation value overflows Float64: {raw!r}") from exc
     if not isfinite(value):
-        raise UnsupportedSourceStructureError(f"it_arpae observation value is non-finite: {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation value is non-finite: {raw!r}")
     return value
 
 
@@ -179,7 +180,7 @@ def _unresolved_parse_result(
     retrieved = _retrieved_at(payload)
     acq_id = payload.acquisition_id
     scope = payload.scope or SeriesScope(
-        provider_ids=("it_arpae",),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(station_id,),
         product_ids=(str(product_id),),
     )
@@ -200,11 +201,11 @@ def _unresolved_parse_result(
         members=(definition.series_id,),
         member_facts=((definition.series_id, (facts.facts_id,)),),
         completeness=InventoryCompleteness.INCOMPLETE,
-        access=f"ARPAE-SIMC it_arpae {spec.stream} response",
+        access=f"ARPAE-SIMC {PROVIDER_ID} {spec.stream} response",
         origin="response",
         acquired_at=retrieved,
         window=window,
-        evidence=(f"it_arpae:{spec.stream}:{acq_id}",),
+        evidence=(f"{PROVIDER_ID}:{spec.stream}:{acq_id}",),
         reason=reason,
     )
     issue = Issue(
@@ -212,7 +213,7 @@ def _unresolved_parse_result(
         code="source.unsupported_structure",
         message=reason,
         details={"station_id": station_id, "product_id": str(product_id), "outcome_id": outcome.outcome_id},
-        provider_id=_PROVIDER_ID,
+        provider_id=PROVIDER_ID,
     )
     return ParsedSeries(
         rows=pl.DataFrame(schema=RowsSchema.polars_schema),
@@ -257,7 +258,7 @@ def _append_disjoint_unresolved_bounds(
                     window=gap,
                     status=OutcomeStatus.UNRESOLVED,
                     facts_ids=(facts_id,),
-                    reason=f"it_arpae rolling {stream} snapshot does not establish coverage before {covered_start.isoformat()}",
+                    reason=f"{PROVIDER_ID} rolling {stream} snapshot does not establish coverage before {covered_start.isoformat()}",
                     retrieved_at=retrieved,
                 )
             )
@@ -274,7 +275,7 @@ def _append_disjoint_unresolved_bounds(
                     window=gap,
                     status=OutcomeStatus.UNRESOLVED,
                     facts_ids=(facts_id,),
-                    reason=f"it_arpae rolling {stream} snapshot does not establish coverage after {covered_end.isoformat()}",
+                    reason=f"{PROVIDER_ID} rolling {stream} snapshot does not establish coverage after {covered_end.isoformat()}",
                     retrieved_at=retrieved,
                 )
             )
@@ -302,7 +303,7 @@ def _finalize_parsed_series(
     if row_count:
         if len(set(times)) != row_count:
             raise UnsupportedSourceStructureError(
-                f"it_arpae {spec.product_id} response contains duplicate timestamps for station {station_id!r}"
+                f"{PROVIDER_ID} {spec.product_id} response contains duplicate timestamps for station {station_id!r}"
             )
         rows = pl.DataFrame(
             {
@@ -322,13 +323,13 @@ def _finalize_parsed_series(
 
     window = _payload_window(payload)
     scope = payload.scope or SeriesScope(
-        provider_ids=("it_arpae",),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(station_id,),
         product_ids=(str(product_id),),
     )
     retrieved = _retrieved_at(payload)
     acq_id = payload.acquisition_id
-    evidence_str = f"it_arpae:{spec.stream}:{acq_id}"
+    evidence_str = f"{PROVIDER_ID}:{spec.stream}:{acq_id}"
     inventory_reason = (
         "Rolling real-time snapshot does not establish complete historical coverage"
         if completeness is InventoryCompleteness.INCOMPLETE
@@ -340,7 +341,7 @@ def _finalize_parsed_series(
         members=(definition.series_id,),
         member_facts=((definition.series_id, (facts.facts_id,)),),
         completeness=completeness,
-        access=f"ARPAE-SIMC it_arpae {spec.stream} response",
+        access=f"ARPAE-SIMC {PROVIDER_ID} {spec.stream} response",
         origin="response",
         acquired_at=retrieved,
         window=window,
@@ -394,7 +395,7 @@ def _finalize_parsed_series(
                     window=window,
                     status=OutcomeStatus.UNRESOLVED,
                     facts_ids=(facts.facts_id,),
-                    reason=f"No observations returned in rolling it_arpae {spec.stream} snapshot",
+                    reason=f"No observations returned in rolling {PROVIDER_ID} {spec.stream} snapshot",
                     retrieved_at=retrieved,
                 )
             )
@@ -428,13 +429,13 @@ def decode_eve_page_with_meta(body: bytes) -> tuple[list[dict[str, object]], int
     try:
         doc = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise UnsupportedSourceStructureError("it_arpae Eve response is not valid UTF-8 JSON") from exc
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Eve response is not valid UTF-8 JSON") from exc
     if not isinstance(doc, dict) or not isinstance(doc.get("_items"), list):
-        raise UnsupportedSourceStructureError("it_arpae Eve response lacks '_items' list")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Eve response lacks '_items' list")
     items = doc["_items"]
     for item in items:
         if not isinstance(item, dict):
-            raise UnsupportedSourceStructureError("it_arpae Eve '_items' entry must be a JSON object")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} Eve '_items' entry must be a JSON object")
     meta = doc.get("_meta")
     meta_max_results: int | None = None
     if isinstance(meta, dict):
@@ -467,7 +468,7 @@ def parse_eve_items(
         item_station = item.get("station_id")
         if item_station is not None and str(item_station) != station_id:
             raise UnsupportedSourceStructureError(
-                f"it_arpae Eve item station_id {item_station!r} disagrees with requested {station_id!r}"
+                f"{PROVIDER_ID} Eve item station_id {item_station!r} disagrees with requested {station_id!r}"
             )
         times.append(_parse_rfc1123_utc(item.get("reftime")))
         values.append(_parse_numeric_or_null(item.get("value")))
@@ -491,7 +492,7 @@ def _decode_portata_istantanea_ndjson(
     try:
         text = body.decode("utf-8")
     except UnicodeDecodeError as exc:
-        raise UnsupportedSourceStructureError("it_arpae portata_istantanea.json is not valid UTF-8") from exc
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} portata_istantanea.json is not valid UTF-8") from exc
     buckets: dict[tuple[str, int, int], tuple[list[datetime], list[float | None]]] = {}
     for line in text.splitlines():
         stripped = line.strip()
@@ -501,10 +502,10 @@ def _decode_portata_istantanea_ndjson(
             obj = json.loads(stripped)
         except json.JSONDecodeError as exc:
             raise UnsupportedSourceStructureError(
-                "it_arpae portata_istantanea.json contains invalid JSON line"
+                f"{PROVIDER_ID} portata_istantanea.json contains invalid JSON line"
             ) from exc
         if not isinstance(obj, dict):
-            raise UnsupportedSourceStructureError("it_arpae portata_istantanea.json line must be a JSON object")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} portata_istantanea.json line must be a JSON object")
         network = obj.get("network")
         lon = obj.get("lon")
         lat = obj.get("lat")
@@ -516,7 +517,7 @@ def _decode_portata_istantanea_ndjson(
             or type(lat) is not int
             or not isinstance(data_blocks, list)
         ):
-            raise UnsupportedSourceStructureError("it_arpae portata_istantanea.json line missing required keys")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} portata_istantanea.json line missing required keys")
         if raw_date is None:
             continue
         obs_time = _parse_iso_utc(raw_date)
@@ -528,7 +529,7 @@ def _decode_portata_istantanea_ndjson(
                 continue
             var_obj = vars_map["B13226"]
             if not isinstance(var_obj, dict) or "v" not in var_obj:
-                raise UnsupportedSourceStructureError("it_arpae B13226 variable block lacks 'v'")
+                raise UnsupportedSourceStructureError(f"{PROVIDER_ID} B13226 variable block lacks 'v'")
             val = _parse_numeric_or_null(var_obj["v"])
             key = (network, lon, lat)
             if key not in buckets:
@@ -550,15 +551,15 @@ def _parse_rt_data_body(
     try:
         items = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise UnsupportedSourceStructureError("it_arpae rt_data response is not valid UTF-8 JSON") from exc
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} rt_data response is not valid UTF-8 JSON") from exc
     if not isinstance(items, list):
-        raise UnsupportedSourceStructureError("it_arpae rt_data response must be a JSON list")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} rt_data response must be a JSON list")
     spec = SPECS_BY_PRODUCT_ID[str(product_id)]
     times: list[datetime] = []
     values: list[float | None] = []
     for item in items:
         if not isinstance(item, dict) or "t" not in item or "v" not in item:
-            raise UnsupportedSourceStructureError("it_arpae rt_data item must contain 't' and 'v'")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} rt_data item must contain 't' and 'v'")
         times.append(_parse_iso_utc(item["t"]))
         values.append(_parse_numeric_or_null(item["v"]))
     return _finalize_parsed_series(
@@ -600,7 +601,7 @@ def parse_group(
         entry = station_codes.get(clean_station)
         if entry is None and "/" not in clean_station:
             raise FatalContractError(
-                f"it_arpae portata_istantanea route lacks packaged station code for {clean_station!r}"
+                f"{PROVIDER_ID} portata_istantanea route lacks packaged station code for {clean_station!r}"
             )
         validated_pairs.append((station_id, product_id, pair_payload, clean_station, entry))
     try:
@@ -665,7 +666,7 @@ def parse(
     """Parse one ``it_arpae`` observation payload into native ``ParsedSeries``."""
     if len(payload.station_products) != 1:
         raise FatalContractError(
-            f"it_arpae parse expects a single (station, product) pair; got {payload.station_products!r}"
+            f"{PROVIDER_ID} parse expects a single (station, product) pair; got {payload.station_products!r}"
         )
     raw_station, product_id = payload.station_products[0]
     station_id = validate_station_id(raw_station)
@@ -721,7 +722,7 @@ def parse(
             station_codes=station_codes,
         )
         return grouped[(station_id, product_id)]
-    raise FatalContractError(f"Unsupported it_arpae coordinates in parse: {coords!r}")
+    raise FatalContractError(f"Unsupported {PROVIDER_ID} coordinates in parse: {coords!r}")
 
 
 __all__ = [

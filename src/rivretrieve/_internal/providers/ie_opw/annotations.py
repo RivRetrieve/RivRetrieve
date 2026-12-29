@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 OPW_QUALITY_CODES_URL = "https://waterlevel.ie/hydro-data/html/qualitycodes.html"
 OPW_DATA_TYPES_URL = "https://waterlevel.ie/hydro-data/html/datatypes.html"
 
@@ -31,15 +33,15 @@ AGGREGATION_ACCURACY_PCT_FIELD = AnnotationField(
 )
 
 IE_OPW_SERIES_SCHEMA = AnnotationSchema(
-    schema_id="ie_opw.series",
-    provider_id="ie_opw",
+    schema_id=f"{PROVIDER_ID}.series",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(QUALITY_CODE_FIELD,),
 )
 
 IE_OPW_DAILY_STAGE_SCHEMA = AnnotationSchema(
-    schema_id="ie_opw.daily_stage",
-    provider_id="ie_opw",
+    schema_id=f"{PROVIDER_ID}.daily_stage",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(QUALITY_CODE_FIELD, AGGREGATION_ACCURACY_PCT_FIELD),
 )

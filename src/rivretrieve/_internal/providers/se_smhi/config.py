@@ -24,12 +24,14 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.se_smhi.series import SERIES_SPECS, SERIES_SPECS_BY_PRODUCT
+
+from .plugin import HYDROOBS_SERVICE_ID, PROVIDER_ID
+from .series import SERIES_SPECS, SERIES_SPECS_BY_PRODUCT
 
 type SmhiPeriod = Literal["corrected-archive", "latest-day", "latest-hour"]
 
 API_BASE_URL = "https://opendata-download-hydroobs.smhi.se/api/version/1.0"
-SERVICE_ID = "se_smhi.hydroobs"
+SERVICE_ID = HYDROOBS_SERVICE_ID
 ROLLING_HORIZON_DAYS = 3
 
 ROLLING_PERIODS_BY_PRODUCT: dict[str, tuple[SmhiPeriod, ...]] = {
@@ -50,7 +52,7 @@ _NATIVE_UNITS: dict[str, Unit] = {
 def validate_station_id(station_id: str) -> str:
     """Validate that ``station_id`` is a canonical positive ASCII integer identifier."""
     if not station_id or not station_id.isascii() or not station_id.isdigit() or station_id.startswith("0"):
-        raise FatalContractError(f"se_smhi station_id must be a positive ASCII integer string: {station_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be a positive ASCII integer string: {station_id!r}")
     return station_id
 
 
@@ -66,12 +68,14 @@ class SeSmhiRouteCoordinates:
         spec = SERIES_SPECS_BY_PRODUCT.get(self.product_id)
         if spec is None or spec.parameter_id != self.parameter_id:
             raise FatalContractError(
-                f"Invalid se_smhi route coordinates: product_id={self.product_id!r}, parameter_id={self.parameter_id!r}"
+                f"Invalid {PROVIDER_ID} route coordinates: product_id={self.product_id!r}, parameter_id={self.parameter_id!r}"
             )
         if self.period not in _VALID_PERIODS:
-            raise FatalContractError(f"Unsupported se_smhi period: {self.period!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} period: {self.period!r}")
         if self.period != "corrected-archive" and self.period not in ROLLING_PERIODS_BY_PRODUCT[self.product_id]:
-            raise FatalContractError(f"se_smhi period {self.period!r} is not supported for product {self.product_id!r}")
+            raise FatalContractError(
+                f"{PROVIDER_ID} period {self.period!r} is not supported for product {self.product_id!r}"
+            )
 
 
 def _product_semantics(product_id: str) -> Daily | UnknownTemporalSupport:

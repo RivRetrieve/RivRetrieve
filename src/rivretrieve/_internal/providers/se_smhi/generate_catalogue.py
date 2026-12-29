@@ -23,7 +23,6 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
 from rivretrieve._internal.catalogues.inputs import (
-    guard_catalogue_output_dir,
     read_original_recording,
     read_selection_document,
     read_verified_input_bytes,
@@ -43,16 +42,17 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.se_smhi.origins import (
+
+from .origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
 )
-from rivretrieve._internal.providers.se_smhi.series import (
+from .plugin import PROVIDER_ID
+from .series import (
     product_facts,
 )
-from rivretrieve._internal.providers.se_smhi.series import (
+from .series import (
     source_descriptions as se_smhi_source_descriptions,
 )
 
@@ -72,7 +72,6 @@ __all__ = [
     "write_catalogue",
 ]
 
-PROVIDER_ID = ProviderId("se_smhi")
 PROVIDER_NAME = "Swedish Meteorological and Hydrological Institute (SMHI)"
 IN_SCOPE_PARAM_IDS: tuple[str, ...] = ("1", "2", "10", "4")
 _SWEDEN_LAT_BOUNDS = (54.0, 70.0)
@@ -494,7 +493,7 @@ def _read_selection_and_originals(
 ) -> tuple[dict[str, object], tuple[RecordingReference, ...], NativeTable]:
     selection = cast(
         "dict[str, object]",
-        read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label="se_smhi"),
+        read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label=str(PROVIDER_ID)),
     )
     captures = cast("list[dict[str, object]]", selection["captures"])
 
@@ -541,7 +540,7 @@ def _read_selection_and_originals(
             evidence_root,
             rec,
             input_receipt=input_receipt,
-            label="se_smhi original",
+            label=f"{PROVIDER_ID} original",
         )
         recordings.append(rec)
         if kind in param_kind_map:
@@ -610,7 +609,8 @@ def read_catalogue_sources(
         NativeTableIdentity,
         SourceStatement,
     )
-    from rivretrieve._internal.providers.se_smhi.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection, recordings, reconstructed = _read_selection_and_originals(
         evidence_root,
@@ -679,46 +679,11 @@ def selected_supporting_inputs(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or runtime ``se_smhi`` catalogue outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/se_smhi/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("se_smhi catalogue publication requires explicit --build-inputs")
-
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

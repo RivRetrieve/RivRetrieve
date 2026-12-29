@@ -17,14 +17,16 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.provider_series import SeriesMapping
 from rivretrieve._internal.source_series import SourceSeries
 
-NAMESPACE_ARCHIVE = "lv_lvgmc/hidro_arhiva_dati"
+from .plugin import PROVIDER_ID
+
+NAMESPACE_ARCHIVE = f"{PROVIDER_ID}/hidro_arhiva_dati"
 
 _STATION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
-_ASSOCIATION_EVIDENCE = "catalogue:lv_lvgmc:source.station_product.associations"
-_PARAMETER_EVIDENCE = "catalogue:lv_lvgmc:source.product.parameter_definitions"
-_TEMPORAL_EVIDENCE = "catalogue:lv_lvgmc:source.product.temporal_semantics"
-_STAGE_VERTICAL_EVIDENCE = "catalogue:lv_lvgmc:source.product.stage_vertical_reference"
+_ASSOCIATION_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.associations"
+_PARAMETER_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.parameter_definitions"
+_TEMPORAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.temporal_semantics"
+_STAGE_VERTICAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.stage_vertical_reference"
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,7 +90,7 @@ SERIES_MAPPINGS: dict[str, SeriesMapping] = {spec.product_id: spec.series_mappin
 def validate_station_id(station_id: str) -> str:
     """Validate that a station identifier is safe for CKAN DataStore SQL predicates."""
     if not isinstance(station_id, str) or not _STATION_ID_RE.fullmatch(station_id):
-        raise FatalContractError(f"lv_lvgmc station_id has invalid characters: {station_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id has invalid characters: {station_id!r}")
     return station_id
 
 
@@ -97,5 +99,5 @@ def source_series(station_id: str, product_id: str) -> SourceSeries:
     clean_station = validate_station_id(station_id)
     mapping = SERIES_MAPPINGS.get(product_id)
     if mapping is None:
-        raise FatalContractError(f"Unsupported lv_lvgmc product_id: {product_id!r}")
-    return mapping.source_series("lv_lvgmc", clean_station, product_id)
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id: {product_id!r}")
+    return mapping.source_series(str(PROVIDER_ID), clean_station, product_id)

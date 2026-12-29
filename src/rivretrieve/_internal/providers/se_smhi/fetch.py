@@ -22,23 +22,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.se_smhi.config import (
-    API_BASE_URL,
-    ROLLING_HORIZON_DAYS,
-    ROLLING_PERIODS_BY_PRODUCT,
-    SERVICE_ID,
-    SeSmhiRouteCoordinates,
-    SmhiPeriod,
-    validate_station_id,
-)
-from rivretrieve._internal.providers.se_smhi.parse import (
-    _calendar_end,
-    _calendar_start,
-    _next_after,
-    _row_time_zone,
-    parse,
-)
-from rivretrieve._internal.providers.se_smhi.series import SERIES_SPECS_BY_PRODUCT, source_series
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -60,6 +43,25 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 from rivretrieve._internal.transport import HttpMethod, TransportFailure, TransportRequest
+
+from .config import (
+    API_BASE_URL,
+    ROLLING_HORIZON_DAYS,
+    ROLLING_PERIODS_BY_PRODUCT,
+    SERVICE_ID,
+    SeSmhiRouteCoordinates,
+    SmhiPeriod,
+    validate_station_id,
+)
+from .parse import (
+    _calendar_end,
+    _calendar_start,
+    _next_after,
+    _row_time_zone,
+    parse,
+)
+from .plugin import PROVIDER_ID
+from .series import SERIES_SPECS_BY_PRODUCT, source_series
 
 _SWEDISH_SUMMER_TZ = timezone(timedelta(hours=2))
 # Shared requests.Session transport negotiates gzip transfer encoding transparently;
@@ -453,14 +455,14 @@ class SeSmhiRequestPlanner:
         for need in needs:
             station = validate_station_id(need.station)
             if need.product not in config.products:
-                raise FatalContractError(f"se_smhi product is absent from provider config: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {need.product}")
             if need.rendered != ():
                 raise FatalContractError(
-                    f"se_smhi source-fixed product received unexpected rendered windows: {need.product}"
+                    f"{PROVIDER_ID} source-fixed product received unexpected rendered windows: {need.product}"
                 )
             coords = config.products[need.product].coordinates.value
             if not isinstance(coords, SeSmhiRouteCoordinates):
-                raise FatalContractError(f"se_smhi product has invalid source coordinates: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
 
             target = reuse_known_series(source_series(station, coords.product_id), need.known_series)
             spec = SERIES_SPECS_BY_PRODUCT[coords.product_id]

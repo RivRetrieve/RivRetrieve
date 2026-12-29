@@ -897,7 +897,7 @@ def test_ie_opw_numeric_guards_reject_unrepresentable_cells(
 def test_it_arpae_numeric_guards_reject_unrepresentable_cells(
     retained_evidence_root: Path, route_kind: str, mutation: str
 ) -> None:
-    from rivretrieve._internal.providers.it_arpae import declaration as it_arpae_declaration
+    from rivretrieve._internal.providers.it_arpae import plugin as it_arpae_plugin
     from rivretrieve._internal.providers.it_arpae.config import config as it_arpae_config
     from rivretrieve._internal.providers.it_arpae.parse import parse as it_arpae_parse
     from rivretrieve._internal.source_series import OutcomeStatus
@@ -927,7 +927,7 @@ def test_it_arpae_numeric_guards_reject_unrepresentable_cells(
     cfg = it_arpae_config()
     prod = ProductId(prod_id)
     coords = cfg.products[prod].coordinates
-    station_codes = it_arpae_declaration._load_station_codes(it_arpae_declaration._CATALOGUE_DIR)
+    station_codes = it_arpae_plugin._load_station_codes(it_arpae_plugin._CATALOGUE_DIR)
     origin = SourceCallOrigin(
         str(receipt["url"]),
         {},

@@ -92,8 +92,8 @@ def test_declaration_import_stays_lazy() -> None:
     env = {**os.environ, "PYTHONPATH": str(_ROOT / "src"), "PYTHONDONTWRITEBYTECODE": "1"}
     script = (
         "import json, sys; "
-        "import rivretrieve._internal.providers.lv_lvgmc.declaration as d; "
-        "assert d.declaration.required_credentials == (); "
+        "import rivretrieve._internal.providers.lv_lvgmc.plugin as p; "
+        "assert p.PLUGIN.required_credentials == (); "
         "loaded = sorted(m for m in sys.modules if m.startswith('rivretrieve._internal.providers.lv_lvgmc')); "
         "print(json.dumps(loaded))"
     )
@@ -101,7 +101,7 @@ def test_declaration_import_stays_lazy() -> None:
     loaded = json.loads(proc.stdout)
     assert loaded == [
         "rivretrieve._internal.providers.lv_lvgmc",
-        "rivretrieve._internal.providers.lv_lvgmc.declaration",
+        "rivretrieve._internal.providers.lv_lvgmc.plugin",
     ]
 
 

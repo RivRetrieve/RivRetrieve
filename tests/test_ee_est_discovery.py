@@ -111,9 +111,9 @@ def test_ee_est_offline_discovery_stations_products_metadata_and_predicates(
         == "Tuginedes keskkonnaseire seaduse § 13 lõikele 4 on riikliku keskkonnaseire andmete kasutamisel ja avaldamisel kohustuslik viidata Keskkonnaagentuurile."
     )
 
-    from rivretrieve._internal.providers.ee_est.declaration import _STATION_CODES, _load_station_codes, declaration
+    from rivretrieve._internal.providers.ee_est.plugin import _STATION_CODES, PLUGIN, _load_station_codes
 
     assert len(_STATION_CODES) == 60
     assert _STATION_CODES["SJA5524000"] == (41022, 41960)
     assert _STATION_CODES["SJA8821000"] == (41061,)
-    assert _load_station_codes(declaration.catalogue) == _STATION_CODES
+    assert _load_station_codes(PLUGIN.catalogue) == _STATION_CODES

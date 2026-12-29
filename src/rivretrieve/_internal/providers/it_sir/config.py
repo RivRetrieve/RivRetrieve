@@ -22,10 +22,12 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.it_sir.series import SERIES_SPECS, SERIES_SPECS_BY_PRODUCT
+
+from .plugin import PORTAL_SERVICE_ID, PROVIDER_ID
+from .series import SERIES_SPECS, SERIES_SPECS_BY_PRODUCT
 
 DOWNLOAD_BASE_URL = "https://www.sir.toscana.it/archivio/download.php"
-SERVICE_ID = "it_sir.portal"
+SERVICE_ID = PORTAL_SERVICE_ID
 
 _STATION_ID_RE = re.compile(r"^TOS[0-9]{8}$")
 
@@ -38,7 +40,7 @@ _NATIVE_UNITS: dict[str, Unit] = {
 def validate_station_id(station_id: str) -> str:
     """Validate that ``station_id`` matches SIR's canonical ``TOS`` + 8 ASCII digits identifier shape."""
     if not isinstance(station_id, str) or _STATION_ID_RE.fullmatch(station_id) is None:
-        raise FatalContractError(f"it_sir station_id must match '^TOS[0-9]{{8}}$': {station_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must match '^TOS[0-9]{{8}}$': {station_id!r}")
     return station_id
 
 
@@ -53,7 +55,7 @@ class ItSirRouteCoordinates:
         spec = SERIES_SPECS_BY_PRODUCT.get(self.product_id)
         if spec is None or spec.native_id != self.native_id:
             raise FatalContractError(
-                f"Invalid it_sir route coordinates: product_id={self.product_id!r}, native_id={self.native_id!r}"
+                f"Invalid {PROVIDER_ID} route coordinates: product_id={self.product_id!r}, native_id={self.native_id!r}"
             )
 
 

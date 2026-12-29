@@ -613,13 +613,8 @@ def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt
         if provenance.provider_id in {
             "at_ehyd",
             "ch_foen",
-            "il_iwa",
-            "is_imo",
-            "it_sir",
             "pe_senamhi",
-            "se_smhi",
             "si_arso",
-            "uk_ea",
         }:
             import json
 

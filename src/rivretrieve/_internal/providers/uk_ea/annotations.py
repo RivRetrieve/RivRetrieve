@@ -17,6 +17,8 @@ import polars as pl
 from rivretrieve._internal.provider_series import MappedAnnotationColumns, UnsupportedSourceStructureError
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 __all__ = ["READING_FIELDS", "UK_EA_READINGS_SCHEMA", "reading_annotation_columns"]
 
 REFERENCE_URL = "https://environment.data.gov.uk/hydrology/doc/reference"
@@ -79,8 +81,8 @@ READING_FIELDS: tuple[AnnotationField, ...] = (
 )
 
 UK_EA_READINGS_SCHEMA = AnnotationSchema(
-    schema_id="uk_ea.readings",
-    provider_id="uk_ea",
+    schema_id=f"{PROVIDER_ID}.readings",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=READING_FIELDS,
 )
@@ -103,7 +105,9 @@ def reading_annotation_columns(items: Sequence[Mapping[str, object]]) -> MappedA
                 values.append(str(value))
             else:
                 expected = "a string or integer" if name in _INTEGER_FIELDS else "a string"
-                raise UnsupportedSourceStructureError(f"uk_ea reading field {name!r} is not {expected}: {value!r}")
+                raise UnsupportedSourceStructureError(
+                    f"{PROVIDER_ID} reading field {name!r} is not {expected}: {value!r}"
+                )
     return MappedAnnotationColumns(
         schema=UK_EA_READINGS_SCHEMA,
         columns={name: pl.Series(name, values, dtype=pl.String) for name, values in columns.items()},

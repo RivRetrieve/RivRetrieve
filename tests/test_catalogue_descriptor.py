@@ -51,7 +51,7 @@ def _extra_packaged_files(provider: str) -> tuple[str, ...]:
         return plugin.extra_packaged_files
     if provider == "usgs_nwis":
         return ("monitoring_locations.json",)
-    if provider in {"ar_snih", "de_bayern", "ee_est", "is_imo", "it_arpae", "it_piemonte"}:
+    if provider in {"ar_snih", "de_bayern", "it_piemonte"}:
         return ("station_codes.json",)
     return ()
 
@@ -461,20 +461,9 @@ _LEGACY_NATIVE_DESCRIPTOR_SCOPES = {
     "usgs_nwis": "maintenance/catalogue/usgs_nwis",
     "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
     "de_bayern": "maintenance/catalogue/de_bayern/official/native.parquet",
-    "ee_est": "maintenance/catalogue/ee_est/official/native.parquet",
-    "fi_syke": "maintenance/catalogue/fi_syke/official",
-    "ie_opw": "maintenance/catalogue/ie_opw/official/native.parquet",
-    "il_iwa": "maintenance/catalogue/il_iwa/official/native.parquet",
-    "is_imo": "maintenance/catalogue/is_imo/official/native.parquet",
-    "it_arpae": "maintenance/catalogue/it_arpae/official/native.parquet",
     "it_piemonte": "maintenance/catalogue/it_piemonte/official/native.parquet",
-    "it_sir": "maintenance/catalogue/it_sir/official/native.parquet",
-    "lv_lvgmc": "maintenance/catalogue/lv_lvgmc/official/native.parquet",
-    "nl_rws": "maintenance/catalogue/nl_rws/official/native.parquet",
     "pe_senamhi": "maintenance/catalogue/pe_senamhi/official",
-    "se_smhi": "maintenance/catalogue/se_smhi/official/native.parquet",
     "si_arso": "maintenance/catalogue/si_arso/official/native.parquet",
-    "uk_ea": "maintenance/catalogue/uk_ea/official/native.parquet",
 }
 
 

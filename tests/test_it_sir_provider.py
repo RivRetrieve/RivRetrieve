@@ -16,7 +16,7 @@ import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.it_sir.annotations import IT_SIR_QUALITY_SCHEMA
 from rivretrieve._internal.providers.it_sir.config import DOWNLOAD_BASE_URL, SERVICE_ID
-from rivretrieve._internal.providers.it_sir.declaration import declaration
+from rivretrieve._internal.providers.it_sir.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import RequestPolicy, ServicePolicyOverride
 from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus
@@ -88,20 +88,20 @@ def _csv_response(
 def test_it_sir_declaration_import_stays_lazy_and_exposes_live_stages() -> None:
     code = (
         "import sys; "
-        "import rivretrieve._internal.providers.it_sir.declaration as d; "
+        "import rivretrieve._internal.providers.it_sir.plugin as p; "
         "from rivretrieve._internal.providers.registration import LiveStages; "
-        "assert isinstance(d.declaration.observations, LiveStages); "
-        "assert d.declaration.required_credentials == (); "
+        "assert isinstance(p.PLUGIN.observations, LiveStages); "
+        "assert p.PLUGIN.required_credentials == (); "
         "loaded = {m for m in sys.modules if m.startswith('rivretrieve._internal.providers.it_sir.')}; "
-        "assert loaded == {'rivretrieve._internal.providers.it_sir.declaration'}, sorted(loaded)"
+        "assert loaded == {'rivretrieve._internal.providers.it_sir.plugin'}, sorted(loaded)"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
 
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     assert stages.observation_source == "live"
-    assert declaration.required_credentials == ()
-    assert [p.service_id for p in declaration.service_policies] == [SERVICE_ID, "it_sir.geoserver"]
+    assert PLUGIN.required_credentials == ()
+    assert [p.service_id for p in PLUGIN.service_policies] == [SERVICE_ID, "it_sir.geoserver"]
 
 
 def test_it_sir_public_discovery_metadata_and_policy_surface() -> None:

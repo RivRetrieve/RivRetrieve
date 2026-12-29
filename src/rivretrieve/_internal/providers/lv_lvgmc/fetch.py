@@ -7,16 +7,6 @@ from collections.abc import Hashable, Mapping
 from rivretrieve._internal.engine import ProviderConfig, RenderedWindow, SourceCoordinates
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.lv_lvgmc.config import (
-    ARCHIVE_RESOURCE_ID,
-    DATASTORE_SQL_ROW_CAP,
-    DATASTORE_SQL_URL,
-    SERVICE_ID,
-    LvLvgmcArchiveRoute,
-    LvLvgmcSourceCoordinates,
-)
-from rivretrieve._internal.providers.lv_lvgmc.parse import parse, parse_group
-from rivretrieve._internal.providers.lv_lvgmc.series import SERIES_MAPPINGS, validate_station_id
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -26,18 +16,29 @@ from rivretrieve._internal.request_planning import (
 )
 from rivretrieve._internal.transport import HttpMethod, ReplaySafety, TransportRequest
 
+from .config import (
+    ARCHIVE_RESOURCE_ID,
+    DATASTORE_SQL_ROW_CAP,
+    DATASTORE_SQL_URL,
+    LvLvgmcArchiveRoute,
+    LvLvgmcSourceCoordinates,
+)
+from .parse import parse, parse_group
+from .plugin import PROVIDER_ID, SERVICE_ID
+from .series import SERIES_MAPPINGS, validate_station_id
+
 
 def build_archive_sql(station: str, abbreviations: tuple[str, ...], start: str, stop: str) -> str:
     """Build a parameterized-safe CKAN DataStore SQL query for one station and UTC window."""
     clean_station = validate_station_id(station)
     if not abbreviations:
-        raise FatalContractError("lv_lvgmc query requires at least one abbreviation")
+        raise FatalContractError(f"{PROVIDER_ID} query requires at least one abbreviation")
     sorted_abbrs = tuple(sorted(set(abbreviations)))
     for abbr in sorted_abbrs:
         if abbr not in ("LIMEN", "WTEMD"):
-            raise FatalContractError(f"Unsupported lv_lvgmc abbreviation in SQL builder: {abbr!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} abbreviation in SQL builder: {abbr!r}")
     if "'" in start or "'" in stop or ";" in start or ";" in stop:
-        raise FatalContractError("lv_lvgmc rendered window bounds contain unsafe SQL characters")
+        raise FatalContractError(f"{PROVIDER_ID} rendered window bounds contain unsafe SQL characters")
     if len(sorted_abbrs) == 1:
         abbr_clause = f"\"ABBREVIATION\" = '{sorted_abbrs[0]}'"
     else:
@@ -78,7 +79,7 @@ class LvLvgmcRequestPlanner:
             coords = _coordinates(need.product, config)
             for window in need.rendered:
                 if window.bounds is None or window.stop is None:
-                    raise FatalContractError("lv_lvgmc acquisition requires engine-rendered bounds and stop")
+                    raise FatalContractError(f"{PROVIDER_ID} acquisition requires engine-rendered bounds and stop")
                 groups.setdefault((need.station, window), []).append((need, coords.abbreviation))
 
         requests: list[PlannedObservationRequest] = []
@@ -95,7 +96,7 @@ class LvLvgmcRequestPlanner:
                 replay_safety=ReplaySafety.SAFE,
             )
             failure_targets = tuple(
-                SERIES_MAPPINGS[str(need.product)].source_series("lv_lvgmc", station, str(need.product))
+                SERIES_MAPPINGS[str(need.product)].source_series(str(PROVIDER_ID), station, str(need.product))
                 for need in consumers
             )
             requests.append(
@@ -117,7 +118,7 @@ def _coordinates(product: ProductId, config: ProviderConfig) -> LvLvgmcSourceCoo
     try:
         value = config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"lv_lvgmc product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from error
     if not isinstance(value, LvLvgmcSourceCoordinates):
-        raise FatalContractError(f"lv_lvgmc product has invalid source coordinates: {product}")
+        raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {product}")
     return value

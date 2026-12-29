@@ -20,7 +20,7 @@ from rivretrieve._internal.engine import (
     _make_fetch_window,
 )
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.it_arpae import declaration as it_arpae_declaration
+from rivretrieve._internal.providers.it_arpae import plugin as it_arpae_plugin
 from rivretrieve._internal.providers.it_arpae.config import (
     ItArpaeEveCoordinates,
     ItArpaeRtDataCoordinates,
@@ -131,11 +131,11 @@ def test_it_arpae_discovery_catalogue_and_exclusions():
 
 
 def test_it_arpae_station_codes_verified_and_policies_declared():
-    codes = it_arpae_declaration._load_station_codes(it_arpae_declaration._CATALOGUE_DIR)
+    codes = it_arpae_plugin._load_station_codes(it_arpae_plugin._CATALOGUE_DIR)
     assert len(codes) == 380
     assert codes["3028"].dballe_id == "-/1055893,4490633/simnpr"
     assert codes["-/999503,4512860/fidupo"].portata_istantanea_network == "fidupo"
-    policy_ids = {p.service_id for p in it_arpae_declaration.declaration.service_policies}
+    policy_ids = {p.service_id for p in it_arpae_plugin.PLUGIN.service_policies}
     assert policy_ids == {"it_arpae.eve_rest", "it_arpae.dati_simc", "it_arpae.rt_data"}
 
 
@@ -882,7 +882,7 @@ def test_rolling_feeds_emit_observation_keys_disjoint_unresolved_and_reuse_cache
 
 
 def test_water_temperature_annotations_use_wt_dballe_network():
-    codes = it_arpae_declaration._load_station_codes(it_arpae_declaration._CATALOGUE_DIR)
+    codes = it_arpae_plugin._load_station_codes(it_arpae_plugin._CATALOGUE_DIR)
     for station_id, expected_net in (("5393", "simnpr"), ("12479", "simnbo")):
         parsed = parse(
             _payload(
@@ -917,7 +917,7 @@ def test_load_station_codes_validates_types_and_required_keys(tmp_path):
                 ]
             }
         (tmp_path / "croissant.json").write_text(json.dumps(descriptor), encoding="utf-8")
-        it_arpae_declaration._load_station_codes.cache_clear()
+        it_arpae_plugin._load_station_codes.cache_clear()
 
     valid_entry = {
         "dballe_id": "-/1055893,4490633/simnpr",
@@ -935,8 +935,8 @@ def test_load_station_codes_validates_types_and_required_keys(tmp_path):
     ):
         _write_cat(bad_codes, bad_descriptor=bad_desc)
         with pytest.raises(FatalContractError):
-            it_arpae_declaration._load_station_codes(tmp_path)
-    it_arpae_declaration._load_station_codes.cache_clear()
+            it_arpae_plugin._load_station_codes(tmp_path)
+    it_arpae_plugin._load_station_codes.cache_clear()
 
 
 def test_origins_declarations_and_no_em_dashes():
@@ -1461,11 +1461,11 @@ def test_generate_catalogue_relative_cutoff_deterministic_ties_and_offline_cli(t
         ]
     )
     assert rc == 0
-    codes_loaded = it_arpae_declaration._load_station_codes(out_dir)
+    codes_loaded = it_arpae_plugin._load_station_codes(out_dir)
     assert codes_loaded["11255"].dballe_id == "-/938599,4476900/idrtl9"
     assert not (out_dir / "station_codes.json").read_text(encoding="utf-8").__contains__("portata_istantanea_frequency")
 
-    it_arpae_declaration._load_station_codes.cache_clear()
+    it_arpae_plugin._load_station_codes.cache_clear()
     _ = build_catalogue(
         sources.native_table,
         origins.STATION_CATALOGUE_ORIGINS,

@@ -23,7 +23,9 @@ from rivretrieve._internal.engine import (
     ZoneValue,
 )
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.it_arpae.series import (
+
+from .plugin import PROVIDER_ID
+from .series import (
     PRODUCT_SPECS,
     SPECS_BY_EVE_COLLECTION,
     ItArpaeProductSpec,
@@ -46,7 +48,7 @@ class ItArpaeEveCoordinates:
 
     def __post_init__(self) -> None:
         if self.collection not in SPECS_BY_EVE_COLLECTION:
-            raise ValueError(f"Unsupported it_arpae Eve REST collection: {self.collection!r}")
+            raise ValueError(f"Unsupported {PROVIDER_ID} Eve REST collection: {self.collection!r}")
 
 
 @dataclass(frozen=True, slots=True)

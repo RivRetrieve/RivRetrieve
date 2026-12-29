@@ -52,14 +52,16 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-PROVIDER_ID = "se_smhi"
-HYDROOBS_NAMESPACE = "se_smhi.hydroobs.v1"
+from .plugin import PROVIDER_ID as _PROVIDER_ID
 
-_PARAM_LISTINGS_EVIDENCE = "catalogue:se_smhi:source.product.parameter_listings"
-_ISO_EVIDENCE = "catalogue:se_smhi:source.series.iso_metadata"
-_DOCS_EVIDENCE = "catalogue:se_smhi:source.series.hydroobs_docs"
-_WITNESS_EVIDENCE = "catalogue:se_smhi:source.station_product.observation_witnesses"
-_MULTISTATION_EVIDENCE = "catalogue:se_smhi:source.series.multistation_witnesses"
+PROVIDER_ID = str(_PROVIDER_ID)
+HYDROOBS_NAMESPACE = f"{PROVIDER_ID}.hydroobs.v1"
+
+_PARAM_LISTINGS_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.parameter_listings"
+_ISO_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.iso_metadata"
+_DOCS_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.hydroobs_docs"
+_WITNESS_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.observation_witnesses"
+_MULTISTATION_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.multistation_witnesses"
 
 _SILENCE_EVIDENCE: tuple[str, ...] = (_ISO_EVIDENCE, _DOCS_EVIDENCE)
 
@@ -162,7 +164,7 @@ PRODUCT_IDS: tuple[str, ...] = tuple(spec.product_id for spec in SERIES_SPECS)
 def _spec_for_product(product_id: str) -> SeriesSpec:
     spec = SERIES_SPECS_BY_PRODUCT.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported se_smhi product {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product {product_id!r}")
     return spec
 
 

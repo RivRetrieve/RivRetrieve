@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 DDAPI_CATALOGUS_URL = "https://ddapi20-waterwebservices.rijkswaterstaat.nl/METADATASERVICES/OphalenCatalogus"
 AQUO_KWALITEITSOORDEEL_URL = "https://www.aquo.nl/index.php/Id-1e17d9e6-4e0e-4f88-8fe5-c71f6a7931db"
 
 NL_RWS_OBSERVATION_SCHEMA = AnnotationSchema(
-    schema_id="nl_rws.observation",
-    provider_id="nl_rws",
+    schema_id=f"{PROVIDER_ID}.observation",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(

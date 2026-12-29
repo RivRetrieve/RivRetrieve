@@ -23,31 +23,6 @@ from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.page_acquisition import PageAcquisition
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.is_imo.config import (
-    IMO_FILTERS_BASE_URL,
-    FilterFileName,
-    IsImoFilterLookupCoordinates,
-    IsImoZarrCoordinates,
-    filter_file_for_product,
-    zarr_store_url,
-)
-from rivretrieve._internal.providers.is_imo.parse import (
-    FilterLookupEntry,
-    decode_data_chunk,
-    decode_filter_parquet,
-    decode_time_chunk,
-    decode_zarr_array_meta,
-    decode_zarr_group_attrs,
-    parse_zarr_chunk,
-)
-from rivretrieve._internal.providers.is_imo.series import (
-    EXCLUDED_NON_RIVER_STATIONS,
-    PROVIDER_ID,
-    source_series,
-    spec_for_product,
-    validate_station_id,
-    verify_or_classify_unit,
-)
 from rivretrieve._internal.request_planning import (
     BatchPageStep,
     BatchPaginationSpec,
@@ -76,8 +51,34 @@ from rivretrieve._internal.source_series import (
 )
 from rivretrieve._internal.transport import HttpMethod, TransportRequest, TransportResponse
 
-_SERVICE_ID = "is_imo.wiskiweb"
-_FILTER_LOOKUP_KEY = "is_imo_filter_parquet"
+from .config import (
+    IMO_FILTERS_BASE_URL,
+    FilterFileName,
+    IsImoFilterLookupCoordinates,
+    IsImoZarrCoordinates,
+    filter_file_for_product,
+    zarr_store_url,
+)
+from .parse import (
+    FilterLookupEntry,
+    decode_data_chunk,
+    decode_filter_parquet,
+    decode_time_chunk,
+    decode_zarr_array_meta,
+    decode_zarr_group_attrs,
+    parse_zarr_chunk,
+)
+from .plugin import PROVIDER_ID, WISKIWEB_SERVICE_ID
+from .series import (
+    EXCLUDED_NON_RIVER_STATIONS,
+    source_series,
+    spec_for_product,
+    validate_station_id,
+    verify_or_classify_unit,
+)
+
+_SERVICE_ID = WISKIWEB_SERVICE_ID
+_FILTER_LOOKUP_KEY = f"{PROVIDER_ID}_filter_parquet"
 _HEADERS = {"Accept": "*/*"}
 _UTC_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -232,7 +233,7 @@ def _valid_rows_for_chunk(state: _ZarrChainState, chunk_idx: int) -> int:
 
 def _init_zarr_chain(consumers: tuple[ConsumerNeed, ...], config: ProviderConfig) -> _ZarrChainState:
     if len(consumers) != 1:
-        raise FatalContractError(f"is_imo Zarr chain expects a single consumer, got {len(consumers)}")
+        raise FatalContractError(f"{PROVIDER_ID} Zarr chain expects a single consumer, got {len(consumers)}")
     need = consumers[0]
     del config
     station_id = validate_station_id(need.station)
@@ -365,7 +366,7 @@ def _step_zarr_chain(
     assert isinstance(state_obj, _ZarrChainState)
     coords = payload.source_coordinates.value
     if not isinstance(coords, IsImoZarrCoordinates) or coords.site_no is None:
-        raise FatalContractError(f"is_imo Zarr chain requires resolved IsImoZarrCoordinates, got {coords!r}")
+        raise FatalContractError(f"{PROVIDER_ID} Zarr chain requires resolved IsImoZarrCoordinates, got {coords!r}")
 
     if not state_obj.base_url:
         state_obj.base_url = zarr_store_url(
@@ -469,7 +470,7 @@ def _step_zarr_chain(
             state_obj.current_chunk = idx + 1
             return _advance_chunk_fetch(state_obj, {pair_key: parsed})
 
-        raise FatalContractError(f"Unexpected is_imo Zarr chain phase: {state_obj.phase!r}")
+        raise FatalContractError(f"Unexpected {PROVIDER_ID} Zarr chain phase: {state_obj.phase!r}")
     except UnsupportedSourceStructureError as error:
         return _fail_step(state_obj, non_data_interp, str(error))
 
@@ -495,7 +496,7 @@ def _finalize_zarr_chain(
         reason = state_obj.terminal_failed_reason
         outcome = RetrievalOutcome(
             outcome_id=stable_id(
-                "is_imo", state_obj.station_id, str(need.product), definition.series_id, "failed", *calls
+                str(PROVIDER_ID), state_obj.station_id, str(need.product), definition.series_id, "failed", *calls
             ),
             series_id=definition.series_id,
             station_id=state_obj.station_id,
@@ -508,7 +509,7 @@ def _finalize_zarr_chain(
             calls=calls,
         )
         inventory = InventorySnapshot(
-            snapshot_id=stable_id("is_imo", state_obj.station_id, str(need.product), "failed-inv", *calls),
+            snapshot_id=stable_id(str(PROVIDER_ID), state_obj.station_id, str(need.product), "failed-inv", *calls),
             scope=need.scope,
             members=(definition.series_id,),
             member_facts=((definition.series_id, (facts.facts_id,)),),
@@ -517,7 +518,7 @@ def _finalize_zarr_chain(
             origin="response",
             acquired_at=page_acq.retrieved_at,
             window=state_obj.window,
-            evidence=tuple(f"source-call:{cid}" for cid in calls) or ("is_imo:zarr",),
+            evidence=tuple(f"source-call:{cid}" for cid in calls) or (f"{PROVIDER_ID}:zarr",),
             reason=reason,
         )
         issue = Issue(
@@ -546,7 +547,7 @@ def _finalize_zarr_chain(
 
     status = OutcomeStatus.SUCCESS if state_obj.measured_rows > 0 else OutcomeStatus.EMPTY
     inventory = InventorySnapshot(
-        snapshot_id=stable_id("is_imo", state_obj.station_id, str(need.product), f"{status.value}-inv", *calls),
+        snapshot_id=stable_id(str(PROVIDER_ID), state_obj.station_id, str(need.product), f"{status.value}-inv", *calls),
         scope=need.scope,
         members=(definition.series_id,),
         member_facts=((definition.series_id, (facts.facts_id,)),),
@@ -555,7 +556,7 @@ def _finalize_zarr_chain(
         origin="response",
         acquired_at=page_acq.retrieved_at,
         window=state_obj.window,
-        evidence=tuple(f"source-call:{cid}" for cid in calls) or ("is_imo:zarr",),
+        evidence=tuple(f"source-call:{cid}" for cid in calls) or (f"{PROVIDER_ID}:zarr",),
     )
     # When fetch_data chunks ran, each chunk already emitted its ParsedSeries.outcomes entry so the
     # shared driver admits rows, unmeasured-slot annotations, and cache replacements cleanly. Emit
@@ -568,7 +569,12 @@ def _finalize_zarr_chain(
         )
     outcome = RetrievalOutcome(
         outcome_id=stable_id(
-            "is_imo", state_obj.station_id, str(need.product), definition.series_id, OutcomeStatus.EMPTY.value, *calls
+            str(PROVIDER_ID),
+            state_obj.station_id,
+            str(need.product),
+            definition.series_id,
+            OutcomeStatus.EMPTY.value,
+            *calls,
         ),
         series_id=definition.series_id,
         station_id=state_obj.station_id,
@@ -622,7 +628,7 @@ def _no_match_evidence(
     calls = (acquisition_id,) if acquisition_id else ()
     outcome = RetrievalOutcome(
         outcome_id=stable_id(
-            "is_imo", "no-match", need.station, str(need.product), need.window.model_dump_json(), *calls
+            str(PROVIDER_ID), "no-match", need.station, str(need.product), need.window.model_dump_json(), *calls
         ),
         series_id=None,
         station_id=need.station,
@@ -635,7 +641,7 @@ def _no_match_evidence(
     )
     inventory = InventorySnapshot(
         snapshot_id=stable_id(
-            "is_imo", "no-match-inv", need.station, str(need.product), need.window.model_dump_json(), *calls
+            str(PROVIDER_ID), "no-match-inv", need.station, str(need.product), need.window.model_dump_json(), *calls
         ),
         scope=need.scope,
         members=(),
@@ -661,10 +667,10 @@ class IsImoRequestPlanner:
         try:
             product_cfg = config.products[need.product]
         except KeyError as error:
-            raise FatalContractError(f"is_imo product is absent from provider config: {need.product}") from error
+            raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {need.product}") from error
         coords = product_cfg.coordinates.value
         if not isinstance(coords, IsImoZarrCoordinates):
-            raise FatalContractError(f"is_imo product has invalid source coordinates: {need.product}")
+            raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
         return station_id, coords
 
     def plan_lookups(
@@ -720,8 +726,8 @@ class IsImoRequestPlanner:
                 outcome, inv = _no_match_evidence(
                     need,
                     reason=f"Station {station_id} is an excluded non-river IMO water body",
-                    access="is_imo excluded non-river stations",
-                    evidence=("catalogue:is_imo:excluded_non_river_stations",),
+                    access=f"{PROVIDER_ID} excluded non-river stations",
+                    evidence=(f"catalogue:{PROVIDER_ID}:excluded_non_river_stations",),
                 )
                 outcomes.append(outcome)
                 inventories.append(inv)
@@ -734,7 +740,7 @@ class IsImoRequestPlanner:
                 resolution = lookups.get(((_FILTER_LOOKUP_KEY, filter_file), need.station, need.product))
                 if resolution is None:
                     raise FatalContractError(
-                        f"Missing is_imo filter Parquet resolution for {station_id}/{need.product}"
+                        f"Missing {PROVIDER_ID} filter Parquet resolution for {station_id}/{need.product}"
                     )
                 if isinstance(resolution, LookupFailureResult):
                     continue
@@ -743,7 +749,9 @@ class IsImoRequestPlanner:
                     continue
                 lookup_result = resolution.value
                 if not isinstance(lookup_result, _FilterLookupResult):
-                    raise FatalContractError(f"Invalid is_imo filter Parquet resolution value: {type(lookup_result)!r}")
+                    raise FatalContractError(
+                        f"Invalid {PROVIDER_ID} filter Parquet resolution value: {type(lookup_result)!r}"
+                    )
                 retrieved_at = lookup_result.retrieved_at
                 entry = lookup_result.entries.get((station_id, spec.stationparameter_name, spec.ts_shortname))
                 if not isinstance(entry, FilterLookupEntry):

@@ -25,7 +25,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.il_iwa.series import PRODUCT_SPECS, SPECS_BY_PRODUCT_ID
+
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_SPECS, SPECS_BY_PRODUCT_ID
 
 type IlIwaPackageName = Literal["level_discharge", "hidrograph", "maxdischarge_yearlyvolume"]
 
@@ -44,7 +46,7 @@ class IlIwaPackageLookupCoordinates:
 
     def __post_init__(self) -> None:
         if self.package_name not in _VALID_PACKAGES:
-            raise FatalContractError(f"Unsupported il_iwa CKAN package: {self.package_name!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} CKAN package: {self.package_name!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +60,7 @@ class IlIwaProductCoordinates:
         spec = SPECS_BY_PRODUCT_ID.get(self.product_id)
         if spec is None or spec.package_name != self.package_name:
             raise FatalContractError(
-                f"Invalid il_iwa product coordinates: package={self.package_name!r}, product_id={self.product_id!r}"
+                f"Invalid {PROVIDER_ID} product coordinates: package={self.package_name!r}, product_id={self.product_id!r}"
             )
 
 
@@ -74,14 +76,14 @@ class IlIwaResourceRouteCoordinates:
 
     def __post_init__(self) -> None:
         if self.package_name not in _VALID_PACKAGES:
-            raise FatalContractError(f"Unsupported il_iwa CKAN package: {self.package_name!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} CKAN package: {self.package_name!r}")
         if not self.resource_id or not self.resource_id.strip():
-            raise FatalContractError("il_iwa resource route requires a nonempty resource_id")
+            raise FatalContractError(f"{PROVIDER_ID} resource route requires a nonempty resource_id")
         if self.is_closed and self.period_end is None:
-            raise FatalContractError("Closed il_iwa period resource requires a finite period_end")
+            raise FatalContractError(f"Closed {PROVIDER_ID} period resource requires a finite period_end")
         if self.period_start is not None and self.period_end is not None and self.period_start > self.period_end:
             raise FatalContractError(
-                f"Invalid il_iwa resource bounds: {self.period_start.isoformat()} > {self.period_end.isoformat()}"
+                f"Invalid {PROVIDER_ID} resource bounds: {self.period_start.isoformat()} > {self.period_end.isoformat()}"
             )
 
 

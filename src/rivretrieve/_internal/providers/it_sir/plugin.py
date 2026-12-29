@@ -1,4 +1,4 @@
-"""Provider declaration for Italy (Tuscany) Regione Toscana SIR (``it_sir``).
+"""Italy (Tuscany) Regione Toscana SIR (``it_sir``) runtime provider plugin descriptor.
 
 Combines the packaged Format v4 station catalogue with lazily loaded live
 observation retrieval stages for ``archivio/download.php``.
@@ -7,20 +7,23 @@ observation retrieval stages for ``archivio/download.php``.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
+
+PROVIDER_ID: Final[ProviderId] = ProviderId("it_sir")
+PORTAL_SERVICE_ID: Final[str] = f"{PROVIDER_ID}.portal"
+GEOSERVER_SERVICE_ID: Final[str] = f"{PROVIDER_ID}.geoserver"
 
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.it_sir.config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.it_sir.config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.it_sir.fetch import ItSirRequestPlanner
-    from rivretrieve._internal.providers.it_sir.parse import parse as _parse
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import ItSirRequestPlanner
+    from .parse import parse as _parse
 
     class _Stages:
         """Regione Toscana SIR live observation stages consumed by the shared engine."""
@@ -35,7 +38,7 @@ def _load_stages() -> type:
 
 
 _SIR_PORTAL_POLICY = PublisherServicePolicy(
-    service_id="it_sir.portal",
+    service_id=PORTAL_SERVICE_ID,
     host_origins=("https://www.sir.toscana.it",),
     operations=("observations", "catalogue_capture"),
     recommendations=OperatingRecommendation(
@@ -53,7 +56,7 @@ _SIR_PORTAL_POLICY = PublisherServicePolicy(
 )
 
 _SIR_GEOSERVER_POLICY = PublisherServicePolicy(
-    service_id="it_sir.geoserver",
+    service_id=GEOSERVER_SERVICE_ID,
     host_origins=("https://geo.sir.toscana.it",),
     operations=("catalogue_capture",),
     recommendations=OperatingRecommendation(
@@ -63,7 +66,9 @@ _SIR_GEOSERVER_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("ITA",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
