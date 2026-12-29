@@ -16,17 +16,7 @@ from rivretrieve._internal.engine import (
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.no_nve.config import (
-    NoNveBatchCoordinates,
-    NoNveSeriesLookupCoordinates,
-    NoNveSourceCoordinates,
-)
-from rivretrieve._internal.providers.no_nve.metadata import (
-    fail_series_lookup,
-    resolve_series_lookup,
-)
-from rivretrieve._internal.providers.no_nve.parse import parse_batch_group
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupFailureResult,
@@ -46,6 +36,18 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 from rivretrieve._internal.transport import HttpMethod, ReplaySafety, TransportRequest
+
+from .config import (
+    NoNveBatchCoordinates,
+    NoNveSeriesLookupCoordinates,
+    NoNveSourceCoordinates,
+)
+from .metadata import (
+    fail_series_lookup,
+    resolve_series_lookup,
+)
+from .parse import parse_batch_group
+from .plugin import PROVIDER_ID, SERVICE_ID
 
 _URL = "https://hydapi.nve.no/api/v1/Observations"
 _SERIES_URL = "https://hydapi.nve.no/api/v1/Series"
@@ -72,7 +74,7 @@ def _target_series(
     if existing is not None:
         return existing
     identifier = stable_id(
-        "no_nve",
+        str(PROVIDER_ID),
         station,
         "HydAPI.requested_version",
         concrete.parameter,
@@ -81,7 +83,7 @@ def _target_series(
     )
     return SourceSeries(
         series_id=identifier,
-        provider_id="no_nve",
+        provider_id=str(PROVIDER_ID),
         station_id=station,
         product_id=str(product),
         identity=SourceIdentity(
@@ -135,7 +137,7 @@ class NoNveRequestPlanner:
             if coordinates.version_number is None and need.scope.restriction is RestrictionKind.ALL:
                 lookups.append(
                     PlannedLookup(
-                        key=("no_nve_series", need.station, coordinates.parameter),
+                        key=(f"{PROVIDER_ID}_series", need.station, coordinates.parameter),
                         consumers=(need,),
                         request=TransportRequest(
                             HttpMethod.GET,
@@ -148,7 +150,7 @@ class NoNveRequestPlanner:
                         window_in_identity=False,
                         emit_payload=False,
                         record_auxiliary_call=True,
-                        service_id="no_nve.hydapi",
+                        service_id=SERVICE_ID,
                         on_response=resolve_series_lookup,
                         on_failure=fail_series_lookup,
                     )
@@ -174,7 +176,9 @@ class NoNveRequestPlanner:
             lookup_failed = False
             lookup_complete = False
             if coordinates.version_number is None and need.scope.restriction is RestrictionKind.ALL:
-                res = lookups.get((("no_nve_series", need.station, coordinates.parameter), need.station, need.product))
+                res = lookups.get(
+                    ((f"{PROVIDER_ID}_series", need.station, coordinates.parameter), need.station, need.product)
+                )
                 if isinstance(res, ResolvedLookup):
                     version_map = cast(
                         "Mapping[tuple[str, ProductId], tuple[tuple[int, ...], tuple[SourceSeries, ...], bool]]",
@@ -218,7 +222,7 @@ class NoNveRequestPlanner:
                             code="source.inventory_unresolved",
                             message="No established HydAPI version selector is available; upstream default is not all-series retrieval",
                             details={"station_id": need.station, "product_id": str(need.product)},
-                            provider_id=ProviderId("no_nve"),
+                            provider_id=PROVIDER_ID,
                         )
                     )
                 continue
@@ -250,13 +254,13 @@ class NoNveRequestPlanner:
                     fetch_window=item.need.fetch_window,
                     prerequisite_acquisition_ids=item.prereqs,
                     failure_targets=(item.target,),
-                    service_id="no_nve.hydapi",
+                    service_id=SERVICE_ID,
                 )
                 for item in resolved_items
             )
             return ObservationPlan(requests=requests, issues=tuple(issues))
 
-        policy = effective_service_policy("no_nve.hydapi")
+        policy = effective_service_policy(SERVICE_ID)
         batch_limit = policy.batch_size if policy is not None and policy.batch_size is not None else _POST_BATCH_LIMIT
         requests_list: list[PlannedObservationRequest] = []
         for batch in _pack_observation_batches(resolved_items, batch_limit=batch_limit):
@@ -270,7 +274,7 @@ class NoNveRequestPlanner:
                         fetch_window=item.need.fetch_window,
                         prerequisite_acquisition_ids=item.prereqs,
                         failure_targets=(item.target,),
-                        service_id="no_nve.hydapi",
+                        service_id=SERVICE_ID,
                     )
                 )
                 continue
@@ -306,7 +310,7 @@ class NoNveRequestPlanner:
                     fetch_window=merge_fetch_windows([item.need.fetch_window for item in batch]),
                     prerequisite_acquisition_ids=prereqs,
                     failure_targets=tuple(item.target for item in batch),
-                    service_id="no_nve.hydapi",
+                    service_id=SERVICE_ID,
                     interpret_group=parse_batch_group,
                 )
             )

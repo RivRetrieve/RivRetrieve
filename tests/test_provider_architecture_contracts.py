@@ -27,6 +27,7 @@ MAINTAINER_ROLES = {
     "inventory.py",
     "catalogue_series.py",
     "station_metadata.py",
+    "private_source_verification.py",
 }
 
 FORBIDDEN_MAINTAINER_MODULES = frozenset(

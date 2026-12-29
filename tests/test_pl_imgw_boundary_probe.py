@@ -9,7 +9,7 @@ import pytest
 
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.pl_imgw.bulk import ImgwCompileRequest, compile_imgw, decode_imgw_batches
-from rivretrieve._internal.providers.pl_imgw.declaration import declaration
+from rivretrieve._internal.providers.pl_imgw.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import DeclaredProvider
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.store import StoreQuery, StoreRoot, validate_store
@@ -67,7 +67,7 @@ def test_exact_monthly_recording_replays_through_compiler_and_three_store_probes
         )
         for product in _PRODUCTS
     )
-    results = run_manifest_boundary_probes((DeclaredProvider("pl_imgw", declaration),), probes)
+    results = run_manifest_boundary_probes((DeclaredProvider("pl_imgw", PLUGIN),), probes)
     assert len(results) == 3
     compiled_manifest = validate_store(root, ProviderId("pl_imgw")).manifest
     assert isinstance(compiled_manifest, StoreManifest)
@@ -133,14 +133,14 @@ def test_public_bulk_engine_reads_validated_store_and_authors_exact_receipt(
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
     from rivretrieve._internal.observations import ReceiptAuthorship, ReceiptMode, StoreExcerptReceipt
     from rivretrieve._internal.providers.pl_imgw.config import config
-    from rivretrieve._internal.providers.pl_imgw.declaration import declaration
+    from rivretrieve._internal.providers.pl_imgw.plugin import PLUGIN
     from rivretrieve._internal.registry import ProviderRegistry
 
     root = _compiled_store(retained_evidence_root, tmp_path)
     registry = ProviderRegistry()
     registry.register(
         "pl_imgw",
-        load_packaged_catalogue_artifact(declaration.catalogue, on_issue="raise"),
+        load_packaged_catalogue_artifact(PLUGIN.catalogue, on_issue="raise"),
         bulk_config=config,
         observation_store=root,
     )

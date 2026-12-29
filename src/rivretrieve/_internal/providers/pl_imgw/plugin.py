@@ -1,16 +1,17 @@
-"""provider declaration : PackagedCatalogue × BulkStore → DeclaredProvider."""
+"""Poland IMGW runtime provider plugin descriptor."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
 from rivretrieve._internal.providers.registration import (
     BulkCompileRequest,
     BulkDownloadRequest,
     BulkStore,
     DownloadedBulkArtifact,
-    ProviderDeclaration,
 )
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
@@ -18,16 +19,19 @@ if TYPE_CHECKING:
     from rivretrieve._internal.engine import ProviderConfig
     from rivretrieve._internal.store import ValidatedStore
 
+PROVIDER_ID: Final[ProviderId] = ProviderId("pl_imgw")
+SERVICE_ID: Final[str] = f"{PROVIDER_ID}.danepubliczne"
+
 
 def _load_config() -> ProviderConfig:
-    from rivretrieve._internal.providers.pl_imgw.config import config
+    from .config import config
 
     return config
 
 
 def _download(request: BulkDownloadRequest) -> tuple[DownloadedBulkArtifact, ...]:
     """Adapt the shared bulk request to the publisher's multi-artifact history."""
-    from rivretrieve._internal.providers.pl_imgw import bulk
+    from . import bulk
 
     downloaded = bulk.download_imgw_history(
         request.destination,
@@ -40,7 +44,7 @@ def _download(request: BulkDownloadRequest) -> tuple[DownloadedBulkArtifact, ...
 
 def _compile(request: BulkCompileRequest) -> ValidatedStore:
     """Adapt the shared compile request to the publisher's request type."""
-    from rivretrieve._internal.providers.pl_imgw import bulk
+    from . import bulk
 
     vintage = request.source_vintage
     if vintage is None:
@@ -61,7 +65,7 @@ def _compile(request: BulkCompileRequest) -> ValidatedStore:
 
 
 _IMGW_POLICY = PublisherServicePolicy(
-    service_id="pl_imgw.danepubliczne",
+    service_id=SERVICE_ID,
     host_origins=("https://danepubliczne.imgw.pl",),
     operations=("bulk_index", "bulk_download"),
     recommendations=OperatingRecommendation(
@@ -73,7 +77,9 @@ _IMGW_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("POL",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=BulkStore(
         config_loader=_load_config,

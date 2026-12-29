@@ -22,8 +22,8 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.no_nve import parse as no_nve_parse
-from rivretrieve._internal.providers.no_nve.declaration import declaration
 from rivretrieve._internal.providers.no_nve.fetch import NoNveRequestPlanner
+from rivretrieve._internal.providers.no_nve.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus, RestrictionKind, SeriesScope
 from rivretrieve._internal.transport import (
@@ -85,16 +85,16 @@ def _obs_block(
 
 
 def test_no_nve_declares_request_planner() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    assert hasattr(declaration.observations.stages, "request_planner")
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert hasattr(PLUGIN.observations.stages, "request_planner")
 
 
 def test_no_nve_series_lookup_dedup_explicit_skip_and_single_target_get(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
 
     class _Transport:
         def __init__(self) -> None:
@@ -246,8 +246,8 @@ def test_no_nve_post_batch_25_cap_out_of_order_single_decode_and_partial_failure
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
 
     # 30 distinct daily stations -> 30 GET /Series + 2 POST /Observations (25 + 5), with mixed outcomes.
     # Also test 109.42.0 + 1.200.0 with closed variant across two parameters via POST + rr.fetch reuse.
@@ -447,7 +447,7 @@ def test_no_nve_compatibility_fetch_with_scope_and_missing_resolution_safety() -
                 content=json.dumps({"data": data}).encode(),
             )
 
-    assert isinstance(declaration.observations, LiveStages)
+    assert isinstance(PLUGIN.observations, LiveStages)
     t = _CheckTransport()
     acq = execute_planner_fetch(
         NoNveRequestPlanner(),
@@ -462,7 +462,7 @@ def test_no_nve_compatibility_fetch_with_scope_and_missing_resolution_safety() -
             WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
             WindowEndpoint.from_datetime(datetime(2024, 1, 2, 23, 59, 59)),
         ),
-        declaration.observations.stages.config,
+        PLUGIN.observations.stages.config,
         t,
         scope=SeriesScope(provider_ids=("no_nve",), restriction=RestrictionKind.EXPLICIT, variants=("1",)),
     )
@@ -476,7 +476,7 @@ def test_no_nve_partial_lookup_failure_isolates_call_attribution_and_links_prere
 ) -> None:
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setenv("NVE_API_KEY", "test-api-key")
-    assert isinstance(declaration.observations, LiveStages)
+    assert isinstance(PLUGIN.observations, LiveStages)
 
     class _PartialSeriesTransport:
         def __init__(self) -> None:
@@ -546,8 +546,8 @@ def test_no_nve_shared_batch_narrows_per_consumer_fetch_window(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
 
     class _MixedAxisTransport:
         def __init__(self) -> None:
@@ -670,7 +670,7 @@ def test_no_nve_shared_batch_narrows_per_consumer_fetch_window(
 
 
 def test_no_nve_malformed_series_member_preserves_valid_sibling_versions() -> None:
-    assert isinstance(declaration.observations, LiveStages)
+    assert isinstance(PLUGIN.observations, LiveStages)
 
     class _MalformedMemberTransport:
         def send(self, request: TransportRequest) -> TransportResponse:
@@ -731,7 +731,7 @@ def test_no_nve_malformed_series_member_preserves_valid_sibling_versions() -> No
             WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
             WindowEndpoint.from_datetime(datetime(2024, 1, 2, 23, 59, 59)),
         ),
-        declaration.observations.stages.config,
+        PLUGIN.observations.stages.config,
         transport,
         scope=SeriesScope(provider_ids=("no_nve",), station_ids=("109.42.0",), product_ids=("discharge_daily_mean",)),
     )
@@ -741,16 +741,16 @@ def test_no_nve_malformed_series_member_preserves_valid_sibling_versions() -> No
 
 
 def test_no_nve_declares_parse_group() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    assert getattr(declaration.observations.stages, "parse_group", None) is no_nve_parse.parse_batch_group
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert getattr(PLUGIN.observations.stages, "parse_group", None) is no_nve_parse.parse_batch_group
 
 
 def test_no_nve_parse_accepts_single_pair_batch_coordinates() -> None:
     from rivretrieve._internal.engine import Payload, SourceCallOrigin, SourceCoordinates, SourceQuery
     from rivretrieve._internal.providers.no_nve.config import NoNveBatchCoordinates, NoNveSourceCoordinates
 
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     fw = _make_fetch_window(
         WindowEndpoint.from_datetime(datetime(2024, 1, 2)),
         WindowEndpoint.from_datetime(datetime(2024, 1, 2, 23, 59, 59)),
@@ -818,8 +818,8 @@ def test_no_nve_parse_accepts_single_pair_batch_coordinates() -> None:
 
 
 def test_no_nve_duplicate_unsupported_entries_emit_unique_outcome_ids_without_crashing() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
 
     class _MalformedEntriesTransport:
         def send(self, request: TransportRequest) -> TransportResponse:
@@ -865,8 +865,8 @@ def test_no_nve_duplicate_unsupported_entries_emit_unique_outcome_ids_without_cr
 
 
 def test_no_nve_attributable_malformed_version_isolates_per_pair() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
 
     class _PartialBadVersionTransport:
         def send(self, request: TransportRequest) -> TransportResponse:
@@ -938,8 +938,8 @@ def test_no_nve_attributable_malformed_version_isolates_per_pair() -> None:
     ],
 )
 def test_no_nve_unattributable_block_fails_entire_batch(bad_block: object) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
 
     class _CorruptBatchTransport:
         def send(self, request: TransportRequest) -> TransportResponse:

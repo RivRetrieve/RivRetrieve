@@ -25,10 +25,12 @@ from rivretrieve._internal.catalogue_origins import (
 from rivretrieve._internal.catalogues.selected_provenance import complete_carrier_fact_groups
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 CRS_SUPPORT = "https://github.com/RivRetrieve/verification-evidence/blob/fd15877bab32fe6bdd20e60dce3cccaf6e0014a2/inventory/collections.json"
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("uk_nrfa")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_id")),
     "latitude": Field(NativeColumn("latitude")),
     "longitude": Field(NativeColumn("longitude")),
@@ -183,8 +185,8 @@ _RECORDINGS = (
         "3f8da8a47390468e422e2bdd1c07ccf2e29c86dd4ddec97f93f00d7a98c04639",
     ),
 )
-_INPUT_ROOT = "maintenance/catalogue/uk_nrfa/inputs/"
-_SERIES_IDENTITY_ROOT = "maintenance/catalogue/uk_nrfa/series-identity/"
+_INPUT_ROOT = f"maintenance/catalogue/{PROVIDER_ID}/inputs/"
+_SERIES_IDENTITY_ROOT = f"maintenance/catalogue/{PROVIDER_ID}/series-identity/"
 _SERIES_IDENTITY_RECORDINGS = (
     (
         "capture-03/annual-maximum.html",
@@ -235,7 +237,7 @@ _SERIES_IDENTITY_RECORDINGS = (
         "6b782276adaeaf4acc18cd03a1e5012ef8dfdfb392c24f33e1250e11823e665b",
     ),
 )
-NATIVE_TABLE_REPOSITORY_PATH = "src/rivretrieve/_internal/providers/uk_nrfa/catalogue/native.parquet"
+NATIVE_TABLE_REPOSITORY_PATH = f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/catalogue/native.parquet"
 NATIVE_TABLE_REVISION = "a6a49e3447329e9a78772e2194985a8a1e7297ab"
 NATIVE_TABLE_SHA256 = "ccd87bcd2ae7ad1e61b4454d6925468bdb401be155e2ae7b8353e9a778f6420b"
 NATIVE_TABLE_BYTE_SIZE = 223795
@@ -297,13 +299,14 @@ def build_acquisition_provenance() -> AcquisitionProvenance:
         "capture-03/ratings-datums.html": ("source.product.peak_stage_datums",),
         "capture-04/nrfa-glossary.html": ("source.product.stage_and_gauging_terms",),
     }
+    pid = str(PROVIDER_ID)
     bindings = tuple(
-        FactBinding(fact_group=acquisition, facts=facts, source_id="uk_nrfa", acquisition_id=acquisition)
+        FactBinding(fact_group=acquisition, facts=facts, source_id=pid, acquisition_id=acquisition)
         for acquisition, facts in source_facts.items()
     )
     provenance = AcquisitionProvenance(
         schema_version=2,
-        provider_id="uk_nrfa",
+        provider_id=pid,
         native_table=NativeTableIdentity(
             location_kind="retained",
             repository_path=NATIVE_TABLE_REPOSITORY_PATH,
@@ -313,7 +316,7 @@ def build_acquisition_provenance() -> AcquisitionProvenance:
         ),
         source_records=(
             SourceRecord(
-                source_id="uk_nrfa",
+                source_id=pid,
                 issuer="UK Centre for Ecology & Hydrology",
                 operator="UK National River Flow Archive",
                 acquisitions=acquisitions,
@@ -365,7 +368,7 @@ def build_acquisition_provenance() -> AcquisitionProvenance:
     }
     return complete_carrier_fact_groups(
         provenance,
-        source_id="uk_nrfa",
+        source_id=pid,
         carrier_source_facts=support,
         transformation_name_template="NRFA source support to {carrier} catalogue; snapshot associations and unknown bounds",
         fact_group_prefix="canonical",
@@ -377,15 +380,15 @@ CATALOGUE_SUPPORTING_INPUTS = {
     "source.station.documented_crs": (_INPUT_ROOT + "crs-clarification.eml",),
 }
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/uk_nrfa/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/uk_nrfa/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/uk_nrfa/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
-    ("src/rivretrieve/_internal/providers/uk_nrfa/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
-    ("src/rivretrieve/_internal/providers/uk_nrfa/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/uk_nrfa/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/uk_nrfa/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/uk_nrfa/generate_catalogue.py", "prepare_native_table"),
-    ("src/rivretrieve/_internal/providers/uk_nrfa/series.py", "product_facts"),
-    ("src/rivretrieve/_internal/providers/uk_nrfa/series.py", "series_identity"),
-    ("src/rivretrieve/_internal/providers/uk_nrfa/generate_catalogue.py", "describe_catalogue"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "prepare_native_table"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "product_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "series_identity"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "describe_catalogue"),
 )

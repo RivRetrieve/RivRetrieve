@@ -1,16 +1,17 @@
-"""provider declaration : PackagedCatalogue × BulkStore → DeclaredProvider."""
+"""Canada ECCC HYDAT runtime provider plugin descriptor."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
 from rivretrieve._internal.providers.registration import (
     BulkCompileRequest,
     BulkDownloadRequest,
     BulkStore,
     DownloadedBulkArtifact,
-    ProviderDeclaration,
 )
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
@@ -18,16 +19,20 @@ if TYPE_CHECKING:
     from rivretrieve._internal.engine import ProviderConfig
     from rivretrieve._internal.store import ValidatedStore
 
+PROVIDER_ID: Final[ProviderId] = ProviderId("ca_eccc")
+HYDAT_SERVICE_ID: Final[str] = f"{PROVIDER_ID}.hydat"
+MSC_GEOMET_SERVICE_ID: Final[str] = f"{PROVIDER_ID}.msc_geomet"
+
 
 def _load_config() -> ProviderConfig:
-    from rivretrieve._internal.providers.ca_eccc.config import config
+    from .config import config
 
     return config
 
 
 def _download(request: BulkDownloadRequest) -> tuple[DownloadedBulkArtifact, ...]:
     """Adapt the shared bulk request to the publisher's download vocabulary."""
-    from rivretrieve._internal.providers.ca_eccc import bulk
+    from . import bulk
 
     downloaded = bulk.download_hydat(
         request.destination,
@@ -42,7 +47,7 @@ def _download(request: BulkDownloadRequest) -> tuple[DownloadedBulkArtifact, ...
 
 def _compile(request: BulkCompileRequest) -> ValidatedStore:
     """Adapt the shared compile request to the publisher's request type."""
-    from rivretrieve._internal.providers.ca_eccc import bulk
+    from . import bulk
 
     if len(request.publisher_artifacts) != 1:
         raise ValueError("HYDAT compilation requires exactly one publisher artifact")
@@ -64,7 +69,7 @@ def _compile(request: BulkCompileRequest) -> ValidatedStore:
 
 
 _HYDAT_POLICY = PublisherServicePolicy(
-    service_id="ca_eccc.hydat",
+    service_id=HYDAT_SERVICE_ID,
     host_origins=("https://collaboration.cmc.ec.gc.ca",),
     operations=("bulk_probe", "bulk_download"),
     recommendations=OperatingRecommendation(
@@ -77,7 +82,7 @@ _HYDAT_POLICY = PublisherServicePolicy(
 )
 
 _MSC_GEOMET_POLICY = PublisherServicePolicy(
-    service_id="ca_eccc.msc_geomet",
+    service_id=MSC_GEOMET_SERVICE_ID,
     host_origins=("https://api.weather.gc.ca",),
     operations=("catalogue_capture",),
     recommendations=OperatingRecommendation(
@@ -88,7 +93,9 @@ _MSC_GEOMET_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("CAN",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=BulkStore(
         config_loader=_load_config,

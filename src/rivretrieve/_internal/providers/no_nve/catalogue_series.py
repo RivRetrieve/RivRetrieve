@@ -7,14 +7,16 @@ import polars as pl
 from rivretrieve._internal.catalogues.artifact import PackagedCatalogArtifact
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 
+from .plugin import PROVIDER_ID
+from .series import describe_series
+
 
 def describe_catalogue(artifact: PackagedCatalogArtifact, *, native: pl.DataFrame) -> SourceDescriptions:
-    provider = "no_nve"
+    provider = str(PROVIDER_ID)
     if artifact.products.is_empty():
         return SourceDescriptions(provider_id=provider, descriptions=())
     if native is None:
         raise ValueError("NVE source descriptions require the acquired native station inventory")
-    from rivretrieve._internal.providers.no_nve.series import describe_series
 
     descriptions: dict[tuple, SourceDescription] = {}
     stations: dict[tuple, list[str]] = {}
@@ -36,7 +38,7 @@ def describe_catalogue(artifact: PackagedCatalogArtifact, *, native: pl.DataFram
                 if key in descriptions:
                     continue
                 item = describe_series("catalogue-template", *key, origin="catalogue")
-                ref = "catalogue:no_nve:source.station_catalogue.series_parameter_resolution_unit"
+                ref = f"catalogue:{provider}:source.station_catalogue.series_parameter_resolution_unit"
                 facts = item.facts[0]
                 updates = {
                     name: getattr(facts, name).model_copy(update={"evidence": (ref,)})

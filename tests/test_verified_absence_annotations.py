@@ -20,7 +20,7 @@ import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.observations import ObservationDataSchema
 from rivretrieve._internal.providers.pl_imgw.bulk import MONTHLY_URL_TEMPLATE, ImgwCompileRequest, compile_imgw
 from rivretrieve._internal.providers.pl_imgw.config import config as imgw_config
-from rivretrieve._internal.providers.pl_imgw.declaration import declaration as imgw_declaration
+from rivretrieve._internal.providers.pl_imgw.plugin import PLUGIN as IMGW_PLUGIN
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.registry import ProviderRegistry
 from rivretrieve._internal.source_annotations import CATALOG_SCHEMA
@@ -60,7 +60,7 @@ def _register_imgw_store(monkeypatch: pytest.MonkeyPatch, store_dir: Path) -> No
     registry = ProviderRegistry()
     registry.register(
         "pl_imgw",
-        load_packaged_catalogue_artifact(imgw_declaration.catalogue, on_issue="raise"),
+        load_packaged_catalogue_artifact(IMGW_PLUGIN.catalogue, on_issue="raise"),
         bulk_config=imgw_config,
         observation_store=StoreRoot(store_dir),
     )

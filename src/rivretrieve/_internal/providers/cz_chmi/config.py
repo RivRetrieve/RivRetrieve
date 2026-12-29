@@ -26,6 +26,8 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import SeriesMapping
 
+from .plugin import PROVIDER_ID
+
 
 @dataclass(frozen=True, slots=True)
 class CzChmiRequestCoordinates:
@@ -98,13 +100,13 @@ def _evidence(code: str, family: str) -> tuple[str, ...]:
     return (
         f"https://opendata.chmi.cz/hydrology/historical/metadata/meta2.json: {code} TSCON_DS, UNIT_ID, UNIT_DS",
         "tests/test_data/cz_meta2.json",
-        f"tests/test_data/cz_chmi_0-203-1-000400_{family}_2023.recording.json: tsConID, unit and DT UTC Z labels",
+        f"tests/test_data/{PROVIDER_ID}_0-203-1-000400_{family}_2023.recording.json: tsConID, unit and DT UTC Z labels",
     )
 
 
 SERIES_MAPPINGS = {
     "discharge_daily_mean": SeriesMapping(
-        "cz_chmi/QD",
+        f"{PROVIDER_ID}/QD",
         "discharge",
         "M3_S",
         "m3/s",
@@ -117,7 +119,7 @@ SERIES_MAPPINGS = {
         label_time="00:00",
     ),
     "stage_daily_mean": SeriesMapping(
-        "cz_chmi/HD",
+        f"{PROVIDER_ID}/HD",
         "stage",
         "CM",
         "cm",
@@ -130,7 +132,7 @@ SERIES_MAPPINGS = {
         label_time="00:00",
     ),
     "water_temperature_daily_mean": SeriesMapping(
-        "cz_chmi/TD",
+        f"{PROVIDER_ID}/TD",
         "temperature",
         "0C",
         "degC",
@@ -143,7 +145,7 @@ SERIES_MAPPINGS = {
         label_time="00:00",
     ),
     "discharge_hourly_mean": SeriesMapping(
-        "cz_chmi/QH",
+        f"{PROVIDER_ID}/QH",
         "discharge",
         "M3_S",
         "m3/s",
@@ -155,7 +157,7 @@ SERIES_MAPPINGS = {
         temporal_support="interval",
     ),
     "stage_hourly_mean": SeriesMapping(
-        "cz_chmi/HH",
+        f"{PROVIDER_ID}/HH",
         "stage",
         "CM",
         "cm",

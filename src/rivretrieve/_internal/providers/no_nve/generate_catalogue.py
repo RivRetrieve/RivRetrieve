@@ -20,7 +20,6 @@ from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
     verified_provider_terms,
-    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import (
@@ -29,7 +28,6 @@ from rivretrieve._internal.catalogues.artifact import (
 )
 from rivretrieve._internal.catalogues.native import (
     NativeTable,
-    read_native_table,
     write_native_table,
 )
 from rivretrieve._internal.catalogues.products import product_row
@@ -42,8 +40,6 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.no_nve.declaration import declaration as no_nve_declaration
 from rivretrieve._internal.record_observations import credential_value
 from rivretrieve._internal.request_policy import AuthTier, resolve_service_policy
 from rivretrieve._internal.transport import (
@@ -54,7 +50,8 @@ from rivretrieve._internal.transport import (
     close_transport,
 )
 
-PROVIDER_ID = ProviderId("no_nve")
+from .plugin import PLUGIN, PROVIDER_ID
+
 PROVIDER_NAME = "NVE HydAPI — Norwegian Water Resources and Energy Directorate"
 STATIONS_URL = "https://hydapi.nve.no/api/v1/Stations"
 TERMS_URL = "https://hydapi.nve.no/UserDocumentation/"
@@ -619,7 +616,7 @@ def build_catalogue(native_table: NativeTable, origins: OriginDeclarations) -> G
     if not isinstance(maximum, datetime):
         raise FatalContractError("no_nve native table has no retrieval instant")
     provider_info = build_provider_info(maximum.date())
-    from rivretrieve._internal.providers.no_nve.origins import build_acquisition_provenance
+    from .origins import build_acquisition_provenance
 
     provenance = build_acquisition_provenance()
     artifact = validate_generated_catalogue(provider_info, products, stations, station_products, provenance)
@@ -722,7 +719,7 @@ def build_station_products(native_table: NativeTable) -> StationProductCatalog:
 
 
 def build_provider_info(catalogue_date: date) -> dict[str, object]:
-    from rivretrieve._internal.providers.no_nve.origins import build_acquisition_provenance
+    from .origins import build_acquisition_provenance
 
     provenance = build_acquisition_provenance()
     terms = verified_provider_terms(provenance.source_records, provenance.fact_bindings, provenance.withheld_facts)
@@ -762,9 +759,10 @@ def write_catalogue(
     from functools import partial
 
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.no_nve.catalogue_series import describe_catalogue
-    from rivretrieve._internal.providers.no_nve.config import config as source_config
-    from rivretrieve._internal.providers.no_nve.origins import (
+
+    from .catalogue_series import describe_catalogue
+    from .config import config as source_config
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
@@ -814,7 +812,7 @@ def capture_station_catalogue(
         if response.applied_credential_header_names != ("X-API-Key",):
             raise FatalContractError("no_nve station capture did not apply the declared credential header")
         rows = _parse_station_response(response.content, activity)
-        filename = f"no_nve_stations_active_{int(activity)}.json"
+        filename = f"{PROVIDER_ID}_stations_active_{int(activity)}.json"
         bodies[activity] = response.content
         captured.append(
             CapturedStationResponse(
@@ -831,7 +829,7 @@ def capture_station_catalogue(
         )
     output.mkdir(parents=True, exist_ok=True)
     for activity, body in bodies.items():
-        (output / f"no_nve_stations_active_{int(activity)}.json").write_bytes(body)
+        (output / f"{PROVIDER_ID}_stations_active_{int(activity)}.json").write_bytes(body)
     return cast("tuple[CapturedStationResponse, CapturedStationResponse]", tuple(captured)), bodies
 
 
@@ -927,12 +925,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         secret = credential_value("NVE_API_KEY", os.environ, args.env_file)
         transport = build_publisher_transport(
             resolve_service_policy(
-                no_nve_declaration.service_policies[0],
+                PLUGIN.service_policies[0],
                 provider_ids=(str(PROVIDER_ID),),
                 auth_tier=AuthTier.KEYED,
             ),
             credential_values={"NVE_API_KEY": secret},
-            credential_bindings=no_nve_declaration.credential_headers,
+            credential_bindings=PLUGIN.credential_headers,
         )
         try:
             try:
@@ -1016,23 +1014,27 @@ def main(argv: Sequence[str] | None = None) -> int:
             or args.env_file is not None
         ):
             parser.error("--native requires --out and cannot use capture options")
+        if args.evidence_root is None:
+            parser.error("--out requires --evidence-root")
         if args.build_inputs is None:
             parser.error("--out requires --build-inputs")
-        build_inputs = CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes())
-        from rivretrieve._internal.providers.no_nve.origins import (
-            NATIVE_TABLE_BYTE_SIZE,
-            NATIVE_TABLE_SHA256,
-            STATION_CATALOGUE_ORIGINS,
-        )
+        from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-        table = read_native_table(
-            args.native, expected_sha256=NATIVE_TABLE_SHA256, expected_byte_size=NATIVE_TABLE_BYTE_SIZE
+        from .catalogue_build import CATALOGUE_PLUGIN
+
+        return run_catalogue_cli(
+            CATALOGUE_PLUGIN,
+            [
+                "--evidence-root",
+                str(args.evidence_root),
+                "--native",
+                str(args.native),
+                "--build-inputs",
+                str(args.build_inputs),
+                "--out",
+                str(args.out),
+            ],
         )
-        catalogue = build_catalogue(table, STATION_CATALOGUE_ORIGINS)
-        if args.evidence_root is not None:
-            verify_provenance_statement_recordings(catalogue.acquisition_provenance, args.evidence_root)
-        write_catalogue(catalogue, args.out, build_inputs=build_inputs, native_table=table)
-        return 0
     raise AssertionError("unreachable catalogue mode")
 
 

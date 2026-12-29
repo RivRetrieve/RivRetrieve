@@ -788,11 +788,11 @@ def _tiny_artifact(tmp_path: Path, name: str, row: bytes):
 def _compile_declared(artifacts, root):
     from datetime import UTC, datetime
 
-    from rivretrieve._internal.providers.pl_imgw.declaration import declaration
+    from rivretrieve._internal.providers.pl_imgw.plugin import PLUGIN
     from rivretrieve._internal.providers.registration import BulkCompileRequest, BulkStore
 
-    assert isinstance(declaration.observations, BulkStore)
-    return declaration.observations.compile(
+    assert isinstance(PLUGIN.observations, BulkStore)
+    return PLUGIN.observations.compile(
         BulkCompileRequest(tuple(artifacts), root, datetime(2026, 9, 2, tzinfo=UTC), "0.1.49")
     )
 

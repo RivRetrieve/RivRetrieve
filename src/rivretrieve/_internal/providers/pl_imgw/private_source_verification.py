@@ -13,12 +13,14 @@ from pydantic import ValidationError
 from rivretrieve._internal.acquisition_provenance import PrivateStatementVerification
 from rivretrieve._internal.issues import FatalContractError
 
+from .plugin import PROVIDER_ID
+
 FORWARDED_EMAIL_BYTES = 228_628
 FORWARDED_EMAIL_SHA256 = "6ffc840e3a371cc7731fdd587e3d3a3918e47aa73c0e7e1c1251e54494054742"
 WORKBOOK_BYTES = 116_301
 WORKBOOK_SHA256 = "dfab6ea7de80fb1570f4a8dded8743ed7c7dcb4eb67fe75e2c0e02e9b964b7bf"
 WORKBOOK_FILENAME = "Metadata_GRDC_30.10.2025.xlsx"
-STATEMENT_ID = "pl_imgw.grdc.inclusion"
+STATEMENT_ID = f"{PROVIDER_ID}.grdc.inclusion"
 STATEMENT_SHA256 = "a95a0e6b9f0f26c87b2d04e02098b3c0dbc24525bdd75b17dfddfa0cd0c443c2"
 
 PrivateEmailVerificationRecord = PrivateStatementVerification
@@ -47,7 +49,7 @@ def validate_private_email_verification_pin(
         and record.verified is True
     )
     if not expected:
-        raise FatalContractError("pl_imgw redacted private verification record identity mismatch")
+        raise FatalContractError(f"{PROVIDER_ID} redacted private verification record identity mismatch")
     return record
 
 
@@ -56,7 +58,7 @@ def parse_private_email_verification(body: bytes) -> PrivateEmailVerificationRec
     try:
         record = PrivateEmailVerificationRecord.model_validate_json(body)
     except ValidationError as exc:
-        raise FatalContractError("pl_imgw redacted private verification record is invalid") from exc
+        raise FatalContractError(f"{PROVIDER_ID} redacted private verification record is invalid") from exc
     return validate_private_email_verification_pin(record)
 
 
@@ -78,17 +80,17 @@ def _quotation_pattern(expected_exact_text: str) -> re.Pattern[str]:
 def _verify_workbook_attachment(workbook_payloads: list[bytes], *, evidence_label: str) -> None:
     if len(workbook_payloads) != 1:
         raise FatalContractError(
-            f"pl_imgw private {evidence_label} email must contain exactly one {WORKBOOK_FILENAME} attachment"
+            f"{PROVIDER_ID} private {evidence_label} email must contain exactly one {WORKBOOK_FILENAME} attachment"
         )
     workbook = workbook_payloads[0]
     if len(workbook) != WORKBOOK_BYTES:
         raise FatalContractError(
-            f"pl_imgw GRDC workbook byte count mismatch: expected {WORKBOOK_BYTES}, observed {len(workbook)}"
+            f"{PROVIDER_ID} GRDC workbook byte count mismatch: expected {WORKBOOK_BYTES}, observed {len(workbook)}"
         )
     workbook_digest = hashlib.sha256(workbook).hexdigest()
     if workbook_digest != WORKBOOK_SHA256:
         raise FatalContractError(
-            f"pl_imgw GRDC workbook digest mismatch: expected {WORKBOOK_SHA256}, observed {workbook_digest}"
+            f"{PROVIDER_ID} GRDC workbook digest mismatch: expected {WORKBOOK_SHA256}, observed {workbook_digest}"
         )
 
 
@@ -114,20 +116,20 @@ def verify_forwarded_grdc_email(body: bytes, expected_exact_text: str) -> Privat
     """
     statement_digest = hashlib.sha256(expected_exact_text.encode("utf-8")).hexdigest()
     if statement_digest != STATEMENT_SHA256:
-        raise FatalContractError(f"pl_imgw private statement {STATEMENT_ID}: exact words do not match the pin")
+        raise FatalContractError(f"{PROVIDER_ID} private statement {STATEMENT_ID}: exact words do not match the pin")
     if len(body) != FORWARDED_EMAIL_BYTES:
         raise FatalContractError(
-            f"pl_imgw private forwarded email byte count mismatch: expected {FORWARDED_EMAIL_BYTES}, observed {len(body)}"
+            f"{PROVIDER_ID} private forwarded email byte count mismatch: expected {FORWARDED_EMAIL_BYTES}, observed {len(body)}"
         )
     observed = hashlib.sha256(body).hexdigest()
     if observed != FORWARDED_EMAIL_SHA256:
         raise FatalContractError(
-            f"pl_imgw private forwarded email digest mismatch: expected {FORWARDED_EMAIL_SHA256}, observed {observed}"
+            f"{PROVIDER_ID} private forwarded email digest mismatch: expected {FORWARDED_EMAIL_SHA256}, observed {observed}"
         )
     try:
         message = BytesParser(policy=policy.default).parsebytes(body)
     except Exception as exc:
-        raise FatalContractError("pl_imgw private forwarded email cannot be parsed") from exc
+        raise FatalContractError(f"{PROVIDER_ID} private forwarded email cannot be parsed") from exc
 
     text_by_type: dict[str, list[str]] = {"text/plain": [], "text/html": []}
     workbook_payloads: list[bytes] = []
@@ -141,9 +143,9 @@ def verify_forwarded_grdc_email(body: bytes, expected_exact_text: str) -> Privat
         try:
             content = part.get_content()
         except Exception as exc:
-            raise FatalContractError("pl_imgw private forwarded email text cannot be decoded") from exc
+            raise FatalContractError(f"{PROVIDER_ID} private forwarded email text cannot be decoded") from exc
         if not isinstance(content, str):
-            raise FatalContractError("pl_imgw private forwarded email text cannot be decoded")
+            raise FatalContractError(f"{PROVIDER_ID} private forwarded email text cannot be decoded")
         if content_type == "text/html":
             parser = _PrivateHtmlText()
             parser.feed(content)
@@ -155,7 +157,7 @@ def verify_forwarded_grdc_email(body: bytes, expected_exact_text: str) -> Privat
         count = sum(len(quotation.findall(part.replace("\r\n", "\n"))) for part in parts)
         if count != 1:
             raise FatalContractError(
-                f"pl_imgw private statement {STATEMENT_ID}: exact quotation must occur exactly once in {content_type}"
+                f"{PROVIDER_ID} private statement {STATEMENT_ID}: exact quotation must occur exactly once in {content_type}"
             )
     _verify_workbook_attachment(workbook_payloads, evidence_label="forwarded")
     return PrivateEmailVerificationRecord(

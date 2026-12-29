@@ -18,12 +18,14 @@ from rivretrieve._internal.provider_series import (
     parse_mapped_group,
     parse_mapped_series,
 )
-from rivretrieve._internal.providers.cz_chmi.config import (
+from rivretrieve._internal.source_series import ParsedSeries
+
+from .config import (
     SERIES_MAPPINGS,
     CzChmiRequestCoordinates,
     CzChmiSourceCoordinates,
 )
-from rivretrieve._internal.source_series import ParsedSeries
+from .plugin import PROVIDER_ID
 
 _NATIVE_UNITS = {Unit.CM: "CM", Unit.M3_S: "M3_S", Unit.DEG_C: "0C"}
 
@@ -216,7 +218,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     return parse_mapped_series(
         payload,
         provider_config,
-        provider="cz_chmi",
+        provider=str(PROVIDER_ID),
         mappings=SERIES_MAPPINGS,
         narrow_payload=narrow,
         native_parse_group=_extract_native_group,
@@ -233,7 +235,7 @@ def parse_group(
         payload,
         pair_payloads,
         provider_config,
-        provider="cz_chmi",
+        provider=str(PROVIDER_ID),
         mappings=SERIES_MAPPINGS,
         native_parse_group=_extract_native_group,
     )

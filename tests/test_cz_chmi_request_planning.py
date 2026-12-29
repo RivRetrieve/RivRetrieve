@@ -27,8 +27,8 @@ from rivretrieve._internal.observations import ObservationProvenance, ReceiptMod
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.cz_chmi import parse as cz_chmi_parse
 from rivretrieve._internal.providers.cz_chmi.config import config
-from rivretrieve._internal.providers.cz_chmi.declaration import declaration
 from rivretrieve._internal.providers.cz_chmi.fetch import CzChmiRequestPlanner
+from rivretrieve._internal.providers.cz_chmi.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import TransportRequest, TransportResponse
@@ -156,13 +156,13 @@ class _SyntheticChmiTransport:
 
 
 def test_cz_chmi_declares_request_planner() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    assert hasattr(declaration.observations.stages, "request_planner")
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert hasattr(PLUGIN.observations.stages, "request_planner")
 
 
 def test_cz_chmi_five_products_take_two_gets_two_decodes_and_two_receipts(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     loads_calls = 0
     real_loads = cz_chmi_parse.json.loads
 
@@ -212,8 +212,8 @@ def test_cz_chmi_five_products_take_two_gets_two_decodes_and_two_receipts(monkey
 def test_cz_chmi_isolates_per_series_errors_from_single_decode(
     monkeypatch: pytest.MonkeyPatch, doc_kwargs: dict[str, object]
 ) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     loads_calls = 0
     real_loads = cz_chmi_parse.json.loads
 

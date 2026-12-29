@@ -416,7 +416,6 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             "src/rivretrieve/_internal/providers/pe_senamhi/station_metadata.py",
             "project_station_metadata",
         ),
-        "pl_imgw": ("src/rivretrieve/_internal/providers/pl_imgw/station_metadata.py", "build_station_metadata"),
         "si_arso": ("src/rivretrieve/_internal/providers/si_arso/station_metadata.py", "project_station_metadata"),
         "usgs_nwis": (
             "src/rivretrieve/_internal/providers/usgs_nwis/station_metadata.py",

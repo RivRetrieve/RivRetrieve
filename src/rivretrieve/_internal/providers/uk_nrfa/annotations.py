@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 API_HELP_URL = "https://nrfaapps.ceh.ac.uk/nrfa/nrfa-api.html"
 AMAX_DOC_URL = "https://nrfa.ceh.ac.uk/data/about-data/peak-flow-data/data-types/annual-maximum"
 MISSING_AND_REJECTED_URL = "https://nrfa.ceh.ac.uk/data/about-data/peak-flow-data/data-types/missing-and-rejected-data"
 
 UK_NRFA_OBSERVATIONS_SCHEMA = AnnotationSchema(
-    schema_id="uk_nrfa.observations",
-    provider_id="uk_nrfa",
+    schema_id=f"{PROVIDER_ID}.observations",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(
@@ -34,8 +36,8 @@ UK_NRFA_OBSERVATIONS_SCHEMA = AnnotationSchema(
 )
 
 UK_NRFA_SERIES_METADATA_SCHEMA = AnnotationSchema(
-    schema_id="uk_nrfa.series_metadata",
-    provider_id="uk_nrfa",
+    schema_id=f"{PROVIDER_ID}.series_metadata",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.SERIES,
     fields=(
         AnnotationField(
@@ -66,8 +68,8 @@ UK_NRFA_SERIES_METADATA_SCHEMA = AnnotationSchema(
 )
 
 UK_NRFA_AMAX_REJECTION_SCHEMA = AnnotationSchema(
-    schema_id="uk_nrfa.amax_rejection",
-    provider_id="uk_nrfa",
+    schema_id=f"{PROVIDER_ID}.amax_rejection",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.SERIES,
     fields=(
         AnnotationField(
@@ -84,8 +86,8 @@ UK_NRFA_AMAX_REJECTION_SCHEMA = AnnotationSchema(
 )
 
 UK_NRFA_PEAK_REJECTED_PERIODS_SCHEMA = AnnotationSchema(
-    schema_id="uk_nrfa.peak_rejected_periods",
-    provider_id="uk_nrfa",
+    schema_id=f"{PROVIDER_ID}.peak_rejected_periods",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.SERIES,
     fields=(
         AnnotationField(

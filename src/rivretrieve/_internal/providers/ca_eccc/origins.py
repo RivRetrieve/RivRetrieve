@@ -29,6 +29,8 @@ from rivretrieve._internal.catalogue_origins import (
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
 STATION_METADATA_NOTICE = (
@@ -125,7 +127,7 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
 
 CRS_EVIDENCE_URL = "https://api.weather.gc.ca/collections/hydrometric-stations?f=json"
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("ca_eccc")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("STATION_NUMBER")),
     "latitude": Field(NativeColumn("geometry.coordinates[1]"), FloatConversion()),
     "longitude": Field(NativeColumn("geometry.coordinates[0]"), FloatConversion()),
@@ -134,48 +136,51 @@ STATION_CATALOGUE_ORIGINS = {
 NATIVE_TABLE_SHA256 = "2f451d5f088b147f5dc81d6b95d124d9fd7f9c5e3e671998b3213a708028f173"
 NATIVE_TABLE_BYTE_SIZE = 244106
 NATIVE_TABLE_REVISION = "a74ad90d2799546c16f049a2b437d9038294f2aa"
-NATIVE_TABLE_REPOSITORY_PATH = "src/rivretrieve/_internal/providers/ca_eccc/catalogue/native.parquet"
+NATIVE_TABLE_REPOSITORY_PATH = f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/catalogue/native.parquet"
 NATIVE_TABLE_SEMANTIC_SHA256 = "46780a69f07e9ed8a7eae343929d81b4c78f2330d6268ee1fdc7de701cd6fe48"
 LICENCE_TEXT = "Use of any Information indicates your acceptance of the terms below. The Information Provider grants you a worldwide, royalty-free, perpetual, non-exclusive licence to use the Information, including for commercial purposes, subject to the terms below."
 CITATION_TEXT = "For real-time data retrieved from the Wateroffice web site:“Extracted from the Environment and Climate Change Canada Real-time Hydrometric Data web site (https://wateroffice.ec.gc.ca/mainmenu/real_time_data_index_e.html) on [DATE]” For historical data retrieved from the Wateroffice web site:“Extracted from the Environment and Climate Change Canada Historical Hydrometric Data web site (https://wateroffice.ec.gc.ca/mainmenu/historical_data_index_e.html) on [DATE]” For historical data retrieved from the MDB file:“Extracted from Environment and Climate Change Canada’s HYDAT.mdb, released on [DATE]”"
 
 
 def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
+    pid = str(PROVIDER_ID)
+    msc_source_id = f"{pid}_msc"
+    wsc_source_id = f"{pid}_wsc"
     licence = RecordingReference(
-        recording_id="ca_eccc_terms_licence",
-        repository_path="tests/test_data/ca_eccc_terms_licence.html",
+        recording_id=f"{pid}_terms_licence",
+        repository_path=f"tests/test_data/{pid}_terms_licence.html",
         source_url="https://eccc-msc.github.io/open-data/licence/readme_en/",
         retrieved_at=datetime.fromisoformat("2026-08-20T12:31:14Z"),
         media_type="text/html; charset=utf-8",
         sha256="8dc38d32872a836ea93fb9771ba182dc14f41198fbcd17f83178e7b76e205b48",
     )
     citation = RecordingReference(
-        recording_id="ca_eccc_terms_citation",
-        repository_path="tests/test_data/ca_eccc_terms_citation.html",
+        recording_id=f"{pid}_terms_citation",
+        repository_path=f"tests/test_data/{pid}_terms_citation.html",
         source_url="https://wateroffice.ec.gc.ca/contactus/faq_e.html",
         retrieved_at=datetime.fromisoformat("2026-08-20T12:31:16Z"),
         media_type="text/html; charset=UTF-8",
         sha256="0b64429355f7114725ddae6a77ceb53c19709f13a0e0b43d8dbb0f9a9958311d",
     )
     hydat_definition = RecordingReference(
-        recording_id="ca_eccc-hydat-field-definition-body",
-        repository_path="maintenance/catalogue/station_metadata/sources/ca_eccc/hydat-field-definition/body",
+        recording_id=f"{pid}-hydat-field-definition-body",
+        repository_path=f"maintenance/catalogue/station_metadata/sources/{pid}/hydat-field-definition/body",
         source_url="https://collaboration.cmc.ec.gc.ca/cmc/hydrometrics/www/HYDAT_Definition_EN.pdf",
         retrieved_at=datetime.fromisoformat("2026-10-04T10:20:43.548131+00:00"),
         media_type="application/pdf",
         sha256="b3ab1954bf5aeedb026cebe939764fcfbda0266fb267cb6a7315544c9be8e1ee",
     )
     geomet_loader = RecordingReference(
-        recording_id="ca_eccc-publisher-hydat-geomet-loader-body",
-        repository_path="maintenance/catalogue/station_metadata/sources/ca_eccc/publisher-hydat-geomet-loader/body",
+        recording_id=f"{pid}-publisher-hydat-geomet-loader-body",
+        repository_path=f"maintenance/catalogue/station_metadata/sources/{pid}/publisher-hydat-geomet-loader/body",
         source_url="https://raw.githubusercontent.com/ECCC-MSC/msc-pygeoapi/dec207e47bc34d060319ded4cf855d5d909de635/msc_pygeoapi/loader/hydat.py",
         retrieved_at=datetime.fromisoformat("2026-10-04T10:23:09.914010+00:00"),
         media_type="text/plain; charset=utf-8",
         sha256="e879b6024f6136d76945a157e32b2afcaec93be0f4bbd982c3655bf2804deb92",
     )
     geomet_project = RecordingReference(
-        recording_id="ca_eccc-geomet-government-landing-body",
-        repository_path="maintenance/catalogue/station_metadata/sources/ca_eccc/geomet-government-landing/body",
+        recording_id=f"{pid}-geomet-government-landing-body",
+        repository_path=f"maintenance/catalogue/station_metadata/sources/{pid}/geomet-government-landing/body",
         source_url="https://api.weather.gc.ca/?f=html",
         retrieved_at=datetime.fromisoformat("2026-10-04T10:23:30.682406+00:00"),
         media_type="text/html",
@@ -195,24 +200,24 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
     canonical_observation_facts = ("observation.identity_bearing_shape",)
     return AcquisitionProvenance(
         schema_version=2,
-        provider_id="ca_eccc",
+        provider_id=pid,
         native_table=NativeTableIdentity(
             repository_path=NATIVE_TABLE_REPOSITORY_PATH,
             revision=NATIVE_TABLE_REVISION,
             sha256=NATIVE_TABLE_SHA256,
             byte_size=NATIVE_TABLE_BYTE_SIZE,
             semantic_digest=SemanticDigest(
-                name="ca_eccc.native_table_content_sha256", sha256=NATIVE_TABLE_SEMANTIC_SHA256
+                name=f"{pid}.native_table_content_sha256", sha256=NATIVE_TABLE_SEMANTIC_SHA256
             ),
         ),
         source_records=(
             SourceRecord(
-                source_id="ca_eccc_msc",
+                source_id=msc_source_id,
                 issuer="Environment and Climate Change Canada, Meteorological Service of Canada",
                 operator="MSC GeoMet",
                 acquisitions=(
                     AcquisitionRecord(
-                        acquisition_id="ca_eccc-hydat-field-definition",
+                        acquisition_id=f"{pid}-hydat-field-definition",
                         method="http_request",
                         instant_type="retrieval",
                         description="HYDAT station-field definitions and drainage-area units",
@@ -221,7 +226,7 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
                         recording_ids=(hydat_definition.recording_id,),
                     ),
                     AcquisitionRecord(
-                        acquisition_id="ca_eccc-publisher-hydat-geomet-loader",
+                        acquisition_id=f"{pid}-publisher-hydat-geomet-loader",
                         method="http_request",
                         instant_type="retrieval",
                         description="Publisher field mapping from HYDAT stations to GeoMet station properties",
@@ -230,7 +235,7 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
                         recording_ids=(geomet_loader.recording_id,),
                     ),
                     AcquisitionRecord(
-                        acquisition_id="ca_eccc-geomet-government-landing",
+                        acquisition_id=f"{pid}-geomet-government-landing",
                         method="http_request",
                         instant_type="retrieval",
                         description="Government identification of the GeoMet source project",
@@ -291,7 +296,7 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
                 ),
             ),
             SourceRecord(
-                source_id="ca_eccc_wsc",
+                source_id=wsc_source_id,
                 issuer="Environment and Climate Change Canada, Water Survey of Canada",
                 operator="HYDAT",
                 acquisitions=(
@@ -335,43 +340,43 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
             FactBinding(
                 fact_group="hydat_definition",
                 facts=("source.station.hydat_drainage_area_definitions",),
-                source_id="ca_eccc_msc",
-                acquisition_id="ca_eccc-hydat-field-definition",
+                source_id=msc_source_id,
+                acquisition_id=f"{pid}-hydat-field-definition",
             ),
             FactBinding(
                 fact_group="geomet_loader",
                 facts=("source.station.geomet_hydat_field_mapping",),
-                source_id="ca_eccc_msc",
-                acquisition_id="ca_eccc-publisher-hydat-geomet-loader",
+                source_id=msc_source_id,
+                acquisition_id=f"{pid}-publisher-hydat-geomet-loader",
             ),
             FactBinding(
                 fact_group="geomet_project",
                 facts=("source.provider.geomet_source_project",),
-                source_id="ca_eccc_msc",
-                acquisition_id="ca_eccc-geomet-government-landing",
+                source_id=msc_source_id,
+                acquisition_id=f"{pid}-geomet-government-landing",
             ),
             FactBinding(
                 fact_group="msc_licence_statement",
                 facts=("source.provider.license_statement",),
-                source_id="ca_eccc_msc",
+                source_id=msc_source_id,
                 acquisition_id="msc_licence_capture_2026_08_20",
             ),
             FactBinding(
                 fact_group="wsc_citation_statement",
                 facts=("source.provider.citation_statement",),
-                source_id="ca_eccc_wsc",
+                source_id=wsc_source_id,
                 acquisition_id="wsc_citation_capture_2026_08_20",
             ),
             FactBinding(
                 fact_group="station_registry",
                 facts=station_facts,
-                source_id="ca_eccc_msc",
+                source_id=msc_source_id,
                 acquisition_id="station_registry_capture_2026_08_02",
             ),
             FactBinding(
                 fact_group="hydat_observations",
                 facts=obs_facts,
-                source_id="ca_eccc_wsc",
+                source_id=wsc_source_id,
                 acquisition_id="hydat_observation_artifact",
             ),
             FactBinding(
@@ -382,8 +387,8 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
                 transformation=Transformation(
                     name="HYDAT observations to identity-bearing RivRetrieve observation rows",
                     external_inputs=(
-                        ExternalFactReference(source_id="ca_eccc_wsc", fact="source.observation.value"),
-                        ExternalFactReference(source_id="ca_eccc_wsc", fact="source.observation.quality"),
+                        ExternalFactReference(source_id=wsc_source_id, fact="source.observation.value"),
+                        ExternalFactReference(source_id=wsc_source_id, fact="source.observation.quality"),
                     ),
                 ),
             ),
@@ -397,6 +402,7 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
 
 
 def _complete_catalogue_carrier(provenance: AcquisitionProvenance) -> AcquisitionProvenance:
+    msc_source_id = f"{PROVIDER_ID}_msc"
     term_bindings = tuple(
         FactBinding(
             fact_group=f"canonical_provider_{statement.kind}",
@@ -426,8 +432,8 @@ def _complete_catalogue_carrier(provenance: AcquisitionProvenance) -> Acquisitio
         transformation=Transformation(
             name="Canada station registry facts to canonical provider and station carriers",
             external_inputs=(
-                ExternalFactReference(source_id="ca_eccc_msc", fact="source.provider.canonical_identity"),
-                ExternalFactReference(source_id="ca_eccc_msc", fact="source.station.native_identity"),
+                ExternalFactReference(source_id=msc_source_id, fact="source.provider.canonical_identity"),
+                ExternalFactReference(source_id=msc_source_id, fact="source.station.native_identity"),
             ),
         ),
         fact_group="canonical_msc_catalogue_carrier",
@@ -451,7 +457,7 @@ def _complete_catalogue_carrier(provenance: AcquisitionProvenance) -> Acquisitio
             name="Canada station registry membership to canonical station-product carrier",
             external_inputs=(
                 ExternalFactReference(
-                    source_id="ca_eccc_msc", fact="source.station_product.availability_not_published"
+                    source_id=msc_source_id, fact="source.station_product.availability_not_published"
                 ),
             ),
         ),
@@ -471,38 +477,38 @@ NATIVE_TABLE_ACQUISITION_IDS = ("station_registry_capture_2026_08_02",)
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/ca_eccc/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/ca_eccc/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/ca_eccc/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
-    ("src/rivretrieve/_internal/providers/ca_eccc/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
-    ("src/rivretrieve/_internal/providers/ca_eccc/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/ca_eccc/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/ca_eccc/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/ca_eccc/bulk.py", "_unpivot_month"),
-    ("src/rivretrieve/_internal/providers/ca_eccc/origins.py", "TRANSFORMATION_IMPLEMENTATIONS"),
-    ("src/rivretrieve/_internal/providers/ca_eccc/config.py", "config"),
-    ("src/rivretrieve/_internal/providers/ca_eccc/generate_catalogue.py", "describe_catalogue"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/bulk.py", "_unpivot_month"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "TRANSFORMATION_IMPLEMENTATIONS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/config.py", "config"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "describe_catalogue"),
 )
 
 
 # Retained source documents and acquisition receipts used by these source facts.
 CATALOGUE_SUPPORTING_INPUTS = {
     "source.station.hydat_drainage_area_definitions": (
-        "maintenance/catalogue/station_metadata/sources/ca_eccc/hydat-field-definition/body",
-        "maintenance/catalogue/station_metadata/sources/ca_eccc/hydat-field-definition/receipt.json",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/hydat-field-definition/body",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/hydat-field-definition/receipt.json",
     ),
     "source.station.geomet_hydat_field_mapping": (
-        "maintenance/catalogue/station_metadata/sources/ca_eccc/publisher-hydat-geomet-loader/body",
-        "maintenance/catalogue/station_metadata/sources/ca_eccc/publisher-hydat-geomet-loader/receipt.json",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/publisher-hydat-geomet-loader/body",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/publisher-hydat-geomet-loader/receipt.json",
     ),
     "source.provider.geomet_source_project": (
-        "maintenance/catalogue/station_metadata/sources/ca_eccc/geomet-government-landing/body",
-        "maintenance/catalogue/station_metadata/sources/ca_eccc/geomet-government-landing/receipt.json",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/geomet-government-landing/body",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/geomet-government-landing/receipt.json",
     ),
 }
 
 
 # Exact observation operation responsibility; catalogue publication does not run it.
 TRANSFORMATION_IMPLEMENTATIONS = {
-    "canonical_observation_shape": ("src/rivretrieve/_internal/providers/ca_eccc/bulk.py", "_unpivot_month"),
+    "canonical_observation_shape": (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/bulk.py", "_unpivot_month"),
 }

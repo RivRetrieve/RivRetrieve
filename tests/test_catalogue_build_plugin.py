@@ -552,6 +552,75 @@ def test_catalogue_build_plugin_forwards_verify_metadata_hook(tmp_path: Path) ->
         validate_catalogue_build_plugin(replace(plugin, verify_metadata="not-callable"))  # type: ignore[arg-type]
 
 
+def test_catalogue_build_plugin_forwards_provider_json_bytes(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
+    from rivretrieve._internal.catalogues.plugin import select_plugin_build_inputs
+
+    plugin, evidence_root, receipt, _ = _build_mock_archive_plugin_fixture(tmp_path, extra_packaged_files=())
+    prepared = plugin.prepare_inputs(evidence_root, receipt, None)
+    adopted = select_plugin_build_inputs(plugin, prepared.provenance, receipt, evidence_root)
+
+    receipt_path = tmp_path / "receipt.json"
+    receipt_path.write_text(receipt.model_dump_json(), encoding="utf-8")
+    build_inputs_path = tmp_path / "build-inputs.json"
+    build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
+
+    default_out = tmp_path / "default_out"
+    assert (
+        run_catalogue_cli(
+            plugin,
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(default_out),
+            ],
+        )
+        == 0
+    )
+    default_bytes = (default_out / "provider.json").read_bytes()
+    assert b": " not in default_bytes
+
+    base_build = plugin.build
+
+    def _build_with_spaced_provider_json(prep, origins):
+        built = base_build(prep, origins)
+        custom_bytes = (json.dumps(built.provider_info, sort_keys=True) + "\n").encode("utf-8")
+        return replace(built, provider_json_bytes=custom_bytes)
+
+    spaced_plugin = replace(plugin, build=_build_with_spaced_provider_json)
+    spaced_out = tmp_path / "spaced_out"
+    assert (
+        run_catalogue_cli(
+            spaced_plugin,
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(spaced_out),
+            ],
+        )
+        == 0
+    )
+    spaced_bytes = (spaced_out / "provider.json").read_bytes()
+    expected_bytes = (json.dumps(json.loads(default_bytes), sort_keys=True) + "\n").encode("utf-8")
+    assert spaced_bytes == expected_bytes
+    assert spaced_bytes != default_bytes
+    descriptor = json.loads((spaced_out / "croissant.json").read_text(encoding="utf-8"))
+    provider_dist = next(item for item in descriptor["distribution"] if item["@id"] == "provider.json")
+    assert provider_dist["sha256"] == hashlib.sha256(spaced_bytes).hexdigest()
+
+
 def test_selection_capture_supporting_inputs_resolver_validates_selection_and_maps_receipts(tmp_path: Path) -> None:
     from rivretrieve._internal.acquisition_provenance import EvidenceReference, RecordingReference
     from rivretrieve._internal.catalogues.plugin import selection_capture_supporting_inputs_resolver
@@ -3538,3 +3607,725 @@ def test_batch_b_nl_rws_mock_archive_cli_roundtrip(tmp_path: Path) -> None:
         json.loads((cat_out / "metadata_fields.json").read_bytes()),
     )
     assert projected.provider_id == "nl_rws"
+
+
+def _stage_early_native_mock_archive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    provider_id: str,
+    native_frame: pl.DataFrame,
+    origins_module,
+    cat_build_module,
+    extra_support_contents: dict[str, bytes] | None = None,
+) -> tuple[Path, Path, Path, Path]:
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin, select_plugin_build_inputs
+
+    evidence_root = tmp_path / f"{provider_id}_evidence"
+    native_rel = origins_module.NATIVE_TABLE_REPOSITORY_PATH
+    native_path = evidence_root / native_rel
+    native_path.parent.mkdir(parents=True, exist_ok=True)
+    native_frame.write_parquet(native_path)
+    native_bytes = native_path.read_bytes()
+    native_sha = hashlib.sha256(native_bytes).hexdigest()
+
+    meta_decl_rel = f"maintenance/catalogue/{provider_id}/station_metadata.json"
+    meta_decl_path = evidence_root / meta_decl_rel
+    meta_decl_path.parent.mkdir(parents=True, exist_ok=True)
+    meta_decl_bytes = b'{"reviewed": true}\n'
+    meta_decl_path.write_bytes(meta_decl_bytes)
+
+    monkeypatch.setattr(origins_module, "NATIVE_TABLE_SHA256", native_sha)
+    monkeypatch.setattr(origins_module, "NATIVE_TABLE_BYTE_SIZE", len(native_bytes))
+    monkeypatch.setattr(cat_build_module, "NATIVE_TABLE_SHA256", native_sha)
+    monkeypatch.setattr(cat_build_module, "NATIVE_TABLE_BYTE_SIZE", len(native_bytes))
+
+    real_prov = origins_module.build_acquisition_provenance()
+    statement_texts_by_rec: dict[str, list[str]] = {}
+    for source in real_prov.source_records:
+        for stmt in source.statements:
+            if stmt.recording_id is not None and stmt.exact_text is not None:
+                statement_texts_by_rec.setdefault(stmt.recording_id, []).append(stmt.exact_text)
+
+    rev = "a" * 40
+    archive_rev = "b" * 40
+    manifest_sha = "c" * 64
+    archive_url = "https://github.com/RivRetrieve/verification-evidence"
+    support_refs: list[RetainedInputReference] = []
+    seen_paths: set[str] = {native_rel}
+    file_shas: dict[str, str] = {}
+    file_sizes: dict[str, int] = {}
+    overrides = extra_support_contents or {}
+
+    for source in real_prov.source_records:
+        for ev in source.evidence:
+            rpath = ev.recording.repository_path
+            target = evidence_root / rpath
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if rpath in overrides:
+                target.write_bytes(overrides[rpath])
+            else:
+                quotes = statement_texts_by_rec.get(ev.recording.recording_id, [])
+                if quotes:
+                    target.write_bytes(("<html><body>" + " ".join(quotes) + "</body></html>").encode("utf-8"))
+                elif not target.exists():
+                    target.write_bytes(b"mock-recording-" + rpath.encode("utf-8"))
+            raw_bytes = target.read_bytes()
+            digest = hashlib.sha256(raw_bytes).hexdigest()
+            file_shas[rpath] = digest
+            file_sizes[rpath] = len(raw_bytes)
+            if rpath not in seen_paths:
+                seen_paths.add(rpath)
+                support_refs.append(
+                    RetainedInputReference(
+                        archive_repository=archive_url,
+                        archive_revision=archive_rev,
+                        collection_id=f"{provider_id}-mock-v1",
+                        manifest_sha256=manifest_sha,
+                        artifact_id=ev.recording.recording_id.replace("/", "-"),
+                        role="response_recording",
+                        consumer_path=rpath,
+                        sha256=digest,
+                        byte_size=len(raw_bytes),
+                    )
+                )
+
+    for paths in origins_module.CATALOGUE_SUPPORTING_INPUTS.values():
+        for rpath in paths:
+            if rpath in seen_paths:
+                continue
+            seen_paths.add(rpath)
+            target = evidence_root / rpath
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if rpath in overrides:
+                target.write_bytes(overrides[rpath])
+            elif not target.exists():
+                target.write_bytes(b"mock-support-" + rpath.encode("utf-8"))
+            raw_bytes = target.read_bytes()
+            digest = hashlib.sha256(raw_bytes).hexdigest()
+            file_shas[rpath] = digest
+            file_sizes[rpath] = len(raw_bytes)
+            support_refs.append(
+                RetainedInputReference(
+                    archive_repository=archive_url,
+                    archive_revision=archive_rev,
+                    collection_id=f"{provider_id}-mock-v1",
+                    manifest_sha256=manifest_sha,
+                    artifact_id=Path(rpath).stem,
+                    role="response_recording",
+                    consumer_path=rpath,
+                    sha256=digest,
+                    byte_size=len(raw_bytes),
+                )
+            )
+
+    file_by_name = {Path(path).name: path for path in file_shas}
+
+    def _patch_acquisition(acq):
+        if acq.material is None:
+            return acq
+        matched = (
+            acq.material.filename if acq.material.filename in file_shas else file_by_name.get(acq.material.filename)
+        )
+        if matched is None:
+            return acq
+        return acq.model_copy(
+            update={
+                "material": acq.material.model_copy(
+                    update={"sha256": file_shas[matched], "byte_count": file_sizes[matched]}
+                )
+            }
+        )
+
+    patched_sources = tuple(
+        source.model_copy(
+            update={
+                "acquisitions": tuple(_patch_acquisition(acq) for acq in source.acquisitions),
+                "evidence": tuple(
+                    ev.model_copy(
+                        update={
+                            "recording": ev.recording.model_copy(
+                                update={"sha256": file_shas[ev.recording.repository_path]}
+                            )
+                        }
+                    )
+                    for ev in source.evidence
+                ),
+            }
+        )
+        for source in real_prov.source_records
+    )
+    mock_prov = real_prov.model_copy(update={"source_records": patched_sources})
+    monkeypatch.setattr(origins_module, "build_acquisition_provenance", lambda *args, **kwargs: mock_prov)
+    monkeypatch.setattr(cat_build_module, "build_acquisition_provenance", lambda *args, **kwargs: mock_prov)
+
+    plugin = load_catalogue_plugin(provider_id)
+    prepared = plugin.prepare_inputs(evidence_root, None, None)
+
+    receipt = RetainedInputReceipt(
+        schema_version=3,
+        code_revision=rev,
+        declaration_revision=rev,
+        archive_code_revision=archive_rev,
+        inputs=(
+            RetainedInputReference(
+                archive_repository=archive_url,
+                archive_revision=archive_rev,
+                collection_id=f"{provider_id}-native-v1",
+                manifest_sha256=manifest_sha,
+                artifact_id="native-parquet",
+                role="derived_input",
+                consumer_path=native_rel,
+                sha256=native_sha,
+                byte_size=len(native_bytes),
+            ),
+            *support_refs,
+        ),
+        declaration_inputs=(
+            AuthoredDeclarationInput(
+                consumer_path=meta_decl_rel,
+                sha256=hashlib.sha256(meta_decl_bytes).hexdigest(),
+                byte_size=len(meta_decl_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path=f"declarations/{provider_id}/station_metadata.json",
+                    symbol=None,
+                ),
+            ),
+        ),
+        support_inputs=(),
+    )
+
+    adopted = select_plugin_build_inputs(plugin, prepared.provenance, receipt, evidence_root)
+    build_inputs_path = tmp_path / f"{provider_id}_build_inputs.json"
+    build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
+    return evidence_root, native_path, build_inputs_path, meta_decl_path
+
+
+def _assert_published_early_native_catalogue(provider_id: str, out_dir: Path, expected_station_ids: list[str]) -> None:
+    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin
+    from tests._provenance import historical_source_provenance
+
+    plugin = load_catalogue_plugin(provider_id)
+    artifact = load_packaged_catalogue_artifact(out_dir, on_issue="raise")
+    assert sorted(artifact.stations["station_id"].to_list()) == expected_station_ids
+    assert artifact.acquisition_provenance is not None
+    all_files = {p.name: p.read_bytes() for p in out_dir.iterdir() if p.is_file() and p.name != "croissant.json"}
+    assert build_catalogue_descriptor(
+        artifact.acquisition_provenance,
+        tuple(plugin.origins.values()),
+        all_files,
+        station_metadata_notice=plugin.station_metadata_notice,
+        extra_file_names=plugin.extra_packaged_files,
+    ) == json.loads((out_dir / "croissant.json").read_text(encoding="utf-8"))
+    projected = historical_source_provenance(
+        reconstruct_provenance(artifact.acquisition_provenance),
+        pl.read_parquet(out_dir / "station_metadata.parquet"),
+        json.loads((out_dir / "metadata_fields.json").read_bytes()),
+    )
+    assert projected.provider_id == provider_id
+
+
+def test_ca_eccc_mock_archive_cli_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.catalogues import cli as catalogue_cli
+    from rivretrieve._internal.providers.ca_eccc import catalogue_build as ca_cat_build
+    from rivretrieve._internal.providers.ca_eccc import generate_catalogue as ca_gen
+    from rivretrieve._internal.providers.ca_eccc import origins as ca_origins
+
+    assert not hasattr(ca_gen, "DAILY_MEAN_URL")
+    native_frame = stamp_native_table(
+        pl.DataFrame(
+            [
+                {
+                    "id": "01AD002",
+                    "STATION_NAME": "SAINT JOHN RIVER AT FORT KENT",
+                    "IDENTIFIER": "01AD002",
+                    "STATION_NUMBER": "01AD002",
+                    "PROV_TERR_STATE_LOC": "NB",
+                    "STATUS_EN": "Active",
+                    "STATUS_FR": "Actif",
+                    "CONTRIBUTOR_EN": "Water Survey of Canada",
+                    "CONTRIBUTOR_FR": "Relevés hydrologiques du Canada",
+                    "VERTICAL_DATUM": "CGVD2013",
+                    "REAL_TIME": 1,
+                    "RHBN": 1,
+                    "DRAINAGE_AREA_GROSS": 14700.0,
+                    "DRAINAGE_AREA_EFFECT": 14200.0,
+                    "geometry.type": "Point",
+                    "geometry.coordinates[0]": -68.5958,
+                    "geometry.coordinates[1]": 47.2581,
+                }
+            ],
+            schema=ca_gen.NATIVE_SOURCE_SCHEMA,
+        ),
+        RetrievedAt(datetime(2026, 8, 2, 1, 9, 10, tzinfo=UTC)),
+    ).data
+    evidence_root, native_path, build_inputs_path, _ = _stage_early_native_mock_archive(
+        tmp_path,
+        monkeypatch,
+        provider_id="ca_eccc",
+        native_frame=native_frame,
+        origins_module=ca_origins,
+        cat_build_module=ca_cat_build,
+    )
+    monkeypatch.setattr(ca_gen, "build_acquisition_provenance", ca_origins.build_acquisition_provenance)
+
+    out_shared = tmp_path / "ca_eccc_shared"
+    assert (
+        catalogue_cli.main(
+            [
+                "ca_eccc",
+                "--evidence-root",
+                str(evidence_root),
+                "--native",
+                str(native_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(out_shared),
+            ]
+        )
+        == 0
+    )
+    _assert_published_early_native_catalogue("ca_eccc", out_shared, ["01AD002"])
+
+    out_shim = tmp_path / "ca_eccc_shim"
+    assert (
+        ca_gen.main(
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--native",
+                str(native_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(out_shim),
+            ]
+        )
+        == 0
+    )
+    _assert_published_early_native_catalogue("ca_eccc", out_shim, ["01AD002"])
+
+
+def test_cz_chmi_mock_archive_cli_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.catalogues import cli as catalogue_cli
+    from rivretrieve._internal.providers.cz_chmi import catalogue_build as cz_cat_build
+    from rivretrieve._internal.providers.cz_chmi import generate_catalogue as cz_gen
+    from rivretrieve._internal.providers.cz_chmi import origins as cz_origins
+
+    row: dict[str, object] = {
+        "objID": "0-203-1-000400",
+        "DBC": "000400",
+        "STATION_NAME": "Praha",
+        "STREAM_NAME": "Vltava",
+        "GEOGR1": 50.08,
+        "GEOGR2": 14.41,
+        "SPA_TYP": "A",
+        "SPAH_DS": "cm",
+        "SPAH_UNIT": "cm",
+        "DRYH": 50.0,
+        "SPA1H": 100.0,
+        "SPA2H": 200.0,
+        "SPA3H": 300.0,
+        "SPA4H": 400.0,
+        "SPAQ_DS": "m3/s",
+        "SPAQ_UNIT": "m3/s",
+        "DRYQ": 10.0,
+        "SPA1Q": 100.0,
+        "SPA2Q": 200.0,
+        "SPA3Q": 300.0,
+        "SPA4Q": 400.0,
+        "PLO_STA": 26730.0,
+        "HLGP4": "1-06-03-001",
+    }
+    native_frame = stamp_native_table(
+        pl.DataFrame([row], infer_schema_length=None)
+        .select(cz_gen.SOURCE_COLUMNS)
+        .with_columns(pl.col(col).cast(pl.Float64) for col in cz_gen.NUMERIC_COLUMNS),
+        RetrievedAt(datetime(2026, 8, 2, 0, 14, 31, tzinfo=UTC)),
+    ).data
+    evidence_root, native_path, build_inputs_path, _ = _stage_early_native_mock_archive(
+        tmp_path,
+        monkeypatch,
+        provider_id="cz_chmi",
+        native_frame=native_frame,
+        origins_module=cz_origins,
+        cat_build_module=cz_cat_build,
+    )
+    monkeypatch.setattr(cz_gen, "build_acquisition_provenance", cz_origins.build_acquisition_provenance)
+
+    out_shared = tmp_path / "cz_chmi_shared"
+    assert (
+        catalogue_cli.main(
+            [
+                "cz_chmi",
+                "--evidence-root",
+                str(evidence_root),
+                "--native",
+                str(native_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(out_shared),
+            ]
+        )
+        == 0
+    )
+    _assert_published_early_native_catalogue("cz_chmi", out_shared, ["0-203-1-000400"])
+
+    out_shim = tmp_path / "cz_chmi_shim"
+    assert (
+        cz_gen.main(
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--native",
+                str(native_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(out_shim),
+            ]
+        )
+        == 0
+    )
+    _assert_published_early_native_catalogue("cz_chmi", out_shim, ["0-203-1-000400"])
+
+
+def test_no_nve_mock_archive_cli_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.catalogues import cli as catalogue_cli
+    from rivretrieve._internal.providers.no_nve import catalogue_build as no_cat_build
+    from rivretrieve._internal.providers.no_nve import generate_catalogue as no_gen
+    from rivretrieve._internal.providers.no_nve import origins as no_origins
+
+    station_row: dict[str, object] = {}
+    for field_name in no_gen.STATION_FIELDS:
+        if field_name in no_gen._STATION_NULLABLE_STRINGS:
+            station_row[field_name] = None
+        elif field_name in no_gen._STATION_REQUIRED_INTEGERS or field_name in no_gen._STATION_NULLABLE_INTEGERS:
+            station_row[field_name] = 0
+        elif field_name in no_gen._STATION_REQUIRED_NUMBERS or field_name in no_gen._STATION_NULLABLE_NUMBERS:
+            station_row[field_name] = 0.0
+        else:
+            station_row[field_name] = None
+    station_row.update(
+        {
+            "stationId": "2.11.0",
+            "stationName": "Narsjø",
+            "riverName": "Nøra",
+            "latitude": 62.36,
+            "longitude": 11.49,
+            "masl": 737,
+            "drainageBasinArea": 119.5,
+            "drainageBasinAreaNorway": 119.5,
+            "lakeName": "Narsjøen",
+            "reservoirName": "Narsjø",
+            "stationStatusName": "Aktiv",
+            "stationTypeName": "Forvaltningsstasjon",
+            "owner": "NVE",
+            "councilNumber": "3430",
+            "councilName": "Os",
+            "countyName": "Innlandet",
+            "regineNo": "002.Z",
+            "hierarchy": "Glomma",
+            "reservoirNo": "1",
+            "catchmentRegTypeName": "Uregulert",
+            "seriesList": [
+                {
+                    "parameterName": "Vannføring",
+                    "parameter": 1001,
+                    "versionNo": 1,
+                    "unit": "m³/s",
+                    "serieFrom": "1950-01-01T00:00:00Z",
+                    "serieTo": "2026-09-04T00:00:00Z",
+                    "resolutionList": [
+                        {
+                            "resTime": 1440,
+                            "method": "Mean",
+                            "timeOffset": 0,
+                            "dataFromTime": "1950-01-01T11:00:00Z",
+                            "dataToTime": "2026-09-04T11:00:00Z",
+                        }
+                    ],
+                }
+            ],
+            "retrieved_at": datetime(2026, 9, 4, 18, 59, 57, tzinfo=UTC),
+        }
+    )
+    native_frame = (
+        pl.from_dicts([station_row], infer_schema_length=None, strict=True)
+        .select(*no_gen.STATION_FIELDS, "retrieved_at")
+        .with_columns(
+            pl.col("retrieved_at").cast(pl.Datetime("us", "UTC")),
+            *(
+                pl.col(f.source_field).cast({"String": pl.String, "Float64": pl.Float64, "Int64": pl.Int64}[f.dtype])
+                for f in no_origins.STATION_METADATA_FIELDS
+            ),
+        )
+    )
+    evidence_root, native_path, build_inputs_path, _ = _stage_early_native_mock_archive(
+        tmp_path,
+        monkeypatch,
+        provider_id="no_nve",
+        native_frame=native_frame,
+        origins_module=no_origins,
+        cat_build_module=no_cat_build,
+    )
+
+    out_shared = tmp_path / "no_nve_shared"
+    assert (
+        catalogue_cli.main(
+            [
+                "no_nve",
+                "--evidence-root",
+                str(evidence_root),
+                "--native",
+                str(native_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(out_shared),
+            ]
+        )
+        == 0
+    )
+    _assert_published_early_native_catalogue("no_nve", out_shared, ["2.11.0"])
+    source_series = pl.read_parquet(out_shared / "source_series.parquet")
+    assert source_series.height == 1
+    assert source_series["product_id"].to_list() == ["discharge_daily_mean"]
+
+    with pytest.raises(SystemExit) as exc_info:
+        no_gen.main(
+            [
+                "--native",
+                str(native_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(tmp_path / "no_nve_no_root"),
+            ]
+        )
+    assert exc_info.value.code == 2
+
+    out_shim = tmp_path / "no_nve_shim"
+    assert (
+        no_gen.main(
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--native",
+                str(native_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(out_shim),
+            ]
+        )
+        == 0
+    )
+    _assert_published_early_native_catalogue("no_nve", out_shim, ["2.11.0"])
+
+
+def test_pl_imgw_mock_archive_cli_roundtrip_and_workbook_enforcement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import openpyxl
+
+    from rivretrieve._internal.catalogues import cli as catalogue_cli
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin
+    from rivretrieve._internal.providers.pl_imgw import catalogue_build as pl_cat_build
+    from rivretrieve._internal.providers.pl_imgw import generate_catalogue as pl_gen
+    from rivretrieve._internal.providers.pl_imgw import origins as pl_origins
+
+    workbook_bytes_path = tmp_path / "mock_grdc.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.title = "List1"
+    ws.append(["Station code", pl_origins.GAUGE_ZERO_HEADER, pl_origins.VERTICAL_REFERENCE_HEADER])
+    ws.append(["150190010", 123.5, "EVRF2007"])
+    wb.save(workbook_bytes_path)
+    wb.close()
+    workbook_bytes = workbook_bytes_path.read_bytes()
+    monkeypatch.setattr(pl_origins, "WORKBOOK_BYTE_SIZE", len(workbook_bytes))
+    monkeypatch.setattr(pl_origins, "WORKBOOK_SHA256", hashlib.sha256(workbook_bytes).hexdigest())
+
+    native_frame = stamp_native_table(
+        pl.DataFrame(
+            [
+                {
+                    "gauge_id": "150190010",
+                    "gauge_name": "KRAKOW",
+                    "river": "WISLA",
+                    "area": 7924.0,
+                    "gauge_altitude": "123.5",
+                    "latitude": 50.05,
+                    "longitude": 19.93,
+                }
+            ],
+            schema=pl_gen.NATIVE_SOURCE_SCHEMA,
+        ),
+        RetrievedAt(datetime(2025, 10, 10, 18, 46, 34, tzinfo=UTC)),
+    ).data
+    evidence_root, native_path, build_inputs_path, _ = _stage_early_native_mock_archive(
+        tmp_path,
+        monkeypatch,
+        provider_id="pl_imgw",
+        native_frame=native_frame,
+        origins_module=pl_origins,
+        cat_build_module=pl_cat_build,
+        extra_support_contents={pl_origins.WORKBOOK_CONSUMER_PATH: workbook_bytes},
+    )
+
+    out_shared = tmp_path / "pl_imgw_shared"
+    assert (
+        catalogue_cli.main(
+            [
+                "pl_imgw",
+                "--evidence-root",
+                str(evidence_root),
+                "--native",
+                str(native_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(out_shared),
+            ]
+        )
+        == 0
+    )
+    _assert_published_early_native_catalogue("pl_imgw", out_shared, ["150190010"])
+    station_meta = pl.read_parquet(out_shared / "station_metadata.parquet")
+    assert station_meta["elevation_datum"].to_list() == ["EVRF2007"]
+
+    workbook_path = evidence_root / pl_origins.WORKBOOK_CONSUMER_PATH
+    workbook_path.unlink()
+    plugin = load_catalogue_plugin("pl_imgw")
+    prepared_without_workbook = plugin.prepare_inputs(evidence_root, None, None)
+    assert "elevations" not in prepared_without_workbook.extra
+    with pytest.raises(FatalContractError, match="workbook"):
+        catalogue_cli.main(
+            [
+                "pl_imgw",
+                "--evidence-root",
+                str(evidence_root),
+                "--native",
+                str(native_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(tmp_path / "pl_imgw_missing_wb"),
+            ]
+        )
+
+    workbook_path.write_bytes(workbook_bytes)
+    terms_path = evidence_root / "tests/test_data/pl_imgw_terms_regulations.html"
+    terms_path.write_bytes(b"<html>tampered terms</html>")
+    with pytest.raises(FatalContractError):
+        catalogue_cli.main(
+            [
+                "pl_imgw",
+                "--evidence-root",
+                str(evidence_root),
+                "--native",
+                str(native_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(tmp_path / "pl_imgw_bad_terms"),
+            ]
+        )
+
+
+def test_uk_nrfa_mock_archive_cli_roundtrip_preserves_provider_json_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rivretrieve._internal.catalogues import cli as catalogue_cli
+    from rivretrieve._internal.providers.uk_nrfa import catalogue_build as uk_cat_build
+    from rivretrieve._internal.providers.uk_nrfa import generate_catalogue as uk_gen
+    from rivretrieve._internal.providers.uk_nrfa import origins as uk_origins
+
+    native_frame = uk_gen.prepare_native_table(
+        {
+            "data": [
+                {
+                    "id": 39001,
+                    "name": "Thames at Kingston",
+                    "river": "Thames",
+                    "location": "Kingston",
+                    "lat-long": {"latitude": 51.415, "longitude": -0.308},
+                    "catchment-area": 9948.0,
+                    "station-level": 4.7,
+                    "measuring-authority-id": "EA",
+                    "measuring-authority-station-id": "39001",
+                    "hydrometric-area": 39,
+                    "opened": "1883-01-01",
+                    "closed": None,
+                    "station-type": "Ultrasonic",
+                    "factors-affecting-runoff": "R",
+                    "benchmark": False,
+                    "nhmp": True,
+                    "feh-pooling": True,
+                    "feh-qmed": True,
+                    "live-data": True,
+                    "data-summary": {"data-types": [{"data-type": "gdf"}]},
+                }
+            ]
+        },
+        {"station-ids": [39001]},
+        retrieved_at=RetrievedAt(datetime(2026, 12, 21, 18, 50, 1, tzinfo=UTC)),
+    ).data.with_columns(pl.col("closed").cast(pl.String))
+    evidence_root, native_path, build_inputs_path, _ = _stage_early_native_mock_archive(
+        tmp_path,
+        monkeypatch,
+        provider_id="uk_nrfa",
+        native_frame=native_frame,
+        origins_module=uk_origins,
+        cat_build_module=uk_cat_build,
+    )
+
+    out_shared = tmp_path / "uk_nrfa_shared"
+    assert (
+        catalogue_cli.main(
+            [
+                "uk_nrfa",
+                "--evidence-root",
+                str(evidence_root),
+                "--native",
+                str(native_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(out_shared),
+            ]
+        )
+        == 0
+    )
+    _assert_published_early_native_catalogue("uk_nrfa", out_shared, ["39001"])
+    provider_json_bytes = (out_shared / "provider.json").read_bytes()
+    expected_bytes = (json.dumps(json.loads(provider_json_bytes), sort_keys=True) + "\n").encode("utf-8")
+    assert provider_json_bytes == expected_bytes
+    assert b": " in provider_json_bytes
+
+    out_shim = tmp_path / "uk_nrfa_shim"
+    assert (
+        uk_gen.main(
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--native",
+                str(native_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(out_shim),
+            ]
+        )
+        == 0
+    )
+    assert (out_shim / "provider.json").read_bytes() == provider_json_bytes
+    _assert_published_early_native_catalogue("uk_nrfa", out_shim, ["39001"])

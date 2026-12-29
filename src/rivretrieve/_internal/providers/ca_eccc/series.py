@@ -12,6 +12,8 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID
+
 
 @cache
 def source_description(product: str) -> SourceDescription:
@@ -50,8 +52,8 @@ def source_description(product: str) -> SourceDescription:
 def source_series(station: str, product: str) -> SourceSeries:
     description = source_description(product)
     return SourceSeries(
-        series_id=stable_id("ca_eccc", station, description.identity.namespace, None),
-        provider_id="ca_eccc",
+        series_id=stable_id(str(PROVIDER_ID), station, description.identity.namespace, None),
+        provider_id=str(PROVIDER_ID),
         station_id=station,
         product_id=product,
         identity=description.identity,

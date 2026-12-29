@@ -41,7 +41,7 @@ from rivretrieve._internal.providers.ar_ina.plugin import PLUGIN as AR_INA_PLUGI
 from rivretrieve._internal.providers.ar_ina.series import source_series as ar_ina_series
 from rivretrieve._internal.providers.ee_est.config import EstModelCoordinates, FHydroseireCoordinates
 from rivretrieve._internal.providers.ee_est.plugin import PLUGIN as EE_EST_PLUGIN
-from rivretrieve._internal.providers.no_nve.declaration import declaration as no_nve_declaration
+from rivretrieve._internal.providers.no_nve.plugin import PLUGIN as NO_NVE_PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.providers.si_arso.config import SiArsoAmpCoordinates, SiArsoArchiveCoordinates
 from rivretrieve._internal.providers.si_arso.declaration import declaration as si_arso_declaration
@@ -269,8 +269,8 @@ def test_multi_service_providers_route_plans_by_service_id() -> None:
 
 
 def test_no_nve_retries_post_http_503_because_observations_are_replay_safe() -> None:
-    assert isinstance(no_nve_declaration.observations, LiveStages)
-    stages = no_nve_declaration.observations.stages
+    assert isinstance(NO_NVE_PLUGIN.observations, LiveStages)
+    stages = NO_NVE_PLUGIN.observations.stages
     post_attempts = 0
 
     def sender(request: TransportRequest, timeout_seconds: float) -> tuple[bytes, int, str]:

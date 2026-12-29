@@ -47,13 +47,13 @@ def test_exact_annual_archive_compiles_without_losing_native_cells(
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
     from rivretrieve._internal.observations import ReceiptAuthorship
     from rivretrieve._internal.providers.pl_imgw.config import config
-    from rivretrieve._internal.providers.pl_imgw.declaration import declaration
+    from rivretrieve._internal.providers.pl_imgw.plugin import PLUGIN
     from rivretrieve._internal.registry import ProviderRegistry
 
     registry = ProviderRegistry()
     registry.register(
         "pl_imgw",
-        load_packaged_catalogue_artifact(declaration.catalogue, on_issue="raise"),
+        load_packaged_catalogue_artifact(PLUGIN.catalogue, on_issue="raise"),
         bulk_config=config,
         observation_store=StoreRoot(tmp_path / "store"),
     )

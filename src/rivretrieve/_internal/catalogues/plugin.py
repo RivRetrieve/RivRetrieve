@@ -84,6 +84,7 @@ class BuiltCatalogue:
     metadata_field_catalog: Sequence[Mapping[str, Any]] | None = None
     catalogue_claims: pl.DataFrame | None = None
     extra_files: Mapping[str, bytes] = field(default_factory=dict)
+    provider_json_bytes: bytes | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -376,5 +377,6 @@ def publish_catalogue_plugin(
         builder_declaration=validated.builder_declaration,
         origins_declaration=validated.origins_declaration,
         metadata_fields_declaration=validated.metadata_fields_declaration,
+        provider_json_bytes=built.provider_json_bytes,
         verify_metadata=verify_metadata,
     )

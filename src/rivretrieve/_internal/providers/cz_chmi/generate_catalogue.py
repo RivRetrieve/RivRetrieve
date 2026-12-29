@@ -14,7 +14,6 @@ import polars as pl
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
-    verify_provenance_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
@@ -22,7 +21,6 @@ from rivretrieve._internal.catalogues.inputs import read_fixture_json, read_live
 from rivretrieve._internal.catalogues.native import (
     NativeTable,
     RetrievedAt,
-    read_native_table,
     stamp_native_table,
     write_native_table,
 )
@@ -38,17 +36,12 @@ from rivretrieve._internal.catalogues.schemas import (
 )
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.cz_chmi.config import SERIES_MAPPINGS, CzChmiSourceCoordinates
-from rivretrieve._internal.providers.cz_chmi.config import config as source_config
-from rivretrieve._internal.providers.cz_chmi.declaration import _CHMI_POLICY
-from rivretrieve._internal.providers.cz_chmi.origins import (
-    NATIVE_TABLE_BYTE_SIZE,
-    NATIVE_TABLE_SHA256,
-    build_acquisition_provenance,
-)
 
-PROVIDER_ID = ProviderId("cz_chmi")
+from .config import SERIES_MAPPINGS, CzChmiSourceCoordinates
+from .config import config as source_config
+from .origins import build_acquisition_provenance
+from .plugin import _CHMI_POLICY, PROVIDER_ID
+
 PROVIDER_NAME = "Czech Hydrometeorological Institute (CHMI) Open Data"
 METADATA_URL = "https://opendata.chmi.cz/hydrology/historical/metadata/meta1.json"
 AVAILABILITY_REASON = "CHMI metadata catalogue does not expose per-variable station availability"
@@ -263,7 +256,8 @@ def write_catalogue(
 ) -> None:
     """Write a catalogue using adopted build inputs and its verified native table."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.cz_chmi.origins import (
+
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
@@ -412,30 +406,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--out requires --native")
     if args.retrieved_at is not None:
         parser.error("--retrieved-at is only valid with refresh mode")
-    from rivretrieve._internal.providers.cz_chmi.origins import STATION_CATALOGUE_ORIGINS
-
     if args.evidence_root is None:
         parser.error("--out requires --evidence-root")
     if args.build_inputs is None:
         parser.error("--out requires --build-inputs")
-    build_inputs = CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes())
-    provenance = build_acquisition_provenance()
-    verify_provenance_recordings(provenance, args.evidence_root)
-    native_table = read_native_table(
-        args.native,
-        expected_sha256=NATIVE_TABLE_SHA256,
-        expected_byte_size=NATIVE_TABLE_BYTE_SIZE,
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
+
+    from .catalogue_build import CATALOGUE_PLUGIN
+
+    return run_catalogue_cli(
+        CATALOGUE_PLUGIN,
+        [
+            "--evidence-root",
+            str(args.evidence_root),
+            "--native",
+            str(args.native),
+            "--build-inputs",
+            str(args.build_inputs),
+            "--out",
+            str(args.out),
+        ],
     )
-    write_catalogue(
-        build_catalogue(
-            native_table,
-            STATION_CATALOGUE_ORIGINS,
-        ),
-        args.out,
-        build_inputs=build_inputs,
-        native_table=native_table,
-    )
-    return 0
 
 
 if __name__ == "__main__":

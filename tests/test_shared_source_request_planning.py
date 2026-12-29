@@ -3368,8 +3368,8 @@ def test_vision_section_2_baseline_audit_probes(
     from rivretrieve._internal.providers.br_ana import parse as br_parse
     from rivretrieve._internal.providers.br_ana.declaration import declaration as br_declaration
     from rivretrieve._internal.providers.cz_chmi import parse as cz_parse
-    from rivretrieve._internal.providers.cz_chmi.declaration import declaration as cz_declaration
-    from rivretrieve._internal.providers.no_nve.declaration import declaration as no_declaration
+    from rivretrieve._internal.providers.cz_chmi.plugin import PLUGIN as CZ_PLUGIN
+    from rivretrieve._internal.providers.no_nve.plugin import PLUGIN as NO_PLUGIN
     from rivretrieve._internal.providers.registration import LiveStages
     from rivretrieve._internal.providers.th_thaiwater import parse as th_parse
     from rivretrieve._internal.providers.th_thaiwater.declaration import declaration as th_declaration
@@ -3430,7 +3430,7 @@ def test_vision_section_2_baseline_audit_probes(
     assert ba_res.data.height == 6
 
     # 2. no_nve via drive: 2.279.0, unrestricted stage at 3 resolutions with empty /Series -> 1 /Series call (down from 3).
-    assert isinstance(no_declaration.observations, LiveStages)
+    assert isinstance(NO_PLUGIN.observations, LiveStages)
     no_calls: list[TransportRequest] = []
 
     class _NoAuditTransport:
@@ -3453,7 +3453,7 @@ def test_vision_section_2_baseline_audit_probes(
             (ProductId("stage_daily_mean"), ProductId("stage_hourly_mean"), ProductId("stage_instantaneous")),
             probe_win,
         ),
-        no_declaration.observations.stages,
+        NO_PLUGIN.observations.stages,
         provenance=ObservationProvenance(source="nve", provider_id=ProviderId("no_nve"), requested_at=requested_at),
         transport=_NoAuditTransport(),
         cache="bypass",
@@ -3466,7 +3466,7 @@ def test_vision_section_2_baseline_audit_probes(
     assert len(lookup_invs) == 3
 
     # 3. cz_chmi via drive: 0-203-1-000400, all 5 products -> 2 GETs & 2 decodes (down from 5).
-    assert isinstance(cz_declaration.observations, LiveStages)
+    assert isinstance(CZ_PLUGIN.observations, LiveStages)
     cz_station = "0-203-1-000400"
     cz_dq = {
         "objID": cz_station,
@@ -3539,7 +3539,7 @@ def test_vision_section_2_baseline_audit_probes(
             ),
             probe_win,
         ),
-        cz_declaration.observations.stages,
+        CZ_PLUGIN.observations.stages,
         provenance=ObservationProvenance(source="chmi", provider_id=ProviderId("cz_chmi"), requested_at=requested_at),
         transport=_CzAuditTransport(),
         cache="bypass",

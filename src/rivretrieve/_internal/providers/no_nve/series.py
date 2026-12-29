@@ -13,6 +13,8 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID
+
 NVE_EVIDENCE = "HydAPI station seriesList/versionNo/resolutionList and observation series metadata"
 PARAMETERS = {1000: ("stage", "stage"), 1001: ("discharge", "discharge"), 1003: ("temperature", "water_temperature")}
 UNITS = {"m": "m", "m³/s": "m3/s", "°C": "degC"}
@@ -34,7 +36,7 @@ def describe_series(
     frequency = {60: "PT1H", 1440: "P1D"}.get(resolution)
     # Product is an access coordinate, not authority for statistic or conversion.
     product = prefix + ("_instantaneous" if resolution == 0 else "_hourly_mean" if resolution == 60 else "_daily_mean")
-    identity = stable_id("no_nve", station, "HydAPI.version", str(parameter), str(version), str(resolution))
+    identity = stable_id(str(PROVIDER_ID), station, "HydAPI.version", str(parameter), str(version), str(resolution))
     facts = PhysicalFacts(
         facts_id=stable_id(identity, method, source_unit),
         quantity=known(quantity, NVE_EVIDENCE + "; parameter=" + str(parameter)),
@@ -51,7 +53,7 @@ def describe_series(
     )
     return SourceSeries(
         series_id=identity,
-        provider_id="no_nve",
+        provider_id=str(PROVIDER_ID),
         station_id=station,
         product_id=product,
         identity=SourceIdentity(

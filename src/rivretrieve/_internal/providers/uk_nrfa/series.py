@@ -14,14 +14,6 @@ import polars as pl
 
 from rivretrieve._internal.engine import RowsSchema
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.uk_nrfa.annotations import (
-    AMAX_DOC_URL,
-    API_HELP_URL,
-    UK_NRFA_AMAX_REJECTION_SCHEMA,
-    UK_NRFA_OBSERVATIONS_SCHEMA,
-    UK_NRFA_PEAK_REJECTED_PERIODS_SCHEMA,
-    UK_NRFA_SERIES_METADATA_SCHEMA,
-)
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     ObservationAnnotationTable,
@@ -37,7 +29,17 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-NRFA_IDENTITY_NAMESPACE = "uk_nrfa/data-type"
+from .annotations import (
+    AMAX_DOC_URL,
+    API_HELP_URL,
+    UK_NRFA_AMAX_REJECTION_SCHEMA,
+    UK_NRFA_OBSERVATIONS_SCHEMA,
+    UK_NRFA_PEAK_REJECTED_PERIODS_SCHEMA,
+    UK_NRFA_SERIES_METADATA_SCHEMA,
+)
+from .plugin import PROVIDER_ID
+
+NRFA_IDENTITY_NAMESPACE = f"{PROVIDER_ID}/data-type"
 
 DERIVED_DATA_URL = "https://nrfa.ceh.ac.uk/data/about-data/daily-flow-data/derived-data-series"
 GDF_DOC_URL = "https://nrfa.ceh.ac.uk/data/about-data/daily-flow-data/gauged-daily-flow-data"
@@ -342,8 +344,8 @@ def source_series(
     _require_spec(product_id)
     facts = product_facts()[product_id]
     return SourceSeries(
-        series_id=stable_id("uk_nrfa", station_id, NRFA_IDENTITY_NAMESPACE, product_id),
-        provider_id="uk_nrfa",
+        series_id=stable_id(str(PROVIDER_ID), station_id, NRFA_IDENTITY_NAMESPACE, product_id),
+        provider_id=str(PROVIDER_ID),
         station_id=station_id,
         product_id=product_id,
         identity=series_identity(product_id, origin=origin),
@@ -556,7 +558,7 @@ def build_peak_rejection_annotations_from_metadata(
     """Attach parsed peak-flow rejection lists strictly to applicable NRFA peak series."""
     seen_series: dict[str, SourceSeries] = {}
     for item in series:
-        if item.provider_id != "uk_nrfa" or item.station_id != metadata.station_id:
+        if item.provider_id != str(PROVIDER_ID) or item.station_id != metadata.station_id:
             continue
         previous = seen_series.get(item.series_id)
         if previous is not None and previous != item:
