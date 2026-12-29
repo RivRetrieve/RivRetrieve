@@ -36,13 +36,14 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.ar_snih.origins import (
+
+from .origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
 )
-from rivretrieve._internal.providers.ar_snih.series import (
+from .plugin import PROVIDER_ID
+from .series import (
     EXCLUDED_STUB_NETWORK_ID,
     HISTORICAL_CODIGOS,
     PRODUCT_SPECS,
@@ -52,7 +53,6 @@ from rivretrieve._internal.providers.ar_snih.series import (
     validate_station_id,
 )
 
-PROVIDER_ID = ProviderId("ar_snih")
 PROVIDER_NAME = "Argentina SSRH — Sistema Nacional de Información Hídrica (SNIH)"
 ACTIVE_BAJA_SENTINEL = "/Date(7289578800000)/"
 ACTIVE_BAJA_DATE = date(2200, 12, 31)
@@ -465,7 +465,8 @@ def write_catalogue(
 ) -> None:
     """Write all approved packaged catalogue artifacts for ``ar_snih``."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.ar_snih.station_metadata import project_station_metadata
+
+    from .station_metadata import project_station_metadata
 
     station_metadata, field_catalog = project_station_metadata(native_table, catalogue.stations)
     publish_catalogue_dir(
@@ -482,7 +483,7 @@ def write_catalogue(
         station_metadata=station_metadata,
         metadata_field_catalog=field_catalog,
         metadata_implementation=(
-            "src/rivretrieve/_internal/providers/ar_snih/station_metadata.py",
+            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
             "project_station_metadata",
         ),
         station_metadata_notice=STATION_METADATA_NOTICE,
@@ -495,7 +496,9 @@ def read_original(evidence_root: Path, reference: RecordingReference, *, input_r
     """Verify one explicitly selected publisher body before parsing it."""
     from rivretrieve._internal.catalogues.inputs import read_original_recording
 
-    return read_original_recording(evidence_root, reference, input_receipt=input_receipt, label="ar_snih original")
+    return read_original_recording(
+        evidence_root, reference, input_receipt=input_receipt, label=f"{PROVIDER_ID} original"
+    )
 
 
 def _read_selection_and_originals(
@@ -523,7 +526,7 @@ def _read_selection_and_originals(
         kind = str(raw_capture["kind"])
         reference = RecordingReference.model_validate(raw_capture["recording"])
         if reference.repository_path != raw_capture["body"]:
-            raise FatalContractError(f"ar_snih selected body disagrees with recording identity for {kind!r}")
+            raise FatalContractError(f"{PROVIDER_ID} selected body disagrees with recording identity for {kind!r}")
         raw = read_original(evidence_root, reference, input_receipt=input_receipt)
         recordings.append(reference)
         if kind == "leer_estaciones":
@@ -564,7 +567,7 @@ def _read_selection_and_originals(
             "temporal_witness",
             "stage_witness",
         }:
-            raise FatalContractError(f"Unsupported ar_snih capture kind {kind!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} capture kind {kind!r}")
 
     if (
         est_bytes is None
@@ -576,7 +579,7 @@ def _read_selection_and_originals(
         or asoc_bytes is None
     ):
         raise FatalContractError(
-            "ar_snih selection requires leer_estaciones, leer_lista_redes, leer_lista_sistemas, "
+            f"{PROVIDER_ID} selection requires leer_estaciones, leer_lista_redes, leer_lista_sistemas, "
             "leer_lista_cuencas, filtros_js, and leer_lista_asociaciones"
         )
 
@@ -622,7 +625,8 @@ def read_catalogue_sources(
         SourceStatement,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.ar_snih.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection, recordings, reconstructed = _read_selection_and_originals(
         evidence_root,
@@ -672,47 +676,11 @@ def read_catalogue_sources(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or runtime ``ar_snih`` catalogue outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/ar_snih/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("ar_snih catalogue publication requires explicit --build-inputs")
-
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

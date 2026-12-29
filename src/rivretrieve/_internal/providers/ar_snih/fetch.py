@@ -10,8 +10,6 @@ from typing import Literal
 from rivretrieve._internal.engine import ProviderConfig, SourceCoordinates
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.ar_snih.config import ArSnihSourceCoordinates
-from rivretrieve._internal.providers.ar_snih.series import VALIDATED_NETWORK_IDS, validate_station_id
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -21,9 +19,12 @@ from rivretrieve._internal.request_planning import (
 )
 from rivretrieve._internal.transport import HttpMethod, ReplaySafety, TransportRequest
 
+from .config import ArSnihSourceCoordinates
+from .plugin import PROVIDER_ID, SERVICE_ID
+from .series import VALIDATED_NETWORK_IDS, validate_station_id
+
 HISTORICAL_URL = "https://snih.hidricosargentina.gob.ar/MuestraDatos.aspx/LeerDatosHistoricos"
 TELEMETRY_URL = "https://snih.hidricosargentina.gob.ar/MuestraDatos.aspx/LeerUltimosRegistros"
-SERVICE_ID = "ar_snih.portal"
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,9 +53,9 @@ def _product_coordinates(product: ProductId, config: ProviderConfig) -> ArSnihSo
     try:
         value = config.products[product].coordinates.value
     except KeyError as exc:
-        raise FatalContractError(f"ar_snih product is absent from provider config: {product}") from exc
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from exc
     if not isinstance(value, ArSnihSourceCoordinates):
-        raise FatalContractError(f"ar_snih product {product!r} has unexpected coordinates: {value!r}")
+        raise FatalContractError(f"{PROVIDER_ID} product {product!r} has unexpected coordinates: {value!r}")
     return value
 
 
@@ -138,7 +139,7 @@ class ArSnihRequestPlanner:
             )
             for window in need.rendered:
                 if window.bounds is None or window.stop is None:
-                    raise FatalContractError("ar_snih requires engine-established window bounds and stop")
+                    raise FatalContractError(f"{PROVIDER_ID} requires engine-established window bounds and stop")
                 requests.append(
                     PlannedObservationRequest(
                         consumers=(need,),

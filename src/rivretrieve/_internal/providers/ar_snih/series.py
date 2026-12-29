@@ -26,6 +26,8 @@ from rivretrieve._internal.source_series import (
 if TYPE_CHECKING:
     from rivretrieve._internal.catalogues.source_series import SourceDescription
 
+from .plugin import PROVIDER_ID
+
 NAMESPACE = "snih.bdhi"
 
 # From Script/MuestraDatos.js: var NoDataMin = -998.999
@@ -37,10 +39,10 @@ VALIDATED_NETWORK_IDS: frozenset[int] = frozenset({1, 21, 22})
 # From Script/Filtros.js: var redATUEL = 99 (excluded stub network injecting 2 duplicate rows)
 EXCLUDED_STUB_NETWORK_ID = 99
 
-CATALOGUE_IDENTITY_EVIDENCE = "catalogue:ar_snih:source.station_product.associations"
-CATALOGUE_PARAMETER_EVIDENCE = "catalogue:ar_snih:source.product.codigos_medicion"
-CATALOGUE_TEMPORAL_EVIDENCE = "catalogue:ar_snih:source.product.temporal_semantics"
-CATALOGUE_STAGE_EVIDENCE = "catalogue:ar_snih:source.product.stage_gauge_zero"
+CATALOGUE_IDENTITY_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.associations"
+CATALOGUE_PARAMETER_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.codigos_medicion"
+CATALOGUE_TEMPORAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.temporal_semantics"
+CATALOGUE_STAGE_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.stage_gauge_zero"
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,7 +218,9 @@ def validate_station_id(station_id: str) -> str:
     """Validate canonical positive integer SNIH station identifier (``Codigo``)."""
     clean = station_id.strip()
     if not clean or not clean.isascii() or not clean.isdigit() or int(clean) <= 0 or str(int(clean)) != clean:
-        raise FatalContractError(f"ar_snih station_id must be a canonical positive integer string, got {station_id!r}")
+        raise FatalContractError(
+            f"{PROVIDER_ID} station_id must be a canonical positive integer string, got {station_id!r}"
+        )
     return clean
 
 
@@ -275,8 +279,8 @@ def source_series(station_id: str, spec: ArSnihProductSpec) -> SourceSeries:
         evidence=(CATALOGUE_IDENTITY_EVIDENCE, CATALOGUE_PARAMETER_EVIDENCE),
     )
     return SourceSeries(
-        series_id=stable_id("ar_snih", "series", clean_station, spec.product_id, spec.variant),
-        provider_id="ar_snih",
+        series_id=stable_id(str(PROVIDER_ID), "series", clean_station, spec.product_id, spec.variant),
+        provider_id=str(PROVIDER_ID),
         station_id=clean_station,
         product_id=spec.product_id,
         identity=identity,

@@ -30,10 +30,12 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 VERIFIED_LICENSE = "Creative Commons CC0 1.0 Universale - Public Domain Dedication (CC0 1.0)"
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("it_bolzano")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_id")),
     "latitude": Field(NativeColumn("latitude"), FloatConversion()),
     "longitude": Field(NativeColumn("longitude"), FloatConversion()),
@@ -184,7 +186,7 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="it_bolzano",
+    provider_id=str(PROVIDER_ID),
     issuer=(
         "Provincia Autonoma di Bolzano – Alto Adige / Autonome Provinz Bozen – Südtirol — "
         "Agenzia per la Protezione civile (Ufficio Idrologia e dighe)"
@@ -209,11 +211,11 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
                     "3 retired WFS GaugingStations reprojected from EPSG:25832 to EPSG:4326"
                 ),
                 external_inputs=(
-                    ExternalFactReference(source_id="it_bolzano", fact="source.station.crs_epsg4326"),
-                    ExternalFactReference(source_id="it_bolzano", fact="source.station.wfs_gauging_stations"),
+                    ExternalFactReference(source_id=str(PROVIDER_ID), fact="source.station.crs_epsg4326"),
+                    ExternalFactReference(source_id=str(PROVIDER_ID), fact="source.station.wfs_gauging_stations"),
                 ),
             ),
-            fact_group="canonical_it_bolzano_crs",
+            fact_group=f"canonical_{PROVIDER_ID}_crs",
         ),
     ),
     carrier_transformation_name="Provincia Autonoma di Bolzano source facts to canonical {carrier}",
@@ -222,7 +224,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         "disclaimer (Open Meteo Data API documentation); no mandatory citation under CC0 1.0"
     ),
     terms_source_facts=("source.provider.license", "source.provider.terms"),
-    provider_transformation_name="RivRetrieve it_bolzano identity and live observation capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and live observation capabilities",
 )
 
 
@@ -247,15 +249,15 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/it_bolzano/official/selection.json", None),
-    ("maintenance/catalogue/it_bolzano/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/it_bolzano/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/it_bolzano/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/it_bolzano/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/it_bolzano/station_metadata.py", "project_station_metadata"),
-    ("src/rivretrieve/_internal/providers/it_bolzano/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/it_bolzano/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/it_bolzano/series.py", "PRODUCT_SPECS"),
-    ("src/rivretrieve/_internal/providers/it_bolzano/series.py", "physical_facts"),
-    ("src/rivretrieve/_internal/providers/it_bolzano/series.py", "source_series"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py", "project_station_metadata"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "physical_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "source_series"),
 )

@@ -28,7 +28,10 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.de_bayern.series import (
+
+from .plugin import PROVIDER_ID
+from .plugin import SERVICE_ID as GKD_SERVICE_ID
+from .series import (
     PRODUCT_SPECS,
     DailyStatKind,
     ProductSpec,
@@ -37,7 +40,6 @@ from rivretrieve._internal.providers.de_bayern.series import (
 )
 
 GKD_BASE_URL = "https://www.gkd.bayern.de/de/fluesse"
-GKD_SERVICE_ID = "de_bayern.gkd"
 
 _STATION_ID_RE = re.compile(r"^[0-9]{8}$")
 _VALID_THEMES: frozenset[str] = frozenset({"abfluss", "wasserstand", "wassertemperatur"})
@@ -52,7 +54,7 @@ _UNITS: dict[str, Unit] = {
 def validate_station_id(station_id: str) -> str:
     """Validate that a ``de_bayern`` station identifier is an 8-digit ASCII numeric code."""
     if not isinstance(station_id, str) or not _STATION_ID_RE.match(station_id):
-        raise FatalContractError(f"de_bayern station_id must be an 8-digit code, got {station_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be an 8-digit code, got {station_id!r}")
     return station_id
 
 
@@ -84,13 +86,15 @@ class DeBayernProductCoordinates:
 
     def __post_init__(self) -> None:
         if self.theme not in _VALID_THEMES:
-            raise ValueError(f"Unsupported de_bayern theme: {self.theme!r}")
+            raise ValueError(f"Unsupported {PROVIDER_ID} theme: {self.theme!r}")
         if self.resolution not in _VALID_RESOLUTIONS:
-            raise ValueError(f"Unsupported de_bayern resolution: {self.resolution!r}")
+            raise ValueError(f"Unsupported {PROVIDER_ID} resolution: {self.resolution!r}")
         if self.resolution == "daily" and self.daily_statistic not in {"mean", "max", "min"}:
-            raise ValueError(f"Daily de_bayern coordinates require daily_statistic, got {self.daily_statistic!r}")
+            raise ValueError(f"Daily {PROVIDER_ID} coordinates require daily_statistic, got {self.daily_statistic!r}")
         if self.resolution == "subdaily" and self.daily_statistic is not None:
-            raise ValueError(f"Sub-daily de_bayern coordinates forbid daily_statistic, got {self.daily_statistic!r}")
+            raise ValueError(
+                f"Sub-daily {PROVIDER_ID} coordinates forbid daily_statistic, got {self.daily_statistic!r}"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,9 +106,9 @@ class DeBayernRouteCoordinates:
 
     def __post_init__(self) -> None:
         if self.theme not in _VALID_THEMES:
-            raise ValueError(f"Unsupported de_bayern theme: {self.theme!r}")
+            raise ValueError(f"Unsupported {PROVIDER_ID} theme: {self.theme!r}")
         if self.resolution not in _VALID_RESOLUTIONS:
-            raise ValueError(f"Unsupported de_bayern resolution: {self.resolution!r}")
+            raise ValueError(f"Unsupported {PROVIDER_ID} resolution: {self.resolution!r}")
 
 
 def _optional_slug(item: Mapping[str, object], key: str, station_id: str) -> str | None:
@@ -112,7 +116,7 @@ def _optional_slug(item: Mapping[str, object], key: str, station_id: str) -> str
     if value is None:
         return None
     if not isinstance(value, str) or "/" not in value or not value.endswith(f"-{station_id}"):
-        raise FatalContractError(f"de_bayern station_codes.json {station_id!r} invalid {key!r}: {value!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_codes.json {station_id!r} invalid {key!r}: {value!r}")
     return value
 
 
@@ -121,22 +125,22 @@ def _optional_non_empty_str(item: Mapping[str, object], key: str, station_id: st
     if value is None:
         return None
     if not isinstance(value, str) or not value.strip():
-        raise FatalContractError(f"de_bayern station_codes.json {station_id!r} invalid {key!r}: {value!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_codes.json {station_id!r} invalid {key!r}: {value!r}")
     return value
 
 
 def load_station_codes(catalogue_dir: Path) -> Mapping[str, DeBayernStationCodeEntry]:
     """Verify ``station_codes.json`` against ``croissant.json`` SHA-256 and load per-station entries."""
-    decoded = load_verified_catalogue_json(catalogue_dir, "station_codes.json", label="de_bayern")
+    decoded = load_verified_catalogue_json(catalogue_dir, "station_codes.json", label=str(PROVIDER_ID))
 
     parsed: dict[str, DeBayernStationCodeEntry] = {}
     for station_id, raw_item in decoded.items():
         if not isinstance(station_id, str) or not _STATION_ID_RE.match(station_id) or not isinstance(raw_item, dict):
-            raise FatalContractError(f"de_bayern station_codes.json invalid entry for {station_id!r}")
+            raise FatalContractError(f"{PROVIDER_ID} station_codes.json invalid entry for {station_id!r}")
         raw_virtual = raw_item.get("is_virtual_gauge")
         if type(raw_virtual) is not bool:
             raise FatalContractError(
-                f"de_bayern station_codes.json {station_id!r} invalid 'is_virtual_gauge': {raw_virtual!r}"
+                f"{PROVIDER_ID} station_codes.json {station_id!r} invalid 'is_virtual_gauge': {raw_virtual!r}"
             )
         parsed[station_id] = DeBayernStationCodeEntry(
             abfluss_slug=_optional_slug(raw_item, "abfluss_slug", station_id),

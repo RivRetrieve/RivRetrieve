@@ -586,7 +586,7 @@ def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt
         supporting_inputs = {}
         supporting_declarations = (
             origins.station_metadata_supporting_inputs(provenance)
-            if provenance.provider_id in {"ch_foen", "fr_hubeau", "usgs_nwis"}
+            if provenance.provider_id in {"fr_hubeau", "usgs_nwis"}
             else origins.CATALOGUE_SUPPORTING_INPUTS
         )
         for fact, paths in supporting_declarations.items():
@@ -594,38 +594,10 @@ def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt
                 for path in paths:
                     supporting_inputs.setdefault(path, []).append(fact)
         native_acquisitions = (
-            tuple(
-                binding.acquisition_id
-                for binding in provenance.fact_bindings
-                if "source.station.native_identity" in binding.facts and binding.transformation is None
-            )
-            if provenance.provider_id == "ch_foen"
-            else tuple(
-                binding.acquisition_id
-                for binding in provenance.fact_bindings
-                if "source.station.registry" in binding.facts and binding.transformation is None
-            )
-            if provenance.provider_id == "pe_senamhi"
-            else origins.selected_native_acquisition_ids(provenance)
+            origins.selected_native_acquisition_ids(provenance)
             if provenance.provider_id == "usgs_nwis"
             else origins.NATIVE_TABLE_ACQUISITION_IDS
         )
-        if provenance.provider_id in {
-            "at_ehyd",
-            "ch_foen",
-            "pe_senamhi",
-            "si_arso",
-        }:
-            import json
-
-            generator = importlib.import_module(
-                f"rivretrieve._internal.providers.{provenance.provider_id}.generate_catalogue"
-            )
-            selection_path = f"maintenance/catalogue/{provenance.provider_id}/official/selection.json"
-            if selection_path not in {item.consumer_path for item in receipt.declaration_inputs}:
-                raise ValueError(f"{provenance.provider_id} build support requires the selected authored declaration")
-            selection = json.loads((retained_evidence_root / selection_path).read_bytes())
-            supporting_inputs.update(generator.selected_supporting_inputs(provenance, selection))
         result = select_catalogue_build_inputs(
             provenance,
             receipt,

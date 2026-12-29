@@ -15,9 +15,9 @@ import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.it_bolzano.config import MAX_WINDOW_DAYS, ItBolzanoTimeseriesRoute, config
-from rivretrieve._internal.providers.it_bolzano.declaration import declaration
 from rivretrieve._internal.providers.it_bolzano.fetch import SERVICE_ID, TIMESERIES_URL
 from rivretrieve._internal.providers.it_bolzano.parse import ROW_CAP
+from rivretrieve._internal.providers.it_bolzano.plugin import PLUGIN
 from rivretrieve._internal.providers.it_bolzano.series import (
     PRODUCT_SPECS,
     SPECS_BY_PRODUCT_ID,
@@ -53,10 +53,10 @@ def _json_response(req: TransportRequest, records: object, *, status: int = 200)
 
 
 def test_it_bolzano_declaration_loads_stages_lazily() -> None:
-    assert declaration.observations.stages.observation_source == "live"
-    assert declaration.required_credentials == ()
-    assert len(declaration.service_policies) == 1
-    assert declaration.service_policies[0].service_id == SERVICE_ID
+    assert PLUGIN.observations.stages.observation_source == "live"
+    assert PLUGIN.required_credentials == ()
+    assert len(PLUGIN.service_policies) == 1
+    assert PLUGIN.service_policies[0].service_id == SERVICE_ID
 
     for mod in (
         "rivretrieve._internal.providers.it_bolzano.fetch",

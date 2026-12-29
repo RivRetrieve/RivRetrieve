@@ -12,20 +12,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.ar_snih.annotations import (
-    AR_SNIH_OBSERVATION_SCHEMA,
-    AR_SNIH_SERIES_SCHEMA,
-)
-from rivretrieve._internal.providers.ar_snih.config import ArSnihSourceCoordinates
-from rivretrieve._internal.providers.ar_snih.fetch import ArSnihRequestCoordinates
-from rivretrieve._internal.providers.ar_snih.series import (
-    NO_DATA_MIN,
-    SPECS_BY_PRODUCT_ID,
-    ArSnihProductSpec,
-    source_series,
-)
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     ObservationAnnotationTable,
@@ -45,7 +33,20 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("ar_snih")
+from .annotations import (
+    AR_SNIH_OBSERVATION_SCHEMA,
+    AR_SNIH_SERIES_SCHEMA,
+)
+from .config import ArSnihSourceCoordinates
+from .fetch import ArSnihRequestCoordinates
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+from .series import (
+    NO_DATA_MIN,
+    SPECS_BY_PRODUCT_ID,
+    ArSnihProductSpec,
+    source_series,
+)
+
 _SOURCE_ZONE = "+00:00"
 _EPOCH_NAIVE_UTC = datetime(1970, 1, 1)
 _DOTNET_DATE_RE = re.compile(r"^/Date\((-?\d+)\)/$")
@@ -54,25 +55,27 @@ _DOTNET_DATE_RE = re.compile(r"^/Date\((-?\d+)\)/$")
 def parse_dotnet_date_ms(raw: object) -> datetime:
     """Decode an ASP.NET ``/Date(<epoch_ms>)/`` string into a naive UTC ``datetime``."""
     if not isinstance(raw, str):
-        raise UnsupportedSourceStructureError(f"ar_snih FechaHora must be a string, got {type(raw).__name__}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} FechaHora must be a string, got {type(raw).__name__}")
     match = _DOTNET_DATE_RE.fullmatch(raw.strip())
     if match is None:
-        raise UnsupportedSourceStructureError(f"ar_snih FechaHora does not match /Date(<ms>)/: {raw!r}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} FechaHora does not match /Date(<ms>)/: {raw!r}")
     millis = int(match.group(1))
     try:
         return _EPOCH_NAIVE_UTC + timedelta(milliseconds=millis)
     except OverflowError as exc:
-        raise UnsupportedSourceStructureError(f"ar_snih FechaHora out of datetime range: {raw!r}") from exc
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} FechaHora out of datetime range: {raw!r}") from exc
 
 
 def _parse_numeric_value(raw: object, *, field: str) -> float | None:
     if raw is None:
         return None
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        raise UnsupportedSourceStructureError(f"ar_snih {field} must be numeric or null, got {type(raw).__name__}")
+        raise UnsupportedSourceStructureError(
+            f"{_PROVIDER_ID} {field} must be numeric or null, got {type(raw).__name__}"
+        )
     value = float(raw)
     if not isfinite(value):
-        raise UnsupportedSourceStructureError(f"ar_snih {field} is non-finite: {raw!r}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} {field} is non-finite: {raw!r}")
     if value < NO_DATA_MIN:
         return None
     return value
@@ -99,7 +102,7 @@ def _parse_respuesta_ok(raw: object, *, route: Literal["historical", "telemetry"
                 return True
             if lowered == "false":
                 return False
-    raise UnsupportedSourceStructureError(f"ar_snih {route} RespuestaOK has unexpected value: {raw!r}")
+    raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} {route} RespuestaOK has unexpected value: {raw!r}")
 
 
 def _decode_envelope(content: bytes, *, route: Literal["historical", "telemetry"]) -> tuple[bool, str, list[object]]:
@@ -107,12 +110,12 @@ def _decode_envelope(content: bytes, *, route: Literal["historical", "telemetry"
         text = content.decode("utf-8")
         decoded = json.loads(text)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise UnsupportedSourceStructureError(f"ar_snih {route} response is not valid UTF-8 JSON") from exc
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} {route} response is not valid UTF-8 JSON") from exc
     if not isinstance(decoded, dict) or "d" not in decoded:
-        raise UnsupportedSourceStructureError(f"ar_snih {route} JSON response missing 'd' envelope")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} {route} JSON response missing 'd' envelope")
     inner = decoded["d"]
     if not isinstance(inner, dict):
-        raise UnsupportedSourceStructureError(f"ar_snih {route} response 'd' must be a JSON object")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} {route} response 'd' must be a JSON object")
     ok = _parse_respuesta_ok(inner.get("RespuestaOK"), route=route)
     raw_msg = inner.get("MsgErr")
     msg = raw_msg.strip() if isinstance(raw_msg, str) else ""
@@ -122,7 +125,7 @@ def _decode_envelope(content: bytes, *, route: Literal["historical", "telemetry"
     if meds is None:
         return True, msg, []
     if not isinstance(meds, list):
-        raise UnsupportedSourceStructureError(f"ar_snih {route} Mediciones must be a list or null")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} {route} Mediciones must be a list or null")
     return True, msg, meds
 
 
@@ -167,7 +170,7 @@ def _failed_result(
 ) -> ParsedSeries:
     fact = definition.facts[0]
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
-    origin_url = payload.origin.url if isinstance(payload.origin.url, str) else "ar_snih"
+    origin_url = payload.origin.url if isinstance(payload.origin.url, str) else str(_PROVIDER_ID)
     outcome = RetrievalOutcome(
         outcome_id=stable_id(payload.acquisition_id, definition.series_id, code),
         series_id=definition.series_id,
@@ -205,7 +208,7 @@ def _parse_historical(
     duplicate_count = 0
     for raw_item in meds:
         if not isinstance(raw_item, dict):
-            raise UnsupportedSourceStructureError("ar_snih historical Mediciones entry must be a JSON object")
+            raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} historical Mediciones entry must be a JSON object")
         item = cast("dict[str, object]", raw_item)
         ts = parse_dotnet_date_ms(item.get("FechaHora"))
         if ts < window.start or ts > window.end:
@@ -218,12 +221,12 @@ def _parse_historical(
             cal = raw_cal.strip()
         else:
             raise UnsupportedSourceStructureError(
-                f"ar_snih historical Calificador must be a string or null, got {type(raw_cal).__name__}"
+                f"{_PROVIDER_ID} historical Calificador must be a string or null, got {type(raw_cal).__name__}"
             )
         raw_val = item.get("Validado")
         if not isinstance(raw_val, bool):
             raise UnsupportedSourceStructureError(
-                f"ar_snih historical Validado must be a boolean, got {type(raw_val).__name__}"
+                f"{_PROVIDER_ID} historical Validado must be a boolean, got {type(raw_val).__name__}"
             )
         if ts in dedup:
             duplicate_count += 1
@@ -272,7 +275,7 @@ def _parse_telemetry(
     duplicate_count = 0
     for raw_outer in meds:
         if not isinstance(raw_outer, dict):
-            raise UnsupportedSourceStructureError("ar_snih telemetry Mediciones entry must be a JSON object")
+            raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} telemetry Mediciones entry must be a JSON object")
         outer = cast("dict[str, object]", raw_outer)
         ts = parse_dotnet_date_ms(outer.get("FechaHora"))
         if ts < window.start or ts > window.end:
@@ -281,10 +284,10 @@ def _parse_telemetry(
         if inner_list is None:
             continue
         if not isinstance(inner_list, list):
-            raise UnsupportedSourceStructureError("ar_snih telemetry inner Mediciones must be a list or null")
+            raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} telemetry inner Mediciones must be a list or null")
         for raw_reading in inner_list:
             if not isinstance(raw_reading, dict):
-                raise UnsupportedSourceStructureError("ar_snih telemetry reading entry must be a JSON object")
+                raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} telemetry reading entry must be a JSON object")
             item = cast("dict[str, object]", raw_reading)
             raw_codigo = item.get("Codigo")
             if type(raw_codigo) is not int or raw_codigo != codigo:
@@ -312,20 +315,20 @@ def _parse_telemetry(
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one single-pair SNIH historical or raw-telemetry JSON payload."""
     if len(payload.station_products) != 1:
-        raise FatalContractError("ar_snih parse requires exactly one station-product pair")
+        raise FatalContractError(f"{_PROVIDER_ID} parse requires exactly one station-product pair")
     station, product = payload.station_products[0]
     spec = SPECS_BY_PRODUCT_ID.get(str(product))
     if spec is None or product not in provider_config.products:
-        raise FatalContractError(f"Unsupported ar_snih product: {product!r}")
+        raise FatalContractError(f"Unsupported {_PROVIDER_ID} product: {product!r}")
 
     raw_coords = payload.source_coordinates.value
     req_coords: ArSnihRequestCoordinates | None = None
     if isinstance(raw_coords, ArSnihRequestCoordinates):
         req_coords = raw_coords
         if req_coords.product_id != spec.product_id or req_coords.route != spec.route:
-            raise FatalContractError(f"ar_snih payload coordinates mismatch product {product!r}")
+            raise FatalContractError(f"{_PROVIDER_ID} payload coordinates mismatch product {product!r}")
     elif not isinstance(raw_coords, ArSnihSourceCoordinates):
-        raise FatalContractError(f"ar_snih payload has unexpected source_coordinates: {raw_coords!r}")
+        raise FatalContractError(f"{_PROVIDER_ID} payload has unexpected source_coordinates: {raw_coords!r}")
 
     definition = reuse_known_series(source_series(station, spec), payload.known_series)
     fact = definition.facts[0]
@@ -335,7 +338,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
         axis=payload.acquisition_axis,
     )
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
-    origin_url = payload.origin.url if isinstance(payload.origin.url, str) else "ar_snih"
+    origin_url = payload.origin.url if isinstance(payload.origin.url, str) else str(_PROVIDER_ID)
     scope = payload.scope or SeriesScope(state=ScopeState.ACTIVE)
 
     try:

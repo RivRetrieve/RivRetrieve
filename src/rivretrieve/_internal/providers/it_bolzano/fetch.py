@@ -16,9 +16,6 @@ from datetime import date
 from rivretrieve._internal.engine import ProviderConfig, SourceCoordinates
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.it_bolzano.config import ItBolzanoTimeseriesRoute
-from rivretrieve._internal.providers.it_bolzano.parse import parse
-from rivretrieve._internal.providers.it_bolzano.series import validate_station_id
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -29,15 +26,19 @@ from rivretrieve._internal.request_planning import (
 )
 from rivretrieve._internal.transport import HttpMethod, ReplaySafety, TransportRequest
 
+from .config import ItBolzanoTimeseriesRoute
+from .parse import parse
+from .plugin import PROVIDER_ID, SERVICE_ID
+from .series import validate_station_id
+
 TIMESERIES_URL = "https://geoservices.buergernetz.bz.it/services/meteo/v1/timeseries"
-SERVICE_ID = "it_bolzano.meteo_v1"
 
 
 def _format_day_stamp(iso_date: str, suffix: str) -> str:
     try:
         parsed = date.fromisoformat(iso_date)
     except ValueError as error:
-        raise FatalContractError(f"it_bolzano planner received invalid ISO date {iso_date!r}") from error
+        raise FatalContractError(f"{PROVIDER_ID} planner received invalid ISO date {iso_date!r}") from error
     return f"{parsed:%Y%m%d}{suffix}"
 
 
@@ -64,10 +65,10 @@ class ItBolzanoRequestPlanner:
             station_id = validate_station_id(need.station)
             coordinates = config.products[need.product].coordinates.value
             if not isinstance(coordinates, ItBolzanoTimeseriesRoute):
-                raise FatalContractError(f"it_bolzano product has invalid source coordinates: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
             for window in need.rendered:
                 if window.bounds is None or window.stop is None:
-                    raise FatalContractError("it_bolzano acquisition requires engine-rendered bounds and stop")
+                    raise FatalContractError(f"{PROVIDER_ID} acquisition requires engine-rendered bounds and stop")
                 request = TransportRequest(
                     HttpMethod.GET,
                     TIMESERIES_URL,

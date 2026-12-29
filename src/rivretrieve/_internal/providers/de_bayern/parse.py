@@ -20,23 +20,8 @@ from rivretrieve._internal.engine import (
     narrow_payload_for_pair,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.de_bayern.annotations import (
-    DE_BAYERN_SERIES_SCHEMA,
-    build_series_annotations,
-)
-from rivretrieve._internal.providers.de_bayern.config import (
-    DeBayernProductCoordinates,
-    DeBayernRouteCoordinates,
-    DeBayernStationCodeEntry,
-)
-from rivretrieve._internal.providers.de_bayern.series import (
-    PRODUCTS_BY_ID,
-    ResolutionKind,
-    ThemeName,
-    source_series,
-)
 from rivretrieve._internal.source_annotations import AnnotationBundle
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
@@ -52,7 +37,23 @@ from rivretrieve._internal.source_series import (
     validate_series_rows,
 )
 
-_PROVIDER_ID = ProviderId("de_bayern")
+from .annotations import (
+    DE_BAYERN_SERIES_SCHEMA,
+    build_series_annotations,
+)
+from .config import (
+    DeBayernProductCoordinates,
+    DeBayernRouteCoordinates,
+    DeBayernStationCodeEntry,
+)
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+from .series import (
+    PRODUCTS_BY_ID,
+    ResolutionKind,
+    ThemeName,
+    source_series,
+)
+
 _TIME_ZONE = "unknown"
 _GERMAN_DECIMAL_RE = re.compile(r"^[+-]?(?:\d{1,3}(?:\.\d{3})*|\d+)(?:,\d+)?$", re.ASCII)
 
@@ -158,31 +159,31 @@ def _payload_window(payload: Payload) -> SeriesWindow:
 
 def _parse_dmy_date(token: str, row_num: int) -> datetime:
     if len(token) != 10 or token[2] != "." or token[5] != ".":
-        raise UnsupportedSourceStructureError(f"de_bayern daily row {row_num} has invalid Datum {token!r}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} daily row {row_num} has invalid Datum {token!r}")
     day_s, month_s, year_s = token[0:2], token[3:5], token[6:10]
     if not (day_s.isdigit() and month_s.isdigit() and year_s.isdigit()):
-        raise UnsupportedSourceStructureError(f"de_bayern daily row {row_num} has non-numeric Datum {token!r}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} daily row {row_num} has non-numeric Datum {token!r}")
     try:
         return datetime(int(year_s), int(month_s), int(day_s), 0, 0, 0)
     except ValueError as exc:
         raise UnsupportedSourceStructureError(
-            f"de_bayern daily row {row_num} has invalid calendar date {token!r}"
+            f"{_PROVIDER_ID} daily row {row_num} has invalid calendar date {token!r}"
         ) from exc
 
 
 def _parse_subdaily_timestamp(token: str, row_num: int) -> datetime:
     cleaned = token[:-4] if token.endswith(" Uhr") else token
     if len(cleaned) != 16 or cleaned[2] != "." or cleaned[5] != "." or cleaned[10] != " " or cleaned[13] != ":":
-        raise UnsupportedSourceStructureError(f"de_bayern sub-daily row {row_num} has invalid Datum {token!r}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} sub-daily row {row_num} has invalid Datum {token!r}")
     parts = (cleaned[0:2], cleaned[3:5], cleaned[6:10], cleaned[11:13], cleaned[14:16])
     if any(not part.isdigit() for part in parts):
-        raise UnsupportedSourceStructureError(f"de_bayern sub-daily row {row_num} has non-numeric Datum {token!r}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} sub-daily row {row_num} has non-numeric Datum {token!r}")
     day, month, year, hour, minute = (int(part) for part in parts)
     try:
         return datetime(year, month, day, hour, minute, 0)
     except ValueError as exc:
         raise UnsupportedSourceStructureError(
-            f"de_bayern sub-daily row {row_num} has invalid calendar timestamp {token!r}"
+            f"{_PROVIDER_ID} sub-daily row {row_num} has invalid calendar timestamp {token!r}"
         ) from exc
 
 
@@ -192,22 +193,22 @@ def _parse_german_cell(raw: str, row_num: int, column_label: str) -> float | Non
         return None
     if not stripped:
         raise UnsupportedSourceStructureError(
-            f"de_bayern row {row_num} column {column_label!r} has unexpected blank cell"
+            f"{_PROVIDER_ID} row {row_num} column {column_label!r} has unexpected blank cell"
         )
     if not _GERMAN_DECIMAL_RE.match(stripped):
         raise UnsupportedSourceStructureError(
-            f"de_bayern row {row_num} column {column_label!r} has malformed German numeric value {raw!r}"
+            f"{_PROVIDER_ID} row {row_num} column {column_label!r} has malformed German numeric value {raw!r}"
         )
     normalized = stripped.replace(".", "").replace(",", ".")
     try:
         value = float(normalized)
     except ValueError as exc:
         raise UnsupportedSourceStructureError(
-            f"de_bayern row {row_num} column {column_label!r} has non-numeric value {raw!r}"
+            f"{_PROVIDER_ID} row {row_num} column {column_label!r} has non-numeric value {raw!r}"
         ) from exc
     if not math.isfinite(value):
         raise UnsupportedSourceStructureError(
-            f"de_bayern row {row_num} column {column_label!r} has non-finite value {raw!r}"
+            f"{_PROVIDER_ID} row {row_num} column {column_label!r} has non-finite value {raw!r}"
         )
     return value
 
@@ -330,7 +331,7 @@ def _route_for_payload(
         if configured is not None and isinstance(configured.coordinates.value, DeBayernProductCoordinates):
             pc = configured.coordinates.value
             return pc.theme, pc.resolution
-    raise FatalContractError(f"de_bayern payload has unsupported source coordinates: {coords!r}")
+    raise FatalContractError(f"{_PROVIDER_ID} payload has unsupported source coordinates: {coords!r}")
 
 
 def _decode_tblsort(
@@ -342,7 +343,7 @@ def _decode_tblsort(
     try:
         text = raw_bytes.decode("utf-8", errors="strict")
     except UnicodeDecodeError as exc:
-        raise UnsupportedSourceStructureError(f"de_bayern HTML response is not valid UTF-8: {exc}") from exc
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} HTML response is not valid UTF-8: {exc}") from exc
 
     parser = _TblsortParser()
     parser.feed(text)
@@ -355,18 +356,18 @@ def _decode_tblsort(
                 "GKD Bayern returned an upstream WAF 'Request Rejected' page without a data table"
             )
         raise UnsupportedSourceStructureError(
-            f"de_bayern {theme}/{resolution} response lacks expected <table class='tblsort'> header"
+            f"{_PROVIDER_ID} {theme}/{resolution} response lacks expected <table class='tblsort'> header"
         )
     if parser.headers != expected_headers:
         raise UnsupportedSourceStructureError(
-            f"de_bayern {theme}/{resolution} header mismatch: expected {expected_headers!r}, got {parser.headers!r}"
+            f"{_PROVIDER_ID} {theme}/{resolution} header mismatch: expected {expected_headers!r}, got {parser.headers!r}"
         )
 
     expected_width = len(expected_headers)
     for idx, row in enumerate(parser.rows, start=1):
         if len(row) != expected_width:
             raise UnsupportedSourceStructureError(
-                f"de_bayern {theme}/{resolution} row {idx} has {len(row)} columns, expected {expected_width}"
+                f"{_PROVIDER_ID} {theme}/{resolution} row {idx} has {len(row)} columns, expected {expected_width}"
             )
     return expected_headers, parser.rows
 
@@ -400,7 +401,7 @@ def _build_pair_series(
 ) -> ParsedSeries:
     spec = PRODUCTS_BY_ID.get(str(product_id))
     if spec is None:
-        raise FatalContractError(f"Unsupported de_bayern product_id: {product_id!r}")
+        raise FatalContractError(f"Unsupported {_PROVIDER_ID} product_id: {product_id!r}")
     col_idx = 1 if spec.resolution == "subdaily" else _DAILY_COL_INDEX[spec.daily_statistic or "mean"]
     col_label = headers[col_idx]
 
@@ -479,7 +480,7 @@ def parse_group(
 ) -> dict[tuple[str, ProductId], ParsedSeries]:
     """Decode one GKD Bayern HTML table once and produce independent ``ParsedSeries`` per consumer pair."""
     if not pair_payloads:
-        raise FatalContractError("de_bayern parse_group requires at least one consumer pair")
+        raise FatalContractError(f"{_PROVIDER_ID} parse_group requires at least one consumer pair")
     theme, resolution = _route_for_payload(payload, pair_payloads, provider_config)
 
     try:
@@ -499,7 +500,9 @@ def parse_group(
         station_id, product_id = pair
         spec = PRODUCTS_BY_ID.get(str(product_id))
         if spec is None or spec.theme != theme or spec.resolution != resolution:
-            raise FatalContractError(f"de_bayern pair {pair!r} does not match payload route {(theme, resolution)!r}")
+            raise FatalContractError(
+                f"{_PROVIDER_ID} pair {pair!r} does not match payload route {(theme, resolution)!r}"
+            )
         results[pair] = _build_pair_series(
             pair_payload,
             station_id=station_id,
@@ -523,7 +526,7 @@ def parse(
     """Parse one single-pair GKD Bayern HTML observation payload."""
     if len(payload.station_products) != 1:
         raise FatalContractError(
-            f"de_bayern parse requires exactly one station-product pair, got {payload.station_products!r}"
+            f"{_PROVIDER_ID} parse requires exactly one station-product pair, got {payload.station_products!r}"
         )
     pair = payload.station_products[0]
     narrowed = narrow_payload_for_pair(payload, *pair)

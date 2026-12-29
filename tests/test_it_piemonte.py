@@ -128,10 +128,10 @@ def test_station_id_validation_and_id9_roundtrip() -> None:
 def test_declaration_import_stays_lazy() -> None:
     code = (
         "import sys; "
-        "import rivretrieve._internal.providers.it_piemonte.declaration as d; "
-        "assert d.declaration.required_credentials == (); "
+        "import rivretrieve._internal.providers.it_piemonte.plugin as p; "
+        "assert p.PLUGIN.required_credentials == (); "
         "loaded = [m for m in sys.modules if 'it_piemonte.' in m]; "
-        "assert loaded == ['rivretrieve._internal.providers.it_piemonte.declaration'], loaded"
+        "assert loaded == ['rivretrieve._internal.providers.it_piemonte.plugin'], loaded"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
 

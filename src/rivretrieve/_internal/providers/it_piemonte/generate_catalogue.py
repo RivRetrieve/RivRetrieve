@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import calendar
 import json
 from collections import defaultdict
@@ -39,13 +38,14 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.it_piemonte.origins import (
-    PROVIDER_ID,
+
+from .origins import (
     PROVIDER_NAME,
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_NOTICE,
 )
-from rivretrieve._internal.providers.it_piemonte.series import (
+from .plugin import PROVIDER_ID
+from .series import (
     DAILY_SPECS,
     MONTH_FIELDS,
     MONTHLY_ANNUAL_SPECS,
@@ -172,7 +172,7 @@ def _opt_str(raw: object, *, label: str) -> str | None:
     if raw is None:
         return None
     if not isinstance(raw, str):
-        raise FatalContractError(f"it_piemonte {label} must be a string or null: {raw!r}")
+        raise FatalContractError(f"{PROVIDER_ID} {label} must be a string or null: {raw!r}")
     cleaned = raw.strip()
     return cleaned if cleaned else None
 
@@ -181,7 +181,7 @@ def _opt_float(raw: object, *, label: str) -> float | None:
     if raw is None:
         return None
     if isinstance(raw, bool):
-        raise FatalContractError(f"it_piemonte {label} must be numeric or null, got bool: {raw!r}")
+        raise FatalContractError(f"{PROVIDER_ID} {label} must be numeric or null, got bool: {raw!r}")
     if isinstance(raw, (int, float)):
         val = float(raw)
     elif isinstance(raw, str):
@@ -191,18 +191,18 @@ def _opt_float(raw: object, *, label: str) -> float | None:
         try:
             val = float(stripped)
         except ValueError as exc:
-            raise FatalContractError(f"it_piemonte {label} is not a valid float string: {raw!r}") from exc
+            raise FatalContractError(f"{PROVIDER_ID} {label} is not a valid float string: {raw!r}") from exc
     else:
-        raise FatalContractError(f"it_piemonte {label} must be numeric, numeric string, or null: {raw!r}")
+        raise FatalContractError(f"{PROVIDER_ID} {label} must be numeric, numeric string, or null: {raw!r}")
     if not isfinite(val):
-        raise FatalContractError(f"it_piemonte {label} is non-finite: {raw!r}")
+        raise FatalContractError(f"{PROVIDER_ID} {label} is non-finite: {raw!r}")
     return val
 
 
 def _req_float(raw: object, *, label: str) -> float:
     val = _opt_float(raw, label=label)
     if val is None:
-        raise FatalContractError(f"it_piemonte {label} is required and cannot be null")
+        raise FatalContractError(f"{PROVIDER_ID} {label} is required and cannot be null")
     return val
 
 
@@ -210,16 +210,16 @@ def _opt_date(raw: object, *, label: str) -> date | None:
     if raw is None:
         return None
     if not isinstance(raw, str) or not raw.strip():
-        raise FatalContractError(f"it_piemonte {label} must be an ISO date string or null: {raw!r}")
+        raise FatalContractError(f"{PROVIDER_ID} {label} must be an ISO date string or null: {raw!r}")
     try:
         return date.fromisoformat(raw.strip()[:10])
     except ValueError as exc:
-        raise FatalContractError(f"it_piemonte {label} is not a valid ISO date: {raw!r}") from exc
+        raise FatalContractError(f"{PROVIDER_ID} {label} is not a valid ISO date: {raw!r}") from exc
 
 
 def _url_tail(raw: object, *, label: str) -> str:
     if not isinstance(raw, str) or not raw.strip():
-        raise FatalContractError(f"it_piemonte {label} must be a non-empty URL string: {raw!r}")
+        raise FatalContractError(f"{PROVIDER_ID} {label} must be a non-empty URL string: {raw!r}")
     return raw.strip().rstrip("/").rsplit("/", 1)[-1]
 
 
@@ -227,14 +227,14 @@ def _decode_drf_results(raw: bytes, *, label: str, require_single_page: bool = T
     try:
         doc = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise FatalContractError(f"it_piemonte {label} is not valid UTF-8 JSON") from exc
+        raise FatalContractError(f"{PROVIDER_ID} {label} is not valid UTF-8 JSON") from exc
     if not isinstance(doc, dict) or not isinstance(doc.get("results"), list):
-        raise FatalContractError(f"it_piemonte {label} lacks DRF 'results' list")
+        raise FatalContractError(f"{PROVIDER_ID} {label} lacks DRF 'results' list")
     if require_single_page and doc.get("next") is not None:
-        raise FatalContractError(f"it_piemonte {label} is unexpectedly paginated (next={doc.get('next')!r})")
+        raise FatalContractError(f"{PROVIDER_ID} {label} is unexpectedly paginated (next={doc.get('next')!r})")
     results = doc["results"]
     if not all(isinstance(item, dict) for item in results):
-        raise FatalContractError(f"it_piemonte {label} 'results' entries must be JSON objects")
+        raise FatalContractError(f"{PROVIDER_ID} {label} 'results' entries must be JSON objects")
     return cast("list[dict[str, object]]", results)
 
 
@@ -242,14 +242,14 @@ def _decode_arcgis_features(raw: bytes, *, label: str) -> tuple[list[dict[str, o
     try:
         doc = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise FatalContractError(f"it_piemonte {label} is not valid UTF-8 JSON") from exc
+        raise FatalContractError(f"{PROVIDER_ID} {label} is not valid UTF-8 JSON") from exc
     if not isinstance(doc, dict):
-        raise FatalContractError(f"it_piemonte {label} must be a JSON object")
+        raise FatalContractError(f"{PROVIDER_ID} {label} must be a JSON object")
     if doc.get("error") is not None:
-        raise FatalContractError(f"it_piemonte {label} contains ArcGIS error: {doc['error']!r}")
+        raise FatalContractError(f"{PROVIDER_ID} {label} contains ArcGIS error: {doc['error']!r}")
     features = doc.get("features")
     if not isinstance(features, list) or not all(isinstance(item, dict) for item in features):
-        raise FatalContractError(f"it_piemonte {label} lacks 'features' list")
+        raise FatalContractError(f"{PROVIDER_ID} {label} lacks 'features' list")
     return cast("list[dict[str, object]]", features), bool(doc.get("exceededTransferLimit") is True)
 
 
@@ -258,29 +258,29 @@ def _verify_flora_table2(
 ) -> dict[str, list[int]]:
     """Return ``station_id -> sorted list of non-null q_colmo years`` after checking pagination & unique objectids."""
     if not table2_pages:
-        raise FatalContractError("it_piemonte selection requires at least one flora_table2 capture")
+        raise FatalContractError(f"{PROVIDER_ID} selection requires at least one flora_table2 capture")
     ordered = sorted(table2_pages, key=lambda item: item[0])
     if ordered[-1][2]:
-        raise FatalContractError("it_piemonte final flora_table2 page reports exceededTransferLimit=True")
+        raise FatalContractError(f"{PROVIDER_ID} final flora_table2 page reports exceededTransferLimit=True")
     seen_oids: set[int] = set()
     years_by_station: dict[str, set[int]] = defaultdict(set)
     for _, features, _ in ordered:
         for feat in features:
             attrs_raw = feat.get("attributes")
             if not isinstance(attrs_raw, Mapping):
-                raise FatalContractError("it_piemonte flora_table2 feature lacks 'attributes'")
+                raise FatalContractError(f"{PROVIDER_ID} flora_table2 feature lacks 'attributes'")
             attrs = cast("Mapping[str, object]", attrs_raw)
             oid = attrs.get("objectid")
             if type(oid) is not int or oid in seen_oids:
-                raise FatalContractError(f"it_piemonte flora_table2 has invalid or duplicate objectid: {oid!r}")
+                raise FatalContractError(f"{PROVIDER_ID} flora_table2 has invalid or duplicate objectid: {oid!r}")
             seen_oids.add(oid)
             codtot = attrs.get("codtot")
             if not isinstance(codtot, str):
-                raise FatalContractError(f"it_piemonte flora_table2 row has invalid codtot: {codtot!r}")
+                raise FatalContractError(f"{PROVIDER_ID} flora_table2 row has invalid codtot: {codtot!r}")
             station_id = id9_to_station_id(codtot)
             anno_raw = attrs.get("anno")
             if isinstance(anno_raw, bool) or not isinstance(anno_raw, (int, float)) or anno_raw != int(anno_raw):
-                raise FatalContractError(f"it_piemonte flora_table2 row has invalid anno: {anno_raw!r}")
+                raise FatalContractError(f"{PROVIDER_ID} flora_table2 row has invalid anno: {anno_raw!r}")
             year = int(anno_raw)
             q_colmo = _opt_float(attrs.get("q_colmo"), label="flora.q_colmo")
             if q_colmo is not None:
@@ -318,14 +318,14 @@ def _build_native_rows(
         stz_key = _url_tail(row.get("fk_id_stazione_idrologica"), label="sensore.fk")
         pid = stz_url_to_pid.get(stz_key)
         if pid is None:
-            raise FatalContractError(f"it_piemonte sensore_idro references unknown stazione_idrologica {stz_key!r}")
+            raise FatalContractError(f"{PROVIDER_ID} sensore_idro references unknown stazione_idrologica {stz_key!r}")
         param = _opt_str(row.get("id_parametro"), label="sensore.id_parametro")
         if param is None:
-            raise FatalContractError(f"it_piemonte sensore_idro lacks id_parametro for {pid!r}")
+            raise FatalContractError(f"{PROVIDER_ID} sensore_idro lacks id_parametro for {pid!r}")
         d_start = _opt_date(row.get("data_inizio"), label="sensore.data_inizio")
         d_end = _opt_date(row.get("data_fine"), label="sensore.data_fine")
         if d_start is None or d_end is None:
-            raise FatalContractError(f"it_piemonte sensore_idro lacks dates for {pid!r}/{param!r}")
+            raise FatalContractError(f"{PROVIDER_ID} sensore_idro lacks dates for {pid!r}/{param!r}")
         if param in sensor_spans[pid]:
             prev_s, prev_e = sensor_spans[pid][param]
             sensor_spans[pid][param] = (min(prev_s, d_start), max(prev_e, d_end))
@@ -374,7 +374,7 @@ def _build_native_rows(
             pm.get("denominazione"), label=f"{pid}.pm.denominazione"
         )
         if station_name is None:
-            raise FatalContractError(f"it_piemonte station {pid!r} lacks denominazione")
+            raise FatalContractError(f"{PROVIDER_ID} station {pid!r} lacks denominazione")
 
         data_inizio_dati = _opt_date(pm.get("data_inizio_dati"), label=f"{pid}.data_inizio_dati")
         data_fine_dati = _opt_date(pm.get("data_fine_dati"), label=f"{pid}.data_fine_dati")
@@ -425,7 +425,7 @@ def _build_native_rows(
     # Real-time-only gauges present in rischi_naturali/data/tr/sensors.geojson with an 'idro' sensor.
     tr_features = tr_geojson.get("features")
     if not isinstance(tr_features, list):
-        raise FatalContractError("it_piemonte tr_sensors GeoJSON lacks 'features' list")
+        raise FatalContractError(f"{PROVIDER_ID} tr_sensors GeoJSON lacks 'features' list")
     rt_pids: set[str] = set()
     rt_only_pids: set[str] = set()
     for feat in tr_features:
@@ -435,7 +435,7 @@ def _build_native_rows(
         props_raw = feat_map.get("properties")
         geom_raw = feat_map.get("geometry")
         if not isinstance(props_raw, Mapping) or not isinstance(geom_raw, Mapping):
-            raise FatalContractError("it_piemonte tr_sensors feature lacks properties or geometry")
+            raise FatalContractError(f"{PROVIDER_ID} tr_sensors feature lacks properties or geometry")
         props = cast("Mapping[str, object]", props_raw)
         geom = cast("Mapping[str, object]", geom_raw)
         sensors_raw = props.get("sensors")
@@ -443,7 +443,7 @@ def _build_native_rows(
             continue
         sensor_raw = props.get("sensor")
         if not isinstance(sensor_raw, str):
-            raise FatalContractError(f"it_piemonte tr_sensors feature lacks string 'sensor': {sensor_raw!r}")
+            raise FatalContractError(f"{PROVIDER_ID} tr_sensors feature lacks string 'sensor': {sensor_raw!r}")
         pid = id9_to_station_id(sensor_raw)
         if pid in rt_pids:
             raise FatalContractError(f"Duplicate idro sensor {pid!r} in tr_sensors.geojson")
@@ -452,12 +452,12 @@ def _build_native_rows(
             continue
         coords = geom.get("coordinates")
         if not isinstance(coords, list) or len(coords) < 2:
-            raise FatalContractError(f"it_piemonte tr_sensors feature {pid!r} lacks coordinates")
+            raise FatalContractError(f"{PROVIDER_ID} tr_sensors feature {pid!r} lacks coordinates")
         lon = _req_float(coords[0], label=f"{pid}.tr.lon")
         lat = _req_float(coords[1], label=f"{pid}.tr.lat")
         station_name = _opt_str(props.get("name"), label=f"{pid}.tr.name")
         if station_name is None:
-            raise FatalContractError(f"it_piemonte RT-only station {pid!r} lacks name")
+            raise FatalContractError(f"{PROVIDER_ID} RT-only station {pid!r} lacks name")
         rt_only_pids.add(pid)
         native_rows.append(
             {
@@ -513,12 +513,12 @@ def _build_native_rows(
         attrs_raw = feat.get("attributes")
         geom_raw = feat.get("geometry")
         if not isinstance(attrs_raw, Mapping) or not isinstance(geom_raw, Mapping):
-            raise FatalContractError("it_piemonte flora_layer0 feature lacks attributes or geometry")
+            raise FatalContractError(f"{PROVIDER_ID} flora_layer0 feature lacks attributes or geometry")
         attrs = cast("Mapping[str, object]", attrs_raw)
         geom = cast("Mapping[str, object]", geom_raw)
         codtot = attrs.get("codtot")
         if not isinstance(codtot, str):
-            raise FatalContractError(f"it_piemonte flora_layer0 feature lacks string codtot: {codtot!r}")
+            raise FatalContractError(f"{PROVIDER_ID} flora_layer0 feature lacks string codtot: {codtot!r}")
         pid = id9_to_station_id(codtot)
         if pid in flora_layer_pids:
             raise FatalContractError(f"Duplicate codtot {pid!r} in flora_layer0")
@@ -535,12 +535,12 @@ def _build_native_rows(
             or abs(reproj_lat - geom_lat) > FLORA_COORD_TOLERANCE_DEG
         ):
             raise FatalContractError(
-                f"it_piemonte FLORA-only station {pid!r} outSR=4326 disagrees with EPSG:32632 reprojection: "
+                f"{PROVIDER_ID} FLORA-only station {pid!r} outSR=4326 disagrees with EPSG:32632 reprojection: "
                 f"({geom_lon}, {geom_lat}) vs ({reproj_lon}, {reproj_lat})"
             )
         station_name = _opt_str(attrs.get("stazione"), label=f"{pid}.flora.stazione")
         if station_name is None:
-            raise FatalContractError(f"it_piemonte FLORA-only station {pid!r} lacks stazione name")
+            raise FatalContractError(f"{PROVIDER_ID} FLORA-only station {pid!r} lacks stazione name")
         years = flora_years_by_station.get(pid, ())
         native_rows.append(
             {
@@ -589,7 +589,7 @@ def _build_native_rows(
     orphan_flora = set(flora_years_by_station) - flora_layer_pids
     if orphan_flora:
         raise FatalContractError(
-            f"it_piemonte flora_table2 references stations absent from layer 0: {sorted(orphan_flora)!r}"
+            f"{PROVIDER_ID} flora_table2 references stations absent from layer 0: {sorted(orphan_flora)!r}"
         )
 
     return native_rows, sensor_spans, rt_pids
@@ -637,14 +637,14 @@ def _build_associations(
 
     for pid, items in sorted(monthly_by_station.items()):
         if pid not in station_ids:
-            raise FatalContractError(f"it_piemonte monthly capture references unknown station {pid!r}")
+            raise FatalContractError(f"{PROVIDER_ID} monthly capture references unknown station {pid!r}")
         monthly_ym: dict[tuple[str, int], list[tuple[int, int]]] = defaultdict(list)
         annual_y: dict[tuple[str, int], list[int]] = defaultdict(list)
         seen_keys: set[tuple[str, int, int]] = set()
         for item in items:
             row_pid = validate_station_id(_url_tail(item.get("fk_id_punto_misura_idro"), label="monthly.fk"))
             if row_pid != pid:
-                raise FatalContractError(f"it_piemonte monthly capture for {pid!r} contains row for {row_pid!r}")
+                raise FatalContractError(f"{PROVIDER_ID} monthly capture for {pid!r} contains row for {row_pid!r}")
             param = item.get("id_parametro")
             agg = item.get("id_aggregazione")
             anno_raw = item.get("anno")
@@ -654,11 +654,11 @@ def _build_associations(
                 or not isinstance(anno_raw, str)
                 or not anno_raw.isdigit()
             ):
-                raise FatalContractError(f"it_piemonte monthly row has invalid key fields for {pid!r}")
+                raise FatalContractError(f"{PROVIDER_ID} monthly row has invalid key fields for {pid!r}")
             year = int(anno_raw)
             key = (param, agg, year)
             if key in seen_keys:
-                raise FatalContractError(f"it_piemonte monthly capture has duplicate key {key!r} for {pid!r}")
+                raise FatalContractError(f"{PROVIDER_ID} monthly capture has duplicate key {key!r} for {pid!r}")
             seen_keys.add(key)
             for col, month_num in MONTH_FIELDS:
                 if _opt_float(item.get(col), label=f"{pid}.monthly.{col}") is not None:
@@ -732,7 +732,7 @@ def station_native_table(
     flora_years = _verify_flora_table2(flora_table2_pages)
     native_rows, _, _ = _build_native_rows(pm_rows, stz_rows, sens_rows, tr_geojson, flora_layer0_features, flora_years)
     if not native_rows:
-        raise FatalContractError("No it_piemonte stations extracted from source payloads")
+        raise FatalContractError(f"No {PROVIDER_ID} stations extracted from source payloads")
     native_df = pl.DataFrame(native_rows, schema=NATIVE_STATION_SCHEMA).sort("station_id")
     return stamp_native_table(native_df, retrieved_wrapped)
 
@@ -741,7 +741,9 @@ def read_original(evidence_root: Path, reference: RecordingReference, *, input_r
     """Verify one selected publisher body against ``input_receipt`` before reading it."""
     from rivretrieve._internal.catalogues.inputs import read_original_recording
 
-    return read_original_recording(evidence_root, reference, input_receipt=input_receipt, label="it_piemonte original")
+    return read_original_recording(
+        evidence_root, reference, input_receipt=input_receipt, label=f"{PROVIDER_ID} original"
+    )
 
 
 def _read_and_verify_capture(
@@ -755,28 +757,28 @@ def _read_and_verify_capture(
     reference = RecordingReference.model_validate(capture["recording"])
     if reference.repository_path != capture.get("body"):
         raise FatalContractError(
-            f"it_piemonte capture body disagrees with recording identity for {reference.recording_id!r}"
+            f"{PROVIDER_ID} capture body disagrees with recording identity for {reference.recording_id!r}"
         )
     raw = read_original(evidence_root, reference, input_receipt=input_receipt)
     receipt_path = capture.get("receipt")
     if not isinstance(receipt_path, str) or not receipt_path:
-        raise FatalContractError(f"it_piemonte capture {reference.recording_id!r} lacks receipt path")
+        raise FatalContractError(f"{PROVIDER_ID} capture {reference.recording_id!r} lacks receipt path")
     receipt_bytes = read_verified_input_bytes(
         evidence_root,
         receipt_path,
         input_receipt=input_receipt,
-        label=f"it_piemonte receipt {reference.recording_id}",
+        label=f"{PROVIDER_ID} receipt {reference.recording_id}",
     )
     _, received_at, _ = verify_terminal_http_receipt(
         receipt_bytes,
         raw,
         source_url=reference.source_url,
         expected_body_file=Path(reference.repository_path).name,
-        error_message=f"it_piemonte receipt verification failed for {reference.recording_id!r}",
+        error_message=f"{PROVIDER_ID} receipt verification failed for {reference.recording_id!r}",
     )
     if received_at != reference.retrieved_at:
         raise FatalContractError(
-            f"it_piemonte receipt timestamp disagrees with recording retrieved_at for {reference.recording_id!r}"
+            f"{PROVIDER_ID} receipt timestamp disagrees with recording retrieved_at for {reference.recording_id!r}"
         )
     return reference, raw
 
@@ -784,12 +786,12 @@ def _read_and_verify_capture(
 def _read_selection(evidence_root: Path, selection_path: str, input_receipt: RetainedInputReceipt) -> dict:
     from rivretrieve._internal.catalogues.inputs import read_selection_document
 
-    return read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label="it_piemonte")
+    return read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label=str(PROVIDER_ID))
 
 
 def _selection_field(selection: Mapping[str, object], key: str) -> object:
     if key not in selection:
-        raise FatalContractError(f"it_piemonte selection lacks required key {key!r}")
+        raise FatalContractError(f"{PROVIDER_ID} selection lacks required key {key!r}")
     return selection[key]
 
 
@@ -826,29 +828,29 @@ def _extract_native_captures(
         timestamps.append(reference.retrieved_at)
         if kind == "punti_misura_idro":
             if pm_rows is not None:
-                raise FatalContractError("it_piemonte selection requires exactly one punti_misura_idro capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one punti_misura_idro capture")
             pm_rows = _decode_drf_results(raw, label="punti_misura_idro")
         elif kind == "stazione_idrologica":
             if stz_rows is not None:
-                raise FatalContractError("it_piemonte selection requires exactly one stazione_idrologica capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one stazione_idrologica capture")
             stz_rows = _decode_drf_results(raw, label="stazione_idrologica")
         elif kind == "sensore_idro":
             if sens_rows is not None:
-                raise FatalContractError("it_piemonte selection requires exactly one sensore_idro capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one sensore_idro capture")
             sens_rows = _decode_drf_results(raw, label="sensore_idro")
         elif kind == "tr_sensors":
             if tr_geojson is not None:
-                raise FatalContractError("it_piemonte selection requires exactly one tr_sensors capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one tr_sensors capture")
             parsed_tr = json.loads(raw.decode("utf-8"))
             if not isinstance(parsed_tr, dict):
-                raise FatalContractError("it_piemonte tr_sensors must be a JSON object")
+                raise FatalContractError(f"{PROVIDER_ID} tr_sensors must be a JSON object")
             tr_geojson = cast("dict[str, object]", parsed_tr)
         elif kind == "flora_layer0":
             if flora_layer0 is not None:
-                raise FatalContractError("it_piemonte selection requires exactly one flora_layer0 capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one flora_layer0 capture")
             feats, exceeded = _decode_arcgis_features(raw, label="flora_layer0")
             if exceeded:
-                raise FatalContractError("it_piemonte flora_layer0 unexpectedly exceeded transfer limit")
+                raise FatalContractError(f"{PROVIDER_ID} flora_layer0 unexpectedly exceeded transfer limit")
             flora_layer0 = feats
         else:
             page_raw = capture.get("page")
@@ -864,7 +866,7 @@ def _extract_native_captures(
         or flora_layer0 is None
         or not flora_table2_pages
     ):
-        raise FatalContractError("it_piemonte selection lacks required native captures")
+        raise FatalContractError(f"{PROVIDER_ID} selection lacks required native captures")
 
     return (
         pm_rows,
@@ -908,7 +910,8 @@ def read_catalogue_sources(
 ) -> CatalogueSources:
     """Recompute native rows, associations, metadata, and provenance offline from selected originals."""
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.it_piemonte.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection = _read_selection(evidence_root, selection_path, input_receipt)
     captures = selection["captures"]
@@ -927,14 +930,16 @@ def read_catalogue_sources(
         or not isinstance(raw_statements, list)
         or not isinstance(raw_checked_on, str)
     ):
-        raise FatalContractError("it_piemonte selection contains invalid metadata types")
+        raise FatalContractError(f"{PROVIDER_ID} selection contains invalid metadata types")
     try:
         checked_on = date.fromisoformat(raw_checked_on)
     except ValueError as exc:
-        raise FatalContractError(f"it_piemonte selection checked_on is not valid ISO date: {raw_checked_on!r}") from exc
+        raise FatalContractError(
+            f"{PROVIDER_ID} selection checked_on is not valid ISO date: {raw_checked_on!r}"
+        ) from exc
 
     if native_path not in selected:
-        raise FatalContractError("it_piemonte native table is absent from selected inputs")
+        raise FatalContractError(f"{PROVIDER_ID} native table is absent from selected inputs")
     member = selected[native_path]
     native = read_native_table(
         evidence_root / native_path, expected_sha256=member.sha256, expected_byte_size=member.byte_size
@@ -952,7 +957,7 @@ def read_catalogue_sources(
         retrieved_at,
     ).data
     if not native.data.equals(reconstructed):
-        raise FatalContractError("it_piemonte retained native differs from selected original reconstruction")
+        raise FatalContractError(f"{PROVIDER_ID} retained native differs from selected original reconstruction")
 
     monthly_by_station: dict[str, list[dict[str, object]]] = {}
     for capture in captures:
@@ -960,7 +965,7 @@ def read_catalogue_sources(
         if kind in NATIVE_CAPTURE_KINDS:
             continue
         if kind not in SUPPORTING_CAPTURE_KINDS:
-            raise FatalContractError(f"Unknown capture kind {kind!r} in it_piemonte selection")
+            raise FatalContractError(f"Unknown capture kind {kind!r} in {PROVIDER_ID} selection")
         reference, raw = _read_and_verify_capture(evidence_root, capture, input_receipt=input_receipt)
         recordings.append(reference)
         if kind == "monthly_station":
@@ -973,7 +978,7 @@ def read_catalogue_sources(
     missing_monthly = pm_pids - set(monthly_by_station)
     if missing_monthly:
         raise FatalContractError(
-            f"it_piemonte selection lacks monthly_station captures for: {sorted(missing_monthly)!r}"
+            f"{PROVIDER_ID} selection lacks monthly_station captures for: {sorted(missing_monthly)!r}"
         )
 
     all_station_ids = {str(r["station_id"]) for r in native_rows}
@@ -1011,13 +1016,12 @@ def build_catalogue(
     provenance: AcquisitionProvenance,
     station_metadata: pl.DataFrame | None = None,
 ) -> GeneratedItPiemonteCatalogue:
-    """Assemble the official ``it_piemonte`` v3 catalogue from verified native rows, origins, and associations."""
+    """Assemble the official ARPA Piemonte v3 catalogue from verified native rows, origins, and associations."""
     from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
-    from rivretrieve._internal.primitives import ProviderId
 
     stations = pl.DataFrame(
         {
-            "provider_id": [PROVIDER_ID] * native_table.data.height,
+            "provider_id": [str(PROVIDER_ID)] * native_table.data.height,
             "station_id": native_table.data["station_id"].to_list(),
             "latitude": native_table.data["latitude"].to_list(),
             "longitude": native_table.data["longitude"].to_list(),
@@ -1025,14 +1029,14 @@ def build_catalogue(
         },
         schema=STATION_CATALOG_SCHEMA.polars_schema,
     ).sort("station_id")
-    enforce_catalogue_origins(ProviderId(PROVIDER_ID), origins, native_table, stations)
-    if provenance is None or provenance.provider_id != PROVIDER_ID:
-        raise FatalContractError("Official it_piemonte catalogue requires selected acquisition provenance")
+    enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
+    if provenance is None or provenance.provider_id != str(PROVIDER_ID):
+        raise FatalContractError(f"Official {PROVIDER_ID} catalogue requires selected acquisition provenance")
 
     products = pl.DataFrame(
         [
             product_row(
-                PROVIDER_ID,
+                str(PROVIDER_ID),
                 spec.product_id,
                 spec.native_coordinate,
                 product_physical_facts(spec),
@@ -1044,7 +1048,7 @@ def build_catalogue(
 
     station_products = (
         associations.with_columns(
-            pl.lit(PROVIDER_ID).cast(pl.String).alias("provider_id"),
+            pl.lit(str(PROVIDER_ID)).cast(pl.String).alias("provider_id"),
             pl.lit(checked_on).cast(pl.Date).alias("last_catalogue_check"),
         )
         .select(list(STATION_PRODUCT_CATALOG_SCHEMA.polars_schema.keys()))
@@ -1056,7 +1060,7 @@ def build_catalogue(
         statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
     }
     provider_info: dict[str, object] = {
-        "provider_id": PROVIDER_ID,
+        "provider_id": str(PROVIDER_ID),
         "name": PROVIDER_NAME,
         "live_stations": False,
         "live_products": False,
@@ -1089,19 +1093,8 @@ def build_catalogue(
     )
 
 
-def write_catalogue(
-    catalogue: GeneratedItPiemonteCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-    metadata_fields: tuple[StationMetadataField, ...] = (),
-) -> None:
-    """Publish deterministic v4 ``it_piemonte`` catalogue tables, metadata, ``station_codes.json``, and descriptor."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.it_piemonte.origins import STATION_METADATA_FIELDS
-    from rivretrieve._internal.providers.it_piemonte.station_metadata import project_station_metadata
-
+def serialize_station_codes_json(native_table: NativeTable) -> bytes:
+    """Serialize packaged ``station_codes.json`` bytes deterministically from a native table."""
     station_codes: dict[str, dict[str, object]] = {}
     for row in native_table.data.sort("station_id").iter_rows(named=True):
         entry: dict[str, object] = {
@@ -1115,7 +1108,24 @@ def write_catalogue(
         if row["note"] is not None:
             entry["weir_backwater_note"] = str(row["note"])
         station_codes[str(row["station_id"])] = entry
-    station_codes_bytes = (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    return (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def write_catalogue(
+    catalogue: GeneratedItPiemonteCatalogue,
+    out_dir: Path | str,
+    *,
+    build_inputs: CatalogueBuildInputs,
+    native_table: NativeTable,
+    metadata_fields: tuple[StationMetadataField, ...] = (),
+) -> None:
+    """Publish deterministic v4 ARPA Piemonte catalogue tables, metadata, ``station_codes.json``, and descriptor."""
+    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
+
+    from .origins import STATION_METADATA_FIELDS
+    from .station_metadata import project_station_metadata
+
+    station_codes_bytes = serialize_station_codes_json(native_table)
     station_metadata, field_catalog = project_station_metadata(native_table, catalogue.stations)
     publish_catalogue_dir(
         Path(out_dir),
@@ -1131,7 +1141,7 @@ def write_catalogue(
         station_metadata=station_metadata,
         metadata_field_catalog=field_catalog,
         metadata_implementation=(
-            "src/rivretrieve/_internal/providers/it_piemonte/station_metadata.py",
+            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
             "project_station_metadata",
         ),
         station_metadata_notice=STATION_METADATA_NOTICE,
@@ -1142,46 +1152,11 @@ def write_catalogue(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native table or full v3 catalogue offline from selected originals."""
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-    from rivretrieve._internal.catalogues.native import write_native_table
-    from rivretrieve._internal.providers.it_piemonte.origins import STATION_METADATA_FIELDS
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", required=True)
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root, allow_empty_existing=True)
-
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("it_piemonte catalogue publication requires explicit --build-inputs")
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        associations=sources.associations,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 __all__ = [
@@ -1196,6 +1171,7 @@ __all__ = [
     "read_catalogue_sources",
     "read_native_sources",
     "read_original",
+    "serialize_station_codes_json",
     "station_native_table",
     "write_catalogue",
 ]

@@ -34,15 +34,17 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-PROVIDER_ID = "de_bayern"
-NAMESPACE = "de_bayern.fluesse"
+from .plugin import PROVIDER_ID as _PROVIDER_ID
 
-DOWNLOAD_METHODOLOGY_EVIDENCE = "catalogue:de_bayern:source.product.download_methodology"
-DAILY_TABLE_EVIDENCE = "catalogue:de_bayern:source.station_product.daily_table_witnesses"
-SUBDAILY_TABLE_EVIDENCE = "catalogue:de_bayern:source.station_product.subdaily_table_witnesses"
-PEGELNULLPUNKT_EVIDENCE = "catalogue:de_bayern:source.station.pegelnullpunkt_definition"
-STAMMDATEN_EVIDENCE = "catalogue:de_bayern:source.station.stammdaten_fields"
-SERIES_MEANING_EVIDENCE = "catalogue:de_bayern:source.product.series_meaning_witnesses"
+PROVIDER_ID = str(_PROVIDER_ID)
+NAMESPACE = f"{PROVIDER_ID}.fluesse"
+
+DOWNLOAD_METHODOLOGY_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.download_methodology"
+DAILY_TABLE_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.daily_table_witnesses"
+SUBDAILY_TABLE_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.subdaily_table_witnesses"
+PEGELNULLPUNKT_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station.pegelnullpunkt_definition"
+STAMMDATEN_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station.stammdaten_fields"
+SERIES_MEANING_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.series_meaning_witnesses"
 
 type QuantityKind = Literal["discharge", "stage", "temperature"]
 type ThemeName = Literal["abfluss", "wasserstand", "wassertemperatur"]
@@ -327,10 +329,10 @@ def source_series(
 ) -> SourceSeries:
     """Build a ``SourceSeries`` for one ``de_bayern`` ``(station_id, product_id)`` pair."""
     if not station_id.strip():
-        raise FatalContractError("de_bayern source series requires a nonblank station identifier")
+        raise FatalContractError(f"{PROVIDER_ID} source series requires a nonblank station identifier")
     spec = PRODUCTS_BY_ID.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported de_bayern product_id: {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id: {product_id!r}")
     ident = source_identity(spec, origin=origin)
     facts = physical_facts(spec, gauge_zero_unit=gauge_zero_unit)
     series_id = stable_id(PROVIDER_ID, station_id, ident.namespace, ident.published_id)

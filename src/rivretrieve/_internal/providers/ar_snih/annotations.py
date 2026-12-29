@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 SNIH_PORTAL_URL = "https://snih.hidricosargentina.gob.ar/"
 SNIH_FILTROS_URL = "https://snih.hidricosargentina.gob.ar/Filtros.aspx"
 SNIH_TERMS_URL = "https://snih.hidricosargentina.gob.ar/Terminos.aspx"
@@ -27,8 +29,8 @@ CALIFICADOR_LABELS: dict[str, str] = {
 }
 
 AR_SNIH_OBSERVATION_SCHEMA = AnnotationSchema(
-    schema_id="ar_snih.historical",
-    provider_id="ar_snih",
+    schema_id=f"{PROVIDER_ID}.historical",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(
@@ -58,8 +60,8 @@ AR_SNIH_OBSERVATION_SCHEMA = AnnotationSchema(
 )
 
 AR_SNIH_SERIES_SCHEMA = AnnotationSchema(
-    schema_id="ar_snih.series",
-    provider_id="ar_snih",
+    schema_id=f"{PROVIDER_ID}.series",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.SERIES,
     fields=(
         AnnotationField(

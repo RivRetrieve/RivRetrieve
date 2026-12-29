@@ -51,8 +51,6 @@ def _extra_packaged_files(provider: str) -> tuple[str, ...]:
         return plugin.extra_packaged_files
     if provider == "usgs_nwis":
         return ("monitoring_locations.json",)
-    if provider in {"ar_snih", "de_bayern", "it_piemonte"}:
-        return ("station_codes.json",)
     return ()
 
 
@@ -455,15 +453,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
 
 
 _LEGACY_NATIVE_DESCRIPTOR_SCOPES = {
-    "ar_snih": "maintenance/catalogue/ar_snih/official/native.parquet",
-    "at_ehyd": "maintenance/catalogue/at_ehyd/official",
-    "it_bolzano": "maintenance/catalogue/it_bolzano/official/native.parquet",
     "usgs_nwis": "maintenance/catalogue/usgs_nwis",
-    "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
-    "de_bayern": "maintenance/catalogue/de_bayern/official/native.parquet",
-    "it_piemonte": "maintenance/catalogue/it_piemonte/official/native.parquet",
-    "pe_senamhi": "maintenance/catalogue/pe_senamhi/official",
-    "si_arso": "maintenance/catalogue/si_arso/official/native.parquet",
 }
 
 

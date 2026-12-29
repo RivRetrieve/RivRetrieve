@@ -25,7 +25,6 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
 from rivretrieve._internal.catalogues.inputs import (
-    guard_catalogue_output_dir,
     read_original_recording,
     read_selection_document,
 )
@@ -46,20 +45,20 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.de_bayern.origins import (
+from rivretrieve._internal.source_series import PhysicalFacts, SourceIdentity
+
+from .origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
 )
-from rivretrieve._internal.providers.de_bayern.series import (
+from .plugin import PROVIDER_ID
+from .series import (
     PRODUCT_SPECS,
     physical_facts,
     source_series,
 )
-from rivretrieve._internal.source_series import PhysicalFacts, SourceIdentity
 
-PROVIDER_ID = ProviderId("de_bayern")
 PROVIDER_NAME = "Bayerisches Landesamt für Umwelt (LfU) — Gewässerkundlicher Dienst Bayern"
 EXCLUDED_VS_STATIONS: frozenset[str] = frozenset({"11606353", "13134055"})
 
@@ -610,7 +609,7 @@ def build_catalogue(
     metadata_field_catalog: list[dict[str, Any]] | None = None,
 ) -> GeneratedDeBayernCatalogue:
     """Build and validate canonical v4 ``de_bayern`` catalogue tables."""
-    from rivretrieve._internal.providers.de_bayern.station_metadata import project_station_metadata
+    from .station_metadata import project_station_metadata
 
     if native_table.data.is_empty():
         raise FatalContractError("GKD Bayern native table must not be empty")
@@ -668,6 +667,12 @@ def build_station_codes(native_table: NativeTable) -> dict[str, dict[str, object
     return station_codes
 
 
+def serialize_station_codes_json(native_table: NativeTable) -> bytes:
+    """Serialize ``de_bayern`` ``station_codes.json`` deterministically as UTF-8 bytes."""
+    station_codes = build_station_codes(native_table)
+    return (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+
+
 def write_catalogue(
     catalogue: GeneratedDeBayernCatalogue,
     out_dir: Path | str,
@@ -677,10 +682,9 @@ def write_catalogue(
     metadata_fields: tuple[StationMetadataField, ...] = STATION_METADATA_FIELDS,
 ) -> None:
     """Write all approved packaged format-v4 catalogue artifacts and ``station_codes.json`` for ``de_bayern``."""
-    from rivretrieve._internal.providers.de_bayern.station_metadata import project_station_metadata
+    from .station_metadata import project_station_metadata
 
-    station_codes = build_station_codes(native_table)
-    station_codes_bytes = (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    station_codes_bytes = serialize_station_codes_json(native_table)
     if catalogue.station_metadata is None or catalogue.metadata_field_catalog is None:
         station_metadata, field_catalog = project_station_metadata(native_table, catalogue.stations)
     else:
@@ -699,7 +703,7 @@ def write_catalogue(
         station_metadata=station_metadata,
         metadata_field_catalog=field_catalog,
         metadata_implementation=(
-            "src/rivretrieve/_internal/providers/de_bayern/station_metadata.py",
+            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
             "project_station_metadata",
         ),
         station_metadata_notice=STATION_METADATA_NOTICE,
@@ -710,7 +714,9 @@ def write_catalogue(
 
 def read_original(evidence_root: Path, reference: RecordingReference, *, input_receipt: RetainedInputReceipt) -> bytes:
     """Verify one explicitly selected publisher body before parsing it."""
-    return read_original_recording(evidence_root, reference, input_receipt=input_receipt, label="de_bayern original")
+    return read_original_recording(
+        evidence_root, reference, input_receipt=input_receipt, label=f"{PROVIDER_ID} original"
+    )
 
 
 def _read_selection(evidence_root: Path, selection_path: str, input_receipt: RetainedInputReceipt) -> dict[str, object]:
@@ -718,7 +724,7 @@ def _read_selection(evidence_root: Path, selection_path: str, input_receipt: Ret
         evidence_root,
         selection_path,
         input_receipt=input_receipt,
-        label="de_bayern selection",
+        label=f"{PROVIDER_ID} selection",
     )
 
 
@@ -741,7 +747,7 @@ def _read_selection_and_originals(
         kind = str(raw_capture["kind"])
         reference = RecordingReference.model_validate(raw_capture["recording"])
         if reference.repository_path != raw_capture["body"]:
-            raise FatalContractError(f"de_bayern selected body disagrees with recording identity for {kind!r}")
+            raise FatalContractError(f"{PROVIDER_ID} selected body disagrees with recording identity for {kind!r}")
         raw = read_original(evidence_root, reference, input_receipt=input_receipt)
         recordings.append(reference)
         if kind in {"map_abfluss", "map_wasserstand", "map_wassertemperatur", "wt_download", "stammdaten"} and (
@@ -768,10 +774,10 @@ def _read_selection_and_originals(
             "excluded_witness",
             "series_meaning_witness",
         }:
-            raise FatalContractError(f"Unsupported de_bayern capture kind {kind!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} capture kind {kind!r}")
 
     if q_bytes is None or w_bytes is None or wt_bytes is None or latest_retrieved_at is None:
-        raise FatalContractError("de_bayern selection requires all three GKD river map captures")
+        raise FatalContractError(f"{PROVIDER_ID} selection requires all three GKD river map captures")
 
     reconstructed = build_native_table(
         q_map=parse_map_pointers(q_bytes),
@@ -816,8 +822,9 @@ def read_catalogue_sources(
         SourceStatement,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.de_bayern.origins import build_acquisition_provenance
-    from rivretrieve._internal.providers.de_bayern.station_metadata import project_station_metadata
+
+    from .origins import build_acquisition_provenance
+    from .station_metadata import project_station_metadata
 
     selection, recordings, reconstructed = _read_selection_and_originals(
         evidence_root,
@@ -828,7 +835,7 @@ def read_catalogue_sources(
 
     native_path = selection.get("native_table")
     if not isinstance(native_path, str) or native_path not in selected:
-        raise FatalContractError(f"de_bayern required input {native_path!r} is absent from selected inputs")
+        raise FatalContractError(f"{PROVIDER_ID} required input {native_path!r} is absent from selected inputs")
 
     native_member = selected[native_path]
     native = read_native_table(
@@ -837,7 +844,7 @@ def read_catalogue_sources(
         expected_byte_size=native_member.byte_size,
     )
     if not native.data.equals(reconstructed.data):
-        raise FatalContractError("de_bayern retained native table differs from selected original reconstruction")
+        raise FatalContractError(f"{PROVIDER_ID} retained native table differs from selected original reconstruction")
 
     acquisitions = tuple(
         AcquisitionRecord.model_validate(item) for item in cast("list[object]", selection["publication_acquisitions"])
@@ -863,7 +870,7 @@ def read_catalogue_sources(
     verify_provenance_statement_recordings(provenance, evidence_root)
     max_retrieved = native.data["retrieved_at"].max()
     if not isinstance(max_retrieved, datetime):
-        raise FatalContractError("de_bayern native table missing retrieved_at timestamp")
+        raise FatalContractError(f"{PROVIDER_ID} native table missing retrieved_at timestamp")
     checked_on = max_retrieved.date()
     stations = build_stations(native)
     metadata, field_catalog = project_station_metadata(native, stations)
@@ -872,48 +879,11 @@ def read_catalogue_sources(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or runtime ``de_bayern`` catalogue outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/de_bayern/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-
-    output = guard_catalogue_output_dir(args.out, args.evidence_root)
-    evidence_root = args.evidence_root.resolve(strict=True)
-
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("de_bayern catalogue publication requires explicit --build-inputs")
-
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-        station_metadata=sources.station_metadata,
-        metadata_field_catalog=sources.metadata_field_catalog,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

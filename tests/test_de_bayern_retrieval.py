@@ -16,7 +16,7 @@ from rivretrieve._internal import conversion, engine, window_planning
 from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.de_bayern import declaration as de_bayern_declaration
+from rivretrieve._internal.providers.de_bayern import plugin as de_bayern_plugin
 from rivretrieve._internal.providers.de_bayern import series as de_bayern_series
 from rivretrieve._internal.providers.de_bayern.config import DeBayernStationCodeEntry
 from rivretrieve._internal.providers.de_bayern.fetch import DeBayernRequestPlanner
@@ -276,16 +276,16 @@ def _acquire_de_bayern(
 
 
 def test_declaration_registers_live_stages_and_unified_policy() -> None:
-    assert isinstance(de_bayern_declaration.declaration.observations, LiveStages)
-    assert len(de_bayern_declaration.declaration.service_policies) == 1
-    policy = de_bayern_declaration.declaration.service_policies[0]
+    assert isinstance(de_bayern_plugin.PLUGIN.observations, LiveStages)
+    assert len(de_bayern_plugin.PLUGIN.service_policies) == 1
+    policy = de_bayern_plugin.PLUGIN.service_policies[0]
     assert policy.service_id == "de_bayern.gkd"
     assert policy.host_origins == ("https://www.gkd.bayern.de",)
     assert policy.operations == ("observations", "catalogue_capture")
     assert policy.recommendations.minimum_interval_seconds == 1.0
     assert policy.recommendations.max_in_flight == 1
     assert policy.recommendations.timeout_seconds == 60.0
-    stages = de_bayern_declaration.declaration.observations.stages
+    stages = de_bayern_plugin.PLUGIN.observations.stages
     assert stages.observation_source == "live"
 
 
@@ -848,7 +848,7 @@ def test_retained_de_bayern_retrieval_witnesses_replay_cleanly(retained_evidence
     from rivretrieve._internal.providers.de_bayern import parse as parse_mod
 
     root = retained_evidence_root / "maintenance/observations/de_bayern/retrieval"
-    codes = cfg_mod.load_station_codes(de_bayern_declaration.declaration.catalogue)
+    codes = cfg_mod.load_station_codes(de_bayern_plugin.PLUGIN.catalogue)
     cfg = cfg_mod.config()
 
     # 1. Retained 5-year historical daily witness (Kempten 11402001, 1901-1905, 1,826 rows with '--' max/min)

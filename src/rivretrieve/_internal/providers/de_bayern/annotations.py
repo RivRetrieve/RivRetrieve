@@ -19,12 +19,14 @@ from rivretrieve._internal.source_annotations import (
     SeriesAnnotationTable,
 )
 
+from .plugin import PROVIDER_ID
+
 DE_BAYERN_FLUESSE_URL = "https://www.gkd.bayern.de/de/fluesse"
 DE_BAYERN_ABFLUSS_URL = "https://www.gkd.bayern.de/de/fluesse/abfluss"
 
 DE_BAYERN_SERIES_SCHEMA = AnnotationSchema(
-    schema_id="de_bayern.series",
-    provider_id="de_bayern",
+    schema_id=f"{PROVIDER_ID}.series",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.SERIES,
     fields=(
         AnnotationField(

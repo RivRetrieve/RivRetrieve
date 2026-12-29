@@ -18,7 +18,6 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogues.native import RetrievedAt
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.de_bayern.declaration import declaration
 from rivretrieve._internal.providers.de_bayern.generate_catalogue import (
     build_catalogue,
     build_native_table,
@@ -35,6 +34,7 @@ from rivretrieve._internal.providers.de_bayern.origins import (
     VERIFIED_LICENSE,
     build_acquisition_provenance,
 )
+from rivretrieve._internal.providers.de_bayern.plugin import PLUGIN
 from rivretrieve._internal.providers.de_bayern.series import PRODUCT_SPECS
 from rivretrieve._internal.providers.de_bayern.station_metadata import project_station_metadata
 from rivretrieve._internal.providers.registration import LiveStages
@@ -148,10 +148,10 @@ def _synthetic_provenance():
 
 
 def test_declaration_is_live_stages_with_unified_service_policy() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    assert declaration.required_credentials == ()
-    assert len(declaration.service_policies) == 1
-    policy = declaration.service_policies[0]
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert PLUGIN.required_credentials == ()
+    assert len(PLUGIN.service_policies) == 1
+    policy = PLUGIN.service_policies[0]
     assert policy.service_id == "de_bayern.gkd"
     assert policy.host_origins == ("https://www.gkd.bayern.de",)
     assert policy.operations == ("observations", "catalogue_capture")
@@ -553,7 +553,7 @@ def test_packaged_catalogue_offline_discovery_and_metadata() -> None:
     assert stage_24118355["vertical_datum"] is None
     assert stage_24118355["vertical_datum_state"] == "source_silent"
 
-    station_products = pl.read_parquet(declaration.catalogue / "station_products.parquet")
+    station_products = pl.read_parquet(PLUGIN.catalogue / "station_products.parquet")
     assert station_products.height == 7_116
     assert station_products.filter(pl.col("availability") == "available").height == 4_940
     assert station_products.filter(pl.col("availability") == "unknown").height == 2_176
@@ -623,9 +623,9 @@ def test_packaged_catalogue_offline_discovery_and_metadata() -> None:
 
 def test_packaged_de_bayern_station_codes_verified_against_croissant() -> None:
     from rivretrieve._internal.providers.de_bayern.config import load_station_codes
-    from rivretrieve._internal.providers.de_bayern.declaration import declaration
+    from rivretrieve._internal.providers.de_bayern.plugin import PLUGIN
 
-    codes = load_station_codes(declaration.catalogue)
+    codes = load_station_codes(PLUGIN.catalogue)
     assert len(codes) == 593
     assert sum(1 for entry in codes.values() if entry.abfluss_slug is not None) == 529
     assert sum(1 for entry in codes.values() if entry.wasserstand_slug is not None) == 550

@@ -714,6 +714,17 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
         "uk_nrfa",
     }
     assert expected_migrated <= set(migrated_ids)
+    expected_wave3 = {
+        "ar_snih",
+        "at_ehyd",
+        "ch_foen",
+        "de_bayern",
+        "it_bolzano",
+        "it_piemonte",
+        "pe_senamhi",
+        "si_arso",
+    }
+    assert expected_wave3 <= set(migrated_ids)
 
     providers_root = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers"
     forbidden_modules = {
@@ -761,7 +772,7 @@ def test_coverage_map_derives_pilot_and_multi_country_plugins(monkeypatch: pytes
     spec.loader.exec_module(coverage_map)
 
     migrated_ids = tuple(item.provider_id for item in discover_providers() if item.kind == "plugin")
-    assert len(migrated_ids) >= 24
+    assert len(migrated_ids) >= 32
     for pid in migrated_ids:
         plugin = load_native_plugin(pid)
         assert pid not in coverage_map._LEGACY_PROVIDER_COUNTRY

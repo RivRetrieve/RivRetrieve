@@ -1,8 +1,13 @@
-"""Official Swiss catalogue and anonymous observation access."""
+"""Official Swiss FOEN / BAFU runtime provider plugin descriptor."""
+
+from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import (
     ConstraintBasis,
     OperatingRecommendation,
@@ -12,16 +17,15 @@ from rivretrieve._internal.request_policy import (
     QuotaRule,
 )
 
+PROVIDER_ID: Final[ProviderId] = ProviderId("ch_foen")
+SERVICE_ID: Final[str] = f"{PROVIDER_ID}.bafu_graphql"
+
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.ch_foen.official_config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.ch_foen.official_config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.ch_foen.official_fetch import ChFoenRequestPlanner
-    from rivretrieve._internal.providers.ch_foen.official_parse import parse as _parse
+    from .official_config import config as _config
+    from .official_config import window_declarations as _window_declarations
+    from .official_fetch import ChFoenRequestPlanner
+    from .official_parse import parse as _parse
 
     class _Stages:
         observation_source = "live"
@@ -34,7 +38,7 @@ def _load_stages() -> type:
 
 
 _BAFU_GRAPHQL_POLICY = PublisherServicePolicy(
-    service_id="ch_foen.bafu_graphql",
+    service_id=SERVICE_ID,
     host_origins=("https://data.bafu.admin.ch",),
     operations=("observations", "catalogue_capture"),
     quotas=(
@@ -62,7 +66,9 @@ _BAFU_GRAPHQL_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("CHE",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),

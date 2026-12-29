@@ -38,6 +38,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 _D48GK_TO_WGS84 = PyprojCrsConversion(
     ConversionName("d48gk_epsg3912_to_wgs84"),
     source_crs="EPSG:3912",
@@ -58,7 +60,7 @@ _D48GK_CRS = ConstantCrsConversion(
 
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("si_arso")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("sifra")),
     "latitude": Field(NativeColumn("gkx"), _D48GK_TO_WGS84),
     "longitude": Field(NativeColumn("gky"), _D48GK_TO_WGS84),
@@ -283,7 +285,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="si_arso",
+    provider_id=str(PROVIDER_ID),
     issuer="Agencija Republike Slovenije za okolje (ARSO)",
     operator="Urad za meteorologijo, hidrologijo in oceanografijo (ZDMHS)",
     evidence_description="Selected official Slovenia ARSO catalogue source",
@@ -295,7 +297,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     ),
     carrier_transformation_name="ARSO source facts to canonical {carrier}; unestablished temporal/datum meanings remain unknown",
     terms_transformation_name="Selected OPSI CC BY 4.0 license and ARSO attribution terms",
-    provider_transformation_name="RivRetrieve si_arso identity and live observation capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and live observation capabilities",
 )
 
 
@@ -320,13 +322,13 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/si_arso/official/selection.json", None),
-    ("maintenance/catalogue/si_arso/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/si_arso/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/si_arso/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/si_arso/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/si_arso/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/si_arso/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/si_arso/series.py", "source_series"),
-    ("src/rivretrieve/_internal/providers/si_arso/station_metadata.py", "project_station_metadata"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "source_series"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py", "project_station_metadata"),
 )

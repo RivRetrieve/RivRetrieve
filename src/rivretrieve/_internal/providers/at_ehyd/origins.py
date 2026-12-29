@@ -24,10 +24,12 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 CRS_EVIDENCE_URL = "https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections?f=application%2Fjson"
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("at_ehyd")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("hzbnr")),
     "latitude": Field(NativeColumn("latitude")),
     "longitude": Field(NativeColumn("longitude")),
@@ -176,7 +178,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="at_ehyd",
+    provider_id=str(PROVIDER_ID),
     issuer=(
         "Bundesministerium für Land- und Forstwirtschaft, Klima- und Umweltschutz, "
         "Regionen und Wasserwirtschaft (BMLUK)"
@@ -220,13 +222,13 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/at_ehyd/official/selection.json", None),
-    ("maintenance/catalogue/at_ehyd/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/at_ehyd/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/at_ehyd/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/at_ehyd/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/at_ehyd/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/at_ehyd/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/at_ehyd/series.py", "source_series"),
-    ("src/rivretrieve/_internal/providers/at_ehyd/station_metadata.py", "project_station_metadata"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "source_series"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py", "project_station_metadata"),
 )

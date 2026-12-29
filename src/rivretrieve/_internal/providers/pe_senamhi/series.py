@@ -6,6 +6,8 @@ from typing import Literal
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.provider_series import SeriesMapping
 
+from .plugin import PROVIDER_ID
+
 MONTHLY_LEVEL_FIELDS = frozenset(
     {
         "NIVEL_DEL_RIO_06H",
@@ -52,9 +54,9 @@ def series_mappings(subsystem: str, resolution: str | None, variable: str, unit:
         namespace = "senamhi.monthly_archive"
     else:
         raise FatalContractError("Unsupported SENAMHI series association")
-    evidence = ("catalogue:pe_senamhi:source.station_product.associations",)
+    evidence = (f"catalogue:{PROVIDER_ID}:source.station_product.associations",)
     if subsystem == "phisis":
-        evidence += ("catalogue:pe_senamhi:source.series.frequency",)
+        evidence += (f"catalogue:{PROVIDER_ID}:source.series.frequency",)
     return {
         field: SeriesMapping(
             namespace=namespace,
@@ -65,7 +67,7 @@ def series_mappings(subsystem: str, resolution: str | None, variable: str, unit:
             normalized_unit="m3/s" if variable == "FLOW" else "m",
             vertical_reference="above_sea_level" if unit == "m.s.n.m" else None,
             evidence=evidence,
-            identity_evidence=("catalogue:pe_senamhi:source.series.fields",),
+            identity_evidence=(f"catalogue:{PROVIDER_ID}:source.series.fields",),
         )
         for field in fields
     }

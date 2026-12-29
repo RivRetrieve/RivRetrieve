@@ -13,17 +13,7 @@ from rivretrieve._internal.engine import (
     SourceCoordinates,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.de_bayern.config import (
-    GKD_BASE_URL,
-    GKD_SERVICE_ID,
-    DeBayernProductCoordinates,
-    DeBayernRouteCoordinates,
-    DeBayernStationCodeEntry,
-    validate_station_id,
-)
-from rivretrieve._internal.providers.de_bayern.parse import parse_group
-from rivretrieve._internal.providers.de_bayern.series import ResolutionKind, ThemeName
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -43,7 +33,17 @@ from rivretrieve._internal.source_series import (
 )
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
-_PROVIDER_ID = ProviderId("de_bayern")
+from .config import (
+    GKD_BASE_URL,
+    GKD_SERVICE_ID,
+    DeBayernProductCoordinates,
+    DeBayernRouteCoordinates,
+    DeBayernStationCodeEntry,
+    validate_station_id,
+)
+from .parse import parse_group
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+from .series import ResolutionKind, ThemeName
 
 
 def _iso_to_german_date(iso_date: str) -> str:
@@ -56,7 +56,7 @@ def _iso_to_german_date(iso_date: str) -> str:
 
 def _query_params_for_rendered(rendered: RenderedWindow, *, resolution: str) -> dict[str, str]:
     if rendered.stop is None:
-        raise FatalContractError(f"de_bayern rendered window requires an inclusive stop: {rendered!r}")
+        raise FatalContractError(f"{_PROVIDER_ID} rendered window requires an inclusive stop: {rendered!r}")
     if resolution == "daily":
         if (
             len(rendered.start) == 4
@@ -124,21 +124,23 @@ class DeBayernRequestPlanner:
             try:
                 configured = config.products[need.product]
             except KeyError as exc:
-                raise FatalContractError(f"de_bayern product is absent from provider config: {need.product}") from exc
+                raise FatalContractError(
+                    f"{_PROVIDER_ID} product is absent from provider config: {need.product}"
+                ) from exc
             coords = configured.coordinates.value
             if not isinstance(coords, DeBayernProductCoordinates):
-                raise FatalContractError(f"de_bayern product has invalid source coordinates: {need.product}")
+                raise FatalContractError(f"{_PROVIDER_ID} product has invalid source coordinates: {need.product}")
 
             entry = self._station_codes.get(clean_station)
             slug = entry.slug_for_theme(coords.theme) if entry is not None else None
             if entry is None or slug is None:
                 reason = (
-                    f"Station {clean_station} is absent from de_bayern packaged CC BY 4.0 station_codes.json"
+                    f"Station {clean_station} is absent from {_PROVIDER_ID} packaged CC BY 4.0 station_codes.json"
                     if entry is None
-                    else f"Station {clean_station} has no eligible de_bayern {coords.theme} route in station_codes.json"
+                    else f"Station {clean_station} has no eligible {_PROVIDER_ID} {coords.theme} route in station_codes.json"
                 )
                 outcome_id = stable_id(
-                    "de_bayern",
+                    str(_PROVIDER_ID),
                     "station_codes",
                     clean_station,
                     str(need.product),
@@ -158,7 +160,7 @@ class DeBayernRequestPlanner:
                 unresolved_inventories.append(
                     InventorySnapshot(
                         snapshot_id=stable_id(
-                            "de_bayern",
+                            str(_PROVIDER_ID),
                             "station_codes-unresolved",
                             clean_station,
                             str(need.product),
@@ -167,10 +169,10 @@ class DeBayernRequestPlanner:
                         scope=need.scope,
                         members=(),
                         completeness=InventoryCompleteness.INCOMPLETE,
-                        access="Packaged de_bayern station_codes.json",
+                        access=f"Packaged {_PROVIDER_ID} station_codes.json",
                         origin="catalogue",
                         window=need.window,
-                        evidence=("catalogue:de_bayern:station_codes.json",),
+                        evidence=(f"catalogue:{_PROVIDER_ID}:station_codes.json",),
                         reason=reason,
                     )
                 )
@@ -190,7 +192,7 @@ class DeBayernRequestPlanner:
                 continue
 
             if not need.rendered:
-                raise FatalContractError(f"de_bayern product requires rendered windows: {need.product}")
+                raise FatalContractError(f"{_PROVIDER_ID} product requires rendered windows: {need.product}")
             for rendered in need.rendered:
                 group_key = (clean_station, coords.theme, coords.resolution, slug, rendered)
                 grouped_needs.setdefault(group_key, []).append(need)

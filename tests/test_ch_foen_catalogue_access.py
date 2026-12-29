@@ -5,14 +5,13 @@ import socket
 import pytest
 
 import rivretrieve as rr
-from rivretrieve._internal.providers.ch_foen.declaration import declaration
+from rivretrieve._internal.providers.ch_foen.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 
 
 def test_swiss_catalogue_has_anonymous_official_observations():
-    assert isinstance(declaration.observations, LiveStages)
-    assert declaration.public_archive_access is None
-    assert declaration.required_credentials == ()
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert PLUGIN.required_credentials == ()
 
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")

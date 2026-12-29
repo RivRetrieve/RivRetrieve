@@ -30,13 +30,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.it_bolzano.series import (
-    PROVIDER_ID,
-    SPECS_BY_PRODUCT_ID,
-    source_series,
-)
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
     InventorySnapshot,
@@ -51,6 +46,9 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID
+from .series import SPECS_BY_PRODUCT_ID, source_series
+
 ROW_CAP = 120_000
 _ZONE = ZoneInfo("Europe/Rome")
 _PAST_SAFE_MARGIN = timedelta(hours=1)
@@ -63,37 +61,39 @@ _SUFFIX_TO_OFFSET: dict[str, str] = {
 
 def _numeric_or_none(entry: dict[str, object], key: str) -> float | None:
     if key not in entry:
-        raise UnsupportedSourceStructureError(f"it_bolzano observation is missing required field {key!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation is missing required field {key!r}")
     value = entry.get(key)
     if value is None:
         return None
     if not isinstance(value, (int, float)) or isinstance(value, bool):
-        raise UnsupportedSourceStructureError(f"it_bolzano observation field {key!r} must be numeric or null")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation field {key!r} must be numeric or null")
     try:
         numeric = float(value)
     except OverflowError as error:
         raise UnsupportedSourceStructureError(
-            f"it_bolzano observation field {key!r} must be numeric or null"
+            f"{PROVIDER_ID} observation field {key!r} must be numeric or null"
         ) from error
     if not isfinite(numeric):
-        raise UnsupportedSourceStructureError(f"it_bolzano observation field {key!r} must be numeric or null")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation field {key!r} must be numeric or null")
     return numeric
 
 
 def _parse_date(label: object) -> tuple[datetime, str]:
     if not isinstance(label, str) or len(label) < 22:
-        raise UnsupportedSourceStructureError("it_bolzano observation DATE must be 'YYYY-MM-DDTHH:MM:SS{CET|CEST}'")
+        raise UnsupportedSourceStructureError(
+            f"{PROVIDER_ID} observation DATE must be 'YYYY-MM-DDTHH:MM:SS{{CET|CEST}}'"
+        )
     stamp_part = label[:19]
     suffix = label[19:]
     offset = _SUFFIX_TO_OFFSET.get(suffix)
     if offset is None or stamp_part[10] != "T":
-        raise UnsupportedSourceStructureError(f"it_bolzano observation DATE has unsupported zone suffix: {label!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation DATE has unsupported zone suffix: {label!r}")
     try:
         dt = datetime.fromisoformat(stamp_part)
     except ValueError as error:
-        raise UnsupportedSourceStructureError(f"it_bolzano observation DATE is invalid: {label!r}") from error
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation DATE is invalid: {label!r}") from error
     if dt.tzinfo is not None:
-        raise UnsupportedSourceStructureError(f"it_bolzano observation DATE must not embed an offset: {label!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation DATE must not embed an offset: {label!r}")
     return dt, offset
 
 
@@ -103,7 +103,7 @@ def _extract_columns(records: list[object]) -> tuple[list[datetime], list[float 
     time_zones: list[str] = []
     for item in records:
         if not isinstance(item, dict):
-            raise UnsupportedSourceStructureError("it_bolzano observation must be a JSON object")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation must be a JSON object")
         entry = cast("dict[str, object]", item)
         dt, offset = _parse_date(entry.get("DATE"))
         times.append(dt)
@@ -114,7 +114,7 @@ def _extract_columns(records: list[object]) -> tuple[list[datetime], list[float 
 
 def _default_scope(payload: Payload, station: str, product: ProductId) -> SeriesScope:
     return payload.scope or SeriesScope(
-        provider_ids=(PROVIDER_ID,),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(station,),
         product_ids=(str(product),),
     )
@@ -128,7 +128,7 @@ def _resolve_definition(payload: Payload, station: str, product: ProductId) -> S
         item for item in payload.known_series if item.station_id == station and item.product_id == str(product)
     )
     if len(matches) > 1:
-        raise FatalContractError("it_bolzano payload matches more than one known source series")
+        raise FatalContractError(f"{PROVIDER_ID} payload matches more than one known source series")
     if matches:
         return matches[0]
     try:
@@ -203,15 +203,15 @@ def _parse_records(payload: Payload, station: str, product: ProductId) -> Parsed
     try:
         document = json.loads(payload.content)
     except (ValueError, UnicodeDecodeError) as error:
-        raise UnsupportedSourceStructureError("it_bolzano response is not valid JSON") from error
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response is not valid JSON") from error
     if not isinstance(document, list):
-        raise UnsupportedSourceStructureError("it_bolzano response is not a JSON array")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response is not a JSON array")
     records = cast("list[object]", document)
     del document
 
     if len(records) >= ROW_CAP:
         raise UnsupportedSourceStructureError(
-            f"it_bolzano v1/timeseries response returned {len(records)} rows (>= {ROW_CAP} silent truncation cap)"
+            f"{PROVIDER_ID} v1/timeseries response returned {len(records)} rows (>= {ROW_CAP} silent truncation cap)"
         )
 
     window = SeriesWindow(
@@ -235,7 +235,7 @@ def _parse_records(payload: Payload, station: str, product: ProductId) -> Parsed
         return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,))
 
     if len(definition.facts) != 1:
-        raise FatalContractError("it_bolzano source series requires exactly one physical-fact segment")
+        raise FatalContractError(f"{PROVIDER_ID} source series requires exactly one physical-fact segment")
     fact = definition.facts[0]
     decision = admission(fact)
     scope = _default_scope(payload, station, product)
@@ -297,7 +297,7 @@ def _parse_records(payload: Payload, station: str, product: ProductId) -> Parsed
             )
             return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (definition,), (inventory,), (outcome,))
 
-        reason = "Empty near-realtime or future it_bolzano response does not establish interval coverage"
+        reason = f"Empty near-realtime or future {PROVIDER_ID} response does not establish interval coverage"
         outcome = RetrievalOutcome(
             outcome_id=stable_id(payload.acquisition_id, definition.series_id, fact.facts_id, "empty-unresolved"),
             series_id=definition.series_id,
@@ -334,7 +334,7 @@ def _parse_records(payload: Payload, station: str, product: ProductId) -> Parsed
     )
     bounds = _covered_bounds(window, times, retrieved)
     if bounds is None:
-        reason = "Returned it_bolzano observations lie outside the requested window"
+        reason = f"Returned {PROVIDER_ID} observations lie outside the requested window"
         outcome = RetrievalOutcome(
             outcome_id=stable_id(payload.acquisition_id, definition.series_id, fact.facts_id, "outside-window"),
             series_id=definition.series_id,
@@ -436,7 +436,7 @@ def _failed_parsed(payload: Payload, station: str, product: ProductId, reason: s
             "product_id": str(product),
             "outcome_id": outcome_id,
         },
-        provider_id=ProviderId(PROVIDER_ID),
+        provider_id=PROVIDER_ID,
     )
     return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,), (issue,))
 
@@ -451,11 +451,11 @@ def parse_records(payload: Payload, station: str, product: ProductId) -> ParsedS
 
 def _validated_station_product(payload: Payload, config: ProviderConfig) -> tuple[str, ProductId]:
     if len(payload.station_products) != 1:
-        raise FatalContractError("it_bolzano payload requires exactly one station and product")
+        raise FatalContractError(f"{PROVIDER_ID} payload requires exactly one station and product")
     station, product = payload.station_products[0]
     coordinates = payload.source_coordinates.value
     if product not in config.products or config.products[product].coordinates.value != coordinates:
-        raise FatalContractError("it_bolzano payload contradicts configured product coordinates")
+        raise FatalContractError(f"{PROVIDER_ID} payload contradicts configured product coordinates")
     return station, product
 
 

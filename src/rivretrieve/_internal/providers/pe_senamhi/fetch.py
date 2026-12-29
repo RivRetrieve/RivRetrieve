@@ -20,13 +20,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.pe_senamhi.parse import interpret_planned_group
-from rivretrieve._internal.providers.pe_senamhi.series import (
-    SenamhiSourceCoordinates as SenamhiSourceCoordinates,
-)
-from rivretrieve._internal.providers.pe_senamhi.series import (
-    series_mappings,
-)
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -35,6 +28,15 @@ from rivretrieve._internal.request_planning import (
     PlannedObservationRequest,
 )
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
+
+from .parse import interpret_planned_group
+from .plugin import PROVIDER_ID, SERVICE_ID
+from .series import (
+    SenamhiSourceCoordinates as SenamhiSourceCoordinates,
+)
+from .series import (
+    series_mappings,
+)
 
 
 def window_declaration(coordinates: SenamhiSourceCoordinates) -> WindowDeclaration:
@@ -98,7 +100,7 @@ class PeSenamhiRequestPlanner:
             head_route = config.products[consumers[0].product].coordinates.value
             assert isinstance(head_route, SenamhiSourceCoordinates)
             targets = tuple(
-                mapping.source_series("pe_senamhi", station, consumer.product)
+                mapping.source_series(str(PROVIDER_ID), station, consumer.product)
                 for consumer in consumers
                 for route in (config.products[consumer.product].coordinates.value,)
                 if isinstance(route, SenamhiSourceCoordinates)
@@ -111,7 +113,7 @@ class PeSenamhiRequestPlanner:
                     source_coordinates=SourceCoordinates(head_route),
                     fetch_window=window.bounds,
                     failure_targets=targets,
-                    service_id="pe_senamhi.api",
+                    service_id=SERVICE_ID,
                     interpret_group=interpret_planned_group,
                 )
             )

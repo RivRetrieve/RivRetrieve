@@ -23,7 +23,8 @@ from rivretrieve._internal.engine import (
     ZoneValue,
 )
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.it_piemonte.series import (
+
+from .series import (
     PRODUCT_SPECS,
     ItPiemonteProductSpec,
 )

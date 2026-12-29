@@ -36,6 +36,8 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID
+
 if TYPE_CHECKING:
     from rivretrieve._internal.catalogues.source_series import SourceDescription
 
@@ -88,19 +90,19 @@ TARGET_UNITS: dict[str, str] = {
 }
 
 _ARCHIVE_DAILY_EVIDENCE = (
-    "catalogue:si_arso:source.station_product.archive_daily_witnesses",
-    "catalogue:si_arso:source.product.archive_methodology",
+    f"catalogue:{PROVIDER_ID}:source.station_product.archive_daily_witnesses",
+    f"catalogue:{PROVIDER_ID}:source.product.archive_methodology",
 )
 _ARCHIVE_MONTHLY_EXTREMES_EVIDENCE = (
-    "catalogue:si_arso:source.station_product.archive_monthly_extremes_witnesses",
-    "catalogue:si_arso:source.product.monthly_extremes_units_and_definitions",
-    "catalogue:si_arso:source.product.archive_methodology",
+    f"catalogue:{PROVIDER_ID}:source.station_product.archive_monthly_extremes_witnesses",
+    f"catalogue:{PROVIDER_ID}:source.product.monthly_extremes_units_and_definitions",
+    f"catalogue:{PROVIDER_ID}:source.product.archive_methodology",
 )
 _AMP_EVIDENCE = (
-    "catalogue:si_arso:source.station_product.amp_telemetry_witnesses",
-    "catalogue:si_arso:source.product.amp_operational_semantics",
+    f"catalogue:{PROVIDER_ID}:source.station_product.amp_telemetry_witnesses",
+    f"catalogue:{PROVIDER_ID}:source.product.amp_operational_semantics",
 )
-_GAUGE_ZERO_EVIDENCE = ("catalogue:si_arso:source.station.gauge_zero_definition",)
+_GAUGE_ZERO_EVIDENCE = (f"catalogue:{PROVIDER_ID}:source.station.gauge_zero_definition",)
 
 
 def _known_many(value: str, *evidence: str) -> EvidenceFact:
@@ -340,7 +342,7 @@ SPECS_BY_AMP_ROUTE: dict[tuple[str, str], SiArsoProductSpec] = {
 def validate_station_id(station: str) -> str:
     """Validate canonical 4-digit ASCII ARSO gauging station identifier."""
     if len(station) != 4 or not station.isascii() or not station.isdigit():
-        raise FatalContractError(f"si_arso station_id must be a 4-digit ASCII code: {station!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be a 4-digit ASCII code: {station!r}")
     return station
 
 
@@ -403,12 +405,12 @@ def product_physical_facts(
     """Construct admission-validated ``PhysicalFacts`` for one ``si_arso`` product."""
     spec = SPECS_BY_PRODUCT_ID.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported si_arso product_id: {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id: {product_id!r}")
 
     resolved_unit = spec.source_unit if source_unit is None else source_unit.strip()
     if resolved_unit != spec.source_unit:
         raise FatalContractError(
-            f"si_arso product {product_id!r} requires source unit {spec.source_unit!r}, got {resolved_unit!r}"
+            f"{PROVIDER_ID} product {product_id!r} requires source unit {spec.source_unit!r}, got {resolved_unit!r}"
         )
 
     resolved_frequency = (
@@ -445,7 +447,7 @@ def product_physical_facts(
     facts = facts.model_copy(update={"facts_id": stable_id(facts.model_dump_json(exclude={"facts_id"}))})
     decision = admission(facts)
     if decision.status != "supported" or decision.target_unit != spec.target_unit:
-        raise FatalContractError(f"si_arso product {product_id!r} failed admission: {decision.reason}")
+        raise FatalContractError(f"{PROVIDER_ID} product {product_id!r} failed admission: {decision.reason}")
     return facts
 
 
@@ -468,7 +470,7 @@ def source_series(
     clean_station = validate_station_id(station)
     spec = SPECS_BY_PRODUCT_ID.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported si_arso product_id: {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id: {product_id!r}")
     identity = product_identity(spec, origin=origin, evidence=identity_evidence)
     facts = product_physical_facts(
         product_id,
@@ -478,8 +480,8 @@ def source_series(
         stage_reference_evidence=stage_reference_evidence,
     )
     return SourceSeries(
-        series_id=stable_id("si_arso", clean_station, identity.namespace, identity.published_id),
-        provider_id="si_arso",
+        series_id=stable_id(str(PROVIDER_ID), clean_station, identity.namespace, identity.published_id),
+        provider_id=str(PROVIDER_ID),
         station_id=clean_station,
         product_id=spec.product_id,
         identity=identity,
@@ -498,14 +500,14 @@ def build_source_descriptions(
     for product_id, station_ids in grouped_stations:
         spec = SPECS_BY_PRODUCT_ID.get(product_id)
         if spec is None:
-            raise FatalContractError(f"Unsupported si_arso product_id in associations: {product_id!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id in associations: {product_id!r}")
         if not station_ids:
-            raise FatalContractError(f"Empty station group for si_arso product {product_id!r}")
+            raise FatalContractError(f"Empty station group for {PROVIDER_ID} product {product_id!r}")
         if spec.amp_cadence == "t_1":
             frequencies = {station_amp_t1_frequency(station_id) for station_id in station_ids}
             if len(frequencies) != 1:
                 raise FatalContractError(
-                    f"si_arso {product_id!r} station group mixes AMP t_1 frequencies: {sorted(frequencies)}"
+                    f"{PROVIDER_ID} {product_id!r} station group mixes AMP t_1 frequencies: {sorted(frequencies)}"
                 )
         identity = product_identity(spec, origin="catalogue")
         facts = product_physical_facts(product_id, station=station_ids[0])

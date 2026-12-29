@@ -8,33 +8,30 @@ import polars as pl
 
 from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.native import NativeTable
-from rivretrieve._internal.catalogues.station_metadata import merge_scoped_station_metadata
+from rivretrieve._internal.catalogues.station_metadata import (
+    merge_scoped_station_metadata,
+    scope_native_station_metadata,
+)
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.de_bayern.origins import (
+
+from .origins import (
     HYDROMETRIC_METADATA_FIELDS,
     MAP_POINTER_METADATA_FIELDS,
     SHARED_STAMMDATEN_METADATA_FIELDS,
     WT_ONLY_METADATA_FIELDS,
 )
+from .plugin import PROVIDER_ID
 
 
 def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> tuple[pl.DataFrame, list[dict[str, Any]]]:
     """Project GKD Bayern v4 station metadata across map-pointer, hydrometric, and WT-only scopes."""
-    if stations.schema.get("station_id") != pl.String or (
-        "provider_id" in stations.columns
-        and stations.filter(pl.col("provider_id").is_null() | (pl.col("provider_id") != "de_bayern")).height
-    ):
-        raise FatalContractError("GKD Bayern station metadata requires canonical de_bayern station identities")
-    identities = stations["station_id"].to_list()
-    if any(not item for item in identities) or len(set(identities)) != len(identities):
-        raise FatalContractError("GKD Bayern station metadata has invalid or duplicate canonical identities")
-    required_cols = {"station_id", "stammdaten_source"}
-    if not required_cols <= set(native.data.columns):
-        raise FatalContractError("GKD Bayern native table lacks required station_id / stammdaten_source columns")
-
-    scoped = native.data.join(stations.select("station_id"), on="station_id", how="semi")
-    if scoped.height != stations.height:
-        raise FatalContractError("Canonical GKD Bayern station has no native metadata identity")
+    scoped = scope_native_station_metadata(
+        str(PROVIDER_ID),
+        native,
+        stations,
+        native_key="station_id",
+        required_columns=("stammdaten_source",),
+    )
 
     invalid_sources = set(scoped["stammdaten_source"].to_list()) - {"w", "q", "wt"}
     if invalid_sources:
@@ -46,7 +43,7 @@ def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> tup
     origin = Field(NativeColumn("station_id"))
 
     return merge_scoped_station_metadata(
-        "de_bayern",
+        str(PROVIDER_ID),
         stations,
         (
             ("gkd_map_pointer", all_native, origin, MAP_POINTER_METADATA_FIELDS),

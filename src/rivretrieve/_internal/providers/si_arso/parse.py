@@ -16,27 +16,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, narrow_payload_for_pair
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.si_arso.annotations import SI_ARSO_SERIES_SCHEMA
-from rivretrieve._internal.providers.si_arso.config import (
-    SiArsoAmpCoordinates,
-    SiArsoArchiveCoordinates,
-    SiArsoRouteCoordinates,
-)
-from rivretrieve._internal.providers.si_arso.series import (
-    ARCHIVE_MISSING_DATUM_MARKERS,
-    DEFERRED_AMP_COLUMNS,
-    DEFERRED_EKS_PREFIXES,
-    DEFERRED_ODDO_COLUMNS,
-    SPECS_BY_AMP_ROUTE,
-    SPECS_BY_ARCHIVE_COLUMN,
-    SPECS_BY_EKS_PREFIX,
-    SPECS_BY_PRODUCT_ID,
-    SiArsoProductSpec,
-    source_series,
-    validate_station_id,
-)
 from rivretrieve._internal.source_annotations import (
     SERIES_STRUCTURAL_SCHEMA,
     AnnotationBundle,
@@ -56,14 +37,34 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("si_arso")
+from .annotations import SI_ARSO_SERIES_SCHEMA
+from .config import (
+    SiArsoAmpCoordinates,
+    SiArsoArchiveCoordinates,
+    SiArsoRouteCoordinates,
+)
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+from .series import (
+    ARCHIVE_MISSING_DATUM_MARKERS,
+    DEFERRED_AMP_COLUMNS,
+    DEFERRED_EKS_PREFIXES,
+    DEFERRED_ODDO_COLUMNS,
+    SPECS_BY_AMP_ROUTE,
+    SPECS_BY_ARCHIVE_COLUMN,
+    SPECS_BY_EKS_PREFIX,
+    SPECS_BY_PRODUCT_ID,
+    SiArsoProductSpec,
+    source_series,
+    validate_station_id,
+)
+
 _ONE_US = timedelta(microseconds=1)
 _AMP_ZONE = "+01:00"
 
 
 def _parse_dmy_date(token: str, row_num: int) -> date:
     if len(token) != 10 or token[2] != "." or token[5] != ".":
-        raise UnsupportedSourceStructureError(f"si_arso archive row {row_num} has invalid Datum {token!r}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} archive row {row_num} has invalid Datum {token!r}")
     day_s, month_s, year_s = token[0:2], token[3:5], token[6:10]
     if not (
         day_s.isascii()
@@ -73,42 +74,44 @@ def _parse_dmy_date(token: str, row_num: int) -> date:
         and year_s.isascii()
         and year_s.isdigit()
     ):
-        raise UnsupportedSourceStructureError(f"si_arso archive row {row_num} has non-numeric Datum {token!r}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} archive row {row_num} has non-numeric Datum {token!r}")
     try:
         return date(int(year_s), int(month_s), int(day_s))
     except ValueError as error:
         raise UnsupportedSourceStructureError(
-            f"si_arso archive row {row_num} has invalid calendar Datum {token!r}"
+            f"{_PROVIDER_ID} archive row {row_num} has invalid calendar Datum {token!r}"
         ) from error
 
 
 def _parse_dmy_hm(token: str, row_num: int, context: str) -> datetime:
     if len(token) != 16 or token[2] != "." or token[5] != "." or token[10] != " " or token[13] != ":":
-        raise UnsupportedSourceStructureError(f"si_arso {context} row {row_num} has invalid timestamp {token!r}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} {context} row {row_num} has invalid timestamp {token!r}")
     parts = (token[0:2], token[3:5], token[6:10], token[11:13], token[14:16])
     if any(not (part.isascii() and part.isdigit()) for part in parts):
-        raise UnsupportedSourceStructureError(f"si_arso {context} row {row_num} has non-numeric timestamp {token!r}")
+        raise UnsupportedSourceStructureError(
+            f"{_PROVIDER_ID} {context} row {row_num} has non-numeric timestamp {token!r}"
+        )
     day, month, year, hour, minute = (int(part) for part in parts)
     try:
         return datetime(year, month, day, hour, minute)
     except ValueError as error:
         raise UnsupportedSourceStructureError(
-            f"si_arso {context} row {row_num} has invalid datetime {token!r}"
+            f"{_PROVIDER_ID} {context} row {row_num} has invalid datetime {token!r}"
         ) from error
 
 
 def _parse_finite_float(token: str, row_num: int, context: str) -> float:
     stripped = token.strip()
     if "_" in stripped:
-        raise UnsupportedSourceStructureError(f"si_arso {context} row {row_num} has non-numeric value {token!r}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} {context} row {row_num} has non-numeric value {token!r}")
     try:
         number = float(stripped)
     except ValueError as error:
         raise UnsupportedSourceStructureError(
-            f"si_arso {context} row {row_num} has non-numeric value {token!r}"
+            f"{_PROVIDER_ID} {context} row {row_num} has non-numeric value {token!r}"
         ) from error
     if not isfinite(number):
-        raise UnsupportedSourceStructureError(f"si_arso {context} row {row_num} has non-finite value {token!r}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} {context} row {row_num} has non-finite value {token!r}")
     return number
 
 
@@ -131,7 +134,9 @@ class _PodatkiTableParser(HTMLParser):
             classes = dict(attrs).get("class") or ""
             if not self._in_table and "podatki" in classes.split():
                 if self.found_table:
-                    raise UnsupportedSourceStructureError("si_arso amp page contains multiple table.podatki elements")
+                    raise UnsupportedSourceStructureError(
+                        f"{_PROVIDER_ID} amp page contains multiple table.podatki elements"
+                    )
                 self._in_table = True
                 self._table_depth = 1
                 self.found_table = True
@@ -271,7 +276,7 @@ def _parse_archive_daily(
     try:
         text = payload.content.decode("utf-8-sig")
     except UnicodeDecodeError as error:
-        raise UnsupportedSourceStructureError("si_arso archive_daily payload is not valid UTF-8") from error
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} archive_daily payload is not valid UTF-8") from error
 
     csv_stream = io.StringIO(text)
     del text
@@ -279,18 +284,20 @@ def _parse_archive_daily(
     try:
         header = next(reader, None)
     except csv.Error as error:
-        raise UnsupportedSourceStructureError(f"si_arso archive_daily CSV could not be decoded: {error}") from error
+        raise UnsupportedSourceStructureError(
+            f"{_PROVIDER_ID} archive_daily CSV could not be decoded: {error}"
+        ) from error
     if not header or header[0] != "Datum":
-        raise UnsupportedSourceStructureError("si_arso archive_daily CSV lacks leading Datum column")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} archive_daily CSV lacks leading Datum column")
 
     col_index: dict[str, int] = {}
     for idx, col in enumerate(header[1:], 1):
         if col in col_index:
-            raise UnsupportedSourceStructureError(f"si_arso archive_daily CSV has duplicate column {col!r}")
+            raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} archive_daily CSV has duplicate column {col!r}")
         if col in DEFERRED_ODDO_COLUMNS or col in SPECS_BY_ARCHIVE_COLUMN:
             col_index[col] = idx
             continue
-        raise UnsupportedSourceStructureError(f"si_arso archive_daily CSV has unsupported column {col!r}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} archive_daily CSV has unsupported column {col!r}")
 
     req_cols = [
         (product, spec, col_index.get(spec.archive_column))
@@ -307,18 +314,20 @@ def _parse_archive_daily(
     try:
         parsed_rows = list(enumerate(reader, start=2))
     except csv.Error as error:
-        raise UnsupportedSourceStructureError(f"si_arso archive_daily CSV could not be decoded: {error}") from error
+        raise UnsupportedSourceStructureError(
+            f"{_PROVIDER_ID} archive_daily CSV could not be decoded: {error}"
+        ) from error
     for row_num, raw_row in parsed_rows:
         if not raw_row:
             continue
         if len(raw_row) > header_len:
             raise UnsupportedSourceStructureError(
-                f"si_arso archive_daily row {row_num} has {len(raw_row)} cells, exceeding {header_len}"
+                f"{_PROVIDER_ID} archive_daily row {row_num} has {len(raw_row)} cells, exceeding {header_len}"
             )
         cur_date = _parse_dmy_date(raw_row[0].strip(), row_num)
         if prev_date is not None and cur_date <= prev_date:
             raise UnsupportedSourceStructureError(
-                f"si_arso archive_daily row {row_num} Datum {cur_date.isoformat()} is not strictly increasing"
+                f"{_PROVIDER_ID} archive_daily row {row_num} Datum {cur_date.isoformat()} is not strictly increasing"
             )
         prev_date = cur_date
         ts = datetime(cur_date.year, cur_date.month, cur_date.day)
@@ -367,7 +376,7 @@ def _parse_archive_daily(
                 column_absent=True,
                 inventory_completeness=InventoryCompleteness.INCOMPLETE,
                 incomplete_reason=(
-                    f"si_arso archive_daily CSV for {station} publishes no observations for {spec.archive_column!r}"
+                    f"{_PROVIDER_ID} archive_daily CSV for {station} publishes no observations for {spec.archive_column!r}"
                 ),
             )
             continue
@@ -395,7 +404,9 @@ def _parse_archive_monthly_extremes(
     try:
         text = payload.content.decode("utf-8-sig")
     except UnicodeDecodeError as error:
-        raise UnsupportedSourceStructureError("si_arso archive_monthly_extremes payload is not valid UTF-8") from error
+        raise UnsupportedSourceStructureError(
+            f"{_PROVIDER_ID} archive_monthly_extremes payload is not valid UTF-8"
+        ) from error
 
     csv_stream = io.StringIO(text)
     del text
@@ -404,28 +415,32 @@ def _parse_archive_monthly_extremes(
         header = next(reader, None)
     except csv.Error as error:
         raise UnsupportedSourceStructureError(
-            f"si_arso archive_monthly_extremes CSV could not be decoded: {error}"
+            f"{_PROVIDER_ID} archive_monthly_extremes CSV could not be decoded: {error}"
         ) from error
     if not header or len(header) < 2 or header[0] != "Leto" or header[1] != "Mesec" or (len(header) - 2) % 2 != 0:
-        raise UnsupportedSourceStructureError("si_arso archive_monthly_extremes CSV lacks Leto;Mesec paired headers")
+        raise UnsupportedSourceStructureError(
+            f"{_PROVIDER_ID} archive_monthly_extremes CSV lacks Leto;Mesec paired headers"
+        )
 
     prefix_indices: dict[str, tuple[int, int]] = {}
     for offset in range(2, len(header), 2):
         d_hdr, v_hdr = header[offset], header[offset + 1]
         if not d_hdr.endswith("_datum") or not v_hdr.endswith("_vrednost"):
             raise UnsupportedSourceStructureError(
-                f"si_arso archive_monthly_extremes CSV has unpaired headers {d_hdr!r}, {v_hdr!r}"
+                f"{_PROVIDER_ID} archive_monthly_extremes CSV has unpaired headers {d_hdr!r}, {v_hdr!r}"
             )
         prefix = d_hdr[:-6]
         if prefix != v_hdr[:-9]:
             raise UnsupportedSourceStructureError(
-                f"si_arso archive_monthly_extremes CSV header pair mismatch: {d_hdr!r} vs {v_hdr!r}"
+                f"{_PROVIDER_ID} archive_monthly_extremes CSV header pair mismatch: {d_hdr!r} vs {v_hdr!r}"
             )
         if prefix in prefix_indices:
-            raise UnsupportedSourceStructureError(f"si_arso archive_monthly_extremes CSV duplicates {prefix!r}")
+            raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} archive_monthly_extremes CSV duplicates {prefix!r}")
         base_prefix = prefix.rsplit("_", 1)[0]
         if prefix not in SPECS_BY_EKS_PREFIX and base_prefix not in DEFERRED_EKS_PREFIXES:
-            raise UnsupportedSourceStructureError(f"si_arso archive_monthly_extremes CSV has unsupported {prefix!r}")
+            raise UnsupportedSourceStructureError(
+                f"{_PROVIDER_ID} archive_monthly_extremes CSV has unsupported {prefix!r}"
+            )
         prefix_indices[prefix] = (offset, offset + 1)
 
     req_cols = [
@@ -444,29 +459,29 @@ def _parse_archive_monthly_extremes(
         parsed_rows = list(enumerate(reader, start=2))
     except csv.Error as error:
         raise UnsupportedSourceStructureError(
-            f"si_arso archive_monthly_extremes CSV could not be decoded: {error}"
+            f"{_PROVIDER_ID} archive_monthly_extremes CSV could not be decoded: {error}"
         ) from error
     for row_num, raw_row in parsed_rows:
         if not raw_row:
             continue
         if len(raw_row) < 2 or len(raw_row) > header_len:
             raise UnsupportedSourceStructureError(
-                f"si_arso archive_monthly_extremes row {row_num} has invalid length {len(raw_row)}"
+                f"{_PROVIDER_ID} archive_monthly_extremes row {row_num} has invalid length {len(raw_row)}"
             )
         year_s, month_s = raw_row[0].strip(), raw_row[1].strip()
         if not (year_s.isascii() and year_s.isdigit() and month_s.isascii() and month_s.isdigit()):
             raise UnsupportedSourceStructureError(
-                f"si_arso archive_monthly_extremes row {row_num} has non-numeric Leto/Mesec: {year_s!r}/{month_s!r}"
+                f"{_PROVIDER_ID} archive_monthly_extremes row {row_num} has non-numeric Leto/Mesec: {year_s!r}/{month_s!r}"
             )
         year, month = int(year_s), int(month_s)
         if not (1800 <= year <= 2100 and 1 <= month <= 12):
             raise UnsupportedSourceStructureError(
-                f"si_arso archive_monthly_extremes row {row_num} out-of-range Leto/Mesec: {(year, month)!r}"
+                f"{_PROVIDER_ID} archive_monthly_extremes row {row_num} out-of-range Leto/Mesec: {(year, month)!r}"
             )
         ym = (year, month)
         if prev_ym is not None and ym <= prev_ym:
             raise UnsupportedSourceStructureError(
-                f"si_arso archive_monthly_extremes row {row_num} Leto/Mesec {ym!r} is not strictly increasing"
+                f"{_PROVIDER_ID} archive_monthly_extremes row {row_num} Leto/Mesec {ym!r} is not strictly increasing"
             )
         prev_ym = ym
         row_len = len(raw_row)
@@ -479,7 +494,7 @@ def _parse_archive_monthly_extremes(
             try:
                 if (d_tok in ARCHIVE_MISSING_DATUM_MARKERS) != (v_tok in ARCHIVE_MISSING_DATUM_MARKERS):
                     raise UnsupportedSourceStructureError(
-                        f"si_arso archive_monthly_extremes row {row_num} {spec.eks_prefix} has unpaired datum/value: "
+                        f"{_PROVIDER_ID} archive_monthly_extremes row {row_num} {spec.eks_prefix} has unpaired datum/value: "
                         f"({d_tok!r}, {v_tok!r})"
                     )
                 if d_tok in ARCHIVE_MISSING_DATUM_MARKERS:
@@ -487,7 +502,7 @@ def _parse_archive_monthly_extremes(
                 ts = _parse_dmy_hm(d_tok, row_num, f"archive_monthly_extremes({spec.eks_prefix})")
                 if (ts.year, ts.month) != ym:
                     raise UnsupportedSourceStructureError(
-                        f"si_arso archive_monthly_extremes row {row_num} {spec.eks_prefix} timestamp {d_tok!r} "
+                        f"{_PROVIDER_ID} archive_monthly_extremes row {row_num} {spec.eks_prefix} timestamp {d_tok!r} "
                         f"lies outside month {ym!r}"
                     )
                 val = _parse_finite_float(v_tok, row_num, f"archive_monthly_extremes({spec.eks_prefix})")
@@ -527,7 +542,7 @@ def _parse_archive_monthly_extremes(
                 column_absent=True,
                 inventory_completeness=InventoryCompleteness.INCOMPLETE,
                 incomplete_reason=(
-                    f"si_arso archive_monthly_extremes CSV for {station} publishes no observations for {spec.eks_prefix!r}"
+                    f"{_PROVIDER_ID} archive_monthly_extremes CSV for {station} publishes no observations for {spec.eks_prefix!r}"
                 ),
             )
             continue
@@ -557,23 +572,23 @@ def _parse_amp(
     try:
         html_text = payload.content.decode("utf-8")
     except UnicodeDecodeError as error:
-        raise UnsupportedSourceStructureError("si_arso amp HTML response is not valid UTF-8") from error
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} amp HTML response is not valid UTF-8") from error
 
     parser = _PodatkiTableParser()
     parser.feed(html_text)
     del html_text
     if not parser.found_table or len(parser.rows) < 2:
-        raise UnsupportedSourceStructureError("si_arso amp HTML response lacks populated table.podatki rows")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} amp HTML response lacks populated table.podatki rows")
 
     header = parser.rows[0]
     if not header or header[0] != "Datum":
-        raise UnsupportedSourceStructureError("si_arso amp table.podatki lacks leading Datum header")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} amp table.podatki lacks leading Datum header")
 
     col_index: dict[str, int] = {}
     in_scope_cols: set[str] = set()
     for idx, col in enumerate(header[1:], 1):
         if col in col_index:
-            raise UnsupportedSourceStructureError(f"si_arso amp table.podatki duplicates column {col!r}")
+            raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} amp table.podatki duplicates column {col!r}")
         if (route.amp_cadence, col) in SPECS_BY_AMP_ROUTE:
             col_index[col] = idx
             in_scope_cols.add(col)
@@ -581,7 +596,7 @@ def _parse_amp(
         if col in DEFERRED_AMP_COLUMNS:
             col_index[col] = idx
             continue
-        raise UnsupportedSourceStructureError(f"si_arso amp table.podatki has unsupported column {col!r}")
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} amp table.podatki has unsupported column {col!r}")
 
     expected_len = len(header)
     parser_rows = parser.rows[1:]
@@ -592,7 +607,7 @@ def _parse_amp(
     for row_num, cells in enumerate(parser_rows, start=2):
         if len(cells) != expected_len:
             raise UnsupportedSourceStructureError(
-                f"si_arso amp table row {row_num} has {len(cells)} cells; expected {expected_len}"
+                f"{_PROVIDER_ID} amp table row {row_num} has {len(cells)} cells; expected {expected_len}"
             )
         ts = _parse_dmy_hm(cells[0], row_num, f"amp({route.amp_cadence})")
         parsed_times.append(ts)
@@ -607,7 +622,7 @@ def _parse_amp(
                 existing = values_by_col[col].get(ts)
                 if existing is not None and existing != val:
                     raise UnsupportedSourceStructureError(
-                        f"si_arso amp table {col!r} has conflicting values at {ts.isoformat()}"
+                        f"{_PROVIDER_ID} amp table {col!r} has conflicting values at {ts.isoformat()}"
                     )
             except UnsupportedSourceStructureError as error:
                 col_errors[col] = str(error)
@@ -660,7 +675,7 @@ def _parse_amp(
                 coverage_mode="observations",
                 inventory_completeness=InventoryCompleteness.INCOMPLETE,
                 incomplete_reason=(
-                    f"si_arso amp/{route.amp_cadence} HTML table has no numeric observations for {spec.amp_column!r}"
+                    f"{_PROVIDER_ID} amp/{route.amp_cadence} HTML table has no numeric observations for {spec.amp_column!r}"
                 ),
             )
             continue
@@ -679,7 +694,7 @@ def _parse_amp(
             coverage_mode="observations",
             inventory_completeness=InventoryCompleteness.INCOMPLETE,
             incomplete_reason=(
-                f"si_arso amp/{route.amp_cadence} HTML table exposes only a rolling buffer "
+                f"{_PROVIDER_ID} amp/{route.amp_cadence} HTML table exposes only a rolling buffer "
                 "and does not establish historical coverage or station-wide completeness"
             ),
         )
@@ -730,7 +745,7 @@ def _failed_payload_result(
                 scope=scope.model_copy(update={"station_ids": (station,), "product_ids": (str(product),)}),
                 members=(definition.series_id,),
                 completeness=InventoryCompleteness.INCOMPLETE,
-                access=f"ARSO si_arso {spec.stream} response",
+                access=f"ARSO {_PROVIDER_ID} {spec.stream} response",
                 origin="response",
                 acquired_at=retrieved,
                 window=window,
@@ -768,17 +783,17 @@ def _validated_product_route(
     provider_config: ProviderConfig,
 ) -> SiArsoRouteCoordinates:
     if not isinstance(route, SiArsoRouteCoordinates):
-        raise FatalContractError(f"si_arso payload has invalid route coordinates: {route!r}")
+        raise FatalContractError(f"{_PROVIDER_ID} payload has invalid route coordinates: {route!r}")
     try:
         configured = provider_config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"si_arso product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{_PROVIDER_ID} product is absent from provider config: {product}") from error
     if route.stream == "amp":
         if not isinstance(configured, SiArsoAmpCoordinates) or configured.amp_cadence != route.amp_cadence:
-            raise FatalContractError(f"si_arso product {product!r} contradicts amp route {route!r}")
+            raise FatalContractError(f"{_PROVIDER_ID} product {product!r} contradicts amp route {route!r}")
     else:
         if not isinstance(configured, SiArsoArchiveCoordinates) or configured.b_flag != route.b_flag:
-            raise FatalContractError(f"si_arso product {product!r} contradicts archive route {route!r}")
+            raise FatalContractError(f"{_PROVIDER_ID} product {product!r} contradicts archive route {route!r}")
     return route
 
 
@@ -819,7 +834,7 @@ def _build_pair_parsed_series(
                     scope=pair_scope,
                     members=(),
                     completeness=InventoryCompleteness.COMPLETE,
-                    access=f"ARSO si_arso amp/{route.amp_cadence} table.podatki",
+                    access=f"ARSO {_PROVIDER_ID} amp/{route.amp_cadence} table.podatki",
                     origin="response",
                     acquired_at=retrieved,
                     window=window,
@@ -853,7 +868,7 @@ def _build_pair_parsed_series(
                     )
                 )
         else:
-            reason = res.incomplete_reason or f"si_arso archive response lacks {product!r}"
+            reason = res.incomplete_reason or f"{_PROVIDER_ID} archive response lacks {product!r}"
             outcomes.append(
                 _build_unresolved_outcome(
                     acquisition_id=pair_payload.acquisition_id,
@@ -873,7 +888,7 @@ def _build_pair_parsed_series(
                     scope=pair_scope,
                     members=(),
                     completeness=InventoryCompleteness.INCOMPLETE,
-                    access=f"ARSO si_arso {spec.stream} CSV",
+                    access=f"ARSO {_PROVIDER_ID} {spec.stream} CSV",
                     origin="response",
                     acquired_at=retrieved,
                     window=window,
@@ -891,7 +906,7 @@ def _build_pair_parsed_series(
 
     fact = definition.facts[0]
     if res.covered_bounds is None:
-        reason = res.incomplete_reason or f"si_arso {spec.stream} response publishes no numeric observations"
+        reason = res.incomplete_reason or f"{_PROVIDER_ID} {spec.stream} response publishes no numeric observations"
         out = _build_unresolved_outcome(
             acquisition_id=pair_payload.acquisition_id,
             series_id=definition.series_id,
@@ -909,7 +924,7 @@ def _build_pair_parsed_series(
             members=(definition.series_id,),
             member_facts=((definition.series_id, (fact.facts_id,)),),
             completeness=res.inventory_completeness,
-            access=f"ARSO si_arso {spec.stream}",
+            access=f"ARSO {_PROVIDER_ID} {spec.stream}",
             origin="response",
             acquired_at=retrieved,
             window=window,
@@ -960,7 +975,7 @@ def _build_pair_parsed_series(
         covered_start=span_start,
         covered_end=span_end,
         retrieved=retrieved,
-        reason_prefix=f"si_arso {spec.stream} provides no verified/retained record",
+        reason_prefix=f"{_PROVIDER_ID} {spec.stream} provides no verified/retained record",
     )
     inventory_window = window if route.stream == "amp" else covered_window
     inventory = InventorySnapshot(
@@ -969,7 +984,7 @@ def _build_pair_parsed_series(
         members=(definition.series_id,),
         member_facts=((definition.series_id, (fact.facts_id,)),),
         completeness=res.inventory_completeness,
-        access=f"ARSO si_arso {spec.stream}",
+        access=f"ARSO {_PROVIDER_ID} {spec.stream}",
         origin="response",
         acquired_at=retrieved,
         window=inventory_window,
@@ -1021,21 +1036,21 @@ def parse_group(
 ) -> dict[tuple[str, ProductId], ParsedSeries]:
     """Decode one shared ARSO payload once and project independent per-pair ``ParsedSeries`` results."""
     if not pair_payloads:
-        raise FatalContractError("si_arso group parse requires at least one pair payload")
+        raise FatalContractError(f"{_PROVIDER_ID} group parse requires at least one pair payload")
     stations = {validate_station_id(station) for station, _ in pair_payloads}
     if len(stations) != 1:
-        raise FatalContractError("si_arso payload must contain exactly one station")
+        raise FatalContractError(f"{_PROVIDER_ID} payload must contain exactly one station")
     station = next(iter(stations))
 
     if not payload.station_products:
-        raise FatalContractError("si_arso payload must contain at least one station-product pair")
+        raise FatalContractError(f"{_PROVIDER_ID} payload must contain at least one station-product pair")
     payload_stations = {validate_station_id(item_station) for item_station, _ in payload.station_products}
     if payload_stations != {station}:
-        raise FatalContractError("si_arso payload must match its requested group station")
+        raise FatalContractError(f"{_PROVIDER_ID} payload must match its requested group station")
 
     route = payload.source_coordinates.value
     if not isinstance(route, SiArsoRouteCoordinates):
-        raise FatalContractError(f"si_arso payload has invalid route coordinates: {route!r}")
+        raise FatalContractError(f"{_PROVIDER_ID} payload has invalid route coordinates: {route!r}")
 
     requested: list[tuple[ProductId, SiArsoProductSpec]] = []
     base_series_cache: dict[tuple[str, ProductId], SourceSeries] = {}
@@ -1045,11 +1060,13 @@ def parse_group(
     for key, pair_payload in pair_payloads.items():
         pair_station, product = key
         if pair_payload.station_products != ((pair_station, product),):
-            raise FatalContractError("si_arso pair payload station_products does not match its group key")
+            raise FatalContractError(f"{_PROVIDER_ID} pair payload station_products does not match its group key")
         _validated_product_route(product, route, provider_config)
         pair_route = _validated_product_route(product, pair_payload.source_coordinates.value, provider_config)
         if pair_route != route:
-            raise FatalContractError(f"si_arso pair payload route {pair_route!r} contradicts shared route {route!r}")
+            raise FatalContractError(
+                f"{_PROVIDER_ID} pair payload route {pair_route!r} contradicts shared route {route!r}"
+            )
 
         spec = SPECS_BY_PRODUCT_ID[str(product)]
         requested.append((product, spec))
@@ -1068,7 +1085,7 @@ def parse_group(
         )
         retrieved = pair_payload.origin.retrieved_at if isinstance(pair_payload.origin.retrieved_at, datetime) else None
         pair_scope = pair_payload.scope or SeriesScope(
-            provider_ids=("si_arso",),
+            provider_ids=(str(_PROVIDER_ID),),
             station_ids=(station,),
             product_ids=(str(product),),
         )
@@ -1117,16 +1134,16 @@ def parse_group(
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one ARSO archive CSV or operational amp HTML payload with bounded failures."""
     if not payload.station_products:
-        raise FatalContractError("si_arso payload must contain at least one station-product pair")
+        raise FatalContractError(f"{_PROVIDER_ID} payload must contain at least one station-product pair")
     stations = {validate_station_id(station) for station, _ in payload.station_products}
     if len(stations) != 1:
-        raise FatalContractError("si_arso payload must contain exactly one station")
+        raise FatalContractError(f"{_PROVIDER_ID} payload must contain exactly one station")
 
     seen_products: set[ProductId] = set()
     route = payload.source_coordinates.value
     for _, product in payload.station_products:
         if product in seen_products:
-            raise FatalContractError(f"si_arso payload contains duplicate product {product!r}")
+            raise FatalContractError(f"{_PROVIDER_ID} payload contains duplicate product {product!r}")
         seen_products.add(product)
         _validated_product_route(product, route, provider_config)
 

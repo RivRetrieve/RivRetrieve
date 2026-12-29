@@ -13,15 +13,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.si_arso.config import (
-    SiArsoAmpCoordinates,
-    SiArsoArchiveCoordinates,
-)
-from rivretrieve._internal.providers.si_arso.config import (
-    SiArsoRouteCoordinates as SiArsoRouteCoordinates,
-)
-from rivretrieve._internal.providers.si_arso.parse import parse_group
-from rivretrieve._internal.providers.si_arso.series import validate_station_id
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -36,19 +27,30 @@ from rivretrieve._internal.transport import (
     TransportRequest,
 )
 
+from .config import (
+    SiArsoAmpCoordinates,
+    SiArsoArchiveCoordinates,
+)
+from .config import (
+    SiArsoRouteCoordinates as SiArsoRouteCoordinates,
+)
+from .parse import parse_group
+from .plugin import AMP_SERVICE_ID, HIDARHIV_SERVICE_ID, PROVIDER_ID
+from .series import validate_station_id
+
 ARCHIVE_URL = "https://vode.arso.gov.si/hidarhiv/pov_arhiv_tab.php"
 AMP_BASE_URL = "https://www.arso.gov.si/vode/podatki/amp"
 
 
 def _validate_archive_year_pair(rendered: RenderedWindow) -> tuple[str, str]:
     if rendered.stop is None or len(rendered.start) < 4 or len(rendered.stop) < 4:
-        raise FatalContractError(f"si_arso archive rendered window must carry start and stop dates: {rendered!r}")
+        raise FatalContractError(f"{PROVIDER_ID} archive rendered window must carry start and stop dates: {rendered!r}")
     start_year = rendered.start[:4]
     stop_year = rendered.stop[:4]
     if not (start_year.isascii() and start_year.isdigit() and stop_year.isascii() and stop_year.isdigit()):
-        raise FatalContractError(f"si_arso archive rendered window has invalid year endpoints: {rendered!r}")
+        raise FatalContractError(f"{PROVIDER_ID} archive rendered window has invalid year endpoints: {rendered!r}")
     if int(start_year) > int(stop_year):
-        raise FatalContractError(f"si_arso archive start year exceeds stop year: {start_year}..{stop_year}")
+        raise FatalContractError(f"{PROVIDER_ID} archive start year exceeds stop year: {start_year}..{stop_year}")
     return start_year, stop_year
 
 
@@ -106,12 +108,14 @@ class SiArsoRequestPlanner:
             try:
                 configured = config.products[need.product]
             except KeyError as error:
-                raise FatalContractError(f"si_arso product is absent from provider config: {need.product}") from error
+                raise FatalContractError(
+                    f"{PROVIDER_ID} product is absent from provider config: {need.product}"
+                ) from error
             coords = configured.coordinates.value
             if isinstance(coords, SiArsoArchiveCoordinates):
                 route = SiArsoRouteCoordinates(stream=coords.stream, b_flag=coords.b_flag)
                 if not need.rendered:
-                    raise FatalContractError(f"si_arso archive product requires rendered windows: {need.product}")
+                    raise FatalContractError(f"{PROVIDER_ID} archive product requires rendered windows: {need.product}")
                 for rendered in need.rendered:
                     years = _validate_archive_year_pair(rendered)
                     bounds = rendered.bounds if rendered.bounds is not None else need.fetch_window
@@ -142,12 +146,12 @@ class SiArsoRequestPlanner:
                     if merged_bounds != entry[0]:
                         groups[key] = (merged_bounds, entry[1])
             else:
-                raise FatalContractError(f"si_arso product has invalid source coordinates: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
 
         requests: list[PlannedObservationRequest] = []
         for (station, route, years), (bounds, group_needs) in groups.items():
             consumers = tuple(group_needs)
-            svc_id = "si_arso.amp" if route.stream == "amp" else "si_arso.hidarhiv"
+            svc_id = AMP_SERVICE_ID if route.stream == "amp" else HIDARHIV_SERVICE_ID
             requests.append(
                 PlannedObservationRequest(
                     consumers=consumers,
