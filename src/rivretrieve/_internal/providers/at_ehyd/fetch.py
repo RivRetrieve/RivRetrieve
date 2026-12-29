@@ -11,19 +11,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.at_ehyd.config import (
-    AtEhydInfoCoordinates,
-    AtEhydOwfCoordinates,
-    AtEhydPegelCoordinates,
-    AtEhydPegelEndpointCoordinates,
-)
-from rivretrieve._internal.providers.at_ehyd.parse import (
-    parse_group,
-    resolve_info_group,
-)
-from rivretrieve._internal.providers.at_ehyd.parse import (
-    resolve_messstellen_info_files as resolve_messstellen_info_files,
-)
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -38,6 +25,21 @@ from rivretrieve._internal.transport import (
     HttpMethod,
     TransportRequest,
 )
+
+from .config import (
+    AtEhydInfoCoordinates,
+    AtEhydOwfCoordinates,
+    AtEhydPegelCoordinates,
+    AtEhydPegelEndpointCoordinates,
+)
+from .parse import (
+    parse_group,
+    resolve_info_group,
+)
+from .parse import (
+    resolve_messstellen_info_files as resolve_messstellen_info_files,
+)
+from .plugin import PROVIDER_ID, SERVICE_ID
 
 _INFO_URL = "https://ehyd.gv.at/services/Messstellen/info"
 _OWF_URL = "https://ehyd.gv.at/services/MessstellenExtraData/owf"
@@ -64,10 +66,12 @@ class AtEhydRequestPlanner:
             try:
                 product_config = config.products[need.product]
             except KeyError as error:
-                raise FatalContractError(f"at_ehyd product is absent from provider config: {need.product}") from error
+                raise FatalContractError(
+                    f"{PROVIDER_ID} product is absent from provider config: {need.product}"
+                ) from error
             if need.rendered != ():
                 raise FatalContractError(
-                    f"at_ehyd source-fixed product received unexpected rendered windows: {need.product}"
+                    f"{PROVIDER_ID} source-fixed product received unexpected rendered windows: {need.product}"
                 )
             coords = product_config.coordinates.value
             if isinstance(coords, AtEhydOwfCoordinates):
@@ -75,7 +79,7 @@ class AtEhydRequestPlanner:
             elif isinstance(coords, AtEhydPegelCoordinates):
                 pegel_by_station.setdefault(need.station, {}).setdefault(coords.subsystem, []).append(need)
             else:
-                raise FatalContractError(f"at_ehyd product has invalid source coordinates: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
         return owf_by_station, pegel_by_station
 
     def plan_lookups(
@@ -86,7 +90,7 @@ class AtEhydRequestPlanner:
         owf_by_station, _ = self._partition_needs(needs, config)
         return tuple(
             PlannedLookup(
-                key=("at_ehyd_info", station),
+                key=(f"{PROVIDER_ID}_info", station),
                 consumers=tuple(station_needs),
                 request=TransportRequest(
                     method=HttpMethod.GET,
@@ -98,7 +102,7 @@ class AtEhydRequestPlanner:
                 fetch_window=merge_fetch_windows([item.fetch_window for item in station_needs]),
                 window_in_identity=False,
                 emit_payload=True,
-                service_id="at_ehyd.ehyd",
+                service_id=SERVICE_ID,
                 resolve_payload=resolve_info_group,
             )
             for station, station_needs in owf_by_station.items()
@@ -114,7 +118,7 @@ class AtEhydRequestPlanner:
         requests: list[PlannedObservationRequest] = []
         for station in tuple(dict.fromkeys(need.station for need in needs)):
             for need in owf_by_station.get(station, ()):
-                resolution = lookups.get((("at_ehyd_info", station), station, need.product))
+                resolution = lookups.get(((f"{PROVIDER_ID}_info", station), station, need.product))
                 if not isinstance(resolution, ResolvedLookup) or not isinstance(resolution.value, Mapping):
                     continue
                 file_nr = cast("Mapping[ProductId, int]", resolution.value).get(need.product)
@@ -132,7 +136,7 @@ class AtEhydRequestPlanner:
                         fetch_window=need.fetch_window,
                         prerequisite_acquisition_ids=(resolution.acquisition_id,),
                         failure_targets=failure_targets_for_consumers((need,)),
-                        service_id="at_ehyd.ehyd",
+                        service_id=SERVICE_ID,
                     )
                 )
 
@@ -155,7 +159,7 @@ class AtEhydRequestPlanner:
                         source_coordinates=coordinates,
                         fetch_window=merge_fetch_windows([item.fetch_window for item in consumers]),
                         failure_targets=failure_targets_for_consumers(consumers),
-                        service_id="at_ehyd.ehyd",
+                        service_id=SERVICE_ID,
                         interpret_group=parse_group if len(consumers) > 1 else None,
                     )
                 )

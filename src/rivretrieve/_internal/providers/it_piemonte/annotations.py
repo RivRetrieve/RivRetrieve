@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 ARPA_PIEMONTE_OPEN_DATA_URL = "https://www.arpa.piemonte.it/scheda-informativa/open-data"
 ARPA_PIEMONTE_HYDRO_GUIDE_URL = (
     "https://www.arpa.piemonte.it/rischi_naturali/document/Guida_alla_lettura_dati_idrologici_-_Banca_Dati_Storica.pdf"
@@ -17,8 +19,8 @@ ARPA_PIEMONTE_REALTIME_GUIDE_URL = (
 ARPA_PIEMONTE_FLORA_URL = "https://www.arpa.piemonte.it/dato/portate-al-colmo"
 
 IT_PIEMONTE_DAILY_OBSERVATION_SCHEMA = AnnotationSchema(
-    schema_id="it_piemonte.daily_observations",
-    provider_id="it_piemonte",
+    schema_id=f"{PROVIDER_ID}.daily_observations",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(
@@ -73,8 +75,8 @@ IT_PIEMONTE_DAILY_OBSERVATION_SCHEMA = AnnotationSchema(
 )
 
 IT_PIEMONTE_REALTIME_OBSERVATION_SCHEMA = AnnotationSchema(
-    schema_id="it_piemonte.realtime_observations",
-    provider_id="it_piemonte",
+    schema_id=f"{PROVIDER_ID}.realtime_observations",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(
@@ -100,8 +102,8 @@ IT_PIEMONTE_REALTIME_OBSERVATION_SCHEMA = AnnotationSchema(
 )
 
 IT_PIEMONTE_FLORA_OBSERVATION_SCHEMA = AnnotationSchema(
-    schema_id="it_piemonte.flora_observations",
-    provider_id="it_piemonte",
+    schema_id=f"{PROVIDER_ID}.flora_observations",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(
@@ -117,8 +119,8 @@ IT_PIEMONTE_FLORA_OBSERVATION_SCHEMA = AnnotationSchema(
 )
 
 IT_PIEMONTE_SERIES_SCHEMA = AnnotationSchema(
-    schema_id="it_piemonte.series",
-    provider_id="it_piemonte",
+    schema_id=f"{PROVIDER_ID}.series",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.SERIES,
     fields=(
         AnnotationField(

@@ -11,7 +11,9 @@ from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.native import NativeTable
 from rivretrieve._internal.catalogues.station_metadata import merge_scoped_station_metadata
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.pe_senamhi.origins import STATION_METADATA_FIELDS
+
+from .origins import STATION_METADATA_FIELDS
+from .plugin import PROVIDER_ID
 
 DETAIL_FIELDS = ("waterBody", "waterBodyType", "automaticCode", "conventionalCode", "levelType")
 
@@ -50,7 +52,7 @@ def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> tup
     has_phisis = pl.any_horizontal([pl.col(name).is_not_null() for name in DETAIL_FIELDS])
     phisis_native = NativeTable(native.data.filter(has_phisis))
     return merge_scoped_station_metadata(
-        "pe_senamhi",
+        str(PROVIDER_ID),
         stations,
         (
             ("station_registry", native, origin, registry_fields),

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 ARSO_OPOMBA_HIDRO_URL = "https://www.arso.gov.si/vode/podatki/opombe/OpombaHidro.html"
 
 SI_ARSO_SERIES_SCHEMA = AnnotationSchema(
-    schema_id="si_arso.series",
-    provider_id="si_arso",
+    schema_id=f"{PROVIDER_ID}.series",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.SERIES,
     fields=(
         AnnotationField(

@@ -25,7 +25,9 @@ from rivretrieve._internal.engine import (
     ZoneValue,
 )
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.si_arso.series import (
+
+from .plugin import PROVIDER_ID
+from .series import (
     PRODUCT_SPECS,
     SPECS_BY_AMP_ROUTE,
     SPECS_BY_ARCHIVE_COLUMN,
@@ -51,15 +53,17 @@ class SiArsoArchiveCoordinates:
     def __post_init__(self) -> None:
         if self.stream == "archive_daily":
             if self.b_flag != "b_oddo_CSV" or self.field_name not in SPECS_BY_ARCHIVE_COLUMN:
-                raise ValueError(f"Unsupported si_arso archive_daily coordinates: {self.b_flag!r}, {self.field_name!r}")
+                raise ValueError(
+                    f"Unsupported {PROVIDER_ID} archive_daily coordinates: {self.b_flag!r}, {self.field_name!r}"
+                )
             return
         if self.stream == "archive_monthly_extremes":
             if self.b_flag != "b_eks_CSV" or self.field_name not in SPECS_BY_EKS_PREFIX:
                 raise ValueError(
-                    f"Unsupported si_arso archive_monthly_extremes coordinates: {self.b_flag!r}, {self.field_name!r}"
+                    f"Unsupported {PROVIDER_ID} archive_monthly_extremes coordinates: {self.b_flag!r}, {self.field_name!r}"
                 )
             return
-        raise ValueError(f"Unsupported si_arso archive stream: {self.stream!r}")
+        raise ValueError(f"Unsupported {PROVIDER_ID} archive stream: {self.stream!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +75,7 @@ class SiArsoAmpCoordinates:
 
     def __post_init__(self) -> None:
         if (self.amp_cadence, self.amp_column) not in SPECS_BY_AMP_ROUTE:
-            raise ValueError(f"Unsupported si_arso amp coordinates: {(self.amp_cadence, self.amp_column)!r}")
+            raise ValueError(f"Unsupported {PROVIDER_ID} amp coordinates: {(self.amp_cadence, self.amp_column)!r}")
 
 
 type SiArsoSourceCoordinates = SiArsoArchiveCoordinates | SiArsoAmpCoordinates
@@ -122,17 +126,17 @@ class SiArsoRouteCoordinates:
     def __post_init__(self) -> None:
         if self.stream == "archive_daily":
             if self.b_flag != "b_oddo_CSV" or self.amp_cadence is not None:
-                raise ValueError("si_arso archive_daily route requires b_oddo_CSV and no amp_cadence")
+                raise ValueError(f"{PROVIDER_ID} archive_daily route requires b_oddo_CSV and no amp_cadence")
             return
         if self.stream == "archive_monthly_extremes":
             if self.b_flag != "b_eks_CSV" or self.amp_cadence is not None:
-                raise ValueError("si_arso archive_monthly_extremes route requires b_eks_CSV and no amp_cadence")
+                raise ValueError(f"{PROVIDER_ID} archive_monthly_extremes route requires b_eks_CSV and no amp_cadence")
             return
         if self.stream == "amp":
             if self.amp_cadence not in ("t_1", "t_7", "t_30") or self.b_flag is not None:
-                raise ValueError("si_arso amp route requires amp_cadence in {t_1, t_7, t_30} and no b_flag")
+                raise ValueError(f"{PROVIDER_ID} amp route requires amp_cadence in {{t_1, t_7, t_30}} and no b_flag")
             return
-        raise ValueError(f"Unsupported si_arso route stream: {self.stream!r}")
+        raise ValueError(f"Unsupported {PROVIDER_ID} route stream: {self.stream!r}")
 
 
 _CONFIG = ProviderConfig(

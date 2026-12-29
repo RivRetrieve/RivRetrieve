@@ -224,14 +224,6 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         private_declarations = {
             f"maintenance/catalogue/{provider}/station_metadata.json": f"declarations/{provider}/station_metadata.json",
             "maintenance/catalogue/usgs_nwis/retention.json": "declarations/usgs_nwis/retention.json",
-            "maintenance/catalogue/ar_snih/official/selection.json": "declarations/ar_snih/catalogue.json",
-            "maintenance/catalogue/at_ehyd/official/selection.json": "declarations/at_ehyd/catalogue.json",
-            "maintenance/catalogue/ch_foen/official/selection.json": "declarations/ch_foen/official_catalogue.json",
-            "maintenance/catalogue/de_bayern/official/selection.json": "declarations/de_bayern/catalogue.json",
-            "maintenance/catalogue/it_bolzano/official/selection.json": "declarations/it_bolzano/catalogue.json",
-            "maintenance/catalogue/it_piemonte/official/selection.json": "declarations/it_piemonte/catalogue.json",
-            "maintenance/catalogue/pe_senamhi/official/selection.json": "declarations/pe_senamhi/catalogue.json",
-            "maintenance/catalogue/si_arso/official/selection.json": "declarations/si_arso/catalogue.json",
             "maintenance/catalogue/usgs_nwis/selected-acquisitions.json": "declarations/usgs_nwis/selected-acquisitions.json",
             "maintenance/catalogue/usgs_nwis/retained-series.json": "declarations/usgs_nwis/retained-series.json",
             "maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json": "declarations/ba_fhmzbih/baseline_workbook_access.json",
@@ -393,30 +385,11 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             )
     default_impl = (catalogue_declaration.repository_path, catalogue_declaration.symbol)
     custom_metadata_impls = {
-        "ar_snih": ("src/rivretrieve/_internal/providers/ar_snih/station_metadata.py", "project_station_metadata"),
-        "at_ehyd": ("src/rivretrieve/_internal/providers/at_ehyd/station_metadata.py", "project_station_metadata"),
-        "ch_foen": (
-            "src/rivretrieve/_internal/providers/ch_foen/station_metadata.py",
-            "project_official_station_metadata",
-        ),
         "fr_hubeau": ("src/rivretrieve/_internal/providers/fr_hubeau/station_metadata.py", "project_station_metadata"),
         "fr_hydroportail": (
             "src/rivretrieve/_internal/providers/fr_hydroportail/station_metadata.py",
             "project_station_metadata",
         ),
-        "it_bolzano": (
-            "src/rivretrieve/_internal/providers/it_bolzano/station_metadata.py",
-            "project_station_metadata",
-        ),
-        "it_piemonte": (
-            "src/rivretrieve/_internal/providers/it_piemonte/station_metadata.py",
-            "project_station_metadata",
-        ),
-        "pe_senamhi": (
-            "src/rivretrieve/_internal/providers/pe_senamhi/station_metadata.py",
-            "project_station_metadata",
-        ),
-        "si_arso": ("src/rivretrieve/_internal/providers/si_arso/station_metadata.py", "project_station_metadata"),
         "usgs_nwis": (
             "src/rivretrieve/_internal/providers/usgs_nwis/station_metadata.py",
             "project_station_metadata" if field_catalog is None else "project_modern_station_metadata",

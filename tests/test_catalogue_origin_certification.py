@@ -158,43 +158,6 @@ def _adapter(
             return generated
     else:
         build = generator.build_catalogue
-    if provider in {
-        "at_ehyd",
-        "ch_foen",
-        "it_piemonte",
-        "pe_senamhi",
-        "si_arso",
-    }:
-        sources = generator.read_catalogue_sources(
-            retained_evidence_root,
-            selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
-            input_receipt=input_receipt,
-        )
-        native_path = retained_evidence_root / f"maintenance/catalogue/{provider}/official/native.parquet"
-        extra = {"station_metadata": sources.station_metadata} if provider == "ch_foen" else {}
-        build = partial(
-            build,
-            associations=sources.associations,
-            checked_on=sources.checked_on,
-            provenance=sources.provenance,
-            **extra,
-        )
-    if provider in {
-        "ar_snih",
-        "de_bayern",
-        "it_bolzano",
-    }:
-        sources = generator.read_catalogue_sources(
-            retained_evidence_root,
-            selection_path=f"maintenance/catalogue/{provider}/official/selection.json",
-            input_receipt=input_receipt,
-        )
-        native_path = retained_evidence_root / f"maintenance/catalogue/{provider}/official/native.parquet"
-        build = partial(
-            build,
-            checked_on=sources.checked_on,
-            provenance=sources.provenance,
-        )
     if provider == "br_ana":
         from rivretrieve._internal.providers.br_ana.capture import parse_adopted_telemetry_evidence, read_capture_record
         from rivretrieve._internal.providers.br_ana.origins import (
@@ -304,43 +267,6 @@ def _adapter(
     )
 
 
-@pytest.mark.parametrize(
-    "provider",
-    [
-        "ar_snih",
-        "at_ehyd",
-        "ch_foen",
-        "de_bayern",
-        "it_bolzano",
-        "it_piemonte",
-        "pe_senamhi",
-        "si_arso",
-    ],
-)
-def test_selected_source_adapter_passes_explicit_source_selection(monkeypatch, tmp_path, provider):
-    from types import SimpleNamespace
-
-    def read_sources(evidence_root, *, selection_path, input_receipt):
-        assert evidence_root == tmp_path
-        assert selection_path == f"maintenance/catalogue/{provider}/official/selection.json"
-        assert input_receipt is receipt
-        return SimpleNamespace(
-            associations=(),
-            checked_on=None,
-            provenance=None,
-            station_metadata=None,
-            metadata_field_catalog=None,
-        )
-
-    receipt = object()
-    generator = SimpleNamespace(
-        read_catalogue_sources=read_sources, build_catalogue=lambda *args, **kwargs: None, main=lambda argv: 0
-    )
-    monkeypatch.setattr(__import__(__name__, fromlist=["_module"]), "_module", lambda *args: generator)
-    adapter = _adapter(tmp_path, provider, (), input_receipt=receipt)
-    assert adapter.native_path == tmp_path / f"maintenance/catalogue/{provider}/official/native.parquet"
-
-
 def test_usgs_adapter_builds_modern_sources_with_explicit_origins(monkeypatch, tmp_path):
     from datetime import UTC
     from types import SimpleNamespace
@@ -442,17 +368,9 @@ def _build_declarations() -> dict[ProviderId, tuple[DeclarationCase, ...]]:
             DeclarationCase(key, origin_map, key if multi else None) for key, origin_map in plugin.origins.items()
         )
     for provider in (
-        "ar_snih",
-        "at_ehyd",
         "ba_fhmzbih",
         "br_ana",
-        "ch_foen",
-        "de_bayern",
         "fr_hydroportail",
-        "it_bolzano",
-        "it_piemonte",
-        "pe_senamhi",
-        "si_arso",
         "th_thaiwater",
         "usgs_nwis",
     ):
@@ -510,21 +428,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
             else (plugin.evidence_scopes.native_descriptor_scope,)
         )
         return pytest.mark.derived(*scopes, *additional_paths)
-    paths = (
-        [f"maintenance/catalogue/{provider}/official"]
-        if provider
-        in {
-            "ar_snih",
-            "at_ehyd",
-            "ch_foen",
-            "de_bayern",
-            "it_bolzano",
-            "it_piemonte",
-            "pe_senamhi",
-            "si_arso",
-        }
-        else [f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"]
-    )
+    paths = [f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"]
     if provider == "usgs_nwis":
         paths = ["maintenance/catalogue/usgs_nwis"]
     if provider == "br_ana":
@@ -552,22 +456,7 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
 @pytest.fixture(scope="module")
 def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> ProviderAdapter:
     plugin = try_load_catalogue_plugin(request.param)
-    uses_receipt = (
-        plugin.evidence_scopes.uses_input_receipt
-        if plugin is not None
-        else request.param
-        in {
-            "ar_snih",
-            "at_ehyd",
-            "ch_foen",
-            "de_bayern",
-            "it_bolzano",
-            "it_piemonte",
-            "pe_senamhi",
-            "si_arso",
-            "usgs_nwis",
-        }
-    )
+    uses_receipt = plugin.evidence_scopes.uses_input_receipt if plugin is not None else request.param == "usgs_nwis"
     receipt = request.getfixturevalue("catalogue_input_receipt") if uses_receipt else None
     return _adapter(retained_evidence_root, request.param, DECLARATIONS[request.param], input_receipt=receipt)
 
@@ -1578,62 +1467,6 @@ def _plugin_rebuild_params() -> list[object]:
             ),
         ),
         pytest.param(
-            "pe_senamhi",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/pe_senamhi/official",
-                "maintenance/catalogue/pe_senamhi/official/selection.json",
-                "maintenance/catalogue/pe_senamhi/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "at_ehyd",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/at_ehyd/official",
-                "maintenance/catalogue/at_ehyd/official/selection.json",
-                "maintenance/catalogue/at_ehyd/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "ar_snih",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/ar_snih/official",
-                "maintenance/catalogue/ar_snih/official/selection.json",
-                "maintenance/catalogue/ar_snih/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "it_bolzano",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/it_bolzano/official",
-                "maintenance/catalogue/it_bolzano/official/selection.json",
-                "maintenance/catalogue/it_bolzano/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "de_bayern",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/de_bayern/official",
-                "maintenance/catalogue/de_bayern/official/selection.json",
-                "maintenance/catalogue/de_bayern/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "it_piemonte",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/it_piemonte/official",
-                "maintenance/catalogue/it_piemonte/official/selection.json",
-                "maintenance/catalogue/it_piemonte/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "ch_foen",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/ch_foen/official",
-                "maintenance/catalogue/station_metadata/sources/ch_foen",
-                "maintenance/catalogue/ch_foen/station_metadata.json",
-            ),
-        ),
-        pytest.param(
             "fr_hydroportail",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz",
@@ -1682,14 +1515,6 @@ def _plugin_rebuild_params() -> list[object]:
                 "tests/test_data/fr_hubeau_temperature_openapi.json",
                 "tests/test_data/fr_hubeau_terms_licence.html",
                 full_verification=("fr_hubeau",),
-            ),
-        ),
-        pytest.param(
-            "si_arso",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/si_arso/official",
-                "maintenance/catalogue/si_arso/official/selection.json",
-                "maintenance/catalogue/si_arso/station_metadata.json",
             ),
         ),
     ],
@@ -1746,37 +1571,11 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
                 for item in catalogue_input_receipt.inputs
             }
     else:
-        if adapter.provider_id not in {
-            "ar_snih",
-            "at_ehyd",
-            "ch_foen",
-            "de_bayern",
-            "it_bolzano",
-            "it_piemonte",
-            "pe_senamhi",
-            "si_arso",
-        }:
-            output.mkdir(mode=0o700)
+        output.mkdir(mode=0o700)
         if adapter.provider_id == "br_ana":
             from tests.test_br_ana_catalogue_daily import read_catalogue_inputs
 
             *_, provenance, generated = read_catalogue_inputs(retained_evidence_root)
-        elif adapter.provider_id in {
-            "ar_snih",
-            "at_ehyd",
-            "ch_foen",
-            "de_bayern",
-            "it_bolzano",
-            "it_piemonte",
-            "pe_senamhi",
-            "si_arso",
-        }:
-            generated = _build(adapter)
-            provenance = generated.acquisition_provenance
-            source_inputs_before = {
-                retained_evidence_root / item.consumer_path: (retained_evidence_root / item.consumer_path).read_bytes()
-                for item in catalogue_input_receipt.inputs
-            }
         elif adapter.provider_id == "fr_hubeau":
             from rivretrieve._internal.providers.fr_hubeau.origins import (
                 SITE_METADATA_LINEAGE_SHA256,
@@ -1832,55 +1631,16 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         if plugin.selection_path is not None:
             arguments.extend(("--selection", plugin.selection_path))
     else:
-        if adapter.provider_id not in {
-            "ar_snih",
-            "at_ehyd",
-            "ch_foen",
-            "de_bayern",
-            "it_bolzano",
-            "it_piemonte",
-            "pe_senamhi",
-            "si_arso",
-        }:
-            arguments.extend(("--native", str(adapter.native_path)))
+        arguments.extend(("--native", str(adapter.native_path)))
         if adapter.provider_id in {
             "ba_fhmzbih",
-            "ch_foen",
-            "de_bayern",
             "th_thaiwater",
         }:
             arguments.extend(("--evidence-root", str(retained_evidence_root)))
-        if adapter.provider_id in {
-            "ar_snih",
-            "at_ehyd",
-            "ch_foen",
-            "de_bayern",
-            "fr_hubeau",
-            "it_bolzano",
-            "it_piemonte",
-            "pe_senamhi",
-            "si_arso",
-        }:
+        if adapter.provider_id == "fr_hubeau":
             selected_receipt = product_root / f"{adapter.provider_id}.input-receipt.json"
             selected_receipt.write_text(catalogue_input_receipt.model_dump_json())
             arguments.extend(("--input-receipt", str(selected_receipt)))
-        if adapter.provider_id in {
-            "ar_snih",
-            "at_ehyd",
-            "de_bayern",
-            "it_bolzano",
-            "it_piemonte",
-            "pe_senamhi",
-            "si_arso",
-        }:
-            arguments.extend(
-                (
-                    "--evidence-root",
-                    str(retained_evidence_root),
-                    "--selection",
-                    f"maintenance/catalogue/{adapter.provider_id}/official/selection.json",
-                )
-            )
         if adapter.provider_id == "br_ana":
             arguments.extend(
                 (
@@ -1982,8 +1742,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         expected_names.update(plugin.extra_packaged_files)
     elif adapter.provider_id == "usgs_nwis":
         expected_names.add("monitoring_locations.json")
-    elif adapter.provider_id in {"ar_snih", "de_bayern", "it_piemonte"}:
-        expected_names.add("station_codes.json")
     expected_names.add("station_metadata.parquet")
     expected_names.add("metadata_fields.json")
     assert rebuilt_names == expected_names
@@ -2013,8 +1771,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         unchanged.update(plugin.extra_packaged_files)
     elif adapter.provider_id == "usgs_nwis":
         unchanged.add("monitoring_locations.json")
-    elif adapter.provider_id in {"ar_snih", "de_bayern", "it_piemonte"}:
-        unchanged.add("station_codes.json")
     for name in unchanged:
         use_pyproj_tol = name == "stations.parquet" and adapter.provider_id in _PYPROJ_COORDINATE_PROVIDERS
         assert_catalogue_file_equivalent(

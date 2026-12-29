@@ -29,7 +29,6 @@ from rivretrieve._internal.providers.ar_snih.annotations import (
     CALIFICADOR_LABELS,
 )
 from rivretrieve._internal.providers.ar_snih.config import ArSnihSourceCoordinates, config, window_declarations
-from rivretrieve._internal.providers.ar_snih.declaration import _load_station_routing, declaration
 from rivretrieve._internal.providers.ar_snih.fetch import (
     HISTORICAL_URL,
     SERVICE_ID,
@@ -48,6 +47,7 @@ from rivretrieve._internal.providers.ar_snih.generate_catalogue import (
 )
 from rivretrieve._internal.providers.ar_snih.origins import STATION_METADATA_FIELDS
 from rivretrieve._internal.providers.ar_snih.parse import parse, parse_dotnet_date_ms
+from rivretrieve._internal.providers.ar_snih.plugin import PLUGIN, _load_station_routing
 from rivretrieve._internal.providers.ar_snih.series import (
     NO_DATA_MIN,
     PRODUCT_SPECS,
@@ -115,11 +115,11 @@ def _ms(iso: str) -> str:
 def test_declaration_imports_lazily_in_fresh_process() -> None:
     code = (
         "import sys; "
-        "from rivretrieve._internal.providers.ar_snih import declaration; "
+        "from rivretrieve._internal.providers.ar_snih import plugin; "
         "loaded = [m for m in ('fetch','parse','config','series') "
         "if f'rivretrieve._internal.providers.ar_snih.{m}' in sys.modules]; "
         "assert not loaded, loaded; "
-        "assert declaration.declaration.required_credentials == ()"
+        "assert plugin.PLUGIN.required_credentials == ()"
     )
     res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert res.returncode == 0, res.stderr
@@ -578,7 +578,7 @@ def test_station_native_table_filters_stubs_negates_coords_and_preserves_verbati
 
 
 def test_packaged_station_codes_verified_and_tamper_rejected(tmp_path: Path) -> None:
-    loaded = _load_station_routing(declaration.catalogue)
+    loaded = _load_station_routing(PLUGIN.catalogue)
     assert len(loaded) == 778
     assert loaded["13050"].red_id == 1
     assert loaded["60149"].red_id == 6

@@ -317,9 +317,9 @@ def _extract_native_rows(
         raise FatalContractError("Station metadata requires a native field identity origin")
     if not provider_id or stations.schema.get("station_id") != pl.String:
         raise FatalContractError("Station metadata requires string provider and station identities")
-    if (
-        "provider_id" in stations.columns
-        and stations.filter(pl.col("provider_id").is_null() | (pl.col("provider_id") != provider_id)).height
+    if "provider_id" in stations.columns and (
+        stations.schema["provider_id"] != pl.String
+        or stations.filter(pl.col("provider_id").is_null() | (pl.col("provider_id") != provider_id)).height
     ):
         raise FatalContractError("Station metadata canonical scope contains another provider")
     identities = stations["station_id"].to_list()
@@ -684,6 +684,42 @@ def build_station_metadata_v4(
         ((None, native_rows, fields),),
         include_source_scopes=False,
     )
+
+
+def scope_native_station_metadata(
+    provider_id: str,
+    native_table: NativeTable,
+    stations: pl.DataFrame,
+    *,
+    native_key: str = "station_id",
+    required_columns: Sequence[str] = (),
+) -> pl.DataFrame:
+    """Validate canonical station identities and semi-join a native table to those stations."""
+    if not provider_id or stations.schema.get("station_id") != pl.String:
+        raise FatalContractError(f"{provider_id or 'Station'} metadata requires canonical station identities")
+    if "provider_id" in stations.columns and (
+        stations.schema["provider_id"] != pl.String
+        or stations.filter(pl.col("provider_id").is_null() | (pl.col("provider_id") != provider_id)).height
+    ):
+        raise FatalContractError(f"{provider_id} station metadata requires canonical {provider_id} station identities")
+    identities = stations["station_id"].to_list()
+    if any(not item for item in identities) or len(set(identities)) != len(identities):
+        raise FatalContractError(f"{provider_id} station metadata has invalid or duplicate canonical identities")
+    required = {native_key, *required_columns}
+    missing_cols = sorted(required - set(native_table.data.columns))
+    if missing_cols:
+        raise FatalContractError(f"{provider_id} native table lacks required columns: {missing_cols!r}")
+    if native_table.data.schema.get(native_key) != pl.String:
+        raise FatalContractError(f"{provider_id} native key column {native_key!r} must have String dtype")
+    join_keys = (
+        stations.select("station_id")
+        if native_key == "station_id"
+        else stations.select(pl.col("station_id").alias(native_key))
+    )
+    scoped = native_table.data.join(join_keys, on=native_key, how="semi")
+    if scoped.height != stations.height or scoped[native_key].n_unique() != stations.height:
+        raise FatalContractError(f"Canonical {provider_id} station has missing or duplicate native metadata identity")
+    return scoped
 
 
 def merge_scoped_station_metadata(

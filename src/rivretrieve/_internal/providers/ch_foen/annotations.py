@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 BAFU_WATER_OBSERVATIONS_URL = "https://data.bafu.admin.ch/en/dataproduct-water-observations"
 
 RELEASE_STATE_FIELD = AnnotationField(
@@ -24,15 +26,15 @@ RELEASE_STATUS_FIELD = AnnotationField(
 )
 
 CH_FOEN_ARCHIVE_SCHEMA = AnnotationSchema(
-    schema_id="ch_foen.archive",
-    provider_id="ch_foen",
+    schema_id=f"{PROVIDER_ID}.archive",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(RELEASE_STATE_FIELD,),
 )
 
 CH_FOEN_RECENT_SCHEMA = AnnotationSchema(
-    schema_id="ch_foen.recent",
-    provider_id="ch_foen",
+    schema_id=f"{PROVIDER_ID}.recent",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(RELEASE_STATUS_FIELD,),
 )

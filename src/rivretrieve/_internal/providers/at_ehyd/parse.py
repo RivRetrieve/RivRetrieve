@@ -14,23 +14,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.at_ehyd.annotations import AT_EHYD_SERIES_SCHEMA
-from rivretrieve._internal.providers.at_ehyd.config import (
-    AtEhydInfoCoordinates,
-    AtEhydOwfCoordinates,
-    AtEhydPegelCoordinates,
-    AtEhydPegelEndpointCoordinates,
-)
-from rivretrieve._internal.providers.at_ehyd.series import (
-    _OWF_ROUTE_SPECS,
-    IN_SCOPE_OWF_FTYPES,
-    OWF_MISSING_VALUE_TOKEN,
-    UNITS,
-    parse_owf_header_facts,
-    source_series,
-)
 from rivretrieve._internal.source_annotations import AnnotationBundle, SeriesAnnotationTable
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
@@ -47,7 +32,23 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("at_ehyd")
+from .annotations import AT_EHYD_SERIES_SCHEMA
+from .config import (
+    AtEhydInfoCoordinates,
+    AtEhydOwfCoordinates,
+    AtEhydPegelCoordinates,
+    AtEhydPegelEndpointCoordinates,
+)
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+from .series import (
+    _OWF_ROUTE_SPECS,
+    IN_SCOPE_OWF_FTYPES,
+    OWF_MISSING_VALUE_TOKEN,
+    UNITS,
+    parse_owf_header_facts,
+    source_series,
+)
+
 _OWF_ENDPOINT_EVIDENCE = "https://ehyd.gv.at/services/MessstellenExtraData/owf"
 _PEGEL_ENDPOINT_EVIDENCE: dict[str, str] = {
     "pegel_bgis": "https://ehyd.gv.at/services/Diagram/pegelBgis",
@@ -238,10 +239,10 @@ def resolve_info_group(
     """Decode ``Messstellen/info`` once and project prerequisite file outcomes per product."""
     del provider_config
     if not pair_payloads:
-        raise FatalContractError("at_ehyd info resolution requires at least one pair payload")
+        raise FatalContractError(f"{_PROVIDER_ID} info resolution requires at least one pair payload")
     stations = {station for station, _ in pair_payloads}
     if len(stations) != 1:
-        raise FatalContractError("at_ehyd info resolution requires a single station")
+        raise FatalContractError(f"{_PROVIDER_ID} info resolution requires a single station")
     station = next(iter(stations))
     structure_error: str | None = None
     try:
@@ -291,7 +292,7 @@ def interpret_info_file_map(
         scope
         or payload.scope
         or SeriesScope(
-            provider_ids=("at_ehyd",),
+            provider_ids=(str(_PROVIDER_ID),),
             station_ids=(station,),
             product_ids=(str(product),),
         )
@@ -336,10 +337,10 @@ def parse_group(
 ) -> dict[tuple[str, ProductId], ParsedSeries]:
     """Decode one shared eHYD payload once and project per-pair ``ParsedSeries`` results."""
     if not pair_payloads:
-        raise FatalContractError("at_ehyd group parse requires at least one pair payload")
+        raise FatalContractError(f"{_PROVIDER_ID} group parse requires at least one pair payload")
     stations = {station for station, _ in pair_payloads}
     if len(stations) != 1:
-        raise FatalContractError("at_ehyd payload must identify a single station")
+        raise FatalContractError(f"{_PROVIDER_ID} payload must identify a single station")
 
     coords_by_pair: dict[tuple[str, ProductId], AtEhydOwfCoordinates | AtEhydPegelCoordinates] = {}
     meta_by_pair: dict[tuple[str, ProductId], tuple[Payload, SeriesWindow, datetime | None, SeriesScope]] = {}
@@ -354,7 +355,7 @@ def parse_group(
         )
         retrieved = pair_payload.origin.retrieved_at if isinstance(pair_payload.origin.retrieved_at, datetime) else None
         scope = pair_payload.scope or SeriesScope(
-            provider_ids=("at_ehyd",),
+            provider_ids=(str(_PROVIDER_ID),),
             station_ids=(station,),
             product_ids=(str(product),),
         )
@@ -442,10 +443,10 @@ def parse_group(
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one eHYD payload while confining malformed publisher bytes to bounded failures."""
     if not payload.station_products:
-        raise FatalContractError("at_ehyd payload requires at least one station-product pair")
+        raise FatalContractError(f"{_PROVIDER_ID} payload requires at least one station-product pair")
     stations = {station for station, _ in payload.station_products}
     if len(stations) != 1:
-        raise FatalContractError("at_ehyd payload must identify a single station")
+        raise FatalContractError(f"{_PROVIDER_ID} payload must identify a single station")
 
     # Validate configured coordinate contracts upfront before source structure handling.
     for _, product in payload.station_products:
@@ -514,25 +515,25 @@ def _validated_product_coordinates(
     try:
         configured = provider_config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"at_ehyd product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{_PROVIDER_ID} product is absent from provider config: {product}") from error
 
     if isinstance(payload_coords, AtEhydInfoCoordinates):
         if not isinstance(configured, AtEhydOwfCoordinates):
-            raise FatalContractError("at_ehyd Messstellen/info payload must target an owf product")
+            raise FatalContractError(f"{_PROVIDER_ID} Messstellen/info payload must target an owf product")
         return configured
     if isinstance(payload_coords, AtEhydOwfCoordinates):
         if payload_coords != configured:
-            raise FatalContractError("at_ehyd owf payload coordinates contradict configured product")
+            raise FatalContractError(f"{_PROVIDER_ID} owf payload coordinates contradict configured product")
         return payload_coords
     if isinstance(payload_coords, AtEhydPegelCoordinates):
         if payload_coords != configured:
-            raise FatalContractError("at_ehyd Pegel Aktuell payload coordinates contradict configured product")
+            raise FatalContractError(f"{_PROVIDER_ID} Pegel Aktuell payload coordinates contradict configured product")
         return payload_coords
     if isinstance(payload_coords, AtEhydPegelEndpointCoordinates):
         if not isinstance(configured, AtEhydPegelCoordinates) or payload_coords.subsystem != configured.subsystem:
-            raise FatalContractError("at_ehyd Pegel Aktuell endpoint payload contradicts configured subsystem")
+            raise FatalContractError(f"{_PROVIDER_ID} Pegel Aktuell endpoint payload contradicts configured subsystem")
         return configured
-    raise FatalContractError(f"at_ehyd payload has unsupported coordinate type: {type(payload_coords)!r}")
+    raise FatalContractError(f"{_PROVIDER_ID} payload has unsupported coordinate type: {type(payload_coords)!r}")
 
 
 def _parse_owf_csv(

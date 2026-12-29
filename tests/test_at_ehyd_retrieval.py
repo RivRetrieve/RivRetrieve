@@ -35,9 +35,9 @@ from rivretrieve._internal.providers.at_ehyd.config import (
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.at_ehyd.declaration import declaration
 from rivretrieve._internal.providers.at_ehyd.fetch import AtEhydRequestPlanner, resolve_messstellen_info_files
 from rivretrieve._internal.providers.at_ehyd.parse import parse, parse_group
+from rivretrieve._internal.providers.at_ehyd.plugin import PLUGIN
 from rivretrieve._internal.providers.at_ehyd.series import OWF_INTERVAL_RULE_TEXT, source_series
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import (
@@ -149,9 +149,9 @@ def _owf_csv(
 
 
 def test_declaration_wires_live_stages_and_config_declares_11_source_fixed_products() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    assert declaration.observations.stages.observation_source == "live"
-    assert isinstance(declaration.observations.stages.request_planner, AtEhydRequestPlanner)
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert PLUGIN.observations.stages.observation_source == "live"
+    assert isinstance(PLUGIN.observations.stages.request_planner, AtEhydRequestPlanner)
 
     cfg = config()
     decls = window_declarations()

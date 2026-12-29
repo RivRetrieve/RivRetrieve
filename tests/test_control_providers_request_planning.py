@@ -13,12 +13,12 @@ from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, Wi
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.at_ehyd import parse as at_ehyd_parse
-from rivretrieve._internal.providers.at_ehyd.declaration import declaration as at_declaration
+from rivretrieve._internal.providers.at_ehyd.plugin import PLUGIN as AT_PLUGIN
 from rivretrieve._internal.providers.at_ehyd.series import OWF_INTERVAL_RULE_TEXT
 from rivretrieve._internal.providers.lt_lhmt import parse as lt_lhmt_parse
 from rivretrieve._internal.providers.lt_lhmt.plugin import PLUGIN as LT_PLUGIN
 from rivretrieve._internal.providers.pe_senamhi import parse as pe_senamhi_parse
-from rivretrieve._internal.providers.pe_senamhi.declaration import declaration as pe_declaration
+from rivretrieve._internal.providers.pe_senamhi.plugin import PLUGIN as PE_PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_acquisition import SourceResponseMeaning
 from rivretrieve._internal.source_series import OutcomeStatus
@@ -36,7 +36,7 @@ def _utc(year: int, month: int, day: int) -> datetime:
 
 
 def test_control_providers_declare_request_planner() -> None:
-    for decl in (LT_PLUGIN, pe_declaration, at_declaration):
+    for decl in (LT_PLUGIN, PE_PLUGIN, AT_PLUGIN):
         assert isinstance(decl.observations, LiveStages)
         assert hasattr(decl.observations.stages, "request_planner")
 
@@ -120,8 +120,8 @@ def test_lt_lhmt_planner_shares_station_month_decodes_once_and_maps_404(
 def test_pe_senamhi_planner_shares_monthly_decodes_once_handles_envelope_failure_and_keeps_phisis_separate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert isinstance(pe_declaration.observations, LiveStages)
-    stages = pe_declaration.observations.stages
+    assert isinstance(PE_PLUGIN.observations, LiveStages)
+    stages = PE_PLUGIN.observations.stages
 
     class _PeTransport:
         def __init__(self, *, fail_envelope: bool = False) -> None:
@@ -248,8 +248,8 @@ def test_pe_senamhi_planner_shares_monthly_decodes_once_handles_envelope_failure
 def test_at_ehyd_planner_dedups_info_lookup_shares_pegel_and_preserves_prereq_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert isinstance(at_declaration.observations, LiveStages)
-    stages = at_declaration.observations.stages
+    assert isinstance(AT_PLUGIN.observations, LiveStages)
+    stages = AT_PLUGIN.observations.stages
     station = "204388"
     info_bytes = json.dumps(
         [

@@ -9,11 +9,7 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.ch_foen.annotations import CH_FOEN_ARCHIVE_SCHEMA, CH_FOEN_RECENT_SCHEMA
-from rivretrieve._internal.providers.ch_foen.official_config import OfficialRoute
-from rivretrieve._internal.providers.ch_foen.official_series import source_series
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     ObservationAnnotationTable,
@@ -29,6 +25,11 @@ from rivretrieve._internal.source_series import (
     admission,
     stable_id,
 )
+
+from .annotations import CH_FOEN_ARCHIVE_SCHEMA, CH_FOEN_RECENT_SCHEMA
+from .official_config import OfficialRoute
+from .official_series import source_series
+from .plugin import PROVIDER_ID
 
 _INT64_MIN = -(2**63)
 _INT64_MAX = 2**63
@@ -140,7 +141,7 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
             name,
             units=units,
             evidence=evidence,
-            temporal_evidence="catalogue:ch_foen:source.product.temporal_meaning",
+            temporal_evidence=f"catalogue:{PROVIDER_ID}:source.product.temporal_meaning",
             origin="response",
         )
         candidate = known.get(name)
@@ -248,7 +249,9 @@ def _parse_records(payload: Payload, config: ProviderConfig, records: list[objec
                 retrieved_at=retrieved,
             )
         )
-    scope = payload.scope or SeriesScope(provider_ids=("ch_foen",), station_ids=(station,), product_ids=(product,))
+    scope = payload.scope or SeriesScope(
+        provider_ids=(str(PROVIDER_ID),), station_ids=(station,), product_ids=(product,)
+    )
     inventory = InventorySnapshot(
         snapshot_id=stable_id(payload.acquisition_id, "inventory"),
         scope=scope,
@@ -304,7 +307,7 @@ def _failed_parsed(payload: Payload, reason: str) -> ParsedSeries:
         severity="error",
         code="source.unsupported_structure",
         message=reason,
-        provider_id=ProviderId("ch_foen"),
+        provider_id=PROVIDER_ID,
         details={"station_id": station, "product_id": str(product)},
     )
     return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,), (issue,))

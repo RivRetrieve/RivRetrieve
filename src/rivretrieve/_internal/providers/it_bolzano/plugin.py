@@ -1,26 +1,26 @@
-"""South Tyrol (``it_bolzano``) provider declaration combining packaged catalogue and lazy live stages."""
+"""South Tyrol (Provincia Autonoma di Bolzano) runtime provider plugin descriptor."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
+
+PROVIDER_ID: Final[ProviderId] = ProviderId("it_bolzano")
+SERVICE_ID: Final[str] = f"{PROVIDER_ID}.meteo_v1"
 
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.it_bolzano.config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.it_bolzano.config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.it_bolzano.fetch import ItBolzanoRequestPlanner
-    from rivretrieve._internal.providers.it_bolzano.parse import parse as _parse
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import ItBolzanoRequestPlanner
+    from .parse import parse as _parse
 
     class _Stages:
-        """South Tyrol live observation stages consumed by the shared engine."""
-
         observation_source = "live"
         config = _config()
         window_declarations = _window_declarations()
@@ -31,7 +31,7 @@ def _load_stages() -> type:
 
 
 _METEO_V1_POLICY = PublisherServicePolicy(
-    service_id="it_bolzano.meteo_v1",
+    service_id=SERVICE_ID,
     host_origins=("https://geoservices.buergernetz.bz.it",),
     operations=("observations", "catalogue_capture"),
     recommendations=OperatingRecommendation(
@@ -48,7 +48,9 @@ _METEO_V1_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("ITA",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),

@@ -29,6 +29,8 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID
+
 IN_SCOPE_OWF_FTYPES: dict[str, tuple[str, str]] = {
     "owf_abfl_tagesmittel": ("Q-Tagesmittel", "m³/s"),
     "owf_abfl_monatsminima": ("Q-Monatsminima", "m³/s"),
@@ -111,13 +113,13 @@ _STATISTIC_CODES: dict[str, str] = {
     "max": "max",
 }
 
-_OWF_ASSOCIATIONS_EVIDENCE = "catalogue:at_ehyd:source.station_product.owf_associations"
-_OWF_DESCRIPTOR_EVIDENCE = "catalogue:at_ehyd:source.product.owf_export_descriptors"
-_PEGELORDNUNG_STAGE_EVIDENCE = "catalogue:at_ehyd:source.station.pegelnullpunkt_definition"
-_PEGELORDNUNG_TEMPORAL_EVIDENCE = "catalogue:at_ehyd:source.product.pegelordnung_temporal_rules"
-_PA_ASSOCIATIONS_EVIDENCE = "catalogue:at_ehyd:source.station_product.pegel_aktuell_associations"
-_PA_FIELDS_EVIDENCE = "catalogue:at_ehyd:source.series.pegel_aktuell_fields"
-_PA_TEMPORAL_EVIDENCE = "catalogue:at_ehyd:source.product.pegel_aktuell_temporal_meaning"
+_OWF_ASSOCIATIONS_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.owf_associations"
+_OWF_DESCRIPTOR_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.owf_export_descriptors"
+_PEGELORDNUNG_STAGE_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station.pegelnullpunkt_definition"
+_PEGELORDNUNG_TEMPORAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.pegelordnung_temporal_rules"
+_PA_ASSOCIATIONS_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.pegel_aktuell_associations"
+_PA_FIELDS_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.pegel_aktuell_fields"
+_PA_TEMPORAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.pegel_aktuell_temporal_meaning"
 
 
 @dataclass(frozen=True, slots=True)
@@ -451,8 +453,8 @@ def source_series(
             )
 
     return SourceSeries(
-        series_id=stable_id("at_ehyd", station, identity.namespace, identity.published_id),
-        provider_id="at_ehyd",
+        series_id=stable_id(str(PROVIDER_ID), station, identity.namespace, identity.published_id),
+        provider_id=str(PROVIDER_ID),
         station_id=station,
         product_id=product,
         identity=identity,

@@ -1,28 +1,27 @@
-"""Provider declaration for Germany (Bavaria) LfU GKD Bayern (``de_bayern``) with lazy stage loading."""
+"""Germany (Bavaria) LfU GKD Bayern runtime provider plugin descriptor."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
-_CATALOGUE_DIR = Path(__file__).with_name("catalogue")
+PROVIDER_ID: Final[ProviderId] = ProviderId("de_bayern")
+SERVICE_ID: Final[str] = f"{PROVIDER_ID}.gkd"
+_CATALOGUE_DIR: Final[Path] = Path(__file__).with_name("catalogue")
 
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.de_bayern.config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.de_bayern.config import (
-        load_station_codes as _load_station_codes,
-    )
-    from rivretrieve._internal.providers.de_bayern.config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.de_bayern.fetch import DeBayernRequestPlanner
-    from rivretrieve._internal.providers.de_bayern.parse import parse as _parse
-    from rivretrieve._internal.providers.de_bayern.parse import parse_group as _parse_group
+    from .config import config as _config
+    from .config import load_station_codes as _load_station_codes
+    from .config import window_declarations as _window_declarations
+    from .fetch import DeBayernRequestPlanner
+    from .parse import parse as _parse
+    from .parse import parse_group as _parse_group
 
     codes = _load_station_codes(_CATALOGUE_DIR)
 
@@ -33,8 +32,6 @@ def _load_stages() -> type:
         return _parse_group(payload, pair_payloads, cfg, known_series=known_series, station_codes=codes)
 
     class _Stages:
-        """GKD Bayern live observation stages consumed by the shared engine."""
-
         observation_source = "live"
         config = _config()
         window_declarations = _window_declarations()
@@ -46,7 +43,7 @@ def _load_stages() -> type:
 
 
 _GKD_BAYERN_POLICY = PublisherServicePolicy(
-    service_id="de_bayern.gkd",
+    service_id=SERVICE_ID,
     host_origins=("https://www.gkd.bayern.de",),
     operations=("observations", "catalogue_capture"),
     recommendations=OperatingRecommendation(
@@ -60,7 +57,9 @@ _GKD_BAYERN_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("DEU",),
     catalogue=_CATALOGUE_DIR,
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),

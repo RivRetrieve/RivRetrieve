@@ -18,6 +18,8 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID
+
 ARCHIVE_ROUTES = (
     "data_10min_mean",
     "data_1hour_mean",
@@ -144,8 +146,8 @@ def source_series(
     sorted_units = tuple(sorted(set(units), key=lambda unit: unit or ""))
     facts = _cached_facts(route, parameter, unresolved, sorted_units, evidence, temporal_evidence)
     return SourceSeries(
-        series_id=stable_id("ch_foen", station, route, parameter, name),
-        provider_id="ch_foen",
+        series_id=stable_id(str(PROVIDER_ID), station, route, parameter, name),
+        provider_id=str(PROVIDER_ID),
         station_id=station,
         product_id=product,
         identity=SourceIdentity(

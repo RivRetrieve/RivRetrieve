@@ -44,7 +44,7 @@ from rivretrieve._internal.providers.ee_est.plugin import PLUGIN as EE_EST_PLUGI
 from rivretrieve._internal.providers.no_nve.plugin import PLUGIN as NO_NVE_PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.providers.si_arso.config import SiArsoAmpCoordinates, SiArsoArchiveCoordinates
-from rivretrieve._internal.providers.si_arso.declaration import declaration as si_arso_declaration
+from rivretrieve._internal.providers.si_arso.plugin import PLUGIN as SI_ARSO_PLUGIN
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     ObservationPlan,
@@ -232,8 +232,8 @@ def test_multi_service_providers_route_plans_by_service_id() -> None:
     )
     assert {req.service_id for req in ee_plan.requests} == {"ee_est.estmodel", "ee_est.keskkonnaandmed"}
 
-    assert isinstance(si_arso_declaration.observations, LiveStages)
-    si_stages = si_arso_declaration.observations.stages
+    assert isinstance(SI_ARSO_PLUGIN.observations, LiveStages)
+    si_stages = SI_ARSO_PLUGIN.observations.stages
     hidarhiv_product = next(
         pid
         for pid, cfg in si_stages.config.products.items()

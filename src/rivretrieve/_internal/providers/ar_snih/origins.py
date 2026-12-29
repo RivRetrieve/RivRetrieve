@@ -30,6 +30,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 _FILTROS_URL = "https://snih.hidricosargentina.gob.ar/Filtros.aspx"
 _FILTROS_JS_URL = "https://snih.hidricosargentina.gob.ar/Script/Filtros.js"
 _MAPA_JS_URL = "https://snih.hidricosargentina.gob.ar/Script/Mapa.js"
@@ -37,7 +39,7 @@ _MUESTRADATOS_JS_URL = "https://snih.hidricosargentina.gob.ar/Script/MuestraDato
 _MET_EST_HID_URL = "https://snih.hidricosargentina.gob.ar/Publicaciones/Datos/Metodo/Met_Est_Hid.pdf"
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("ar_snih")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_id")),
     "latitude": Field(NativeColumn("latitude"), FloatConversion()),
     "longitude": Field(NativeColumn("longitude"), FloatConversion()),
@@ -332,7 +334,7 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="ar_snih",
+    provider_id=str(PROVIDER_ID),
     issuer=(
         "Subsecretaría de Recursos Hídricos de la Nación (SsRH; named Secretaría de Infraestructura y "
         "Política Hídrica, SIPH, in Terminos.aspx)"
@@ -359,9 +361,11 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
                     "Positive-stored SNIH Latitud/Longitud negated to EPSG:4326 per Script/Mapa.js "
                     "and corroborated against ar_ina EPSG:4326 (median 0.000 m across 457 matched gauges)"
                 ),
-                external_inputs=(ExternalFactReference(source_id="ar_snih", fact="source.station.crs_epsg4326"),),
+                external_inputs=(
+                    ExternalFactReference(source_id=str(PROVIDER_ID), fact="source.station.crs_epsg4326"),
+                ),
             ),
-            fact_group="canonical_ar_snih_crs",
+            fact_group=f"canonical_{PROVIDER_ID}_crs",
         ),
     ),
     carrier_transformation_name="SNIH source facts to canonical {carrier}",
@@ -395,17 +399,17 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/ar_snih/official/selection.json", None),
-    ("maintenance/catalogue/ar_snih/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/ar_snih/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/ar_snih/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/ar_snih/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/ar_snih/station_metadata.py", "project_station_metadata"),
-    ("src/rivretrieve/_internal/providers/ar_snih/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/ar_snih/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/ar_snih/annotations.py", "AR_SNIH_OBSERVATION_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/ar_snih/annotations.py", "AR_SNIH_SERIES_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/ar_snih/series.py", "PRODUCT_SPECS"),
-    ("src/rivretrieve/_internal/providers/ar_snih/series.py", "physical_facts"),
-    ("src/rivretrieve/_internal/providers/ar_snih/series.py", "source_series"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py", "project_station_metadata"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "AR_SNIH_OBSERVATION_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "AR_SNIH_SERIES_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "physical_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "source_series"),
 )

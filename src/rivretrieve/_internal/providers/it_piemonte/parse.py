@@ -15,23 +15,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.it_piemonte.annotations import (
-    IT_PIEMONTE_DAILY_OBSERVATION_SCHEMA,
-    IT_PIEMONTE_FLORA_OBSERVATION_SCHEMA,
-    IT_PIEMONTE_REALTIME_OBSERVATION_SCHEMA,
-    IT_PIEMONTE_SERIES_SCHEMA,
-)
-from rivretrieve._internal.providers.it_piemonte.series import (
-    MONTH_FIELDS,
-    SPECS_BY_PRODUCT_ID,
-    ItPiemonteProductSpec,
-    diversion_role_for,
-    source_series,
-    station_id_to_id9,
-    validate_station_id,
-)
 from rivretrieve._internal.source_annotations import (
     SERIES_STRUCTURAL_SCHEMA,
     AnnotationBundle,
@@ -51,7 +36,23 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("it_piemonte")
+from .annotations import (
+    IT_PIEMONTE_DAILY_OBSERVATION_SCHEMA,
+    IT_PIEMONTE_FLORA_OBSERVATION_SCHEMA,
+    IT_PIEMONTE_REALTIME_OBSERVATION_SCHEMA,
+    IT_PIEMONTE_SERIES_SCHEMA,
+)
+from .plugin import PROVIDER_ID
+from .series import (
+    MONTH_FIELDS,
+    SPECS_BY_PRODUCT_ID,
+    ItPiemonteProductSpec,
+    diversion_role_for,
+    source_series,
+    station_id_to_id9,
+    validate_station_id,
+)
+
 _UTC_ZONE = "+00:00"
 _UNKNOWN_ZONE = "unknown"
 _ONE_US = timedelta(microseconds=1)
@@ -88,13 +89,13 @@ def _optional_float(raw: object, *, label: str) -> float | None:
     if raw is None:
         return None
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        raise UnsupportedSourceStructureError(f"it_piemonte {label} must be numeric or null: {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {label} must be numeric or null: {raw!r}")
     try:
         val = float(raw)
     except OverflowError as exc:
-        raise UnsupportedSourceStructureError(f"it_piemonte {label} overflows Float64: {raw!r}") from exc
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {label} overflows Float64: {raw!r}") from exc
     if not isfinite(val):
-        raise UnsupportedSourceStructureError(f"it_piemonte {label} is non-finite: {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {label} is non-finite: {raw!r}")
     return val
 
 
@@ -102,7 +103,7 @@ def _optional_str(raw: object, *, label: str) -> str | None:
     if raw is None:
         return None
     if not isinstance(raw, str):
-        raise UnsupportedSourceStructureError(f"it_piemonte {label} must be string or null: {raw!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {label} must be string or null: {raw!r}")
     return raw
 
 
@@ -110,9 +111,9 @@ def _decode_json_dict(body: bytes, *, label: str) -> dict[str, object]:
     try:
         doc = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise UnsupportedSourceStructureError(f"it_piemonte {label} response is not valid UTF-8 JSON") from exc
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {label} response is not valid UTF-8 JSON") from exc
     if not isinstance(doc, dict):
-        raise UnsupportedSourceStructureError(f"it_piemonte {label} response must be a JSON object")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {label} response must be a JSON object")
     return doc
 
 
@@ -121,18 +122,18 @@ def decode_drf_page(body: bytes, *, label: str) -> tuple[list[dict[str, object]]
     doc = _decode_json_dict(body, label=label)
     results = doc.get("results")
     if not isinstance(results, list):
-        raise UnsupportedSourceStructureError(f"it_piemonte {label} response lacks 'results' list")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {label} response lacks 'results' list")
     for item in results:
         if not isinstance(item, dict):
-            raise UnsupportedSourceStructureError(f"it_piemonte {label} 'results' item must be a JSON object")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {label} 'results' item must be a JSON object")
     next_raw = doc.get("next")
     if next_raw is not None and (not isinstance(next_raw, str) or not next_raw):
-        raise UnsupportedSourceStructureError(f"it_piemonte {label} 'next' must be a non-empty string or null")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {label} 'next' must be a non-empty string or null")
     count_raw = doc.get("count")
     count: int | None = None
     if count_raw is not None:
         if type(count_raw) is not int or count_raw < 0:
-            raise UnsupportedSourceStructureError(f"it_piemonte {label} 'count' must be a non-negative integer")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {label} 'count' must be a non-negative integer")
         count = count_raw
     return cast("list[dict[str, object]]", results), next_raw, count
 
@@ -141,18 +142,18 @@ def decode_flora_page(body: bytes) -> tuple[list[dict[str, object]], bool]:
     """Decode one ArcGIS MapServer/2 JSON query response into ``(attributes_list, exceeded_limit)``."""
     doc = _decode_json_dict(body, label="FLORA")
     if "error" in doc and doc["error"] is not None:
-        raise UnsupportedSourceStructureError(f"it_piemonte FLORA ArcGIS error response: {doc['error']!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} FLORA ArcGIS error response: {doc['error']!r}")
     features = doc.get("features")
     if not isinstance(features, list):
-        raise UnsupportedSourceStructureError("it_piemonte FLORA response lacks 'features' list")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} FLORA response lacks 'features' list")
     attrs_list: list[dict[str, object]] = []
     for feat in features:
         if not isinstance(feat, dict):
-            raise UnsupportedSourceStructureError("it_piemonte FLORA feature must be a JSON object")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} FLORA feature must be a JSON object")
         feat_map = cast("dict[str, object]", feat)
         attrs = feat_map.get("attributes")
         if not isinstance(attrs, dict):
-            raise UnsupportedSourceStructureError("it_piemonte FLORA feature lacks 'attributes' object")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} FLORA feature lacks 'attributes' object")
         attrs_list.append(cast("dict[str, object]", attrs))
     exceeded = bool(doc.get("exceededTransferLimit") is True)
     return attrs_list, exceeded
@@ -210,7 +211,7 @@ def failed_parsed_series(
     retrieved = _retrieved_at(payload)
     acq_id = payload.acquisition_id
     scope = payload.scope or SeriesScope(
-        provider_ids=("it_piemonte",),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(station_id,),
         product_ids=(str(product_id),),
     )
@@ -235,7 +236,7 @@ def failed_parsed_series(
         origin="response",
         acquired_at=retrieved,
         window=window,
-        evidence=(f"it_piemonte:{spec.source_endpoint}:{acq_id}",),
+        evidence=(f"{PROVIDER_ID}:{spec.source_endpoint}:{acq_id}",),
         reason=reason,
     )
     issue = Issue(
@@ -243,7 +244,7 @@ def failed_parsed_series(
         code="source.unsupported_structure",
         message=reason,
         details={"station_id": station_id, "product_id": str(product_id), "outcome_id": outcome.outcome_id},
-        provider_id=_PROVIDER_ID,
+        provider_id=PROVIDER_ID,
     )
     return ParsedSeries(
         rows=pl.DataFrame(schema=RowsSchema.polars_schema),
@@ -277,7 +278,7 @@ def _finalize_series(
     if row_count:
         if len(set(times)) != row_count:
             raise UnsupportedSourceStructureError(
-                f"it_piemonte {spec.product_id} response contains duplicate timestamps for {station_id!r}"
+                f"{PROVIDER_ID} {spec.product_id} response contains duplicate timestamps for {station_id!r}"
             )
         rows = pl.DataFrame(
             {
@@ -299,7 +300,7 @@ def _finalize_series(
     retrieved = _retrieved_at(payload)
     acq_id = payload.acquisition_id
     scope = payload.scope or SeriesScope(
-        provider_ids=("it_piemonte",),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(station_id,),
         product_ids=(str(product_id),),
     )
@@ -316,7 +317,7 @@ def _finalize_series(
         origin="response",
         acquired_at=retrieved,
         window=window,
-        evidence=(f"it_piemonte:{spec.source_endpoint}:{acq_id}",),
+        evidence=(f"{PROVIDER_ID}:{spec.source_endpoint}:{acq_id}",),
         reason=inv_reason,
     )
 
@@ -355,7 +356,7 @@ def _finalize_series(
                             status=OutcomeStatus.UNRESOLVED,
                             facts_ids=(facts.facts_id,),
                             reason=(
-                                f"it_piemonte rolling realtime snapshot does not establish coverage "
+                                f"{PROVIDER_ID} rolling realtime snapshot does not establish coverage "
                                 f"before {covered_start.isoformat()}"
                             ),
                             retrieved_at=retrieved,
@@ -374,7 +375,7 @@ def _finalize_series(
                             status=OutcomeStatus.UNRESOLVED,
                             facts_ids=(facts.facts_id,),
                             reason=(
-                                f"it_piemonte rolling realtime snapshot does not establish coverage "
+                                f"{PROVIDER_ID} rolling realtime snapshot does not establish coverage "
                                 f"after {covered_end.isoformat()}"
                             ),
                             retrieved_at=retrieved,
@@ -390,7 +391,7 @@ def _finalize_series(
                     window=window,
                     status=OutcomeStatus.UNRESOLVED,
                     facts_ids=(facts.facts_id,),
-                    reason="No observations returned in rolling it_piemonte realtime snapshot",
+                    reason=f"No observations returned in rolling {PROVIDER_ID} realtime snapshot",
                     retrieved_at=retrieved,
                 )
             )
@@ -427,11 +428,11 @@ def _finalize_series(
 def _check_fk_station(item: dict[str, object], station_id: str, *, label: str) -> None:
     fk = item.get("fk_id_punto_misura_idro")
     if not isinstance(fk, str) or not fk:
-        raise UnsupportedSourceStructureError(f"it_piemonte {label} item lacks fk_id_punto_misura_idro")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {label} item lacks fk_id_punto_misura_idro")
     row_pid = fk.rstrip("/").rsplit("/", 1)[-1]
     if row_pid != station_id:
         raise UnsupportedSourceStructureError(
-            f"it_piemonte {label} row belongs to {row_pid!r}, expected {station_id!r}"
+            f"{PROVIDER_ID} {label} row belongs to {row_pid!r}, expected {station_id!r}"
         )
 
 
@@ -445,7 +446,9 @@ def parse_daily_items_group(
     """Convert decoded ``dati_giornalieri_idro`` items into per-product ``ParsedSeries``."""
     stations = {validate_station_id(st) for st, _ in pair_payloads}
     if len(stations) != 1:
-        raise FatalContractError(f"it_piemonte daily payload must target exactly one station, got {sorted(stations)!r}")
+        raise FatalContractError(
+            f"{PROVIDER_ID} daily payload must target exactly one station, got {sorted(stations)!r}"
+        )
     station_id = next(iter(stations))
     entry = station_codes.get(station_id)
 
@@ -456,16 +459,16 @@ def parse_daily_items_group(
         _check_fk_station(item, station_id, label="dati_giornalieri_idro")
         raw_date = item.get("data")
         if not isinstance(raw_date, str) or not _DATE_RE.fullmatch(raw_date):
-            raise UnsupportedSourceStructureError(f"it_piemonte daily row has invalid 'data': {raw_date!r}")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} daily row has invalid 'data': {raw_date!r}")
         try:
             day = date.fromisoformat(raw_date)
         except ValueError as exc:
             raise UnsupportedSourceStructureError(
-                f"it_piemonte daily row has invalid calendar date: {raw_date!r}"
+                f"{PROVIDER_ID} daily row has invalid calendar date: {raw_date!r}"
             ) from exc
         ts = datetime(day.year, day.month, day.day, 0, 0, 0)
         if ts in seen_dates:
-            raise UnsupportedSourceStructureError(f"it_piemonte daily response has duplicate date {raw_date!r}")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} daily response has duplicate date {raw_date!r}")
         seen_dates.add(ts)
         parsed_items.append((ts, item))
     parsed_items.sort(key=lambda pair: pair[0])
@@ -545,7 +548,7 @@ def parse_monthly_items_group(
     """Convert decoded ``dati_mensili_idro`` items into monthly and annual ``ParsedSeries``."""
     stations = {validate_station_id(st) for st, _ in pair_payloads}
     if len(stations) != 1:
-        raise FatalContractError(f"it_piemonte monthly payload must target one station, got {sorted(stations)!r}")
+        raise FatalContractError(f"{PROVIDER_ID} monthly payload must target one station, got {sorted(stations)!r}")
     station_id = next(iter(stations))
     entry = station_codes.get(station_id)
 
@@ -563,12 +566,12 @@ def parse_monthly_items_group(
             or not _YEAR_RE.fullmatch(anno_raw)
         ):
             raise UnsupportedSourceStructureError(
-                f"it_piemonte monthly row has invalid key fields: param={param!r} agg={agg!r} anno={anno_raw!r}"
+                f"{PROVIDER_ID} monthly row has invalid key fields: param={param!r} agg={agg!r} anno={anno_raw!r}"
             )
         year = int(anno_raw)
         key = (param, agg, year)
         if key in seen_keys:
-            raise UnsupportedSourceStructureError(f"it_piemonte monthly response has duplicate key {key!r}")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} monthly response has duplicate key {key!r}")
         seen_keys.add(key)
         by_param_agg.setdefault((param, agg), []).append((year, item))
     for bucket in by_param_agg.values():
@@ -585,13 +588,13 @@ def parse_monthly_items_group(
             for year, item in bucket:
                 for col, month_num in MONTH_FIELDS:
                     if col not in item:
-                        raise UnsupportedSourceStructureError(f"it_piemonte monthly row lacks {col!r}")
+                        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} monthly row lacks {col!r}")
                     times.append(datetime(year, month_num, 1, 0, 0, 0))
                     values.append(_optional_float(item[col], label=col))
         else:
             for year, item in bucket:
                 if "val_anno" not in item:
-                    raise UnsupportedSourceStructureError("it_piemonte monthly row lacks 'val_anno'")
+                    raise UnsupportedSourceStructureError(f"{PROVIDER_ID} monthly row lacks 'val_anno'")
                 times.append(datetime(year, 1, 1, 0, 0, 0))
                 values.append(_optional_float(item["val_anno"], label="val_anno"))
 
@@ -624,31 +627,31 @@ def parse_realtime_geojson(
     doc = _decode_json_dict(body, label="realtime GeoJSON")
     props_raw = doc.get("properties")
     if not isinstance(props_raw, dict):
-        raise UnsupportedSourceStructureError("it_piemonte realtime GeoJSON lacks 'properties' object")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} realtime GeoJSON lacks 'properties' object")
     props = cast("dict[str, object]", props_raw)
     expected_id9 = station_id_to_id9(station_id)
     got_sensor = props.get("sensor")
     if got_sensor != expected_id9:
         raise UnsupportedSourceStructureError(
-            f"it_piemonte realtime GeoJSON sensor {got_sensor!r} disagrees with expected {expected_id9!r}"
+            f"{PROVIDER_ID} realtime GeoJSON sensor {got_sensor!r} disagrees with expected {expected_id9!r}"
         )
     live_z0 = _optional_float(props.get("zero_hydrometric"), label="zero_hydrometric")
     idro = props.get("idro")
     if idro is None:
         idro = {}
     if not isinstance(idro, dict):
-        raise UnsupportedSourceStructureError("it_piemonte realtime GeoJSON 'properties.idro' must be an object")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} realtime GeoJSON 'properties.idro' must be an object")
 
     entries: list[tuple[datetime, float | None, str | None, str | None]] = []
     for raw_ts, raw_obs in idro.items():
         if not isinstance(raw_ts, str) or not _RT_TS_RE.fullmatch(raw_ts):
-            raise UnsupportedSourceStructureError(f"it_piemonte realtime timestamp has invalid format: {raw_ts!r}")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} realtime timestamp has invalid format: {raw_ts!r}")
         try:
             ts = datetime.strptime(raw_ts, "%Y-%m-%dT%H:%M")
         except ValueError as exc:
-            raise UnsupportedSourceStructureError(f"it_piemonte realtime timestamp is invalid: {raw_ts!r}") from exc
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} realtime timestamp is invalid: {raw_ts!r}") from exc
         if not isinstance(raw_obs, dict):
-            raise UnsupportedSourceStructureError(f"it_piemonte realtime entry at {raw_ts!r} must be an object")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} realtime entry at {raw_ts!r} must be an object")
         obs_map = cast("dict[str, object]", raw_obs)
         val = _optional_float(obs_map.get("value"), label="idro.value")
         vt = _optional_str(obs_map.get("valid_type"), label="idro.valid_type")
@@ -714,16 +717,16 @@ def parse_flora_items(
         codtot = attrs.get("codtot")
         if codtot != expected_id9:
             raise UnsupportedSourceStructureError(
-                f"it_piemonte FLORA row codtot {codtot!r} disagrees with expected {expected_id9!r}"
+                f"{PROVIDER_ID} FLORA row codtot {codtot!r} disagrees with expected {expected_id9!r}"
             )
         anno_raw = attrs.get("anno")
         if isinstance(anno_raw, bool) or not isinstance(anno_raw, (int, float)) or anno_raw != int(anno_raw):
-            raise UnsupportedSourceStructureError(f"it_piemonte FLORA row has invalid 'anno': {anno_raw!r}")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} FLORA row has invalid 'anno': {anno_raw!r}")
         year = int(anno_raw)
         if not (1800 <= year <= 2200):
-            raise UnsupportedSourceStructureError(f"it_piemonte FLORA row 'anno' out of range: {year!r}")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} FLORA row 'anno' out of range: {year!r}")
         if year in seen_years:
-            raise UnsupportedSourceStructureError(f"it_piemonte FLORA duplicate anno {year} for {station_id!r}")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} FLORA duplicate anno {year} for {station_id!r}")
         seen_years.add(year)
         q_colmo = _optional_float(attrs.get("q_colmo"), label="q_colmo")
         t_ritorno = _optional_float(attrs.get("t_ritorno"), label="t_ritorno")
@@ -776,7 +779,7 @@ def parse_group(
     """Decode a shared ``it_piemonte`` payload once into per-product ``ParsedSeries``."""
     del provider_config
     if not pair_payloads:
-        raise FatalContractError("it_piemonte parse_group requires at least one station-product pair")
+        raise FatalContractError(f"{PROVIDER_ID} parse_group requires at least one station-product pair")
     streams = {SPECS_BY_PRODUCT_ID[str(prod)].stream for _, prod in pair_payloads}
     try:
         if streams == {"daily"}:
@@ -833,7 +836,7 @@ def parse_group(
             )
             for (st, prod), pp in pair_payloads.items()
         }
-    raise FatalContractError(f"it_piemonte parse_group received incompatible stream mix: {sorted(streams)!r}")
+    raise FatalContractError(f"{PROVIDER_ID} parse_group received incompatible stream mix: {sorted(streams)!r}")
 
 
 def parse(
@@ -845,7 +848,7 @@ def parse(
 ) -> ParsedSeries:
     """Parse one single-pair ``it_piemonte`` payload."""
     if len(payload.station_products) != 1:
-        raise FatalContractError("it_piemonte parse requires exactly one station-product pair")
+        raise FatalContractError(f"{PROVIDER_ID} parse requires exactly one station-product pair")
     pair = payload.station_products[0]
     return parse_group(
         payload,

@@ -37,7 +37,9 @@ from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, st
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.si_arso.series import (
+
+from .plugin import PROVIDER_ID
+from .series import (
     DEFERRED_AMP_COLUMNS,
     DEFERRED_EKS_PREFIXES,
     DEFERRED_ODDO_COLUMNS,
@@ -811,7 +813,7 @@ def catalogue_tables(
         dtype=pl.String,
     )
     stations = (
-        native.data.select(pl.lit("si_arso").alias("provider_id"), pl.col("sifra").alias("station_id"))
+        native.data.select(pl.lit(str(PROVIDER_ID)).alias("provider_id"), pl.col("sifra").alias("station_id"))
         .with_columns(latitude=lat_s, longitude=lon_s, crs=crs_s)
         .sort("station_id")
     )
@@ -822,7 +824,7 @@ def catalogue_tables(
 
     product_rows = [
         product_row(
-            "si_arso",
+            str(PROVIDER_ID),
             spec.product_id,
             product_native_coordinate(spec),
             route_product_facts(spec.product_id),
@@ -864,7 +866,7 @@ def catalogue_tables(
                     reason = "Parameter column absent from ARSO AMP operational table header"
             pair_rows.append(
                 {
-                    "provider_id": "si_arso",
+                    "provider_id": str(PROVIDER_ID),
                     "station_id": station,
                     "product_id": spec.product_id,
                     "availability": availability,
@@ -896,7 +898,7 @@ def describe_associations(associations: pl.DataFrame) -> SourceDescriptions:
     for row in associations.sort("product_id", "station_id").iter_rows(named=True):
         product_id = str(row["product_id"])
         if product_id not in SPECS_BY_PRODUCT_ID:
-            raise FatalContractError(f"Unsupported si_arso product_id in associations: {product_id!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id in associations: {product_id!r}")
         station_id = str(row["station_id"])
         facts = product_physical_facts(product_id, station=station_id)
         grouped[(product_id, facts.facts_id)].append(station_id)
@@ -906,7 +908,7 @@ def describe_associations(associations: pl.DataFrame) -> SourceDescriptions:
         for (product_id, _), station_ids in sorted(grouped.items(), key=lambda item: (item[0][0], item[1][0]))
     ]
     return content_identified_descriptions(
-        SourceDescriptions(provider_id="si_arso", descriptions=build_source_descriptions(ordered))
+        SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=build_source_descriptions(ordered))
     )
 
 
@@ -920,8 +922,8 @@ def build_catalogue(
 ) -> GeneratedSiArsoCatalogue:
     """Assemble and origin-certify the Slovenia ARSO offline catalogue."""
     from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
-    from rivretrieve._internal.primitives import ProviderId
-    from rivretrieve._internal.providers.si_arso.station_metadata import project_station_metadata
+
+    from .station_metadata import project_station_metadata
 
     if native_table.data.schema != STAMPED_STATION_SCHEMA:
         raise FatalContractError("ARSO native table does not match STAMPED_STATION_SCHEMA")
@@ -929,8 +931,8 @@ def build_catalogue(
         raise FatalContractError("ARSO native table must not be empty")
 
     products, stations, pairs = catalogue_tables(native_table, associations, checked_on=checked_on)
-    enforce_catalogue_origins(ProviderId("si_arso"), origins, native_table, stations)
-    if provenance is None or provenance.provider_id != "si_arso":
+    enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
+    if provenance is None or provenance.provider_id != str(PROVIDER_ID):
         raise FatalContractError("Official ARSO catalogue requires its selected acquisition provenance")
 
     station_metadata, metadata_field_catalog = project_station_metadata(native_table, stations)
@@ -938,7 +940,7 @@ def build_catalogue(
         statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
     }
     provider_info: dict[str, object] = {
-        "provider_id": "si_arso",
+        "provider_id": str(PROVIDER_ID),
         "name": "Agencija Republike Slovenije za okolje (ARSO)",
         "live_stations": False,
         "live_products": False,
@@ -970,7 +972,8 @@ def write_catalogue(
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.si_arso.origins import (
+
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_NOTICE,
     )
@@ -989,7 +992,7 @@ def write_catalogue(
         station_metadata=catalogue.station_metadata,
         metadata_field_catalog=catalogue.metadata_field_catalog,
         metadata_implementation=(
-            "src/rivretrieve/_internal/providers/si_arso/station_metadata.py",
+            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
             "project_station_metadata",
         ),
         station_metadata_notice=STATION_METADATA_NOTICE,
@@ -1193,7 +1196,7 @@ def _read_selection_and_originals(
 def read_native_sources(
     evidence_root: Path,
     *,
-    selection_path: str = "maintenance/catalogue/si_arso/official/selection.json",
+    selection_path: str = f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json",
     input_receipt: RetainedInputReceipt,
 ) -> NativeTable:
     """Recompute the ARSO native station table from verified selected originals."""
@@ -1209,7 +1212,7 @@ def read_native_sources(
 def read_catalogue_sources(
     evidence_root: Path,
     *,
-    selection_path: str = "maintenance/catalogue/si_arso/official/selection.json",
+    selection_path: str = f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json",
     input_receipt: RetainedInputReceipt,
 ) -> SiArsoCatalogueSources:
     """Read an explicitly selected offline ARSO build after exact member verification."""
@@ -1220,7 +1223,8 @@ def read_catalogue_sources(
         SourceStatement,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.si_arso import origins
+
+    from . import origins
 
     selection, recordings, recomputed_native, associations = _read_selection_and_originals(
         evidence_root,
@@ -1284,49 +1288,11 @@ def selected_supporting_inputs(provenance: AcquisitionProvenance, selection: dic
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or runtime ARSO catalogue outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/si_arso/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-
-    output = guard_catalogue_output_dir(args.out, args.evidence_root)
-    evidence_root = args.evidence_root.resolve(strict=True)
-
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("ARSO catalogue publication requires explicit --build-inputs")
-    from rivretrieve._internal.providers.si_arso.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
-
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        associations=sources.associations,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

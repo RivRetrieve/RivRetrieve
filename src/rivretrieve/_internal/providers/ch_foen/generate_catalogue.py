@@ -20,12 +20,14 @@ from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, st
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.ch_foen.official_series import (
+
+from .official_series import (
     ARCHIVE_ROUTES,
     PARAMETERS,
     product_id,
     source_series,
 )
+from .plugin import PROVIDER_ID
 
 STATION_SOURCE_SCHEMA = pl.Schema(
     {
@@ -143,7 +145,7 @@ def describe_associations(associations: pl.DataFrame, *, evidence: str) -> Sourc
             name,
             units=tuple(rows["unitSymbol"].to_list()),
             evidence=evidence,
-            temporal_evidence="catalogue:ch_foen:source.product.temporal_meaning",
+            temporal_evidence=f"catalogue:{PROVIDER_ID}:source.product.temporal_meaning",
             origin="catalogue",
         )
         descriptions.append(
@@ -157,7 +159,7 @@ def describe_associations(associations: pl.DataFrame, *, evidence: str) -> Sourc
                 facts=series.facts,
             )
         )
-    return SourceDescriptions(provider_id="ch_foen", descriptions=tuple(descriptions))
+    return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))
 
 
 def catalogue_tables(
@@ -180,7 +182,7 @@ def catalogue_tables(
     )
 
     stations = native.data.select(
-        pl.lit("ch_foen").alias("provider_id"),
+        pl.lit(str(PROVIDER_ID)).alias("provider_id"),
         pl.col("no").alias("station_id"),
         "latitude",
         "longitude",
@@ -189,7 +191,7 @@ def catalogue_tables(
     products = pl.DataFrame(
         [
             product_row(
-                "ch_foen",
+                str(PROVIDER_ID),
                 product_id(route, parameter),
                 f"{route}:{parameter}",
                 observed_property=quantity,
@@ -211,7 +213,7 @@ def catalogue_tables(
     pairs = pl.DataFrame(
         [
             {
-                "provider_id": "ch_foen",
+                "provider_id": str(PROVIDER_ID),
                 "station_id": station,
                 "product_id": product,
                 "availability": "available" if (station, product) in observed else "unknown",
@@ -315,17 +317,16 @@ def build_catalogue(
     open. Metadata must be separately verified and approved before publication.
     """
     from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
-    from rivretrieve._internal.primitives import ProviderId
 
     products, stations, pairs = catalogue_tables(native_table, associations, checked_on=checked_on)
-    enforce_catalogue_origins(ProviderId("ch_foen"), origins, native_table, stations)
-    if provenance is None or provenance.provider_id != "ch_foen":
+    enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
+    if provenance is None or provenance.provider_id != str(PROVIDER_ID):
         raise FatalContractError("Official catalogue requires its selected acquisition provenance")
     statements = {
         statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
     }
     provider_info: dict[str, object] = {
-        "provider_id": "ch_foen",
+        "provider_id": str(PROVIDER_ID),
         "name": "Swiss Federal Office for the Environment FOEN / BAFU",
         "live_stations": False,
         "live_products": False,
@@ -341,7 +342,9 @@ def build_catalogue(
         stations,
         pairs,
         provenance,
-        describe_associations(associations, evidence="catalogue:ch_foen:source.station_product.source_associations"),
+        describe_associations(
+            associations, evidence=f"catalogue:{PROVIDER_ID}:source.station_product.source_associations"
+        ),
         station_metadata,
         metadata_field_catalog,
     )
@@ -362,7 +365,8 @@ def write_catalogue(
     It does not authorize disclosure or replace genuine-input verification.
     """
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.ch_foen.origins import (
+
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_NOTICE,
     )
@@ -381,7 +385,7 @@ def write_catalogue(
         station_metadata=catalogue.station_metadata,
         metadata_field_catalog=catalogue.metadata_field_catalog,
         metadata_implementation=(
-            "src/rivretrieve/_internal/providers/ch_foen/station_metadata.py",
+            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
             "project_official_station_metadata",
         )
         if catalogue.station_metadata is not None
@@ -420,8 +424,9 @@ def read_catalogue_sources(
     )
     from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.ch_foen import origins
-    from rivretrieve._internal.providers.ch_foen.station_metadata import (
+
+    from . import origins
+    from .station_metadata import (
         parse_live_sensor_units,
         project_official_station_metadata,
         read_station_metadata_sources,
@@ -503,7 +508,7 @@ def read_catalogue_sources(
     provenance = origins.with_station_metadata_sources(provenance, baseline.page_recordings)
     checked_on = date.fromisoformat(selection["checked_on"])
     stations = native.data.select(
-        pl.lit("ch_foen").alias("provider_id"),
+        pl.lit(str(PROVIDER_ID)).alias("provider_id"),
         pl.col("no").alias("station_id"),
     ).sort("station_id")
     metadata, field_catalog = project_official_station_metadata(
@@ -533,39 +538,11 @@ def selected_supporting_inputs(provenance: AcquisitionProvenance, selection: dic
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a selected, offline official catalogue candidate outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-    from rivretrieve._internal.providers.ch_foen.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/ch_foen/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--build-inputs", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-    output = guard_catalogue_output_dir(args.out, args.evidence_root)
-    evidence_root = args.evidence_root.resolve(strict=True)
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        associations=sources.associations,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-        station_metadata=sources.station_metadata,
-        metadata_field_catalog=sources.metadata_field_catalog,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

@@ -17,28 +17,8 @@ from rivretrieve._internal.engine import (
     narrow_payload_for_pair,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.it_piemonte.config import (
-    ItPiemonteDailyCoordinates,
-    ItPiemonteFloraCoordinates,
-    ItPiemonteMonthlyCoordinates,
-    ItPiemonteRealtimeCoordinates,
-)
-from rivretrieve._internal.providers.it_piemonte.parse import (
-    ItPiemonteStationCodeEntry,
-    decode_drf_page,
-    decode_flora_page,
-    parse_daily_items_group,
-    parse_flora_items,
-    parse_group,
-    parse_monthly_items_group,
-)
-from rivretrieve._internal.providers.it_piemonte.series import (
-    source_series,
-    station_id_to_id9,
-    validate_station_id,
-)
 from rivretrieve._internal.request_planning import (
     BatchPageStep,
     BatchPaginationSpec,
@@ -52,6 +32,28 @@ from rivretrieve._internal.request_planning import (
 from rivretrieve._internal.source_series import TimeAxis, reuse_known_series
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
+from .config import (
+    ItPiemonteDailyCoordinates,
+    ItPiemonteFloraCoordinates,
+    ItPiemonteMonthlyCoordinates,
+    ItPiemonteRealtimeCoordinates,
+)
+from .parse import (
+    ItPiemonteStationCodeEntry,
+    decode_drf_page,
+    decode_flora_page,
+    parse_daily_items_group,
+    parse_flora_items,
+    parse_group,
+    parse_monthly_items_group,
+)
+from .plugin import PROVIDER_ID, SERVICE_FLORA, SERVICE_METEOIDRO, SERVICE_REALTIME
+from .series import (
+    source_series,
+    station_id_to_id9,
+    validate_station_id,
+)
+
 METEOIDRO_BASE_URL = "https://utility.arpa.piemonte.it/meteoidro"
 REALTIME_IDRO_BASE_URL = "https://www.arpa.piemonte.it/rischi_naturali/data/tr/idro"
 FLORA_QUERY_URL = (
@@ -59,10 +61,6 @@ FLORA_QUERY_URL = (
 )
 FLORA_OUT_FIELDS = "objectid,codtot,stazione,anno,q_colmo,t_ritorno"
 FLORA_PAGE_SIZE = 2000
-
-SERVICE_METEOIDRO = "it_piemonte.meteoidro"
-SERVICE_REALTIME = "it_piemonte.rischi_naturali"
-SERVICE_FLORA = "it_piemonte.webgis_flora"
 
 
 def _build_daily_request(
@@ -120,7 +118,7 @@ _PAGE_PARAM_RE = re.compile(r"[?&]page=(\d+)(?:&|#|$)")
 def _next_drf_page_number(next_url: str) -> int:
     match = _PAGE_PARAM_RE.search(next_url)
     if match is None:
-        raise UnsupportedSourceStructureError(f"it_piemonte DRF 'next' link lacks numeric page: {next_url!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} DRF 'next' link lacks numeric page: {next_url!r}")
     return int(match.group(1))
 
 
@@ -141,7 +139,7 @@ def _error_step(consumers: tuple[ConsumerNeed, ...], payload: Payload, reason: s
             "station_ids": sorted({need.station for need in consumers}),
             "product_ids": sorted({str(need.product) for need in consumers}),
         },
-        provider_id=ProviderId("it_piemonte"),
+        provider_id=PROVIDER_ID,
     )
     return BatchPageStep(interpretations={}, stop_reason=reason, issues=(issue,), extra_series=extra)
 
@@ -181,7 +179,7 @@ class _DailyPageStepper:
                 station_id = validate_station_id(consumers[0].station)
                 params = payload.origin.request_parameters
                 if isinstance(params, UnknownOriginFact):
-                    raise UnsupportedSourceStructureError("it_piemonte daily pagination requires request parameters")
+                    raise UnsupportedSourceStructureError(f"{PROVIDER_ID} daily pagination requires request parameters")
                 next_request = _build_daily_request(
                     station_id,
                     str(params["data_min"]),
@@ -219,7 +217,7 @@ class _MonthlyPageStepper:
             if next_url is not None:
                 # DRF dati_mensili_idro omits ORDER BY on unfiltered scans; refuse unverified multi-page drift.
                 raise UnsupportedSourceStructureError(
-                    "it_piemonte per-station dati_mensili_idro exceeded one page (366 rows); "
+                    f"{PROVIDER_ID} per-station dati_mensili_idro exceeded one page (366 rows); "
                     "cannot paginate safely without guaranteed server-side ordering"
                 )
             parsed = parse_monthly_items_group(
@@ -267,7 +265,7 @@ class _FloraPageStepper:
                 raw_offset = "0" if isinstance(params, UnknownOriginFact) else params.get("resultOffset", "0")
                 next_offset = int(str(raw_offset)) + len(attrs)
                 if len(attrs) == 0:
-                    raise UnsupportedSourceStructureError("it_piemonte FLORA exceededTransferLimit on empty page")
+                    raise UnsupportedSourceStructureError(f"{PROVIDER_ID} FLORA exceededTransferLimit on empty page")
                 next_request = _build_flora_request(station_id, offset=next_offset)
                 cursor_key = next_offset
         except UnsupportedSourceStructureError as error:
@@ -313,15 +311,15 @@ class ItPiemonteRequestPlanner:
                 configured = config.products[need.product]
             except KeyError as error:
                 raise FatalContractError(
-                    f"it_piemonte product is absent from provider config: {need.product}"
+                    f"{PROVIDER_ID} product is absent from provider config: {need.product}"
                 ) from error
             coords = configured.coordinates.value
             if isinstance(coords, ItPiemonteDailyCoordinates):
                 if not need.rendered:
-                    raise FatalContractError(f"it_piemonte daily product requires rendered windows: {need.product}")
+                    raise FatalContractError(f"{PROVIDER_ID} daily product requires rendered windows: {need.product}")
                 for rendered in need.rendered:
                     if rendered.bounds is None or rendered.stop is None:
-                        raise FatalContractError("it_piemonte daily window requires inclusive bounded dates")
+                        raise FatalContractError(f"{PROVIDER_ID} daily window requires inclusive bounded dates")
                     daily_groups.setdefault((station_id, rendered), []).append(need)
             elif isinstance(coords, ItPiemonteMonthlyCoordinates):
                 monthly_groups.setdefault((station_id, need.fetch_window), []).append(need)
@@ -356,7 +354,7 @@ class ItPiemonteRequestPlanner:
                     )
                 )
             else:
-                raise FatalContractError(f"it_piemonte product has invalid source coordinates: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
 
         codes = self._station_codes
         for (station_id, rendered), group_needs in daily_groups.items():

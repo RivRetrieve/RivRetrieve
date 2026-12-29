@@ -12,14 +12,13 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import (
     NATIVE_SCHEMA,
     SeriesMapping,
     UnsupportedSourceStructureError,
     parse_mapped_series,
 )
-from rivretrieve._internal.providers.pe_senamhi.series import SenamhiSourceCoordinates, series_mappings
 from rivretrieve._internal.source_series import (
     OutcomeStatus,
     ParsedSeries,
@@ -28,6 +27,9 @@ from rivretrieve._internal.source_series import (
     SeriesWindow,
     stable_id,
 )
+
+from .plugin import PROVIDER_ID
+from .series import SenamhiSourceCoordinates, series_mappings
 
 
 def decode_response(
@@ -161,14 +163,14 @@ def interpret_decoded_group(
         station, product = key
         coordinate = coords_by_pair[key]
         pair_scope = pair_payload.scope or SeriesScope(
-            provider_ids=("pe_senamhi",),
+            provider_ids=(str(PROVIDER_ID),),
             station_ids=(station,),
             product_ids=(str(product),),
         )
         specs: list[tuple[str, SeriesMapping, SenamhiSourceCoordinates, bool]] = []
         mappings = series_mappings(coordinate.subsystem, coordinate.resolution, coordinate.variable, coordinate.unit)
         for field, mapping in mappings.items():
-            series = mapping.source_series("pe_senamhi", station, product)
+            series = mapping.source_series(str(PROVIDER_ID), station, product)
             is_matched = pair_scope.matches(series)
             specs.append((field, mapping, coordinate, is_matched))
             if is_matched:
@@ -214,7 +216,7 @@ def interpret_decoded_group(
                 parse_mapped_series(
                     pair_payload,
                     provider_config,
-                    provider="pe_senamhi",
+                    provider=str(PROVIDER_ID),
                     mappings={product: mapping},
                     native_parse=native_fn,
                     response_hash=resolved_hash,
@@ -280,7 +282,7 @@ def interpret_planned_group(
             end=datetime.fromisoformat(pair_payload.fetch_window.end.isoformat()),
         )
         definitions = tuple(
-            mapping.source_series("pe_senamhi", st, product)
+            mapping.source_series(str(PROVIDER_ID), st, product)
             for mapping in series_mappings(route.subsystem, route.resolution, route.variable, route.unit).values()
         )
         outcomes: list[RetrievalOutcome] = []
@@ -304,7 +306,7 @@ def interpret_planned_group(
                     severity="error",
                     code="source.response_failed",
                     message=reason,
-                    provider_id=ProviderId("pe_senamhi"),
+                    provider_id=PROVIDER_ID,
                     details={
                         "station_id": st,
                         "product_id": definition.product_id,

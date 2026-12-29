@@ -32,6 +32,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 FLUESSE_URL = "https://www.gkd.bayern.de/de/fluesse"
 MAP_ABFLUSS_URL = "https://www.gkd.bayern.de/de/fluesse/abfluss"
 MAP_WASSERSTAND_URL = "https://www.gkd.bayern.de/de/fluesse/wasserstand"
@@ -42,7 +44,7 @@ VERIFIED_LICENSE = "Namensnennung 4.0 International (CC BY 4.0)"
 VERIFIED_CITATION = "Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de"
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("de_bayern")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_id")),
     "latitude": Field(NativeColumn("latitude"), FloatConversion()),
     "longitude": Field(NativeColumn("longitude"), FloatConversion()),
@@ -263,15 +265,15 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="de_bayern",
+    provider_id=str(PROVIDER_ID),
     issuer="Bayerisches Landesamt für Umwelt (LfU)",
     operator="Gewässerkundlicher Dienst Bayern (https://www.gkd.bayern.de/)",
     evidence_description="Selected official GKD Bayern catalogue source",
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
     carrier_transformation_name="GKD Bayern source facts to canonical {carrier}",
     terms_transformation_name="Selected GKD Bayern /de/impressum CC BY 4.0 Download-Daten licence and LfU attribution",
-    provider_transformation_name="RivRetrieve de_bayern identity and capabilities",
-    fact_group_prefix="canonical_de_bayern",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and capabilities",
+    fact_group_prefix=f"canonical_{PROVIDER_ID}",
     extra_required_facts=("source.provider.license", "source.provider.citation"),
     required_statements=(
         StatementRequirement("license", require_fact=False),
@@ -302,21 +304,21 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/de_bayern/official/selection.json", None),
-    ("maintenance/catalogue/de_bayern/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/de_bayern/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/de_bayern/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
-    ("src/rivretrieve/_internal/providers/de_bayern/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
-    ("src/rivretrieve/_internal/providers/de_bayern/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/de_bayern/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/de_bayern/station_metadata.py", "project_station_metadata"),
-    ("src/rivretrieve/_internal/providers/de_bayern/series.py", "PRODUCT_SPECS"),
-    ("src/rivretrieve/_internal/providers/de_bayern/series.py", "physical_facts"),
-    ("src/rivretrieve/_internal/providers/de_bayern/series.py", "source_identity"),
-    ("src/rivretrieve/_internal/providers/de_bayern/series.py", "source_series"),
-    ("src/rivretrieve/_internal/providers/de_bayern/generate_catalogue.py", "describe_station_products"),
-    ("src/rivretrieve/_internal/providers/de_bayern/generate_catalogue.py", "build_station_codes"),
-    ("src/rivretrieve/_internal/providers/de_bayern/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/de_bayern/generate_catalogue.py", "write_catalogue"),
-    ("src/rivretrieve/_internal/providers/de_bayern/generate_catalogue.py", "read_catalogue_sources"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py", "project_station_metadata"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "physical_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "source_identity"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "source_series"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "describe_station_products"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_station_codes"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "write_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
 )

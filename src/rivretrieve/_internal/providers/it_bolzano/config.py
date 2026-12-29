@@ -35,7 +35,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.it_bolzano.series import PRODUCT_SPECS, SPECS_BY_SENSOR_CODE
+
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_SPECS, SPECS_BY_SENSOR_CODE
 
 _UNITS: dict[str, Unit] = {
     "m3/s": Unit.M3_S,
@@ -65,7 +67,7 @@ class ItBolzanoTimeseriesRoute:
 
     def __post_init__(self) -> None:
         if self.sensor_code not in SPECS_BY_SENSOR_CODE:
-            raise FatalContractError(f"Unsupported it_bolzano sensor_code: {self.sensor_code!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} sensor_code: {self.sensor_code!r}")
 
 
 def config() -> ProviderConfig:

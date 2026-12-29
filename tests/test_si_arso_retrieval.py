@@ -363,11 +363,11 @@ def test_si_arso_shared_parse_provider_single_pass_and_receipt_modes(
         narrow_payload_for_pair,
     )
     from rivretrieve._internal.observations import ReceiptAuthorship
-    from rivretrieve._internal.providers.si_arso.declaration import declaration
+    from rivretrieve._internal.providers.si_arso.plugin import PLUGIN
     from rivretrieve._internal.source_series import SeriesScope, SeriesWindow
     from rivretrieve._internal.window_planning import plan_windows
 
-    assert isinstance(declaration.observations.stages, SharedParseProvider)
+    assert isinstance(PLUGIN.observations.stages, SharedParseProvider)
 
     oddo_body = (
         "Datum;vodostaj (cm);pretok (m3/s);temp. vode (°C)\r\n"
@@ -812,11 +812,11 @@ def test_si_arso_request_planner_partial_cache_reuse_shared_failure_and_multista
     import polars as pl
 
     from rivretrieve._internal.engine import WindowEndpoint
-    from rivretrieve._internal.providers.si_arso.declaration import declaration
     from rivretrieve._internal.providers.si_arso.fetch import SiArsoRequestPlanner
+    from rivretrieve._internal.providers.si_arso.plugin import PLUGIN
     from rivretrieve._internal.transport import TransportFailure, TransportFailureReason
 
-    stages = declaration.observations.stages
+    stages = PLUGIN.observations.stages
     assert isinstance(stages.request_planner, SiArsoRequestPlanner)
     assert not hasattr(stages, "shared_acquisition_products")
 

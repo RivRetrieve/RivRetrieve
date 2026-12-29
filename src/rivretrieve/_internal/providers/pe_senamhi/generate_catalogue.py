@@ -20,7 +20,9 @@ from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, st
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.pe_senamhi.series import MONTHLY_LEVEL_FIELDS, series_mappings
+
+from .plugin import PROVIDER_ID
+from .series import MONTHLY_LEVEL_FIELDS, series_mappings
 
 HYDROLOGICAL_CATEGORIES = frozenset({"05", "06", "18", "22"})
 STATION_SOURCE_SCHEMA = pl.Schema(
@@ -190,7 +192,7 @@ def catalogue_tables(
     )
 
     stations = native.data.select(
-        pl.lit("pe_senamhi").alias("provider_id"),
+        pl.lit(str(PROVIDER_ID)).alias("provider_id"),
         pl.col("stationId").alias("station_id"),
         pl.col("latitude").cast(pl.Float64),
         pl.col("longitude").cast(pl.Float64),
@@ -200,7 +202,7 @@ def catalogue_tables(
         raise FatalContractError("SENAMHI association is absent from selected registry")
     rows = [
         product_row(
-            "pe_senamhi",
+            str(PROVIDER_ID),
             association_product(subsystem, resolution, variable, unit),
             ":".join(str(value) for value in (subsystem, resolution, variable, unit) if value is not None),
             next(iter(series_mappings(subsystem, resolution, variable, unit).values())).physical_facts(),
@@ -220,7 +222,7 @@ def catalogue_tables(
     pairs = pl.DataFrame(
         [
             {
-                "provider_id": "pe_senamhi",
+                "provider_id": str(PROVIDER_ID),
                 "station_id": station,
                 "product_id": product,
                 "availability": "available" if (station, product) in observed else "unknown",
@@ -263,7 +265,7 @@ def describe_associations(associations: pl.DataFrame) -> SourceDescriptions:
                     facts=(mapping.physical_facts(),),
                 )
             )
-    return SourceDescriptions(provider_id="pe_senamhi", descriptions=tuple(descriptions))
+    return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))
 
 
 def read_original(evidence_root: Path, reference: RecordingReference, *, input_receipt: RetainedInputReceipt) -> bytes:
@@ -289,7 +291,7 @@ def _read_selection(evidence_root: Path, selection_path: str, input_receipt: Ret
 def _selected_native(evidence_root: Path, selection: dict, input_receipt: RetainedInputReceipt) -> NativeTable:
     import json
 
-    from rivretrieve._internal.providers.pe_senamhi.station_metadata import enrich_station_metadata
+    from .station_metadata import enrich_station_metadata
 
     payloads = {}
     registry_times = []
@@ -364,16 +366,16 @@ def build_catalogue(
     """
     from rivretrieve._internal.acquisition_provenance import verified_provider_terms
     from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
-    from rivretrieve._internal.primitives import ProviderId
-    from rivretrieve._internal.providers.pe_senamhi.station_metadata import project_station_metadata
+
+    from .station_metadata import project_station_metadata
 
     products, stations, pairs = catalogue_tables(native_table, associations, checked_on=checked_on)
-    enforce_catalogue_origins(ProviderId("pe_senamhi"), origins, native_table, stations)
-    if provenance is None or provenance.provider_id != "pe_senamhi":
+    enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
+    if provenance is None or provenance.provider_id != str(PROVIDER_ID):
         raise FatalContractError("Official catalogue requires its selected acquisition provenance")
     terms = verified_provider_terms(provenance.source_records, provenance.fact_bindings, provenance.withheld_facts)
     provider_info: dict[str, object] = {
-        "provider_id": "pe_senamhi",
+        "provider_id": str(PROVIDER_ID),
         "name": "Servicio Nacional de Meteorología e Hidrología del Perú (SENAMHI)",
         "live_stations": False,
         "live_products": False,
@@ -415,7 +417,8 @@ def write_catalogue(
     It does not authorize disclosure or replace genuine-input verification.
     """
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.pe_senamhi.origins import (
+
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_NOTICE,
     )
@@ -434,7 +437,7 @@ def write_catalogue(
         station_metadata=catalogue.station_metadata,
         metadata_field_catalog=catalogue.metadata_field_catalog,
         metadata_implementation=(
-            "src/rivretrieve/_internal/providers/pe_senamhi/station_metadata.py",
+            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
             "project_station_metadata",
         )
         if catalogue.station_metadata is not None
@@ -469,7 +472,8 @@ def read_catalogue_sources(
         SourceStatement,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.pe_senamhi.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection = _read_selection(evidence_root, selection_path, input_receipt)
     selected = {item.consumer_path: item for item in input_receipt.inputs}
@@ -542,47 +546,11 @@ def selected_supporting_inputs(provenance: AcquisitionProvenance, selection: dic
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate outside source and retained-input roots."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", required=True)
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-    output = guard_catalogue_output_dir(args.out, args.evidence_root)
-    evidence_root = args.evidence_root.resolve(strict=True)
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-    else:
-        if args.build_inputs is None:
-            raise FatalContractError("Catalogue publication requires explicit build inputs")
-        from rivretrieve._internal.providers.pe_senamhi.origins import STATION_CATALOGUE_ORIGINS
-        from rivretrieve._internal.providers.pe_senamhi.station_metadata import STATION_METADATA_FIELDS
-
-        sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        catalogue = build_catalogue(
-            sources.native_table,
-            STATION_CATALOGUE_ORIGINS,
-            associations=sources.associations,
-            checked_on=sources.checked_on,
-            provenance=sources.provenance,
-        )
-        write_catalogue(
-            catalogue,
-            output,
-            build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-            native_table=sources.native_table,
-            metadata_fields=STATION_METADATA_FIELDS,
-        )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

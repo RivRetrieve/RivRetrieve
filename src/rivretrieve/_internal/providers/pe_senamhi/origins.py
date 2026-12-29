@@ -28,10 +28,12 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 _NULLABLE_COORDINATE = NullableFloatConversion(ConversionName("float"), allow_none=True, allow_blank=False)
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("pe_senamhi")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("stationId")),
     "latitude": Field(NativeColumn("latitude"), _NULLABLE_COORDINATE),
     "longitude": Field(NativeColumn("longitude"), _NULLABLE_COORDINATE),
@@ -197,7 +199,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="pe_senamhi",
+    provider_id=str(PROVIDER_ID),
     issuer="Servicio Nacional de Meteorología e Hidrología del Perú (SENAMHI)",
     evidence_description="Selected SENAMHI catalogue source",
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
@@ -210,7 +212,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     withheld_facts=(
         WithheldFact(
             fact_group="unestablished_station_crs",
-            source_id="pe_senamhi",
+            source_id=str(PROVIDER_ID),
             facts=("source.station.crs",),
             reason="no_acquisition_record_established",
         ),
@@ -222,7 +224,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
                 name="Unestablished source CRS remains unknown",
                 kind="absence_marker",
                 marker_value=AbsenceMarkerValue.UNKNOWN,
-                external_inputs=(ExternalFactReference(source_id="pe_senamhi", fact="source.station.crs"),),
+                external_inputs=(ExternalFactReference(source_id=str(PROVIDER_ID), fact="source.station.crs"),),
             ),
             fact_group="canonical_senamhi_crs",
         ),
@@ -258,15 +260,15 @@ def build_acquisition_provenance(
     )
 
 
-CATALOGUE_SUPPORTING_INPUTS = {}
+CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/pe_senamhi/official/selection.json", None),
-    ("maintenance/catalogue/pe_senamhi/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/pe_senamhi/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/pe_senamhi/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/pe_senamhi/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/pe_senamhi/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/pe_senamhi/series.py", "series_mappings"),
-    ("src/rivretrieve/_internal/providers/pe_senamhi/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/pe_senamhi/station_metadata.py", "project_station_metadata"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "series_mappings"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py", "project_station_metadata"),
 )

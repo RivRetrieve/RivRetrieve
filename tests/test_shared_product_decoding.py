@@ -928,7 +928,7 @@ def test_pe_senamhi_shared_and_phisis_responses_decode_once(monkeypatch: pytest.
         RequestedWindow,
         WindowEndpoint,
     )
-    from rivretrieve._internal.providers.pe_senamhi.declaration import declaration
+    from rivretrieve._internal.providers.pe_senamhi.plugin import PLUGIN
     from rivretrieve._internal.providers.pe_senamhi.series import MONTHLY_LEVEL_FIELDS
     from rivretrieve._internal.transport import TransportResponse
     from tests.test_internal_driver import _provenance
@@ -1003,7 +1003,7 @@ def test_pe_senamhi_shared_and_phisis_responses_decode_once(monkeypatch: pytest.
     }
 
     # Spy declaration stages parse / parse_group to assert 0 fallback calls during normal fetch.
-    stages = declaration.observations.stages
+    stages = PLUGIN.observations.stages
     fallback_calls = 0
     real_parse = stages.parse
     real_parse_group = getattr(stages, "parse_group", None)
@@ -1248,7 +1248,7 @@ def test_at_ehyd_shared_responses_decode_once(monkeypatch: pytest.MonkeyPatch, t
         AtEhydInfoCoordinates,
         AtEhydPegelEndpointCoordinates,
     )
-    from rivretrieve._internal.providers.at_ehyd.declaration import declaration
+    from rivretrieve._internal.providers.at_ehyd.plugin import PLUGIN
     from rivretrieve._internal.providers.at_ehyd.series import IN_SCOPE_OWF_FTYPES, OWF_INTERVAL_RULE_TEXT
     from rivretrieve._internal.transport import TransportResponse
     from tests.test_internal_driver import _provenance
@@ -1340,7 +1340,7 @@ def test_at_ehyd_shared_responses_decode_once(monkeypatch: pytest.MonkeyPatch, t
                 request_parameters=params,
             )
 
-    stages = declaration.observations.stages
+    stages = PLUGIN.observations.stages
     fallback_info_calls = 0
     real_parse = stages.parse
     real_parse_group = getattr(stages, "parse_group", None)
@@ -1616,12 +1616,12 @@ def test_review_regressions_unhashable_pe_column_and_explicit_mixed_series_ids_o
         RequestedWindow,
         WindowEndpoint,
     )
-    from rivretrieve._internal.providers.pe_senamhi.declaration import declaration
+    from rivretrieve._internal.providers.pe_senamhi.plugin import PLUGIN
     from rivretrieve._internal.providers.pe_senamhi.series import series_mappings
     from rivretrieve._internal.transport import TransportResponse
     from tests.test_internal_driver import _provenance
 
-    stages = declaration.observations.stages
+    stages = PLUGIN.observations.stages
     decode_count = 0
     fallback_calls = 0
     real_loads = json.loads
@@ -1726,12 +1726,12 @@ def test_pe_senamhi_shared_failed_responses_do_not_duplicate_issues(tmp_path: Pa
     import json
 
     from rivretrieve._internal.driver import drive
-    from rivretrieve._internal.providers.pe_senamhi.declaration import declaration
+    from rivretrieve._internal.providers.pe_senamhi.plugin import PLUGIN
     from rivretrieve._internal.store import StoreRoot
     from rivretrieve._internal.transport import TransportResponse
     from tests.test_internal_driver import _provenance
 
-    stages = declaration.observations.stages
+    stages = PLUGIN.observations.stages
     station = "214901"
     p1 = ProductId("monthly_archive_nivel_del_rio_06h")
     p2 = ProductId("monthly_archive_nivel_del_rio_10h")

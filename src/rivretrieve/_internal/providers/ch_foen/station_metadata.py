@@ -23,6 +23,8 @@ from rivretrieve._internal.catalogues.native import RETRIEVED_AT_DTYPE, NativeTa
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField, merge_scoped_station_metadata
 from rivretrieve._internal.issues import FatalContractError
 
+from .plugin import PROVIDER_ID
+
 _FIELDS = {"Station altitude", "Catchment size", "Mean catchment altitude", "Glacial area"}
 _VOID_TAGS = {
     "area",
@@ -336,7 +338,7 @@ def project_station_metadata(
     Canonical geometry is not changed.
     """
     scoped_sources = _build_reference_sources(stations, directory_body, station_pages, fields)
-    return merge_scoped_station_metadata("ch_foen", stations, scoped_sources, include_source_scopes=True)
+    return merge_scoped_station_metadata(str(PROVIDER_ID), stations, scoped_sources, include_source_scopes=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -441,7 +443,7 @@ def read_station_metadata_sources(
         station = document.get("station_id")
         identity = document.get("id")
         if (
-            document.get("provider") != "ch_foen"
+            document.get("provider") != str(PROVIDER_ID)
             or not isinstance(station, str)
             or not station
             or station in {".", ".."}
@@ -544,7 +546,7 @@ def project_official_station_metadata(
     nulls are preserved, including at historical stations absent from the current
     station directory.
     """
-    from rivretrieve._internal.providers.ch_foen.origins import (
+    from .origins import (
         API_STATION_METADATA_FIELDS,
         STATION_REFERENCE_METADATA_FIELDS,
     )
@@ -552,4 +554,4 @@ def project_official_station_metadata(
     ref_fields = STATION_REFERENCE_METADATA_FIELDS if reference_fields is None else reference_fields
     scoped_sources = _build_reference_sources(stations, directory_body, station_pages, ref_fields)
     scoped_sources.append(("station_api", native, Field(NativeColumn("no")), API_STATION_METADATA_FIELDS))
-    return merge_scoped_station_metadata("ch_foen", stations, scoped_sources, include_source_scopes=True)
+    return merge_scoped_station_metadata(str(PROVIDER_ID), stations, scoped_sources, include_source_scopes=True)

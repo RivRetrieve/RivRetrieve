@@ -12,8 +12,8 @@ import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.catalogues.source_series import catalogue_series
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.de_bayern.declaration import declaration
 from rivretrieve._internal.providers.de_bayern.parse import _resolve_series
+from rivretrieve._internal.providers.de_bayern.plugin import PLUGIN
 from rivretrieve._internal.providers.de_bayern.series import source_series
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import (
@@ -413,5 +413,5 @@ def test_unified_service_policy_resolved_by_public_policy_api() -> None:
     assert svc.max_in_flight == 1
     assert svc.timeout_seconds == 60.0
     assert svc.quotas == ()
-    assert len(declaration.service_policies) == 1
-    assert declaration.service_policies[0].service_id == "de_bayern.gkd"
+    assert len(PLUGIN.service_policies) == 1
+    assert PLUGIN.service_policies[0].service_id == "de_bayern.gkd"

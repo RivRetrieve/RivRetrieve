@@ -35,18 +35,19 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID
+
 if TYPE_CHECKING:
     from rivretrieve._internal.catalogues.source_series import SourceDescription
 
-PROVIDER_ID = "it_bolzano"
-NAMESPACE = "it_bolzano.meteo_v1.timeseries"
+NAMESPACE = f"{PROVIDER_ID}.meteo_v1.timeseries"
 
 _STATION_ID_RE = re.compile(r"^\d{5}PG$")
 
 _PRODUCT_EVIDENCE = (
-    "catalogue:it_bolzano:source.product.v1_sensors",
-    "catalogue:it_bolzano:source.product.sensor_type_catalogue",
-    "catalogue:it_bolzano:source.product.api_documentation",
+    f"catalogue:{PROVIDER_ID}:source.product.v1_sensors",
+    f"catalogue:{PROVIDER_ID}:source.product.sensor_type_catalogue",
+    f"catalogue:{PROVIDER_ID}:source.product.api_documentation",
 )
 
 
@@ -110,7 +111,7 @@ def validate_station_id(station_id: str) -> str:
     """Validate a South Tyrol river-gauging station code (``\\d{5}PG``)."""
     clean = station_id.strip()
     if not _STATION_ID_RE.match(clean):
-        raise FatalContractError(f"it_bolzano station_id must match '<5 digits>PG', got {station_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must match '<5 digits>PG', got {station_id!r}")
     return clean
 
 
@@ -154,8 +155,8 @@ def source_series(
         evidence=_PRODUCT_EVIDENCE,
     )
     return SourceSeries(
-        series_id=stable_id(PROVIDER_ID, "series", clean_station, spec.product_id, spec.sensor_code),
-        provider_id=PROVIDER_ID,
+        series_id=stable_id(str(PROVIDER_ID), "series", clean_station, spec.product_id, spec.sensor_code),
+        provider_id=str(PROVIDER_ID),
         station_id=clean_station,
         product_id=spec.product_id,
         identity=identity,

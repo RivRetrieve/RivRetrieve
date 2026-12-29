@@ -24,7 +24,9 @@ from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, st
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.at_ehyd.series import (
+
+from .plugin import PROVIDER_ID
+from .series import (
     IN_SCOPE_OWF_FTYPES,
     association_product,
     parse_owf_header_facts,
@@ -435,7 +437,7 @@ def catalogue_tables(
     )
 
     stations = native.data.select(
-        pl.lit("at_ehyd").alias("provider_id"),
+        pl.lit(str(PROVIDER_ID)).alias("provider_id"),
         pl.col("hzbnr").alias("station_id"),
         pl.col("latitude").cast(pl.Float64),
         pl.col("longitude").cast(pl.Float64),
@@ -445,7 +447,7 @@ def catalogue_tables(
         raise FatalContractError("eHYD association references a station absent from canonical river scope")
     product_rows = [
         product_row(
-            "at_ehyd",
+            str(PROVIDER_ID),
             association_product(subsystem, variable),
             f"{subsystem}:{variable}:{unit}",
             route_product_facts(subsystem, variable, unit),
@@ -465,7 +467,7 @@ def catalogue_tables(
     pairs = pl.DataFrame(
         [
             {
-                "provider_id": "at_ehyd",
+                "provider_id": str(PROVIDER_ID),
                 "station_id": station,
                 "product_id": product,
                 "availability": "available" if (station, product) in observed else "unknown",
@@ -522,7 +524,7 @@ def describe_associations(associations: pl.DataFrame) -> SourceDescriptions:
             ),
         )
     ]
-    return SourceDescriptions(provider_id="at_ehyd", descriptions=tuple(descriptions))
+    return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))
 
 
 def read_original(evidence_root: Path, reference: RecordingReference, *, input_receipt: RetainedInputReceipt) -> bytes:
@@ -609,18 +611,18 @@ def build_catalogue(
 ) -> GeneratedEhydCatalogue:
     """Assemble the official Austria eHYD offline station and product catalogue."""
     from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
-    from rivretrieve._internal.primitives import ProviderId
-    from rivretrieve._internal.providers.at_ehyd.station_metadata import project_station_metadata
+
+    from .station_metadata import project_station_metadata
 
     products, stations, pairs = catalogue_tables(native_table, associations, checked_on=checked_on)
-    enforce_catalogue_origins(ProviderId("at_ehyd"), origins, native_table, stations)
-    if provenance is None or provenance.provider_id != "at_ehyd":
+    enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
+    if provenance is None or provenance.provider_id != str(PROVIDER_ID):
         raise FatalContractError("Official eHYD catalogue requires its selected acquisition provenance")
     statements = {
         statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
     }
     provider_info: dict[str, object] = {
-        "provider_id": "at_ehyd",
+        "provider_id": str(PROVIDER_ID),
         "name": "Electronic Hydrographic Data Austria (eHYD)",
         "live_stations": False,
         "live_products": False,
@@ -657,7 +659,8 @@ def write_catalogue(
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.at_ehyd.origins import (
+
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_NOTICE,
     )
@@ -676,7 +679,7 @@ def write_catalogue(
         station_metadata=catalogue.station_metadata,
         metadata_field_catalog=catalogue.metadata_field_catalog,
         metadata_implementation=(
-            "src/rivretrieve/_internal/providers/at_ehyd/station_metadata.py",
+            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
             "project_station_metadata",
         )
         if catalogue.station_metadata is not None
@@ -705,7 +708,8 @@ def read_catalogue_sources(
         SourceStatement,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.at_ehyd.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection = _read_selection(evidence_root, selection_path, input_receipt)
     selected = {item.consumer_path: item for item in input_receipt.inputs}
@@ -806,49 +810,11 @@ def selected_supporting_inputs(provenance: AcquisitionProvenance, selection: dic
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native candidate or runtime catalogue outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", required=True)
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-    output = guard_catalogue_output_dir(args.out, args.evidence_root)
-    evidence_root = args.evidence_root.resolve(strict=True)
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-    else:
-        if args.build_inputs is None:
-            raise FatalContractError("Catalogue publication requires explicit build inputs")
-        from rivretrieve._internal.providers.at_ehyd.origins import (
-            STATION_CATALOGUE_ORIGINS,
-            STATION_METADATA_FIELDS,
-        )
-
-        sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        catalogue = build_catalogue(
-            sources.native_table,
-            STATION_CATALOGUE_ORIGINS,
-            associations=sources.associations,
-            checked_on=sources.checked_on,
-            provenance=sources.provenance,
-        )
-        write_catalogue(
-            catalogue,
-            output,
-            build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-            native_table=sources.native_table,
-            metadata_fields=STATION_METADATA_FIELDS,
-        )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

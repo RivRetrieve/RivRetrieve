@@ -17,7 +17,8 @@ from rivretrieve._internal.engine import (
     ZoneValue,
 )
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.ch_foen.official_series import ARCHIVE_ROUTES, PARAMETERS, product_id
+
+from .official_series import ARCHIVE_ROUTES, PARAMETERS, product_id
 
 
 @dataclass(frozen=True, slots=True)

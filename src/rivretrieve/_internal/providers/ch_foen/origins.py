@@ -29,6 +29,8 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 _HYDRODATEN_STATIONS_URL = "https://www.hydrodaten.admin.ch/en/seen-und-fluesse/stations"
 _HYDRODATEN_QUESTIONS_URL = "https://www.hydrodaten.admin.ch/en/questions"
 _FOEN_API_PRODUCT_URL = "https://data.bafu.admin.ch/dataproduct-water-observations"
@@ -178,7 +180,7 @@ STATION_METADATA_NOTICE = (
 
 CRS_EVIDENCE_URL = "https://data.bafu.admin.ch/dataproduct-water-observations"
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("ch_foen")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("no")),
     "latitude": Field(NativeColumn("latitude")),
     "longitude": Field(NativeColumn("longitude")),
@@ -200,7 +202,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="ch_foen",
+    provider_id=str(PROVIDER_ID),
     issuer="Federal Office for the Environment (FOEN)",
     evidence_description="Selected official FOEN catalogue source",
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
@@ -263,8 +265,8 @@ def build_acquisition_provenance(
 
 
 STATION_DIRECTORY_REFERENCE = RecordingReference(
-    recording_id="ch_foen-foen-station-directory-body",
-    repository_path="maintenance/catalogue/station_metadata/sources/ch_foen/foen-station-directory/body",
+    recording_id=f"{PROVIDER_ID}-foen-station-directory-body",
+    repository_path=f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/foen-station-directory/body",
     source_url="https://www.hydrodaten.admin.ch/en/seen-und-fluesse/stations",
     retrieved_at=datetime.fromisoformat("2026-10-04T10:21:35.238298+00:00"),
     media_type="text/html; charset=utf-8",
@@ -272,8 +274,8 @@ STATION_DIRECTORY_REFERENCE = RecordingReference(
 )
 
 STATION_DATUM_REFERENCE = RecordingReference(
-    recording_id="ch_foen-foen-questions-body",
-    repository_path="maintenance/catalogue/station_metadata/sources/ch_foen/foen-questions/body",
+    recording_id=f"{PROVIDER_ID}-foen-questions-body",
+    repository_path=f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/foen-questions/body",
     source_url="https://www.hydrodaten.admin.ch/en/questions",
     retrieved_at=datetime.fromisoformat("2026-10-04T10:20:47.014071+00:00"),
     media_type="text/html; charset=utf-8",
@@ -281,15 +283,15 @@ STATION_DATUM_REFERENCE = RecordingReference(
 )
 
 STATION_TERMS_REFERENCE = RecordingReference(
-    recording_id="ch_foen-foen-station-bulk-body",
-    repository_path="maintenance/catalogue/station_metadata/sources/ch_foen/foen-station-bulk/body",
+    recording_id=f"{PROVIDER_ID}-foen-station-bulk-body",
+    repository_path=f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/foen-station-bulk/body",
     source_url="https://data.geo.admin.ch/ch.bafu.hydroweb-messstationen_zustand/data.zip",
     retrieved_at=datetime.fromisoformat("2026-10-04T10:24:03.413551+00:00"),
     media_type="application/octet-stream",
     sha256="8997c6d31e88e962d91de2604555dc04fdd2a8c4e6b0fe22445d113fcf878934",
 )
 
-STATION_PAGE_ROOT = "maintenance/catalogue/station_metadata/sources/ch_foen/station_pages"
+STATION_PAGE_ROOT = f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/station_pages"
 STATION_PAGE_MANIFEST_SHA256 = "398ddad76cbccb24c50d3ae6f2112a90c81ef4867146de163ee9fcae1acfdb40"
 
 
@@ -299,11 +301,11 @@ def with_station_metadata_sources(
     """Keep direct FOEN metadata acquisitions separate from the historical intermediary."""
     if not page_recordings:
         raise ValueError("FOEN metadata publication requires its selected station page recordings")
-    source_id = "ch_foen.foen_station_reference"
+    source_id = f"{PROVIDER_ID}.foen_station_reference"
     records = (STATION_DIRECTORY_REFERENCE, STATION_DATUM_REFERENCE, STATION_TERMS_REFERENCE)
     acquisitions = (
         AcquisitionRecord(
-            acquisition_id="ch_foen-foen-station-directory",
+            acquisition_id=f"{PROVIDER_ID}-foen-station-directory",
             method="http_request",
             instant_type="retrieval",
             description="Retained direct FOEN station metadata source",
@@ -312,7 +314,7 @@ def with_station_metadata_sources(
             recording_ids=(STATION_DIRECTORY_REFERENCE.recording_id,),
         ),
         AcquisitionRecord(
-            acquisition_id="ch_foen-foen-questions",
+            acquisition_id=f"{PROVIDER_ID}-foen-questions",
             method="http_request",
             instant_type="retrieval",
             description="Retained direct FOEN station metadata source",
@@ -321,7 +323,7 @@ def with_station_metadata_sources(
             recording_ids=(STATION_DATUM_REFERENCE.recording_id,),
         ),
         AcquisitionRecord(
-            acquisition_id="ch_foen-foen-station-bulk",
+            acquisition_id=f"{PROVIDER_ID}-foen-station-bulk",
             method="http_request",
             instant_type="retrieval",
             description="Retained direct FOEN station metadata source",
@@ -356,22 +358,22 @@ def with_station_metadata_sources(
     )
     bindings = (
         FactBinding(
-            fact_group="ch_foen-foen-station-directory-body",
+            fact_group=f"{PROVIDER_ID}-foen-station-directory-body",
             facts=("source.station.foen_directory_identity_and_names",),
             source_id=source_id,
-            acquisition_id="ch_foen-foen-station-directory",
+            acquisition_id=f"{PROVIDER_ID}-foen-station-directory",
         ),
         FactBinding(
-            fact_group="ch_foen-foen-questions-body",
+            fact_group=f"{PROVIDER_ID}-foen-questions-body",
             facts=("source.station.foen_altitude_unit_datum_definition", "source.provider.foen_station_metadata_reuse"),
             source_id=source_id,
-            acquisition_id="ch_foen-foen-questions",
+            acquisition_id=f"{PROVIDER_ID}-foen-questions",
         ),
         FactBinding(
-            fact_group="ch_foen-foen-station-bulk-body",
+            fact_group=f"{PROVIDER_ID}-foen-station-bulk-body",
             facts=("source.provider.foen_station_metadata_terms",),
             source_id=source_id,
-            acquisition_id="ch_foen-foen-station-bulk",
+            acquisition_id=f"{PROVIDER_ID}-foen-station-bulk",
         ),
         FactBinding(
             fact_group="station_reference_pages",
@@ -396,7 +398,7 @@ def station_metadata_supporting_inputs(provenance: AcquisitionProvenance) -> dic
     receipts = tuple(
         str(PurePosixPath(item.recording.repository_path).with_name("receipt.json"))
         for source in provenance.source_records
-        if source.source_id == "ch_foen.foen_station_reference"
+        if source.source_id == f"{PROVIDER_ID}.foen_station_reference"
         for item in source.evidence
         if item.recording.repository_path.startswith(STATION_PAGE_ROOT + "/")
     )
@@ -405,39 +407,39 @@ def station_metadata_supporting_inputs(provenance: AcquisitionProvenance) -> dic
     return paths
 
 
-CATALOGUE_SUPPORTING_INPUTS = {
+CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {
     "source.station.foen_directory_identity_and_names": (
-        "maintenance/catalogue/station_metadata/sources/ch_foen/foen-station-directory/body",
-        "maintenance/catalogue/station_metadata/sources/ch_foen/foen-station-directory/receipt.json",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/foen-station-directory/body",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/foen-station-directory/receipt.json",
     ),
     "source.station.foen_altitude_unit_datum_definition": (
-        "maintenance/catalogue/station_metadata/sources/ch_foen/foen-questions/body",
-        "maintenance/catalogue/station_metadata/sources/ch_foen/foen-questions/receipt.json",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/foen-questions/body",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/foen-questions/receipt.json",
     ),
     "source.provider.foen_station_metadata_reuse": (
-        "maintenance/catalogue/station_metadata/sources/ch_foen/foen-questions/body",
-        "maintenance/catalogue/station_metadata/sources/ch_foen/foen-questions/receipt.json",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/foen-questions/body",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/foen-questions/receipt.json",
     ),
     "source.provider.foen_station_metadata_terms": (
-        "maintenance/catalogue/station_metadata/sources/ch_foen/foen-station-bulk/body",
-        "maintenance/catalogue/station_metadata/sources/ch_foen/foen-station-bulk/receipt.json",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/foen-station-bulk/body",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/foen-station-bulk/receipt.json",
     ),
     "source.station.foen_reference_altitude_and_catchment": (
-        "maintenance/catalogue/station_metadata/sources/ch_foen/station_pages/documents.json",
-        "maintenance/catalogue/station_metadata/sources/ch_foen/station_pages/acquisition-run.json",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/station_pages/documents.json",
+        f"maintenance/catalogue/station_metadata/sources/{PROVIDER_ID}/station_pages/acquisition-run.json",
     ),
 }
 
 
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/ch_foen/official/selection.json", None),
-    ("maintenance/catalogue/ch_foen/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/ch_foen/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/ch_foen/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/ch_foen/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/ch_foen/origins.py", "with_station_metadata_sources"),
-    ("src/rivretrieve/_internal/providers/ch_foen/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/ch_foen/official_series.py", "source_series"),
-    ("src/rivretrieve/_internal/providers/ch_foen/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/ch_foen/station_metadata.py", "project_official_station_metadata"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "with_station_metadata_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/official_series.py", "source_series"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py", "project_official_station_metadata"),
 )

@@ -51,13 +51,14 @@ from rivretrieve._internal.catalogues.schemas import (
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.it_bolzano.origins import (
+
+from .origins import (
     STATION_CATALOGUE_ORIGINS,
     STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
 )
-from rivretrieve._internal.providers.it_bolzano.series import (
+from .plugin import PROVIDER_ID
+from .series import (
     IN_SCOPE_SENSOR_CODES,
     PRODUCT_SPECS,
     SPECS_BY_SENSOR_CODE,
@@ -66,7 +67,6 @@ from rivretrieve._internal.providers.it_bolzano.series import (
     validate_station_id,
 )
 
-PROVIDER_ID = ProviderId("it_bolzano")
 PROVIDER_NAME = "Provincia Autonoma di Bolzano – Alto Adige (South Tyrol Hydrographic Office)"
 
 _AVAILABILITY_REASONS: dict[str, str] = {
@@ -150,17 +150,17 @@ class GeneratedItBolzanoCatalogue:
 
 def _require_finite_float(raw: object, *, label: str, station_id: str) -> float:
     if not isinstance(raw, (int, float)) or isinstance(raw, bool):
-        raise FatalContractError(f"it_bolzano station {station_id} has non-numeric {label}: {raw!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station {station_id} has non-numeric {label}: {raw!r}")
     value = float(raw)
     if not math.isfinite(value):
-        raise FatalContractError(f"it_bolzano station {station_id} has non-finite {label}: {raw!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station {station_id} has non-finite {label}: {raw!r}")
     return value
 
 
 def _check_wgs84(lat: float, lon: float, *, station_id: str) -> None:
     if not (_LAT_BOUNDS[0] <= lat <= _LAT_BOUNDS[1]) or not (_LON_BOUNDS[0] <= lon <= _LON_BOUNDS[1]):
         raise FatalContractError(
-            f"it_bolzano station {station_id} coordinates ({lat}, {lon}) outside South Tyrol bounds"
+            f"{PROVIDER_ID} station {station_id} coordinates ({lat}, {lon}) outside South Tyrol bounds"
         )
 
 
@@ -174,13 +174,13 @@ def _opt_str(value: object) -> str | None:
 
 def _parse_point_coords(geometry: object, *, label: str, station_id: str) -> tuple[float, float]:
     if not isinstance(geometry, dict):
-        raise FatalContractError(f"it_bolzano {label} station {station_id} lacks Point geometry")
+        raise FatalContractError(f"{PROVIDER_ID} {label} station {station_id} lacks Point geometry")
     geom = cast("dict[str, object]", geometry)
     if geom.get("type") != "Point":
-        raise FatalContractError(f"it_bolzano {label} station {station_id} lacks Point geometry")
+        raise FatalContractError(f"{PROVIDER_ID} {label} station {station_id} lacks Point geometry")
     coords = geom.get("coordinates")
     if not isinstance(coords, list) or len(coords) < 2:
-        raise FatalContractError(f"it_bolzano {label} station {station_id} has invalid Point coordinates")
+        raise FatalContractError(f"{PROVIDER_ID} {label} station {station_id} has invalid Point coordinates")
     easting = _require_finite_float(coords[0], label="easting", station_id=station_id)
     northing = _require_finite_float(coords[1], label="northing", station_id=station_id)
     return easting, northing
@@ -190,13 +190,13 @@ def parse_v1_stations(raw_bytes: bytes) -> dict[str, dict[str, object]]:
     """Extract all active ``*PG`` river-gauging stations from ``v1/stations`` GeoJSON."""
     doc = json.loads(raw_bytes)
     if not isinstance(doc, dict) or doc.get("type") != "FeatureCollection" or not isinstance(doc.get("features"), list):
-        raise FatalContractError("it_bolzano v1/stations payload is not a GeoJSON FeatureCollection")
+        raise FatalContractError(f"{PROVIDER_ID} v1/stations payload is not a GeoJSON FeatureCollection")
 
     stations: dict[str, dict[str, object]] = {}
     for feature in doc["features"]:
         props = feature.get("properties") if isinstance(feature, dict) else None
         if not isinstance(props, dict):
-            raise FatalContractError("it_bolzano v1/stations feature lacks properties object")
+            raise FatalContractError(f"{PROVIDER_ID} v1/stations feature lacks properties object")
         raw_code = str(props.get("SCODE") or "").strip()
         if not raw_code.endswith("PG"):
             continue
@@ -212,13 +212,13 @@ def parse_v1_stations(raw_bytes: bytes) -> dict[str, dict[str, object]]:
         proj_lon, proj_lat = _TRANSFORMER_25832_TO_4326.transform(easting, northing)
         if max(abs(proj_lat - lat), abs(proj_lon - lon)) > _MAX_COORD_DELTA_DEG:
             raise FatalContractError(
-                f"it_bolzano station {station_id} LONG/LAT ({lon}, {lat}) disagrees with "
+                f"{PROVIDER_ID} station {station_id} LONG/LAT ({lon}, {lat}) disagrees with "
                 f"EPSG:25832 reprojection ({proj_lon}, {proj_lat})"
             )
 
         name_i = _opt_str(props.get("NAME_I"))
         if not name_i or not name_i.strip():
-            raise FatalContractError(f"it_bolzano active station {station_id} is missing NAME_I")
+            raise FatalContractError(f"{PROVIDER_ID} active station {station_id} is missing NAME_I")
         raw_alt = props.get("ALT")
         alt = None if raw_alt is None else _require_finite_float(raw_alt, label="ALT", station_id=station_id)
 
@@ -244,7 +244,7 @@ def parse_v1_stations(raw_bytes: bytes) -> dict[str, dict[str, object]]:
         }
 
     if not stations:
-        raise FatalContractError("it_bolzano v1/stations contains no *PG gauging stations")
+        raise FatalContractError(f"{PROVIDER_ID} v1/stations contains no *PG gauging stations")
     return stations
 
 
@@ -252,7 +252,7 @@ def parse_wfs_gauging_stations(raw_bytes: bytes) -> dict[str, dict[str, object]]
     """Extract all ``p_bz-Hydrology:GaugingStations`` WFS features (EPSG:25832)."""
     doc = json.loads(raw_bytes)
     if not isinstance(doc, dict) or doc.get("type") != "FeatureCollection" or not isinstance(doc.get("features"), list):
-        raise FatalContractError("it_bolzano WFS GaugingStations payload is not a GeoJSON FeatureCollection")
+        raise FatalContractError(f"{PROVIDER_ID} WFS GaugingStations payload is not a GeoJSON FeatureCollection")
 
     crs_name = (doc.get("crs") or {}).get("properties", {}).get("name", "") if isinstance(doc.get("crs"), dict) else ""
     if "25832" not in str(crs_name):
@@ -262,7 +262,7 @@ def parse_wfs_gauging_stations(raw_bytes: bytes) -> dict[str, dict[str, object]]
     for feature in doc["features"]:
         props = feature.get("properties") if isinstance(feature, dict) else None
         if not isinstance(props, dict):
-            raise FatalContractError("it_bolzano WFS feature lacks properties object")
+            raise FatalContractError(f"{PROVIDER_ID} WFS feature lacks properties object")
         ftype = props.get("TYPE")
         if ftype != "Hydro-WaterCourses":
             raise FatalContractError(f"Unexpected WFS GaugingStations feature TYPE={ftype!r}")
@@ -279,7 +279,7 @@ def parse_wfs_gauging_stations(raw_bytes: bytes) -> dict[str, dict[str, object]]
 
         name_it = _opt_str(props.get("NAME_IT"))
         if not name_it or not name_it.strip():
-            raise FatalContractError(f"it_bolzano WFS station {station_id} is missing NAME_IT")
+            raise FatalContractError(f"{PROVIDER_ID} WFS station {station_id} is missing NAME_IT")
         raw_elev = props.get("ELEVATION")
         elevation = (
             None if raw_elev is None else _require_finite_float(raw_elev, label="ELEVATION", station_id=station_id)
@@ -307,7 +307,7 @@ def parse_wfs_gauging_stations(raw_bytes: bytes) -> dict[str, dict[str, object]]
         }
 
     if not stations:
-        raise FatalContractError("it_bolzano WFS GaugingStations contains no features")
+        raise FatalContractError(f"{PROVIDER_ID} WFS GaugingStations contains no features")
     return stations
 
 
@@ -315,12 +315,12 @@ def parse_v1_sensors(raw_bytes: bytes, *, active_station_ids: set[str]) -> set[t
     """Extract verified ``(station_id, sensor_code)`` pairs for active ``*PG`` stations in ``{Q, W, WT}``."""
     doc = json.loads(raw_bytes)
     if not isinstance(doc, list):
-        raise FatalContractError("it_bolzano v1/sensors payload is not a JSON array")
+        raise FatalContractError(f"{PROVIDER_ID} v1/sensors payload is not a JSON array")
 
     pairs: set[tuple[str, str]] = set()
     for entry in doc:
         if not isinstance(entry, dict):
-            raise FatalContractError("it_bolzano v1/sensors item must be an object")
+            raise FatalContractError(f"{PROVIDER_ID} v1/sensors item must be an object")
         scode = str(entry.get("SCODE") or "").strip()
         sensor_type = str(entry.get("TYPE") or "").strip()
         if scode not in active_station_ids or sensor_type not in IN_SCOPE_SENSOR_CODES:
@@ -329,11 +329,11 @@ def parse_v1_sensors(raw_bytes: bytes, *, active_station_ids: set[str]) -> set[t
         unit = entry.get("UNIT")
         if unit != spec.source_unit:
             raise FatalContractError(
-                f"it_bolzano v1/sensors {scode}/{sensor_type} has unexpected UNIT={unit!r} (expected {spec.source_unit!r})"
+                f"{PROVIDER_ID} v1/sensors {scode}/{sensor_type} has unexpected UNIT={unit!r} (expected {spec.source_unit!r})"
             )
         pairs.add((scode, sensor_type))
     if not pairs:
-        raise FatalContractError("it_bolzano v1/sensors contains no in-scope *PG sensor pairs")
+        raise FatalContractError(f"{PROVIDER_ID} v1/sensors contains no in-scope *PG sensor pairs")
     return pairs
 
 
@@ -451,7 +451,7 @@ def build_station_products(native_table: NativeTable, *, checked_on: date) -> St
                 continue
             reason = _AVAILABILITY_REASONS.get(str(source_kind))
             if reason is None:
-                raise FatalContractError(f"Unknown it_bolzano pair availability source {source_kind!r}")
+                raise FatalContractError(f"Unknown {PROVIDER_ID} pair availability source {source_kind!r}")
             rows.append(
                 {
                     "provider_id": str(PROVIDER_ID),
@@ -508,7 +508,7 @@ def build_catalogue(
     station_metadata: pl.DataFrame | None = None,
 ) -> GeneratedItBolzanoCatalogue:
     if native_table.data.is_empty():
-        raise FatalContractError("it_bolzano native table must not be empty")
+        raise FatalContractError(f"{PROVIDER_ID} native table must not be empty")
     products = build_products()
     stations = build_stations(native_table)
     enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
@@ -544,9 +544,10 @@ def write_catalogue(
     native_table: NativeTable,
     metadata_fields: tuple[StationMetadataField, ...] = STATION_METADATA_FIELDS,
 ) -> None:
-    """Write all approved packaged catalogue artifacts for ``it_bolzano``."""
+    """Write all approved packaged catalogue artifacts for South Tyrol."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.it_bolzano.station_metadata import project_station_metadata
+
+    from .station_metadata import project_station_metadata
 
     station_metadata, field_catalog = project_station_metadata(native_table, catalogue.stations)
     publish_catalogue_dir(
@@ -563,7 +564,7 @@ def write_catalogue(
         station_metadata=station_metadata,
         metadata_field_catalog=field_catalog,
         metadata_implementation=(
-            "src/rivretrieve/_internal/providers/it_bolzano/station_metadata.py",
+            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
             "project_station_metadata",
         ),
         station_metadata_notice=STATION_METADATA_NOTICE,
@@ -575,7 +576,9 @@ def read_original(evidence_root: Path, reference: RecordingReference, *, input_r
     """Verify one explicitly selected publisher body before parsing it."""
     from rivretrieve._internal.catalogues.inputs import read_original_recording
 
-    return read_original_recording(evidence_root, reference, input_receipt=input_receipt, label="it_bolzano original")
+    return read_original_recording(
+        evidence_root, reference, input_receipt=input_receipt, label=f"{PROVIDER_ID} original"
+    )
 
 
 def _read_selection(evidence_root: Path, selection_path: str, input_receipt: RetainedInputReceipt) -> dict[str, object]:
@@ -583,7 +586,7 @@ def _read_selection(evidence_root: Path, selection_path: str, input_receipt: Ret
 
     return cast(
         "dict[str, object]",
-        read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label="it_bolzano"),
+        read_selection_document(evidence_root, selection_path, input_receipt=input_receipt, label=str(PROVIDER_ID)),
     )
 
 
@@ -606,27 +609,27 @@ def _read_selection_and_originals(
         kind = str(raw_capture["kind"])
         reference = RecordingReference.model_validate(raw_capture["recording"])
         if reference.repository_path != raw_capture["body"]:
-            raise FatalContractError(f"it_bolzano selected body disagrees with recording identity for {kind!r}")
+            raise FatalContractError(f"{PROVIDER_ID} selected body disagrees with recording identity for {kind!r}")
         raw = read_original(evidence_root, reference, input_receipt=input_receipt)
         recordings.append(reference)
         if kind == "v1_stations":
             if v1_stations_bytes is not None:
-                raise FatalContractError("it_bolzano selection requires exactly one v1_stations capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one v1_stations capture")
             v1_stations_bytes = raw
             v1_stations_retrieved_at = reference.retrieved_at
         elif kind == "wfs_gauging_stations":
             if wfs_bytes is not None:
-                raise FatalContractError("it_bolzano selection requires exactly one wfs_gauging_stations capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one wfs_gauging_stations capture")
             wfs_bytes = raw
         elif kind == "v1_sensors":
             if v1_sensors_bytes is not None:
-                raise FatalContractError("it_bolzano selection requires exactly one v1_sensors capture")
+                raise FatalContractError(f"{PROVIDER_ID} selection requires exactly one v1_sensors capture")
             v1_sensors_bytes = raw
         elif kind == "census_witness_non_empty":
             pair = _parse_witness_target(reference.source_url)
             count = _parse_witness_row_count(raw, source_url=reference.source_url)
             if count <= 0:
-                raise FatalContractError(f"it_bolzano non-empty census witness for {pair} returned 0 rows")
+                raise FatalContractError(f"{PROVIDER_ID} non-empty census witness for {pair} returned 0 rows")
             if pair in witness_non_empty:
                 raise FatalContractError(f"Duplicate non-empty census witness for {pair}")
             witness_non_empty[pair] = count
@@ -634,15 +637,15 @@ def _read_selection_and_originals(
             pair = _parse_witness_target(reference.source_url)
             count = _parse_witness_row_count(raw, source_url=reference.source_url)
             if count != 0:
-                raise FatalContractError(f"it_bolzano empty census witness for {pair} returned {count} rows")
+                raise FatalContractError(f"{PROVIDER_ID} empty census witness for {pair} returned {count} rows")
             if pair in witness_empty:
                 raise FatalContractError(f"Duplicate empty census witness for {pair}")
             witness_empty.add(pair)
         elif kind not in _ALLOWED_SUPPORTING_KINDS:
-            raise FatalContractError(f"Unsupported it_bolzano capture kind {kind!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} capture kind {kind!r}")
 
     if v1_stations_bytes is None or v1_stations_retrieved_at is None or wfs_bytes is None or v1_sensors_bytes is None:
-        raise FatalContractError("it_bolzano selection requires v1_stations, wfs_gauging_stations, and v1_sensors")
+        raise FatalContractError(f"{PROVIDER_ID} selection requires v1_stations, wfs_gauging_stations, and v1_sensors")
 
     reconstructed = station_native_table(
         v1_stations_bytes,
@@ -685,7 +688,8 @@ def read_catalogue_sources(
         SourceStatement,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.it_bolzano.origins import build_acquisition_provenance
+
+    from .origins import build_acquisition_provenance
 
     selection, recordings, reconstructed = _read_selection_and_originals(
         evidence_root,
@@ -696,7 +700,7 @@ def read_catalogue_sources(
 
     native_path = selection.get("native_table")
     if not isinstance(native_path, str) or native_path not in selected:
-        raise FatalContractError(f"it_bolzano required input {native_path!r} is absent from selected inputs")
+        raise FatalContractError(f"{PROVIDER_ID} required input {native_path!r} is absent from selected inputs")
 
     native_member = selected[native_path]
     native = read_native_table(
@@ -705,7 +709,7 @@ def read_catalogue_sources(
         expected_byte_size=native_member.byte_size,
     )
     if not native.data.equals(reconstructed.data):
-        raise FatalContractError("it_bolzano retained native table differs from selected original reconstruction")
+        raise FatalContractError(f"{PROVIDER_ID} retained native table differs from selected original reconstruction")
 
     acquisitions = tuple(
         AcquisitionRecord.model_validate(item) for item in cast("list[object]", selection["publication_acquisitions"])
@@ -734,48 +738,12 @@ def read_catalogue_sources(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Compose a derived native candidate or runtime ``it_bolzano`` catalogue outside source checkouts."""
-    import argparse
+    """Compose a derived native candidate or runtime South Tyrol catalogue outside source checkouts."""
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-    from rivretrieve._internal.catalogues.native import write_native_table
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/it_bolzano/official/selection.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-inputs", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-
-    evidence_root = args.evidence_root.resolve(strict=True)
-    output = guard_catalogue_output_dir(args.out, evidence_root)
-
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    if args.native_only:
-        native = read_native_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-        write_native_table(native, output / "native.parquet")
-        return 0
-
-    if args.build_inputs is None:
-        raise FatalContractError("it_bolzano catalogue publication requires explicit --build-inputs")
-
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

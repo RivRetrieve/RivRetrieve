@@ -22,8 +22,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.ch_foen.official_config import TIMESTAMP_PRECISION, OfficialRoute
-from rivretrieve._internal.providers.ch_foen.official_parse import parse_records
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -46,6 +44,10 @@ from rivretrieve._internal.transport import (
     TransportResponse,
 )
 from rivretrieve._internal.window_planning import subdivide_window
+
+from .official_config import TIMESTAMP_PRECISION, OfficialRoute
+from .official_parse import parse_records
+from .plugin import SERVICE_ID
 
 _ENDPOINT = "https://data.bafu.admin.ch/api"
 # Public pagination documentation defines this omitted-limit rejection.
@@ -204,7 +206,7 @@ def _build_window_request(
         source_coordinates=SourceCoordinates(coordinates),
         fetch_window=bounds,
         failure_targets=failure_targets_for_consumers(consumers),
-        service_id="ch_foen.bafu_graphql",
+        service_id=SERVICE_ID,
         subdivision=WindowSubdivisionSpec(on_response=handler),
     )
 

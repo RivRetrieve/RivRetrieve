@@ -21,7 +21,9 @@ from rivretrieve._internal.engine import (
     ZoneValue,
 )
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.ar_snih.series import (
+
+from .plugin import PROVIDER_ID
+from .series import (
     PRODUCT_SPECS,
     SPECS_BY_PRODUCT_ID,
     ArSnihProductSpec,
@@ -45,7 +47,7 @@ class ArSnihSourceCoordinates:
     def __post_init__(self) -> None:
         spec = SPECS_BY_PRODUCT_ID.get(self.product_id)
         if spec is None:
-            raise ValueError(f"Unsupported ar_snih product_id: {self.product_id!r}")
+            raise ValueError(f"Unsupported {PROVIDER_ID} product_id: {self.product_id!r}")
         if type(self.codigo) is not int or self.codigo != spec.codigo:
             raise ValueError(f"codigo must match {spec.codigo} for {self.product_id!r}, got {self.codigo!r}")
         if self.route != spec.route:

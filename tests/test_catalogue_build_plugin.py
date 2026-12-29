@@ -4329,3 +4329,1135 @@ def test_uk_nrfa_mock_archive_cli_roundtrip_preserves_provider_json_bytes(
     )
     assert (out_shim / "provider.json").read_bytes() == provider_json_bytes
     _assert_published_early_native_catalogue("uk_nrfa", out_shim, ["39001"])
+
+
+def test_ar_snih_plugin_mock_archive_cli_round_trip(tmp_path: Path) -> None:
+    from rivretrieve._internal.acquisition_provenance import RecordingReference
+    from rivretrieve._internal.catalogues import cli as catalogue_cli
+    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+    from rivretrieve._internal.catalogues.native import write_native_table
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin, select_plugin_build_inputs
+    from rivretrieve._internal.providers.ar_snih import generate_catalogue as ar_snih_gen
+    from rivretrieve._internal.providers.ar_snih.plugin import _load_station_routing
+    from tests._provenance import historical_source_provenance
+
+    evidence_root = tmp_path / "evidence"
+    rev = "a" * 40
+    archive_rev = "b" * 40
+    manifest_sha = "c" * 64
+    archive_url = "https://github.com/RivRetrieve/verification-evidence"
+    ts = datetime(2026, 12, 18, 12, 0, 0, tzinfo=UTC)
+
+    input_refs: list[RetainedInputReference] = []
+
+    def _write_input(rel: str, raw: bytes, role: str, artifact_id: str) -> str:
+        target = evidence_root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw)
+        digest = hashlib.sha256(raw).hexdigest()
+        input_refs.append(
+            RetainedInputReference(
+                archive_repository=archive_url,
+                archive_revision=archive_rev,
+                collection_id="ar_snih-official-v1",
+                manifest_sha256=manifest_sha,
+                artifact_id=artifact_id,
+                role=role,
+                consumer_path=rel,
+                sha256=digest,
+                byte_size=len(raw),
+            )
+        )
+        return digest
+
+    est_bytes = json.dumps(
+        {
+            "d": [
+                {
+                    "Codigo": 10604,
+                    "Red": 1,
+                    "Provincia": 6,
+                    "Sistema": 1,
+                    "Cuenca": 10,
+                    "Descripcion": "Estación Mock",
+                    "Rio": "Río Mock",
+                    "Area": 1250.5,
+                    "Cota": 42.0,
+                    "Subcuenca": "",
+                    "AfluenteDe": "",
+                    "Departamento": "Mock Dept",
+                    "Poblado": "Mock Town",
+                    "Lugar": "Puente Mock",
+                    "MesHidrologico": 9,
+                    "Tipo": "H",
+                    "Transmision": "T",
+                    "Alta": "/Date(946684800000)/",
+                    "Baja": ar_snih_gen.ACTIVE_BAJA_SENTINEL,
+                    "Latitud": 34.5,
+                    "Longitud": 58.5,
+                    "CeroEscala": 1.2,
+                    "SistemaCota": 1,
+                }
+            ]
+        }
+    ).encode("utf-8")
+    redes_bytes = json.dumps({"d": [{"Codigo": 1, "Descripcion": "Red Hidrológica Nacional"}]}).encode("utf-8")
+    sistemas_bytes = json.dumps({"d": [{"Codigo": 1, "Descripcion": "Sistema del Plata"}]}).encode("utf-8")
+    cuencas_bytes = json.dumps({"d": [{"Codigo": 10, "Nombre": "Cuenca Mock"}]}).encode("utf-8")
+    filtros_js_bytes = b'var listaProvincias = [{Codigo: 6, Nombre: "Buenos Aires"}];'
+    asoc_bytes = json.dumps({"d": [{"Estacion": 10604, "Codigo": 1}, {"Estacion": 10604, "Codigo": 2}]}).encode("utf-8")
+    codigos_bytes = json.dumps(
+        {
+            "d": [
+                {"Codigo": spec.codigo, "Unidad": spec.source_unit}
+                for spec in ar_snih_gen.PRODUCT_SPECS
+                if spec.route == "historical"
+            ]
+        }
+    ).encode("utf-8")
+    terms_text = "Mock SNIH terms text"
+    citation_text = "Mock SNIH citation text"
+    terms_bytes = f"<html><body>{terms_text} {citation_text}</body></html>".encode()
+
+    captures_raw = [
+        (
+            "leer_estaciones",
+            "estaciones.json",
+            est_bytes,
+            "application/json",
+            "https://snih.hidricosargentina.gob.ar/est",
+        ),
+        (
+            "leer_lista_redes",
+            "redes.json",
+            redes_bytes,
+            "application/json",
+            "https://snih.hidricosargentina.gob.ar/red",
+        ),
+        (
+            "leer_lista_sistemas",
+            "sistemas.json",
+            sistemas_bytes,
+            "application/json",
+            "https://snih.hidricosargentina.gob.ar/sis",
+        ),
+        (
+            "leer_lista_cuencas",
+            "cuencas.json",
+            cuencas_bytes,
+            "application/json",
+            "https://snih.hidricosargentina.gob.ar/cue",
+        ),
+        (
+            "filtros_js",
+            "filtros.js",
+            filtros_js_bytes,
+            "application/javascript",
+            "https://snih.hidricosargentina.gob.ar/Script/Filtros.js",
+        ),
+        (
+            "leer_lista_asociaciones",
+            "asoc.json",
+            asoc_bytes,
+            "application/json",
+            "https://snih.hidricosargentina.gob.ar/asoc",
+        ),
+        (
+            "codigos_medicion",
+            "codigos.json",
+            codigos_bytes,
+            "application/json",
+            "https://snih.hidricosargentina.gob.ar/cod",
+        ),
+        ("terms", "terms.html", terms_bytes, "text/html", "https://snih.hidricosargentina.gob.ar/Terminos.aspx"),
+    ]
+    selection_captures = []
+    for kind, fname, raw, media_type, url in captures_raw:
+        rel = f"maintenance/catalogue/ar_snih/official/inputs/{fname}"
+        sha = _write_input(rel, raw, "publisher_original", f"art-{kind}")
+        selection_captures.append(
+            {
+                "kind": kind,
+                "body": rel,
+                "recording": RecordingReference(
+                    recording_id=f"rec-{kind}",
+                    repository_path=rel,
+                    source_url=url,
+                    retrieved_at=ts,
+                    media_type=media_type,
+                    sha256=sha,
+                ).model_dump(mode="json"),
+            }
+        )
+
+    native = ar_snih_gen.station_native_table(
+        est_bytes,
+        redes_bytes,
+        sistemas_bytes,
+        cuencas_bytes,
+        filtros_js_bytes,
+        asoc_bytes,
+        retrieved_at=RetrievedAt(ts),
+    )
+    native_rel = "maintenance/catalogue/ar_snih/official/native.parquet"
+    write_native_table(native, evidence_root / native_rel)
+    _write_input(native_rel, (evidence_root / native_rel).read_bytes(), "derived_input", "native-parquet")
+
+    acq_specs = [
+        ("ar-snih-leer-estaciones", ["rec-leer_estaciones"], ["source.station.leer_estaciones"]),
+        ("ar-snih-leer-lista-redes", ["rec-leer_lista_redes"], ["source.station.leer_lista_redes"]),
+        ("ar-snih-leer-lista-sistemas", ["rec-leer_lista_sistemas"], ["source.station.leer_lista_sistemas"]),
+        ("ar-snih-leer-lista-cuencas", ["rec-leer_lista_cuencas"], ["source.station.leer_lista_cuencas"]),
+        ("ar-snih-crs-js", ["rec-filtros_js"], ["source.station.filtros_js_provincias", "source.station.crs_epsg4326"]),
+        (
+            "ar-snih-leer-lista-asociaciones",
+            ["rec-leer_lista_asociaciones"],
+            ["source.station.leer_lista_asociaciones", "source.station_product.associations"],
+        ),
+        (
+            "ar-snih-codigos-and-docs",
+            ["rec-codigos_medicion", "rec-terms"],
+            [
+                "source.product.codigos_medicion",
+                "source.product.temporal_semantics",
+                "source.product.stage_gauge_zero",
+                "source.product.muestradatos_js",
+                "source.station.area_and_elevation_units",
+                "source.provider.terms",
+                "source.provider.attribution",
+            ],
+        ),
+    ]
+    selection_rel = "maintenance/catalogue/ar_snih/official/selection.json"
+    selection_doc = {
+        "checked_on": "2026-12-18",
+        "native_table": native_rel,
+        "native_revision": rev,
+        "captures": selection_captures,
+        "publication_acquisitions": [
+            {
+                "acquisition_id": acq_id,
+                "method": "http_request",
+                "instant_type": "retrieval",
+                "description": f"Mock {acq_id}",
+                "requested_from": [
+                    "https://snih.hidricosargentina.gob.ar/Terminos.aspx"
+                    if "rec-terms" in rec_ids
+                    else "https://snih.hidricosargentina.gob.ar/"
+                ],
+                "retrieved_at_start": ts.isoformat(),
+                "recording_ids": rec_ids,
+            }
+            for acq_id, rec_ids, _ in acq_specs
+        ],
+        "source_bindings": [
+            {
+                "fact_group": acq_id,
+                "facts": facts,
+                "source_id": "ar_snih",
+                "acquisition_id": acq_id,
+            }
+            for acq_id, _, facts in acq_specs
+        ],
+        "statements": [
+            {"kind": "terms", "exact_text": terms_text, "recording_id": "rec-terms", "fact": "source.provider.terms"},
+            {
+                "kind": "citation",
+                "exact_text": citation_text,
+                "recording_id": "rec-terms",
+                "fact": "source.provider.attribution",
+            },
+        ],
+    }
+    selection_bytes = (json.dumps(selection_doc) + "\n").encode("utf-8")
+    (evidence_root / selection_rel).write_bytes(selection_bytes)
+    meta_decl_rel = "maintenance/catalogue/ar_snih/station_metadata.json"
+    meta_decl_bytes = b'{"reviewed": true}\n'
+    (evidence_root / meta_decl_rel).write_bytes(meta_decl_bytes)
+
+    receipt = RetainedInputReceipt(
+        schema_version=3,
+        code_revision=rev,
+        declaration_revision=rev,
+        archive_code_revision=archive_rev,
+        inputs=tuple(input_refs),
+        declaration_inputs=(
+            AuthoredDeclarationInput(
+                consumer_path=selection_rel,
+                sha256=hashlib.sha256(selection_bytes).hexdigest(),
+                byte_size=len(selection_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path="declarations/ar_snih/catalogue.json",
+                    symbol=None,
+                ),
+            ),
+            AuthoredDeclarationInput(
+                consumer_path=meta_decl_rel,
+                sha256=hashlib.sha256(meta_decl_bytes).hexdigest(),
+                byte_size=len(meta_decl_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path="declarations/ar_snih/station_metadata.json",
+                    symbol=None,
+                ),
+            ),
+        ),
+        support_inputs=(),
+    )
+
+    plugin = load_catalogue_plugin("ar_snih")
+    prepared = plugin.prepare_inputs(evidence_root, receipt, None)
+    adopted = select_plugin_build_inputs(plugin, prepared.provenance, receipt, evidence_root)
+
+    receipt_path = tmp_path / "ar_snih_receipt.json"
+    receipt_path.write_text(receipt.model_dump_json(), encoding="utf-8")
+    build_inputs_path = tmp_path / "ar_snih_build_inputs.json"
+    build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
+
+    native_out = tmp_path / "ar_snih_native_out"
+    assert (
+        catalogue_cli.main(
+            [
+                "ar_snih",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--native-only",
+                "--out",
+                str(native_out),
+            ]
+        )
+        == 0
+    )
+    assert (native_out / "native.parquet").is_file()
+
+    cat_out = tmp_path / "ar_snih_cat_out"
+    assert (
+        catalogue_cli.main(
+            [
+                "ar_snih",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(cat_out),
+            ]
+        )
+        == 0
+    )
+
+    assert (cat_out / "station_codes.json").read_bytes() == ar_snih_gen.build_station_routing_json(native)
+    routing = _load_station_routing(cat_out)
+    assert routing["10604"].red_id == 1
+    assert routing["10604"].mes_hidrologico == 9
+
+    artifact = load_packaged_catalogue_artifact(cat_out, on_issue="raise")
+    assert artifact.stations["station_id"].to_list() == ["10604"]
+    assert artifact.acquisition_provenance is not None
+    meta_df = pl.read_parquet(cat_out / "station_metadata.parquet")
+    assert "source_scopes" not in meta_df.columns
+    assert meta_df["station_name"].to_list() == ["Estación Mock"]
+    all_files = {p.name: p.read_bytes() for p in cat_out.iterdir() if p.is_file() and p.name != "croissant.json"}
+    assert build_catalogue_descriptor(
+        artifact.acquisition_provenance,
+        tuple(plugin.origins.values()),
+        all_files,
+        station_metadata_notice=plugin.station_metadata_notice,
+        extra_file_names=plugin.extra_packaged_files,
+    ) == json.loads((cat_out / "croissant.json").read_text(encoding="utf-8"))
+    projected = historical_source_provenance(
+        reconstruct_provenance(artifact.acquisition_provenance),
+        meta_df,
+        json.loads((cat_out / "metadata_fields.json").read_bytes()),
+    )
+    assert projected.provider_id == "ar_snih"
+
+
+def test_pe_senamhi_plugin_mock_archive_cli_round_trip(tmp_path: Path) -> None:
+    from rivretrieve._internal.acquisition_provenance import RecordingReference
+    from rivretrieve._internal.catalogues import cli as catalogue_cli
+    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+    from rivretrieve._internal.catalogues.native import write_native_table
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin, select_plugin_build_inputs
+    from rivretrieve._internal.providers.pe_senamhi import generate_catalogue as pe_gen
+    from rivretrieve._internal.providers.pe_senamhi.station_metadata import enrich_station_metadata
+    from tests._provenance import historical_source_provenance
+
+    evidence_root = tmp_path / "evidence"
+    rev = "a" * 40
+    archive_rev = "b" * 40
+    manifest_sha = "c" * 64
+    archive_url = "https://github.com/RivRetrieve/verification-evidence"
+    ts = datetime(2026, 11, 10, 12, 0, 0, tzinfo=UTC)
+
+    input_refs: list[RetainedInputReference] = []
+
+    def _write_input(rel: str, raw: bytes, role: str, artifact_id: str) -> str:
+        target = evidence_root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw)
+        digest = hashlib.sha256(raw).hexdigest()
+        input_refs.append(
+            RetainedInputReference(
+                archive_repository=archive_url,
+                archive_revision=archive_rev,
+                collection_id="pe_senamhi-official-v1",
+                manifest_sha256=manifest_sha,
+                artifact_id=artifact_id,
+                role=role,
+                consumer_path=rel,
+                sha256=digest,
+                byte_size=len(raw),
+            )
+        )
+        return digest
+
+    station_row = {
+        "stationId": "214901",
+        "legacyStationId": "000101",
+        "typeId": "H",
+        "typeDescription": "Hidrológica",
+        "name": "Chosica",
+        "categoryId": "05",
+        "categoryDescription": "Hidrológica",
+        "categoryAbbreviation": "HLG",
+        "conditionId": "A",
+        "subTypeId": "1",
+        "subTypeDescription": "Automática",
+        "classId": "C",
+        "receptionTypeDescription": "GPRS",
+        "provinceId": "1501",
+        "departmentId": "15",
+        "districtId": "150118",
+        "zonalDirectionId": "04",
+        "longitude": "-76.70",
+        "latitude": "-11.94",
+        "receptionTypeId": 1,
+        "longitudeDegrees": -76,
+        "longitudeMinutes": 42,
+        "longitudeSeconds": 0.0,
+        "latitudeDegrees": -11,
+        "latitudeMinutes": 56,
+        "latitudeSeconds": 24.0,
+        "altitude": 850.0,
+    }
+    reg_h = {"status": True, "data": [station_row]}
+    reg_m = {"status": True, "data": []}
+    reg_a = {"status": True, "data": [station_row]}
+    detail = {
+        "status": True,
+        "data": {
+            "code": "214901",
+            "waterBody": "Río Rímac",
+            "waterBodyType": "Río",
+            "levelType": "Nivel",
+            "automaticCode": "A214901",
+            "conventionalCode": None,
+        },
+    }
+    hydrogram = {
+        "status": True,
+        "data": {
+            "station": {"code": "214901"},
+            "type": "DAILY",
+            "variable": "FLOW",
+            "unit": "m3/s",
+            "daily": [],
+            "hourly": [],
+        },
+    }
+    terms_text = "Mock SENAMHI attribution text"
+    terms_bytes = terms_text.encode("utf-8")
+
+    captures_raw = [
+        (
+            "registry_h",
+            "reg_h.json",
+            json.dumps(reg_h).encode(),
+            "application/json",
+            "https://senamhi.example/reg_h",
+            {},
+        ),
+        (
+            "registry_m",
+            "reg_m.json",
+            json.dumps(reg_m).encode(),
+            "application/json",
+            "https://senamhi.example/reg_m",
+            {},
+        ),
+        (
+            "registry_actives",
+            "reg_a.json",
+            json.dumps(reg_a).encode(),
+            "application/json",
+            "https://senamhi.example/reg_a",
+            {},
+        ),
+        (
+            "phisis_detail",
+            "detail.json",
+            json.dumps(detail).encode(),
+            "application/json",
+            "https://senamhi.example/detail",
+            {},
+        ),
+        (
+            "hydrogram",
+            "hydrogram.json",
+            json.dumps(hydrogram).encode(),
+            "application/json",
+            "https://senamhi.example/hydrogram",
+            {"station": "214901", "resolution": "DAILY", "variable": "FLOW"},
+        ),
+        ("terms", "terms.txt", terms_bytes, "text/plain", "https://senamhi.example/terms", {}),
+    ]
+    selection_captures = []
+    for kind, fname, raw, media_type, url, extra_fields in captures_raw:
+        body_rel = f"maintenance/catalogue/pe_senamhi/official/inputs/{fname}"
+        receipt_rel = f"maintenance/catalogue/pe_senamhi/official/inputs/{fname}.receipt.json"
+        sha = _write_input(body_rel, raw, "publisher_original", f"art-{kind}")
+        _write_input(receipt_rel, b'{"status": 200}\n', "acquisition_receipt", f"rcpt-{kind}")
+        selection_captures.append(
+            {
+                "kind": kind,
+                "body": body_rel,
+                "receipt": receipt_rel,
+                "recording": RecordingReference(
+                    recording_id=f"rec-{kind}",
+                    repository_path=body_rel,
+                    source_url=url,
+                    retrieved_at=ts,
+                    media_type=media_type,
+                    sha256=sha,
+                ).model_dump(mode="json"),
+                **extra_fields,
+            }
+        )
+
+    native = enrich_station_metadata(
+        pe_gen.station_native_table(reg_h, reg_m, reg_a, retrieved_at=RetrievedAt(ts)),
+        [detail],
+    )
+    native_rel = "maintenance/catalogue/pe_senamhi/official/native.parquet"
+    write_native_table(native, evidence_root / native_rel)
+    _write_input(native_rel, (evidence_root / native_rel).read_bytes(), "derived_input", "native-parquet")
+
+    acq_specs = [
+        (
+            "dynamic-registry-acq",
+            ["rec-registry_h", "rec-registry_m", "rec-registry_actives"],
+            ["source.station.registry", "source.station.altitude_unit"],
+        ),
+        ("phisis-detail-acq", ["rec-phisis_detail"], ["source.station.phisis_detail"]),
+        (
+            "hydrogram-acq",
+            ["rec-hydrogram"],
+            [
+                "source.station_product.associations",
+                "source.station_product.inventory_support",
+                "source.series.frequency",
+                "source.series.fields",
+            ],
+        ),
+        ("terms-acq", ["rec-terms"], ["source.provider.terms", "source.provider.attribution"]),
+    ]
+    selection_rel = "maintenance/catalogue/pe_senamhi/official/selection.json"
+    selection_doc = {
+        "checked_on": "2026-11-10",
+        "native_table": native_rel,
+        "native_revision": rev,
+        "captures": selection_captures,
+        "publication_acquisitions": [
+            {
+                "acquisition_id": acq_id,
+                "method": "http_request",
+                "instant_type": "retrieval",
+                "description": f"Mock {acq_id}",
+                "requested_from": [
+                    "https://senamhi.example/terms" if "rec-terms" in rec_ids else "https://senamhi.example/"
+                ],
+                "retrieved_at_start": ts.isoformat(),
+                "recording_ids": rec_ids,
+            }
+            for acq_id, rec_ids, _ in acq_specs
+        ],
+        "source_bindings": [
+            {
+                "fact_group": acq_id,
+                "facts": facts,
+                "source_id": "pe_senamhi",
+                "acquisition_id": acq_id,
+            }
+            for acq_id, _, facts in acq_specs
+        ],
+        "statements": [
+            {
+                "kind": "citation",
+                "exact_text": terms_text,
+                "recording_id": "rec-terms",
+                "fact": "source.provider.attribution",
+            }
+        ],
+    }
+    selection_bytes = (json.dumps(selection_doc) + "\n").encode("utf-8")
+    (evidence_root / selection_rel).write_bytes(selection_bytes)
+    meta_decl_rel = "maintenance/catalogue/pe_senamhi/station_metadata.json"
+    meta_decl_bytes = b'{"reviewed": true}\n'
+    (evidence_root / meta_decl_rel).write_bytes(meta_decl_bytes)
+
+    receipt = RetainedInputReceipt(
+        schema_version=3,
+        code_revision=rev,
+        declaration_revision=rev,
+        archive_code_revision=archive_rev,
+        inputs=tuple(input_refs),
+        declaration_inputs=(
+            AuthoredDeclarationInput(
+                consumer_path=selection_rel,
+                sha256=hashlib.sha256(selection_bytes).hexdigest(),
+                byte_size=len(selection_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path="declarations/pe_senamhi/catalogue.json",
+                    symbol=None,
+                ),
+            ),
+            AuthoredDeclarationInput(
+                consumer_path=meta_decl_rel,
+                sha256=hashlib.sha256(meta_decl_bytes).hexdigest(),
+                byte_size=len(meta_decl_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path="declarations/pe_senamhi/station_metadata.json",
+                    symbol=None,
+                ),
+            ),
+        ),
+        support_inputs=(),
+    )
+
+    plugin = load_catalogue_plugin("pe_senamhi")
+    prepared = plugin.prepare_inputs(evidence_root, receipt, None)
+    assert plugin.resolve_native_acquisition_ids(prepared.provenance) == ("dynamic-registry-acq",)
+    adopted = select_plugin_build_inputs(plugin, prepared.provenance, receipt, evidence_root)
+    reviewed_support_ids = {item.reference.artifact_id for item in adopted.inputs if item.usage == "reviewed_support"}
+    assert reviewed_support_ids == {
+        "rcpt-registry_h",
+        "rcpt-registry_m",
+        "rcpt-registry_actives",
+        "rcpt-phisis_detail",
+        "rcpt-hydrogram",
+        "rcpt-terms",
+    }
+
+    receipt_path = tmp_path / "pe_senamhi_receipt.json"
+    receipt_path.write_text(receipt.model_dump_json(), encoding="utf-8")
+    build_inputs_path = tmp_path / "pe_senamhi_build_inputs.json"
+    build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
+
+    native_out = tmp_path / "pe_senamhi_native_out"
+    assert (
+        catalogue_cli.main(
+            [
+                "pe_senamhi",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--native-only",
+                "--out",
+                str(native_out),
+            ]
+        )
+        == 0
+    )
+    assert (native_out / "native.parquet").is_file()
+
+    cat_out = tmp_path / "pe_senamhi_cat_out"
+    assert (
+        catalogue_cli.main(
+            [
+                "pe_senamhi",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(cat_out),
+            ]
+        )
+        == 0
+    )
+
+    artifact = load_packaged_catalogue_artifact(cat_out, on_issue="raise")
+    assert artifact.stations["station_id"].to_list() == ["214901"]
+    assert artifact.acquisition_provenance is not None
+    meta_df = pl.read_parquet(cat_out / "station_metadata.parquet")
+    assert meta_df["station_name"].to_list() == ["Chosica"]
+    assert meta_df["water_body_name"].to_list() == ["Río Rímac"]
+    assert meta_df["source_scopes"].to_list() == [["phisis_detail", "station_registry"]]
+    all_files = {p.name: p.read_bytes() for p in cat_out.iterdir() if p.is_file() and p.name != "croissant.json"}
+    assert build_catalogue_descriptor(
+        artifact.acquisition_provenance,
+        tuple(plugin.origins.values()),
+        all_files,
+        station_metadata_notice=plugin.station_metadata_notice,
+        extra_file_names=plugin.extra_packaged_files,
+    ) == json.loads((cat_out / "croissant.json").read_text(encoding="utf-8"))
+    projected = historical_source_provenance(
+        reconstruct_provenance(artifact.acquisition_provenance),
+        meta_df,
+        json.loads((cat_out / "metadata_fields.json").read_bytes()),
+    )
+    assert projected.provider_id == "pe_senamhi"
+
+
+def test_ch_foen_plugin_mock_archive_cli_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.acquisition_provenance import RecordingReference
+    from rivretrieve._internal.catalogues import cli as catalogue_cli
+    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+    from rivretrieve._internal.catalogues.native import write_native_table
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin, select_plugin_build_inputs
+    from rivretrieve._internal.providers.ch_foen import generate_catalogue as ch_gen
+    from rivretrieve._internal.providers.ch_foen import origins as ch_origins
+    from tests._provenance import historical_source_provenance
+
+    evidence_root = tmp_path / "evidence"
+    rev = "a" * 40
+    archive_rev = "b" * 40
+    manifest_sha = "c" * 64
+    archive_url = "https://github.com/RivRetrieve/verification-evidence"
+    ts = datetime(2026, 10, 4, 10, 21, 35, tzinfo=UTC)
+
+    input_refs: list[RetainedInputReference] = []
+
+    def _write_input(rel: str, raw: bytes, role: str, artifact_id: str) -> str:
+        target = evidence_root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw)
+        digest = hashlib.sha256(raw).hexdigest()
+        input_refs.append(
+            RetainedInputReference(
+                archive_repository=archive_url,
+                archive_revision=archive_rev,
+                collection_id="ch_foen-official-v1",
+                manifest_sha256=manifest_sha,
+                artifact_id=artifact_id,
+                role=role,
+                consumer_path=rel,
+                sha256=digest,
+                byte_size=len(raw),
+            )
+        )
+        return digest
+
+    def _gql(route: str, rows: list[dict[str, object]]) -> bytes:
+        return json.dumps({"data": {"water": {"observations": {route: rows}}}}).encode("utf-8")
+
+    stations_payload = {
+        "data": {
+            "water": {
+                "observations": {
+                    "stations": [
+                        {
+                            "no": "2018",
+                            "name": "Basel, Rheinhalle",
+                            "siteName": "Basel",
+                            "riverName": "Rhein",
+                            "catchmentName": "Rhein",
+                            "status": "Aufgebaut",
+                            "adminName": "BS",
+                            "adminLevel": "Kanton",
+                            "coverageFrom": "1974-01-01T00:00:00Z",
+                            "coverageTo": "2026-10-04T00:00:00Z",
+                            "localX": 2611900.0,
+                            "localY": 1267500.0,
+                            "latitude": 47.56,
+                            "longitude": 7.61,
+                            "elevation": 244.0,
+                        }
+                    ]
+                }
+            }
+        }
+    }
+    stations_bytes = json.dumps(stations_payload).encode("utf-8")
+    archive_bytes = _gql(
+        "data_1day_mean",
+        [
+            {
+                "station": {"no": "2018", "id": "emb-2018"},
+                "parameterName": "Q",
+                "tsName": "Q.daily",
+                "unitName": "m3/s",
+                "unitSymbol": "m³/s",
+                "value": None,
+            }
+        ],
+    )
+    recent_bytes = _gql("data_live", [{"stationNo": "2018", "parameterName": "Q", "value": None}])
+    live_page_bytes = (
+        b'<h1>Station <small>2018</small></h1><table class="sensors-table"><thead><tr>'
+        b'<th><div>Discharge</div><div class="opacity-75">m\xc2\xb3/s</div></th></tr></thead></table>'
+    )
+    terms_text = "Mock FOEN licence."
+    terms_bytes = terms_text.encode("utf-8")
+
+    def _capture_entry(name: str, body: bytes, url: str, media_type: str = "application/json") -> dict[str, object]:
+        body_rel = f"maintenance/catalogue/ch_foen/official/inputs/{name}.body"
+        receipt_rel = f"maintenance/catalogue/ch_foen/official/inputs/{name}.receipt.json"
+        sha = _write_input(body_rel, body, "publisher_original", f"art-{name}")
+        _write_input(receipt_rel, b'{"status": 200}\n', "acquisition_receipt", f"rcpt-{name}")
+        return {
+            "body": body_rel,
+            "receipt": receipt_rel,
+            "recording": RecordingReference(
+                recording_id=f"rec-{name}",
+                repository_path=body_rel,
+                source_url=url,
+                retrieved_at=ts,
+                media_type=media_type,
+                sha256=sha,
+            ).model_dump(mode="json"),
+        }
+
+    cap_stations = _capture_entry("stations", stations_bytes, "https://api.bafu.example/stations")
+    cap_archive = _capture_entry("archive", archive_bytes, "https://api.bafu.example/archive")
+    cap_live_page = _capture_entry(
+        "live_page",
+        live_page_bytes,
+        "https://www.hydrodaten.admin.ch/en/seen-und-fluesse/stations/2018",
+        "text/html",
+    )
+    cap_recent = _capture_entry("recent", recent_bytes, "https://api.bafu.example/live")
+    cap_terms = _capture_entry("terms", terms_bytes, "https://data.bafu.admin.ch/terms", "text/plain")
+
+    native = ch_gen.station_native_table(stations_payload, retrieved_at=RetrievedAt(ts))
+    native_rel = "maintenance/catalogue/ch_foen/official/native.parquet"
+    write_native_table(native, evidence_root / native_rel)
+    _write_input(native_rel, (evidence_root / native_rel).read_bytes(), "derived_input", "native-parquet")
+
+    def _terminal_receipt(
+        url: str,
+        body: bytes,
+        *,
+        received_at: datetime,
+        content_type: str = "text/html; charset=utf-8",
+        document: dict[str, object] | None = None,
+    ) -> bytes:
+        payload: dict[str, object] = {
+            "fresh_acquisition": True,
+            "stopped": "terminal_response",
+            "hops": [
+                {
+                    "hop": 0,
+                    "status": 200,
+                    "requested_url": url,
+                    "executed_url": url,
+                    "sha256": hashlib.sha256(body).hexdigest(),
+                    "byte_size": len(body),
+                    "headers": {"Content-Type": content_type},
+                    "body_received_at": received_at.isoformat(),
+                }
+            ],
+        }
+        if document is not None:
+            payload["document"] = document
+        return (json.dumps(payload) + "\n").encode("utf-8")
+
+    dir_body = (
+        b'<table><tr class="station-row" data-key="2018" data-name="Basel, Rheinhalle" '
+        b'data-hydro-body="Rhein"><td><a href="/en/seen-und-fluesse/stations/2018">Basel</a></td></tr></table>'
+    )
+    dir_body_rel = "maintenance/catalogue/station_metadata/sources/ch_foen/foen-station-directory/body"
+    dir_rcpt_rel = "maintenance/catalogue/station_metadata/sources/ch_foen/foen-station-directory/receipt.json"
+    dir_sha = _write_input(dir_body_rel, dir_body, "publisher_original", "foen-dir-body")
+    _write_input(
+        dir_rcpt_rel,
+        _terminal_receipt(
+            ch_origins.STATION_DIRECTORY_REFERENCE.source_url,
+            dir_body,
+            received_at=ch_origins.STATION_DIRECTORY_REFERENCE.retrieved_at,
+            content_type=ch_origins.STATION_DIRECTORY_REFERENCE.media_type,
+        ),
+        "acquisition_receipt",
+        "foen-dir-rcpt",
+    )
+
+    q_body = b"<html><body>LN02 metres above sea level</body></html>"
+    q_body_rel = "maintenance/catalogue/station_metadata/sources/ch_foen/foen-questions/body"
+    q_rcpt_rel = "maintenance/catalogue/station_metadata/sources/ch_foen/foen-questions/receipt.json"
+    q_sha = _write_input(q_body_rel, q_body, "publisher_original", "foen-questions-body")
+    _write_input(q_rcpt_rel, b'{"status": 200}\n', "acquisition_receipt", "foen-questions-rcpt")
+
+    bulk_body = b"PK\x05\x06" + b"\x00" * 18
+    bulk_body_rel = "maintenance/catalogue/station_metadata/sources/ch_foen/foen-station-bulk/body"
+    bulk_rcpt_rel = "maintenance/catalogue/station_metadata/sources/ch_foen/foen-station-bulk/receipt.json"
+    bulk_sha = _write_input(bulk_body_rel, bulk_body, "publisher_original", "foen-bulk-body")
+    _write_input(bulk_rcpt_rel, b'{"status": 200}\n', "acquisition_receipt", "foen-bulk-rcpt")
+
+    page_url = "https://www.hydrodaten.admin.ch/en/seen-und-fluesse/stations/2018"
+    page_body = (
+        b"<h1>Basel <small>2018</small></h1><h2>Station information</h2><dl>"
+        b"<dt>Station altitude</dt><dd>244 m a.s.l.</dd>"
+        b"<dt>Catchment size</dt><dd>35897 km2</dd>"
+        b"<dt>Mean catchment altitude</dt><dd>1046 m a.s.l.</dd>"
+        b"<dt>Glacial area</dt><dd>1.2 %</dd></dl>"
+    )
+    page_doc: dict[str, object] = {
+        "id": "station-2018",
+        "provider": "ch_foen",
+        "station_id": "2018",
+        "url": page_url,
+    }
+    page_body_rel = f"{ch_origins.STATION_PAGE_ROOT}/station-2018/body"
+    page_rcpt_rel = f"{ch_origins.STATION_PAGE_ROOT}/station-2018/receipt.json"
+    _write_input(page_body_rel, page_body, "publisher_original", "foen-page-2018-body")
+    _write_input(
+        page_rcpt_rel,
+        _terminal_receipt(page_url, page_body, received_at=ts, document=page_doc),
+        "acquisition_receipt",
+        "foen-page-2018-rcpt",
+    )
+
+    docs_manifest_bytes = json.dumps([page_doc]).encode("utf-8")
+    docs_manifest_rel = f"{ch_origins.STATION_PAGE_ROOT}/documents.json"
+    docs_manifest_sha = _write_input(docs_manifest_rel, docs_manifest_bytes, "derived_input", "foen-pages-manifest")
+    acq_run_rel = f"{ch_origins.STATION_PAGE_ROOT}/acquisition-run.json"
+    _write_input(
+        acq_run_rel,
+        json.dumps({"manifest_sha256": docs_manifest_sha}).encode("utf-8"),
+        "acquisition_receipt",
+        "foen-pages-run",
+    )
+
+    monkeypatch.setattr(
+        ch_origins,
+        "STATION_DIRECTORY_REFERENCE",
+        ch_origins.STATION_DIRECTORY_REFERENCE.model_copy(update={"sha256": dir_sha}),
+    )
+    monkeypatch.setattr(
+        ch_origins,
+        "STATION_DATUM_REFERENCE",
+        ch_origins.STATION_DATUM_REFERENCE.model_copy(update={"sha256": q_sha}),
+    )
+    monkeypatch.setattr(
+        ch_origins,
+        "STATION_TERMS_REFERENCE",
+        ch_origins.STATION_TERMS_REFERENCE.model_copy(update={"sha256": bulk_sha}),
+    )
+    monkeypatch.setattr(ch_origins, "STATION_PAGE_MANIFEST_SHA256", docs_manifest_sha)
+
+    selection_rel = "maintenance/catalogue/ch_foen/official/selection.json"
+    selection_doc = {
+        "checked_on": "2026-10-04",
+        "native_table": native_rel,
+        "native_revision": rev,
+        "captures": [
+            {**cap_stations, "kind": "stations", "outcome": "rows"},
+            {**cap_archive, "kind": "archive", "outcome": "rows", "routes": ["data_1day_mean"]},
+            {**cap_live_page, "kind": "page", "outcome": "station_page"},
+        ],
+        "prior_live": cap_recent,
+        "prior_support": [cap_terms],
+        "publication_acquisitions": [
+            {
+                "acquisition_id": "foen-stations-snap",
+                "method": "http_request",
+                "instant_type": "retrieval",
+                "description": "Mock FOEN stations",
+                "requested_from": ["https://api.bafu.example/stations"],
+                "retrieved_at_start": ts.isoformat(),
+                "recording_ids": ["rec-stations"],
+            },
+            {
+                "acquisition_id": "foen-archive-snap",
+                "method": "http_request",
+                "instant_type": "retrieval",
+                "description": "Mock FOEN archive and live",
+                "requested_from": ["https://api.bafu.example/archive"],
+                "retrieved_at_start": ts.isoformat(),
+                "recording_ids": ["rec-archive", "rec-live_page", "rec-recent"],
+            },
+            {
+                "acquisition_id": "foen-terms-snap",
+                "method": "http_request",
+                "instant_type": "retrieval",
+                "description": "Mock FOEN terms",
+                "requested_from": ["https://data.bafu.admin.ch/terms"],
+                "retrieved_at_start": ts.isoformat(),
+                "recording_ids": ["rec-terms"],
+            },
+        ],
+        "source_bindings": [
+            {
+                "fact_group": "foen_stations",
+                "facts": ["source.station.native_identity", "source.station.native_geometry"],
+                "source_id": "ch_foen",
+                "acquisition_id": "foen-stations-snap",
+            },
+            {
+                "fact_group": "foen_archive",
+                "facts": [
+                    "source.station_product.source_associations",
+                    "source.product.native_physics",
+                    "source.product.temporal_meaning",
+                ],
+                "source_id": "ch_foen",
+                "acquisition_id": "foen-archive-snap",
+            },
+            {
+                "fact_group": "foen_terms",
+                "facts": [
+                    "source.station.documented_crs",
+                    "source.station.foen_api_elevation_unit",
+                    "source.provider.license",
+                ],
+                "source_id": "ch_foen",
+                "acquisition_id": "foen-terms-snap",
+            },
+        ],
+        "statements": [
+            {
+                "kind": "license",
+                "exact_text": terms_text,
+                "recording_id": "rec-terms",
+                "fact": "source.provider.license",
+            }
+        ],
+    }
+    selection_bytes = (json.dumps(selection_doc) + "\n").encode("utf-8")
+    (evidence_root / selection_rel).write_bytes(selection_bytes)
+    meta_decl_rel = "maintenance/catalogue/ch_foen/station_metadata.json"
+    meta_decl_bytes = b'{"reviewed": true}\n'
+    (evidence_root / meta_decl_rel).write_bytes(meta_decl_bytes)
+
+    receipt = RetainedInputReceipt(
+        schema_version=3,
+        code_revision=rev,
+        declaration_revision=rev,
+        archive_code_revision=archive_rev,
+        inputs=tuple(input_refs),
+        declaration_inputs=(
+            AuthoredDeclarationInput(
+                consumer_path=selection_rel,
+                sha256=hashlib.sha256(selection_bytes).hexdigest(),
+                byte_size=len(selection_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path="declarations/ch_foen/official_catalogue.json",
+                    symbol=None,
+                ),
+            ),
+            AuthoredDeclarationInput(
+                consumer_path=meta_decl_rel,
+                sha256=hashlib.sha256(meta_decl_bytes).hexdigest(),
+                byte_size=len(meta_decl_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path="declarations/ch_foen/station_metadata.json",
+                    symbol=None,
+                ),
+            ),
+        ),
+        support_inputs=(),
+    )
+
+    plugin = load_catalogue_plugin("ch_foen")
+    assert plugin.native_only is None
+    assert plugin.private_declarations[selection_rel] == "declarations/ch_foen/official_catalogue.json"
+
+    prepared = plugin.prepare_inputs(evidence_root, receipt, None)
+    assert plugin.resolve_native_acquisition_ids(prepared.provenance) == ("foen-stations-snap",)
+    adopted = select_plugin_build_inputs(plugin, prepared.provenance, receipt, evidence_root)
+    reviewed_support_ids = {item.reference.artifact_id for item in adopted.inputs if item.usage == "reviewed_support"}
+    assert {
+        "foen-page-2018-rcpt",
+        "foen-pages-manifest",
+        "foen-pages-run",
+        "foen-dir-rcpt",
+        "foen-questions-rcpt",
+        "foen-bulk-rcpt",
+        "rcpt-stations",
+        "rcpt-archive",
+        "rcpt-live_page",
+        "rcpt-recent",
+        "rcpt-terms",
+    } <= reviewed_support_ids
+
+    receipt_path = tmp_path / "ch_foen_receipt.json"
+    receipt_path.write_text(receipt.model_dump_json(), encoding="utf-8")
+    build_inputs_path = tmp_path / "ch_foen_build_inputs.json"
+    build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
+
+    with pytest.raises(FatalContractError, match="native-only"):
+        catalogue_cli.main(
+            [
+                "ch_foen",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--native-only",
+                "--out",
+                str(tmp_path / "ch_foen_native_out"),
+            ]
+        )
+
+    cat_out = tmp_path / "ch_foen_cat_out"
+    assert (
+        catalogue_cli.main(
+            [
+                "ch_foen",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(cat_out),
+            ]
+        )
+        == 0
+    )
+
+    artifact = load_packaged_catalogue_artifact(cat_out, on_issue="raise")
+    assert artifact.stations["station_id"].to_list() == ["2018"]
+    assert artifact.acquisition_provenance is not None
+    meta_df = pl.read_parquet(cat_out / "station_metadata.parquet")
+    assert meta_df["drainage_area_km2"].to_list() == [pytest.approx(35897.0)]
+    assert meta_df["elevation_m"].to_list() == [pytest.approx(244.0)]
+    assert meta_df["elevation_datum"].to_list() == ["LN02"]
+    assert meta_df["source_scopes"].to_list() == [["station_api", "station_directory", "station_page"]]
+    all_files = {p.name: p.read_bytes() for p in cat_out.iterdir() if p.is_file() and p.name != "croissant.json"}
+    assert build_catalogue_descriptor(
+        artifact.acquisition_provenance,
+        tuple(plugin.origins.values()),
+        all_files,
+        station_metadata_notice=plugin.station_metadata_notice,
+        extra_file_names=plugin.extra_packaged_files,
+    ) == json.loads((cat_out / "croissant.json").read_text(encoding="utf-8"))
+    projected = historical_source_provenance(
+        reconstruct_provenance(artifact.acquisition_provenance),
+        meta_df,
+        json.loads((cat_out / "metadata_fields.json").read_bytes()),
+    )
+    assert projected.provider_id == "ch_foen"

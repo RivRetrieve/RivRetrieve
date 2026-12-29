@@ -20,7 +20,8 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.at_ehyd.series import IN_SCOPE_OWF_FTYPES, association_product
+
+from .series import IN_SCOPE_OWF_FTYPES, association_product
 
 
 @dataclass(frozen=True, slots=True)

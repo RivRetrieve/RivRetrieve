@@ -20,8 +20,9 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-PROVIDER_ID = "it_piemonte"
-SOURCE_NAMESPACE = "it_piemonte"
+from .plugin import PROVIDER_ID
+
+SOURCE_NAMESPACE = str(PROVIDER_ID)
 
 type ItPiemonteStream = Literal["daily", "monthly", "annual", "realtime", "flora"]
 type ItPiemonteValidationStatus = Literal[
@@ -31,14 +32,14 @@ type ItPiemonteValidationStatus = Literal[
 ]
 
 # Evidence handles referenced in PhysicalFacts and SourceIdentity.
-EV_HYDRO_GUIDE = "catalogue:it_piemonte:source.product.hydro_guide"
-EV_METEO_GUIDE = "catalogue:it_piemonte:source.product.meteo_guide"
-EV_REALTIME_GUIDE = "catalogue:it_piemonte:source.product.realtime_guide"
-EV_WIDGET_IDRO = "catalogue:it_piemonte:source.product.widget_dati_idro"
-EV_METEOIDRO_SCHEMA = "catalogue:it_piemonte:source.product.meteoidro_schema"
-EV_MONTHLY_INVENTORY = "catalogue:it_piemonte:source.product.monthly_inventory"
-EV_FLORA_COLMI = "catalogue:it_piemonte:source.product.flora_colmi"
-EV_FLORA_TABLE = "catalogue:it_piemonte:source.product.flora_table"
+EV_HYDRO_GUIDE = f"catalogue:{PROVIDER_ID}:source.product.hydro_guide"
+EV_METEO_GUIDE = f"catalogue:{PROVIDER_ID}:source.product.meteo_guide"
+EV_REALTIME_GUIDE = f"catalogue:{PROVIDER_ID}:source.product.realtime_guide"
+EV_WIDGET_IDRO = f"catalogue:{PROVIDER_ID}:source.product.widget_dati_idro"
+EV_METEOIDRO_SCHEMA = f"catalogue:{PROVIDER_ID}:source.product.meteoidro_schema"
+EV_MONTHLY_INVENTORY = f"catalogue:{PROVIDER_ID}:source.product.monthly_inventory"
+EV_FLORA_COLMI = f"catalogue:{PROVIDER_ID}:source.product.flora_colmi"
+EV_FLORA_TABLE = f"catalogue:{PROVIDER_ID}:source.product.flora_table"
 
 # The 7 measurement points carrying paired irrigation-diversion sensors (IDRODER, PORTDER, PORT_NAT).
 DIVERSION_STATION_IDS: frozenset[str] = frozenset(
@@ -75,7 +76,7 @@ _ID9_RE = re.compile(r"^(\d{6})(\d{3})$")
 def validate_station_id(station_id: str) -> str:
     """Validate an ``it_piemonte`` canonical station identifier (``PIE-NNNNNN-NNN``)."""
     if not isinstance(station_id, str) or not _STATION_ID_RE.fullmatch(station_id):
-        raise FatalContractError(f"it_piemonte station_id must match PIE-NNNNNN-NNN: {station_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must match PIE-NNNNNN-NNN: {station_id!r}")
     return station_id
 
 
@@ -90,7 +91,7 @@ def id9_to_station_id(id9: str) -> str:
     """Convert a 9-digit ARPA Piemonte code (``001034700``) to ``PIE-001034-700``."""
     match = _ID9_RE.fullmatch(id9.strip())
     if match is None:
-        raise FatalContractError(f"it_piemonte 9-digit station code is invalid: {id9!r}")
+        raise FatalContractError(f"{PROVIDER_ID} 9-digit station code is invalid: {id9!r}")
     return f"PIE-{match.group(1)}-{match.group(2)}"
 
 
@@ -410,7 +411,7 @@ def source_series(
     try:
         spec = SPECS_BY_PRODUCT_ID[product_id]
     except KeyError as error:
-        raise FatalContractError(f"Unknown it_piemonte product_id: {product_id!r}") from error
+        raise FatalContractError(f"Unknown {PROVIDER_ID} product_id: {product_id!r}") from error
     ev = _primary_evidence(spec)
     facts = product_physical_facts(spec)
     identity = SourceIdentity(
@@ -421,8 +422,8 @@ def source_series(
         evidence=ev,
     )
     return SourceSeries(
-        series_id=stable_id(PROVIDER_ID, clean_station, identity.namespace, identity.published_id),
-        provider_id=PROVIDER_ID,
+        series_id=stable_id(str(PROVIDER_ID), clean_station, identity.namespace, identity.published_id),
+        provider_id=str(PROVIDER_ID),
         station_id=clean_station,
         product_id=product_id,
         identity=identity,
@@ -464,7 +465,7 @@ def build_source_descriptions(
                 facts=(facts,),
             )
         )
-    return SourceDescriptions(provider_id=PROVIDER_ID, descriptions=tuple(descriptions))
+    return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))
 
 
 __all__ = [

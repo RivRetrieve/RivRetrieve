@@ -14,6 +14,7 @@ from rivretrieve._internal.catalogues.station_metadata import (
     build_station_metadata_v4,
     merge_scoped_station_metadata,
     metadata_field_support_fact,
+    scope_native_station_metadata,
     validate_station_metadata_fields,
 )
 from rivretrieve._internal.issues import FatalContractError
@@ -1249,3 +1250,91 @@ def test_v4_symlink_corrupt_catalog_and_unprojected_dtype_mismatch(tmp_path, mon
     )
     with pytest.raises(FatalContractError):
         rr.metadata(_pilot_selection("pilot_dtype", ["1"]), extra=False)
+
+
+def test_scope_native_station_metadata_validates_identities_and_semi_joins() -> None:
+    native = _native(
+        pl.DataFrame(
+            {
+                "hzbnr": ["100", "200", "300"],
+                "in_owf": [True, False, True],
+                "label": ["A", "B", "C"],
+            }
+        )
+    )
+    stations = _keys("at_ehyd", ["100", "300"])
+    scoped = scope_native_station_metadata(
+        "at_ehyd",
+        native,
+        stations,
+        native_key="hzbnr",
+        required_columns=("in_owf",),
+    )
+    assert scoped["hzbnr"].to_list() == ["100", "300"]
+    assert scoped["label"].to_list() == ["A", "C"]
+
+    stations_without_provider = pl.DataFrame({"station_id": ["100"]})
+    scoped_no_provider = scope_native_station_metadata(
+        "at_ehyd",
+        native,
+        stations_without_provider,
+        native_key="hzbnr",
+    )
+    assert scoped_no_provider["hzbnr"].to_list() == ["100"]
+
+
+def test_scope_native_station_metadata_rejects_invalid_inputs() -> None:
+    native = _native(
+        pl.DataFrame(
+            {
+                "station_id": ["1", "2"],
+                "flag": [True, False],
+            }
+        )
+    )
+    with pytest.raises(FatalContractError):
+        scope_native_station_metadata("", native, _keys("p", ["1"]))
+    with pytest.raises(FatalContractError):
+        scope_native_station_metadata("p", native, pl.DataFrame({"station_id": [1]}))
+    with pytest.raises(FatalContractError):
+        scope_native_station_metadata("p", native, _keys("other", ["1"]))
+    with pytest.raises(FatalContractError):
+        scope_native_station_metadata("p", native, pl.DataFrame({"provider_id": [1], "station_id": ["1"]}))
+    with pytest.raises(FatalContractError):
+        scope_native_station_metadata(
+            "p",
+            native,
+            pl.DataFrame(
+                {"provider_id": [None], "station_id": ["1"]}, schema={"provider_id": pl.String, "station_id": pl.String}
+            ),
+        )
+    with pytest.raises(FatalContractError):
+        scope_native_station_metadata("p", native, _keys("p", [""]))
+    with pytest.raises(FatalContractError):
+        scope_native_station_metadata(
+            "p",
+            native,
+            pl.DataFrame(
+                {"provider_id": ["p"], "station_id": [None]}, schema={"provider_id": pl.String, "station_id": pl.String}
+            ),
+        )
+    with pytest.raises(FatalContractError):
+        scope_native_station_metadata("p", native, _keys("p", ["1", "1"]))
+    with pytest.raises(FatalContractError):
+        scope_native_station_metadata("p", native, _keys("p", ["1"]), required_columns=("missing_col",))
+    with pytest.raises(FatalContractError):
+        scope_native_station_metadata("p", native, _keys("p", ["1"]), native_key="absent_key")
+    with pytest.raises(FatalContractError):
+        scope_native_station_metadata(
+            "p",
+            _native(pl.DataFrame({"station_id": [1, 2]})),
+            _keys("p", ["1"]),
+        )
+    with pytest.raises(FatalContractError):
+        scope_native_station_metadata("p", native, _keys("p", ["1", "999"]))
+    with pytest.raises(FatalContractError):
+        scope_native_station_metadata(
+            "p",
+            _native(pl.DataFrame({"station_id": ["1", "1"]})),
+            _keys("p", ["1", "2"]),
+        )

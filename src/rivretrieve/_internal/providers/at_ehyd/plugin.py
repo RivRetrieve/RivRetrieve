@@ -1,21 +1,25 @@
-"""Austria eHYD live observation stages and packaged discovery catalogue."""
+"""Austria eHYD runtime provider plugin descriptor."""
+
+from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
+
+PROVIDER_ID: Final[ProviderId] = ProviderId("at_ehyd")
+SERVICE_ID: Final[str] = f"{PROVIDER_ID}.ehyd"
 
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.at_ehyd.config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.at_ehyd.config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.at_ehyd.fetch import AtEhydRequestPlanner
-    from rivretrieve._internal.providers.at_ehyd.parse import parse as _parse
-    from rivretrieve._internal.providers.at_ehyd.parse import parse_group as _parse_group
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import AtEhydRequestPlanner
+    from .parse import parse as _parse
+    from .parse import parse_group as _parse_group
 
     class _Stages:
         observation_source = "live"
@@ -29,7 +33,7 @@ def _load_stages() -> type:
 
 
 _EHYD_POLICY = PublisherServicePolicy(
-    service_id="at_ehyd.ehyd",
+    service_id=SERVICE_ID,
     host_origins=("https://ehyd.gv.at",),
     operations=("observations", "lookup"),
     recommendations=OperatingRecommendation(
@@ -40,7 +44,9 @@ _EHYD_POLICY = PublisherServicePolicy(
     notes="Upstream portal publishes legal terms against high-volume automated scraping; no numeric rate limit published.",
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("AUT",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
