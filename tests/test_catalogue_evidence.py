@@ -965,7 +965,6 @@ def test_historical_restoration_removes_only_declared_metadata_source_closure(pr
         "ch_foen": (47, 5, 11, 4),
         "no_nve": (6, 15, 0, 1),
         "pl_imgw": (48, 3, 3, 2),
-        "usgs_nwis": (0, 3, 0, 1),
     }[provider]
     del expected["fact_universe"][fact_start : fact_start + fact_count]
     del expected["fact_bindings"][binding_start : binding_start + binding_count]
@@ -978,8 +977,7 @@ def test_historical_restoration_removes_only_declared_metadata_source_closure(pr
         )
     elif provider != "no_nve":
         source = expected["source_records"][0]
-        acquisition_start = 5 if provider == "usgs_nwis" else 0
-        del source["acquisitions"][acquisition_start : acquisition_start + binding_count]
+        del source["acquisitions"][:binding_count]
         del source["evidence"][:binding_count]
     assert restored.model_dump(mode="json") == expected
     assert projected.model_dump(mode="json") == before
@@ -1027,7 +1025,7 @@ def test_historical_restoration_rejects_changed_complete_source_closure(provider
     payload = projected.model_dump(mode="json")
     source = payload["source_records"][2 if provider == "ch_foen" else 0]
     binding = payload["fact_bindings"][11 if provider == "ch_foen" else 0]
-    acquisition = source["acquisitions"][5 if provider == "usgs_nwis" else 0]
+    acquisition = source["acquisitions"][0]
     # Include a dynamic Swiss page, not just one of the three fixed documents.
     evidence = source["evidence"][-1 if provider == "ch_foen" else 0]
     if mutation == "acquisition":

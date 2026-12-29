@@ -69,6 +69,25 @@ def _supporting_inputs_resolver(
     return by_path
 
 
+def _load_verified_baseline(
+    evidence_root: Path,
+    input_receipt: RetainedInputReceipt | None,
+) -> tuple[Mapping[str, str], str, int]:
+    if input_receipt is None or _BASELINE_PATH not in {item.consumer_path for item in input_receipt.inputs}:
+        raise FatalContractError("USGS baseline identity requires a selected retained input")
+    baseline_entry = next(item for item in input_receipt.inputs if item.consumer_path == _BASELINE_PATH)
+    verify_retained_input_files(
+        input_receipt.model_copy(update={"inputs": (baseline_entry,), "declaration_inputs": (), "support_inputs": ()}),
+        evidence_root,
+    )
+    baseline_bytes = (evidence_root / _BASELINE_PATH).read_bytes()
+    return (
+        json.loads(baseline_bytes),
+        hashlib.sha256(baseline_bytes).hexdigest(),
+        len(baseline_bytes),
+    )
+
+
 def _prepare_inputs(
     evidence_root: Path,
     input_receipt: RetainedInputReceipt | None,
@@ -78,15 +97,7 @@ def _prepare_inputs(
 ) -> PreparedCatalogueInputs:
     del selection_path
     handoff = evidence_root / _HANDOFF_DIR
-    if input_receipt is None or _BASELINE_PATH not in {item.consumer_path for item in input_receipt.inputs}:
-        raise FatalContractError("USGS baseline identity requires a selected retained input")
-    baseline_entry = next(item for item in input_receipt.inputs if item.consumer_path == _BASELINE_PATH)
-    verify_retained_input_files(
-        input_receipt.model_copy(update={"inputs": (baseline_entry,), "declaration_inputs": (), "support_inputs": ()}),
-        evidence_root,
-    )
-    baseline_bytes = (evidence_root / _BASELINE_PATH).read_bytes()
-    baseline_locations = json.loads(baseline_bytes)
+    baseline_locations, baseline_sha256, baseline_byte_size = _load_verified_baseline(evidence_root, input_receipt)
 
     provenance_path = handoff / "selected-acquisitions.json"
     provenance = AcquisitionProvenance.model_validate_json(provenance_path.read_bytes())
@@ -101,17 +112,9 @@ def _prepare_inputs(
     )
 
     retention = read_retention(handoff / "retention.json")
-    features, feature_receipts = read_modern_metadata(handoff / "modern-metadata")
-    locations, location_receipts = read_monitoring_locations(handoff / "monitoring-locations/locations.json")
+    features, _ = read_modern_metadata(handoff / "modern-metadata")
+    locations, _ = read_monitoring_locations(handoff / "monitoring-locations/locations.json")
     historical = load_historical_features(retention, evidence_root)
-    all_receipts = [*feature_receipts, *location_receipts]
-    if all_receipts:
-        retrieved_at = RetrievedAt(max(datetime.fromisoformat(item["retrieved_at"]) for item in all_receipts))
-    else:
-        max_retrieved = native_table.data["retrieved_at"].max()
-        if not isinstance(max_retrieved, datetime):
-            raise FatalContractError("USGS modern native table requires datetime retrieved_at values")
-        retrieved_at = RetrievedAt(max_retrieved)
 
     return PreparedCatalogueInputs(
         native_table=native_table,
@@ -123,9 +126,8 @@ def _prepare_inputs(
             "historical_features": historical,
             "retention": retention,
             "baseline_locations": baseline_locations,
-            "baseline_sha256": hashlib.sha256(baseline_bytes).hexdigest(),
-            "baseline_byte_size": len(baseline_bytes),
-            "retrieved_at": retrieved_at,
+            "baseline_sha256": baseline_sha256,
+            "baseline_byte_size": baseline_byte_size,
         },
     )
 
@@ -135,10 +137,28 @@ def _native_only(
     input_receipt: RetainedInputReceipt,
     selection_path: str | None,
 ) -> NativeTable:
-    prepared = _prepare_inputs(evidence_root, input_receipt, selection_path)
-    built = _build(prepared, {"stations": STATION_CATALOGUE_ORIGINS})
-    del built
-    return prepared.native_table
+    del selection_path
+    handoff = evidence_root / _HANDOFF_DIR
+    retention = read_retention(handoff / "retention.json")
+    baseline_locations, _, _ = _load_verified_baseline(evidence_root, input_receipt)
+    features, feature_receipts = read_modern_metadata(handoff / "modern-metadata")
+    locations, location_receipts = read_monitoring_locations(handoff / "monitoring-locations/locations.json")
+    historical = load_historical_features(retention, evidence_root)
+    all_receipts = [*feature_receipts, *location_receipts]
+    if not all_receipts:
+        raise FatalContractError("Modern USGS native preparation requires at least one acquisition receipt")
+    retrieved_at = RetrievedAt(max(datetime.fromisoformat(item["retrieved_at"]) for item in all_receipts))
+    generated = build_modern_catalogue(
+        features,
+        locations,
+        baseline_locations=baseline_locations,
+        retrieved_at=retrieved_at,
+        historical_features=historical,
+        retained_series_ids=retention.historical_series_ids,
+        retained_locations=retention.retained_station_ids,
+        origins=STATION_CATALOGUE_ORIGINS,
+    )
+    return NativeTable(generated.source_native)
 
 
 def _verify_inputs_for_publish(prepared: PreparedCatalogueInputs, evidence_root: Path) -> None:

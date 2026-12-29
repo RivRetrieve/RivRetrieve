@@ -708,3 +708,168 @@ def test_published_event_maximum_is_not_instantaneous(computation, expected):
     properties["computation_identifier"] = "Unreviewed computation"
     with pytest.raises(ValueError):
         modern_product(properties)
+
+
+def _write_native_only_handoff(tmp_path: Path, *, retention_doc: dict[str, object]) -> tuple[Path, Path]:
+    import hashlib
+
+    from rivretrieve._internal.acquisition_provenance import RetainedInputReceipt, RetainedInputReference
+
+    evidence_root = tmp_path / "evidence"
+    handoff = evidence_root / "maintenance/catalogue/us_usgs"
+    handoff.mkdir(parents=True)
+    baseline_bytes = json.dumps({"001": "USGS-001"}).encode("utf-8")
+    (handoff / "baseline-monitoring-locations.json").write_bytes(baseline_bytes)
+    (handoff / "retention.json").write_text(json.dumps(retention_doc), encoding="utf-8")
+    receipt = RetainedInputReceipt(
+        schema_version=3,
+        code_revision="1" * 40,
+        declaration_revision="1" * 40,
+        archive_code_revision="2" * 40,
+        inputs=(
+            RetainedInputReference(
+                archive_repository="https://github.com/RivRetrieve/verification-evidence",
+                archive_revision="2" * 40,
+                collection_id="usgs-baseline-test",
+                manifest_sha256="3" * 64,
+                artifact_id="baseline-locations",
+                role="derived_input",
+                consumer_path="maintenance/catalogue/us_usgs/baseline-monitoring-locations.json",
+                sha256=hashlib.sha256(baseline_bytes).hexdigest(),
+                byte_size=len(baseline_bytes),
+            ),
+        ),
+        declaration_inputs=(),
+        support_inputs=(),
+    )
+    receipt_path = tmp_path / "input-receipt.json"
+    receipt_path.write_text(receipt.model_dump_json(), encoding="utf-8")
+    return evidence_root, receipt_path
+
+
+def test_native_only_cli_prepares_native_table_without_preadopted_native_or_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    import polars as pl
+
+    from rivretrieve._internal.providers.us_usgs import catalogue_build, generate_catalogue
+
+    evidence_root, receipt_path = _write_native_only_handoff(
+        tmp_path,
+        retention_doc={
+            "schema_version": 2,
+            "historical_sources": [
+                {"consumer_directory": "maintenance/catalogue/us_usgs/retained-metadata", "series_ids": ["retained-1"]}
+            ],
+            "retained_station_ids": ["USGS-002"],
+        },
+    )
+    current_feature = {
+        "id": "current-1",
+        "monitoring_location_id": "USGS-001",
+        "parameter_code": "00060",
+        "computation_period_identifier": "Daily",
+        "statistic_id": "00003",
+        "computation_identifier": "Mean",
+        "unit_of_measure": "ft^3/s",
+        "web_description": None,
+        "sublocation_identifier": None,
+    }
+    historical_feature = {
+        **current_feature,
+        "id": "retained-1",
+        "monitoring_location_id": "USGS-002",
+    }
+    location_features = [
+        {
+            "type": "Feature",
+            "id": "USGS-001",
+            "geometry": {"type": "Point", "coordinates": [-89.0, 43.0]},
+            "properties": {
+                "agency_code": "USGS",
+                "monitoring_location_number": "001",
+                "monitoring_location_name": "Alpha",
+                "country_code": "US",
+                "state_code": "55",
+            },
+        },
+        {
+            "type": "Feature",
+            "id": "USGS-002",
+            "geometry": None,
+            "properties": {
+                "agency_code": "USGS",
+                "monitoring_location_number": "002",
+                "monitoring_location_name": "Beta",
+                "country_code": "CA",
+                "state_code": "ON",
+            },
+        },
+    ]
+
+    def fake_read_modern_metadata(path: Path):
+        if path.name == "retained-metadata":
+            return [historical_feature], []
+        return [current_feature], [{"retrieved_at": "2026-11-02T10:00:00+00:00"}]
+
+    monkeypatch.setattr(catalogue_build, "read_modern_metadata", fake_read_modern_metadata)
+    monkeypatch.setattr(generate_catalogue, "read_modern_metadata", fake_read_modern_metadata)
+    monkeypatch.setattr(
+        catalogue_build,
+        "read_monitoring_locations",
+        lambda _path: (location_features, [{"retrieved_at": "2026-11-03T12:30:00+00:00"}]),
+    )
+
+    out_dir = tmp_path / "native-out"
+    assert (
+        generate_catalogue.main(
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--native-only",
+                "--out",
+                str(out_dir),
+            ]
+        )
+        == 0
+    )
+    native_df = pl.read_parquet(out_dir / "native.parquet")
+    assert native_df["station_id"].to_list() == ["001", "002"]
+    assert native_df["retrieved_at"].unique().to_list() == [datetime(2026, 11, 3, 12, 30, tzinfo=UTC)]
+
+
+def test_native_only_cli_rejects_invalid_retention_before_reading_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rivretrieve._internal.providers.us_usgs import catalogue_build, generate_catalogue
+
+    evidence_root, receipt_path = _write_native_only_handoff(
+        tmp_path,
+        retention_doc={"schema_version": 1, "historical_sources": [], "retained_station_ids": []},
+    )
+    called: list[str] = []
+
+    def forbidden(_path: Path):
+        called.append("read")
+        raise AssertionError("sources must not be read when retention manifest is invalid")
+
+    monkeypatch.setattr(catalogue_build, "read_modern_metadata", forbidden)
+    monkeypatch.setattr(catalogue_build, "read_monitoring_locations", forbidden)
+
+    with pytest.raises(FatalContractError):
+        generate_catalogue.main(
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--native-only",
+                "--out",
+                str(tmp_path / "native-out"),
+            ]
+        )
+    assert called == []

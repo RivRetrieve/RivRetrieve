@@ -185,8 +185,8 @@ manifest (`declarations/us_usgs/retention.json`), and the recovered baseline
 location map. Preparation and publication run through the `us_usgs`
 `CatalogueBuildPlugin` CLI (`rivretrieve._internal.providers.us_usgs.generate_catalogue`)
 using `--evidence-root`, `--input-receipt`, and either `--native-only --out`
-(to produce `modern-native.parquet` for archive adoption) or `--build-inputs
---out` (to publish the certified catalogue).
+(to write `native.parquet`, adopted into the archive as `modern-native.parquet`)
+or `--build-inputs --out` (to publish the certified catalogue).
 
 The retention declaration has `schema_version: 2`, `historical_sources`, and
 agency-qualified `retained_station_ids`. Each historical source names a
