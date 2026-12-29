@@ -96,8 +96,8 @@ def _prepare_inputs(
     chosen_native = native_path if native_path is not None else handoff / "modern-native.parquet"
     native_table = read_native_table(
         chosen_native,
-        expected_sha256=provenance.native_table.sha256 if native_path is None else None,
-        expected_byte_size=provenance.native_table.byte_size if native_path is None else None,
+        expected_sha256=provenance.native_table.sha256,
+        expected_byte_size=provenance.native_table.byte_size,
     )
 
     retention = read_retention(handoff / "retention.json")

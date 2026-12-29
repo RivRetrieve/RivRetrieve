@@ -497,7 +497,7 @@ def test_usgs_station_inventory_preserves_selected_source_scope(retained_evidenc
     stations = pl.read_parquet(catalogue / "stations.parquet")
     native = pl.read_parquet(retained_evidence_root / "maintenance/catalogue/us_usgs/modern-native.parquet")
     # Independently reconciled modern scope includes non-stream and continuous-only locations.
-    assert native.height == stations.height == 29_642
+    assert native.height == stations.height == 29_625
     columns = ["station_id", "latitude", "longitude", "crs"]
     assert_frame_equal(native.select(columns).sort("station_id"), stations.select(columns).sort("station_id"))
     assert {"435444087462300", "0167889257", "08041945", "09385701"} <= set(stations["station_id"])

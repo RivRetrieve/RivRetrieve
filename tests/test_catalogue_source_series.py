@@ -150,6 +150,8 @@ def test_catalogue_claim_coordinate_names_are_validated_at_artifact_boundary():
 
     artifact = load_packaged_catalogue_artifact(BASE / "us_usgs/catalogue")
     assert artifact.catalogue_claims.height == 0
+    assert artifact.acquisition_provenance is not None
+    valid_fact = artifact.acquisition_provenance.facts["name"][0]
     claims = pl.DataFrame(
         [
             {
@@ -160,7 +162,7 @@ def test_catalogue_claim_coordinate_names_are_validated_at_artifact_boundary():
                 "published_id": "1",
                 "description": "",
                 "native_coordinates": [{"name": "", "value": "00060"}],
-                "evidence": ["catalogue:us_usgs:synthetic"],
+                "evidence": [f"catalogue:us_usgs:{valid_fact}"],
             }
         ],
         schema=CATALOGUE_SERIES_CLAIMS_SCHEMA.polars_schema,

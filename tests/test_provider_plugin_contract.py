@@ -785,9 +785,9 @@ def test_coverage_map_derives_pilot_and_multi_country_plugins(monkeypatch: pytes
 
     migrated_ids = tuple(item.provider_id for item in discover_providers() if item.kind == "plugin")
     assert len(migrated_ids) >= 32
+    assert not hasattr(coverage_map, "_LEGACY_PROVIDER_COUNTRY")
     for pid in migrated_ids:
         plugin = load_native_plugin(pid)
-        assert pid not in coverage_map._LEGACY_PROVIDER_COUNTRY
         assert coverage_map.PROVIDER_COUNTRIES[pid] == plugin.countries
 
     multi = ProviderPlugin(

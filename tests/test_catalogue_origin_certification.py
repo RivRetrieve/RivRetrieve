@@ -284,6 +284,7 @@ def test_usgs_adapter_builds_modern_sources_with_explicit_origins(monkeypatch, t
         "retained_locations": ("USGS-001",),
         "retrieved_at": RetrievedAt(datetime(2026, 1, 1, tzinfo=UTC)),
         "origins": origins,
+        "acquisition_provenance": prov,
     }
     baseline_path.write_text("{}")
     with pytest.raises(FatalContractError, match="differs"):

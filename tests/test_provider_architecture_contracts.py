@@ -333,7 +333,6 @@ _SCOPED_MULTI_PROVIDER_INTERNAL_IMPORT_FILES = frozenset(
         "tests/store/test_unknown_source_vintage.py",
         "tests/test_catalogue_build_plugin.py",
         "tests/test_catalogue_descriptor.py",
-        "tests/test_catalogue_evidence.py",
         "tests/test_catalogue_evidence_memory.py",
         "tests/test_catalogue_fixture_isolation.py",
         "tests/test_catalogue_origin_certification.py",

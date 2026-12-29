@@ -1058,7 +1058,7 @@ def test_extract_bundle_provenance_enforces_non_null_sha256_provider_scope_and_z
         rr.bundle_provenance(extra_zip)
     bad_pub_id = _rewrite_zip_bundle(
         rr.to_bundle(
-            rr.find(provider="fr_hubeau", station="Y251002001", product="discharge_daily_mean"),
+            rr.find(provider="fr_hubeau", quantity="discharge", frequency="P1D", statistic="mean"),
             include_provenance=False,
         ),
         manifest_mutator=lambda d: d.update({"publication_service": "wrong"}),
