@@ -78,8 +78,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "0efb858504158f5517f3e42f90e8c265622b44c9e14aefe1becbcaa83d228be7",
-      "contentSize": "25801 B"
+      "sha256": "6613da2e0c177dbf979ab779598ad5ed0b725fb07820729717c79a4fd243baee",
+      "contentSize": "25799 B"
     },
     {
       "@id": "provenance_facts.parquet",
@@ -126,7 +126,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "5e1438b1b1e237ea115ad73ac7787075ba8abae074615f152d148a725ed8b7ab",
+      "sha256": "ccca866b7011400d84759f6cbc9c4ffe53cdd103816a6472d5996acc01126886",
       "contentSize": "118 B"
     },
     {
