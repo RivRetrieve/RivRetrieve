@@ -577,7 +577,7 @@ def _publish_provider_store(store_dir, provider_id: str, product_map: dict[str, 
 
 
 def test_symlinked_default_cache_inspects_bulk_store_once_per_fetch(tmp_path, monkeypatch):
-    import rivretrieve._internal.providers.registration as registration
+    import rivretrieve._internal.providers.plugin as plugin_module
 
     real_cache = tmp_path / "real_cache"
     real_cache.mkdir()
@@ -593,7 +593,7 @@ def test_symlinked_default_cache_inspects_bulk_store_once_per_fetch(tmp_path, mo
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("RIVRETRIEVE_CACHE_DIR", raising=False)
-    monkeypatch.setattr(registration, "user_cache_dir", lambda *args, **kwargs: str(cache_link))
+    monkeypatch.setattr(plugin_module, "user_cache_dir", lambda *args, **kwargs: str(cache_link))
     monkeypatch.setattr(discovery, "user_cache_dir", lambda *args, **kwargs: str(cache_link))
 
     manifest = StoreReader().status(real_store, ProviderId(provider)).manifest
