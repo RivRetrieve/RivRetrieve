@@ -9,7 +9,7 @@ import pytest
 from rivretrieve._internal.engine import FetchWindow, WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.registration import LiveStages, load_manifest
-from rivretrieve._internal.providers.th_thaiwater.declaration import declaration
+from rivretrieve._internal.providers.th_thaiwater.plugin import PLUGIN
 from rivretrieve._internal.recordings import RecordingEnvelope, ReplayTransport, read_recording
 from rivretrieve._internal.transport import TransportRequest, TransportResponse
 from rivretrieve._internal.window_planning import plan_windows
@@ -34,8 +34,8 @@ def recording(retained_evidence_root: Path) -> RecordingEnvelope:
     )
 
 
-assert isinstance(declaration.observations, LiveStages)
-_STAGES = declaration.observations.stages
+assert isinstance(PLUGIN.observations, LiveStages)
+_STAGES = PLUGIN.observations.stages
 
 
 def _fetch_window() -> FetchWindow:

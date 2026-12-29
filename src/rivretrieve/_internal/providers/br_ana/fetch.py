@@ -15,14 +15,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.br_ana.config import (
-    BrAnaDailySourceCoordinates,
-    BrAnaSharedDailyCoordinates,
-    BrAnaSharedTelemetryCoordinates,
-    BrAnaSourceCoordinates,
-)
-from rivretrieve._internal.providers.br_ana.parse import parse_group
-from rivretrieve._internal.providers.br_ana.series import describe_series
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -32,6 +24,16 @@ from rivretrieve._internal.request_planning import (
 )
 from rivretrieve._internal.source_series import SourceSeries
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
+
+from .config import (
+    BrAnaDailySourceCoordinates,
+    BrAnaSharedDailyCoordinates,
+    BrAnaSharedTelemetryCoordinates,
+    BrAnaSourceCoordinates,
+)
+from .parse import parse_group
+from .plugin import SERVICE_ID
+from .series import describe_series
 
 _URL = "https://www.ana.gov.br/hidrowebservice/EstacoesTelemetricas/HidroinfoanaSerieTelemetricaAdotada/v1"
 
@@ -120,7 +122,7 @@ class BrAnaRequestPlanner:
                     source_coordinates=shared_coords,
                     fetch_window=window.bounds,
                     failure_targets=tuple(member.target for member in members),
-                    service_id="br_ana.hidroweb",
+                    service_id=SERVICE_ID,
                     interpret_group=parse_group,
                 )
             )

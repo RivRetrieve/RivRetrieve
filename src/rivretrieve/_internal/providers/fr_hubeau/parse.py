@@ -27,12 +27,14 @@ from rivretrieve._internal.provider_series import (
     parse_mapped_group,
     parse_mapped_series,
 )
-from rivretrieve._internal.providers.fr_hubeau.annotations import (
+from rivretrieve._internal.source_series import OutcomeStatus, ParsedSeries
+
+from .annotations import (
     FR_HUBEAU_OBS_ELAB_SCHEMA,
     FR_HUBEAU_TEMPERATURE_SCHEMA,
 )
-from rivretrieve._internal.providers.fr_hubeau.config import SERIES_MAPPINGS, FrHubeauSourceCoordinates
-from rivretrieve._internal.source_series import OutcomeStatus, ParsedSeries
+from .config import SERIES_MAPPINGS, FrHubeauSourceCoordinates
+from .plugin import PROVIDER_ID
 
 if TYPE_CHECKING:
     from rivretrieve._internal.request_planning import ConsumerNeed
@@ -330,7 +332,7 @@ def interpret_page(payload: Payload, provider_config: ProviderConfig) -> FrHubea
     parsed_result = parse_mapped_series(
         payload,
         provider_config,
-        provider="fr_hubeau",
+        provider=str(PROVIDER_ID),
         mappings={
             **SERIES_MAPPINGS,
         },
@@ -496,7 +498,7 @@ def interpret_batch_page(
                 payload,
                 pair_payloads,
                 provider_config,
-                provider="fr_hubeau",
+                provider=str(PROVIDER_ID),
                 mappings=SERIES_MAPPINGS,
                 native_parse_group=_raise_page_error,
                 response_hash=resolved_hash,
@@ -529,7 +531,7 @@ def interpret_batch_page(
                     payload,
                     healthy_payloads,
                     provider_config,
-                    provider="fr_hubeau",
+                    provider=str(PROVIDER_ID),
                     mappings=SERIES_MAPPINGS,
                     native_parse_group=_native_batch,
                     response_hash=resolved_hash,
@@ -551,7 +553,7 @@ def interpret_batch_page(
             grouped[pair_key] = parse_mapped_series(
                 pair_payload,
                 provider_config,
-                provider="fr_hubeau",
+                provider=str(PROVIDER_ID),
                 mappings=SERIES_MAPPINGS,
                 native_parse=_raise_station_error,
             )

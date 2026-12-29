@@ -14,14 +14,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.th_thaiwater.config import (
-    SERIES_MAPPINGS,
-    ThThaiWaterSourceCoordinates,
-)
-from rivretrieve._internal.providers.th_thaiwater.config import (
-    ThThaiWaterGraphRoute as ThThaiWaterGraphRoute,
-)
-from rivretrieve._internal.providers.th_thaiwater.parse import parse_group
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -30,6 +22,16 @@ from rivretrieve._internal.request_planning import (
     PlannedObservationRequest,
 )
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
+
+from .config import (
+    SERIES_MAPPINGS,
+    ThThaiWaterSourceCoordinates,
+)
+from .config import (
+    ThThaiWaterGraphRoute as ThThaiWaterGraphRoute,
+)
+from .parse import parse_group
+from .plugin import PROVIDER_ID, SERVICE_ID
 
 _GRAPH_URL = "https://api-v3.thaiwater.net/api/v1/thaiwater30/public/waterlevel_graph"
 
@@ -71,10 +73,10 @@ class ThThaiWaterRequestPlanner:
                     source_coordinates=SourceCoordinates(ThThaiWaterGraphRoute()),
                     fetch_window=window.bounds,
                     failure_targets=tuple(
-                        SERIES_MAPPINGS[need.product].source_series("th_thaiwater", station, need.product)
+                        SERIES_MAPPINGS[need.product].source_series(str(PROVIDER_ID), station, need.product)
                         for need in consumers
                     ),
-                    service_id="th_thaiwater.api_v3",
+                    service_id=SERVICE_ID,
                     interpret_group=parse_group,
                 )
             )

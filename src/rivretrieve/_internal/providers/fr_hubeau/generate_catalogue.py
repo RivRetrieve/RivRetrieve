@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import lzma
 import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -25,8 +24,6 @@ from rivretrieve._internal.acquisition_provenance import (
     EvidenceReference,
     MaterialIdentity,
     NativeTableIdentity,
-    RetainedInputReceipt,
-    verify_provenance_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import (
@@ -58,8 +55,8 @@ from rivretrieve._internal.catalogues.schemas import (
 )
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.fr_hubeau.origins import (
+
+from .origins import (
     NATIVE_TABLE_BYTE_SIZE,
     NATIVE_TABLE_SEMANTIC_SHA256,
     NATIVE_TABLE_SHA256,
@@ -70,10 +67,10 @@ from rivretrieve._internal.providers.fr_hubeau.origins import (
     station_metadata_fields,
     with_station_metadata_sources,
 )
-from rivretrieve._internal.providers.fr_hubeau.station_metadata import (
+from .plugin import PROVIDER_ID
+from .station_metadata import (
     StationMetadataSources,
     project_station_metadata,
-    read_station_metadata_sources,
     verify_adopted_station_metadata,
 )
 
@@ -89,8 +86,6 @@ class NativeInventoryCapture(BaseModel):
 
 
 Product = Literal[
-    "discharge_instantaneous",
-    "stage_instantaneous",
     "discharge_daily_mean",
     "discharge_daily_max",
     "stage_daily_max",
@@ -99,27 +94,27 @@ Product = Literal[
 Status = Literal[
     "available",
     "empty_no_data_published",
-    "empty_in_both_history_windows",
-    "history_check_failed",
-    "recent_window_empty_history_unchecked",
     "catalogue_membership_history_unchecked",
 ]
 Basis = Literal[
     "publisher_count",
-    "historical_positive_witness",
-    "two_exact_windows_empty",
-    "preserved_history_failure",
-    "replacement_window_failure_prior_empty_claim_unverified",
     "catalogue_membership",
 ]
 ROUTES = {
-    "discharge_instantaneous": ("observations_tr", "grandeur_hydro", "Q"),
-    "stage_instantaneous": ("observations_tr", "grandeur_hydro", "H"),
     "discharge_daily_mean": ("obs_elab", "grandeur_hydro_elab", "QmnJ"),
     "discharge_daily_max": ("obs_elab", "grandeur_hydro_elab", "QIXnJ"),
     "stage_daily_max": ("obs_elab", "grandeur_hydro_elab", "HIXnJ"),
     "water_temperature_reported": ("chronique", None, None),
 }
+_SKIPPED_PRESPLIT_PRODUCTS = frozenset({"discharge_instantaneous", "stage_instantaneous"})
+_SKIPPED_PRESPLIT_STATUSES = frozenset(
+    {
+        "available",
+        "empty_in_both_history_windows",
+        "history_check_failed",
+        "recent_window_empty_history_unchecked",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -132,7 +127,7 @@ class AvailabilityAcquisition:
     reference: str
     requested_from: tuple[str]
     retrieved_at_start: datetime
-    role: Literal["publisher_count", "historical_check"]
+    role: Literal["publisher_count"]
 
     def __post_init__(self) -> None:
         if self.retrieved_at_start.utcoffset() is None:
@@ -183,123 +178,43 @@ class StationProductAvailability:
             ):
                 raise ValueError("unchecked membership must not assert observation acquisitions")
             return
-        if not self.code_station or not self.acquisitions:
-            raise ValueError("availability requires station and acquisitions")
+        if not self.code_station or len(self.acquisitions) != 1:
+            raise ValueError("availability requires station and a single publisher_count acquisition")
         count = self.published_count_or_new_witness_points
         if count < 0 or self.availability != ("available" if self.status == "available" else "unknown"):
             raise ValueError("availability conclusion mismatch")
-        windows = []
-        for index, acquisition in enumerate(self.acquisitions):
-            expected_role = "publisher_count" if index == 0 else "historical_check"
-            if acquisition.role != expected_role:
-                raise ValueError("availability acquisition order/role mismatch")
-            parsed = urlsplit(acquisition.requested_from[0])
-            entries = parse_qsl(parsed.query, keep_blank_values=True)
-            query = dict(entries)
-            if parsed.scheme != "https" or parsed.fragment or len(entries) != len(query):
-                raise ValueError("invalid availability request URL")
-            route, field, metric = ROUTES[self.product_id]
-            if index == 0:
-                temp = self.product_id == "water_temperature_reported"
-                path = "/api/v1/temperature/chronique" if temp else f"/api/v2/hydrometrie/{route}"
-                expected_query = {
-                    "code_station" if temp else "code_entite": self.code_station,
-                    "size": "1",
-                    "fields": "code_station",
-                }
-                if field is not None and metric is not None:
-                    expected_query[field] = metric
-                if parsed.netloc != "hubeau.eaufrance.fr" or parsed.path != path or query != expected_query:
-                    raise ValueError("publisher count station/product request mismatch")
-                if acquisition.http_status not in (200, 206):
-                    raise ValueError("publisher count acquisition must succeed")
-            else:
-                if not self.product_id.endswith("_instantaneous"):
-                    raise ValueError("historical route requires instantaneous product")
-                if (
-                    parsed.netloc != "hydro.eaufrance.fr"
-                    or parsed.path != f"/stationhydro/ajax/{self.code_station}/series"
-                ):
-                    raise ValueError("historical station route mismatch")
-                if (
-                    query.get("hydro_series[simpleAndInterpolatedAndHourlyVariable]") != metric
-                    or query.get("hydro_series[statusData]") != "raw"
-                    or query.get("hydro_series[variableType]") != "simple_and_interpolated_and_hourly_variable"
-                ):
-                    raise ValueError("historical source product mismatch")
-                expected_keys = {
-                    "hydro_series[startAt]",
-                    "hydro_series[endAt]",
-                    "hydro_series[variableType]",
-                    "hydro_series[simpleAndInterpolatedAndHourlyVariable]",
-                    "hydro_series[statusData]",
-                }
-                if set(query) != expected_keys:
-                    raise ValueError("unexpected historical request parameters")
-                window = (query["hydro_series[startAt]"], query["hydro_series[endAt]"])
-                if datetime.strptime(window[0], "%d/%m/%Y") > datetime.strptime(window[1], "%d/%m/%Y"):
-                    raise ValueError("historical request bounds reversed")
-                windows.append(window)
-                if acquisition.http_status != 200 and not 400 <= acquisition.http_status <= 599:
-                    raise ValueError("historical acquisition status invalid")
-        history = self.acquisitions[1:]
-        if not history:
-            status = (
-                "available"
-                if count
-                else (
-                    "recent_window_empty_history_unchecked"
-                    if self.product_id.endswith("_instantaneous")
-                    else "empty_no_data_published"
-                )
-            )
-            if self.status != status or self.basis != "publisher_count":
-                raise ValueError("publisher count conclusion mismatch")
-        elif self.basis == "historical_positive_witness":
-            if (
-                count <= 0
-                or self.status != "available"
-                or len(history) != 1
-                or history[0].http_status != 200
-                or windows[0][0] != windows[0][1]
-            ):
-                raise ValueError("historical positive witness mismatch")
-        else:
-            if (
-                count != 0
-                or len(history) < 2
-                or set(windows) != {("01/06/2026", "08/06/2026"), ("01/06/2023", "08/06/2023")}
-            ):
-                raise ValueError("historical two-window conclusion mismatch")
-            successes = sum(a.http_status == 200 for a in history)
-            if successes == len(history) and len(history) != 2:
-                raise ValueError("duplicate successful historical windows")
-            status = "empty_in_both_history_windows" if successes == len(history) else "history_check_failed"
-            basis = (
-                "two_exact_windows_empty"
-                if successes == len(history)
-                else (
-                    "preserved_history_failure"
-                    if successes == 0
-                    else "replacement_window_failure_prior_empty_claim_unverified"
-                )
-            )
-            if self.status != status or self.basis != basis:
-                raise ValueError("historical failed/empty distinction mismatch")
+        acquisition = self.acquisitions[0]
+        if acquisition.role != "publisher_count":
+            raise ValueError("availability acquisition order/role mismatch")
+        parsed = urlsplit(acquisition.requested_from[0])
+        entries = parse_qsl(parsed.query, keep_blank_values=True)
+        query = dict(entries)
+        if parsed.scheme != "https" or parsed.fragment or len(entries) != len(query):
+            raise ValueError("invalid availability request URL")
+        route, field, metric = ROUTES[self.product_id]
+        temp = self.product_id == "water_temperature_reported"
+        path = "/api/v1/temperature/chronique" if temp else f"/api/v2/hydrometrie/{route}"
+        expected_query = {
+            "code_station" if temp else "code_entite": self.code_station,
+            "size": "1",
+            "fields": "code_station",
+        }
+        if field is not None and metric is not None:
+            expected_query[field] = metric
+        if parsed.netloc != "hubeau.eaufrance.fr" or parsed.path != path or query != expected_query:
+            raise ValueError("publisher count station/product request mismatch")
+        if acquisition.http_status not in (200, 206):
+            raise ValueError("publisher count acquisition must succeed")
+        expected_status = "available" if count else "empty_no_data_published"
+        if self.status != expected_status or self.basis != "publisher_count":
+            raise ValueError("publisher count conclusion mismatch")
 
     @property
     def reason(self) -> str:
         return {
             "catalogue_membership_history_unchecked": "Hub’Eau catalogue membership; observation history has not been checked",
-            "available": (
-                "Publisher observation count is positive for the recorded query; numerical values and continuity are not implied"
-                if self.basis == "publisher_count"
-                else "Numerical historical witness in the exact recorded one-day station query"
-            ),
+            "available": "Publisher observation count is positive for the recorded query; numerical values and continuity are not implied",
             "empty_no_data_published": "Publisher whole-record count was zero at acquisition; future availability remains unknown",
-            "empty_in_both_history_windows": "Both specified historical windows were empty; whole-history availability remains unknown",
-            "history_check_failed": "Historical check failed; historical availability remains unknown",
-            "recent_window_empty_history_unchecked": "Recent publisher count was zero; historical availability was not checked",
         }[self.status]
 
 
@@ -411,12 +326,12 @@ def _acquisition(value: object) -> AvailabilityAcquisition:
         reference=_string(raw["reference"]),
         requested_from=(_string(requests[0]),),
         retrieved_at_start=datetime.fromisoformat(_string(raw["retrieved_at_start"])),
-        role=_choice(raw["role"], ("publisher_count", "historical_check")),
+        role=_choice(raw["role"], ("publisher_count",)),
     )
 
 
 def parse_station_product_availability(value: object) -> StationProductAvailability:
-    """Parse one source-identity-bound ledger row without opening a store."""
+    """Parse one source-identity-bound Hub'Eau ledger row without opening a store."""
     raw = _object(
         value,
         (
@@ -432,22 +347,11 @@ def parse_station_product_availability(value: object) -> StationProductAvailabil
     return StationProductAvailability(
         acquisitions=tuple(_acquisition(item) for item in _array(raw["acquisitions"])),
         availability=_choice(raw["availability"], ("available", "unknown")),
-        basis=_choice(
-            raw["basis"],
-            (
-                "publisher_count",
-                "historical_positive_witness",
-                "two_exact_windows_empty",
-                "preserved_history_failure",
-                "replacement_window_failure_prior_empty_claim_unverified",
-            ),
-        ),
+        basis=_choice(raw["basis"], ("publisher_count",)),
         code_station=_string(raw["code_station"]),
         product_id=_choice(
             raw["product_id"],
             (
-                "discharge_instantaneous",
-                "stage_instantaneous",
                 "discharge_daily_mean",
                 "discharge_daily_max",
                 "stage_daily_max",
@@ -465,15 +369,12 @@ def _status(value: object) -> Status:
         (
             "available",
             "empty_no_data_published",
-            "empty_in_both_history_windows",
-            "history_check_failed",
-            "recent_window_empty_history_unchecked",
         ),
     )
 
 
 def decode_availability(document: str | bytes) -> FranceAvailability:
-    """Decode the explicitly supplied reviewed ledger without reading retained source bodies."""
+    """Decode Hub'Eau rows from the reviewed ledger while validating pre-split global accounting."""
     raw = _object(
         json.loads(document), ("native_table", "pairs", "research_head", "schema_version", "scope", "summary")
     )
@@ -483,35 +384,77 @@ def decode_availability(document: str | bytes) -> FranceAvailability:
         raise ValueError("availability status accounting must be an object")
     if _integer(raw["schema_version"]) != 1:
         raise ValueError("unsupported availability ledger revision")
+    raw_by_status = {_string(key): _integer(count) for key, count in cast(dict[str, object], by_status).items()}
+    seen_keys: set[tuple[str, str]] = set()
+    all_stations: set[str] = set()
+    all_statuses: Counter[str] = Counter()
+    hubeau_pairs: list[StationProductAvailability] = []
+    for item in _array(raw["pairs"]):
+        row = _object(
+            item,
+            (
+                "acquisitions",
+                "availability",
+                "basis",
+                "code_station",
+                "product_id",
+                "published_count_or_new_witness_points",
+                "status",
+            ),
+        )
+        station = _string(row["code_station"])
+        product = _string(row["product_id"])
+        key = (station, product)
+        if not station or key in seen_keys:
+            raise ValueError("duplicate station/product availability")
+        seen_keys.add(key)
+        all_stations.add(station)
+        if product in ROUTES:
+            parsed_pair = parse_station_product_availability(row)
+            hubeau_pairs.append(parsed_pair)
+            all_statuses[parsed_pair.status] += 1
+        elif product in _SKIPPED_PRESPLIT_PRODUCTS:
+            skipped_status = _string(row["status"])
+            skipped_availability = _choice(row["availability"], ("available", "unknown"))
+            if skipped_status not in _SKIPPED_PRESPLIT_STATUSES or (skipped_availability == "available") != (
+                skipped_status == "available"
+            ):
+                raise ValueError("skipped pre-split pair has invalid status conclusion")
+            all_statuses[skipped_status] += 1
+        else:
+            raise ValueError("availability field is outside the declared vocabulary")
+    total_available = all_statuses["available"]
+    if (
+        _integer(summary["pairs"]) != len(seen_keys)
+        or _integer(summary["stations"]) != len(all_stations)
+        or _integer(summary["available"]) != total_available
+        or _integer(summary["unknown"]) != len(seen_keys) - total_available
+        or raw_by_status != dict(all_statuses)
+    ):
+        raise ValueError("availability ledger accounting mismatch")
+    hubeau_statuses = Counter(pair.status for pair in hubeau_pairs)
+    hubeau_available = hubeau_statuses["available"]
     return FranceAvailability(
         native_table=_material(raw["native_table"]),
-        pairs=tuple(parse_station_product_availability(item) for item in _array(raw["pairs"])),
+        pairs=tuple(hubeau_pairs),
         research_head=_string(raw["research_head"]),
         schema_version=1,
         scope=_string(raw["scope"]),
         summary=AvailabilitySummary(
-            available=_integer(summary["available"]),
-            by_status=MappingProxyType(
-                {_status(key): _integer(count) for key, count in cast(dict[str, object], by_status).items()}
-            ),
-            pairs=_integer(summary["pairs"]),
-            stations=_integer(summary["stations"]),
-            unknown=_integer(summary["unknown"]),
+            available=hubeau_available,
+            by_status=MappingProxyType(dict(hubeau_statuses)),
+            pairs=len(hubeau_pairs),
+            stations=len({pair.code_station for pair in hubeau_pairs}),
+            unknown=len(hubeau_pairs) - hubeau_available,
         ),
     )
 
 
-PROVIDER_ID = ProviderId("fr_hubeau")
 PROVIDER_NAME = "Hub’Eau — French hydrometry and water temperature"
 
 HYDRO_STATIONS_URL = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/referentiel/stations"
-HYDRO_STATIONS_PARAMS = "format=json&size=5000&in_use=true"
 HYDRO_SITES_URL = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/referentiel/sites"
 TEMP_STATIONS_URL = "https://hubeau.eaufrance.fr/api/v1/temperature/station"
-TEMP_STATIONS_PARAMS = "size=5000"
-
-MIN_LIVE_HYDRO_STATIONS = 500
-MIN_LIVE_TEMP_STATIONS = 50
 
 NATIVE_SOURCE_COLUMNS = (
     "altitude_ref_alti_station",
@@ -756,7 +699,7 @@ PRODUCT_DEFINITIONS: tuple[ProductDefinition, ...] = (
     ),
 )
 
-HYDRO_PRODUCT_DEFS = tuple(d for d in PRODUCT_DEFINITIONS if d.api_type in {"obs_elab", "obs_tr"})
+HYDRO_PRODUCT_DEFS = tuple(d for d in PRODUCT_DEFINITIONS if d.api_type == "obs_elab")
 TEMP_PRODUCT_DEFS = tuple(d for d in PRODUCT_DEFINITIONS if d.api_type == "temperature")
 EXPECTED_PRODUCT_IDS = frozenset(d.product_id for d in PRODUCT_DEFINITIONS)
 
@@ -1090,7 +1033,7 @@ def _raise_catalogue_issue(code: str, message: str) -> Never:
 
 
 def build_products() -> ProductCatalog:
-    from rivretrieve._internal.providers.fr_hubeau.config import SERIES_MAPPINGS
+    from .config import SERIES_MAPPINGS
 
     rows = [
         product_row(
@@ -1169,7 +1112,7 @@ def build_station_products(availability: FranceAvailability) -> StationProductCa
 def build_provider_info(
     catalogue_date: date,
 ) -> dict[str, object]:
-    from rivretrieve._internal.providers.fr_hubeau.origins import _CITATION, _LICENSE
+    from .origins import _CITATION, _LICENSE
 
     return {
         "provider_id": PROVIDER_ID,
@@ -1213,9 +1156,10 @@ def write_catalogue(
 ) -> None:
     """Write a catalogue using adopted build inputs and its verified native table."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.fr_hubeau.config import SERIES_MAPPINGS
-    from rivretrieve._internal.providers.fr_hubeau.config import config as source_config
-    from rivretrieve._internal.providers.fr_hubeau.origins import (
+
+    from .config import SERIES_MAPPINGS
+    from .config import config as source_config
+    from .origins import (
         FRANCE_ORIGIN_DECLARATIONS,
         STATION_METADATA_NOTICE,
     )
@@ -1249,7 +1193,7 @@ def write_catalogue(
         station_metadata=catalogue.station_metadata,
         metadata_field_catalog=catalogue.metadata_field_catalog,
         metadata_implementation=(
-            "src/rivretrieve/_internal/providers/fr_hubeau/station_metadata.py",
+            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
             "project_station_metadata",
         ),
         station_metadata_notice=STATION_METADATA_NOTICE,
@@ -1309,44 +1253,35 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error("--out requires --build-inputs")
         if args.input_receipt is None:
             parser.error("--out requires --input-receipt")
-        input_receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-        build_inputs = CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes())
-        availability = decode_availability(lzma.decompress(args.availability_ledger.read_bytes()))
-        from rivretrieve._internal.providers.fr_hubeau.origins import (
-            FRANCE_ORIGIN_DECLARATIONS,
-            SITE_METADATA_LINEAGE_SHA256,
-            SITE_METADATA_MANIFEST_SHA256,
-            SITE_METADATA_ROOT,
-        )
+        from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-        metadata_sources = read_station_metadata_sources(
-            args.evidence_root,
-            input_receipt=input_receipt,
-            site_root=SITE_METADATA_ROOT,
-            manifest_sha256=SITE_METADATA_MANIFEST_SHA256,
-            lineage_sha256=SITE_METADATA_LINEAGE_SHA256,
-        )
+        from .catalogue_build import CATALOGUE_PLUGIN, GOVERNING_EVIDENCE_PATH, NATIVE_CAPTURE_PATH
 
-        capture = (
-            NativeInventoryCapture.model_validate_json(args.native_capture.read_bytes())
-            if args.native_capture
-            else None
+        evidence_root = args.evidence_root.resolve(strict=True)
+        if args.availability_ledger.resolve() != (evidence_root / GOVERNING_EVIDENCE_PATH).resolve():
+            raise FatalContractError(
+                f"--availability-ledger must resolve to {GOVERNING_EVIDENCE_PATH!r} under --evidence-root"
+            )
+        if (
+            args.native_capture is not None
+            and args.native_capture.resolve() != (evidence_root / NATIVE_CAPTURE_PATH).resolve()
+        ):
+            raise FatalContractError(f"--native-capture must resolve to {NATIVE_CAPTURE_PATH!r} under --evidence-root")
+        return run_catalogue_cli(
+            CATALOGUE_PLUGIN,
+            [
+                "--evidence-root",
+                str(args.evidence_root),
+                "--native",
+                str(args.native),
+                "--out",
+                str(args.out),
+                "--build-inputs",
+                str(args.build_inputs),
+                "--input-receipt",
+                str(args.input_receipt),
+            ],
         )
-        native_table = read_native_table(
-            args.native,
-            expected_sha256=capture.native_table.sha256 if capture else NATIVE_TABLE_SHA256,
-            expected_byte_size=capture.native_table.byte_size if capture else NATIVE_TABLE_BYTE_SIZE,
-        )
-        catalogue = build_catalogue(
-            native_table,
-            FRANCE_ORIGIN_DECLARATIONS,
-            availability,
-            native_capture=capture,
-            metadata_sources=metadata_sources,
-        )
-        verify_provenance_recordings(catalogue.acquisition_provenance, args.evidence_root)
-        write_catalogue(catalogue, args.out, build_inputs=build_inputs, native_table=native_table)
-        return 0
 
     if args.out is not None:
         parser.error("--native is required for canonical build")

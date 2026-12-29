@@ -14,11 +14,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.fr_hydroportail.config import (
-    VARIANTS,
-    FrHydroportailSourceCoordinates,
-    source_series,
-)
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -27,6 +22,13 @@ from rivretrieve._internal.request_planning import (
     PlannedObservationRequest,
 )
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
+
+from .config import (
+    VARIANTS,
+    FrHydroportailSourceCoordinates,
+    source_series,
+)
+from .plugin import SERVICE_ID
 
 _HYDROPORTAIL_ROOT = "https://hydro.eaufrance.fr"
 
@@ -83,7 +85,7 @@ class FrHydroportailRequestPlanner:
                             source_coordinates=SourceCoordinates(replace(coordinates, variant=variant)),
                             fetch_window=sub_fetch_window,
                             failure_targets=(target,),
-                            service_id="fr_hydroportail.ajax",
+                            service_id=SERVICE_ID,
                         )
                     )
         return ObservationPlan(requests=tuple(requests))

@@ -24,8 +24,8 @@ from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.providers.th_thaiwater import parse as th_thaiwater_parse
 from rivretrieve._internal.providers.th_thaiwater.config import config
-from rivretrieve._internal.providers.th_thaiwater.declaration import declaration
 from rivretrieve._internal.providers.th_thaiwater.fetch import ThThaiWaterRequestPlanner
+from rivretrieve._internal.providers.th_thaiwater.plugin import PLUGIN
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import TransportRequest, TransportResponse
 from tests._planner_helpers import execute_planner_fetch
@@ -77,15 +77,15 @@ def _ok_doc(
 
 
 def test_th_thaiwater_declares_request_planner() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    assert hasattr(declaration.observations.stages, "request_planner")
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert hasattr(PLUGIN.observations.stages, "request_planner")
 
 
 def test_th_thaiwater_two_products_one_station_take_one_get_one_decode_and_one_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     loads_calls = 0
     real_loads = th_thaiwater_parse.json.loads
 
@@ -125,8 +125,8 @@ def test_th_thaiwater_two_products_one_station_take_one_get_one_decode_and_one_r
 
 
 def test_th_thaiwater_two_stations_issue_distinct_gets(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     loads_calls = 0
     real_loads = th_thaiwater_parse.json.loads
 
@@ -162,8 +162,8 @@ def test_th_thaiwater_two_stations_issue_distinct_gets(monkeypatch: pytest.Monke
 
 
 def test_th_thaiwater_source_result_no_emits_failed_issue_from_single_decode(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     loads_calls = 0
     real_loads = th_thaiwater_parse.json.loads
 
@@ -209,8 +209,8 @@ def test_th_thaiwater_source_result_no_emits_failed_issue_from_single_decode(mon
 def test_th_thaiwater_isolates_corrupt_or_missing_field_per_product(
     monkeypatch: pytest.MonkeyPatch, doc_kwargs: dict[str, object]
 ) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     loads_calls = 0
     real_loads = th_thaiwater_parse.json.loads
 

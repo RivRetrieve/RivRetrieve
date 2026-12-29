@@ -14,8 +14,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from rivretrieve._internal.authentication import ExchangeSpec
-from tests.test_br_ana_public_daily import _IDENTIFIER, _PASSWORD, _AuthenticatedReplay
+from tests.test_br_ana_public_daily import _ANA_EXCHANGE_URL, _IDENTIFIER, _PASSWORD, _AuthenticatedReplay
 from tests.usgs_modern_recordings import ModernReplay, body, coordinates, manifest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,7 +76,7 @@ class DocumentationReplay:
         self.calls.append(request)
         if request.url.startswith("https://api.waterdata.usgs.gov/"):
             return self.usgs.send(request)
-        if request.url in (ExchangeSpec.ana().exchange_url, self.ana.recording.request.url):
+        if request.url in (_ANA_EXCHANGE_URL, self.ana.recording.request.url):
             return self.ana.send(request)
         raise AssertionError(f"Unexpected documentation request: {request.url}")
 

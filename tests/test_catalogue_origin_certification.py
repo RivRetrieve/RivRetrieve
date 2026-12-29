@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
-import lzma
 import os
 import re
 import socket
@@ -22,7 +21,6 @@ import polars as pl
 import polars.testing as pl_testing
 import pytest
 import requests
-from pydantic import TypeAdapter
 
 from rivretrieve._internal import discovery, transport
 from rivretrieve._internal.catalogue_origins import (
@@ -60,15 +58,10 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from rivretrieve._internal.providers.cl_dga.origins import ChileUnsignedDmsConversion
-from rivretrieve._internal.providers.fr_hubeau.generate_catalogue import decode_availability
 from rivretrieve._internal.providers.fr_hubeau.origins import HydrometryCoordinateConversion
 from rivretrieve._internal.providers.it_sir.origins import SirMixedCoordinateConversion, SirMixedCrsConversion
-from rivretrieve._internal.providers.th_thaiwater.generate_catalogue import GraphAvailabilityEvidence
 
 ROOT = Path(__file__).parents[1]
-THAI_AVAILABILITY_EVIDENCE_PATH = Path(
-    "maintenance/catalogue/th_thaiwater/inventory/governing_station_product_evidence.csv"
-)
 RECEIPTS_PATH = Path("tests/test_data/catalogue_origin_evidence_receipts.json")
 SCHEMA_COLUMNS = tuple(column.name for column in STATION_CATALOG_SCHEMA.columns)
 
@@ -158,105 +151,6 @@ def _adapter(
             return generated
     else:
         build = generator.build_catalogue
-    if provider == "br_ana":
-        from rivretrieve._internal.providers.br_ana.capture import parse_adopted_telemetry_evidence, read_capture_record
-        from rivretrieve._internal.providers.br_ana.origins import (
-            build_acquisition_provenance,
-            with_observation_products,
-        )
-        from rivretrieve._internal.recordings import read_recording
-
-        capture = read_capture_record(retained_evidence_root / "tests/test_data/br_ana_inventory/capture.json")
-        data = retained_evidence_root / "tests/recordings/br_ana"
-        recorded_path = data / "telemetry_15400000_2024-01-04_DIAS_30.recording.json"
-        telemetry = parse_adopted_telemetry_evidence(
-            (data / "manual-page11-acquisition.json").read_bytes(),
-            (data / "manual-page11-derived.txt").read_bytes(),
-            read_recording(recorded_path),
-            str(recorded_path.relative_to(retained_evidence_root)),
-        )
-        provenance = with_observation_products(
-            build_acquisition_provenance(capture),
-            capture,
-            generator.project_stations(read_native_table(native_path)).data,
-            telemetry,
-        )
-        build = partial(build, provenance=provenance, telemetry=telemetry)
-    if provider == "fr_hubeau":
-        ledger = retained_evidence_root / "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz"
-        availability = decode_availability(lzma.decompress(ledger.read_bytes()))
-        from rivretrieve._internal.providers.fr_hubeau.generate_catalogue import NativeInventoryCapture
-
-        capture = NativeInventoryCapture.model_validate_json(
-            (retained_evidence_root / "maintenance/catalogue/fr_hubeau/inventory/native_capture.json").read_bytes()
-        )
-        build = partial(build, availability=availability, native_capture=capture)
-    if provider == "fr_hydroportail":
-        from rivretrieve._internal.acquisition_provenance import (
-            EvidenceReference,
-            NativeTableIdentity,
-            RecordingReference,
-        )
-
-        evidence = retained_evidence_root / "maintenance/catalogue/fr_hydroportail/evidence"
-        receipt = json.loads((evidence / "national-tests.receipt.json").read_bytes())
-        documents = []
-        for name, description in (
-            ("about", "HydroPortail publication and PHyC platform"),
-            ("legal", "HydroPortail public access and operator; reuse licence not established"),
-            ("chunk-8529.fdb00780.js", "Module 71324 emits station x/y directly as GeoJSON longitude/latitude"),
-        ):
-            record = json.loads((evidence / f"{name}.receipt.json").read_bytes())
-            documents.append(
-                EvidenceReference(
-                    evidence_id=name,
-                    description=description,
-                    recording=RecordingReference(
-                        recording_id=name,
-                        repository_path=(evidence / f"{name}.body").relative_to(retained_evidence_root).as_posix(),
-                        source_url=record["url"],
-                        retrieved_at=datetime.fromisoformat(record["retrieved_at"]),
-                        media_type=record["content_type"],
-                        sha256=record["sha256"],
-                    ),
-                )
-            )
-        material = native_path.read_bytes()
-        identity = NativeTableIdentity(
-            repository_path=native_path.relative_to(retained_evidence_root).as_posix(),
-            revision="eb2b4fcb3a38875329225b7dbe5f949216c01599",
-            sha256=hashlib.sha256(material).hexdigest(),
-            byte_size=len(material),
-        )
-        historical = decode_availability(
-            lzma.decompress(
-                (
-                    retained_evidence_root / "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz"
-                ).read_bytes()
-            )
-        )
-        build = partial(
-            build,
-            historical=historical,
-            receipt=receipt,
-            documents=tuple(documents),
-            native_identity=identity,
-            native_bytes=material,
-        )
-    if provider == "th_thaiwater":
-        build = partial(
-            build,
-            availability_evidence=GraphAvailabilityEvidence(
-                (retained_evidence_root / THAI_AVAILABILITY_EVIDENCE_PATH).read_bytes()
-            ),
-        )
-    if provider == "ba_fhmzbih":
-        workbook_access = TypeAdapter(generator.WorkbookAccessLedger).validate_json(
-            (
-                retained_evidence_root / "maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json"
-            ).read_bytes()
-        )
-        build = partial(build, workbook_access=workbook_access)
     return ProviderAdapter(
         provider_id=ProviderId(provider),
         native_path=native_path,
@@ -367,30 +261,8 @@ def _build_declarations() -> dict[ProviderId, tuple[DeclarationCase, ...]]:
         declarations[ProviderId(provider)] = tuple(
             DeclarationCase(key, origin_map, key if multi else None) for key, origin_map in plugin.origins.items()
         )
-    for provider in (
-        "ba_fhmzbih",
-        "br_ana",
-        "fr_hydroportail",
-        "th_thaiwater",
-        "usgs_nwis",
-    ):
+    for provider in ("usgs_nwis",):
         declarations.setdefault(ProviderId(provider), _stations_case(provider))
-    france_origins = _module("fr_hubeau", "origins")
-    declarations.setdefault(
-        ProviderId("fr_hubeau"),
-        (
-            DeclarationCase(
-                "hydrometrie/referentiel/stations",
-                france_origins.HYDROMETRY_STATION_CATALOGUE_ORIGINS,
-                "hydrometrie/referentiel/stations",
-            ),
-            DeclarationCase(
-                "temperature/station",
-                france_origins.TEMPERATURE_STATION_CATALOGUE_ORIGINS,
-                "temperature/station",
-            ),
-        ),
-    )
     return declarations
 
 
@@ -423,7 +295,9 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
     plugin = try_load_catalogue_plugin(provider)
     if plugin is not None:
         scopes = (
-            plugin.evidence_scopes.certification_scopes
+            plugin.evidence_scopes.adapter_scopes
+            if plugin.evidence_scopes.adapter_scopes
+            else plugin.evidence_scopes.certification_scopes
             if plugin.evidence_scopes.uses_input_receipt and plugin.evidence_scopes.certification_scopes
             else (plugin.evidence_scopes.native_descriptor_scope,)
         )
@@ -431,25 +305,6 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
     paths = [f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"]
     if provider == "usgs_nwis":
         paths = ["maintenance/catalogue/usgs_nwis"]
-    if provider == "br_ana":
-        paths.extend(
-            (
-                "tests/test_data/br_ana_inventory/capture.json",
-                "tests/recordings/br_ana/manual-page11-acquisition.json",
-                "tests/recordings/br_ana/manual-page11-derived.txt",
-                "tests/recordings/br_ana/telemetry_15400000_2024-01-04_DIAS_30.recording.json",
-            )
-        )
-    elif provider == "fr_hydroportail":
-        paths.append("maintenance/catalogue/fr_hydroportail/evidence")
-    if provider == "ba_fhmzbih":
-        paths.append("maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json")
-    elif provider in {"fr_hubeau", "fr_hydroportail"}:
-        paths.append("maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz")
-        if provider == "fr_hubeau":
-            paths.append("maintenance/catalogue/fr_hubeau/inventory/native_capture.json")
-    elif provider == "th_thaiwater":
-        paths.append(THAI_AVAILABILITY_EVIDENCE_PATH.as_posix())
     return pytest.mark.derived(*paths, *additional_paths)
 
 
@@ -1213,7 +1068,11 @@ EXPECTED_CRS_COUNTS = {
 }
 
 
-@pytest.mark.derived("src/rivretrieve/_internal/providers/fr_hubeau/catalogue/native.parquet")
+@pytest.mark.derived(
+    "src/rivretrieve/_internal/providers/fr_hubeau/catalogue/native.parquet",
+    "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz",
+    "maintenance/catalogue/fr_hubeau/inventory/native_capture.json",
+)
 def test_france_provider_owned_converter_refuses_a_swapped_existing_native_column(retained_evidence_root: Path) -> None:
     adapter = _adapter(retained_evidence_root, "fr_hubeau", DECLARATIONS[ProviderId("fr_hubeau")])
     native = read_native_table(adapter.native_path)
@@ -1423,7 +1282,14 @@ def _plugin_rebuild_params() -> list[object]:
             scopes = list(
                 dict.fromkeys(
                     [
-                        *_catalogue_recording_paths(provider, scopes=plugin.evidence_scopes.certification_scopes),
+                        *_catalogue_recording_paths(
+                            provider,
+                            scopes=(
+                                plugin.evidence_scopes.recording_scopes
+                                if plugin.evidence_scopes.recording_scopes
+                                else plugin.evidence_scopes.certification_scopes
+                            ),
+                        ),
                         *scopes,
                     ]
                 )
@@ -1442,55 +1308,6 @@ def _plugin_rebuild_params() -> list[object]:
     [
         *_plugin_rebuild_params(),
         pytest.param(
-            "ba_fhmzbih",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json",
-                *_catalogue_recording_paths("ba_fhmzbih"),
-                "src/rivretrieve/_internal/providers/ba_fhmzbih/catalogue/native.parquet",
-                "tests/test_data/ba_fhmzbih_4024_H_1Y.recording.json",
-                "tests/test_data/ba_fhmzbih_4024_Q_1Y.recording.json",
-                "tests/test_data/ba_fhmzbih_4110_Tvode_1Y.recording.json",
-                "tests/test_data/ba_fhmzbih_metadata_index.recording.json",
-                "tests/test_data/ba_fhmzbih_terms_absence.html",
-                full_verification=("ba_fhmzbih",),
-            ),
-        ),
-        pytest.param(
-            "br_ana",
-            marks=pytest.mark.governing(
-                *_catalogue_recording_paths(
-                    "br_ana", scopes=("tests/test_data/br_ana_inventory", "tests/recordings/br_ana")
-                ),
-                "src/rivretrieve/_internal/providers/br_ana/catalogue/native.parquet",
-                "tests/test_data/br_ana_inventory/capture.json",
-                "tests/recordings/br_ana",
-            ),
-        ),
-        pytest.param(
-            "fr_hydroportail",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz",
-                *_catalogue_recording_paths(
-                    "fr_hydroportail", scopes=("maintenance/catalogue/fr_hydroportail/evidence",)
-                ),
-                "src/rivretrieve/_internal/providers/fr_hydroportail/catalogue/native.parquet",
-                "maintenance/catalogue/fr_hydroportail/evidence",
-                full_verification=("fr_hubeau",),
-            ),
-        ),
-        pytest.param(
-            "th_thaiwater",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/th_thaiwater/inventory/governing_station_product_evidence.csv",
-                *_catalogue_recording_paths("th_thaiwater"),
-                "src/rivretrieve/_internal/providers/th_thaiwater/catalogue/native.parquet",
-                "tests/test_data/th_thaiwater_official_app.chunk-2026-09-02.js",
-                "tests/test_data/th_thaiwater_official_water_wl-2026-09-02.html",
-                "tests/test_data/th_thaiwater_terms_licence-1.html",
-                full_verification=("th_thaiwater",),
-            ),
-        ),
-        pytest.param(
             "usgs_nwis",
             marks=pytest.mark.governing(
                 *_catalogue_recording_paths("usgs_nwis", scopes=("maintenance/catalogue/usgs_nwis",)),
@@ -1498,23 +1315,6 @@ def _plugin_rebuild_params() -> list[object]:
                 "tests/test_data/usgs_nwis_instantaneous_values_definition.html",
                 "tests/test_data/usgs_nwis_terms_citation-1.html",
                 "tests/test_data/usgs_nwis_terms_licence-1.html",
-            ),
-        ),
-        pytest.param(
-            "fr_hubeau",
-            marks=pytest.mark.governing(
-                "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz",
-                "maintenance/catalogue/fr_hubeau/inventory/native_capture.json",
-                *_catalogue_recording_paths(
-                    "fr_hubeau", scopes=("maintenance/catalogue/station_metadata/sources/fr_hubeau",)
-                ),
-                "src/rivretrieve/_internal/providers/fr_hubeau/catalogue/native.parquet",
-                "maintenance/catalogue/fr_hubeau/inventory/hydrometry-stations-2026-09-21.json.xz",
-                "maintenance/catalogue/fr_hubeau/inventory/temperature-stations-2026-09-21.json.xz",
-                "tests/test_data/fr_hubeau_hydrometrie.html",
-                "tests/test_data/fr_hubeau_temperature_openapi.json",
-                "tests/test_data/fr_hubeau_terms_licence.html",
-                full_verification=("fr_hubeau",),
             ),
         ),
     ],
@@ -1572,39 +1372,8 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
             }
     else:
         output.mkdir(mode=0o700)
-        if adapter.provider_id == "br_ana":
-            from tests.test_br_ana_catalogue_daily import read_catalogue_inputs
-
-            *_, provenance, generated = read_catalogue_inputs(retained_evidence_root)
-        elif adapter.provider_id == "fr_hubeau":
-            from rivretrieve._internal.providers.fr_hubeau.origins import (
-                SITE_METADATA_LINEAGE_SHA256,
-                SITE_METADATA_MANIFEST_SHA256,
-                SITE_METADATA_ROOT,
-            )
-            from rivretrieve._internal.providers.fr_hubeau.station_metadata import read_station_metadata_sources
-
-            metadata_sources = read_station_metadata_sources(
-                retained_evidence_root,
-                input_receipt=catalogue_input_receipt,
-                site_root=SITE_METADATA_ROOT,
-                manifest_sha256=SITE_METADATA_MANIFEST_SHA256,
-                lineage_sha256=SITE_METADATA_LINEAGE_SHA256,
-            )
-            generated = adapter.build(
-                read_native_table(adapter.native_path),
-                adapter.origins_argument(),
-                metadata_sources=metadata_sources,
-            )
-            provenance = generated.acquisition_provenance
-            source_inputs_before = {
-                retained_evidence_root / item.consumer_path: (retained_evidence_root / item.consumer_path).read_bytes()
-                for item in catalogue_input_receipt.inputs
-                if item.consumer_path.startswith("maintenance/catalogue/station_metadata/sources/fr_hubeau/")
-            }
-        else:
-            generated = _build(adapter)
-            provenance = generated.acquisition_provenance if adapter.provider_id != "usgs_nwis" else None
+        generated = _build(adapter)
+        provenance = generated.acquisition_provenance if adapter.provider_id != "usgs_nwis" else None
         if adapter.provider_id == "usgs_nwis":
             from rivretrieve._internal.acquisition_provenance import AcquisitionProvenance
 
@@ -1632,30 +1401,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
             arguments.extend(("--selection", plugin.selection_path))
     else:
         arguments.extend(("--native", str(adapter.native_path)))
-        if adapter.provider_id in {
-            "ba_fhmzbih",
-            "th_thaiwater",
-        }:
-            arguments.extend(("--evidence-root", str(retained_evidence_root)))
-        if adapter.provider_id == "fr_hubeau":
-            selected_receipt = product_root / f"{adapter.provider_id}.input-receipt.json"
-            selected_receipt.write_text(catalogue_input_receipt.model_dump_json())
-            arguments.extend(("--input-receipt", str(selected_receipt)))
-        if adapter.provider_id == "br_ana":
-            arguments.extend(
-                (
-                    "--evidence-root",
-                    str(retained_evidence_root),
-                    "--capture-record",
-                    str(retained_evidence_root / "tests/test_data/br_ana_inventory/capture.json"),
-                )
-            )
-        elif adapter.provider_id == "ba_fhmzbih":
-            ledger = retained_evidence_root / "maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json"
-            series_recording = retained_evidence_root / "tests/test_data/ba_fhmzbih_metadata_index.recording.json"
-            source_inputs_before = {path: path.read_bytes() for path in (ledger, series_recording)}
-            arguments.extend(("--workbook-access-ledger", str(ledger), "--series-recording", str(series_recording)))
-        elif adapter.provider_id == "usgs_nwis":
+        if adapter.provider_id == "usgs_nwis":
             handoff = retained_evidence_root / "maintenance/catalogue/usgs_nwis"
             source_inputs_before = {path: path.read_bytes() for path in handoff.rglob("*") if path.is_file()}
             selected_provenance = product_root / "usgs_nwis.acquisition-provenance.json"
@@ -1684,36 +1430,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
                     str(selected_provenance),
                 )
             )
-        elif adapter.provider_id == "fr_hubeau":
-            arguments.extend(
-                (
-                    "--evidence-root",
-                    str(retained_evidence_root),
-                    "--availability-ledger",
-                    str(
-                        retained_evidence_root / "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz"
-                    ),
-                    "--native-capture",
-                    str(retained_evidence_root / "maintenance/catalogue/fr_hubeau/inventory/native_capture.json"),
-                )
-            )
-        elif adapter.provider_id == "fr_hydroportail":
-            arguments.extend(
-                (
-                    "--native-revision",
-                    "eb2b4fcb3a38875329225b7dbe5f949216c01599",
-                    "--repository-root",
-                    str(retained_evidence_root),
-                    "--evidence",
-                    str(retained_evidence_root / "maintenance/catalogue/fr_hydroportail/evidence"),
-                    "--availability-ledger",
-                    str(
-                        retained_evidence_root / "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz"
-                    ),
-                )
-            )
-        elif adapter.provider_id == "th_thaiwater":
-            arguments.extend(("--availability-evidence", str(retained_evidence_root / THAI_AVAILABILITY_EVIDENCE_PATH)))
     assert adapter.main(arguments) == 0
     assert calls == []
     assert adapter.native_path.read_bytes() == native_before

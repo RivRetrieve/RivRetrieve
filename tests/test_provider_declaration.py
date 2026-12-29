@@ -259,16 +259,23 @@ def _exchange_declaration(tmp_path: Path) -> ProviderDeclaration:
         LiveStages(stages=_synthetic_live_stages()),
         required_credentials=("IDENTIFIER", "PASSWORD"),
         credential_exchange=registration.CredentialExchangeBinding(
-            ExchangeSpec.ana(),
+            ExchangeSpec(
+                exchange_url="https://auth.example.test/oauth/token",
+                token_json_path=("items", "token"),
+                output_scheme="Bearer",
+                lifetime_seconds=3600,
+                refresh_after_seconds=3300,
+                allowed_data_origin="https://auth.example.test",
+            ),
             (
-                CredentialHeaderBinding("IDENTIFIER", "identificador", ("https://www.ana.gov.br",)),
-                CredentialHeaderBinding("PASSWORD", "senha", ("https://www.ana.gov.br",)),
+                CredentialHeaderBinding("IDENTIFIER", "identificador", ("https://auth.example.test",)),
+                CredentialHeaderBinding("PASSWORD", "senha", ("https://auth.example.test",)),
             ),
         ),
         service_policies=(
             PublisherServicePolicy(
                 service_id="xx_exchange.api",
-                host_origins=("https://www.ana.gov.br",),
+                host_origins=("https://auth.example.test",),
                 operations=("observations",),
                 recommendations=OperatingRecommendation(0.0, 1),
             ),

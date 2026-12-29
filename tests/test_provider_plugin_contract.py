@@ -124,13 +124,20 @@ def test_provider_plugin_validation_supports_catalogue_only_credentials_and_coun
         observations=LiveStages(stages_loader=lambda: stages),
         required_credentials=("EX_USER", "EX_PASS"),
         credential_exchange=CredentialExchangeBinding(
-            ExchangeSpec.ana(),
+            ExchangeSpec(
+                exchange_url="https://auth.example.test/oauth/token",
+                token_json_path=("items", "token"),
+                output_scheme="Bearer",
+                lifetime_seconds=3600,
+                refresh_after_seconds=3300,
+                allowed_data_origin="https://auth.example.test",
+            ),
             (
-                CredentialHeaderBinding("EX_USER", "identificador", ("https://www.ana.gov.br",)),
-                CredentialHeaderBinding("EX_PASS", "senha", ("https://www.ana.gov.br",)),
+                CredentialHeaderBinding("EX_USER", "identificador", ("https://auth.example.test",)),
+                CredentialHeaderBinding("EX_PASS", "senha", ("https://auth.example.test",)),
             ),
         ),
-        service_policies=(_policy("zz_exchange.api", "https://www.ana.gov.br"),),
+        service_policies=(_policy("zz_exchange.api", "https://auth.example.test"),),
     )
     handle_ex = register_plugin(registry, with_exchange, cache_root=tmp_path)
     assert handle_ex.credential_exchange == with_exchange.credential_exchange
@@ -685,8 +692,10 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
     expected_migrated = {
         "ar_ina",
         "au_bom",
+        "ba_fhmzbih",
         "be_wal",
         "bg_nimh",
+        "br_ana",
         "ca_eccc",
         "cl_dga",
         "co_ideam",
@@ -699,6 +708,8 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
         "es_aca",
         "es_cedex",
         "fi_syke",
+        "fr_hubeau",
+        "fr_hydroportail",
         "ie_opw",
         "il_iwa",
         "is_imo",
@@ -710,6 +721,7 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
         "no_nve",
         "pl_imgw",
         "se_smhi",
+        "th_thaiwater",
         "uk_ea",
         "uk_nrfa",
     }
@@ -918,3 +930,37 @@ def test_eager_disk_backed_plugin_supports_describe_and_bundle_provenance(tmp_pa
             rr.describe("zz_eager_disk")
     finally:
         _registry.unregister("zz_eager_disk")
+
+
+def test_wave5_bespoke_and_france_providers_are_self_contained_two_surface_plugins() -> None:
+    import ast
+
+    from rivretrieve._internal.catalogues.plugin import has_catalogue_plugin
+    from rivretrieve._internal.providers.plugin import discover_providers
+
+    wave5_ids = ("ba_fhmzbih", "br_ana", "fr_hubeau", "fr_hydroportail", "th_thaiwater")
+    discovered = {item.provider_id: item.kind for item in discover_providers()}
+    providers_root = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers"
+
+    for pid in wave5_ids:
+        assert discovered[pid] == "plugin"
+        assert has_catalogue_plugin(pid) is True
+        package_dir = providers_root / pid
+        assert not (package_dir / "declaration.py").exists()
+        self_prefix = f"rivretrieve._internal.providers.{pid}"
+        for py_file in sorted(package_dir.glob("*.py")):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module is not None:
+                    assert not node.module.startswith(self_prefix), (
+                        f"{py_file.relative_to(providers_root)} imports {node.module}"
+                    )
+                    if pid == "fr_hydroportail":
+                        assert not node.module.startswith("rivretrieve._internal.providers.fr_hubeau")
+                elif isinstance(node, ast.Import):
+                    for alias in node.names:
+                        assert not alias.name.startswith(self_prefix), (
+                            f"{py_file.relative_to(providers_root)} imports {alias.name}"
+                        )
+                        if pid == "fr_hydroportail":
+                            assert not alias.name.startswith("rivretrieve._internal.providers.fr_hubeau")

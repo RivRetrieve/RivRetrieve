@@ -1,20 +1,24 @@
-"""provider declaration : PackagedCatalogue × LiveStages → DeclaredProvider."""
+"""France Hub'Eau runtime provider plugin descriptor."""
+
+from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import ConstraintBasis, OperatingRecommendation, PublisherServicePolicy
+
+PROVIDER_ID: Final[ProviderId] = ProviderId("fr_hubeau")
+SERVICE_ID: Final[str] = f"{PROVIDER_ID}.api"
 
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.fr_hubeau.config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.fr_hubeau.config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.fr_hubeau.fetch import FrHubeauRequestPlanner
-    from rivretrieve._internal.providers.fr_hubeau.parse import parse as _parse
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import FrHubeauRequestPlanner
+    from .parse import parse as _parse
 
     class _Stages:
         """Hub’Eau live observation stages consumed by the shared engine."""
@@ -29,7 +33,7 @@ def _load_stages() -> type:
 
 
 _HUBEAU_POLICY = PublisherServicePolicy(
-    service_id="fr_hubeau.api",
+    service_id=SERVICE_ID,
     host_origins=("https://hubeau.eaufrance.fr",),
     operations=("observations",),
     recommendations=OperatingRecommendation(
@@ -47,7 +51,9 @@ _HUBEAU_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("FRA",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),

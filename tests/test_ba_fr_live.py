@@ -8,9 +8,9 @@ import pytest
 
 from rivretrieve._internal.engine import RenderedWindow, UnknownTemporalSupport, WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.ba_fhmzbih.declaration import declaration as ba_declaration
-from rivretrieve._internal.providers.fr_hubeau.declaration import declaration as fr_declaration
-from rivretrieve._internal.providers.fr_hydroportail.declaration import declaration as hydroportail_declaration
+from rivretrieve._internal.providers.ba_fhmzbih.plugin import PLUGIN as BA_PLUGIN
+from rivretrieve._internal.providers.fr_hubeau.plugin import PLUGIN as FR_PLUGIN
+from rivretrieve._internal.providers.fr_hydroportail.plugin import PLUGIN as HYDROPORTAIL_PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.source_series import SeriesScope
@@ -24,17 +24,17 @@ from tests._boundary_probes import (
 )
 from tests.test_fr_hydroportail_station import station_discharge_probe
 
-assert isinstance(ba_declaration.observations, LiveStages)
-assert isinstance(fr_declaration.observations, LiveStages)
+assert isinstance(BA_PLUGIN.observations, LiveStages)
+assert isinstance(FR_PLUGIN.observations, LiveStages)
 
 
 def _probe(retained_evidence_root: Path, provider, station, product, start, stop, paths, expected):
     pid = ProviderId(provider)
     product_id = ProductId(product)
     observations = {
-        "ba_fhmzbih": ba_declaration,
-        "fr_hubeau": fr_declaration,
-        "fr_hydroportail": hydroportail_declaration,
+        "ba_fhmzbih": BA_PLUGIN,
+        "fr_hubeau": FR_PLUGIN,
+        "fr_hydroportail": HYDROPORTAIL_PLUGIN,
     }[provider].observations
     assert isinstance(observations, LiveStages)
     stages = observations.stages
@@ -165,7 +165,7 @@ def probes(retained_evidence_root: Path):
 
 
 def test_france_temperature_support_remains_unknown():
-    observations = fr_declaration.observations
+    observations = FR_PLUGIN.observations
     assert isinstance(observations, LiveStages)
     product = observations.stages.config.products[ProductId("water_temperature_reported")]
     assert isinstance(product.semantics, UnknownTemporalSupport)

@@ -12,18 +12,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.ba_fhmzbih.config import (
-    BaFhmzbihMetadataCoordinates as BaFhmzbihMetadataCoordinates,
-)
-from rivretrieve._internal.providers.ba_fhmzbih.config import (
-    BaFhmzbihSourceCoordinates,
-)
-from rivretrieve._internal.providers.ba_fhmzbih.parse import (
-    interpret_metadata_group,
-)
-from rivretrieve._internal.providers.ba_fhmzbih.parse import (
-    metadata_groups as metadata_groups,
-)
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -34,6 +22,11 @@ from rivretrieve._internal.request_planning import (
     merge_fetch_windows,
 )
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
+
+from .config import BaFhmzbihMetadataCoordinates as BaFhmzbihMetadataCoordinates
+from .config import BaFhmzbihSourceCoordinates
+from .parse import interpret_metadata_group
+from .plugin import PROVIDER_ID, SERVICE_ID
 
 _METADATA_URL = "https://vodostaji.voda.ba/data/internet/layers/20/index.json"
 _WORKBOOK_ROOT = "https://vodostaji.voda.ba/data/internet/stations"
@@ -52,7 +45,7 @@ class BaFhmzbihRequestPlanner:
             return ()
         for need in needs:
             if need.rendered != ():
-                raise FatalContractError("ba_fhmzbih source-fixed product received an unexpected rendered window")
+                raise FatalContractError(f"{PROVIDER_ID} source-fixed product received an unexpected rendered window")
         return (
             PlannedLookup(
                 key="metadata_index",
@@ -64,7 +57,7 @@ class BaFhmzbihRequestPlanner:
                 fetch_window=merge_fetch_windows([need.fetch_window for need in needs]),
                 window_in_identity=False,
                 emit_payload=True,
-                service_id="ba_fhmzbih.vodostaji",
+                service_id=SERVICE_ID,
                 resolve_payload=interpret_metadata_group,
             ),
         )
@@ -86,7 +79,7 @@ class BaFhmzbihRequestPlanner:
             product_config = config.products[need.product]
             coordinates = product_config.coordinates.value
             if not isinstance(coordinates, BaFhmzbihSourceCoordinates):
-                raise FatalContractError(f"ba_fhmzbih product has invalid source coordinates: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
             url = f"{_WORKBOOK_ROOT}/{groups[need.station]}/{need.station}/{coordinates.code}/{coordinates.workbook}"
             requests.append(
                 PlannedObservationRequest(
@@ -100,7 +93,7 @@ class BaFhmzbihRequestPlanner:
                     source_coordinates=product_config.coordinates,
                     fetch_window=need.fetch_window,
                     prerequisite_acquisition_ids=(res.acquisition_id,),
-                    service_id="ba_fhmzbih.vodostaji",
+                    service_id=SERVICE_ID,
                 )
             )
         return ObservationPlan(requests=tuple(requests))

@@ -13,9 +13,9 @@ import pytest
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-from rivretrieve._internal.authentication import ExchangeSpec
 from rivretrieve._internal.issues import MissingCredentialError
 from rivretrieve._internal.observations import ReceiptAuthorship
+from rivretrieve._internal.providers.br_ana.plugin import ANA_EXCHANGE_SPEC
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.transport import HttpClient, TransportRequest, TransportResponse
 
@@ -54,7 +54,7 @@ class _AuthenticatedReplay:
         self.observation_calls = 0
 
     def send(self, request: TransportRequest) -> TransportResponse:
-        if request.url == ExchangeSpec.ana().exchange_url:
+        if request.url == ANA_EXCHANGE_SPEC.exchange_url:
             self.exchange_calls += 1
 
             # Protocol-only credential exchange, never an observation recording.

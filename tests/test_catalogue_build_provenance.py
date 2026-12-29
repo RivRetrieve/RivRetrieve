@@ -814,6 +814,27 @@ def test_reviewed_support_retains_exact_identity_and_omits_restricted_locations(
         RetainedSupportUse.model_validate({**public.model_dump(), "reference": restricted.model_dump()})
 
 
+@pytest.mark.parametrize("bad_provider_id", ["", "ZZ_BAD", "../escape", "1bad", "a/b"])
+def test_retained_support_reference_validates_provider_id_pattern(bad_provider_id: str) -> None:
+    from rivretrieve._internal.acquisition_provenance import RetainedSupportReference
+
+    archive = _reference().model_dump(exclude={"consumer_path"})
+    valid = RetainedSupportReference(
+        **archive,
+        provider_id="zz_synth_provider",
+        verifier_path="verification/source-bodies.zip",
+        verification_kind="full_positive",
+    )
+    assert valid.provider_id == "zz_synth_provider"
+    with pytest.raises(ValidationError):
+        RetainedSupportReference(
+            **archive,
+            provider_id=bad_provider_id,
+            verifier_path="verification/source-bodies.zip",
+            verification_kind="full_positive",
+        )
+
+
 @pytest.mark.parametrize("mutation", ["old_receipt", "unverified", "verifier_path", "selector", "revision", "fact"])
 def test_reviewed_support_rejects_unverified_or_dangling_identity(mutation):
     from rivretrieve._internal.acquisition_provenance import RetainedSupportUse

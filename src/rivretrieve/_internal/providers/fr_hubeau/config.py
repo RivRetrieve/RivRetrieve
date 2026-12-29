@@ -25,6 +25,8 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import SeriesMapping
 
+from .plugin import PROVIDER_ID
+
 
 @dataclass(frozen=True, slots=True)
 class FrHubeauSourceCoordinates:
@@ -73,7 +75,7 @@ def window_declarations() -> ProductWindowDeclarations:
 
 SERIES_MAPPINGS = {
     "discharge_daily_mean": SeriesMapping(
-        "fr_hubeau/daily/QmnJ",
+        f"{PROVIDER_ID}/daily/QmnJ",
         "discharge",
         "l/s",
         "l/s",
@@ -90,7 +92,7 @@ SERIES_MAPPINGS = {
         ),
     ),
     "discharge_daily_max": SeriesMapping(
-        "fr_hubeau/daily/QIXnJ",
+        f"{PROVIDER_ID}/daily/QIXnJ",
         "discharge",
         "l/s",
         "l/s",
@@ -106,7 +108,7 @@ SERIES_MAPPINGS = {
         ),
     ),
     "stage_daily_max": SeriesMapping(
-        "fr_hubeau/daily/HIXnJ",
+        f"{PROVIDER_ID}/daily/HIXnJ",
         "stage",
         "mm",
         "mm",
@@ -122,7 +124,7 @@ SERIES_MAPPINGS = {
         ),
     ),
     "water_temperature_reported": SeriesMapping(
-        "fr_hubeau/temperature/resultat",
+        f"{PROVIDER_ID}/temperature/resultat",
         "temperature",
         "°C",
         "degC",

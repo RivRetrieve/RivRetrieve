@@ -16,11 +16,7 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.page_acquisition import PageAcquisition
-from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.fr_hubeau.config import SERIES_MAPPINGS, FrHubeauSourceCoordinates
-from rivretrieve._internal.providers.fr_hubeau.parse import (
-    interpret_batch_page,
-)
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.request_planning import (
     BatchPageStep,
     BatchPaginationSpec,
@@ -44,6 +40,10 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
+
+from .config import SERIES_MAPPINGS, FrHubeauSourceCoordinates
+from .parse import interpret_batch_page
+from .plugin import PROVIDER_ID, SERVICE_ID
 
 _DAILY_URL = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/obs_elab"
 _TEMPERATURE_URL = "https://hubeau.eaufrance.fr/api/v1/temperature/chronique"
@@ -94,7 +94,7 @@ def _init_batch_chain(consumers: tuple[ConsumerNeed, ...], config: ProviderConfi
 
 
 def _definition_for(need: ConsumerNeed) -> SourceSeries:
-    return SERIES_MAPPINGS[need.product].source_series("fr_hubeau", need.station, need.product)
+    return SERIES_MAPPINGS[need.product].source_series(str(PROVIDER_ID), need.station, need.product)
 
 
 def _chain_issues(consumers: tuple[ConsumerNeed, ...], reason: str) -> tuple[Issue, ...]:
@@ -324,7 +324,7 @@ class FrHubeauRequestPlanner:
             grouped.setdefault((need.product, need.rendered), []).append(need)
             all_definitions.append(_definition_for(need))
 
-        policy = effective_service_policy("fr_hubeau.api")
+        policy = effective_service_policy(SERVICE_ID)
         page_size = policy.page_size if policy is not None and policy.page_size is not None else _PAGE_SIZE
         policy_batch_limit = policy.batch_size if policy is not None and policy.batch_size is not None else None
 
@@ -382,7 +382,7 @@ class FrHubeauRequestPlanner:
                         source_coordinates=source,
                         fetch_window=batch[0].fetch_window,
                         failure_targets=tuple(_definition_for(need) for need in batch),
-                        service_id="fr_hubeau.api",
+                        service_id=SERVICE_ID,
                         pagination=_PAGINATION_SPEC,
                     )
                 )
@@ -394,6 +394,6 @@ def _cursor_issue(station: str, product: ProductId, series_id: str, reason: str)
         severity="error",
         code="source.acquisition_incomplete",
         message=reason,
-        provider_id=ProviderId("fr_hubeau"),
+        provider_id=PROVIDER_ID,
         details={"station_id": station, "product_id": product, "series_id": series_id},
     )

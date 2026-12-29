@@ -8,14 +8,16 @@ from rivretrieve._internal.catalogues.source_series import SourceDescription, So
 from rivretrieve._internal.engine import ProviderConfig
 from rivretrieve._internal.primitives import ProductId
 
+from .plugin import PROVIDER_ID
+
 
 def describe_catalogue(artifact: PackagedCatalogArtifact, *, config: ProviderConfig) -> SourceDescriptions:
-    provider = "br_ana"
+    provider = str(PROVIDER_ID)
     if artifact.products.is_empty():
         return SourceDescriptions(provider_id=provider, descriptions=())
     generic = generic_source_descriptions(artifact, config)
-    from rivretrieve._internal.providers.br_ana.config import BrAnaDailySourceCoordinates, BrAnaSourceCoordinates
-    from rivretrieve._internal.providers.br_ana.series import describe_series
+    from .config import BrAnaDailySourceCoordinates, BrAnaSourceCoordinates
+    from .series import describe_series
 
     if config is None:
         raise ValueError("ANA descriptions require explicit native source coordinates")
@@ -26,7 +28,7 @@ def describe_catalogue(artifact: PackagedCatalogArtifact, *, config: ProviderCon
             raise ValueError("ANA description has invalid native coordinates")
         series = describe_series("catalogue-template", item.product_id, coordinates, origin="catalogue")
         field = coordinates.field_prefix if isinstance(coordinates, BrAnaDailySourceCoordinates) else coordinates.field
-        ref = "catalogue:br_ana:" + (
+        ref = f"catalogue:{PROVIDER_ID}:" + (
             "source.ana.conventional_daily_definitions"
             if isinstance(coordinates, BrAnaDailySourceCoordinates)
             else "source.ana.adopted_field_units_measurement_time"
@@ -44,7 +46,9 @@ def describe_catalogue(artifact: PackagedCatalogArtifact, *, config: ProviderCon
                 product_id=item.product_id,
                 identity_key=(series.identity.namespace, field, series.identity.published_id),
                 native_coordinate=item.native_coordinate,
-                identity=series.identity.model_copy(update={"evidence": ("catalogue:br_ana:product.native_id",)}),
+                identity=series.identity.model_copy(
+                    update={"evidence": (f"catalogue:{PROVIDER_ID}:product.native_id",)}
+                ),
                 variant=series.variant,
                 facts=(facts,),
             )

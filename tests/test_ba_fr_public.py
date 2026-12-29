@@ -149,9 +149,9 @@ def test_france_sparse_catalogue_does_not_invent_cross_products():
         "water_temperature_reported",
     }
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
-    from rivretrieve._internal.providers.fr_hubeau.declaration import declaration
+    from rivretrieve._internal.providers.fr_hubeau.plugin import PLUGIN
 
-    artifact = load_packaged_catalogue_artifact(declaration.catalogue)
+    artifact = load_packaged_catalogue_artifact(PLUGIN.catalogue)
     assert fr.height == artifact.station_products.height
     assert {series.product_id for series in rr.find(provider="fr_hydroportail").series} == {
         "discharge_instantaneous",

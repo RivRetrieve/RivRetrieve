@@ -16,9 +16,9 @@ from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_ar
 from rivretrieve._internal.catalogues.native import read_native_table
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.th_thaiwater import generate_catalogue
-from rivretrieve._internal.providers.th_thaiwater.declaration import declaration
 from rivretrieve._internal.providers.th_thaiwater.generate_catalogue import GraphAvailabilityEvidence
 from rivretrieve._internal.providers.th_thaiwater.origins import build_acquisition_provenance
+from rivretrieve._internal.providers.th_thaiwater.plugin import PLUGIN
 from tests._provenance import legacy_provenance
 
 LEDGER_PATH = Path("maintenance/catalogue/th_thaiwater/inventory/governing_station_product_evidence.csv")
@@ -32,7 +32,7 @@ def _evidence(retained_evidence_root) -> GraphAvailabilityEvidence:
 def test_thailand_provenance_maps_every_row_to_its_exact_native_agency(
     retained_evidence_root: Path,
 ) -> None:
-    provenance = load_packaged_catalogue_artifact(declaration.catalogue).acquisition_provenance
+    provenance = load_packaged_catalogue_artifact(PLUGIN.catalogue).acquisition_provenance
     assert provenance is not None
     provenance = legacy_provenance(provenance)
     assert provenance is not None
@@ -60,7 +60,7 @@ def test_thailand_provenance_maps_every_row_to_its_exact_native_agency(
 
 
 def test_thailand_product_meanings_and_units_are_source_bound_while_period_is_unknown() -> None:
-    provenance = load_packaged_catalogue_artifact(declaration.catalogue).acquisition_provenance
+    provenance = load_packaged_catalogue_artifact(PLUGIN.catalogue).acquisition_provenance
     assert provenance is not None
     provenance = legacy_provenance(provenance)
     assert provenance is not None
@@ -78,7 +78,7 @@ def test_thailand_product_meanings_and_units_are_source_bound_while_period_is_un
 
 
 def test_thailand_canonical_product_definition_is_rivretrieve_owned() -> None:
-    provenance = load_packaged_catalogue_artifact(declaration.catalogue).acquisition_provenance
+    provenance = load_packaged_catalogue_artifact(PLUGIN.catalogue).acquisition_provenance
     assert provenance is not None
     provenance = legacy_provenance(provenance)
     assert provenance is not None
@@ -100,7 +100,7 @@ def test_thailand_canonical_product_definition_is_rivretrieve_owned() -> None:
 def test_every_governing_pair_is_bound_to_its_actual_acquisition_and_agency(
     retained_evidence_root,
 ) -> None:
-    artifact = load_packaged_catalogue_artifact(declaration.catalogue)
+    artifact = load_packaged_catalogue_artifact(PLUGIN.catalogue)
     provenance = artifact.acquisition_provenance
     assert provenance is not None
     provenance = legacy_provenance(provenance)
@@ -263,7 +263,7 @@ def test_thailand_cli_invokes_recording_verification(
                 "--availability-evidence",
                 str(retained_evidence_root / LEDGER_PATH),
                 "--out",
-                str(tmp_path),
+                str(tmp_path / "out"),
             ]
         )
 

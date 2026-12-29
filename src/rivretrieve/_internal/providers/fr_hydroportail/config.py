@@ -23,6 +23,8 @@ from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import SeriesMapping
 from rivretrieve._internal.source_series import SourceSeries, SourceUnitCodeDefinition
 
+from .plugin import PROVIDER_ID
+
 VARIANTS = ("raw", "validated", "pre_validated_and_validated", "most_valid")
 
 
@@ -70,7 +72,7 @@ def window_declarations() -> ProductWindowDeclarations:
 
 SERIES_MAPPINGS = {
     "discharge_instantaneous": SeriesMapping(
-        "fr_hydroportail/Q",
+        f"{PROVIDER_ID}/Q",
         "discharge",
         "l",
         "l/s",
@@ -83,8 +85,8 @@ SERIES_MAPPINGS = {
             "tests/test_data/fr_hydroportail_station_Q_padded.recording.json: series.title=Débit instantané; station series.metric=Q, statuses=raw, timezone=UTC; source t labels end in Z",
         ),
         source_unit_definition=SourceUnitCodeDefinition(
-            provider_id="fr_hydroportail",
-            namespace="fr_hydroportail/Q",
+            provider_id=str(PROVIDER_ID),
+            namespace=f"{PROVIDER_ID}/Q",
             code="l",
             unit="l/s",
             evidence=(
@@ -98,7 +100,7 @@ SERIES_MAPPINGS = {
         ),
     ),
     "stage_instantaneous": SeriesMapping(
-        "fr_hydroportail/H",
+        f"{PROVIDER_ID}/H",
         "stage",
         "mm",
         "mm",
@@ -133,4 +135,4 @@ def series_mapping(product: str, variant: str) -> SeriesMapping:
 
 def source_series(station: str, product: str, variant: str) -> SourceSeries:
     """Describe one station-own source selection, including empty histories."""
-    return series_mapping(product, variant).source_series("fr_hydroportail", station, product)
+    return series_mapping(product, variant).source_series(str(PROVIDER_ID), station, product)

@@ -22,7 +22,6 @@ MAINTAINER_ROLES = {
     "catalogue_build.py",
     "origins.py",
     "generate_catalogue.py",
-    "rebuild_catalogue.py",
     "capture.py",
     "inventory.py",
     "catalogue_series.py",

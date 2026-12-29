@@ -27,6 +27,8 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
 STATION_METADATA_NOTICE = (
@@ -529,7 +531,7 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
 )
 
 if TYPE_CHECKING:
-    from rivretrieve._internal.providers.fr_hubeau.generate_catalogue import FranceAvailability, NativeInventoryCapture
+    from .generate_catalogue import FranceAvailability, NativeInventoryCapture
 
 CODE_PROJECTION_31_AXIS_TRANSPOSITION = MappingProxyType(
     {"latitude": "longitude_station", "longitude": "latitude_station"}
@@ -601,7 +603,7 @@ CRS_EVIDENCE_URL = (
 TEMPERATURE_CRS_EVIDENCE_URL = "https://hubeau.eaufrance.fr/api/v1/temperature/station?size=2000&format=json"
 
 HYDROMETRY_STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] = {
-    "provider_id": catalogue_origins.Authored(catalogue_origins.AuthoredValue("fr_hubeau")),
+    "provider_id": catalogue_origins.Authored(catalogue_origins.AuthoredValue(str(PROVIDER_ID))),
     "station_id": catalogue_origins.Field(catalogue_origins.NativeColumn("code_station")),
     "latitude": catalogue_origins.Field(
         catalogue_origins.NativeColumn("latitude_station"), HydrometryCoordinateConversion()
@@ -616,7 +618,7 @@ HYDROMETRY_STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigi
 }
 
 TEMPERATURE_STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] = {
-    "provider_id": catalogue_origins.Authored(catalogue_origins.AuthoredValue("fr_hubeau")),
+    "provider_id": catalogue_origins.Authored(catalogue_origins.AuthoredValue(str(PROVIDER_ID))),
     "station_id": catalogue_origins.Field(catalogue_origins.NativeColumn("code_station")),
     "latitude": catalogue_origins.Field(
         catalogue_origins.NativeColumn("latitude"), catalogue_origins.FloatConversion()
@@ -948,7 +950,7 @@ def build_acquisition_provenance(
     )
     provenance = AcquisitionProvenance(
         schema_version=2,
-        provider_id="fr_hubeau",
+        provider_id=str(PROVIDER_ID),
         native_table=native_capture.native_table
         if native_capture
         else NativeTableIdentity(

@@ -17,7 +17,7 @@ from rivretrieve._internal.catalogues.artifact import (
 )
 from rivretrieve._internal.catalogues.evidence import EVIDENCE_SCHEMAS
 from rivretrieve._internal.providers import registration
-from rivretrieve._internal.providers.ba_fhmzbih import declaration as ba_declaration
+from rivretrieve._internal.providers.ba_fhmzbih import plugin as ba_plugin
 from rivretrieve._internal.registry import ProviderRegistry, _registry
 from tests._catalogue_inputs import PackagedCatalogueInputs
 from tests._provenance import write_evidence_table
@@ -164,12 +164,12 @@ def test_reused_inputs_register_fresh_handles_and_honor_changed_declarations(mon
 
     corrupt = copytree(_SOURCE, tmp_path / "corrupt")
     (corrupt / "source_series.parquet").write_bytes(b"corrupt")
-    monkeypatch.setattr(ba_declaration, "declaration", replace(ba_declaration.declaration, catalogue=corrupt))
+    monkeypatch.setattr(ba_plugin, "PLUGIN", replace(ba_plugin.PLUGIN, catalogue=corrupt))
     _registry.clear()
     with pytest.raises(CorruptCatalogArtifactError):
         rr.find(provider="ba_fhmzbih")
     with pytest.raises(CorruptCatalogArtifactError):
-        load_packaged_catalogue_artifact(ba_declaration.declaration.catalogue, on_issue="raise")
+        load_packaged_catalogue_artifact(ba_plugin.PLUGIN.catalogue, on_issue="raise")
 
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")

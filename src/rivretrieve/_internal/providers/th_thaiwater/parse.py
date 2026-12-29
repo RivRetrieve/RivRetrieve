@@ -15,15 +15,17 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, Rows, WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import (
     NATIVE_SCHEMA,
     UnsupportedSourceStructureError,
     parse_mapped_group,
     parse_mapped_series,
 )
-from rivretrieve._internal.providers.th_thaiwater.config import SERIES_MAPPINGS, ThThaiWaterSourceCoordinates
 from rivretrieve._internal.source_series import ParsedSeries
+
+from .config import SERIES_MAPPINGS, ThThaiWaterSourceCoordinates
+from .plugin import PROVIDER_ID
 
 
 def _numeric_field(entry: dict[str, object], field: str, index: int) -> float | None:
@@ -77,7 +79,7 @@ def _extract_native_group(
                             "source_result": "NO",
                             "source_message": source_message,
                         },
-                        provider_id=ProviderId("th_thaiwater"),
+                        provider_id=PROVIDER_ID,
                     ),
                 ),
             )
@@ -189,7 +191,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     return parse_mapped_series(
         payload,
         provider_config,
-        provider="th_thaiwater",
+        provider=str(PROVIDER_ID),
         mappings=SERIES_MAPPINGS,
         native_parse_group=_extract_native_group,
     )
@@ -205,7 +207,7 @@ def parse_group(
         payload,
         pair_payloads,
         provider_config,
-        provider="th_thaiwater",
+        provider=str(PROVIDER_ID),
         mappings=SERIES_MAPPINGS,
         native_parse_group=_extract_native_group,
     )

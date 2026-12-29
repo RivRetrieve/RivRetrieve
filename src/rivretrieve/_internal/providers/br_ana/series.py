@@ -3,7 +3,6 @@
 from functools import lru_cache
 from typing import Literal
 
-from rivretrieve._internal.providers.br_ana.config import BrAnaDailySourceCoordinates, BrAnaSourceCoordinates
 from rivretrieve._internal.source_series import (
     ClippingAxis,
     EvidenceFact,
@@ -13,6 +12,9 @@ from rivretrieve._internal.source_series import (
     known,
     stable_id,
 )
+
+from .config import BrAnaDailySourceCoordinates, BrAnaSourceCoordinates
+from .plugin import PROVIDER_ID
 
 _DAILY_EVIDENCE = "ANA Hidro1.4 dictionary pp21-24 and current API correspondence; daily-definitions-report"
 _TELEMETRY_EVIDENCE = "ANA API manual page11 Cota_Adotada(cm), Vazao_Adotada(m3/s), Data_Hora_Medicao"
@@ -33,7 +35,7 @@ def describe_series(
     evidence = _DAILY_EVIDENCE if daily else _TELEMETRY_EVIDENCE
     native_id = coordinates.consistency if daily else coordinates.field
     namespace = "ANA.Hidro.NivelConsistencia" if daily else "ANA.telemetry.field"
-    identity = stable_id("br_ana", station, namespace, field, native_id)
+    identity = stable_id(str(PROVIDER_ID), station, namespace, field, native_id)
     definition = PhysicalFacts(
         facts_id=stable_id(identity, source_unit, "daily_mean" if daily else "measurement_time"),
         quantity=known(quantity, evidence),
@@ -47,7 +49,7 @@ def describe_series(
     )
     return SourceSeries(
         series_id=identity,
-        provider_id="br_ana",
+        provider_id=str(PROVIDER_ID),
         station_id=station,
         product_id=product,
         identity=SourceIdentity(

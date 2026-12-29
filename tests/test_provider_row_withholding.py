@@ -8,9 +8,9 @@ import pytest
 
 import rivretrieve as rr
 from rivretrieve._internal.catalogues.artifact import CorruptCatalogArtifactError, load_packaged_catalogue_artifact
-from rivretrieve._internal.providers.ba_fhmzbih.declaration import declaration as bosnia
-from rivretrieve._internal.providers.fr_hubeau.declaration import declaration as france
-from rivretrieve._internal.providers.th_thaiwater.declaration import declaration as thailand
+from rivretrieve._internal.providers.ba_fhmzbih.plugin import PLUGIN as BOSNIA_PLUGIN
+from rivretrieve._internal.providers.fr_hubeau.plugin import PLUGIN as FRANCE_PLUGIN
+from rivretrieve._internal.providers.th_thaiwater.plugin import PLUGIN as THAILAND_PLUGIN
 
 _CERTIFIED_PROVIDER_IDS = (
     "ar_ina",
@@ -38,7 +38,7 @@ def test_certified_provider_refuses_missing_provenance(provider_id: str, tmp_pat
 
 
 def test_bosnia_loader_admits_acquired_baseline_without_withholding() -> None:
-    artifact = load_packaged_catalogue_artifact(bosnia.catalogue)
+    artifact = load_packaged_catalogue_artifact(BOSNIA_PLUGIN.catalogue)
     assert artifact.stations.height == 60
     assert artifact.station_products.height == 180
     assert artifact.acquisition_provenance is not None
@@ -47,7 +47,7 @@ def test_bosnia_loader_admits_acquired_baseline_without_withholding() -> None:
 
 @pytest.mark.derived("src/rivretrieve/_internal/providers/fr_hubeau/catalogue/native.parquet")
 def test_france_loader_admits_all_evidenced_baseline_pairs(retained_evidence_root: Path) -> None:
-    artifact = load_packaged_catalogue_artifact(france.catalogue)
+    artifact = load_packaged_catalogue_artifact(FRANCE_PLUGIN.catalogue)
     native = pl.read_parquet(
         retained_evidence_root / "src/rivretrieve/_internal/providers/fr_hubeau/catalogue/native.parquet"
     )
@@ -67,7 +67,7 @@ def test_france_loader_admits_all_evidenced_baseline_pairs(retained_evidence_roo
 
 
 def test_thailand_loader_retains_every_acquired_pair() -> None:
-    artifact = load_packaged_catalogue_artifact(thailand.catalogue)
+    artifact = load_packaged_catalogue_artifact(THAILAND_PLUGIN.catalogue)
     assert artifact.stations.height == 825
     assert artifact.station_products.height == 1650
     assert set(artifact.station_products["station_id"]) == set(artifact.stations["station_id"])

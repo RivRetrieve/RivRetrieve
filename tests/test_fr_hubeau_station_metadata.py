@@ -637,3 +637,10 @@ def test_curated_station_metadata_fields_cover_all_three_scopes_with_documented_
         assert item.reference_url is not None
         if (item.source_scope, item.source_field) != (TEMPERATURE_SCOPE, "code_eu_bassin"):
             assert item.description is not None
+
+
+def test_selected_metadata_body_must_exist(source_inputs):
+    root, arguments = source_inputs
+    (root / "sites/batch-001/body").unlink()
+    with pytest.raises(FatalContractError):
+        read_station_metadata_sources(root, **arguments)

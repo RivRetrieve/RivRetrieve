@@ -21,6 +21,8 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 STATION_METADATA_NOTICE = (
     "Station metadata from Service Central Vigicrues / EauFrance HydroPortail "
     "(https://hydro.eaufrance.fr/edito/a-propos-dhydroportail; "
@@ -60,12 +62,16 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
 
 if TYPE_CHECKING:
     from rivretrieve._internal.catalogues.native import NativeTable
-    from rivretrieve._internal.providers.fr_hydroportail.generate_catalogue import StationProductAvailability
+
+    from .generate_catalogue import StationProductAvailability
+
+NATIVE_TABLE_REVISION = "eb2b4fcb3a38875329225b7dbe5f949216c01599"
+NATIVE_TABLE_REPOSITORY_PATH = "src/rivretrieve/_internal/providers/fr_hydroportail/catalogue/native.parquet"
 
 SEARCH_URL = "https://hydro.eaufrance.fr/rechercher/ajax/entites-hydrometriques"
 COORDINATE_EVIDENCE = "https://hydro.eaufrance.fr/build/8529.fdb00780.js"
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": origins.Authored(origins.AuthoredValue("fr_hydroportail")),
+    "provider_id": origins.Authored(origins.AuthoredValue(str(PROVIDER_ID))),
     "station_id": origins.Field(origins.NativeColumn("bookmarkCode")),
     "latitude": origins.Field(origins.NativeColumn("y")),
     "longitude": origins.Field(origins.NativeColumn("x")),
@@ -81,7 +87,7 @@ def build_acquisition_provenance(
     native_identity: NativeTableIdentity,
     requested_from: str,
 ) -> AcquisitionProvenance:
-    source = "fr_hydroportail"
+    source = str(PROVIDER_ID)
     acquisitions = [
         AcquisitionRecord(
             acquisition_id="public_station_search",

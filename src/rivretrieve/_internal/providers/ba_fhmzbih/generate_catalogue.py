@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -13,12 +12,10 @@ from pathlib import Path
 from typing import cast
 
 import polars as pl
-from pydantic import TypeAdapter
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
-    verify_provenance_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import (
@@ -47,21 +44,16 @@ from rivretrieve._internal.catalogues.schemas import (
 )
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.ba_fhmzbih.origins import (
-    NATIVE_TABLE_BYTE_SIZE,
-    NATIVE_TABLE_SHA256,
-    SERIES_RECORDING_SHA256,
+
+from .origins import (
     WorkbookAccessLedger,
     build_acquisition_provenance,
 )
+from .plugin import PROVIDER_ID
 
-PROVIDER_ID = ProviderId("ba_fhmzbih")
-EXPECTED_NATIVE_STATION_COUNT = 60
 PROVIDER_NAME = "Agencija za vodno područje rijeke Save (AVP Sava; vodostaji.voda.ba)"
 
 METADATA_URL = "https://vodostaji.voda.ba/data/internet/layers/20/index.json"
-WORKBOOK_URL_TEMPLATE = "https://vodostaji.voda.ba/data/internet/stations/{group}/{station_id}/{code}/{file}"
 
 MIN_LIVE_STATIONS = 30
 
@@ -114,7 +106,6 @@ class CatalogueIssueCode(StrEnum):
     REFRESH_INVALID_ROW = "refresh_invalid_row"
     REFRESH_MISSING_REQUIRED_FIELDS = "refresh_missing_required_fields"
     REFRESH_INVALID_SOURCE_TYPES = "refresh_invalid_source_types"
-    REFRESH_PAYLOAD_READ_FAILED = "refresh_payload_read_failed"
     REFRESH_BELOW_MINIMUM = "refresh_below_minimum"
     INVALID_STATION_ID = "invalid_station_id"
     DUPLICATE_STATION_ID = "duplicate_station_id"
@@ -190,25 +181,6 @@ def refresh_native_table(
     return WithIssues(value=stamp_native_table(source_rows, retrieved_at), issues=())
 
 
-def refresh_native_table_from_file(
-    payload_path: Path | str,
-    *,
-    retrieved_at: RetrievedAt,
-    input_kind: RefreshInputKind,
-) -> WithIssues[NativeTable]:
-    path = Path(payload_path)
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return _refresh_failure(
-            retrieved_at,
-            CatalogueIssueCode.REFRESH_PAYLOAD_READ_FAILED,
-            f"Unable to read ba_fhmzbih native payload: {path}",
-            {"path": str(path), "reason": str(exc)},
-        )
-    return refresh_native_table(payload, retrieved_at=retrieved_at, input_kind=input_kind)
-
-
 def materialize_native_table(
     payload: object,
     native_out: Path | str,
@@ -268,7 +240,7 @@ def build_catalogue(
 
 
 def build_products() -> ProductCatalog:
-    from rivretrieve._internal.providers.ba_fhmzbih.config import SERIES_MAPPINGS
+    from .config import SERIES_MAPPINGS
 
     rows = [
         product_row(PROVIDER_ID, d.product_id, d.parameter_code, SERIES_MAPPINGS[d.product_id].physical_facts())
@@ -399,9 +371,10 @@ def write_catalogue(
 ) -> None:
     """Write a catalogue using adopted build inputs and its verified native table."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.ba_fhmzbih.config import SERIES_MAPPINGS
-    from rivretrieve._internal.providers.ba_fhmzbih.config import config as source_config
-    from rivretrieve._internal.providers.ba_fhmzbih.origins import (
+
+    from .config import SERIES_MAPPINGS
+    from .config import config as source_config
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
@@ -670,33 +643,30 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--native requires --evidence-root")
     if args.build_inputs is None:
         parser.error("--out requires --build-inputs")
-    build_inputs = CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes())
-    from rivretrieve._internal.recordings import read_recording
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    if hashlib.sha256(args.series_recording.read_bytes()).hexdigest() != SERIES_RECORDING_SHA256:
-        raise FatalContractError("Bosnia source-series recording differs from the governing acquisition")
-    series_recording = read_recording(args.series_recording)
-    if series_recording.request.url != METADATA_URL:
-        raise FatalContractError("Bosnia series recording must identify the layer-20 source")
-    workbook_access = TypeAdapter(WorkbookAccessLedger).validate_json(args.workbook_access_ledger.read_bytes())
-    verify_provenance_recordings(build_acquisition_provenance(workbook_access), args.evidence_root.resolve())
-    from rivretrieve._internal.providers.ba_fhmzbih.origins import STATION_CATALOGUE_ORIGINS
+    from .catalogue_build import CATALOGUE_PLUGIN, SERIES_RECORDING_PATH, WORKBOOK_ACCESS_LEDGER_PATH
 
-    native_table = read_native_table(
-        args.native, expected_sha256=NATIVE_TABLE_SHA256, expected_byte_size=NATIVE_TABLE_BYTE_SIZE
+    evidence_root = args.evidence_root.resolve(strict=True)
+    if args.workbook_access_ledger.resolve() != (evidence_root / WORKBOOK_ACCESS_LEDGER_PATH).resolve():
+        raise FatalContractError(
+            f"--workbook-access-ledger must resolve to {WORKBOOK_ACCESS_LEDGER_PATH!r} under --evidence-root"
+        )
+    if args.series_recording.resolve() != (evidence_root / SERIES_RECORDING_PATH).resolve():
+        raise FatalContractError(f"--series-recording must resolve to {SERIES_RECORDING_PATH!r} under --evidence-root")
+    return run_catalogue_cli(
+        CATALOGUE_PLUGIN,
+        [
+            "--evidence-root",
+            str(args.evidence_root),
+            "--native",
+            str(args.native),
+            "--out",
+            str(args.out),
+            "--build-inputs",
+            str(args.build_inputs),
+        ],
     )
-    catalogue = build_catalogue(
-        native_table,
-        STATION_CATALOGUE_ORIGINS,
-        workbook_access,
-    )
-    claims = source_series_claims(
-        json.loads(series_recording.content),
-        catalogue.stations,
-        evidence="catalogue:ba_fhmzbih:source.series.layer20_discharge_identity",
-    )
-    write_catalogue(catalogue, args.out, claims, build_inputs=build_inputs, native_table=native_table)
-    return 0
 
 
 if __name__ == "__main__":
