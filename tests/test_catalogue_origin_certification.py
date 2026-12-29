@@ -350,7 +350,7 @@ def _case_frames(
     if adapter.plugin.project_native_for_origins is not None:
         case_native = adapter.plugin.project_native_for_origins(native)
     if case.native_partition is not None:
-        case_native = NativeTable(native.data.filter(pl.col("source_endpoint") == case.native_partition))
+        case_native = NativeTable(case_native.data.filter(pl.col("source_endpoint") == case.native_partition))
     station_origin = case.declarations["station_id"]
     assert isinstance(station_origin, Field)
     station_ids = case_native.data[str(station_origin.native_column)].cast(pl.String).unique()

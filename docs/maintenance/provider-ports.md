@@ -179,7 +179,7 @@ often states a licence, in seconds, where a support request would take much
 longer.
 
 [`ProviderPlugin`](../../src/rivretrieve/_internal/providers/plugin.py)
-declares `provider_id`, `catalogue_dir`, `observations`, `countries`,
+declares `provider_id`, `countries`, `catalogue`, `observations`,
 `required_credentials`, `optional_credentials`, `credential_headers`
 (`CredentialHeaderBinding`), `credential_exchange` (`CredentialExchangeBinding`),
 and `service_policies`. Its `observations` field (defined in
@@ -210,9 +210,10 @@ and the shared catalogue plugin and publication helpers:
   and publishes through `publish_catalogue_plugin` and
   [`run_catalogue_cli`](../../src/rivretrieve/_internal/catalogues/cli.py).
   Standard `generate_catalogue.py` CLI entry points delegate directly to
-  `run_catalogue_cli(CATALOGUE_PLUGIN, argv)`; only providers with extra capture or
-  materialization subcommands (`de_pegelonline`, `lv_lvgmc`, `no_nve`, `pl_imgw`)
-  wrap `run_catalogue_cli` with a thin CLI shim.
+  `run_catalogue_cli(CATALOGUE_PLUGIN, argv)`. Providers with extra capture or
+  materialization subcommands (for example `de_pegelonline`, `lv_lvgmc`, and
+  `no_nve`) wrap `run_catalogue_cli` with a thin CLI shim; `pl_imgw` invokes
+  `publish_catalogue_plugin` directly from its own CLI entry point.
   - **Convention defaults:** omit `private_declarations`, `build_code_reference`,
     `builder_declaration`, `origins_declaration`, and `metadata_fields_declaration`
     when the provider follows standard paths. The plugin resolves
@@ -223,25 +224,30 @@ and the shared catalogue plugin and publication helpers:
     `origins.py:build_acquisition_provenance`, and
     `origins.py:STATION_METADATA_FIELDS` automatically. Override only the fields
     that differ.
-  - **Lifecycle split:** keep `native_only` (producing `native.parquet` from raw
-    retained captures), `prepare_inputs` (loading verified native and supporting
-    inputs into `PreparedCatalogueInputs`), and `verify_inputs_for_publish`
-    (pre-publication checks run only during publication) separate. The CLI enforces
-    native table SHA-256 and byte-size digests unconditionally whenever `--native`
-    is passed. Use `load_verified_selection_declaration` or
+  - **Lifecycle split:** keep `native_only` (running before archive adoption from
+    raw captures alone and writing `native.parquet`), `prepare_inputs` (loading
+    verified native and supporting inputs into `PreparedCatalogueInputs`), and
+    `verify_inputs_for_publish` (pre-publication checks run only during
+    publication) separate. The CLI enforces native table SHA-256 and byte-size
+    digests unconditionally whenever `--native` is passed. Use
+    `load_verified_selection_declaration` or
     `selection_document_supporting_inputs_resolver` for multi-source
     `supporting_inputs_resolver` hooks instead of duplicating receipt checks.
   - **Source descriptions:** supply `BuiltCatalogue.source_descriptions` directly
     when building in memory, or configure `source_config_loader` and
     `source_mappings_loader` for mapped products. Use `source_describer` only when
     descriptions must be derived from the assembled `PackagedCatalogArtifact`.
-  - **Opt-in special-case hooks:** set `EvidenceScopes.adapter_scopes` when origin
-    certification requires native-table adapter scopes outside `--input-receipt`,
-    `EvidenceScopes.recording_scopes` when a provider requires retained recording
-    directories, `verify_build_inputs` for custom `CatalogueBuildInputs` checks
-    before `build`, `governing_support_resolver` for archive governing-support
-    bindings, and `project_native_for_origins` when origin certification evaluates a
-    projected native table (such as filtering fluviometric stations in `br_ana`).
+  - **Opt-in special-case hooks:** set `EvidenceScopes.adapter_scopes` to override
+    the scopes staged when origin-gate adapter tests invoke `prepare_inputs` (for
+    example, `us_usgs` staging only its handoff directory). Set
+    `EvidenceScopes.recording_scopes` on non-`uses_input_receipt` providers whose
+    retained recording directories differ from `certification_scopes` (for example,
+    `br_ana` and `fr_hydroportail`; otherwise `recording_scopes` falls back to
+    `certification_scopes`). Set `verify_build_inputs` for custom
+    `CatalogueBuildInputs` checks before `build`, `governing_support_resolver` for
+    archive governing-support bindings, and `project_native_for_origins` when
+    origin certification evaluates a projected native table (such as filtering
+    fluviometric stations in `br_ana`).
 - **Publication and verification:** `publish_catalogue_plugin` delegates to
   `publish_catalogue_dir` and `build_catalogue_metadata(..., extra_files=...)` in
   [`publication.py`](../../src/rivretrieve/_internal/catalogues/publication.py),
