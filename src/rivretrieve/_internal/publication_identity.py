@@ -12,7 +12,6 @@ from types import MappingProxyType
 _REQUIRED_PUBLICATION_SERVICES: Mapping[str, tuple[str, str]] = MappingProxyType(
     {
         "fr_hubeau": ("publication_service", "hubeau"),
-        "usgs_nwis": ("usgs_publication_service", "usgs-waterdata-v1"),
     }
 )
 

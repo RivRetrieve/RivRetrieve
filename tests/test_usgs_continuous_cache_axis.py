@@ -61,7 +61,7 @@ class _Spans:
 
 
 def test_public_continuous_offset_boundaries_persist_refresh_and_reuse(monkeypatch, tmp_path):
-    selected = rr.find(provider="usgs_nwis", station=STATION, quantity="discharge")
+    selected = rr.find(provider="us_usgs", station=STATION, quantity="discharge")
     continuous = next(item for item in selected.series if item.product_id == "discharge_instantaneous")
     selected = rr.pick(selected, series_id=continuous.series_id)
 
@@ -78,7 +78,7 @@ def test_public_continuous_offset_boundaries_persist_refresh_and_reuse(monkeypat
     assert set(first.data["time_zone"]) == {"+03:00", "-05:00"}
     assert len(set(first.data["facts_id"])) == 1
     stored = pl.concat(
-        [pl.read_parquet(path) for path in (tmp_path / "usgs_nwis/store").rglob("product=*/year=*/rows.parquet")]
+        [pl.read_parquet(path) for path in (tmp_path / "us_usgs/store").rglob("product=*/year=*/rows.parquet")]
     )
     assert_frame_equal(
         stored.select("time", "time_zone").sort("time"), first.data.select("time", "time_zone").sort("time")
@@ -99,7 +99,7 @@ def test_public_continuous_offset_boundaries_persist_refresh_and_reuse(monkeypat
 
 @pytest.mark.parametrize("failed_span", [0, 1])
 def test_public_single_successful_utc_span_validates_native_offset_rows(monkeypatch, tmp_path, failed_span):
-    selected = rr.find(provider="usgs_nwis", station=STATION, quantity="discharge")
+    selected = rr.find(provider="us_usgs", station=STATION, quantity="discharge")
     continuous = next(item for item in selected.series if item.product_id == "discharge_instantaneous")
     selected = rr.pick(selected, series_id=continuous.series_id)
     transport = _Spans(continuous.identity.published_id)
@@ -115,7 +115,7 @@ def test_public_single_successful_utc_span_validates_native_offset_rows(monkeypa
     assert partial.data.height == 1
     assert partial.data["time_zone"].to_list() == (["-05:00"] if failed_span == 0 else ["+03:00"])
     stored = pl.concat(
-        [pl.read_parquet(path) for path in (tmp_path / "usgs_nwis/store").rglob("product=*/year=*/rows.parquet")]
+        [pl.read_parquet(path) for path in (tmp_path / "us_usgs/store").rglob("product=*/year=*/rows.parquet")]
     )
     assert_frame_equal(stored.select("time", "time_zone"), partial.data.select("time", "time_zone"))
     assert_frame_equal(fetch("reuse").data, partial.data)
@@ -123,7 +123,7 @@ def test_public_single_successful_utc_span_validates_native_offset_rows(monkeypa
 
 
 def test_public_all_series_completed_spans_reuse_complete_inventory_union(monkeypatch, tmp_path):
-    selected = rr.find(provider="usgs_nwis", station=STATION, quantity="discharge", temporal_support="instantaneous")
+    selected = rr.find(provider="us_usgs", station=STATION, quantity="discharge", temporal_support="instantaneous")
     assert len(selected.series) == 1
     transport = _Spans(selected.series[0].identity.published_id)
     transport.second_series_id = "authored-new-series-in-second-span"
@@ -143,7 +143,7 @@ def test_public_all_series_completed_spans_reuse_complete_inventory_union(monkey
 
 @pytest.mark.parametrize("changed_fact", ["unit", "statistic"])
 def test_public_continuous_fact_changes_across_spans_keep_all_source_facts(monkeypatch, tmp_path, changed_fact):
-    selected = rr.find(provider="usgs_nwis", station=STATION, quantity="discharge")
+    selected = rr.find(provider="us_usgs", station=STATION, quantity="discharge")
     continuous = next(item for item in selected.series if item.product_id == "discharge_instantaneous")
     selected = rr.pick(selected, series_id=continuous.series_id)
     transport = _Spans(continuous.identity.published_id)
@@ -165,7 +165,7 @@ def test_public_continuous_fact_changes_across_spans_keep_all_source_facts(monke
 
 
 def test_public_narrow_inventory_refresh_cannot_hide_new_series_in_broad_reuse(monkeypatch, tmp_path):
-    selected = rr.find(provider="usgs_nwis", station=STATION, quantity="discharge", temporal_support="instantaneous")
+    selected = rr.find(provider="us_usgs", station=STATION, quantity="discharge", temporal_support="instantaneous")
     original = _Spans(selected.series[0].identity.published_id)
 
     class Publication:
@@ -212,7 +212,7 @@ def test_public_failed_refresh_partial_recovery_and_full_recovery_do_not_replay_
 
     from rivretrieve._internal.issues import IssuePolicyError
 
-    selected = rr.find(provider="usgs_nwis", station=STATION, quantity="discharge")
+    selected = rr.find(provider="us_usgs", station=STATION, quantity="discharge")
     continuous = next(item for item in selected.series if item.product_id == "discharge_instantaneous")
     selected = rr.pick(selected, series_id=continuous.series_id)
     transport = _Spans(continuous.identity.published_id)
@@ -272,7 +272,7 @@ def test_public_yearly_acquisition_bounds_include_padding_and_leap_day(
 ):
     from tests.test_usgs_observation_acquisition import Transport
 
-    selected = rr.find(provider="usgs_nwis", station=STATION, quantity=quantity, temporal_support="instantaneous")
+    selected = rr.find(provider="us_usgs", station=STATION, quantity=quantity, temporal_support="instantaneous")
     identifier = selected.series[0].identity.published_id
     stamps = [
         ["2000-02-29T12:00:00Z", "2000-12-30T23:59:59.999999Z"],

@@ -2,15 +2,29 @@
 
 from datetime import UTC, datetime
 
+import polars as pl
 import pytest
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionRecord,
+    ArchiveMemberReference,
+    CatalogueBuildInputs,
+    CodeReference,
     MaterialIdentity,
     NativeTableIdentity,
     RecordingReference,
+    RetainedInputUse,
+    verified_provider_terms,
 )
-from rivretrieve._internal.providers.usgs_nwis import origins
+from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+from rivretrieve._internal.catalogues.native import NativeTable
+from rivretrieve._internal.catalogues.schemas import (
+    STATION_CATALOG_SCHEMA,
+    STATION_PRODUCT_CATALOG_SCHEMA,
+)
+from rivretrieve._internal.providers.us_usgs import generate_catalogue as generator
+from rivretrieve._internal.providers.us_usgs import origins
+from rivretrieve._internal.providers.us_usgs.catalogue_series import modern_source_descriptions
 
 
 def selected_graph():
@@ -55,7 +69,6 @@ def selected_graph():
         records,
         role_acquisitions={
             "modern_monitoring_locations": ("original-0", "original-1"),
-            "legacy_series_claims": ("original-0", "original-1"),
             "modern_series": ("original-0",),
             "retained_historical_metadata": ("original-1",),
         },
@@ -82,30 +95,13 @@ def test_two_original_events_support_stable_roles_and_direct_metadata_leaves():
     assert name.source_facts == tuple(ref.fact for ref in modern.transformation.external_inputs)
     assert bindings["source.station.baseline_identity"].acquisition_id == "baseline-git"
     assert "source.station.nwis_identity_location_datum" not in graph.fact_universe
+    assert "selected.legacy_series_claims" not in graph.fact_universe
 
 
-@pytest.mark.parametrize("agreeing_station", [False, True])
-def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch, agreeing_station):
-    import polars as pl
-
-    from rivretrieve._internal.acquisition_provenance import (
-        ArchiveMemberReference,
-        CatalogueBuildInputs,
-        CodeReference,
-        RetainedInputUse,
-    )
-    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
-    from rivretrieve._internal.catalogues.native import NativeTable
-    from rivretrieve._internal.catalogues.schemas import (
-        STATION_CATALOG_SCHEMA,
-        STATION_PRODUCT_CATALOG_SCHEMA,
-    )
-    from rivretrieve._internal.providers.usgs_nwis import generate_catalogue as generator
-    from rivretrieve._internal.providers.usgs_nwis.catalogue_series import modern_source_descriptions
-
+def test_two_event_graph_publishes_and_loads_pure_wdfn_catalogue(tmp_path, monkeypatch):
     graph = selected_graph()
     stations = pl.DataFrame(
-        [("usgs_nwis", "001", 40.0, -75.0, "EPSG:4326")], schema=STATION_CATALOG_SCHEMA.polars_schema, orient="row"
+        [("us_usgs", "001", 40.0, -75.0, "EPSG:4326")], schema=STATION_CATALOG_SCHEMA.polars_schema, orient="row"
     )
     modern = NativeTable(
         pl.DataFrame(
@@ -175,50 +171,6 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
             },
         )
     )
-    legacy = NativeTable(
-        pl.DataFrame(
-            {
-                "site_no": ["001"],
-                "agency_cd": ["USGS"],
-                "drain_area_va": ["2"],
-                "contrib_drain_area_va": [""],
-                "alt_va": ["3"],
-                "alt_datum_cd": ["NAVD88"],
-                "data_type_cd": [["dv"]],
-                "parm_cd": [["00060"]],
-                "stat_cd": [["00003"]],
-                "ts_id": [["legacy-17"]],
-                "loc_web_ds": [["source description"]],
-                "retrieved_at": [datetime(2026, 1, 1, tzinfo=UTC)],
-            }
-        )
-    )
-
-    legacy = NativeTable(
-        pl.concat(
-            [
-                legacy.data.with_columns(pl.lit("720.00").alias("drain_area_va")),
-                legacy.data.with_columns(pl.lit("720.0").alias("drain_area_va")),
-            ]
-        )
-    )
-
-    if agreeing_station:
-        stations = pl.concat([stations, stations.with_columns(pl.lit("002").alias("station_id"))])
-        modern = NativeTable(
-            pl.concat(
-                [
-                    modern.data,
-                    modern.data.with_columns(
-                        pl.lit("002").alias("station_id"),
-                        pl.lit("002").alias("monitoring_location_number"),
-                        pl.lit("USGS-002").alias("monitoring_location_id"),
-                        pl.lit("USGS-002").alias("id"),
-                    ),
-                ]
-            )
-        )
-        legacy = NativeTable(pl.concat([legacy.data, legacy.data.head(1).with_columns(pl.lit("002").alias("site_no"))]))
 
     def code(path, symbol):
         return CodeReference(
@@ -228,7 +180,7 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
             symbol=symbol,
         )
 
-    prefix = "src/rivretrieve/_internal/providers/usgs_nwis/"
+    prefix = "src/rivretrieve/_internal/providers/us_usgs/"
     declarations = tuple(
         code(prefix + path, symbol)
         for path, symbol in [
@@ -256,12 +208,12 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
         role="derived_input",
     )
     build = CatalogueBuildInputs(
-        build=code(prefix + "generate_catalogue.py", "main"),
+        build=code(prefix + "generate_catalogue.py", "write_catalogue"),
         declarations=declarations,
         inputs=(RetainedInputUse(reference=reference, usage="native_table", facts=direct),),
     )
     provider = {
-        "provider_id": "usgs_nwis",
+        "provider_id": "us_usgs",
         "name": "Synthetic",
         "live_stations": False,
         "live_products": False,
@@ -271,7 +223,7 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
         "license": None,
         "citation": None,
     }
-    catalogue = generator.GeneratedUsgsNwisCatalogue(
+    catalogue = generator.GeneratedUsUsgsCatalogue(
         provider_info=provider,
         products=generator.build_products(),
         stations=stations,
@@ -295,18 +247,12 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
         ),
     )
     generator.write_catalogue(
-        catalogue, tmp_path, build_inputs=build, native_table=modern, acquisition_provenance=graph, legacy_table=legacy
+        catalogue, tmp_path, build_inputs=build, native_table=modern, acquisition_provenance=graph
     )
     loaded = load_packaged_catalogue_artifact(tmp_path)
     claims = pl.read_parquet(tmp_path / "series_claims.parquet")
-    assert claims["published_id"].to_list() == ["legacy-17"] * (2 if agreeing_station else 1)
-    assert claims.filter(pl.col("station_id") == "001")["evidence"].to_list() == [
-        [
-            "catalogue:usgs_nwis:source.legacy_series_claims.input_0",
-            "catalogue:usgs_nwis:source.legacy_series_claims.input_1",
-        ]
-    ]
-    assert loaded.provider_info["provider_id"] == "usgs_nwis"
+    assert claims.height == 0
+    assert loaded.provider_info["provider_id"] == "us_usgs"
     metadata = pl.read_parquet(tmp_path / "station_metadata.parquet")
     row_001 = metadata.filter(pl.col("station_id") == "001").row(0, named=True)
     assert row_001["drainage_area"] == pytest.approx(2.0)
@@ -317,35 +263,32 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
     import rivretrieve as rr
     import rivretrieve._internal.discovery as discovery
     from rivretrieve._internal.catalogues.store import DiskCatalogueStore
+    from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
     from rivretrieve._internal.registry import ProviderRegistry
     from rivretrieve._internal.selection import _Selection
-    from rivretrieve._internal.source_series import SeriesScope
+    from rivretrieve._internal.source_series import SeriesScope, SourceSeries
 
     test_registry = ProviderRegistry()
-    test_registry.register_lazy("usgs_nwis", DiskCatalogueStore("usgs_nwis", tmp_path))
+    test_registry.register_lazy("us_usgs", DiskCatalogueStore("us_usgs", tmp_path))
     monkeypatch.setattr(discovery, "_registry", test_registry)
     monkeypatch.setattr(discovery, "_ensure_default_providers_registered", lambda: None)
-    from rivretrieve._internal.source_series import SourceSeries
-
     description = catalogue.source_descriptions.descriptions[0]
     series = SourceSeries(
-        provider_id="usgs_nwis",
+        provider_id="us_usgs",
         station_id="001",
         product_id=description.product_id,
         series_id=description.series_id,
         identity=description.identity,
         facts=description.facts,
     )
-    selection = _Selection(scope=SeriesScope(provider_ids=("usgs_nwis",)), known_series=(series,))
+    selection = _Selection(scope=SeriesScope(provider_ids=("us_usgs",)), known_series=(series,))
     fields = rr.metadata_fields(selection)
     assert fields.filter(pl.col("source_field") == "contributing_drainage_area").height == 1
     summary = rr.metadata(selection, extra=True)
     assert summary.select("latitude", "longitude").rows() == [(40.0, -75.0)]
     assert summary.row(0, named=True)["drainage_area"] == pytest.approx(2.0)
     assert summary["elevation_m"].to_list() == [pytest.approx(3.0 * 0.3048)]
-    descriptor = rr.describe("usgs_nwis")
-    from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
-
+    descriptor = rr.describe("us_usgs")
     expected_terms = {
         statement.kind: statement.exact_text
         for statement in graph.source_records[0].statements
@@ -358,31 +301,28 @@ def test_two_event_graph_publishes_and_loads_legacy_claims(tmp_path, monkeypatch
     assert any(item["contentUrl"] == "provenance_facts.parquet" for item in descriptor["distribution"])
 
 
-def test_selected_graph_keeps_historical_and_current_observation_routes_independent():
+def test_selected_graph_uses_only_modern_waterdata_observation_routes():
     graph = selected_graph()
-    source = next(source for source in graph.source_records if source.source_id == "usgs_nwis")
+    source = next(source for source in graph.source_records if source.source_id == "us_usgs")
+    assert source.operator == "Water Data for the Nation"
     acquisitions = {item.acquisition_id: item for item in source.acquisitions}
     bindings = {fact: binding for binding in graph.fact_bindings for fact in binding.facts}
-    assert bindings["source.observation.nwis_values_qualifiers_and_timestamps"].acquisition_id == "observation_request"
+    assert "observation_request" not in acquisitions
+    assert "source.observation.nwis_values_qualifiers_and_timestamps" not in bindings
     assert (
         bindings["source.observation.modern_values_qualifiers_and_timestamps"].acquisition_id
         == "modern_observation_request"
-    )
-    assert acquisitions["observation_request"].requested_from == (
-        "https://waterservices.usgs.gov/nwis/dv/",
-        "https://waterservices.usgs.gov/nwis/iv/",
     )
     assert acquisitions["modern_observation_request"].requested_from == (
         "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items",
         "https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous/items",
     )
+    assert "waterservices.usgs.gov" not in graph.model_dump_json()
 
 
 def test_selected_provider_terms_depend_only_on_usgs_issuer():
-    from rivretrieve._internal.acquisition_provenance import verified_provider_terms
-
     graph = selected_graph()
-    source = next(source for source in graph.source_records if source.source_id == "usgs_nwis")
+    source = next(source for source in graph.source_records if source.source_id == "us_usgs")
     expected = {
         statement.kind: statement.exact_text
         for statement in source.statements
@@ -393,5 +333,5 @@ def test_selected_provider_terms_depend_only_on_usgs_issuer():
     for kind in expected:
         binding = next(binding for binding in graph.fact_bindings if f"provider.{kind}" in binding.facts)
         assert [(ref.source_id, ref.fact) for ref in binding.transformation.external_inputs] == [
-            ("usgs_nwis", f"source.usgs.{kind}_statement")
+            ("us_usgs", f"source.usgs.{kind}_statement")
         ]

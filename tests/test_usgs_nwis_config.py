@@ -20,13 +20,13 @@ from rivretrieve._internal.engine import (
     ZoneValue,
 )
 from rivretrieve._internal.primitives import ProductId
+from rivretrieve._internal.providers.plugin import load_native_plugin
 from rivretrieve._internal.providers.registration import LiveStages
-from rivretrieve._internal.providers.usgs_nwis.config import (
-    UsgsNwisSourceCoordinates,
+from rivretrieve._internal.providers.us_usgs.config import (
+    UsUsgsSourceCoordinates,
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.usgs_nwis.declaration import declaration
 
 
 def test_config_declares_all_six_usgs_products() -> None:
@@ -45,7 +45,7 @@ def test_config_declares_all_six_usgs_products() -> None:
         product = declared.products[ProductId(product_id)]
         assert isinstance(product.coordinates, SourceCoordinates)
         coordinates = product.coordinates.value
-        assert isinstance(coordinates, UsgsNwisSourceCoordinates)
+        assert isinstance(coordinates, UsUsgsSourceCoordinates)
         assert coordinates.endpoint == endpoint
         assert coordinates.parameter_code == parameter_code
         assert coordinates.statistic_code == statistic_code
@@ -73,14 +73,15 @@ def test_usgs_window_declarations_match_each_modern_collection() -> None:
         expected = daily if coordinates.endpoint == "daily" else continuous
         assert declarations.products[product_id] == expected
         assert declarations.products[product_id].size == (None if coordinates.endpoint == "daily" else 365)
-    assert isinstance(declaration.observations, LiveStages)
-    assert declaration.observations.stages.window_declarations is declarations
+    plugin = load_native_plugin("us_usgs", eager_stages=True)
+    assert isinstance(plugin.observations, LiveStages)
+    assert plugin.observations.stages.window_declarations is declarations
 
 
 def test_usgs_source_coordinates_are_named_immutable_and_slotted() -> None:
-    coordinates = UsgsNwisSourceCoordinates("daily", "00060", "00003")
+    coordinates = UsUsgsSourceCoordinates("daily", "00060", "00003")
 
-    assert isinstance(coordinates, UsgsNwisSourceCoordinates)
+    assert isinstance(coordinates, UsUsgsSourceCoordinates)
     assert coordinates.endpoint == "daily"
     assert coordinates.parameter_code == "00060"
     assert coordinates.statistic_code == "00003"
@@ -114,13 +115,13 @@ def test_usgs_source_coordinates_reject_incomplete_or_invalid_values(
     args: tuple[object, ...],
     exception: type[Exception],
 ) -> None:
-    constructor = cast(Any, UsgsNwisSourceCoordinates)
+    constructor = cast(Any, UsUsgsSourceCoordinates)
     with pytest.raises(exception):
         constructor(*args)
 
 
 def test_product_and_provider_declarations_reject_incomplete_or_invalid_values() -> None:
-    coordinates = UsgsNwisSourceCoordinates("continuous", "00060", None)
+    coordinates = UsUsgsSourceCoordinates("continuous", "00060", None)
     source_coordinates = SourceCoordinates(coordinates)
     product = ProductConfig(
         coordinates=source_coordinates,

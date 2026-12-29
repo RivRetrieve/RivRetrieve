@@ -1,0 +1,139 @@
+"""Build modern executable USGS Water Data catalogue series descriptions."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+
+from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
+
+from .config import UsUsgsSourceCoordinates
+from .metadata import source_series
+from .plugin import PROVIDER_ID
+
+MODERN_PRODUCT_ROUTES = {
+    ("00060", "Daily", "00003"): "discharge_daily_mean",
+    ("00065", "Daily", "00003"): "stage_daily_mean",
+    ("00065", "Daily", "00001"): "stage_daily_max",
+    ("00065", "Daily", "00002"): "stage_daily_min",
+    **{
+        (parameter, "Points", statistic): product
+        for parameter, product in (("00060", "discharge_instantaneous"), ("00065", "stage_instantaneous"))
+        for statistic in ("00011", None)
+    },
+}
+
+
+def modern_product(properties: Mapping[str, object]) -> str | None:
+    """Select supported computations without treating event maxima as instantaneous."""
+    parameter = properties.get("parameter_code")
+    period = properties.get("computation_period_identifier")
+    statistic = properties.get("statistic_id")
+    if "statistic_id" not in properties or not isinstance(properties.get("computation_identifier"), str):
+        raise ValueError("Missing or malformed modern metadata computation coordinates")
+    if (
+        not isinstance(parameter, str)
+        or not isinstance(period, str)
+        or (statistic is not None and not isinstance(statistic, str))
+    ):
+        raise ValueError("Malformed modern metadata product coordinates")
+    product = MODERN_PRODUCT_ROUTES.get((parameter, period, statistic))
+    if product is None:
+        return None
+    computation = properties.get("computation_identifier")
+    if period == "Points" and statistic is None and computation == "Max At Event Time":
+        return None
+    expected = (
+        {"00003": "Mean", "00001": "Max", "00002": "Min"}.get(statistic or "")
+        if period == "Daily"
+        else "Instantaneous"
+        if statistic == "00011"
+        else "Unknown"
+    )
+    if computation != expected:
+        raise ValueError("Unresolved modern metadata computation for supported route")
+    return product
+
+
+def modern_source_descriptions(
+    features: Iterable[Mapping[str, object]],
+    monitoring_locations: Mapping[str, str],
+) -> SourceDescriptions:
+    """Describe supported published series at selected modern monitoring locations."""
+    stations = {location: station for station, location in monitoring_locations.items()}
+    result = {}
+    for properties in features:
+        location = properties.get("monitoring_location_id")
+        if not isinstance(location, str):
+            raise ValueError("Missing or malformed monitoring_location_id")
+        station = stations.get(location)
+        if station is None:
+            continue
+        parameter = properties.get("parameter_code")
+        period = properties.get("computation_period_identifier")
+        statistic = properties.get("statistic_id")
+        if (
+            not isinstance(parameter, str)
+            or not isinstance(period, str)
+            or (statistic is not None and not isinstance(statistic, str))
+        ):
+            raise ValueError("Malformed modern metadata product coordinates")
+        product = modern_product(properties)
+        if product is None:
+            continue
+        coordinates = UsUsgsSourceCoordinates(
+            "daily" if period == "Daily" else "continuous",
+            parameter,
+            statistic if period == "Daily" else None,
+        )
+        series = source_series(
+            properties, station, product, coordinates, metadata=True, monitoring_location_id=location
+        )
+        description = SourceDescription(
+            product_id=product,
+            station_id=station,
+            series_id=series.series_id,
+            identity=series.identity,
+            variant=series.variant,
+            facts=series.facts,
+        )
+        if series.series_id in result:
+            raise ValueError(f"Duplicate modern metadata series {series.variant}")
+        result[series.series_id] = description
+    return SourceDescriptions(
+        provider_id=str(PROVIDER_ID),
+        descriptions=tuple(sorted(result.values(), key=lambda item: (item.station_id, item.product_id, item.variant))),
+    )
+
+
+def retain_source_descriptions(
+    current: SourceDescriptions,
+    historical: SourceDescriptions,
+    published_ids: tuple[str, ...],
+    monitoring_locations: Mapping[str, str],
+) -> SourceDescriptions:
+    """Retain only explicitly selected historical series absent from current metadata.
+
+    The complete historical descriptors stay unchanged, including physical facts
+    and identity evidence. Publication records the selected historical acquisition
+    separately in the catalogue provenance.
+    """
+    if len(set(published_ids)) != len(published_ids):
+        raise ValueError("Historical series selection contains duplicate published IDs")
+    current_ids = {item.identity.published_id for item in current.descriptions}
+    if current_ids.intersection(published_ids):
+        raise ValueError("Historical series selection overlaps current metadata")
+    selected = [item for item in historical.descriptions if item.identity.published_id in published_ids]
+    if len(selected) != len(published_ids) or {item.identity.published_id for item in selected} != set(published_ids):
+        raise ValueError("Historical series selection does not resolve exactly")
+    if any(item.station_id not in monitoring_locations for item in selected):
+        raise ValueError("Historical series station is absent from selected native inventory")
+    return current.model_copy(
+        update={
+            "descriptions": tuple(
+                sorted(
+                    (*current.descriptions, *selected),
+                    key=lambda item: (item.station_id, item.product_id, item.variant),
+                )
+            )
+        }
+    )

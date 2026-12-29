@@ -27,20 +27,11 @@ from rivretrieve._internal.providers.plugin import load_all_provider_plugins
 from rivretrieve._internal.providers.registration import CatalogueOnly
 
 BOUNDARIES = "https://naturalearth.s3.amazonaws.com/50m_cultural/ne_50m_admin_0_countries.zip"
-_LEGACY_PROVIDER_COUNTRY = {
-    "usgs_nwis": "USA",
-}
 
 
 def provider_countries() -> dict[str, tuple[str, ...]]:
-    """Resolve ISO-3 country codes per built-in provider from plugins, falling back only for unmigrated providers."""
-    mapping: dict[str, tuple[str, ...]] = {}
-    for plugin in load_all_provider_plugins():
-        if plugin.countries:
-            mapping[plugin.provider_id] = plugin.countries
-        else:
-            mapping[plugin.provider_id] = (_LEGACY_PROVIDER_COUNTRY[plugin.provider_id],)
-    return mapping
+    """Resolve ISO-3 country codes per built-in provider from plugins."""
+    return {plugin.provider_id: plugin.countries for plugin in load_all_provider_plugins()}
 
 
 PROVIDER_COUNTRIES: dict[str, tuple[str, ...]] = provider_countries()

@@ -1,9 +1,6 @@
 """USGS provider introduction, replayed from its dated live public-API receipts."""
 
-import hashlib
-import json
 import re
-from datetime import datetime
 from pathlib import Path
 
 import polars as pl
@@ -12,49 +9,30 @@ import pytest
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-from rivretrieve._internal.transport import HttpMethod, TransportResponse
-from tests.usgs_modern_recordings import coordinates
+from tests.usgs_modern_recordings import ModernReplay
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = ROOT / "docs/providers/usgs_nwis.md"
+PAGE = ROOT / "docs/providers/us_usgs.md"
 
 
-@pytest.mark.recorded("docs/verification/usgs-provider")
+@pytest.mark.recorded("tests/test_data/usgs_modern_skip_geometry")
 def test_usgs_provider_page_exact_snippets_and_displayed_outputs(retained_evidence_root, monkeypatch, capsys):
-    recordings = {}
-    for path in (retained_evidence_root / "docs/verification/usgs-provider").glob("*-receipt-*-origin.json"):
-        origin = json.loads(path.read_text())
-        content = path.with_name(path.name.replace("-origin", "")).read_bytes()
-        assert hashlib.sha256(content).hexdigest() == origin["sha256"]
-        recordings[coordinates(origin["url"], origin["request_parameters"])] = (origin, content)
-    calls = []
-
-    class Replay:
-        def send(self, request):
-            assert request.method is HttpMethod.GET
-            key = coordinates(request.url, request.params)
-            assert key in recordings, f"No exact documentation recording for {key}"
-            origin, content = recordings[key]
-            calls.append(key)
-            return TransportResponse(
-                content=content,
-                status_code=origin["status_code"],
-                retrieved_at=datetime.fromisoformat(origin["retrieved_at"]),
-                content_type=origin["content_type"],
-                url=request.url,
-                request_parameters=request.params or {},
-            )
-
-    monkeypatch.setattr(discovery, "HttpClient", Replay)
+    replay = ModernReplay(
+        "daily-07374000-discharge-mean",
+        "daily-02196000-2000-all",
+        "daily-02196000-2000-current",
+        evidence_root=retained_evidence_root,
+    )
+    monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
     namespace = {}
     examples = re.findall(r"```python\n(.*?)```\s+Output:\s+```text\n(.*?)```", PAGE.read_text(), re.S)
     assert len(examples) == 4
     for code, output in examples:
         exec(compile(code, str(PAGE), "exec"), namespace)
         assert capsys.readouterr().out == output
-    assert len(calls) == 3
+    assert len(replay.calls) == 3
     all_result = namespace["all_result"]
     chosen_result = namespace["chosen_result"]
     chosen_id = chosen_result.data["series_id"].unique().item()
@@ -73,7 +51,7 @@ def test_usgs_provider_offline_prevalence_and_singleton(monkeypatch):
         raise AssertionError("Packaged inspection must remain offline")
 
     monkeypatch.setattr(discovery, "HttpClient", forbidden)
-    frame = rr.series(rr.find(provider="usgs_nwis"))
+    frame = rr.series(rr.find(provider="us_usgs"))
     groups = frame.group_by("station_id", "quantity", "frequency", "statistic").agg(
         pl.col("variant").n_unique().alias("series_count")
     )
@@ -84,7 +62,5 @@ def test_usgs_provider_offline_prevalence_and_singleton(monkeypatch):
     )
     assert daily.height == 25335
     assert daily.filter(pl.col("series_count") > 1).height == 147
-    singleton = rr.find(
-        provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean"
-    )
+    singleton = rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
     assert rr.series(singleton)["variant"].to_list() == ["c9d823a2491f4b639656a11b35a7625d"]

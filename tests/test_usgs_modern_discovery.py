@@ -23,7 +23,7 @@ def test_offline_discovery_exposes_both_siblings_and_exact_descriptions(monkeypa
         ("02196000", {"0df18b246e8f48ec8e6547a92070e94a", "4d186669708e4dc18f84d271efb953a1"}),
     ):
         selection = rr.find(
-            provider="usgs_nwis", station=station, quantity="discharge", frequency="P1D", statistic="mean"
+            provider="us_usgs", station=station, quantity="discharge", frequency="P1D", statistic="mean"
         )
         assert {item.variant for item in selection.series} == expected
         assert all(item.identity.description is None for item in selection.series)
@@ -35,7 +35,7 @@ def test_offline_discovery_exposes_both_siblings_and_exact_descriptions(monkeypa
 
 @pytest.mark.recorded("tests/test_data/usgs_modern_skip_geometry")
 def test_v1_pagination_keeps_exact_pages_clips_and_reuses_all(monkeypatch, tmp_path, retained_evidence_root):
-    fetch_module = importlib.import_module("rivretrieve._internal.providers.usgs_nwis.fetch")
+    fetch_module = importlib.import_module("rivretrieve._internal.providers.us_usgs.fetch")
     original = fetch_module._request
 
     def small_page(*args, **kwargs):
@@ -49,9 +49,7 @@ def test_v1_pagination_keeps_exact_pages_clips_and_reuses_all(monkeypatch, tmp_p
     replay = ModernReplay(*names, evidence_root=retained_evidence_root)
     monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path))
-    selection = rr.find(
-        provider="usgs_nwis", station="02196000", quantity="discharge", frequency="P1D", statistic="mean"
-    )
+    selection = rr.find(provider="us_usgs", station="02196000", quantity="discharge", frequency="P1D", statistic="mean")
     result = rr.fetch(selection, start="2000-01-01", end="2000-01-07", receipts=True, cache="reuse", on_issue="raise")
     assert result.data.height == 14
     assert result.data["series_id"].n_unique() == 2
@@ -69,14 +67,14 @@ def test_unknown_continuous_statistic_is_broad_compatible_not_instantaneous(
     retained_evidence_root, monkeypatch, tmp_path
 ):
     station = "02246518"
-    selection = rr.find(provider="usgs_nwis", station=station, quantity="discharge")
+    selection = rr.find(provider="us_usgs", station=station, quantity="discharge")
     unknown = tuple(
         item
         for item in selection.series
         if item.product_id == "discharge_instantaneous" and item.facts[0].statistic.value is None
     )
     assert unknown
-    assert not rr.find(provider="usgs_nwis", station=station, quantity="discharge", statistic="instantaneous").series
+    assert not rr.find(provider="us_usgs", station=station, quantity="discharge", statistic="instantaneous").series
     replay = ModernReplay("continuous-02246518-2015-start", evidence_root=retained_evidence_root)
     calls = []
 
@@ -127,9 +125,7 @@ def test_unrestricted_snapshot_does_not_hide_newly_encountered_real_identity(
     """Authored older-inventory control; the replayed publisher response is untouched."""
     from dataclasses import replace
 
-    complete = rr.find(
-        provider="usgs_nwis", station="02196000", quantity="discharge", frequency="P1D", statistic="mean"
-    )
+    complete = rr.find(provider="us_usgs", station="02196000", quantity="discharge", frequency="P1D", statistic="mean")
     retained = tuple(item for item in complete.known_series if item.variant == "0df18b246e8f48ec8e6547a92070e94a")
     snapshot = replace(
         complete,
@@ -165,8 +161,8 @@ def test_public_daily_access_preserves_unknown_station_coordinates(monkeypatch, 
     from rivretrieve._internal.registry import _registry
     from tests.test_usgs_observation_acquisition import STATION, Transport, feature, page
 
-    rr.find(provider="usgs_nwis", station=STATION)
-    handle = _registry.get("usgs_nwis")
+    rr.find(provider="us_usgs", station=STATION)
+    handle = _registry.get("us_usgs")
     stations = handle._artifact.stations.with_columns(
         pl.when(pl.col("station_id") == STATION).then(None).otherwise(pl.col(name)).alias(name)
         for name in ("latitude", "longitude")
@@ -175,13 +171,13 @@ def test_public_daily_access_preserves_unknown_station_coordinates(monkeypatch, 
     )
     artifact = replace(handle._artifact, stations=stations)
     store = MemoryCatalogueStore(artifact)
-    record = _registry._providers["usgs_nwis"]
+    record = _registry._providers["us_usgs"]
     monkeypatch.setitem(
         _registry._providers,
-        "usgs_nwis",
+        "us_usgs",
         replace(record, catalogue_store=store, handle=replace(handle, _catalogue_store=store)),
     )
-    selected = rr.find(provider="usgs_nwis", station=STATION, quantity="discharge", frequency="P1D", statistic="mean")
+    selected = rr.find(provider="us_usgs", station=STATION, quantity="discharge", frequency="P1D", statistic="mean")
     assert [(loc.latitude, loc.longitude, loc.crs) for loc in selected.locations] == [(None, None, "unknown")]
     series = selected.series[0]
     selected = rr.pick(selected, series_id=series.series_id)

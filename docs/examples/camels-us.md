@@ -23,7 +23,7 @@ Python blocks below in order in the same session. Retrieval needs network access
 no required credentials; for larger multi-gauge downloads, you can set an optional
 `USGS_API_KEY` for higher rate limits (see
 [Supplied credentials](../usage.md#supplied-credentials) and the
-[USGS provider page](../providers/usgs_nwis.md)). Keep gauge identifiers as strings
+[USGS provider page](../providers/us_usgs.md)). Keep gauge identifiers as strings
 so their leading zeros survive.
 
 `find` filters the packaged catalogue, `pick` keeps our three gauges and `fetch`
@@ -33,7 +33,7 @@ everything up to the latest day USGS has published.
 ```python
 import rivretrieve as rr
 
-gauges = rr.find(provider="usgs_nwis", quantity="discharge", frequency="P1D", statistic="mean")
+gauges = rr.find(provider="us_usgs", quantity="discharge", frequency="P1D", statistic="mean")
 camels = rr.pick(gauges, station=["01013500", "01022500", "01030500"])
 result = rr.fetch(camels, start="2015-01-01", end="2026-09-30")
 
@@ -187,7 +187,7 @@ Before putting both on one axis, remember:
 - CAMELS and the numbers above both come from USGS, but CAMELS is a frozen
   version. USGS can revise past values, so the two can differ for the same day.
 - Recent values are provisional and USGS may revise them (see the
-  [provider page](../providers/usgs_nwis.md)).
+  [provider page](../providers/us_usgs.md)).
 - Check units and the daily time definition on both sides.
 
 Save the table with `result.data.write_parquet("usgs_daily.parquet")`. To keep the
@@ -202,7 +202,7 @@ The [usage guide](../usage.md) explains issues, time handling and cache reuse.
 USGS-produced data are in the
 [U.S. Public Domain](https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits),
 so you can plot and share them, figures included. USGS asks for credit; see the
-[USGS provider page](../providers/usgs_nwis.md#access-terms-and-citation) for the
+[USGS provider page](../providers/us_usgs.md#access-terms-and-citation) for the
 wording.
 
 The [CAMELS version 1.2 record](https://zenodo.org/records/15529996) gives separate

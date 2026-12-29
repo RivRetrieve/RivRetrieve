@@ -97,7 +97,7 @@ describe("Python request generation and date validation", () => {
     const cat = makeCatalogue(
       [
         {
-          provider_id: "usgs_nwis",
+          provider_id: "us_usgs",
           retrieval: true,
           bulk: false,
           credentials: [],
@@ -119,9 +119,9 @@ describe("Python request generation and date validation", () => {
     const optionalOnly = generateRequest([cat.stations[0]], {}, dates, cat);
     expect(optionalOnly.blockingReasons).toEqual([]);
     expect(optionalOnly.code).toContain(
-      '# "usgs_nwis" optional credentials: "USGS_API_KEY".\n# https://rivretrieve.github.io/usage/#supplied-credentials',
+      '# "us_usgs" optional credentials: "USGS_API_KEY".\n# https://rivretrieve.github.io/usage/#supplied-credentials',
     );
-    expect(optionalOnly.code).not.toContain('# "usgs_nwis" credentials:');
+    expect(optionalOnly.code).not.toContain('# "us_usgs" credentials:');
 
     const mixed = generateRequest([cat.stations[1]], {}, dates, cat);
     expect(mixed.blockingReasons).toEqual([]);

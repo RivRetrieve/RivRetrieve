@@ -49,8 +49,6 @@ def _extra_packaged_files(provider: str) -> tuple[str, ...]:
     plugin = try_load_catalogue_plugin(provider)
     if plugin is not None:
         return plugin.extra_packaged_files
-    if provider == "usgs_nwis":
-        return ("monitoring_locations.json",)
     return ()
 
 
@@ -86,11 +84,7 @@ def _inputs(provider: str):
         origins = tuple(plugin.origins.values())
     else:
         module = importlib.import_module(f"rivretrieve._internal.providers.{provider}.origins")
-        origins = (
-            (module.MODERN_STATION_CATALOGUE_ORIGINS,)
-            if provider == "usgs_nwis"
-            else (module.STATION_CATALOGUE_ORIGINS,)
-        )
+        origins = (module.STATION_CATALOGUE_ORIGINS,)
     files = {
         **canonical,
         **evidence_files,
@@ -422,8 +416,8 @@ def test_generator_rejects_native_byte_identity_without_size():
 
 
 def test_verbatim_source_terms_remain_separate_and_uninterpreted():
-    descriptor = _descriptor("usgs_nwis")
-    provenance, _, _ = _inputs("usgs_nwis")
+    descriptor = _descriptor("us_usgs")
+    provenance, _, _ = _inputs("us_usgs")
     for kind in ("license", "citation"):
         assert descriptor[kind] == next(
             statement.exact_text
@@ -450,19 +444,11 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
     assert any(statement.kind == "terms" and statement.exact_text for statement in source.statements)
 
 
-_LEGACY_NATIVE_DESCRIPTOR_SCOPES = {
-    "usgs_nwis": "maintenance/catalogue/usgs_nwis",
-}
-
-
 def _native_descriptor_scope(provider: str) -> str:
     plugin = try_load_catalogue_plugin(provider)
     if plugin is not None:
         return plugin.evidence_scopes.native_descriptor_scope
-    return _LEGACY_NATIVE_DESCRIPTOR_SCOPES.get(
-        provider,
-        f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet",
-    )
+    return f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"
 
 
 @pytest.mark.parametrize(
@@ -509,7 +495,7 @@ def test_retained_catalogue_tests_select_bound_consumer_scopes():
 
     # The maintained archive binds these exact consumer paths, not arbitrary descendants.
     scopes = {
-        "usgs_nwis": "maintenance/catalogue/usgs_nwis",
+        "us_usgs": "maintenance/catalogue/us_usgs",
         "ch_foen": "maintenance/catalogue/ch_foen/official/native.parquet",
         "cl_dga": "maintenance/catalogue/cl_dga/official/native.parquet",
         "co_ideam": "maintenance/catalogue/co_ideam/official/native.parquet",
@@ -519,7 +505,7 @@ def test_retained_catalogue_tests_select_bound_consumer_scopes():
         (
             test_projection_preserves_every_native_scalar,
             {
-                "usgs_nwis": scopes["usgs_nwis"],
+                "us_usgs": scopes["us_usgs"],
                 "cl_dga": scopes["cl_dga"],
                 "co_ideam": scopes["co_ideam"],
             },
@@ -533,20 +519,20 @@ def test_retained_catalogue_tests_select_bound_consumer_scopes():
         mark.args
         for mark in test_usgs_station_inventory_preserves_selected_source_scope.pytestmark
         if mark.name == "derived"
-    ] == [(scopes["usgs_nwis"],)]
+    ] == [(scopes["us_usgs"],)]
 
 
 def test_reference_loader_extracts_actual_columns_from_all_four_record_sets(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", _deny_network)
-    dataset = mlc.Dataset(_path("usgs_nwis") / "croissant.json")
+    dataset = mlc.Dataset(_path("us_usgs") / "croissant.json")
     provider = next(iter(dataset.records("provider")))
-    expected_provider = json.loads((_path("usgs_nwis") / "provider.json").read_text())
+    expected_provider = json.loads((_path("us_usgs") / "provider.json").read_text())
     assert {
         key.partition("/")[2]: value.decode() if isinstance(value, bytes) else value for key, value in provider.items()
     } == expected_provider
     for name in ("products", "stations", "station_products"):
         row = next(iter(dataset.records(name)))
-        expected = pl.read_parquet(_path("usgs_nwis") / f"{name}.parquet").head(1)
+        expected = pl.read_parquet(_path("us_usgs") / f"{name}.parquet").head(1)
         actual = pl.DataFrame(
             [
                 {

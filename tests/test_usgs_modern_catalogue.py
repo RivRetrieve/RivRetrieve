@@ -8,17 +8,17 @@ import pytest
 
 from rivretrieve._internal.catalogues.source_series import decode_source_descriptions_parquet
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.usgs_nwis.catalogue_series import modern_source_descriptions
-from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import read_modern_metadata
+from rivretrieve._internal.providers.us_usgs.catalogue_series import modern_source_descriptions
+from rivretrieve._internal.providers.us_usgs.generate_catalogue import read_modern_metadata
 
-CATALOGUE = Path("src/rivretrieve/_internal/providers/usgs_nwis/catalogue")
+CATALOGUE = Path("src/rivretrieve/_internal/providers/us_usgs/catalogue")
 
 
 def test_modern_concrete_snapshot_retains_siblings_unknowns_and_selected_station_scope():
     descriptions = decode_source_descriptions_parquet(
         (CATALOGUE / "physical_facts.parquet").read_bytes(),
         (CATALOGUE / "source_series.parquet").read_bytes(),
-        provider_id="usgs_nwis",
+        provider_id="us_usgs",
     )
     locations = json.loads((CATALOGUE / "monitoring_locations.json").read_text())
     assert len(locations) == 29625
@@ -87,7 +87,7 @@ def test_materialization_preserves_shared_immutable_physical_facts():
     assert siblings[0].facts[0] is description.facts[0]
 
 
-def test_modern_observation_provenance_keeps_legacy_calls_independent():
+def test_modern_observation_provenance_retains_only_wdfn_runtime_acquisition():
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
 
     artifact = load_packaged_catalogue_artifact(CATALOGUE)
@@ -95,12 +95,15 @@ def test_modern_observation_provenance_keeps_legacy_calls_independent():
     assert evidence is not None
     acquisitions = evidence.acquisitions
     identifiers = set(acquisitions["acquisition_id"].to_list())
-    assert {"observation_request", "modern_observation_request"} <= identifiers
-    assert "source.observation.modern_values_qualifiers_and_timestamps" in evidence.facts["name"].to_list()
+    assert "modern_observation_request" in identifiers
+    assert "observation_request" not in identifiers
+    fact_names = set(evidence.facts["name"].to_list())
+    assert "source.observation.modern_values_qualifiers_and_timestamps" in fact_names
+    assert "source.observation.nwis_values_qualifiers_and_timestamps" not in fact_names
 
 
 def test_explicit_historical_sibling_retains_identity_and_physical_cache_facts():
-    from rivretrieve._internal.providers.usgs_nwis.catalogue_series import retain_source_descriptions
+    from rivretrieve._internal.providers.us_usgs.catalogue_series import retain_source_descriptions
 
     def feature(identifier):
         return {
@@ -143,7 +146,7 @@ def test_modern_station_universe_includes_continuous_nonstream_and_unlocated():
     import polars.testing as plt
 
     from rivretrieve._internal.catalogues.native import RetrievedAt
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import build_modern_stations
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import build_modern_stations
 
     def location(number, geometry, state="55"):
         return {
@@ -172,7 +175,7 @@ def test_modern_station_universe_includes_continuous_nonstream_and_unlocated():
     )
     expected = pl.DataFrame(
         {
-            "provider_id": ["usgs_nwis", "usgs_nwis"],
+            "provider_id": ["us_usgs", "us_usgs"],
             "station_id": ["001", "002"],
             "latitude": [43.0, None],
             "longitude": [-89.0, None],
@@ -187,7 +190,7 @@ def test_modern_station_universe_refuses_missing_or_conflicting_identity():
     from datetime import UTC, datetime
 
     from rivretrieve._internal.catalogues.native import RetrievedAt
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import build_modern_stations
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import build_modern_stations
 
     instant = RetrievedAt(datetime(2026, 11, 1, tzinfo=UTC))
     with pytest.raises(FatalContractError, match="missing"):
@@ -212,7 +215,7 @@ def test_modern_catalogue_builds_all_six_products_without_legacy_availability():
     from datetime import UTC, datetime
 
     from rivretrieve._internal.catalogues.native import RetrievedAt
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import build_modern_catalogue
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import build_modern_catalogue
 
     location = {
         "type": "Feature",
@@ -265,7 +268,7 @@ def test_modern_catalogue_builds_all_six_products_without_legacy_availability():
 def test_location_recordings_validate_exact_batch_and_bytes(tmp_path):
     import hashlib
 
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import read_monitoring_locations
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import read_monitoring_locations
 
     feature = {"type": "Feature", "id": "USGS-001", "properties": {}, "geometry": None}
     body = json.dumps({"type": "FeatureCollection", "features": [feature], "numberReturned": 1, "links": []}).encode()
@@ -299,7 +302,7 @@ def test_modern_catalogue_keeps_continuous_only_and_retained_canadian_series():
     from datetime import UTC, datetime
 
     from rivretrieve._internal.catalogues.native import RetrievedAt
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import build_modern_catalogue
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import build_modern_catalogue
 
     def feature(identifier, number, period, statistic, computation):
         return {
@@ -362,7 +365,7 @@ def test_modern_location_rejects_invalid_published_geometry(geometry):
     from datetime import UTC, datetime
 
     from rivretrieve._internal.catalogues.native import RetrievedAt
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import build_modern_stations
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import build_modern_stations
 
     feature = {
         "type": "Feature",
@@ -382,61 +385,11 @@ def test_modern_location_rejects_invalid_published_geometry(geometry):
         )
 
 
-def test_legacy_enrichment_preserves_expanded_locations_without_legacy_series():
-    from datetime import UTC, datetime
-
-    from rivretrieve._internal.catalogues.native import RetrievedAt
-    from rivretrieve._internal.providers.usgs_nwis import generate_catalogue as generator
-
-    expanded = dict.fromkeys(generator.EXPANDED_HEADER, "")
-    expanded.update(agency_cd="USGS", site_no="001", drain_area_va="12.0")
-    result = generator.refresh_native_table(
-        [],
-        [expanded],
-        retrieved_at=RetrievedAt(datetime(2026, 11, 1, tzinfo=UTC)),
-    ).value.data
-    assert result["site_no"].to_list() == ["001"]
-    assert result["drain_area_va"].to_list() == ["12.0"]
-    assert result["ts_id"].to_list() == [[]]
-
-
-def test_legacy_claims_match_modern_agency_and_number():
-    import polars as pl
-
-    from rivretrieve._internal.providers.usgs_nwis.catalogue_series import catalogue_claims
-
-    legacy = pl.DataFrame(
-        {
-            "agency_cd": ["OTHER", "USGS"],
-            "site_no": ["001", "002"],
-            "data_type_cd": [["dv"], ["dv"]],
-            "parm_cd": [["00060"], ["00060"]],
-            "stat_cd": [["00003"], ["00003"]],
-            "ts_id": [["other-ts"], ["usgs-ts"]],
-            "loc_web_ds": [["Other agency"], ["USGS claim"]],
-        }
-    )
-    modern = pl.DataFrame(
-        {
-            "agency_code": ["USGS", "USGS"],
-            "monitoring_location_number": ["001", "002"],
-            "station_id": ["001", "USGS-002"],
-        }
-    )
-    claims = catalogue_claims(
-        legacy,
-        {("dv", "00060", "00003"): "discharge_daily_mean"},
-        modern,
-        evidence=("catalogue:usgs_nwis:source.legacy_series_claims.input_0",),
-    )
-    assert claims.select("station_id", "published_id").rows() == [("USGS-002", "usgs-ts")]
-
-
 @pytest.mark.parametrize("next_suffix", ["&offset=1", "&offset=0", "&offset=1&state_code=55"])
 def test_location_recordings_follow_exact_publisher_chain_to_terminal_page(tmp_path, next_suffix):
     import hashlib
 
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import read_monitoring_locations
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import read_monitoring_locations
 
     first = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/items?f=json&id=USGS-001%2CUSGS-002&limit=2"
     second = first + next_suffix
@@ -495,7 +448,7 @@ def test_modern_station_scope_uses_country_before_state(country, state, included
     from datetime import UTC, datetime
 
     from rivretrieve._internal.catalogues.native import RetrievedAt
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import build_modern_stations
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import build_modern_stations
 
     location = {
         "type": "Feature",
@@ -519,7 +472,7 @@ def test_modern_station_scope_refuses_unresolved_geography(country, state):
     from datetime import UTC, datetime
 
     from rivretrieve._internal.catalogues.native import RetrievedAt
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import build_modern_stations
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import build_modern_stations
 
     location = {
         "type": "Feature",
@@ -543,7 +496,7 @@ def test_modern_collision_drops_non_usgs_and_preserves_baseline_collision_id(bas
     from datetime import UTC, datetime
 
     from rivretrieve._internal.catalogues.native import RetrievedAt
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import (
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import (
         build_modern_catalogue,
         build_modern_stations,
     )
@@ -618,7 +571,7 @@ def test_baseline_station_without_supported_series_remains_registered():
     from datetime import UTC, datetime
 
     from rivretrieve._internal.catalogues.native import RetrievedAt
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import build_modern_catalogue
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import build_modern_catalogue
 
     location = {
         "type": "Feature",
@@ -643,34 +596,6 @@ def test_baseline_station_without_supported_series_remains_registered():
     with pytest.raises(FatalContractError, match="missing"):
         build_modern_catalogue(
             [], [], baseline_locations={"001": "USGS-001"}, retrieved_at=RetrievedAt(datetime(2026, 11, 1, tzinfo=UTC))
-        )
-
-
-def test_legacy_alternative_rows_preserve_exact_fields_and_matching_series():
-    from datetime import UTC, datetime
-
-    from rivretrieve._internal.catalogues.native import RetrievedAt
-    from rivretrieve._internal.providers.usgs_nwis import generate_catalogue as generator
-
-    first = dict.fromkeys(generator.EXPANDED_HEADER, "")
-    first.update(agency_cd="USGS", site_no="09372200", drain_area_va="720.00", dec_lat_va="1")
-    second = {**first, "drain_area_va": "720.0", "dec_lat_va": "2"}
-    series = dict.fromkeys(generator.SERIES_HEADER, "")
-    series.update({name: second[name] for name in generator.SHARED_STATION_FIELDS})
-    series.update(data_type_cd="dv", parm_cd="00060", stat_cd="00003", ts_id="claim")
-    other_series = {**series, "dec_lat_va": "1", "ts_id": "other"}
-    result = generator.refresh_native_table(
-        [series, other_series], [first, second], retrieved_at=RetrievedAt(datetime(2026, 11, 1, tzinfo=UTC))
-    ).value.data
-    assert result.select("drain_area_va", "dec_lat_va", "ts_id").rows() == [
-        ("720.00", "1", ["other"]),
-        ("720.0", "2", ["claim"]),
-    ]
-    with pytest.raises(FatalContractError, match="passes conflict"):
-        generator.refresh_native_table(
-            [{**series, "dec_lat_va": "3"}],
-            [first, second],
-            retrieved_at=RetrievedAt(datetime(2026, 11, 1, tzinfo=UTC)),
         )
 
 
@@ -753,7 +678,7 @@ def test_metadata_completion_uses_verified_request_scope(tmp_path, historical, m
 
 @pytest.mark.parametrize("computation,expected", [("Unknown", "stage_instantaneous"), ("Max At Event Time", None)])
 def test_published_event_maximum_is_not_instantaneous(computation, expected):
-    from rivretrieve._internal.providers.usgs_nwis.catalogue_series import modern_product
+    from rivretrieve._internal.providers.us_usgs.catalogue_series import modern_product
 
     properties = {
         "parameter_code": "00065",
@@ -765,7 +690,7 @@ def test_published_event_maximum_is_not_instantaneous(computation, expected):
     from datetime import UTC, datetime
 
     from rivretrieve._internal.catalogues.native import RetrievedAt
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import build_modern_catalogue
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import build_modern_catalogue
 
     if expected is None:
         catalogue = build_modern_catalogue(
@@ -783,3 +708,168 @@ def test_published_event_maximum_is_not_instantaneous(computation, expected):
     properties["computation_identifier"] = "Unreviewed computation"
     with pytest.raises(ValueError):
         modern_product(properties)
+
+
+def _write_native_only_handoff(tmp_path: Path, *, retention_doc: dict[str, object]) -> tuple[Path, Path]:
+    import hashlib
+
+    from rivretrieve._internal.acquisition_provenance import RetainedInputReceipt, RetainedInputReference
+
+    evidence_root = tmp_path / "evidence"
+    handoff = evidence_root / "maintenance/catalogue/us_usgs"
+    handoff.mkdir(parents=True)
+    baseline_bytes = json.dumps({"001": "USGS-001"}).encode("utf-8")
+    (handoff / "baseline-monitoring-locations.json").write_bytes(baseline_bytes)
+    (handoff / "retention.json").write_text(json.dumps(retention_doc), encoding="utf-8")
+    receipt = RetainedInputReceipt(
+        schema_version=3,
+        code_revision="1" * 40,
+        declaration_revision="1" * 40,
+        archive_code_revision="2" * 40,
+        inputs=(
+            RetainedInputReference(
+                archive_repository="https://github.com/RivRetrieve/verification-evidence",
+                archive_revision="2" * 40,
+                collection_id="usgs-baseline-test",
+                manifest_sha256="3" * 64,
+                artifact_id="baseline-locations",
+                role="derived_input",
+                consumer_path="maintenance/catalogue/us_usgs/baseline-monitoring-locations.json",
+                sha256=hashlib.sha256(baseline_bytes).hexdigest(),
+                byte_size=len(baseline_bytes),
+            ),
+        ),
+        declaration_inputs=(),
+        support_inputs=(),
+    )
+    receipt_path = tmp_path / "input-receipt.json"
+    receipt_path.write_text(receipt.model_dump_json(), encoding="utf-8")
+    return evidence_root, receipt_path
+
+
+def test_native_only_cli_prepares_native_table_without_preadopted_native_or_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    import polars as pl
+
+    from rivretrieve._internal.providers.us_usgs import catalogue_build, generate_catalogue
+
+    evidence_root, receipt_path = _write_native_only_handoff(
+        tmp_path,
+        retention_doc={
+            "schema_version": 2,
+            "historical_sources": [
+                {"consumer_directory": "maintenance/catalogue/us_usgs/retained-metadata", "series_ids": ["retained-1"]}
+            ],
+            "retained_station_ids": ["USGS-002"],
+        },
+    )
+    current_feature = {
+        "id": "current-1",
+        "monitoring_location_id": "USGS-001",
+        "parameter_code": "00060",
+        "computation_period_identifier": "Daily",
+        "statistic_id": "00003",
+        "computation_identifier": "Mean",
+        "unit_of_measure": "ft^3/s",
+        "web_description": None,
+        "sublocation_identifier": None,
+    }
+    historical_feature = {
+        **current_feature,
+        "id": "retained-1",
+        "monitoring_location_id": "USGS-002",
+    }
+    location_features = [
+        {
+            "type": "Feature",
+            "id": "USGS-001",
+            "geometry": {"type": "Point", "coordinates": [-89.0, 43.0]},
+            "properties": {
+                "agency_code": "USGS",
+                "monitoring_location_number": "001",
+                "monitoring_location_name": "Alpha",
+                "country_code": "US",
+                "state_code": "55",
+            },
+        },
+        {
+            "type": "Feature",
+            "id": "USGS-002",
+            "geometry": None,
+            "properties": {
+                "agency_code": "USGS",
+                "monitoring_location_number": "002",
+                "monitoring_location_name": "Beta",
+                "country_code": "CA",
+                "state_code": "ON",
+            },
+        },
+    ]
+
+    def fake_read_modern_metadata(path: Path):
+        if path.name == "retained-metadata":
+            return [historical_feature], []
+        return [current_feature], [{"retrieved_at": "2026-11-02T10:00:00+00:00"}]
+
+    monkeypatch.setattr(catalogue_build, "read_modern_metadata", fake_read_modern_metadata)
+    monkeypatch.setattr(generate_catalogue, "read_modern_metadata", fake_read_modern_metadata)
+    monkeypatch.setattr(
+        catalogue_build,
+        "read_monitoring_locations",
+        lambda _path: (location_features, [{"retrieved_at": "2026-11-03T12:30:00+00:00"}]),
+    )
+
+    out_dir = tmp_path / "native-out"
+    assert (
+        generate_catalogue.main(
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--native-only",
+                "--out",
+                str(out_dir),
+            ]
+        )
+        == 0
+    )
+    native_df = pl.read_parquet(out_dir / "native.parquet")
+    assert native_df["station_id"].to_list() == ["001", "002"]
+    assert native_df["retrieved_at"].unique().to_list() == [datetime(2026, 11, 3, 12, 30, tzinfo=UTC)]
+
+
+def test_native_only_cli_rejects_invalid_retention_before_reading_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rivretrieve._internal.providers.us_usgs import catalogue_build, generate_catalogue
+
+    evidence_root, receipt_path = _write_native_only_handoff(
+        tmp_path,
+        retention_doc={"schema_version": 1, "historical_sources": [], "retained_station_ids": []},
+    )
+    called: list[str] = []
+
+    def forbidden(_path: Path):
+        called.append("read")
+        raise AssertionError("sources must not be read when retention manifest is invalid")
+
+    monkeypatch.setattr(catalogue_build, "read_modern_metadata", forbidden)
+    monkeypatch.setattr(catalogue_build, "read_monitoring_locations", forbidden)
+
+    with pytest.raises(FatalContractError):
+        generate_catalogue.main(
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--native-only",
+                "--out",
+                str(tmp_path / "native-out"),
+            ]
+        )
+    assert called == []

@@ -196,7 +196,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `th_thaiwater` | live | none | 825 | 1096 | 554 | 0 |
 | `uk_ea` | live | none | 2984 | 0 | 12502 | 0 |
 | `uk_nrfa` | live | none | 1604 | 9052 | 0 | 0 |
-| `usgs_nwis` | live | `USGS_API_KEY` (optional) | 29625 | 63469 | 0 | 114281 |
+| `us_usgs` | live | `USGS_API_KEY` (optional) | 29625 | 63469 | 0 | 114281 |
 
 ### Packaged access coordinates
 
@@ -601,9 +601,9 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `uk_nrfa` | `nmf` | `m3/s` |
 | `uk_nrfa` | `pot-flow` | `m3/s` |
 | `uk_nrfa` | `pot-stage` | `m` |
-| `usgs_nwis` | `discharge_daily_mean` | `m3/s` |
-| `usgs_nwis` | `discharge_instantaneous` | `m3/s` |
-| `usgs_nwis` | `stage_daily_max` | `m` |
-| `usgs_nwis` | `stage_daily_mean` | `m` |
-| `usgs_nwis` | `stage_daily_min` | `m` |
-| `usgs_nwis` | `stage_instantaneous` | `m` |
+| `us_usgs` | `discharge_daily_mean` | `m3/s` |
+| `us_usgs` | `discharge_instantaneous` | `m3/s` |
+| `us_usgs` | `stage_daily_max` | `m` |
+| `us_usgs` | `stage_daily_mean` | `m` |
+| `us_usgs` | `stage_daily_min` | `m` |
+| `us_usgs` | `stage_instantaneous` | `m` |

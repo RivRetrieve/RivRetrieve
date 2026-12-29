@@ -154,37 +154,6 @@ def remove_external_inputs(directory: Path, groups: tuple[str, ...]) -> None:
     )
 
 
-_CACHED_USGS_BASELINE: tuple[AcquisitionProvenance, pl.DataFrame, list[dict[str, Any]]] | None = None
-
-
-def registered_usgs_baseline():
-    """Read the public v4 USGS baseline graph, one gauge's wide metadata row, and field catalog."""
-    global _CACHED_USGS_BASELINE
-    if _CACHED_USGS_BASELINE is None:
-        from rivretrieve._internal.source_annotations import parse_polars_dtype
-        from rivretrieve._internal.station_metadata import CORE_METADATA_STORAGE_SCHEMA, SOURCE_SCOPES_COLUMN
-
-        document = json.loads((Path(__file__).parent / "fixtures/usgs_registered_baseline.json").read_text())
-        provenance = AcquisitionProvenance.model_validate(document["provenance"])
-        field_catalog = document["metadata_fields"]
-        schema: dict[str, pl.DataType] = dict(CORE_METADATA_STORAGE_SCHEMA)
-        for entry in field_catalog:
-            if not entry["in_extra"]:
-                continue
-            col = entry["column"]
-            if col not in schema:
-                schema[col] = (
-                    pl.List(pl.String) if col == SOURCE_SCOPES_COLUMN else parse_polars_dtype(entry["dtype"])[1]
-                )
-        _CACHED_USGS_BASELINE = (
-            provenance,
-            pl.DataFrame(document["metadata"], schema=schema),
-            field_catalog,
-        )
-    provenance, metadata, field_catalog = _CACHED_USGS_BASELINE
-    return provenance, metadata.clone(), [dict(entry) for entry in field_catalog]
-
-
 def historical_source_provenance(provenance, metadata, field_catalog, *, declaration_locations=None, plugin=None):
     """Validate publication-only additions before projecting an immutable old oracle.
 
@@ -223,9 +192,6 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
     else:
         private_declarations = {
             f"maintenance/catalogue/{provider}/station_metadata.json": f"declarations/{provider}/station_metadata.json",
-            "maintenance/catalogue/usgs_nwis/retention.json": "declarations/usgs_nwis/retention.json",
-            "maintenance/catalogue/usgs_nwis/selected-acquisitions.json": "declarations/usgs_nwis/selected-acquisitions.json",
-            "maintenance/catalogue/usgs_nwis/retained-series.json": "declarations/usgs_nwis/retained-series.json",
         }
     if field_catalog is None:
         private_declarations["maintenance/catalogue/station_metadata/review.json"] = (
@@ -321,8 +287,6 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         fields = resolved_plugin.resolve_station_metadata_fields(provenance)
     else:
         fields = origins.STATION_METADATA_FIELDS
-        if provider == "usgs_nwis":
-            fields = origins.selected_station_metadata_fields(provenance)
     if field_catalog is None:
         role_by_core = {
             "station_name": "station_name",
@@ -364,19 +328,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         if resolved_plugin is not None
         else dict(getattr(origins, "TRANSFORMATION_IMPLEMENTATIONS", {}))
     )
-    if resolved_plugin is None and provider == "usgs_nwis":
-        for role in origins.SELECTED_SOURCE_ROLES:
-            transform_impls[f"selected_{role}"] = (
-                "src/rivretrieve/_internal/providers/usgs_nwis/origins.py",
-                "build_modern_acquisition_provenance",
-            )
     default_impl = (catalogue_declaration.repository_path, catalogue_declaration.symbol)
-    custom_metadata_impls = {
-        "usgs_nwis": (
-            "src/rivretrieve/_internal/providers/usgs_nwis/station_metadata.py",
-            "project_station_metadata" if field_catalog is None else "project_modern_station_metadata",
-        ),
-    }
     metadata_fields_decl_key = (
         resolved_plugin.metadata_fields_declaration
         if resolved_plugin is not None and resolved_plugin.metadata_fields_declaration is not None
@@ -398,14 +350,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             expected_location = (
                 resolved_plugin.metadata_implementation
                 if resolved_plugin is not None and resolved_plugin.metadata_implementation is not None
-                else (
-                    ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata_v4")
-                    if resolved_plugin is not None
-                    else custom_metadata_impls.get(
-                        provider,
-                        ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata_v4"),
-                    )
-                )
+                else ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata_v4")
             )
             expected_declaration = declarations[metadata_fields_decl_key]
             expected_metadata.append(binding.fact_group)

@@ -11,8 +11,8 @@ import pytest
 from rivretrieve._internal import engine
 from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.usgs_nwis.config import UsgsNwisSourceCoordinates, config
-from rivretrieve._internal.providers.usgs_nwis.metadata import source_series
+from rivretrieve._internal.providers.us_usgs.config import UsUsgsSourceCoordinates, config
+from rivretrieve._internal.providers.us_usgs.metadata import source_series
 from rivretrieve._internal.request_planning import ConsumerNeed, execute_planned_acquisition
 from rivretrieve._internal.request_policy import (
     ConstraintBasis,
@@ -53,7 +53,7 @@ def _need(
         engine.WindowEndpoint.from_datetime(end),
     )
     coords = config().products[product].coordinates.value
-    assert isinstance(coords, UsgsNwisSourceCoordinates)
+    assert isinstance(coords, UsUsgsSourceCoordinates)
     axis = TimeAxis.UTC if coords.endpoint == "continuous" else TimeAxis.NATIVE
     if rendered is None:
         if coords.endpoint == "continuous":
@@ -75,7 +75,7 @@ def _need(
     return ConsumerNeed(
         station=station,
         product=product,
-        scope=scope or SeriesScope(provider_ids=("usgs_nwis",), station_ids=(station,), product_ids=(str(product),)),
+        scope=scope or SeriesScope(provider_ids=("us_usgs",), station_ids=(station,), product_ids=(str(product),)),
         known_series=known_series,
         interval=RequestedInterval(start, end, axis=axis),
         window=SeriesWindow(start=start, end=end, axis=axis),
@@ -115,7 +115,7 @@ def _definition(station: str, ts_id: str):
         _feature(station, ts_id)["properties"],
         station,
         str(DAILY_FLOW),
-        UsgsNwisSourceCoordinates("daily", "00060", "00003"),
+        UsUsgsSourceCoordinates("daily", "00060", "00003"),
         metadata=False,
         monitoring_location_id=f"USGS-{station}",
     )
@@ -146,7 +146,7 @@ class _RecordingTransport:
 def _policy_override(*, batch_size: int | None = None, page_size: int | None = None):
     policy = resolve_service_policy(
         PublisherServicePolicy(
-            service_id="usgs_nwis.waterdata",
+            service_id="us_usgs.waterdata",
             host_origins=("https://api.waterdata.usgs.gov",),
             operations=("observations",),
             recommendations=OperatingRecommendation(
@@ -156,31 +156,31 @@ def _policy_override(*, batch_size: int | None = None, page_size: int | None = N
                 page_size=page_size,
             ),
         ),
-        provider_ids=("usgs_nwis",),
+        provider_ids=("us_usgs",),
     )
-    return {"usgs_nwis.waterdata": policy}
+    return {"us_usgs.waterdata": policy}
 
 
 def test_packs_compatible_all_stations_into_comma_separated_batch():
-    from rivretrieve._internal.providers.usgs_nwis.config import UsgsNwisBatchCoordinates
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.config import UsUsgsBatchCoordinates
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
-    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    planner = UsUsgsRequestPlanner(LOCATIONS)
     needs = tuple(_need(st) for st in STATIONS)
     plan = planner.plan_observations(needs, {}, config())
     assert len(plan.requests) == 1
     req = plan.requests[0]
-    assert req.service_id == "usgs_nwis.waterdata"
-    assert isinstance(req.source_coordinates.value, UsgsNwisBatchCoordinates)
+    assert req.service_id == "us_usgs.waterdata"
+    assert isinstance(req.source_coordinates.value, UsUsgsBatchCoordinates)
     assert req.source_coordinates.value.monitoring_locations == tuple((s, LOCATIONS[s]) for s in STATIONS)
     assert req.request.params["monitoring_location_id"] == "USGS-01010000,USGS-01020000,USGS-01030000"
     assert req.request.params["limit"] == 50_000
 
 
 def test_row_budget_keeps_1yr_continuous_unbatched_while_short_daily_batches():
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
-    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    planner = UsUsgsRequestPlanner(LOCATIONS)
     # 1 year of continuous 15-min data ~= 365 * 96 = 35,040 rows -> 2 stations exceed 40,000 budget
     long_cont_needs = tuple(
         _need(st, INST_FLOW, start=datetime(2020, 1, 1), end=datetime(2020, 12, 31, 23, 59, 59, 999999))
@@ -198,11 +198,11 @@ def test_row_budget_keeps_1yr_continuous_unbatched_while_short_daily_batches():
 def test_url_length_cap_splits_batches_deterministically():
     from urllib.parse import urlencode
 
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
     many_stations = tuple(f"0101{idx:04d}" for idx in range(150))
     locations = {st: f"USGS-{st}-VERY-LONG-MONITORING-LOCATION-ID" for st in many_stations}
-    planner = UsgsNwisRequestPlanner(locations)
+    planner = UsUsgsRequestPlanner(locations)
     needs = tuple(_need(st) for st in many_stations[:60])
     captured_requests: list[object] = []
 
@@ -234,9 +234,9 @@ def test_url_length_cap_splits_batches_deterministically():
 
 
 def test_never_combines_distinct_parameters_statistics_endpoints_or_windows():
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
-    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    planner = UsUsgsRequestPlanner(LOCATIONS)
     needs = (
         _need("01010000", DAILY_FLOW, start=datetime(2020, 1, 1), end=datetime(2020, 1, 10)),
         _need("01020000", DAILY_STAGE, start=datetime(2020, 1, 1), end=datetime(2020, 1, 10)),
@@ -248,20 +248,20 @@ def test_never_combines_distinct_parameters_statistics_endpoints_or_windows():
 
 
 def test_explicit_selector_and_singleton_preserve_singleton_wire_format():
-    from rivretrieve._internal.providers.usgs_nwis.config import UsgsNwisSourceCoordinates
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.config import UsUsgsSourceCoordinates
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
-    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    planner = UsUsgsRequestPlanner(LOCATIONS)
     single_plan = planner.plan_observations((_need("01010000"),), {}, config())
     assert len(single_plan.requests) == 1
-    assert isinstance(single_plan.requests[0].source_coordinates.value, UsgsNwisSourceCoordinates)
+    assert isinstance(single_plan.requests[0].source_coordinates.value, UsUsgsSourceCoordinates)
     assert single_plan.requests[0].request.params["monitoring_location_id"] == "USGS-01010000"
 
     explicit_needs = tuple(
         _need(
             st,
             scope=SeriesScope(
-                provider_ids=("usgs_nwis",),
+                provider_ids=("us_usgs",),
                 station_ids=(st,),
                 product_ids=(str(DAILY_FLOW),),
                 restriction=RestrictionKind.EXPLICIT,
@@ -273,14 +273,14 @@ def test_explicit_selector_and_singleton_preserve_singleton_wire_format():
     explicit_plan = planner.plan_observations(explicit_needs, {}, config())
     assert len(explicit_plan.requests) == 2
     for req in explicit_plan.requests:
-        assert isinstance(req.source_coordinates.value, UsgsNwisSourceCoordinates)
+        assert isinstance(req.source_coordinates.value, UsUsgsSourceCoordinates)
         assert req.request.params["time_series_id"] == "alpha"
 
 
 def test_batched_interleaved_multipage_chain_tracks_empty_and_no_match():
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
-    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    planner = UsUsgsRequestPlanner(LOCATIONS)
     ended = _definition("01010000", "ended")
     needs = (
         _need("01010000", known_series=(ended,)),
@@ -314,9 +314,9 @@ def test_batched_interleaved_multipage_chain_tracks_empty_and_no_match():
 
 
 def test_batched_cross_page_duplicate_stops_and_marks_unsupported_and_unresolved():
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
-    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    planner = UsUsgsRequestPlanner(LOCATIONS)
     needs = (_need("01010000"), _need("01020000"))
     base_url = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items"
     next_href = (
@@ -357,9 +357,9 @@ def test_batched_cross_page_duplicate_stops_and_marks_unsupported_and_unresolved
 
 @pytest.mark.parametrize("late", ["fail-429", b"not json", _page(next_url="https://evil.example/items")])
 def test_batched_late_failure_sanitizes_interpretations_and_marks_incomplete(late):
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
-    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    planner = UsUsgsRequestPlanner(LOCATIONS)
     ended = _definition("01020000", "ended")
     needs = (_need("01010000"), _need("01020000", known_series=(ended,)))
     base_url = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items"
@@ -378,9 +378,9 @@ def test_batched_late_failure_sanitizes_interpretations_and_marks_incomplete(lat
 
 
 def test_batched_per_series_malformed_feature_isolates_only_bad_series():
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
-    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    planner = UsUsgsRequestPlanner(LOCATIONS)
     needs = (_need("01010000"), _need("01020000"))
     page1 = _page(
         _feature("01010000", "bad", "2020-01-01", "not-a-number"),
@@ -406,10 +406,10 @@ def test_parse_fallback_on_narrowed_batch_payload():
     from dataclasses import replace
 
     from rivretrieve._internal.engine import Payload, SourceCallOrigin, SourceCoordinates, UnknownOriginFact
-    from rivretrieve._internal.providers.usgs_nwis.config import UsgsNwisBatchCoordinates
-    from rivretrieve._internal.providers.usgs_nwis.parse import parse
+    from rivretrieve._internal.providers.us_usgs.config import UsUsgsBatchCoordinates
+    from rivretrieve._internal.providers.us_usgs.parse import parse
 
-    coords = UsgsNwisBatchCoordinates(
+    coords = UsUsgsBatchCoordinates(
         endpoint="daily",
         parameter_code="00060",
         statistic_code="00003",
@@ -454,9 +454,9 @@ def test_parse_fallback_on_narrowed_batch_payload():
 
 
 def test_policy_overrides_control_batch_size_and_capped_page_size():
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
-    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    planner = UsUsgsRequestPlanner(LOCATIONS)
     needs = tuple(_need(st) for st in STATIONS)
     transport = _RecordingTransport(_page(), _page())
     acquired = execute_planned_acquisition(
@@ -478,7 +478,7 @@ def test_policy_overrides_control_batch_size_and_capped_page_size():
     with pytest.raises(ValueError):
         resolve_service_policy(
             PublisherServicePolicy(
-                service_id="usgs_nwis.waterdata",
+                service_id="us_usgs.waterdata",
                 host_origins=("https://api.waterdata.usgs.gov",),
                 operations=("observations",),
                 recommendations=OperatingRecommendation(
@@ -491,7 +491,7 @@ def test_policy_overrides_control_batch_size_and_capped_page_size():
                     ("https://api.waterdata.usgs.gov/ogcapi/v1/docs/",),
                 ),
             ),
-            provider_ids=("usgs_nwis",),
+            provider_ids=("us_usgs",),
         )
     # Check urlsplit unused import check avoided if used
     assert urlsplit(transport.requests[0].url).path.endswith("/daily/items")
@@ -509,9 +509,9 @@ def _batch_next_url(cursor: str) -> str:
 
 
 def test_cross_page_duplicate_isolates_offending_station_and_sanitizes_earlier_pages():
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
-    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    planner = UsUsgsRequestPlanner(LOCATIONS)
     needs = (_need("01010000"), _need("01020000"))
     p1 = _page(
         _feature("01010000", "ts-a", "2020-01-01", "1.0"),
@@ -557,9 +557,9 @@ def test_cross_page_duplicate_isolates_offending_station_and_sanitizes_earlier_p
 
 
 def test_transport_failure_does_not_emit_duplicate_unresolved_alongside_failed():
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
-    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    planner = UsUsgsRequestPlanner(LOCATIONS)
     needs = (_need("01010000"), _need("01020000"))
     p1 = _page(
         _feature("01010000", "ts-a", "2020-01-01", "1.0"),
@@ -578,9 +578,9 @@ def test_transport_failure_does_not_emit_duplicate_unresolved_alongside_failed()
 
 
 def test_per_series_parse_error_avoids_duplicate_unresolved_and_sanitizes_earlier_page():
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
-    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    planner = UsUsgsRequestPlanner(LOCATIONS)
     needs = (_need("01010000"), _need("01020000"))
     p1 = _page(
         _feature("01010000", "ts-a", "2020-01-01", "1.0"),
@@ -614,9 +614,9 @@ def test_per_series_parse_error_avoids_duplicate_unresolved_and_sanitizes_earlie
 
 
 def test_unattributable_error_stops_paging_and_sanitizes_all_partial_pages():
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
+    from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
 
-    planner = UsgsNwisRequestPlanner(LOCATIONS)
+    planner = UsUsgsRequestPlanner(LOCATIONS)
     needs = (_need("01010000"), _need("01020000"))
     p1 = _page(
         _feature("01010000", "ts-a", "2020-01-01", "1.0"),

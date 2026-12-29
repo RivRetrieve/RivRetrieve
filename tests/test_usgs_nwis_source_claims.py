@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from rivretrieve._internal.engine import RenderedWindow, WindowEndpoint, _make_fetch_window
-from rivretrieve._internal.providers.usgs_nwis.config import config, window_declarations
+from rivretrieve._internal.providers.us_usgs.config import config, window_declarations
 from rivretrieve._internal.window_planning import plan_windows
 
 

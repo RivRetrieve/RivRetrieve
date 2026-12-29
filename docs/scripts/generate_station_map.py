@@ -13,7 +13,7 @@ from pathlib import Path
 import polars as pl
 
 PROVIDER_METADATA = {
-    "usgs_nwis": {"name": "USGS NWIS", "country": "United States", "color": "#1f77b4"},
+    "us_usgs": {"name": "USGS WDFN", "country": "United States", "color": "#1f77b4"},
     "br_ana": {"name": "ANA", "country": "Brazil", "color": "#2ca02c"},
     "ca_eccc": {"name": "ECCC", "country": "Canada", "color": "#d62728"},
     "fr_hubeau": {"name": "Hub'Eau", "country": "France", "color": "#9467bd"},

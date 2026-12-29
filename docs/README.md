@@ -56,7 +56,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [Thailand: ThaiWater](providers/th_thaiwater.md)
 - [United Kingdom (England): Environment Agency](providers/uk_ea.md)
 - [United Kingdom: NRFA](providers/uk_nrfa.md)
-- [United States — USGS](providers/usgs_nwis.md)
+- [United States: USGS](providers/us_usgs.md)
 
 ## Contribute and develop
 

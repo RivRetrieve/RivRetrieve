@@ -333,7 +333,6 @@ _SCOPED_MULTI_PROVIDER_INTERNAL_IMPORT_FILES = frozenset(
         "tests/store/test_unknown_source_vintage.py",
         "tests/test_catalogue_build_plugin.py",
         "tests/test_catalogue_descriptor.py",
-        "tests/test_catalogue_evidence.py",
         "tests/test_catalogue_evidence_memory.py",
         "tests/test_catalogue_fixture_isolation.py",
         "tests/test_catalogue_origin_certification.py",
@@ -442,7 +441,7 @@ def test_shared_tests_do_not_import_builtin_provider_internals() -> None:
 @pytest.mark.parametrize(
     ("statement", "expected"),
     [
-        ("from rivretrieve._internal.providers.usgs_nwis.config import config", {"usgs_nwis"}),
+        ("from rivretrieve._internal.providers.us_usgs.config import config", {"us_usgs"}),
         ("import rivretrieve._internal.providers.ca_eccc.bulk", {"ca_eccc"}),
         ("from rivretrieve._internal.providers import lt_lhmt", {"lt_lhmt"}),
         ("from rivretrieve._internal.providers.plugin import ProviderPlugin", set()),

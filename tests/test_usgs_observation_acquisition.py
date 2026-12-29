@@ -8,9 +8,9 @@ import pytest
 
 from rivretrieve._internal import engine
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.usgs_nwis.config import UsgsNwisSourceCoordinates, config, window_declarations
-from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
-from rivretrieve._internal.providers.usgs_nwis.metadata import source_series
+from rivretrieve._internal.providers.us_usgs.config import UsUsgsSourceCoordinates, config, window_declarations
+from rivretrieve._internal.providers.us_usgs.fetch import UsUsgsRequestPlanner
+from rivretrieve._internal.providers.us_usgs.metadata import source_series
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
     OutcomeStatus,
@@ -74,7 +74,7 @@ def definition(identifier):
         feature(identifier)["properties"],
         STATION,
         str(PRODUCT),
-        UsgsNwisSourceCoordinates("daily", "00060", "00003"),
+        UsUsgsSourceCoordinates("daily", "00060", "00003"),
         metadata=False,
         monitoring_location_id=LOCATION,
     )
@@ -105,8 +105,8 @@ def acquire(transport, known=(), scope=None):
         engine.WindowEndpoint.from_datetime(datetime(2000, 1, 7, 23, 59, 59, 999999)),
     )
     return execute_planner_fetch(
-        UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION}),
-        "usgs_nwis",
+        UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION}),
+        "us_usgs",
         (STATION,),
         (PRODUCT,),
         {PRODUCT: (engine.RenderedWindow("2000-01-01", "2000-01-07"),)},
@@ -187,7 +187,7 @@ def test_duplicate_logical_observation_is_not_silently_overwritten():
 
 def test_explicit_sibling_requests_are_independent():
     scope = SeriesScope(
-        provider_ids=("usgs_nwis",),
+        provider_ids=("us_usgs",),
         station_ids=(STATION,),
         product_ids=(str(PRODUCT),),
         restriction=RestrictionKind.EXPLICIT,
@@ -212,8 +212,8 @@ def test_missing_monitoring_location_mapping_is_fatal():
             engine.WindowEndpoint.from_datetime(datetime(2000, 1, 7)),
         )
         execute_planner_fetch(
-            UsgsNwisRequestPlanner(monitoring_locations={}),
-            "usgs_nwis",
+            UsUsgsRequestPlanner(monitoring_locations={}),
+            "us_usgs",
             (STATION,),
             (PRODUCT,),
             {},
@@ -261,7 +261,7 @@ def test_internal_parser_error_is_never_isolated_as_source_failure(monkeypatch):
 
     from rivretrieve._internal.issues import FatalContractError
 
-    module = importlib.import_module("rivretrieve._internal.providers.usgs_nwis.fetch")
+    module = importlib.import_module("rivretrieve._internal.providers.us_usgs.fetch")
 
     def fatal(*args):
         raise FatalContractError("invalid internal stage")
@@ -288,8 +288,8 @@ def test_continuous_span_failure_does_not_block_independent_siblings(failed_span
         responses.append("fail" if index == failed_span else page(observation))
     transport = Transport(*responses)
     result = execute_planner_fetch(
-        UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION}),
-        "usgs_nwis",
+        UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION}),
+        "us_usgs",
         (STATION,),
         (product,),
         {product: rendered},
@@ -317,7 +317,7 @@ def test_continuous_span_failure_does_not_block_independent_siblings(failed_span
 @pytest.mark.parametrize("endpoint,statistic", [("daily", None), ("continuous", "00011"), ("dv", "00003")])
 def test_coordinates_reject_legacy_or_ambiguous_route_declarations(endpoint, statistic):
     with pytest.raises(ValueError):
-        UsgsNwisSourceCoordinates(endpoint, "00060", statistic)
+        UsUsgsSourceCoordinates(endpoint, "00060", statistic)
 
 
 @pytest.mark.parametrize("first_mode", ["reuse", "refresh"])
@@ -326,24 +326,24 @@ def test_empty_explicit_known_series_is_cached_without_an_observed_page_definiti
     from rivretrieve._internal.driver import drive
     from rivretrieve._internal.observations import ObservationProvenance
     from rivretrieve._internal.primitives import ProviderId
-    from rivretrieve._internal.providers.usgs_nwis.parse import parse as parse_page
+    from rivretrieve._internal.providers.us_usgs.parse import parse as parse_page
     from rivretrieve._internal.store import StoreRoot
 
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
+        request_planner = UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
     scope = SeriesScope(
-        provider_ids=("usgs_nwis",),
+        provider_ids=("us_usgs",),
         station_ids=(STATION,),
         product_ids=(str(PRODUCT),),
         restriction=RestrictionKind.EXPLICIT,
         variants=("ended",),
     )
     request = engine.ObservationRequest(
-        ProviderId("usgs_nwis"),
+        ProviderId("us_usgs"),
         (STATION,),
         (PRODUCT,),
         engine.RequestedWindow(
@@ -360,7 +360,7 @@ def test_empty_explicit_known_series_is_cached_without_an_observed_page_definiti
         return drive(
             request,
             Stages(),
-            provenance=ObservationProvenance(source="USGS", provider_id=ProviderId("usgs_nwis")),
+            provenance=ObservationProvenance(source="USGS", provider_id=ProviderId("us_usgs")),
             transport=transport,
             cache=mode,
             store=store,
@@ -383,17 +383,17 @@ def test_all_series_cache_requires_complete_chain_and_retains_every_page(tmp_pat
     from rivretrieve._internal.driver import drive
     from rivretrieve._internal.observations import ObservationProvenance
     from rivretrieve._internal.primitives import ProviderId
-    from rivretrieve._internal.providers.usgs_nwis.parse import parse as parse_page
+    from rivretrieve._internal.providers.us_usgs.parse import parse as parse_page
     from rivretrieve._internal.store import StoreRoot
 
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
+        request_planner = UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
     request = engine.ObservationRequest(
-        ProviderId("usgs_nwis"),
+        ProviderId("us_usgs"),
         (STATION,),
         (PRODUCT,),
         engine.RequestedWindow(
@@ -416,7 +416,7 @@ def test_all_series_cache_requires_complete_chain_and_retains_every_page(tmp_pat
         return drive(
             request,
             Stages(),
-            provenance=ObservationProvenance(source="USGS", provider_id=ProviderId("usgs_nwis")),
+            provenance=ObservationProvenance(source="USGS", provider_id=ProviderId("us_usgs")),
             transport=transport,
             cache="reuse",
             store=store,
@@ -438,7 +438,7 @@ def test_all_series_cache_requires_complete_chain_and_retains_every_page(tmp_pat
             assert len(outcome.calls) == 2
         from rivretrieve._internal.store import StoreReader
 
-        manifest = StoreReader().status(store, ProviderId("usgs_nwis")).manifest
+        manifest = StoreReader().status(store, ProviderId("us_usgs")).manifest
         assert manifest.coverage == ()
         assert not list(store.rglob("*.parquet"))
         transport.responses = iter((page(feature()),))
@@ -479,13 +479,13 @@ def test_conflicting_refresh_retains_held_series_without_marking_it_fresh(tmp_pa
     from rivretrieve._internal.driver import drive
     from rivretrieve._internal.observations import ObservationProvenance
     from rivretrieve._internal.primitives import ProviderId
-    from rivretrieve._internal.providers.usgs_nwis.parse import parse as parse_page
+    from rivretrieve._internal.providers.us_usgs.parse import parse as parse_page
     from rivretrieve._internal.store import StoreReader, StoreRoot
 
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
+        request_planner = UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
     class DatedTransport(Transport):
@@ -496,7 +496,7 @@ def test_conflicting_refresh_retains_held_series_without_marking_it_fresh(tmp_pa
         def send(self, request):
             return replace(super().send(request), retrieved_at=self.instant)
 
-    provider = ProviderId("usgs_nwis")
+    provider = ProviderId("us_usgs")
     request = engine.ObservationRequest(
         provider,
         (STATION,),
@@ -586,13 +586,13 @@ def test_paginated_response_facts_replace_metadata_only_facts_and_cover_both_uni
     from rivretrieve._internal.driver import drive
     from rivretrieve._internal.observations import ObservationProvenance
     from rivretrieve._internal.primitives import ProviderId
-    from rivretrieve._internal.providers.usgs_nwis.parse import parse as parse_page
+    from rivretrieve._internal.providers.us_usgs.parse import parse as parse_page
     from rivretrieve._internal.store import StoreReader, StoreRoot
 
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
+        request_planner = UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
     metadata = definition("alpha")
@@ -605,12 +605,12 @@ def test_paginated_response_facts_replace_metadata_only_facts_and_cover_both_uni
         changed["properties"],
         STATION,
         str(PRODUCT),
-        UsgsNwisSourceCoordinates("daily", "00060", "00003"),
+        UsUsgsSourceCoordinates("daily", "00060", "00003"),
         metadata=False,
         monitoring_location_id=LOCATION,
     )
     expected_facts = {definition("alpha").facts[0].facts_id, native.facts[0].facts_id}
-    provider = ProviderId("usgs_nwis")
+    provider = ProviderId("us_usgs")
     request = engine.ObservationRequest(
         provider,
         (STATION,),
@@ -659,16 +659,16 @@ def test_late_page_failure_never_overlaps_held_and_fresh_values(tmp_path, mode, 
     from rivretrieve._internal.driver import drive
     from rivretrieve._internal.observations import ObservationProvenance, ReceiptAuthorship, ReceiptMode
     from rivretrieve._internal.primitives import ProviderId
-    from rivretrieve._internal.providers.usgs_nwis.parse import parse as parse_page
+    from rivretrieve._internal.providers.us_usgs.parse import parse as parse_page
     from rivretrieve._internal.store import StoreReader, StoreRoot
 
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
+        request_planner = UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
-    provider = ProviderId("usgs_nwis")
+    provider = ProviderId("us_usgs")
     old_at, new_at = datetime(2026, 9, 22, tzinfo=UTC), datetime(2026, 9, 23, tzinfo=UTC)
 
     class DatedTransport(Transport):
@@ -778,7 +778,7 @@ def test_continuous_pages_detect_equivalent_published_instants(alias, value):
     from rivretrieve._internal.driver import drive
     from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
     from rivretrieve._internal.primitives import ProviderId
-    from rivretrieve._internal.providers.usgs_nwis.parse import parse as parse_page
+    from rivretrieve._internal.providers.us_usgs.parse import parse as parse_page
 
     product = ProductId("discharge_instantaneous")
     first_feature = feature()
@@ -803,8 +803,8 @@ def test_continuous_pages_detect_equivalent_published_instants(alias, value):
         engine.WindowEndpoint.from_datetime(datetime(2024, 1, 7)),
     )
     result = execute_planner_fetch(
-        UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION}),
-        "usgs_nwis",
+        UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION}),
+        "us_usgs",
         (STATION,),
         (product,),
         {product: (engine.RenderedWindow("2024-01-01T00:00:00Z", "2024-01-07T00:00:00Z"),)},
@@ -821,11 +821,11 @@ def test_continuous_pages_detect_equivalent_published_instants(alias, value):
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
+        request_planner = UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
     request = engine.ObservationRequest(
-        ProviderId("usgs_nwis"),
+        ProviderId("us_usgs"),
         (STATION,),
         (product,),
         engine.RequestedWindow(
@@ -836,7 +836,7 @@ def test_continuous_pages_detect_equivalent_published_instants(alias, value):
     assembled = drive(
         request,
         Stages(),
-        provenance=ObservationProvenance(source="authored-control", provider_id=ProviderId("usgs_nwis")),
+        provenance=ObservationProvenance(source="authored-control", provider_id=ProviderId("us_usgs")),
         transport=Transport(first, second),
         receipts=ReceiptMode.INCLUDE,
     )
@@ -870,16 +870,16 @@ def test_continuous_independent_success_persists_while_failed_span_retries(tmp_p
     from rivretrieve._internal.driver import drive
     from rivretrieve._internal.observations import ObservationProvenance
     from rivretrieve._internal.primitives import ProviderId
-    from rivretrieve._internal.providers.usgs_nwis.parse import parse as parse_page
+    from rivretrieve._internal.providers.us_usgs.parse import parse as parse_page
     from rivretrieve._internal.store import StoreReader, StoreRoot
 
     product = ProductId("discharge_instantaneous")
-    provider = ProviderId("usgs_nwis")
+    provider = ProviderId("us_usgs")
 
     class Stages:
         config = config()
         window_declarations = window_declarations()
-        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
+        request_planner = UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION})
         parse = staticmethod(parse_page)
 
     class SpanTransport:
@@ -972,7 +972,7 @@ def test_incomplete_cursor_links_actual_http_retry_attempts():
 def test_colliding_public_ids_route_to_distinct_source_locations(tmp_path):
     import hashlib
 
-    from rivretrieve._internal.providers.usgs_nwis.declaration import _load_monitoring_locations
+    from rivretrieve._internal.providers.us_usgs.plugin import _load_monitoring_locations
 
     mapping = {"001": "CA574-001", "USGS-001": "USGS-001"}
     raw = json.dumps(mapping).encode()
@@ -993,8 +993,8 @@ def test_colliding_public_ids_route_to_distinct_source_locations(tmp_path):
         ("USGS-001", ProductId("stage_instantaneous")),
     ):
         execute_planner_fetch(
-            UsgsNwisRequestPlanner(monitoring_locations=resolved),
-            "usgs_nwis",
+            UsUsgsRequestPlanner(monitoring_locations=resolved),
+            "us_usgs",
             (station,),
             (product,),
             {product: (engine.RenderedWindow("2000-01-01", "2000-01-07"),)},
@@ -1012,12 +1012,12 @@ def test_usgs_paginated_retrieval_single_decode_and_memoized_series_facts(monkey
 
     import polars.testing as pt
 
-    import rivretrieve._internal.providers.usgs_nwis.metadata as usgs_metadata
-    import rivretrieve._internal.providers.usgs_nwis.parse as usgs_parse
+    import rivretrieve._internal.providers.us_usgs.metadata as usgs_metadata
+    import rivretrieve._internal.providers.us_usgs.parse as usgs_parse
     from rivretrieve._internal.driver import drive
     from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
     from rivretrieve._internal.primitives import ProviderId
-    from rivretrieve._internal.providers.usgs_nwis.parse import parse as parse_page
+    from rivretrieve._internal.providers.us_usgs.parse import parse as parse_page
 
     product = ProductId("discharge_instantaneous")
     page1_features = [
@@ -1101,7 +1101,7 @@ def test_usgs_paginated_retrieval_single_decode_and_memoized_series_facts(monkey
     class ReusedStages:
         config = config()
         window_declarations = window_declarations()
-        request_planner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
+        request_planner = UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION})
 
         @staticmethod
         def parse(payload, provider_config):
@@ -1113,13 +1113,13 @@ def test_usgs_paginated_retrieval_single_decode_and_memoized_series_facts(monkey
         config = config()
         window_declarations = window_declarations()
         request_planner = WrappingPlanner(
-            UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION}),
+            UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION}),
             lambda acq: replace(acq, interpretations=()),
         )
         parse = staticmethod(parse_page)
 
     request = engine.ObservationRequest(
-        ProviderId("usgs_nwis"),
+        ProviderId("us_usgs"),
         (STATION,),
         (product,),
         engine.RequestedWindow(
@@ -1127,7 +1127,7 @@ def test_usgs_paginated_retrieval_single_decode_and_memoized_series_facts(monkey
             engine.WindowEndpoint.from_datetime(datetime(2024, 1, 3, 23, 59, 59, 999999)),
         ),
     )
-    provenance = ObservationProvenance(source="USGS", provider_id=ProviderId("usgs_nwis"))
+    provenance = ObservationProvenance(source="USGS", provider_id=ProviderId("us_usgs"))
 
     reused = drive(
         request, ReusedStages(), provenance=provenance, transport=Transport(p1, p2), receipts=ReceiptMode.INCLUDE
@@ -1201,7 +1201,7 @@ def test_usgs_changed_known_series_context_falls_back_to_parse():
     from rivretrieve._internal.driver import drive
     from rivretrieve._internal.observations import ObservationProvenance
     from rivretrieve._internal.primitives import ProviderId
-    from rivretrieve._internal.providers.usgs_nwis.parse import parse as parse_page
+    from rivretrieve._internal.providers.us_usgs.parse import parse as parse_page
 
     catalogue_props = {
         **feature("alpha")["properties"],
@@ -1215,7 +1215,7 @@ def test_usgs_changed_known_series_context_falls_back_to_parse():
         catalogue_props,
         STATION,
         str(PRODUCT),
-        UsgsNwisSourceCoordinates("daily", "00060", "00003"),
+        UsUsgsSourceCoordinates("daily", "00060", "00003"),
         metadata=True,
         monitoring_location_id=LOCATION,
     )
@@ -1223,7 +1223,7 @@ def test_usgs_changed_known_series_context_falls_back_to_parse():
 
     class _ContextChangingPlanner:
         def __init__(self) -> None:
-            self._inner = UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION})
+            self._inner = UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION})
 
         def plan_lookups(self, needs, cfg):
             stripped = tuple(replace(need, known_series=()) for need in needs)
@@ -1253,7 +1253,7 @@ def test_usgs_changed_known_series_context_falls_back_to_parse():
             return parse_page(payload, cfg)
 
     request = engine.ObservationRequest(
-        ProviderId("usgs_nwis"),
+        ProviderId("us_usgs"),
         (STATION,),
         (PRODUCT,),
         engine.RequestedWindow(
@@ -1265,7 +1265,7 @@ def test_usgs_changed_known_series_context_falls_back_to_parse():
     result = drive(
         request,
         ContextChangingStages(),
-        provenance=ObservationProvenance(source="USGS", provider_id=ProviderId("usgs_nwis")),
+        provenance=ObservationProvenance(source="USGS", provider_id=ProviderId("us_usgs")),
         transport=Transport(page(feature())),
     )
     assert parse_calls == 1
@@ -1312,8 +1312,8 @@ def test_observation_requests_skip_geometry_and_use_50000_page_limit(product_id,
         engine.WindowEndpoint.from_datetime(datetime(2000, 1, 7, 23, 59, 59, 999999)),
     )
     execute_planner_fetch(
-        UsgsNwisRequestPlanner(monitoring_locations={STATION: LOCATION}),
-        "usgs_nwis",
+        UsUsgsRequestPlanner(monitoring_locations={STATION: LOCATION}),
+        "us_usgs",
         (STATION,),
         (product_id,),
         {product_id: (rendered,)},

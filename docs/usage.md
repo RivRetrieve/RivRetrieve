@@ -19,7 +19,7 @@ Start with discharge, then narrow to established daily means at one USGS gauge:
 import rivretrieve as rr
 
 # Start with discharge, then ask for established daily means.
-discharge = rr.find(provider="usgs_nwis", quantity="discharge")
+discharge = rr.find(provider="us_usgs", quantity="discharge")
 
 daily_gauges = rr.pick(discharge, frequency="P1D", statistic="mean")
 
@@ -223,7 +223,7 @@ scope, schema, Polars dtype, row count, description and reference URL, and use
 print(rr.annotations(result).select("schema", "name", "dtype").rows())
 
 # Output:
-# [('usgs_nwis.daily', 'approval_status', 'String'), ('usgs_nwis.daily', 'qualifier', 'List(String)')]
+# [('us_usgs.daily', 'approval_status', 'String'), ('us_usgs.daily', 'qualifier', 'List(String)')]
 
 print(result.to_polars(annotations=True).select("station_id", "approval_status", "qualifier").rows())
 
@@ -345,7 +345,7 @@ affected requests stop early and raise or record a bounded failure according to
 Norway (`no_nve`) requires `NVE_API_KEY`; Brazil (`br_ana`) requires
 `ANA_IDENTIFICADOR` and `ANA_SENHA`. Some open providers also accept optional
 credentials for higher rate limits while working anonymously without them:
-`usgs_nwis` accepts an optional `USGS_API_KEY`. Set values in the process
+`us_usgs` accepts an optional `USGS_API_KEY`. Set values in the process
 environment or a working-directory `.env` file. Environment values take
 precedence; a blank value counts as missing. Keep secrets out of scripts and
 version control. [.env.example](../.env.example) lists all declared required and
@@ -355,7 +355,7 @@ optional variable names.
 `optional_credentials`, and `access` without contacting any agency. For
 required-credential providers, `access` is `"ready"` or
 `"missing <variable names>"`; for open providers without credentials, it is
-`"open"`; for optional-only providers such as `usgs_nwis`, it is
+`"open"`; for optional-only providers such as `us_usgs`, it is
 `"open (anonymous)"` when unset or blank and `"open (keyed)"` when set locally.
 Local presence does not establish that an agency accepts a credential. Required
 credentials are checked even for cache reads, and mixed-provider requests check
@@ -372,19 +372,19 @@ recommendations, and caller preferences (`RequestPolicy`, per-service
 Inspect effective defaults, units, and quota rules offline with `rr.policy`:
 
 ```python
-effective = rr.policy("usgs_nwis", auth_tier="keyed")
-waterdata = effective.service("usgs_nwis.waterdata")
+effective = rr.policy("us_usgs", auth_tier="keyed")
+waterdata = effective.service("us_usgs.waterdata")
 print(waterdata.batch_size, waterdata.page_size, waterdata.max_in_flight)
 
 # Output:
 # 50 50000 4
 
 constrained = rr.policy(
-    "usgs_nwis",
+    "us_usgs",
     policy=rr.RequestPolicy(max_in_flight=2, minimum_interval_seconds=0.5),
     auth_tier="keyed",
 )
-limited = constrained.service("usgs_nwis.waterdata")
+limited = constrained.service("us_usgs.waterdata")
 print(limited.max_in_flight, limited.minimum_interval_seconds, limited.settings["max_in_flight"].basis.value)
 
 # Output:
@@ -408,7 +408,7 @@ replace the requested interval with the source's current successful answer:
 
 ```python
 cached_result = rr.fetch(chosen_gauges, start="2023-01-01", end="2023-01-01", cache="reuse")
-status = rr.cache_status("usgs_nwis")
+status = rr.cache_status("us_usgs")
 
 print(status.exists)
 
@@ -527,11 +527,11 @@ result = rr.fetch(
     cache="reuse",
 )
 
-status = rr.cache_status("usgs_nwis")
+status = rr.cache_status("us_usgs")
 print(status.store, status.exists)
 
 # Output:
-# s3://hydro-archive/rivretrieve/usgs_nwis/store True
+# s3://hydro-archive/rivretrieve/us_usgs/store True
 ```
 
 ## Provenance
@@ -540,7 +540,7 @@ print(status.store, status.exists)
 print(result.provenance.provider_id, result.provenance.source)
 
 # Output:
-# usgs_nwis live
+# us_usgs live
 
 # Inspect the resolved scope and original source-call records.
 request_scope = result.provenance.request
@@ -575,19 +575,19 @@ Profile 3 catalogue evidence tables, and pass `include_provenance=True` to
 self-contained offline inspection with `rr.bundle_provenance(...)`:
 
 ```python
-catalogue_evidence = rr.provenance("usgs_nwis")
+catalogue_evidence = rr.provenance("us_usgs")
 archival_bundle = rr.to_bundle(chosen_gauges, include_provenance=True)
 archived_evidence = rr.bundle_provenance(archival_bundle)
 
 print(
     catalogue_evidence.header.provider_id,
-    bool(chosen_gauges.catalogue_provenance_sha256["usgs_nwis"]),
-    archived_evidence["usgs_nwis"].header.provider_id,
+    bool(chosen_gauges.catalogue_provenance_sha256["us_usgs"]),
+    archived_evidence["us_usgs"].header.provider_id,
     rr.bundle_provenance(selection_path.read_bytes()),
 )
 
 # Output:
-# usgs_nwis True usgs_nwis {}
+# us_usgs True us_usgs {}
 ```
 
 The same `catalogue_provenance_sha256` fingerprint and `include_provenance=True`

@@ -62,10 +62,10 @@ def test_usgs_product_projection_does_not_invent_timestamp_anchor():
 
     import polars as pl
 
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import build_products
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import build_products
 
     packaged = pl.read_parquet(
-        Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/usgs_nwis/catalogue/products.parquet"
+        Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/us_usgs/catalogue/products.parquet"
     )
     for products in (packaged, build_products()):
         assert products["period_anchor"].unique().to_list() == ["unknown"]

@@ -52,7 +52,6 @@ from rivretrieve._internal.providers.th_thaiwater.origins import (
 from rivretrieve._internal.providers.th_thaiwater.origins import (
     STATION_CATALOGUE_ORIGINS as THAI_STATION_ORIGINS,
 )
-from rivretrieve._internal.providers.usgs_nwis.origins import DATUM_TO_CRS_CONVERSION
 
 NATIVE_PATH = Path("src/rivretrieve/_internal/providers/lt_lhmt/catalogue/native.parquet")
 CANADA_NATIVE_PATH = Path("src/rivretrieve/_internal/providers/ca_eccc/catalogue/native.parquet")
@@ -122,7 +121,6 @@ def test_field_conversion_is_named_immutable_and_structurally_hashable() -> None
     ("conversion", "equivalent"),
     [
         (HydrometryCoordinateConversion(), HydrometryCoordinateConversion()),
-        (DATUM_TO_CRS_CONVERSION, DATUM_TO_CRS_CONVERSION),
         (ChileUnsignedDmsConversion(), ChileUnsignedDmsConversion()),
     ],
 )
@@ -137,7 +135,6 @@ def test_provider_owned_conversions_have_structural_equality_and_hash(
     ("conversion", "canonical_column", "wrong_native_column"),
     [
         (HydrometryCoordinateConversion(), "latitude", NativeColumn("longitude_station")),
-        (DATUM_TO_CRS_CONVERSION, "crs", NativeColumn("coord_datum_cd")),
         (ChileUnsignedDmsConversion(), "latitude", NativeColumn("LONG")),
     ],
 )
@@ -315,7 +312,7 @@ def test_origin_gate_retains_registered_and_deferred_providers() -> None:
             ProviderId("th_thaiwater"),
             ProviderId("uk_ea"),
             ProviderId("uk_nrfa"),
-            ProviderId("usgs_nwis"),
+            ProviderId("us_usgs"),
         }
     )
     registered = frozenset(map(ProviderId, rr.providers().get_column("provider_id").to_list()))

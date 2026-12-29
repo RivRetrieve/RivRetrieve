@@ -9,7 +9,7 @@ import pytest
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-from rivretrieve._internal.providers.usgs_nwis.config import config
+from rivretrieve._internal.providers.us_usgs.config import config
 from tests.usgs_modern_recordings import ModernReplay, body, coordinates, manifest
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
@@ -47,7 +47,7 @@ def test_recorded_public_route_identity_physics_cache_and_receipt(
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
     daily = statistic != "instantaneous"
     start, end = ("2024-01-01", "2024-01-07") if daily else ("2010-06-01T05:00:00", "2010-06-02T04:59:59")
-    selection = rr.find(provider="usgs_nwis", station="07374000", quantity=quantity, statistic=statistic)
+    selection = rr.find(provider="us_usgs", station="07374000", quantity=quantity, statistic=statistic)
     assert {s.product_id for s in selection.series} == {product}
     source = json.loads(content)["features"]
     expected = []
@@ -74,7 +74,7 @@ def test_recorded_public_route_identity_physics_cache_and_receipt(
     pt.assert_frame_equal(
         bypass.data.select("time", "value").sort("time", "value"), expected_rows.sort("time", "value")
     )
-    expected_schema_id = "usgs_nwis.daily" if daily else "usgs_nwis.continuous"
+    expected_schema_id = "us_usgs.daily" if daily else "us_usgs.continuous"
     assert rr.annotations(bypass)["schema"].unique().to_list() == [expected_schema_id]
     ann_schema = {
         "time": pl.Datetime("us"),
@@ -116,9 +116,7 @@ def test_daily_response_label_does_not_establish_filterable_timestamp_anchor(mon
         "HttpClient",
         lambda: ModernReplay("daily-07374000-discharge-mean", evidence_root=retained_evidence_root),
     )
-    selection = rr.find(
-        provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean"
-    )
+    selection = rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
     result = rr.fetch(selection, start="2024-01-01", end="2024-01-07", on_issue="raise")
     assert result.data.height == 7
     assert result.data["time"][0].hour == 0
@@ -133,9 +131,7 @@ def test_daily_response_label_does_not_establish_filterable_timestamp_anchor(mon
 
 
 def test_daily_catalogue_does_not_promote_label_representation_to_anchor():
-    selection = rr.find(
-        provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean"
-    )
+    selection = rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
     assert selection.series
     assert all(f.timestamp_anchor.value is None for s in selection.series for f in s.facts)
     narrowed = rr.pick(selection, timestamp_anchor="00:00", on_issue="ignore")
@@ -177,9 +173,7 @@ def test_authored_non_date_daily_series_is_unsupported_with_peer_preserved(monke
             )
 
     monkeypatch.setattr(discovery, "HttpClient", AuthoredTransport)
-    selection = rr.find(
-        provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean"
-    )
+    selection = rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
     result = rr.fetch(selection, start="2024-01-01", end="2024-01-07", receipts=True, on_issue="ignore")
     assert result.data.height == 7
     healthy = next(s for s in result.source_series if s.identity.published_id == healthy_id)
@@ -232,7 +226,7 @@ def test_new_daily_stations_preserve_original_values_receipts_and_reuse(
     monkeypatch.setattr(discovery, "HttpClient", Replay)
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
     selection = rr.pick(
-        rr.find(provider="usgs_nwis", station=station, quantity="discharge", frequency="P1D", statistic="mean"),
+        rr.find(provider="us_usgs", station=station, quantity="discharge", frequency="P1D", statistic="mean"),
         variant=variant,
     )
     result = rr.fetch(selection, start=start, end=end, cache="reuse", receipts=True, on_issue="raise")

@@ -44,8 +44,6 @@ def _expected_extra_packaged_files(provider_id: str) -> tuple[str, ...]:
     plugin = try_load_catalogue_plugin(provider_id)
     if plugin is not None:
         return plugin.extra_packaged_files
-    if provider_id == "usgs_nwis":
-        return ("monitoring_locations.json",)
     return ()
 
 

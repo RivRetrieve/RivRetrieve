@@ -24,8 +24,8 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import IssuePolicyError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.usgs_nwis.config import config
-from rivretrieve._internal.providers.usgs_nwis.parse import parse
+from rivretrieve._internal.providers.us_usgs.config import config
+from rivretrieve._internal.providers.us_usgs.parse import parse
 from tests.usgs_modern_recordings import ModernReplay, body
 
 _MISSING = object()
@@ -34,7 +34,7 @@ _RAW_NUMBER = "__authored_raw_json_number__"
 
 @pytest.fixture
 def selection():
-    return rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
+    return rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
 
 
 @pytest.fixture(scope="module")
